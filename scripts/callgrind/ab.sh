@@ -44,12 +44,18 @@ prepare() {
     local side=$1 dir=$root/$1
     local crate
     local -a selected=()
+    # A crate the side doesn't hold (such as one moved to another
+    # repository) comes through the workspace's path dependency instead.
     for crate in "${crates[@]}"; do
         if [ "$side" = before ]; then
-            selected+=("${crate%%:*}")
+            crate=${crate%%:*}
+            "${git[@]}" cat-file -e "$before:crates/$crate" 2>/dev/null ||
+                continue
         else
-            selected+=("${crate##*:}")
+            crate=${crate##*:}
+            [ -d "$repo/crates/$crate" ] || continue
         fi
+        selected+=("$crate")
     done
     rm -rf "$dir"
     mkdir -p "$dir/crates"
@@ -67,13 +73,17 @@ prepare() {
     if [ -f "$dir/bench/Cargo.$side.toml" ]; then
         cp "$dir/bench/Cargo.$side.toml" "$dir/bench/Cargo.toml"
     fi
-    python3 - "$dir/Cargo.toml" <<'EOF'
-import re, sys
-path = sys.argv[1]
+    # Paths that leave the repository (sibling checkouts such as zgui, or
+    # Scenery for MotionGfx) are made absolute so they still resolve.
+    python3 - "$dir/Cargo.toml" "$repo" <<'EOF'
+import os, re, sys
+path, repo = sys.argv[1], sys.argv[2]
 text = open(path).read()
 text = re.sub(r"(?ms)^members = \[.*?\]\n", 'members = ["crates/*", "bench"]\n', text, count=1)
 text = re.sub(r"(?ms)^exclude = \[.*?\]\n", "", text, count=1)
-text = text.replace('"../../zgui/', '"/mnt/c/Files/Code/Rust/zgui/')
+text = re.sub(r'path = "(\.\./[^"]*)"',
+              lambda m: 'path = "%s"' % os.path.normpath(os.path.join(repo, m.group(1))),
+              text)
 open(path, "w").write(text)
 EOF
 }
