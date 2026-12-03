@@ -30,6 +30,7 @@ impl Player {
     ///
     /// Panics at the caller's line if the sample rate is zero.
     #[track_caller]
+    #[must_use]
     pub fn new(score: Score, sample_rate: u32) -> (Self, Mixer) {
         let (controller, mixer) = Controller::new(sample_rate);
         (Self::with_controller(score, controller), mixer)

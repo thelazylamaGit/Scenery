@@ -102,12 +102,14 @@ impl Window {
     /// or seek stops it. If the device can't be opened, the editor runs
     /// silently, says why on stderr, and shows its volume control disabled.
     #[cfg(feature = "audio")]
+    #[must_use]
     pub fn audio(mut self, score: scenery_audio::Score) -> Self {
         self.score = Some(score);
         self
     }
 
     /// Play once (the default), loop, ping-pong, or loop after an intro.
+    #[must_use]
     pub fn playback_mode(mut self, mode: PlaybackMode) -> Self {
         self.playback_mode = mode;
         self
@@ -115,6 +117,7 @@ impl Window {
 
     /// Use the dark editor colours (the default), the light ones, or
     /// whichever the desktop is set to.
+    #[must_use]
     pub fn color_scheme(mut self, scheme: ColorScheme) -> Self {
         self.color_scheme = scheme;
         self

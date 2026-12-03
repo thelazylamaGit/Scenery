@@ -107,18 +107,21 @@ impl Window {
     /// time. If the device can't be opened, the preview runs silently and
     /// says why on stderr.
     #[cfg(feature = "audio")]
+    #[must_use]
     pub fn audio(mut self, score: scenery_audio::Score) -> Self {
         self.score = Some(score);
         self
     }
 
     /// Play once (the default), loop, ping-pong, or loop after an intro.
+    #[must_use]
     pub fn playback_mode(mut self, mode: PlaybackMode) -> Self {
         self.playback_mode = mode;
         self
     }
 
     /// Draw with `backend` (wgpu by default).
+    #[must_use]
     pub fn backend(mut self, backend: Backend) -> Self {
         self.backend = backend;
         self
