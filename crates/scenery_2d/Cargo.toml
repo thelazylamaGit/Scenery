@@ -1,0 +1,23 @@
+[package]
+name = "scenery_2d"
+description = "A 2D world for motion graphics: objects in a hierarchy, stored for fast sampling, painting and change tracking."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+scenery_render = { workspace = true }
+scenery_text = { workspace = true }
+
+[dev-dependencies]
+criterion = { version = "0.8", features = ["html_reports"] }
+scenery_render = { workspace = true, features = ["test-util"] }
+
+[[bench]]
+name = "world"
+harness = false
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "scenery_render_vello"
+description = "Records scenery_render frames into a vello::Scene."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scenery_render = { workspace = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+vello = { workspace = true }
+
+[dev-dependencies]
+scenery_render = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

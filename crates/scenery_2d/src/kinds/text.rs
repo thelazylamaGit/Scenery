@@ -1,0 +1,325 @@
+//! [`Text`]: shaped text whose parts can be coloured, faded and moved on
+//! their own.
+
+use std::sync::Arc;
+
+use kurbo::{Point, Size};
+use peniko::Color;
+use scenery_text::{
+    FontSystem, FontWeight, LayoutCache, LayoutStyle, PreparedText,
+    TextAlign, TextRange,
+};
+
+use crate::Transform;
+
+/// A block of text, placed by its node's transform: the position marks
+/// the top of the block, on its left edge, centre or right edge as
+/// [`align`](Self::align) says. Scale also scales the outline.
+///
+/// The text is laid out by [`World::update`](crate::World::update), and
+/// again only when its content or layout style changes; colours,
+/// opacity and transforms never lay it out again.
+///
+/// Parts of it can be [selected](Self::select) and given their own
+/// colour, opacity and transform, for highlighting a word or animating
+/// letter by letter.
+///
+/// # Examples
+///
+/// ```
+/// use scenery_2d::{Text, World};
+/// use scenery_text::TextRange;
+///
+/// let mut world = World::new();
+/// let title = world.add(Text::new("Make words move.").font_size(72.0));
+/// let words = world[title].select(TextRange::find("Make words move.", "words", 0).unwrap());
+/// world[title].selection_mut(words).opacity = 0.5;
+/// world.update();
+/// assert!(world[title].size().width > 0.0);
+/// ```
+#[derive(Clone, Debug)]
+pub struct Text {
+    /// The text shown.
+    pub content: Arc<str>,
+    /// Font, size, weight, spacing, wrapping and alignment.
+    pub layout: LayoutStyle,
+    /// Fill colour.
+    pub fill: Color,
+    /// Outline colour.
+    pub stroke: Color,
+    /// Outline width in canvas units. The outline is drawn behind the
+    /// fill, so half of it shows outside each letter and thin letters
+    /// keep their shape.
+    pub stroke_width: f64,
+    selections: Vec<Selection>,
+    shaped: Shaped,
+}
+
+/// Part of a [`Text`], painted with its own colour, opacity and
+/// transform.
+///
+/// Where selections overlap (a word and its letters), opacities
+/// multiply and transforms nest, the longer selection outside the
+/// shorter; the colour is the most recently made selection's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Selection {
+    range: TextRange,
+    /// Colour of the selected part; starts as the text's fill.
+    pub fill: Color,
+    /// Opacity, multiplied by the text's own.
+    pub opacity: f64,
+    /// Moves, turns and scales the selected part about its own centre,
+    /// in the text's space (y up).
+    pub transform: Transform,
+}
+
+impl Selection {
+    /// The part of the text selected. It applies only while the text's
+    /// content is the one it was made from.
+    #[must_use]
+    pub fn range(&self) -> &TextRange {
+        &self.range
+    }
+}
+
+/// What layout gives a text, kept with it and brought up to date by
+/// [`Text::shape`].
+#[derive(Clone, Debug, Default)]
+struct Shaped {
+    layout: LayoutCache,
+    /// The layout build and selection count `covering` was made for.
+    mapped: Option<(usize, usize)>,
+    /// Per run, adjacent glyphs sharing the same selections.
+    spans: Vec<Vec<PaintSpan>>,
+    /// The selections covering each span, longest first.
+    covering: Vec<u32>,
+    /// Each selection's centre in layout space (y down); `None` if it
+    /// selects nothing of the current content.
+    centres: Vec<Option<Point>>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PaintSpan {
+    pub(crate) glyphs: std::ops::Range<usize>,
+    covering: std::ops::Range<usize>,
+}
+
+impl Text {
+    /// White 24-unit text in the embedded Fira Sans.
+    #[must_use]
+    pub fn new(content: impl Into<Arc<str>>) -> Self {
+        Self {
+            content: content.into(),
+            layout: LayoutStyle::default(),
+            fill: Color::WHITE,
+            stroke: Color::TRANSPARENT,
+            stroke_width: 0.0,
+            selections: Vec::new(),
+            shaped: Shaped::default(),
+        }
+    }
+
+    /// With font size `size`, in canvas units.
+    #[must_use]
+    pub fn font_size(mut self, size: f64) -> Self {
+        self.layout.size = size;
+        self
+    }
+
+    /// With font weight `weight`, such as [`FontWeight::BOLD`].
+    #[must_use]
+    pub fn weight(mut self, weight: FontWeight) -> Self {
+        self.layout.weight = weight;
+        self
+    }
+
+    /// In font family `family`; it must be registered with the world's
+    /// [`fonts_mut`](crate::World::fonts_mut), or Fira Sans is used.
+    #[must_use]
+    pub fn family(mut self, family: impl Into<Arc<str>>) -> Self {
+        self.layout.family = family.into();
+        self
+    }
+
+    /// Aligned `align`: which side of the block the position marks, and
+    /// how its lines line up.
+    #[must_use]
+    pub fn align(mut self, align: TextAlign) -> Self {
+        self.layout.align = align;
+        self
+    }
+
+    /// Wrapped to lines at most `width` canvas units long.
+    #[must_use]
+    pub fn wrap_width(mut self, width: f64) -> Self {
+        self.layout.wrap_width = width;
+        self
+    }
+
+    /// With fill colour `fill`.
+    #[must_use]
+    pub fn fill(self, fill: Color) -> Self {
+        Self { fill, ..self }
+    }
+
+    /// With an outline of `color`, `width` canvas units wide, behind the
+    /// fill.
+    #[must_use]
+    pub fn stroke(self, color: Color, width: f64) -> Self {
+        Self {
+            stroke: color,
+            stroke_width: width,
+            ..self
+        }
+    }
+
+    /// Selects `range`, returning its index among
+    /// [`selections`](Self::selections). Selecting a range again returns
+    /// the existing selection. A new one starts with the text's fill,
+    /// full opacity and no transform.
+    pub fn select(&mut self, range: TextRange) -> usize {
+        if let Some(index) =
+            self.selections.iter().position(|s| s.range == range)
+        {
+            return index;
+        }
+        self.selections.push(Selection {
+            range,
+            fill: self.fill,
+            opacity: 1.0,
+            transform: Transform::IDENTITY,
+        });
+        self.selections.len() - 1
+    }
+
+    /// Every selection, in the order they were made.
+    #[must_use]
+    pub fn selections(&self) -> &[Selection] {
+        &self.selections
+    }
+
+    /// Selection `index`, to change.
+    ///
+    /// # Panics
+    ///
+    /// If there is no selection `index`.
+    #[track_caller]
+    pub fn selection_mut(&mut self, index: usize) -> &mut Selection {
+        let count = self.selections.len();
+        self.selections.get_mut(index).unwrap_or_else(|| {
+            panic!("selection {index} of a text with {count}")
+        })
+    }
+
+    /// The laid-out block's size in canvas units (before the node's
+    /// scale), as of the last [`World::update`](crate::World::update).
+    #[must_use]
+    pub fn size(&self) -> Size {
+        self.prepared().map_or(Size::ZERO, |layout| layout.size)
+    }
+
+    /// The layout as of the last update.
+    pub(crate) fn prepared(&self) -> Option<&PreparedText> {
+        self.shaped.layout.prepared()
+    }
+
+    /// The selections covering a span, longest first.
+    pub(crate) fn covering(&self, span: &PaintSpan) -> &[u32] {
+        &self.shaped.covering[span.covering.clone()]
+    }
+
+    /// Adjacent glyphs of a layout run that share their selections.
+    pub(crate) fn spans(&self, run: usize) -> &[PaintSpan] {
+        &self.shaped.spans[run]
+    }
+
+    /// Selection `index` and its centre in layout space, if it selects
+    /// part of the current content.
+    pub(crate) fn selection_at(
+        &self,
+        index: u32,
+    ) -> (&Selection, Option<Point>) {
+        (
+            &self.selections[index as usize],
+            self.shaped.centres[index as usize],
+        )
+    }
+
+    /// Lays the text out again if its content, style or `fonts` changed,
+    /// and maps its glyphs to its selections again if either changed.
+    pub(crate) fn shape(&mut self, fonts: &mut FontSystem) {
+        let Shaped {
+            layout: cache,
+            mapped,
+            spans,
+            covering,
+            centres,
+        } = &mut self.shaped;
+        cache.get(fonts, &self.content, &self.layout);
+        let key = (cache.builds(), self.selections.len());
+        if *mapped == Some(key) {
+            return;
+        }
+        let layout = cache.prepared().expect("laid out just now");
+        spans.resize_with(layout.runs.len(), Vec::new);
+        covering.clear();
+        centres.clear();
+        centres.extend(self.selections.iter().map(|selection| {
+            layout
+                .selection_bounds(&selection.range)
+                .map(|bounds| bounds.center())
+        }));
+        // Longest first, so painting nests the shorter inside; equal
+        // lengths keep the order they were made in.
+        let mut order: Vec<u32> = (0..self.selections.len())
+            .map(|index| {
+                u32::try_from(index).expect("under 2^32 selections")
+            })
+            .collect();
+        order.sort_by_key(|&index| {
+            std::cmp::Reverse(
+                self.selections[index as usize].range.range().len(),
+            )
+        });
+        for (run, run_spans) in layout.runs.iter().zip(spans) {
+            run_spans.clear();
+            for (index, glyph) in run.glyphs.iter().enumerate() {
+                let start = covering.len();
+                covering.extend(order.iter().copied().filter(
+                    |&index| {
+                        self.selections[index as usize]
+                            .range
+                            .overlaps(&layout.source, &glyph.source)
+                    },
+                ));
+                if let Some(last) = run_spans.last_mut()
+                    && covering[last.covering.clone()]
+                        == covering[start..]
+                {
+                    last.glyphs.end = index + 1;
+                    covering.truncate(start);
+                } else {
+                    run_spans.push(PaintSpan {
+                        glyphs: index..index + 1,
+                        covering: start..covering.len(),
+                    });
+                }
+            }
+        }
+        *mapped = Some(key);
+    }
+}
+
+impl PartialEq for Text {
+    /// Compares what the text shows, not its cached layout.
+    fn eq(&self, other: &Self) -> bool {
+        self.content == other.content
+            && self.layout == other.layout
+            && self.fill == other.fill
+            && self.stroke == other.stroke
+            && self.stroke_width == other.stroke_width
+            && self.selections == other.selections
+    }
+}
+
+super::stored_in!(Text, texts, shaped);

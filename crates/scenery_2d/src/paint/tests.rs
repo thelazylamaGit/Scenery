@@ -1,0 +1,363 @@
+//! The painter, checked through the items it sends.
+
+use std::sync::Arc;
+
+use kurbo::{Cap, Point, Size};
+use peniko::Color;
+use scenery_render::{DisplayList, Item};
+
+use super::*;
+use crate::{
+    Circle, Group, Line, LineTip, Path, Rectangle, Transform, World,
+};
+
+const VIEW: View = View {
+    viewport: Size::new(200.0, 100.0),
+    canvas: Size::new(200.0, 100.0),
+    scale_factor: 1.0,
+};
+
+/// The canvas origin in the test view's pixels.
+const ORIGIN: Point = Point::new(100.0, 50.0);
+
+/// Each item's kind, in order: what a frame draws, without numbers.
+fn kinds(world: &World) -> Vec<&'static str> {
+    paint(world)
+        .items()
+        .map(|item| match item {
+            Item::Rect { .. } => "rect",
+            Item::Circle { .. } => "circle",
+            Item::Segment { .. } => "segment",
+            Item::Outline { .. } => "outline",
+            Item::Path { .. } => "path",
+            _ => "other",
+        })
+        .collect()
+}
+
+/// The pixel ends of the first segment painted.
+fn shaft(world: &World) -> (Point, Point) {
+    paint(world)
+        .items()
+        .find_map(|item| match item {
+            Item::Segment {
+                transform, shape, ..
+            } => Some((transform * shape.p0, transform * shape.p1)),
+            _ => None,
+        })
+        .expect("a segment")
+}
+
+#[test]
+fn a_line_stops_at_its_tips_back_edges() {
+    let mut world = World::new();
+    let line = world.add(
+        Line::new((0.0, 0.0), (60.0, 0.0))
+            .end_tip(LineTip::triangle(10.0, 1.0)),
+    );
+    world.update();
+    assert_eq!(kinds(&world), ["segment", "outline"]);
+    assert_eq!(shaft(&world), (ORIGIN, ORIGIN + (50.0, 0.0)));
+
+    // A dot covers its radius; an open chevron covers nothing, so the
+    // line runs to its point.
+    world[line].end_tip = Some(LineTip::circle(4.0));
+    world[line].start_tip = Some(LineTip::chevron(8.0, 1.0));
+    world.update();
+    assert_eq!(kinds(&world), ["segment", "outline", "circle"]);
+    assert_eq!(shaft(&world), (ORIGIN, ORIGIN + (56.0, 0.0)));
+
+    world[line].start_tip = None;
+    world[line].end_tip = None;
+    world.update();
+    assert_eq!(kinds(&world), ["segment"]);
+    assert_eq!(shaft(&world).1, ORIGIN + (60.0, 0.0));
+}
+
+#[test]
+fn tips_that_do_not_fit_shrink_together() {
+    let mut world = World::new();
+    world.add(
+        Line::new((0.0, 0.0), (10.0, 0.0))
+            .start_tip(LineTip::triangle(10.0, 1.0))
+            .end_tip(LineTip::triangle(10.0, 1.0)),
+    );
+    world.update();
+    // 20 units of tips on a 10-unit line: each drawn at half size, meeting
+    // in the middle with no shaft between them.
+    assert_eq!(kinds(&world), ["outline", "outline"]);
+}
+
+#[test]
+fn a_reused_painter_rebuilds_a_reshaped_tip() {
+    let mut world = World::new();
+    let line = world.add(
+        Line::new((0.0, 0.0), (60.0, 0.0))
+            .end_tip(LineTip::rounded_triangle(10.0, 1.0, 1.0)),
+    );
+    world.update();
+    let mut painter = Painter::default();
+    // The shaft's end, and the tip's back edge, in pixels.
+    let mut ends = |world: &World| {
+        let mut list = DisplayList::new();
+        painter.paint(world, VIEW, &mut list);
+        let mut shaft_end = None;
+        let mut back = f64::INFINITY;
+        for item in list.items() {
+            match item {
+                Item::Segment {
+                    transform, shape, ..
+                } => shaft_end = Some(transform * shape.p1),
+                Item::Outline {
+                    transform,
+                    elements,
+                    ..
+                } => {
+                    let path =
+                        kurbo::BezPath::from_vec(elements.to_vec());
+                    back = (transform * path).control_box().x0;
+                }
+                _ => {}
+            }
+        }
+        (shaft_end.expect("a segment"), back)
+    };
+    assert_eq!(ends(&world), (ORIGIN + (50.0, 0.0), 150.0));
+    if let Some(head) = &mut world[line].end_tip {
+        head.size = 20.0;
+    }
+    world.update();
+    assert_eq!(ends(&world), (ORIGIN + (40.0, 0.0), 140.0));
+}
+
+#[test]
+fn tips_are_styled_by_their_line() {
+    let blue = Color::from_rgb8(0, 0, 255);
+    let mut world = World::new();
+    let line = world.add(
+        Line::new((0.0, 0.0), (60.0, 0.0))
+            .stroke(blue, 3.0)
+            .start_tip(LineTip::circle(4.0))
+            .end_tip(LineTip::chevron(8.0, 1.0)),
+    );
+    *world.opacity_mut(line).unwrap() = 0.5;
+    world.update();
+    let mut list = DisplayList::new();
+    Painter::default().paint(&world, VIEW, &mut list);
+    let mut seen = 0;
+    for item in list.items() {
+        match item {
+            // The line's colour and opacity.
+            Item::Circle { paint, .. } => {
+                assert_eq!(paint.fill, Some(blue.with_alpha(0.5)));
+                seen += 1;
+            }
+            // The line's colour, width, caps and joins.
+            Item::Outline { paint, .. } => {
+                let stroke =
+                    paint.stroke.expect("a chevron is a stroke");
+                assert_eq!(stroke.color, blue.with_alpha(0.5));
+                assert_eq!(stroke.style.width, 3.0);
+                assert_eq!(stroke.style.start_cap, Cap::Round);
+                assert_eq!(paint.fill, None);
+                seen += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(seen, 2);
+}
+
+#[test]
+fn a_line_transform_moves_its_points_but_not_its_width() {
+    let mut world = World::new();
+    let line = world.add(Line::new((0.0, 0.0), (10.0, 0.0)));
+    *world.transform_mut(line).unwrap() = Transform {
+        position: Point::new(5.0, 0.0),
+        scale: 2.0,
+        rotation: 0.0,
+    };
+    world.update();
+    let (start, end) = shaft(&world);
+    assert_eq!(
+        (start, end),
+        (ORIGIN + (5.0, 0.0), ORIGIN + (25.0, 0.0))
+    );
+    let list = paint(&world);
+    let Some(Item::Segment { stroke, .. }) = list.items().next()
+    else {
+        panic!("a segment");
+    };
+    assert_eq!(stroke.style.width, 1.0);
+}
+
+#[test]
+fn trimmed_paths_are_kept_until_their_shape_changes() {
+    let mut world = World::new();
+    let mut geometry = kurbo::BezPath::new();
+    geometry.move_to((0.0, 0.0));
+    geometry.line_to((10.0, 0.0));
+    geometry.line_to((10.0, 10.0));
+    let first = world.add(Path::new(geometry.clone()));
+    let second = world.add(Path::new(geometry));
+    world[second].end = 0.5;
+    world.update();
+    let mut painter = Painter::default();
+    let visible = |painter: &mut Painter, world: &World| {
+        let mut list = DisplayList::new();
+        painter.paint(world, VIEW, &mut list);
+        list.items()
+            .filter_map(|item| match item {
+                Item::Path { geometry, .. } => Some(geometry.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = visible(&mut painter, &world);
+    assert_eq!(before.len(), 2);
+    let again = visible(&mut painter, &world);
+    assert!(Arc::ptr_eq(&before[1], &again[1]), "reused");
+
+    // Removing the first moves the second into its row: the cache
+    // notices the different path rather than drawing the old one.
+    world.remove(first);
+    world.update();
+    let after = visible(&mut painter, &world);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].elements().len(), 2, "half the path");
+}
+
+#[test]
+fn the_camera_follows_its_target_without_turning_with_it() {
+    let mut world = World::new();
+    let dot = world.add(Circle::new(2.0));
+    *world.transform_mut(dot).unwrap() = Transform {
+        position: Point::new(30.0, 10.0),
+        scale: 3.0,
+        rotation: 1.0,
+    };
+    world.camera_mut().target = Some(dot.into());
+    world.update();
+    let list = paint(&world);
+    let Some(Item::Circle { transform, .. }) = list.items().next()
+    else {
+        panic!("a circle");
+    };
+    // The followed object sits at the centre of the view.
+    assert!((transform * Point::ZERO - ORIGIN).hypot() < 1e-9);
+    world.clear_changes();
+    *world.background_mut() = Color::BLACK;
+    assert!(world.is_changed());
+}
+
+fn paint(world: &World) -> DisplayList {
+    let mut list = DisplayList::new();
+    Painter::default().paint(world, VIEW, &mut list);
+    list
+}
+
+#[test]
+fn draws_in_tree_order_with_inherited_transform_and_opacity() {
+    let mut world = World::new();
+    let group = world.add(Group);
+    let late = world.add(Circle::new(3.0));
+    let child = world.add_to(group, Rectangle::new(10.0, 20.0));
+    world.transform_mut(group).unwrap().position.x = 50.0;
+    *world.opacity_mut(group).unwrap() = 0.5;
+    world.update();
+    let list = paint(&world);
+    let items: Vec<Item<'_>> = list.items().collect();
+    assert_eq!(items.len(), 2);
+    let Item::Rect {
+        transform,
+        shape,
+        paint,
+    } = items[0]
+    else {
+        panic!("the child is drawn first, right after its group");
+    };
+    // The canvas origin is the view's centre; the group moved it 50 right.
+    assert_eq!(transform * Point::ZERO, Point::new(150.0, 50.0));
+    assert_eq!(shape.width(), 10.0);
+    assert_eq!(paint.fill.unwrap().components[3], 0.5);
+    assert!(matches!(items[1], Item::Circle { .. }));
+    let _ = (late, child);
+}
+
+/// The radii of the circles painted, in order.
+fn radii(world: &World) -> Vec<f64> {
+    paint(world)
+        .items()
+        .filter_map(|item| match item {
+            Item::Circle { shape, .. } => Some(shape.radius),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_hidden_object_hides_its_subtree_and_returns_in_place() {
+    let mut world = World::new();
+    world.add(Circle::new(1.0));
+    let group = world.add(Group);
+    let inner = world.add_to(group, Circle::new(2.0));
+    world.add_to(inner, Circle::new(3.0));
+    world.add(Circle::new(4.0));
+    world.hide(group);
+    world.update();
+    assert_eq!(radii(&world), [1.0, 4.0]);
+    assert_eq!(world.is_hidden(group), Some(true));
+    assert_eq!(world.is_hidden(inner), Some(false));
+
+    // Moved while hidden, it comes back where it now is.
+    world.transform_mut(group).unwrap().position.x = 10.0;
+    world.update();
+    world.show(group);
+    assert!(world.is_changed() && !world.is_current());
+    world.update();
+    assert_eq!(radii(&world), [1.0, 2.0, 3.0, 4.0]);
+    let x = world.world_transform(inner).unwrap() * Point::ZERO;
+    assert_eq!(x.x, 10.0);
+
+    // Removal moves rows; whether each is shown moves with them.
+    world.remove(group);
+    assert_eq!(world.is_hidden(inner), None);
+    let late = world.add(Circle::new(5.0));
+    world.hide(late);
+    world.update();
+    assert_eq!(radii(&world), [1.0, 4.0]);
+}
+
+#[test]
+fn a_rectangle_scales_its_size_but_not_its_stroke() {
+    let mut world = World::new();
+    let bar = world
+        .add(Rectangle::new(10.0, 10.0).stroke(Color::BLACK, 2.0));
+    world.transform_mut(bar).unwrap().scale = 3.0;
+    world.update();
+    let list = paint(&world);
+    let Some(Item::Rect { shape, paint, .. }) = list.items().next()
+    else {
+        panic!("one rectangle");
+    };
+    assert_eq!(shape.width(), 30.0);
+    assert_eq!(paint.stroke.unwrap().style.width, 2.0);
+}
+
+#[test]
+fn invisible_objects_draw_nothing() {
+    let mut world = World::new();
+    let dot = world.add(Circle::new(3.0));
+    world.add(Circle::new(0.0));
+    *world.opacity_mut(dot).unwrap() = 0.0;
+    world.update();
+    assert_eq!(paint(&world).len(), 0);
+}
+
+#[test]
+#[should_panic(expected = "call World::update")]
+fn painting_a_changed_world_without_updating_panics() {
+    let mut world = World::new();
+    world.add(Circle::new(3.0));
+    paint(&world);
+}

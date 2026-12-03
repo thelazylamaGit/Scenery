@@ -1,0 +1,52 @@
+# scenery_2d
+
+A standalone 2D world and painter, with no MotionGfx dependency. Objects live
+in typed tables under a node hierarchy. `Id<K>` is a Copy, generational ID;
+removing an object invalidates its ID. `hide`/`show` preserve IDs, data and
+hierarchy for timeline lifetimes.
+
+```rust
+use kurbo::Size;
+use scenery_2d::{Circle, Painter, Text, Transform, World};
+use scenery_render::{DisplayList, View};
+use scenery_text::TextRange;
+
+let mut world = World::new();
+let dot = world.add(Circle::new(12.0));
+*world.transform_mut(dot).unwrap() = Transform::at((100.0, 0.0));
+let title = world.add(Text::new("Make words move.").font_size(72.0));
+let words = world[title].select(
+    TextRange::find("Make words move.", "words", 0).unwrap(),
+);
+world[title].selection_mut(words).opacity = 0.5;
+world.update();
+
+let size = Size::new(800.0, 600.0);
+let view = View { viewport: size, canvas: size, scale_factor: 1.0 };
+let mut frame = DisplayList::new();
+Painter::default().paint(&world, view, &mut frame);
+```
+
+Kinds are Rectangle, Circle, Triangle, Chevron, Path, Line, Group and Text.
+Line tips are styles of their line. Shared node properties are transform,
+opacity and visibility; kind fields are plain data lent through `get_mut` or
+indexing. Writes mark change bits. Call `update` before painting to refresh
+hierarchy, inherited transforms/opacity and text layout. Use `is_changed` and
+`clear_changes` to track whether consumers need another frame.
+
+Text keeps its shaped layout in its row; the world creates its font system
+only when needed. `fonts_mut()` registers fonts. Layout changes reshape;
+fill, stroke and selection paint changes reuse the layout. Selections expose
+fill, opacity and a transform about their centre. Overlaps multiply opacity,
+nest shorter selections inside longer ones and use the latest colour.
+The outline is painted behind the fill.
+
+Keep a Painter per view to reuse geometry caches. It borrows the World and
+paints into any `scenery_render::Sink`. Display lists can be replayed into
+the Vello, Vello CPU or wgpu backends. Scenery owns no animation clock or
+timeline; the MotionGfx integration is planned separately.
+
+The existing MotionGfx examples remain the usage reference for authoring
+until they migrate. The standalone simulation example is still pending.
+See [storage and text decisions](../../docs/scenery-2d.md) for measurements
+and current limitations.

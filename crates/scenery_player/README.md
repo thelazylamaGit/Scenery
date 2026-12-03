@@ -1,0 +1,41 @@
+# Scenery Player
+
+A native window that plays a `scenery_render::Movie`: anything with a
+duration, a background colour and a way to paint itself at a given time.
+`Window::new(title, canvas_size).run(movie)` fits the logical canvas into the
+window and paints the movie at the clock's time into each frame through
+`scenery_render_vello::Recorder`. Any animation system can supply the movie;
+MotionGfx scenes do through `motiongfx_2d::PaintedScene`.
+
+Two backends draw the preview, chosen in code with `Window::backend`.
+`Backend::Wgpu` (the default) draws simple shapes with
+`scenery_render_wgpu`'s instanced pipeline and the rest through Vello;
+`Backend::Vello` draws everything with Vello.
+Both come through the Vello dependency the host already has, so neither
+adds to an example's compile time beyond its own small crate. A custom
+`VelloDemo` takes part by painting into a display list in `paint_list`;
+otherwise it is drawn by `rebuild_scene` alone with either backend. Duration comes from
+the track, including waits; the current preview requires a nonzero duration.
+
+The existing play/pause and scrub controls are shared with all examples:
+Space toggles playback, the bottom bar supports click/drag seeking, arrows
+step by 250ms, and Home/End seek to the endpoints. Seeking pauses playback.
+
+With the `audio` feature, `Window::new(..).audio(score).run(movie)` plays a
+`scenery_audio::Score` through the default output device. Sound follows the clock: it plays while time moves,
+continues across loop wraps and ping-pong turns, and stops on a pause, seek
+or focus loss; resuming starts only events after the new time. Moving
+backwards, the score plays mirrored: each event starts when the playhead
+reaches its end, so notes come in reverse order but each sounds forwards.
+At the natural end of a single play, the last notes ring out. If no device
+can be opened, the preview runs silently and prints why to stderr. The
+sound itself (scheduling, voices, the device stream) lives in
+`scenery_audio`; this crate only connects its `Player` to the clock. Other hosts
+driving the same `Playback` clock (such as `zgui_editor`) use the public
+`audio::AudioSync` for the same behaviour.
+
+`VelloDemo` and `VelloWinitApp` remain available for custom immediate drawing
+and procedural demonstrations. Their playback clock is independent of an
+animation timeline. No editor or alternate timeline compiler is introduced.
+The legacy `labels::draw` helper is re-exported from the Vello crate's
+temporary lettering renderer; new authored scenes should use `Text` objects.

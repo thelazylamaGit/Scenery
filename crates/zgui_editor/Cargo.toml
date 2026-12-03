@@ -1,0 +1,33 @@
+[package]
+name = "zgui_editor"
+description = "A zgui editor window for previewing and scrubbing Scenery movies."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Play a score (`Window::audio`) through the default output device.
+audio = ["scenery_player/audio", "dep:scenery_audio"]
+
+[dependencies]
+scenery_audio = { workspace = true, optional = true }
+scenery_render = { workspace = true }
+# Draws the preview: simple shapes instanced, the rest with zgui's Vello renderer.
+scenery_render_wgpu = { workspace = true }
+# The playback clock and audio sync the winit preview uses.
+scenery_player = { workspace = true }
+vello = { workspace = true }
+zgui = { workspace = true }
+zgui-ui = { workspace = true }
+zgui-ui-icons = { workspace = true }
+# Where popovers open; zgui-ui doesn't re-export it.
+zgui-ui-primitives = { workspace = true }
+zgui-ui-tokens = { workspace = true }
+
+[dev-dependencies]
+# Drives the timeline in tests with no window or graphics device.
+zgui-platform-headless = { workspace = true }
+
+[lints]
+workspace = true

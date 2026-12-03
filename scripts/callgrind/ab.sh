@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Instruction counts for a change: a gungraun harness built against a
+# committed revision ("before") and the working tree ("after"), compared.
+#
+# Counts are deterministic, so unlike wall-clock benches there is no
+# machine noise to average away: any difference is real. Run inside WSL
+# (Valgrind is Linux-only); from Git Bash or PowerShell:
+#
+#   wsl -d Ubuntu -- bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh \
+#       world HEAD scripts/callgrind/scenery_2d scenery_2d scenery_render
+#
+# Arguments: a name for this comparison, the "before" revision, the harness
+# directory (a package using `workspace = true` dependencies), then the
+# crates it needs. For a crate renamed during the comparison, pass
+# `old_name:new_name`.
+# A revision of `-` only runs the working tree, for a
+# harness that compares two implementations side by side. Extra gungraun
+# arguments go in GUNGRAUN_ARGS, e.g. a filter. Each side builds in its own target directory: a shared one lets
+# Cargo reuse one side's binary for the other.
+#
+# Needs valgrind and `cargo install gungraun-runner --version 0.20.1`.
+set -euo pipefail
+
+# One codegen unit per crate: otherwise how rustc partitions a crate into
+# units (and so what it inlines) shifts when unrelated code changes, and
+# unchanged functions report different counts.
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+
+if [ $# -lt 4 ]; then
+    sed -n '2,18p' "$0"
+    exit 1
+fi
+name=$1 before=$2 harness=$3
+shift 3
+crates=("$@")
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+root=$HOME/mgfx-ab/$name
+git=(git -c safe.directory='*' -C "$repo")
+
+# A workspace holding only the needed crates and the harness, with the
+# repository's dependency versions and lock file.
+prepare() {
+    local side=$1 dir=$root/$1
+    local crate
+    local -a selected=()
+    for crate in "${crates[@]}"; do
+        if [ "$side" = before ]; then
+            selected+=("${crate%%:*}")
+        else
+            selected+=("${crate##*:}")
+        fi
+    done
+    rm -rf "$dir"
+    mkdir -p "$dir/crates"
+    if [ "$side" = before ]; then
+        "${git[@]}" archive "$before" Cargo.toml Cargo.lock \
+            "${selected[@]/#/crates/}" | tar -x -C "$dir"
+    else
+        cp "$repo/Cargo.toml" "$repo/Cargo.lock" "$dir/"
+        for crate in "${selected[@]}"; do
+            cp -r "$repo/crates/$crate" "$dir/crates/"
+        done
+    fi
+    cp -r "$repo/$harness" "$dir/bench"
+    # A crate move can change imports without changing the measured workload.
+    if [ -f "$dir/bench/Cargo.$side.toml" ]; then
+        cp "$dir/bench/Cargo.$side.toml" "$dir/bench/Cargo.toml"
+    fi
+    python3 - "$dir/Cargo.toml" <<'EOF'
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+text = re.sub(r"(?ms)^members = \[.*?\]\n", 'members = ["crates/*", "bench"]\n', text, count=1)
+text = re.sub(r"(?ms)^exclude = \[.*?\]\n", "", text, count=1)
+text = text.replace('"../../zgui/', '"/mnt/c/Files/Code/Rust/zgui/')
+open(path, "w").write(text)
+EOF
+}
+
+package=$(tr -d '\r' < "$repo/$harness/Cargo.toml" |
+    sed -n 's/^name = "\(.*\)"/\1/p' | head -1)
+run() {
+    local side=$1
+    shift
+    (cd "$root/$side" &&
+        CARGO_PROFILE_BENCH_DEBUG=line-tables-only CARGO_TARGET_DIR=$root/target-$side cargo bench -q -p "$package" -- \
+            --home="$root/results" ${GUNGRAUN_ARGS:-} "$@")
+}
+
+prepare after
+if [ "$before" = - ]; then
+    run after
+    exit
+fi
+prepare before
+echo "== before ($before)"
+run before --save-baseline=before
+echo "== after (working tree)"
+run after --baseline=before

@@ -1,0 +1,294 @@
+//! [`World`]: every object of a 2D scene.
+//!
+//! The world's methods are grouped by what they touch: this module adds,
+//! removes and reaches objects; `properties` their transforms, opacity
+//! and visibility; `hierarchy` their parents and order; `update` the
+//! computed values and change tracking; `view` the camera and background.
+
+mod hierarchy;
+mod nodes;
+mod properties;
+mod update;
+mod view;
+
+use core::ops::{Index, IndexMut};
+
+use kurbo::Affine;
+use peniko::Color;
+use scenery_text::FontSystem;
+
+use crate::kinds::{Draws, Kind, Kinds};
+use crate::storage::{Id, Tree};
+use crate::{Camera, Transform};
+use nodes::Nodes;
+
+/// Any object, whatever its kind: what a parent, a group member or a
+/// transform belongs to. Every `Id<K>` converts into one.
+pub type NodeId = Id<Node>;
+
+/// The kind of [`NodeId`]: an object of any kind.
+#[derive(Debug)]
+pub enum Node {}
+
+impl<K: Kind> From<Id<K>> for NodeId {
+    fn from(id: Id<K>) -> Self {
+        id.cast()
+    }
+}
+
+/// Every object of a 2D scene, in a hierarchy: each has a transform and
+/// an opacity relative to its parent, and its kind's own data (a
+/// rectangle's size and colours, a circle's radius).
+///
+/// Change objects directly, then call [`update`](Self::update) before
+/// painting, which recomputes transforms and the drawing order where
+/// anything changed. Every write is recorded, so a painter or renderer can
+/// skip what didn't change; [`clear_changes`](Self::clear_changes) once
+/// they have been read.
+///
+/// An ID outlives its object. Methods that read an object return `None`
+/// once it has been removed, and [`remove`](Self::remove) returns whether
+/// it was there; methods that change one, such as
+/// [`set_parent`](Self::set_parent) or [`hide`](Self::hide), panic, since
+/// changing a removed object is a mistake in the code that kept its ID.
+///
+/// # Examples
+///
+/// ```
+/// use scenery_2d::{Circle, Group, Rectangle, Transform, World};
+///
+/// let mut world = World::new();
+/// let row = world.add(Group);
+/// let bar = world.add_to(row, Rectangle::new(20.0, 80.0));
+/// let dot = world.add(Circle::new(5.0));
+///
+/// world.transform_mut(row).unwrap().position.x = 100.0;
+/// world[bar].size.height = 120.0;
+/// world.update();
+/// assert_eq!(world.world_transform(bar), Some(Transform::at((100.0, 0.0)).affine()));
+/// assert_eq!(world.parent(dot), None);
+/// ```
+#[derive(Debug, Clone)]
+pub struct World {
+    tree: Tree,
+    nodes: Nodes,
+    kinds: Kinds,
+    camera: Camera,
+    background: Color,
+    /// Whether the camera or background changed since `clear_changes`.
+    view_changed: bool,
+    /// Made when the first text needs laying out.
+    fonts: Option<Box<FontSystem>>,
+    /// Whether a text may need laying out again: one was added or
+    /// written, or fonts were registered.
+    texts_stale: bool,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self {
+            tree: Tree::default(),
+            nodes: Nodes::default(),
+            kinds: Kinds::default(),
+            camera: Camera::default(),
+            background: Self::DEFAULT_BACKGROUND,
+            view_changed: false,
+            fonts: None,
+            texts_stale: false,
+        }
+    }
+}
+
+/// One object as painting sees it, in drawing order.
+pub(crate) struct Drawn<'w> {
+    /// Which kind table, and which row of it, draws the object.
+    pub draws: Draws,
+    /// The parent's world transform; `None` for a top-level object.
+    pub parent: Option<&'w Affine>,
+    /// The object's transform relative to its parent.
+    pub local: &'w Transform,
+    /// The opacity it draws with, its ancestors' included.
+    pub opacity: f64,
+}
+
+impl World {
+    /// An empty world.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds `object` at the top level, drawn after everything added so far.
+    pub fn add<K: Kind>(&mut self, object: K) -> Id<K> {
+        self.insert(None, object)
+    }
+
+    /// Adds `object` as `parent`'s last child: it moves, turns, scales and
+    /// fades with `parent`, and is drawn after `parent`'s other children.
+    ///
+    /// # Panics
+    ///
+    /// If `parent` has been removed.
+    #[track_caller]
+    pub fn add_to<K: Kind>(
+        &mut self,
+        parent: impl Into<NodeId>,
+        object: K,
+    ) -> Id<K> {
+        let parent = parent.into();
+        assert!(
+            self.contains(parent),
+            "adding a child to {parent:?}, which has been removed"
+        );
+        self.insert(Some(parent.index), object)
+    }
+
+    fn insert<K: Kind>(
+        &mut self,
+        parent: Option<u32>,
+        object: K,
+    ) -> Id<K> {
+        let (index, generation, _) = self.tree.insert(parent);
+        let draws = K::insert(&mut self.kinds, index, object);
+        self.texts_stale |= K::SHAPED;
+        self.nodes.push(draws);
+        Id::new(index, generation)
+    }
+
+    /// Removes `id` and everything under it. Returns whether it was there.
+    pub fn remove(&mut self, id: impl Into<NodeId>) -> bool {
+        let Some(row) = self.row(id.into()) else {
+            return false;
+        };
+        let mut doomed = std::mem::take(&mut self.nodes.rows);
+        self.tree.subtree(row, &mut doomed);
+        // By slot, since removing a row moves another into it; backwards,
+        // so children go before their parent.
+        for row in &mut doomed {
+            *row = self.tree.slot(*row);
+        }
+        for &slot in doomed.iter().rev() {
+            self.remove_row(self.tree.row_of(slot));
+        }
+        self.nodes.rows = doomed;
+        true
+    }
+
+    #[inline]
+    fn remove_row(&mut self, row: u32) {
+        if let Some((node, draws)) =
+            self.kinds.remove(self.nodes.draws[row as usize])
+        {
+            self.nodes.draws[self.tree.row_of(node) as usize] = draws;
+        }
+        self.tree.swap_remove(row);
+        self.nodes.swap_remove(row);
+    }
+
+    /// Whether `id` is still in the world.
+    pub fn contains(&self, id: impl Into<NodeId>) -> bool {
+        self.row(id.into()).is_some()
+    }
+
+    /// How many objects the world holds, groups included.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.tree.len()
+    }
+
+    /// Whether the world holds no objects.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// `id`'s own data, if it is still in the world.
+    #[inline]
+    #[must_use]
+    pub fn get<K: Kind>(&self, id: Id<K>) -> Option<&K> {
+        let row = self.row(id.cast())?;
+        K::get(&self.kinds, self.nodes.draws[row as usize])
+    }
+
+    /// `id`'s own data, mutably, if it is still in the world. Marks it
+    /// changed.
+    #[inline]
+    pub fn get_mut<K: Kind>(&mut self, id: Id<K>) -> Option<&mut K> {
+        let row = self.row(id.cast())?;
+        self.texts_stale |= K::SHAPED;
+        K::get_mut(&mut self.kinds, self.nodes.draws[row as usize])
+    }
+
+    /// The row `id` is stored in, if it is still in the world.
+    #[inline]
+    fn row(&self, id: NodeId) -> Option<u32> {
+        self.tree.row(id.index, id.generation)
+    }
+
+    /// The row `id` is stored in.
+    ///
+    /// # Panics
+    ///
+    /// If `id` has been removed, naming what was being `done` to it.
+    #[inline]
+    #[track_caller]
+    fn existing_row(&self, id: NodeId, done: &str) -> u32 {
+        match self.row(id) {
+            Some(row) => row,
+            None => removed(id, done),
+        }
+    }
+
+    /// Every object to paint, in drawing order: shown, with shown
+    /// ancestors, and not a group.
+    pub(crate) fn drawn(&self) -> impl Iterator<Item = Drawn<'_>> {
+        let nodes = &self.nodes;
+        nodes.drawn.iter().map(move |&row| {
+            let r = row as usize;
+            Drawn {
+                draws: nodes.draws[r],
+                parent: self.tree.parent(row).map(|parent| {
+                    &nodes.world[self.tree.row_of(parent) as usize]
+                }),
+                local: &nodes.local[r],
+                opacity: nodes.total_opacity[r],
+            }
+        })
+    }
+
+    /// Every kind's table, for painting what [`drawn`](Self::drawn)
+    /// names.
+    pub(crate) fn kinds(&self) -> &Kinds {
+        &self.kinds
+    }
+}
+
+/// Panics for a change to a removed object. Kept out of line so the
+/// accessors that check for one stay small enough to inline.
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn removed(id: NodeId, done: &str) -> ! {
+    panic!("{done} {id:?}, which has been removed")
+}
+
+impl<K: Kind> Index<Id<K>> for World {
+    type Output = K;
+
+    #[track_caller]
+    fn index(&self, id: Id<K>) -> &K {
+        self.get(id)
+            .unwrap_or_else(|| panic!("{id:?} has been removed"))
+    }
+}
+
+impl<K: Kind> IndexMut<Id<K>> for World {
+    #[track_caller]
+    fn index_mut(&mut self, id: Id<K>) -> &mut K {
+        self.get_mut(id)
+            .unwrap_or_else(|| panic!("{id:?} has been removed"))
+    }
+}
+
+#[cfg(test)]
+mod tests;

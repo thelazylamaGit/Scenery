@@ -1,0 +1,17 @@
+[package]
+name = "scenery_render"
+description = "What a 2D frame draws: the paint sink and the display list."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+
+[features]
+# A frame with one of every kind of item, for backend crates' tests.
+test-util = []
+
+[lints]
+workspace = true

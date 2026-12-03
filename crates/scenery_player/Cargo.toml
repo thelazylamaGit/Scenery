@@ -1,0 +1,22 @@
+[package]
+name = "scenery_player"
+description = "A Winit window that plays Scenery movies with Vello, with playback controls."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Play a score (`Window::audio`) through the default output device.
+audio = ["dep:scenery_audio", "scenery_audio/cpal"]
+
+[dependencies]
+scenery_audio = { workspace = true, optional = true }
+scenery_render = { workspace = true }
+scenery_render_vello = { workspace = true }
+scenery_render_wgpu = { workspace = true }
+vello = { workspace = true }
+winit = { workspace = true }
+pollster = { workspace = true }
+
+[lints]
+workspace = true

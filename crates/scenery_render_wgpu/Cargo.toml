@@ -1,0 +1,30 @@
+[package]
+name = "scenery_render_wgpu"
+description = "Draws scenery_render frames with instanced wgpu pipelines, and Vello for the rest."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scenery_render = { workspace = true }
+# Records the Vello runs; Vello also supplies wgpu, so both share a version.
+scenery_render_vello = { workspace = true }
+vello = { workspace = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+scenery_render = { workspace = true, features = ["test-util"] }
+pollster = { workspace = true }
+# Writes the comparison frames when MGFX_CAPTURE is set.
+png = "0.18"
+# Validates the composed WGSL in tests, without a GPU; wgpu's own version.
+naga = { version = "30", features = ["wgsl-in"] }
+
+[[bench]]
+name = "frames"
+harness = false
+
+[lints]
+workspace = true

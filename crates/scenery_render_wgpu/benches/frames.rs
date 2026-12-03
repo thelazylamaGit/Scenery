@@ -1,0 +1,428 @@
+//! Frame cost of the wgpu backend against Vello alone, on this machine's
+//! GPU, printed as a table:
+//!
+//! - **CPU:** the time of one frame's drawing call, waiting for the GPU
+//!   after each frame so frames don't overlap.
+//! - **Frame:** frames drawn back to back with one wait at the end, divided
+//!   by their number: the cost per frame of whichever of the CPU and GPU is
+//!   slower, which is what decides the frame rate.
+//!
+//! Run pinned to the performance cores:
+//!   ./scripts/bench.ps1 -p scenery_render_wgpu --bench frames
+//!
+//! The Vello side records the list into a `vello::Scene` and renders it,
+//! which is what a host drawing with Vello does each frame; painting the
+//! scene's objects (the same for both) is not included.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kurbo::{
+    Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
+};
+use peniko::Color;
+use scenery_render::{DisplayList, Paint, Sink, StrokePaint};
+use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
+use vello::wgpu;
+
+const WIDTH: u32 = 1920;
+const HEIGHT: u32 = 1080;
+const BACKGROUND: Color = Color::from_rgb8(28, 28, 46);
+const WARMUP: usize = 10;
+const FRAMES: usize = 60;
+
+struct Gpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    vello: vello::Renderer,
+}
+
+fn gpu() -> Option<Gpu> {
+    let instance = wgpu::Instance::new(
+        wgpu::InstanceDescriptor::new_without_display_handle(),
+    );
+    let adapter = pollster::block_on(
+        instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default()),
+    )
+    .ok()?;
+    let info = adapter.get_info();
+    eprintln!("adapter: {} ({:?})", info.name, info.backend);
+    let (device, queue) = pollster::block_on(
+        adapter.request_device(&wgpu::DeviceDescriptor::default()),
+    )
+    .ok()?;
+    let vello = vello::Renderer::new(
+        &device,
+        vello::RendererOptions {
+            use_cpu: false,
+            antialiasing_support: vello::AaSupport::area_only(),
+            num_init_threads: None,
+            pipeline_cache: None,
+        },
+    )
+    .ok()?;
+    Some(Gpu {
+        device,
+        queue,
+        vello,
+    })
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Backend {
+    Vello,
+    Wgpu,
+}
+
+/// What drawing a scene one way costs.
+struct Cost {
+    /// The median CPU time of one frame's drawing call.
+    cpu: Duration,
+    /// The time per frame when frames are drawn back to back.
+    frame: Duration,
+}
+
+fn median(mut values: Vec<Duration>) -> Duration {
+    values.sort();
+    values[values.len() / 2]
+}
+
+/// Draws `list` with one backend, reusing everything that a host would
+/// keep between frames.
+struct Drawer {
+    backend: Backend,
+    view: wgpu::TextureView,
+    renderer: Renderer,
+    scene: vello::Scene,
+}
+
+impl Drawer {
+    fn new(gpu: &Gpu, backend: Backend) -> Self {
+        let texture =
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("frame"),
+                size: wgpu::Extent3d {
+                    width: WIDTH,
+                    height: HEIGHT,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: TARGET_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::STORAGE_BINDING,
+                view_formats: &[],
+            });
+        Self {
+            backend,
+            view: texture
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+            renderer: Renderer::new(&gpu.device),
+            scene: vello::Scene::new(),
+        }
+    }
+
+    fn draw(&mut self, gpu: &mut Gpu, list: &DisplayList) {
+        match self.backend {
+            Backend::Vello => {
+                self.scene.reset();
+                list.replay(
+                    &mut scenery_render_vello::Recorder::new(
+                        &mut self.scene,
+                    ),
+                );
+                gpu.vello
+                    .render_to_texture(
+                        &gpu.device,
+                        &gpu.queue,
+                        &self.scene,
+                        &self.view,
+                        &vello::RenderParams {
+                            base_color: BACKGROUND,
+                            width: WIDTH,
+                            height: HEIGHT,
+                            antialiasing_method:
+                                vello::AaConfig::Area,
+                        },
+                    )
+                    .expect("vello draws");
+            }
+            Backend::Wgpu => {
+                self.renderer
+                    .render(
+                        &gpu.device,
+                        &gpu.queue,
+                        &mut gpu.vello,
+                        Frame {
+                            list,
+                            background: BACKGROUND,
+                            overlay: None,
+                        },
+                        Target {
+                            view: &self.view,
+                            width: WIDTH,
+                            height: HEIGHT,
+                        },
+                    )
+                    .expect("the wgpu backend draws");
+            }
+        }
+    }
+}
+
+fn wait(gpu: &Gpu) {
+    gpu.device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        })
+        .expect("the GPU finishes");
+}
+
+fn measure(
+    gpu: &mut Gpu,
+    list: &DisplayList,
+    backend: Backend,
+) -> Cost {
+    let mut drawer = Drawer::new(gpu, backend);
+    let mut cpu = Vec::with_capacity(FRAMES);
+    for frame in 0..WARMUP + FRAMES {
+        let start = Instant::now();
+        drawer.draw(gpu, list);
+        let elapsed = start.elapsed();
+        wait(gpu);
+        if frame >= WARMUP {
+            cpu.push(elapsed);
+        }
+    }
+    let start = Instant::now();
+    for _ in 0..FRAMES {
+        drawer.draw(gpu, list);
+    }
+    wait(gpu);
+    Cost {
+        cpu: median(cpu),
+        frame: start.elapsed() / FRAMES as u32,
+    }
+}
+
+// ---- Scenes ---------------------------------------------------------------
+
+fn fill(color: Color) -> Paint<'static> {
+    Paint {
+        fill: Some(color),
+        stroke: None,
+    }
+}
+
+fn hue(index: usize) -> Color {
+    let t = (index % 64) as f32 / 64.0;
+    Color::new([
+        0.3 + 0.7 * t,
+        0.9 - 0.6 * t,
+        0.4 + 0.3 * (1.0 - t),
+        1.0,
+    ])
+}
+
+fn curve(seed: usize, y: f64) -> Arc<BezPath> {
+    let offset = (seed % 7) as f64 * 40.0;
+    let mut path = BezPath::new();
+    path.move_to((0.0, y));
+    path.curve_to(
+        (500.0 + offset, y - 300.0),
+        (1300.0 - offset, y + 300.0),
+        (1920.0, y),
+    );
+    Arc::new(path)
+}
+
+/// Bars with outlines, some rounded, with curves drawn under and over them.
+fn bars(count: usize) -> DisplayList {
+    let outline = Stroke::new(2.0).with_join(Join::Miter);
+    let line = Stroke::new(3.0);
+    let mut list = DisplayList::new();
+    for index in 0..20 {
+        list.path(
+            Affine::IDENTITY,
+            &curve(index, 100.0 + index as f64 * 45.0),
+            Paint {
+                fill: None,
+                stroke: Some(StrokePaint {
+                    style: &line,
+                    color: Color::from_rgba8(255, 255, 255, 60),
+                }),
+            },
+        );
+    }
+    let columns = 100;
+    let width = 1800.0 / columns as f64;
+    for index in 0..count {
+        let column = index % columns;
+        let row = index / columns;
+        let height = 8.0 + ((index * 37) % 50) as f64;
+        let x = 60.0 + column as f64 * width;
+        let y = 1040.0 - row as f64 * 52.0;
+        list.rect(
+            Affine::translate((x, y)),
+            Rect::new(0.0, -height, width * 0.8, 0.0)
+                .to_rounded_rect(if index % 3 == 0 {
+                    3.0
+                } else {
+                    0.0
+                }),
+            Paint {
+                fill: Some(hue(index)),
+                stroke: Some(StrokePaint {
+                    style: &outline,
+                    color: Color::WHITE,
+                }),
+            },
+        );
+    }
+    for index in 0..20 {
+        list.path(
+            Affine::IDENTITY,
+            &curve(index + 3, 120.0 + index as f64 * 45.0),
+            Paint {
+                fill: None,
+                stroke: Some(StrokePaint {
+                    style: &line,
+                    color: Color::from_rgb8(255, 80, 80),
+                }),
+            },
+        );
+    }
+    list
+}
+
+/// Rectangles, circles and segments spread over the frame, rotated.
+fn shapes(count: usize) -> DisplayList {
+    let outline = Stroke::new(1.5);
+    let segment = Stroke::new(3.0).with_caps(Cap::Round);
+    let mut list = DisplayList::new();
+    let columns = (count as f64).sqrt().ceil() as usize;
+    let step_x = 1900.0 / columns as f64;
+    let step_y = 1060.0 / columns as f64;
+    for index in 0..count {
+        let x = 10.0 + (index % columns) as f64 * step_x;
+        let y = 10.0 + (index / columns) as f64 * step_y;
+        let at = Affine::translate((x, y))
+            * Affine::rotate(index as f64 * 0.1);
+        let size = (step_x.min(step_y) * 0.4).max(1.0);
+        match index % 3 {
+            0 => list.rect(
+                at,
+                Rect::new(-size, -size * 0.6, size, size * 0.6)
+                    .to_rounded_rect(size * 0.2),
+                Paint {
+                    fill: Some(hue(index)),
+                    stroke: Some(StrokePaint {
+                        style: &outline,
+                        color: Color::WHITE,
+                    }),
+                },
+            ),
+            1 => list.circle(
+                at,
+                Circle::new(Point::ZERO, size * 0.7),
+                fill(hue(index)),
+            ),
+            _ => list.segment(
+                at,
+                Line::new((-size, 0.0), (size, 0.0)),
+                StrokePaint {
+                    style: &segment,
+                    color: hue(index),
+                },
+            ),
+        }
+    }
+    list
+}
+
+/// Only curves: nothing the shape pipeline draws.
+fn curves(count: usize) -> DisplayList {
+    let line = Stroke::new(2.0);
+    let mut list = DisplayList::new();
+    for index in 0..count {
+        list.path(
+            Affine::IDENTITY,
+            &curve(index, 40.0 + (index % 100) as f64 * 10.0),
+            Paint {
+                fill: None,
+                stroke: Some(StrokePaint {
+                    style: &line,
+                    color: hue(index),
+                }),
+            },
+        );
+    }
+    list
+}
+
+/// Shapes and dashed paths stacked over each other, so every one needs its
+/// own layer: the worst case for splitting a frame between pipelines.
+fn alternating(pairs: usize) -> DisplayList {
+    let dashed = Stroke::new(4.0).with_dashes(0.0, [10.0, 6.0]);
+    let mut list = DisplayList::new();
+    for index in 0..pairs {
+        let at = Affine::translate((960.0, 540.0))
+            * Affine::rotate(index as f64 * 0.05);
+        list.rect(
+            at,
+            Rect::new(-400.0, -200.0, 400.0, 200.0)
+                .to_rounded_rect(0.0),
+            fill(hue(index).with_alpha(0.3)),
+        );
+        list.circle(
+            at,
+            Circle::new(Point::ZERO, 300.0),
+            Paint {
+                fill: None,
+                stroke: Some(StrokePaint {
+                    style: &dashed,
+                    color: hue(index + 7),
+                }),
+            },
+        );
+    }
+    list
+}
+
+fn main() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!("no GPU adapter; nothing measured");
+        return;
+    };
+    let scenes = [
+        ("2k bars, curves under and over", bars(2_000)),
+        ("10k simple shapes", shapes(10_000)),
+        ("50k simple shapes", shapes(50_000)),
+        ("500 curves, nothing instanced", curves(500)),
+        ("50 layers of shapes and dashes", alternating(50)),
+    ];
+    println!(
+        "{:<34} {:>11} {:>11} {:>11} {:>11}",
+        "scene (1920x1080)",
+        "Vello CPU",
+        "wgpu CPU",
+        "Vello frame",
+        "wgpu frame"
+    );
+    for (name, list) in &scenes {
+        let vello = measure(&mut gpu, list, Backend::Vello);
+        let wgpu = measure(&mut gpu, list, Backend::Wgpu);
+        let ms =
+            |d: Duration| format!("{:.3} ms", d.as_secs_f64() * 1e3);
+        println!(
+            "{name:<34} {:>11} {:>11} {:>11} {:>11}",
+            ms(vello.cpu),
+            ms(wgpu.cpu),
+            ms(vello.frame),
+            ms(wgpu.frame)
+        );
+    }
+}

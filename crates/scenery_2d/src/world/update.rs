@@ -1,0 +1,81 @@
+//! Bringing computed values up to date with what was written, and telling
+//! consumers what changed.
+
+use super::World;
+
+impl World {
+    /// Recomputes the drawing order, if the hierarchy changed, the
+    /// transforms and inherited opacities of objects written since the
+    /// last update and of everything under them, and the layout of texts
+    /// whose content or style changed.
+    pub fn update(&mut self) {
+        if self.texts_stale {
+            self.shape_texts();
+        }
+        if self.tree.update() || self.nodes.drawn_stale {
+            self.nodes.collect_drawn(&self.tree);
+        }
+        let moved = self.nodes.moved.len();
+        if moved == 0 {
+            return;
+        }
+        // Past an eighth of the rows, one pass in drawing order is
+        // cheaper than walking each written subtree.
+        if moved * 8 > self.tree.len() {
+            self.nodes.moved.clear();
+            self.nodes.propagate(&self.tree, self.tree.order());
+            return;
+        }
+        let mut rows = std::mem::take(&mut self.nodes.rows);
+        self.nodes.moved.drain_into(&mut rows);
+        // A subtree under another written row is recomputed twice, which
+        // is harmless: each node reads only its parent, recomputed first.
+        if let [row] = rows.as_slice() {
+            self.nodes
+                .propagate(&self.tree, self.tree.subtree_rows(*row));
+        } else {
+            self.nodes.propagate(
+                &self.tree,
+                rows.iter()
+                    .flat_map(|&row| self.tree.subtree_rows(row)),
+            );
+        }
+        self.nodes.rows = rows;
+    }
+
+    fn shape_texts(&mut self) {
+        let fonts = self.fonts.get_or_insert_with(Box::default);
+        // Laying out isn't a change of its own: the write that made
+        // it necessary was recorded.
+        for text in self.kinds.texts.rows_mut_untracked() {
+            text.shape(fonts);
+        }
+        self.texts_stale = false;
+    }
+
+    /// Whether anything was written since the last
+    /// [`clear_changes`](Self::clear_changes): nothing changed means
+    /// nothing needs drawing again.
+    #[must_use]
+    pub fn is_changed(&self) -> bool {
+        self.view_changed
+            || self.nodes.changes.any()
+            || self.kinds.any_changed()
+    }
+
+    /// Forgets which objects changed, once a painter or renderer has
+    /// caught up with them.
+    pub fn clear_changes(&mut self) {
+        self.view_changed = false;
+        self.nodes.changes.clear();
+        self.kinds.clear_changes();
+    }
+
+    /// Whether [`update`](Self::update) has run since the last change.
+    pub(crate) fn is_current(&self) -> bool {
+        self.nodes.moved.is_empty()
+            && !self.texts_stale
+            && !self.nodes.drawn_stale
+            && !self.tree.is_stale()
+    }
+}
