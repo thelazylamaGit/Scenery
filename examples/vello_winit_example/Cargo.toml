@@ -1,0 +1,41 @@
+[package]
+name = "vello_winit_example"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Open the examples in the zgui editor instead of the winit preview.
+zgui = ["dep:zgui_editor"]
+
+[dependencies]
+zgui_editor = { workspace = true, optional = true, features = ["audio"] }
+motiongfx_2d = { workspace = true }
+scenery_render_vello = { workspace = true }
+scenery_player = { workspace = true, features = ["audio"] }
+scenery_motiongfx = { workspace = true, features = ["fundsp"] }
+motiongfx = { workspace = true, default-features = true }
+peniko_motiongfx = { workspace = true }
+vello = { workspace = true }
+winit = { workspace = true }
+pollster = { workspace = true }
+
+[dev-dependencies]
+criterion = { version = "0.8", features = ["html_reports"] }
+# Fingerprinting vello encodings in the headless checks.
+bytemuck = "1"
+# Capturing frames on the CPU as PNG files in the headless checks.
+scenery_render_vello_cpu = { workspace = true }
+# Drawing the sorting scene on the GPU in the `sorting` bench.
+scenery_render = { workspace = true }
+scenery_render_wgpu = { workspace = true }
+png = "0.18"
+
+[[bench]]
+name = "sorting"
+harness = false
+
+[lints]
+workspace = true

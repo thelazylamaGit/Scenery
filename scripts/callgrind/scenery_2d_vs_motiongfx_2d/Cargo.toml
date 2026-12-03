@@ -1,0 +1,20 @@
+[package]
+name = "callgrind-scenery-2d-vs-motiongfx-2d"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kurbo = "0.13"
+motiongfx_2d = { workspace = true }
+scenery_2d = { workspace = true }
+scenery_render = { workspace = true }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "paint"
+harness = false
+
+[lints]

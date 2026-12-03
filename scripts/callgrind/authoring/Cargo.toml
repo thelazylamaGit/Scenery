@@ -1,0 +1,18 @@
+[package]
+name = "callgrind-authoring"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+motiongfx = { workspace = true, features = ["std"] }
+motiongfx_2d = { workspace = true }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "authoring"
+harness = false
+
+[lints]

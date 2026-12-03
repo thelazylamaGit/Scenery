@@ -1313,6 +1313,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "field_path"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8340120eb9b5bcf1f0ee2075acb5178697398e5a71ff2d7eb3a76aefc9ebf950"
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2281,6 +2287,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "motiongfx"
+version = "0.5.0"
+source = "git+https://github.com/thelazylamaGit/motiongfx?branch=main#fae6bbda0a4c2022444409debdb110cf52bab81a"
+dependencies = [
+ "field_path",
+ "hashbrown 0.17.1",
+ "indexmap",
+ "motiongfx_interp",
+ "nonempty",
+ "tracing",
+ "typarena",
+]
+
+[[package]]
+name = "motiongfx_2d"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "kurbo",
+ "motiongfx",
+ "peniko",
+ "peniko_motiongfx",
+ "scenery_2d",
+ "scenery_motiongfx",
+ "scenery_render",
+ "scenery_render_vello",
+ "scenery_text",
+ "vello",
+]
+
+[[package]]
+name = "motiongfx_interp"
+version = "0.5.0"
+source = "git+https://github.com/thelazylamaGit/motiongfx?branch=main#fae6bbda0a4c2022444409debdb110cf52bab81a"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2389,6 +2434,12 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+
+[[package]]
+name = "nonempty"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9737e026353e5cd0736f98eddae28665118eb6f6600902a7f50db585621fecb6"
 
 [[package]]
 name = "num-complex"
@@ -2977,6 +3028,15 @@ dependencies = [
  "kurbo",
  "linebender_resource_handle",
  "smallvec",
+]
+
+[[package]]
+name = "peniko_motiongfx"
+version = "0.5.0"
+source = "git+https://github.com/thelazylamaGit/motiongfx?branch=main#fae6bbda0a4c2022444409debdb110cf52bab81a"
+dependencies = [
+ "motiongfx",
+ "peniko",
 ]
 
 [[package]]
@@ -3602,6 +3662,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_motiongfx"
+version = "0.1.0"
+dependencies = [
+ "motiongfx",
+ "scenery_audio",
+]
+
+[[package]]
 name = "scenery_player"
 version = "0.1.0"
 dependencies = [
@@ -3978,6 +4046,12 @@ checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "sparse_map"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04e14c49a89ad051b56b5d28a99fac4d3e3cce3957d09c8d5a29afeb3d0e45e0"
 
 [[package]]
 name = "spirv"
@@ -4681,6 +4755,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
+name = "typarena"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "342613123370309e6e5852d54c0ef20b0edc104b96bd972f9c8d014c85062eda"
+dependencies = [
+ "hashbrown 0.16.1",
+ "indexmap",
+ "sparse_map",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4849,6 +4934,28 @@ dependencies = [
  "naga",
  "thiserror 2.0.21",
  "vello_encoding",
+]
+
+[[package]]
+name = "vello_winit_example"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "criterion",
+ "motiongfx",
+ "motiongfx_2d",
+ "peniko_motiongfx",
+ "png",
+ "pollster",
+ "scenery_motiongfx",
+ "scenery_player",
+ "scenery_render",
+ "scenery_render_vello",
+ "scenery_render_vello_cpu",
+ "scenery_render_wgpu",
+ "vello",
+ "winit",
+ "zgui_editor",
 ]
 
 [[package]]

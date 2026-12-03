@@ -6,8 +6,8 @@ resources, direct triggering, voices, mixing, neutral scores and device output.
 clock-driven playback. The old host still connects playback to its clock.
 Tested headlessly; not listened to through a device. See the
 [engine README](../crates/scenery_audio/README.md),
-[integration README](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/scenery_motiongfx/README.md) and
-[migration measurements](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/scenery-integration.md).
+[integration README](../crates/scenery_motiongfx/README.md) and
+[migration measurements](scenery-integration.md).
 
 ## Goal
 

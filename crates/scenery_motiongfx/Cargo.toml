@@ -1,0 +1,23 @@
+[package]
+name = "scenery_motiongfx"
+description = "MotionGfx authoring and audio integration for Scenery."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+audio = ["dep:scenery_audio"]
+fundsp = ["audio", "scenery_audio/fundsp"]
+rustysynth = ["audio", "scenery_audio/rustysynth"]
+symphonia = ["audio", "scenery_audio/symphonia"]
+cpal = ["audio", "scenery_audio/cpal"]
+
+[dependencies]
+# `diagnostics` reports dropped overlapping clips, turned into errors.
+motiongfx = { workspace = true, features = ["std", "diagnostics"] }
+scenery_audio = { workspace = true, optional = true }
+
+[lints]
+workspace = true

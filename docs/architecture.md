@@ -2,11 +2,13 @@
 
 Scenery is a set of crates for 2D motion graphics: a world of objects, text
 layout, a paint sink with interchangeable renderers, audio, and two hosts
-that play a `Movie`. It depends on no animation library. [MotionGfx](https://github.com/thelazylamaGit/motiongfx) (a separate
-repository) builds on it: `scenery_motiongfx` authors
-and samples scenes, and `motiongfx_2d::PaintedScene` makes a compiled scene a
-`Movie`. Dependencies run only from MotionGfx to Scenery;
-`scenery_render`'s independence test enforces it.
+that play a `Movie`. The engine depends on no animation library. Authoring
+with [MotionGfx](https://github.com/thelazylamaGit/motiongfx) (a git
+dependency on a fork) lives here too, in the crates named for it:
+`scenery_motiongfx` authors and samples scenes, and
+`motiongfx_2d::PaintedScene` makes a compiled scene a `Movie`; see
+[the authoring architecture](authoring-architecture.md). `scenery_render`'s
+independence test keeps every other crate free of MotionGfx.
 
 | Crate | Role |
 | --- | --- |

@@ -1,0 +1,35 @@
+[package]
+name = "motiongfx_2d"
+description = "Portable 2D objects and geometry for MotionGfx authoring."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+motiongfx = { workspace = true, features = ["std"] }
+scenery_motiongfx = { workspace = true }
+scenery_text = { workspace = true }
+peniko_motiongfx = { workspace = true }
+peniko = { workspace = true, features = ["std"] }
+kurbo = "0.13"
+scenery_render = { workspace = true }
+
+[dev-dependencies]
+# Tests compare Vello encodings of painted frames; the bench encodes too.
+scenery_render_vello = { workspace = true }
+vello = { workspace = true }
+criterion = { version = "0.8", features = ["html_reports"] }
+# Checks that scenery_2d paints what this crate paints, before the move.
+scenery_2d = { workspace = true }
+
+[[bench]]
+name = "authoring"
+harness = false
+
+[[bench]]
+name = "paint"
+harness = false
+
+[lints]
+workspace = true

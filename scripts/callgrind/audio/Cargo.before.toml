@@ -1,0 +1,21 @@
+[package]
+name = "callgrind-audio"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+default = []
+integration = []
+
+[dependencies]
+motiongfx = { workspace = true, features = ["std"] }
+motiongfx_authoring = { workspace = true }
+motiongfx_audio = { workspace = true, default-features = false }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "audio"
+harness = false

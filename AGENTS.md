@@ -1,17 +1,24 @@
 # Working on Scenery
 
 Read [docs/architecture.md](docs/architecture.md) before changing crate
-boundaries or the hosts; [docs/render.md](docs/render.md),
+boundaries or the hosts, and
+[docs/authoring-architecture.md](docs/authoring-architecture.md) and
+[docs/authoring-redesign.md](docs/authoring-redesign.md) before changing how
+animations are authored and compiled. [docs/render.md](docs/render.md),
 [docs/scenery-2d.md](docs/scenery-2d.md) and [docs/audio.md](docs/audio.md)
-hold the design records. Crate READMEs explain individual APIs.
+hold the engine's design records. Crate READMEs explain individual APIs;
+example source is the reference for working usage.
 
 ## Project direction
 
-- Scenery is built for motion graphics and timelines: a world that can be
-  changed and painted at any time, renderers behind one sink, and hosts that
-  play a `Movie`. It depends on no animation library. MotionGfx
-  (checked out at `../voxell/motiongfx`) builds on it; never add a MotionGfx dependency
-  here (`scenery_render`'s independence test checks).
+- Build a concise, strongly typed Rust motion-graphics authoring experience,
+  inspired by Motion Canvas and Manim: procedural code, reusable components,
+  and seeking through orchestrated animations.
+- The engine is built for motion graphics and timelines: a world that can
+  be changed and painted at any time, renderers behind one sink, and hosts
+  that play a `Movie`. Engine crates depend on no animation library; only
+  the crates named for MotionGfx (`scenery_motiongfx`, `motiongfx_2d`) and
+  the examples use MotionGfx (`scenery_render`'s independence test checks).
 - `scenery_text` owns font shaping/layout; `scenery_2d` the world, objects
   and painter; `scenery_render` the sink, the display list and `Movie`, and
   the `scenery_render_*` crates the backends; `scenery_audio` sound
@@ -19,22 +26,50 @@ hold the design records. Crate READMEs explain individual APIs.
 - `scenery_player` is the lightweight player that ships with an animation:
   keep it small in binary size and compile time, with no UI framework.
   `zgui_editor` is the main editor and may grow; it depends on the player,
-  never the reverse.
+  never the reverse. Keep window/GPU setup and playback controls out of
+  animation descriptions.
+- MotionGfx comes from [the fork](https://github.com/thelazylamaGit/motiongfx)
+  (checked out at `../voxell/motiongfx`). `scenery_motiongfx` owns the shared
+  scene, sampling and compiled-scene sound; `motiongfx_2d` keeps the current
+  graphics authoring until it moves onto `scenery_2d`, and its
+  `PaintedScene` makes a compiled canvas a `Movie`. Keep core's timeline,
+  interpolation, baking and sampling as the foundation; don't add a
+  competing timeline or evaluator. A change that needs core goes in the
+  fork, as its own upstreamable change.
+- Animations are values (`Animation`), combined with `chain`/`all`/`flow`/
+  `wait`/`marker` and passed to `scene.compile(..)`.
+- Prefer explicit object creation and understandable animated properties.
+  Short examples must still describe their objects, math, and animation;
+  hiding a demonstration behind an example-specific binding is not an API
+  gain.
 - Keep the API small. Improve the existing API before adding overlapping
-  alternatives. Remove what nothing uses. Future ideas in the docs are not
-  instructions to implement them.
+  alternatives, a general UI framework, ECS, or a new reactive framework.
+  Remove what nothing uses. Future ideas in the docs are not instructions
+  to implement them.
 - Only allocate what a case needs; check type sizes and per-item
   allocations when designing data structures.
-- Report misuse with the caller's file and line (`#[track_caller]`).
-- Measure before claiming a performance change. A/B CPU work by instruction
-  count: `scripts/callgrind/ab.sh` (callgrind in WSL; usage in the script)
-  builds a gungraun harness against a revision and the working tree, with
-  one codegen unit so unchanged code keeps its counts. Read per-function
-  counts before attributing a difference. Use Criterion through
-  `scripts/bench.ps1` only for effects counts can't show, against a
-  baseline saved in the same session.
 - Preserve user edits. Commit finished, verified work in focused commits;
   don't push unless asked.
+
+## Authoring and correctness
+
+- Reactive inputs are standalone `signal(..)`, `.map(..)`, `computed(..)`
+  and `computed!`. Prefer expression closures for simple math; explicit
+  `return` is welcome in multi-statement calculations.
+- Borrow named reusable signal/computed descriptions in builders; inline
+  temporaries can move. Explain ownership clearly to users new to Rust.
+- Preserve arbitrary-time sampling, including backward seeks.
+- Report mistakes with the caller's file and line: `#[track_caller]`
+  panics for misuse visible while building, collected `compile` errors for
+  problems found while compiling.
+- Measure before claiming a performance change (setup, sampling and
+  rendering are separate costs). A/B CPU work by instruction count:
+  `scripts/callgrind/ab.sh` (callgrind in WSL; usage in the script) builds
+  a gungraun harness against a revision and the working tree, with one
+  codegen unit so unchanged code keeps its counts. Read per-function counts
+  before attributing a difference. Use Criterion through `scripts/bench.ps1`
+  only for effects counts can't show, against a baseline saved in the same
+  session.
 
 ## Documentation
 
@@ -42,28 +77,36 @@ Follow the Rust API guidelines for doc comments: start with one sentence
 saying what the item does, document every public item, and add `# Panics`,
 `# Errors` and a short `# Examples` block on main entry points. Comments in
 code explain *why*. Performance notes and measurements belong in `docs/`.
-Update the architecture note and READMEs when a public API or limitation
+Update the architecture notes and READMEs when a public API or limitation
 changes.
+
+## Local overrides
+
+`.cargo/config.toml` (gitignored) may patch the zgui and MotionGfx git
+dependencies to sibling checkouts; see the README. The patch rewrites
+`Cargo.lock`, so commit the lock only as resolved without it.
 
 ## Verification
 
 ```sh
-cargo fmt -- --check  # `--all` would also walk a patched zgui checkout
+cargo fmt -- --check  # `--all` would also walk patched checkouts
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 cargo test --workspace --doc
-# Every audio backend and the hosts' audio feature:
+# Every audio backend, the hosts' audio feature and the examples in zgui:
 cargo clippy --workspace --all-features --all-targets -- -D warnings
 cargo test --workspace --all-features --all-targets
-cargo test -p scenery_audio --no-default-features --all-targets
+cargo test -p scenery_audio -p scenery_motiongfx --no-default-features --all-targets
 for F in fundsp rustysynth symphonia cpal; do
   cargo test -p scenery_audio --no-default-features --features $F --all-targets
+  cargo test -p scenery_motiongfx --no-default-features --features $F --all-targets
 done
 cargo doc --workspace --all-features --no-deps
 ```
 
-A change to a public API MotionGfx uses (`Movie`, `View`, `Sink`, the
-painter, scores, the hosts' `Window`) also needs MotionGfx's checks in
-`../voxell/motiongfx` (its AGENTS.md). Report whether windows were visually
-checked and whether audio was actually heard: compilation and offline
-renders are neither.
+A change that needs a MotionGfx core change is verified in both
+repositories (the fork's AGENTS.md). Every example has a headless
+build-and-sample test; avoid assertions that merely repeat an example's
+authored sequence. Report whether windows were visually checked and
+whether audio was actually heard: compilation and offline renders are
+neither.

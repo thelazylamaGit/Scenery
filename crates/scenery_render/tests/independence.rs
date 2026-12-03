@@ -1,6 +1,6 @@
-//! Scenery stays independent of any animation library: no crate in this
-//! workspace depends on a `motiongfx` crate. MotionGfx depends on Scenery,
-//! never the other way round.
+//! Scenery's engine stays independent of any animation library: only the
+//! crates named for MotionGfx (its authoring integration) depend on a
+//! `motiongfx` crate.
 
 use std::fs;
 use std::path::Path;
@@ -44,6 +44,9 @@ fn no_crate_depends_on_motiongfx() {
         let path = entry.expect("a readable folder entry").path();
         let name =
             path.file_name().unwrap_or_default().to_string_lossy();
+        if name.contains("motiongfx") {
+            continue;
+        }
         let manifest = fs::read_to_string(path.join("Cargo.toml"))
             .unwrap_or_else(|error| {
                 panic!("reading {name}'s manifest: {error}")
