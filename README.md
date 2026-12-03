@@ -14,9 +14,27 @@ implementing `scenery_render::Movie`.
 | [`scenery_player`](crates/scenery_player/README.md) | The lightweight window that plays a movie |
 | [`zgui_editor`](crates/zgui_editor/README.md) | The editor: a movie above a timeline, built with zgui |
 
-The editor needs the zgui fork checked out next to this repository
-(`../zgui`). MotionGfx, in `../voxell/motiongfx`, authors animations with
-these crates; its examples run in either host. See
+The editor uses a [zgui fork](https://github.com/thelazylamaGit/zgui)
+(branch `motiongfx`), fetched by Cargo. [MotionGfx](https://github.com/thelazylamaGit/motiongfx)
+authors animations with these crates; its examples run in either host. See
 [the architecture](docs/architecture.md).
+
+### Working on zgui too
+
+To build against a zgui checkout next to this repository instead of the
+pinned commit, create `.cargo/config.toml` (gitignored):
+
+```toml
+[patch."https://github.com/thelazylamaGit/zgui"]
+zgui = { path = "../zgui/crates/zgui" }
+zgui-ui = { path = "../zgui/crates/zgui-ui" }
+zgui-ui-icons = { path = "../zgui/crates/zgui-ui-icons" }
+zgui-ui-primitives = { path = "../zgui/crates/zgui-ui-primitives" }
+zgui-platform-headless = { path = "../zgui/crates/zgui-platform-headless" }
+zgui-ui-tokens = { path = "../zgui/crates/zgui-ui-tokens" }
+```
+
+The override also rewrites `Cargo.lock`. Push the zgui changes and run
+`cargo update -p zgui` without the override before committing it.
 
 Licensed under either of Apache License 2.0 or MIT, at your option.

@@ -73,8 +73,14 @@ prepare() {
     if [ -f "$dir/bench/Cargo.$side.toml" ]; then
         cp "$dir/bench/Cargo.$side.toml" "$dir/bench/Cargo.toml"
     fi
-    # Paths that leave the repository (sibling checkouts such as zgui, or
-    # Scenery for MotionGfx) are made absolute so they still resolve.
+    # The local override of the git dependencies (sibling checkouts), with
+    # its paths made absolute, so both sides build against the checkouts.
+    if [ -f "$repo/.cargo/config.toml" ]; then
+        mkdir -p "$dir/.cargo"
+        sed "s|path = \"\.\./|path = \"$repo/../|" "$repo/.cargo/config.toml" \
+            > "$dir/.cargo/config.toml"
+    fi
+    # Paths that leave the repository are made absolute so they still resolve.
     python3 - "$dir/Cargo.toml" "$repo" <<'EOF'
 import os, re, sys
 path, repo = sys.argv[1], sys.argv[2]

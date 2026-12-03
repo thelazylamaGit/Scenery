@@ -10,7 +10,7 @@ hold the design records. Crate READMEs explain individual APIs.
 - Scenery is built for motion graphics and timelines: a world that can be
   changed and painted at any time, renderers behind one sink, and hosts that
   play a `Movie`. It depends on no animation library. MotionGfx
-  (`../voxell/motiongfx`) builds on it; never add a MotionGfx dependency
+  (checked out at `../voxell/motiongfx`) builds on it; never add a MotionGfx dependency
   here (`scenery_render`'s independence test checks).
 - `scenery_text` owns font shaping/layout; `scenery_2d` the world, objects
   and painter; `scenery_render` the sink, the display list and `Movie`, and
@@ -48,7 +48,7 @@ changes.
 ## Verification
 
 ```sh
-cargo fmt -- --check  # `--all` would also walk the zgui checkout
+cargo fmt -- --check  # `--all` would also walk a patched zgui checkout
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 cargo test --workspace --doc

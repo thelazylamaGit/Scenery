@@ -17,14 +17,14 @@ scenery_render_vello = { version = "0.1.0", path = "crates/scenery_render_vello"
 scenery_render_wgpu = { version = "0.1.0", path = "crates/scenery_render_wgpu" }
 scenery_player = { version = "0.1.0", path = "crates/scenery_player" }
 
-# zgui, from a local checkout of the fork next to this repository
-# (`../zgui`), which adds the `SurfaceRenderer` hooks the editor uses.
-zgui = { path = "../zgui/crates/zgui" }
-zgui-ui = { path = "../zgui/crates/zgui-ui" }
-zgui-ui-icons = { path = "../zgui/crates/zgui-ui-icons" }
-zgui-ui-primitives = { path = "../zgui/crates/zgui-ui-primitives" }
-zgui-platform-headless = { path = "../zgui/crates/zgui-platform-headless" }
-zgui-ui-tokens = { path = "../zgui/crates/zgui-ui-tokens" }
+# zgui, from the fork's `motiongfx` branch (Cargo.lock pins the commit), which
+# adds the `SurfaceRenderer` hooks the editor uses.
+zgui = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
+zgui-ui = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
+zgui-ui-icons = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
+zgui-ui-primitives = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
+zgui-platform-headless = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
+zgui-ui-tokens = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
 
 # graphics and windowing
 peniko = { version = "0.6", default-features = false }

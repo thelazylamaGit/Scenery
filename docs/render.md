@@ -5,7 +5,7 @@ backend), 2a (the plan), 2b (the GPU side, overlap ordering, the winit
 host), 4 (the editor) and 5 (measurements) done (2026-12-03). The wgpu
 backend wins or ties on every scene measured and is the default in both
 hosts. Phase 7 of
-[scenery-plan.md](../../voxell/motiongfx/docs/scenery-plan.md).
+[scenery-plan.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/scenery-plan.md).
 
 `scenery_render` describes what a 2D frame draws and draws it. It replaced
 `vello_motiongfx` and has no dependency on MotionGfx, so anything that can

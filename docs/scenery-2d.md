@@ -1,7 +1,7 @@
 # scenery_2d: storage design (phase 8)
 
 Status: storage, shapes and Text implemented, 2026-12-04. Phase 8 of
-[scenery-plan.md](../../voxell/motiongfx/docs/scenery-plan.md). The design sketches below record the
+[scenery-plan.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/scenery-plan.md). The design sketches below record the
 choices considered; Results records what was implemented. M7 and the
 integration questions in phase 8's exit criteria remain open.
 
@@ -16,7 +16,7 @@ What a frame does today, and what storage decides about it:
 
 | Stage | Cost today | Set by storage? |
 | --- | --- | --- |
-| Sampling: queue the touched sequences, write each value | 75–95 ns per write ([large-scenes.md](../../voxell/motiongfx/docs/large-scenes.md#measurements)); most of it core's hash lookups and queue, a few ns the write itself | Barely. Phase 5 (a dense sampling plan in core) is the lever |
+| Sampling: queue the touched sequences, write each value | 75–95 ns per write ([large-scenes.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/large-scenes.md#measurements)); most of it core's hash lookups and queue, a few ns the write itself | Barely. Phase 5 (a dense sampling plan in core) is the lever |
 | Bindings (`computed`, `bind_mut`) | Only those whose inputs changed | No |
 | Parent transforms | Recomputed per object while painting (`parent_transform` recursion) | Yes |
 | Painting: walk every object in draw order into the display list | 14 µs for the 64-bar sorting frame | Yes: walk order, locality, skipping unchanged work |
@@ -544,7 +544,7 @@ Final same-binary parity-frame counts (`text` command above):
 | `shapes_2k` | 2,501,003 | 1,522,194 | -39.14% |
 | `shapes_2k_cold` | 5,226,834 | 4,410,378 | -15.62% |
 
-The [Rust review](../../voxell/motiongfx/docs/scenery-rust-review.md) also fixed font redraw invalidation,
+The [Rust review](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/scenery-rust-review.md) also fixed font redraw invalidation,
 cross-run outline ordering and span-buffer reuse. The allocation finding is
 verified by inspection; reshaping setup performance has not been benchmarked.
 All prescribed package tests, doctests, clippy, formatting and all-feature

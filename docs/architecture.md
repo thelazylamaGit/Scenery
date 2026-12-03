@@ -2,8 +2,8 @@
 
 Scenery is a set of crates for 2D motion graphics: a world of objects, text
 layout, a paint sink with interchangeable renderers, audio, and two hosts
-that play a `Movie`. It depends on no animation library. MotionGfx (a sibling
-repository, `../voxell/motiongfx`) builds on it: `scenery_motiongfx` authors
+that play a `Movie`. It depends on no animation library. [MotionGfx](https://github.com/thelazylamaGit/motiongfx) (a separate
+repository) builds on it: `scenery_motiongfx` authors
 and samples scenes, and `motiongfx_2d::PaintedScene` makes a compiled scene a
 `Movie`. Dependencies run only from MotionGfx to Scenery;
 `scenery_render`'s independence test enforces it.
@@ -15,7 +15,7 @@ and samples scenes, and `motiongfx_2d::PaintedScene` makes a compiled scene a
 | [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. MotionGfx adds sound animations and compiled-scene scores in `scenery_motiongfx::audio`. |
 | [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. See [render.md](render.md). |
 | [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. |
-| [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on a local zgui fork checkout (`../zgui`). The MotionGfx examples use it with their `zgui` feature. |
+| [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on the zgui fork as a git dependency. The MotionGfx examples use it with their `zgui` feature. |
 
 The two hosts have different jobs. `scenery_player` is the
 lightweight player: it is what a distributed single animation and the

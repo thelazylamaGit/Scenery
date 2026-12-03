@@ -2,3 +2,4 @@
 /frames/*.png
 **/typst_packages
 *.DS_Store
+/.cargo/config.toml

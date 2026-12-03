@@ -60,5 +60,5 @@ require rebuilding them. This note documents today's implementation, not a
 commitment to a future reactive or retained-rendering architecture.
 
 Implementation: [shared layout cache](../crates/scenery_text/src/lib.rs),
-[paint spans](../../voxell/motiongfx/crates/motiongfx_2d/src/paint/text_cache.rs), and
-[deferred selections](../../voxell/motiongfx/crates/motiongfx_2d/src/text_selection.rs).
+[paint spans](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_2d/src/paint/text_cache.rs), and
+[deferred selections](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_2d/src/text_selection.rs).

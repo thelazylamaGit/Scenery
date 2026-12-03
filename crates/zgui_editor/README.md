@@ -84,9 +84,8 @@ sound plays.
 
 ## Dependency on the zgui fork
 
-This crate uses a local checkout of zgui at `../../zgui` (next to the
-`voxell` folder), on the fork branch `motiongfx`: upstream `main`
-plus
+This crate uses the [zgui fork](https://github.com/thelazylamaGit/zgui)'s
+`motiongfx` branch, upstream `main` plus
 
 - `SurfaceRenderer::usage` (zgui PR #55), so the surface texture can be
   written from a compute pass (`STORAGE_BINDING`);
@@ -103,8 +102,8 @@ plus
   shaders with the slow FXC compiler. See
   [startup](../../docs/architecture.md#preview-startup).
 
-Every workspace build resolves this path, so the checkout has to exist; switch
-the workspace entries to a git dependency on the fork before sharing the repo.
+To build against a local zgui checkout, see
+[Working on zgui too](../../README.md#working-on-zgui-too).
 
 ## Size
 

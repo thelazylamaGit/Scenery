@@ -53,5 +53,5 @@ and stereo clamping. The callback does not allocate, lock or block. Finished
 voices normally return to the controller for destruction; if its return queue
 fills, excess voices are dropped on the audio thread.
 
-See [audio design](../../docs/audio.md), [migration measurements](../../../voxell/motiongfx/docs/scenery-integration.md)
+See [audio design](../../docs/audio.md), [migration measurements](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/scenery-integration.md)
 and the crate's direct-trigger tests. Actual device listening remains unverified.
