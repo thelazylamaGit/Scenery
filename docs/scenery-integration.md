@@ -102,25 +102,25 @@ and left out: it needs a public trait for a capacity hint, covers only
 array adds and only the node columns, and the measured workload adds one
 object at a time.
 
-Core's dense sampling (phase 5, fork `ab7cc2d`, [sampling.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/sampling.md))
-resolves each action's lens, subject, segment and interpolation once when
-baking, so a sampled write no longer looks anything up. Against the same
+Core's dense sampling (phase 5, fork `ab7cc2d` and `f373803`, [sampling.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/sampling.md))
+builds each clip's sampler (its segment, curve, lens and subject) as the
+clip bakes, so a sampled write no longer looks anything up. Against the same
 `motiongfx_2d` baseline, 2026-12-05:
 
 | Case | Before | After | Change |
 | --- | ---: | ---: | ---: |
-| Frame, 1k, 60 frames | 70,038,942 | 38,261,983 | -45.4% |
-| Add 1k circles | 746,470 | 1,034,702 | +38.6% |
-| Add 10k circles | 6,725,049 | 10,202,002 | +51.7% |
-| Compile 1k | 64,826,068 | 71,453,452 | +10.2% |
-| Compile 10k | 645,289,909 | 715,970,438 | +11.0% |
-| Sample forward, 1k | 94,477,906 | 39,536,337 | -58.2% |
-| Sample forward, 10k | 250,891,213 | 115,551,082 | -53.9% |
-| Seek backward, 1k | 105,971,242 | 46,590,429 | -56.0% |
-| Seek backward, 10k | 365,331,187 | 185,658,180 | -49.2% |
+| Frame, 1k, 60 frames | 70,038,942 | 38,095,911 | -45.6% |
+| Add 1k circles | 746,470 | 1,034,520 | +38.6% |
+| Add 10k circles | 6,725,049 | 10,200,126 | +51.7% |
+| Compile 1k | 64,826,068 | 66,253,169 | +2.2% |
+| Compile 10k | 645,289,909 | 659,068,700 | +2.1% |
+| Sample forward, 1k | 94,477,906 | 39,235,022 | -58.5% |
+| Sample forward, 10k | 250,891,213 | 114,428,346 | -54.4% |
+| Seek backward, 1k | 105,971,242 | 46,270,448 | -56.3% |
+| Seek backward, 10k | 365,331,187 | 184,280,580 | -49.6% |
 
-Compiling now pays those lookups once per action, which sampling recovers
-within a few frames. `CompiledScene` no longer keeps the registry.
+Compiling pays one sampler allocation per clip, which sampling recovers
+within about four frames. `CompiledScene` no longer keeps the registry.
 
 Adding objects with their placement in one step (`scenery_2d::Insert`, which
 also brought `add_to` for children) removed the separate transform
