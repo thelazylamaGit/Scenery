@@ -1,8 +1,7 @@
 //! [`Camera`]: the scene's view, which can pan, zoom, turn and follow.
 use super::{Handle, Model2d, NodeId, Object, Object2d, Point};
-use crate::{
-    Animation, Input, Scene, SceneObject, Target, World, WorldObject,
-};
+use crate::{Animation, Input, Scene, Target, World, WorldObject};
+use scenery_2d::Insert;
 
 type CameraKind = scenery_2d::Camera;
 
@@ -30,9 +29,22 @@ impl Camera {
     }
 }
 
-impl<M: Model2d> SceneObject<M> for CameraKind {
-    type Handle = Handle<Camera>;
-    fn insert_into(self, scene: &mut Scene<M>) -> Handle<Camera> {
+/// # Panics
+///
+/// If given a parent: the camera is not part of the hierarchy, so
+/// `add_child` cannot take it.
+impl<M: Model2d> Insert<Scene<M>> for CameraKind {
+    type Output = Handle<Camera>;
+    #[track_caller]
+    fn insert(
+        self,
+        scene: &mut Scene<M>,
+        parent: Option<NodeId>,
+    ) -> Handle<Camera> {
+        assert!(
+            parent.is_none(),
+            "the camera cannot be a child of {parent:?}; add it with `scene.add`, and use `Camera::relative_to` to follow an object"
+        );
         *scene.model_mut().canvas_mut().camera_mut() = self;
         Handle::new(CameraId)
     }

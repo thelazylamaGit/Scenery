@@ -261,7 +261,7 @@ fn draws_in_tree_order_with_inherited_transform_and_opacity() {
     let mut world = World::new();
     let group = world.add(Group);
     let late = world.add(Circle::new(3.0));
-    let child = world.add_to(group, Rectangle::new(10.0, 20.0));
+    let child = world.add_child(group, Rectangle::new(10.0, 20.0));
     world.transform_mut(group).unwrap().position.x = 50.0;
     *world.opacity_mut(group).unwrap() = 0.5;
     world.update();
@@ -300,8 +300,8 @@ fn a_hidden_object_hides_its_subtree_and_returns_in_place() {
     let mut world = World::new();
     world.add(Circle::new(1.0));
     let group = world.add(Group);
-    let inner = world.add_to(group, Circle::new(2.0));
-    world.add_to(inner, Circle::new(3.0));
+    let inner = world.add_child(group, Circle::new(2.0));
+    world.add_child(inner, Circle::new(3.0));
     world.add(Circle::new(4.0));
     world.hide(group);
     world.update();

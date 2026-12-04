@@ -1,7 +1,8 @@
 //! A portable 2D store and a second model share the actual authoring lifecycle.
 use motiongfx::prelude::*;
+use scenery_2d::NodeId;
 use scenery_motiongfx::canvas::{Circle, Model2d, Point};
-use scenery_motiongfx::{Property, Scene, SceneObject, World};
+use scenery_motiongfx::{Insert, Property, Scene, World};
 use scenery_motiongfx::{all, computed, signal, wait};
 
 #[derive(Default)]
@@ -38,12 +39,16 @@ impl SubjectSource<DepthId, Depth> for World<Models> {
         Some(f(&mut self.model_mut().depth))
     }
 }
-impl SceneObject<Models> for Depth {
-    type Handle = (
+impl Insert<Scene<Models>> for Depth {
+    type Output = (
         Property<DepthId, Depth, f64>,
         Property<DepthId, Depth, f64>,
     );
-    fn insert_into(self, scene: &mut Scene<Models>) -> Self::Handle {
+    fn insert(
+        self,
+        scene: &mut Scene<Models>,
+        _: Option<NodeId>,
+    ) -> Self::Output {
         scene.model_mut().depth = self;
         (
             Property::new(DepthId, path!(Depth.z)),

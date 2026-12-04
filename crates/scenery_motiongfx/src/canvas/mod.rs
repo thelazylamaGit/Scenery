@@ -21,8 +21,10 @@
 //! ```
 //!
 //! Every object but the camera is a node of the world's hierarchy, with a
-//! transform and an opacity of its own; `relative_to` makes one a child of
-//! another. [`Painter`] brings a sampled world up to date and paints it;
+//! transform and an opacity of its own. `scene.add_child(parent, ..)` and
+//! `scene.add_children(parent, [..])` add objects under another, which
+//! they then move, turn, scale and fade with; a [`Group`] is a node that
+//! draws nothing, to hold others. [`Painter`] brings a sampled world up to date and paints it;
 //! [`PaintedScene`] makes a compiled scene a `scenery_render::Movie`.
 
 pub use kurbo::{
@@ -89,6 +91,7 @@ mod chevron;
 mod circle;
 pub mod colors;
 pub mod fields;
+mod group;
 mod handle;
 mod input;
 mod line;
@@ -104,6 +107,7 @@ mod triangle;
 pub use camera::{Camera, CameraId};
 pub use chevron::Chevron;
 pub use circle::Circle;
+pub use group::Group;
 pub use handle::{Handle, Node2d, Object2d};
 pub use line::Line;
 pub use node::{Fillable, Strokable};
@@ -122,10 +126,10 @@ pub use triangle::Triangle;
 pub mod prelude {
     pub use super::{
         Animation, Camera, Cap, Chevron, Circle, Color,
-        CompiledScene, Fillable, FontStyle, FontWeight, Handle, Join,
-        Line, LineTip, Model2d, Node2d, Path, Point, Rectangle,
-        Scene, Size, Strokable, Text, TextAlign, TextStyle, Triangle,
-        Vec2,
+        CompiledScene, Fillable, FontStyle, FontWeight, Group,
+        Handle, Join, Line, LineTip, Model2d, Node2d, Path, Point,
+        Rectangle, Scene, Size, Strokable, Text, TextAlign,
+        TextStyle, Triangle, Vec2,
     };
     pub use crate::{
         Input, Spring, all, any, chain, computed, flow, marker,

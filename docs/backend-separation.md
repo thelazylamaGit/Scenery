@@ -32,7 +32,7 @@ authoring's blanket impl provides the core `SubjectSource` from it.
 A composite model contains multiple stores and supplies their accessors.
 No per-sample type map chooses the store.
 
-`SceneObject<M>` registers objects/components. `ObjectDefinition<T, M>` holds
+`scenery_2d::Insert<Scene<M>>` registers objects/components. `ObjectDefinition<T, M>` holds
 common descriptor/property registration. `Input<M, T>` supplies generic source
 preparation. The 2D crate wraps these in local `Object<T, M>` / `Input<T, M>`
 types to provide inherent shape setters and geometry conversions legally under

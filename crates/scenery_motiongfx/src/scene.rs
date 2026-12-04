@@ -12,6 +12,7 @@ use motiongfx::action::ActionId;
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
 use motiongfx::track::CueId;
+use scenery_2d::{Insert, NodeId};
 use std::{
     any::{Any, TypeId},
     sync::Arc,
@@ -308,20 +309,6 @@ pub trait BindMutTargets<M>: Sized {
     where
         F: for<'a> FnMut(Self::Objects<'a>, V) + ThreadSafe;
 }
-/// Something [`Scene::add`] accepts: an object description, or a reusable
-/// component that adds several objects and returns its own handle type.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be added to the scene",
-    label = "not a scene object",
-    note = "pass an object description such as `Circle::new(..)`, or implement `SceneObject` for a component"
-)]
-pub trait SceneObject<M> {
-    /// What `scene.add` returns, used to animate the object.
-    type Handle;
-    /// Add this object (or component) to `scene`.
-    fn insert_into(self, scene: &mut Scene<M>) -> Self::Handle;
-}
-
 /// A scene being built: add objects, bind values, then
 /// [`compile`](Self::compile) it with its animations.
 ///
@@ -483,11 +470,44 @@ impl<M: 'static> Scene<M> {
     pub fn model_mut(&mut self) -> &mut M {
         self.world.model_mut()
     }
-    /// Add an object and return its typed handle. A handle is an index
-    /// into this scene: use it only with this scene and the
-    /// [`CompiledScene`] compiled from it.
-    pub fn add<T: SceneObject<M>>(&mut self, object: T) -> T::Handle {
-        object.insert_into(self)
+    /// Add an object and return its typed handle: `scene.add(Circle::new(
+    /// 10.0))`. An array or tuple of objects returns an array or tuple of
+    /// handles. A handle is an index into this scene: use it only with
+    /// this scene and the [`CompiledScene`] compiled from it.
+    #[track_caller]
+    pub fn add<T: Insert<Self>>(&mut self, object: T) -> T::Output {
+        object.insert(self, None)
+    }
+    /// Add `child` under `parent`: it moves, turns, scales and fades with
+    /// `parent`, its position is an offset in `parent`'s frame, and it is
+    /// drawn after `parent`'s other children.
+    ///
+    /// # Panics
+    ///
+    /// If `parent` is not in this scene.
+    #[track_caller]
+    pub fn add_child<T: Insert<Self>>(
+        &mut self,
+        parent: impl Into<NodeId>,
+        child: T,
+    ) -> T::Output {
+        child.insert(self, Some(parent.into()))
+    }
+    /// Add several children under `parent`, in order: an array of objects
+    /// of one type, or a tuple of mixed types. Returns an array or tuple
+    /// of their handles. The same as [`add_child`](Self::add_child), named
+    /// for reading.
+    ///
+    /// # Panics
+    ///
+    /// If `parent` is not in this scene.
+    #[track_caller]
+    pub fn add_children<T: Insert<Self>>(
+        &mut self,
+        parent: impl Into<NodeId>,
+        children: T,
+    ) -> T::Output {
+        children.insert(self, Some(parent.into()))
     }
     /// The sample time as a source, for values that depend on time
     /// directly.

@@ -1,8 +1,9 @@
 //! Two independent model adapters share one schedule, source graph and clock.
 use motiongfx::prelude::*;
+use scenery_2d::NodeId;
 use scenery_motiongfx::{
     BindMutTargets, BindMutWriter, BindingDependency, CompiledScene,
-    Input, ObjectDefinition, Property, Scene, SceneObject, World,
+    Input, Insert, ObjectDefinition, Property, Scene, World,
     WorldObject, all, computed, signal, wait,
 };
 
@@ -70,21 +71,29 @@ impl SubjectSource<DepthId, DepthModel> for World<Models> {
 struct PointHandle {
     x: Property<PointId, PointModel, f64>,
 }
-impl<M: 'static + HasPoint> SceneObject<M> for PointModel {
-    type Handle = PointHandle;
-    fn insert_into(self, scene: &mut Scene<M>) -> PointHandle {
+impl<M: 'static + HasPoint> Insert<Scene<M>> for PointModel {
+    type Output = PointHandle;
+    fn insert(
+        self,
+        scene: &mut Scene<M>,
+        _: Option<NodeId>,
+    ) -> PointHandle {
         *scene.model_mut().point_mut() = self;
         PointHandle {
             x: Property::new(PointId, path!(PointModel.x)),
         }
     }
 }
-impl SceneObject<Models> for DepthModel {
-    type Handle = (
+impl Insert<Scene<Models>> for DepthModel {
+    type Output = (
         Property<DepthId, DepthModel, f64>,
         Property<DepthId, DepthModel, f64>,
     );
-    fn insert_into(self, scene: &mut Scene<Models>) -> Self::Handle {
+    fn insert(
+        self,
+        scene: &mut Scene<Models>,
+        _: Option<NodeId>,
+    ) -> Self::Output {
         scene.model_mut().depth = self;
         (
             Property::new(DepthId, path!(DepthModel.z)),

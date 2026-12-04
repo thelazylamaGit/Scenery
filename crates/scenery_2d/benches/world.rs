@@ -76,9 +76,11 @@ fn nested(count: usize) -> (World, NodeId) {
         let parent = parents.get(index / 10).copied();
         let id: NodeId = match (parent, index % 3) {
             (Some(parent), 0) => {
-                world.add_to(parent, Circle::new(2.0)).into()
+                world.add_child(parent, Circle::new(2.0)).into()
             }
-            (Some(parent), _) => world.add_to(parent, Group).into(),
+            (Some(parent), _) => {
+                world.add_child(parent, Group).into()
+            }
             (None, _) => world.add(Group).into(),
         };
         world.transform_mut(id).unwrap().position =

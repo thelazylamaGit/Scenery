@@ -3,11 +3,10 @@
 use super::{
     Handle, Model2d, Node2d, NodeId, Object2d, Point, Transform,
 };
-use crate::{
-    Input, ObjectDefinition, Property, Scene, SceneObject, World,
-};
+use crate::{Input, ObjectDefinition, Property, Scene, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
 use motiongfx::subject::SubjectId;
+use scenery_2d::Insert;
 
 /// An object description being built, such as
 /// `Circle::new(10.0).fill(..)`: an `Object<Circle>`. Pass it to
@@ -17,11 +16,11 @@ pub struct Object<T: Object2d, M: 'static = scenery_2d::World>(
     ObjectDefinition<T::Builder, M>,
 )
 where
-    T::Builder: SceneObject<M>;
+    T::Builder: Insert<Scene<M>>;
 
 impl<T: Object2d, M: 'static> Clone for Object<T, M>
 where
-    T::Builder: SceneObject<M>,
+    T::Builder: Insert<Scene<M>>,
 {
     fn clone(&self) -> Self {
         Self(self.0.clone())
@@ -30,11 +29,11 @@ where
 
 /// The handle an object of type `T` gets when added to a scene of `M`.
 type HandleOf<T, M> =
-    <<T as Object2d>::Builder as SceneObject<M>>::Handle;
+    <<T as Object2d>::Builder as Insert<Scene<M>>>::Output;
 
 impl<T: Object2d, M: Model2d> Object<T, M>
 where
-    T::Builder: SceneObject<M>,
+    T::Builder: Insert<Scene<M>>,
 {
     pub(crate) fn new(state: T::Builder) -> Self {
         Self(ObjectDefinition::new(state))
@@ -79,14 +78,19 @@ where
     }
 }
 
-impl<T: Object2d, M: 'static> SceneObject<M> for Object<T, M>
+impl<T: Object2d, M: 'static> Insert<Scene<M>> for Object<T, M>
 where
-    T::Builder: SceneObject<M>,
+    T::Builder: Insert<Scene<M>>,
     HandleOf<T, M>: Copy + ThreadSafe,
 {
-    type Handle = HandleOf<T, M>;
-    fn insert_into(self, scene: &mut Scene<M>) -> Self::Handle {
-        self.0.insert_into(scene)
+    type Output = HandleOf<T, M>;
+    #[track_caller]
+    fn insert(
+        self,
+        scene: &mut Scene<M>,
+        parent: Option<NodeId>,
+    ) -> Self::Output {
+        self.0.insert(scene, parent)
     }
 }
 
@@ -101,8 +105,6 @@ pub struct Spawn<T: Node2d> {
     pub transform: Transform,
     /// 0 (invisible) to 1 (opaque), multiplied by the parent's.
     pub opacity: f64,
-    /// The node it is added under, if any.
-    pub parent: Option<NodeId>,
 }
 
 // By hand: deriving would require the marker `T` to be `Clone` and
@@ -113,7 +115,6 @@ impl<T: Node2d> Clone for Spawn<T> {
             kind: self.kind.clone(),
             transform: self.transform,
             opacity: self.opacity,
-            parent: self.parent,
         }
     }
 }
@@ -130,7 +131,6 @@ where
             .field("kind", &self.kind)
             .field("transform", &self.transform)
             .field("opacity", &self.opacity)
-            .field("parent", &self.parent)
             .finish()
     }
 }
@@ -142,26 +142,29 @@ impl<T: Node2d> Spawn<T> {
             kind,
             transform: Transform::IDENTITY,
             opacity: 1.0,
-            parent: None,
         })
     }
 }
 
-impl<T: Node2d, M: Model2d> SceneObject<M> for Spawn<T> {
-    type Handle = Handle<T>;
+impl<T: Node2d, M: Model2d> Insert<Scene<M>> for Spawn<T> {
+    type Output = Handle<T>;
     /// Adds the node last among its siblings, so it draws after
-    /// everything added before it under the same parent.
-    fn insert_into(self, scene: &mut Scene<M>) -> Handle<T> {
-        let world = scene.model_mut().canvas_mut();
-        let id = match self.parent {
-            Some(parent) => world.add_to(parent, self.kind),
-            None => world.add(self.kind),
+    /// everything added before it under the same parent, with its
+    /// transform and opacity in the same step.
+    #[track_caller]
+    fn insert(
+        self,
+        scene: &mut Scene<M>,
+        parent: Option<NodeId>,
+    ) -> Handle<T> {
+        let placed = scenery_2d::Placed {
+            object: self.kind,
+            transform: self.transform,
+            opacity: self.opacity,
         };
-        *world.transform_mut(id).expect("added just now") =
-            self.transform;
-        *world.opacity_mut(id).expect("added just now") =
-            self.opacity;
-        Handle::new(id)
+        Handle::new(
+            placed.insert(scene.model_mut().canvas_mut(), parent),
+        )
     }
 }
 
@@ -204,13 +207,6 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
             motiongfx::path!(Spawn::<T>.opacity),
             |handle| handle.opacity().into(),
         )
-    }
-    /// Attach to an object already in the scene: `position` becomes an
-    /// offset in its frame, and this object moves, turns, scales and fades
-    /// with it. It draws right after the parent and its earlier children.
-    pub fn relative_to(mut self, parent: impl Into<NodeId>) -> Self {
-        self.state_mut().parent = Some(parent.into());
-        self
     }
 }
 

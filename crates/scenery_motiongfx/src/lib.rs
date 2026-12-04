@@ -34,10 +34,13 @@ mod object;
 mod scene;
 pub use input::{Input, PreparedInput};
 pub use object::ObjectDefinition;
+/// What `scene.add(..)`, `add_child` and `add_children` accept: an object
+/// description, a component, or an array or tuple of them.
+pub use scenery_2d::Insert;
 mod values;
 pub use scene::{
     BindMutTargets, BindMutWriter, CompileContext, CompileError,
-    CompiledScene, Event, Scene, SceneObject, World, WorldObject,
+    CompiledScene, Event, Scene, World, WorldObject,
 };
 pub use values::SampleTime;
 mod signals;

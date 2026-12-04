@@ -8,7 +8,7 @@ use super::{Draws, Kind, Kinds, sealed::Stored};
 pub struct Group;
 
 impl Stored for Group {
-    fn insert(_: &mut Kinds, _: u32, _: Self) -> Draws {
+    fn store(_: &mut Kinds, _: u32, _: Self) -> Draws {
         Draws::Nothing
     }
     fn get(_: &Kinds, draws: Draws) -> Option<&Self> {
@@ -20,3 +20,4 @@ impl Stored for Group {
     }
 }
 impl Kind for Group {}
+crate::insert::placement!(Group);

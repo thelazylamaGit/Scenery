@@ -17,6 +17,7 @@ use kurbo::Affine;
 use peniko::Color;
 use scenery_text::FontSystem;
 
+use crate::Insert;
 use crate::kinds::{Draws, Kind, Kinds};
 use crate::storage::{Id, Tree};
 use crate::{Camera, Transform};
@@ -59,7 +60,7 @@ impl<K: Kind> From<Id<K>> for NodeId {
 ///
 /// let mut world = World::new();
 /// let row = world.add(Group);
-/// let bar = world.add_to(row, Rectangle::new(20.0, 80.0));
+/// let bar = world.add_child(row, Rectangle::new(20.0, 80.0));
 /// let dot = world.add(Circle::new(5.0));
 ///
 /// world.transform_mut(row).unwrap().position.x = 100.0;
@@ -120,40 +121,94 @@ impl World {
         Self::default()
     }
 
-    /// Adds `object` at the top level, drawn after everything added so far.
-    pub fn add<K: Kind>(&mut self, object: K) -> Id<K> {
-        self.insert(None, object)
+    /// Adds `object` at the top level, drawn after everything added so
+    /// far. Returns its ID; for an array or tuple of objects, an array or
+    /// tuple of IDs.
+    ///
+    /// ```
+    /// use scenery_2d::{Circle, World};
+    ///
+    /// let mut world = World::new();
+    /// let dot = world.add(Circle::new(5.0).position((10.0, 0.0)));
+    /// let [a, b] = world.add([Circle::new(1.0), Circle::new(2.0)]);
+    /// # let _ = (dot, a, b);
+    /// ```
+    #[track_caller]
+    pub fn add<T: Insert<Self>>(&mut self, object: T) -> T::Output {
+        object.insert(self, None)
     }
 
-    /// Adds `object` as `parent`'s last child: it moves, turns, scales and
-    /// fades with `parent`, and is drawn after `parent`'s other children.
+    /// Adds `child` as `parent`'s last child: it moves, turns, scales and
+    /// fades with `parent`, its position is an offset in `parent`'s frame,
+    /// and it is drawn after `parent`'s other children.
     ///
     /// # Panics
     ///
     /// If `parent` has been removed.
     #[track_caller]
-    pub fn add_to<K: Kind>(
+    pub fn add_child<T: Insert<Self>>(
         &mut self,
         parent: impl Into<NodeId>,
-        object: K,
-    ) -> Id<K> {
-        let parent = parent.into();
-        assert!(
-            self.contains(parent),
-            "adding a child to {parent:?}, which has been removed"
-        );
-        self.insert(Some(parent.index), object)
+        child: T,
+    ) -> T::Output {
+        child.insert(self, Some(parent.into()))
     }
 
-    fn insert<K: Kind>(
+    /// Adds several children to `parent`, in order: an array of objects of
+    /// one kind, or a tuple of mixed kinds. Returns an array or tuple of
+    /// their IDs. The same as [`add_child`](Self::add_child), named for
+    /// reading.
+    ///
+    /// ```
+    /// use scenery_2d::{Circle, Group, Text, World};
+    ///
+    /// let mut world = World::new();
+    /// let row = world.add(Group.position((0.0, 50.0)));
+    /// let [a, b] = world.add_children(row, [
+    ///     Circle::new(4.0).position((-10.0, 0.0)),
+    ///     Circle::new(4.0).position((10.0, 0.0)),
+    /// ]);
+    /// let (dot, label) = world.add_children(row, (Circle::new(2.0), Text::new("Hi")));
+    /// # let _ = (a, b, dot, label);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `parent` has been removed.
+    #[track_caller]
+    pub fn add_children<T: Insert<Self>>(
         &mut self,
-        parent: Option<u32>,
+        parent: impl Into<NodeId>,
+        children: T,
+    ) -> T::Output {
+        children.insert(self, Some(parent.into()))
+    }
+
+    /// Adds one node: its object, and its starting transform and opacity,
+    /// in one step.
+    ///
+    /// # Panics
+    ///
+    /// If `parent` has been removed.
+    #[track_caller]
+    pub(crate) fn insert_node<K: Kind>(
+        &mut self,
         object: K,
+        parent: Option<NodeId>,
+        transform: Transform,
+        opacity: f64,
     ) -> Id<K> {
+        let parent = parent.map(|parent| {
+            assert!(
+                self.contains(parent),
+                "adding a child to {parent:?}, which has been removed"
+            );
+            parent.index
+        });
         let (index, generation, _) = self.tree.insert(parent);
-        let draws = K::insert(&mut self.kinds, index, object);
+        let draws = K::store(&mut self.kinds, index, object);
         self.texts_stale |= K::SHAPED;
-        self.nodes.push(draws);
+        self.nodes.push(draws, transform, opacity);
         Id::new(index, generation)
     }
 

@@ -30,6 +30,7 @@
 
 mod camera;
 mod geometry;
+mod insert;
 mod kinds;
 mod paint;
 mod storage;
@@ -37,6 +38,7 @@ mod transform;
 mod world;
 
 pub use camera::Camera;
+pub use insert::{Insert, Placed};
 pub use kinds::{
     Chevron, Circle, Group, Kind, Line, LineTip, Path, Rectangle,
     Selection, Text, TipShape, Triangle, anchor,

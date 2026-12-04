@@ -41,11 +41,16 @@ pub(super) struct Nodes {
 impl Nodes {
     /// Adds a row for a new node drawn by `draws`, to be computed at the
     /// next update.
-    pub fn push(&mut self, draws: Draws) {
+    pub fn push(
+        &mut self,
+        draws: Draws,
+        local: Transform,
+        opacity: f64,
+    ) {
         let row = self.draws.len() as u32;
         self.draws.push(draws);
-        self.local.push(Transform::IDENTITY);
-        self.opacity.push(1.0);
+        self.local.push(local);
+        self.opacity.push(opacity);
         self.shown.push(true);
         self.world.push(Affine::IDENTITY);
         self.total_opacity.push(1.0);

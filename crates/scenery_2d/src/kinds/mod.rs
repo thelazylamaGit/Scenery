@@ -89,8 +89,7 @@ mod sealed {
         const SHAPED: bool = false;
         /// Stores `value` for node slot `node`.
         #[doc(hidden)]
-        fn insert(kinds: &mut Kinds, node: u32, value: Self)
-        -> Draws;
+        fn store(kinds: &mut Kinds, node: u32, value: Self) -> Draws;
         /// The value a node drawing `draws` holds, if it is of this kind.
         #[doc(hidden)]
         fn get(kinds: &Kinds, draws: Draws) -> Option<&Self>;
@@ -114,7 +113,7 @@ macro_rules! stored_in {
     ($kind:ident, $table:ident, $shaped:literal) => {
         impl crate::kinds::sealed::Stored for $kind {
             const SHAPED: bool = $shaped;
-            fn insert(
+            fn store(
                 kinds: &mut crate::kinds::Kinds,
                 node: u32,
                 value: Self,
@@ -151,6 +150,7 @@ macro_rules! stored_in {
             }
         }
         impl crate::kinds::Kind for $kind {}
+        crate::insert::placement!($kind);
     };
 }
 pub(crate) use stored_in;

@@ -138,7 +138,9 @@ concrete model, but conflicts with the blanket impl when generic over `M`.
 There is no rendering dependency, closed list of shape kinds, or per-sample
 type registry in this shared layer.
 
-`SceneObject<M>::insert_into` registers state and returns typed handles. A
+`scene.add`, `add_child` and `add_children` take anything implementing
+`scenery_2d::Insert<Scene<M>>`, which registers state and returns typed
+handles; arrays and tuples of objects return arrays and tuples of handles. A
 handle is an index into its scene; use it only with that scene and its
 compiled result. `ObjectDefinition<T, M>` supplies reusable
 descriptor/property wiring; model crates may wrap it to expose their own

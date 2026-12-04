@@ -1,14 +1,15 @@
 //! [`ObjectDefinition`]: an object's initial state plus the bindings its
 //! reactive inputs need, shared by model crates' object builders.
-use crate::{Input, Property, Scene, SceneObject, World};
+use crate::{Input, Property, Scene, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
 use motiongfx::subject::SubjectId;
+use scenery_2d::{Insert, NodeId};
 use std::{any::TypeId, sync::Arc};
 
 // Wires one field of a newly added object, for example by binding it to a
 // signal. Shared so a cloned definition can register it again.
 type Register<T, M> = Arc<
-    dyn Fn(&mut Scene<M>, <T as SceneObject<M>>::Handle)
+    dyn Fn(&mut Scene<M>, <T as Insert<Scene<M>>>::Output)
         + Send
         + Sync,
 >;
@@ -18,7 +19,7 @@ type Register<T, M> = Arc<
 /// Model crates wrap this in their own builder type (such as
 /// [`canvas::Object`](crate::canvas::Object)) to add methods like
 /// `.fill(..)`.
-pub struct ObjectDefinition<T: SceneObject<M>, M> {
+pub struct ObjectDefinition<T: Insert<Scene<M>>, M> {
     state: T,
     bindings: Vec<(
         motiongfx::field_path::field::UntypedField,
@@ -28,7 +29,9 @@ pub struct ObjectDefinition<T: SceneObject<M>, M> {
     // registered under, so adding another replaces them.
     unique: Option<TypeId>,
 }
-impl<T: SceneObject<M> + Clone, M> Clone for ObjectDefinition<T, M> {
+impl<T: Insert<Scene<M>> + Clone, M> Clone
+    for ObjectDefinition<T, M>
+{
     fn clone(&self) -> Self {
         Self {
             state: self.state.clone(),
@@ -37,7 +40,7 @@ impl<T: SceneObject<M> + Clone, M> Clone for ObjectDefinition<T, M> {
         }
     }
 }
-impl<T: SceneObject<M>, M: 'static> ObjectDefinition<T, M> {
+impl<T: Insert<Scene<M>>, M: 'static> ObjectDefinition<T, M> {
     /// Start from `state`, with no fields bound.
     pub fn new(state: T) -> Self {
         Self {
@@ -75,7 +78,7 @@ impl<T: SceneObject<M>, M: 'static> ObjectDefinition<T, M> {
     pub fn on_insert(
         &mut self,
         field: motiongfx::field_path::field::UntypedField,
-        register: impl Fn(&mut Scene<M>, T::Handle)
+        register: impl Fn(&mut Scene<M>, T::Output)
         + Send
         + Sync
         + 'static,
@@ -88,10 +91,10 @@ impl<T: SceneObject<M>, M: 'static> ObjectDefinition<T, M> {
     pub fn insert_with(
         self,
         scene: &mut Scene<M>,
-        insert: impl FnOnce(T, &mut Scene<M>) -> T::Handle,
-    ) -> T::Handle
+        insert: impl FnOnce(T, &mut Scene<M>) -> T::Output,
+    ) -> T::Output
     where
-        T::Handle: Copy + ThreadSafe,
+        T::Output: Copy + ThreadSafe,
     {
         let handle = insert(self.state, scene);
         match self.unique {
@@ -122,11 +125,11 @@ impl<T: SceneObject<M>, M: 'static> ObjectDefinition<T, M> {
         mut self,
         value: Input<M, V>,
         path: Path<T, V>,
-        target: impl Fn(T::Handle) -> Property<I, S, V> + ThreadSafe,
+        target: impl Fn(T::Output) -> Property<I, S, V> + ThreadSafe,
     ) -> Self
     where
         T: 'static,
-        T::Handle: Copy,
+        T::Output: Copy,
         I: SubjectId,
         S: 'static,
         V: Clone + PartialEq + ThreadSafe,
@@ -152,13 +155,20 @@ impl<T: SceneObject<M>, M: 'static> ObjectDefinition<T, M> {
         self
     }
 }
-impl<T: SceneObject<M>, M: 'static> SceneObject<M>
+impl<T: Insert<Scene<M>>, M: 'static> Insert<Scene<M>>
     for ObjectDefinition<T, M>
 where
-    T::Handle: Copy + ThreadSafe,
+    T::Output: Copy + ThreadSafe,
 {
-    type Handle = T::Handle;
-    fn insert_into(self, scene: &mut Scene<M>) -> Self::Handle {
-        self.insert_with(scene, T::insert_into)
+    type Output = T::Output;
+    #[track_caller]
+    fn insert(
+        self,
+        scene: &mut Scene<M>,
+        parent: Option<NodeId>,
+    ) -> Self::Output {
+        self.insert_with(scene, |state, scene| {
+            state.insert(scene, parent)
+        })
     }
 }

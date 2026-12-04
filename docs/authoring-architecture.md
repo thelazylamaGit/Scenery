@@ -311,7 +311,7 @@ anchor on that edge while the size animates. It is an ordinary animatable,
 signal-capable field; changing it with the position fixed moves the rectangle,
 and no helper compensates because the size and rotation it would need are
 only known when sampling. `Rectangle::local_rect` owns the anchored geometry so
-renderers only draw it, and `relative_to` children hang off the anchor point.
+renderers only draw it, and children added with `add_child` hang off the anchor point.
 It is on rectangles only: lines and paths have no box to take fractions of, so
 it is not part of `Transform`. Pivoting about an outside point uses a parent.
 
