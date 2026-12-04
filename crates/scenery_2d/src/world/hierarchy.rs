@@ -49,6 +49,6 @@ impl World {
         let row = self.existing_row(id.into(), "raising");
         self.tree.raise(row);
         // The order changed but no transform: changed, not moved.
-        self.nodes.changes.set(row);
+        self.nodes.changed = true;
     }
 }

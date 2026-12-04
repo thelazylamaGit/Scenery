@@ -69,7 +69,7 @@ macro_rules! kinds {
             }
 
             pub fn any_changed(&self) -> bool {
-                false $(|| self.$table.changes().any())*
+                false $(|| self.$table.is_changed())*
             }
 
             pub fn clear_changes(&mut self) {

@@ -80,7 +80,7 @@ impl World {
     pub fn hide(&mut self, id: impl Into<NodeId>) {
         let row = self.existing_row(id.into(), "hiding");
         if mem::replace(&mut self.nodes.shown[row as usize], false) {
-            self.nodes.shown_changed(row);
+            self.nodes.shown_changed();
         }
     }
 
@@ -94,7 +94,7 @@ impl World {
     pub fn show(&mut self, id: impl Into<NodeId>) {
         let row = self.existing_row(id.into(), "showing");
         if !mem::replace(&mut self.nodes.shown[row as usize], true) {
-            self.nodes.shown_changed(row);
+            self.nodes.shown_changed();
         }
     }
 }

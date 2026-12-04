@@ -43,9 +43,9 @@ impl<K: Kind> From<Id<K>> for NodeId {
 ///
 /// Change objects directly, then call [`update`](Self::update) before
 /// painting, which recomputes transforms and the drawing order where
-/// anything changed. Every write is recorded, so a painter or renderer can
-/// skip what didn't change; [`clear_changes`](Self::clear_changes) once
-/// they have been read.
+/// anything changed. Writes are recorded, so a painter or renderer can
+/// skip a frame in which nothing changed ([`is_changed`](Self::is_changed));
+/// [`clear_changes`](Self::clear_changes) once it has caught up.
 ///
 /// An ID outlives its object. Methods that read an object return `None`
 /// once it has been removed, and [`remove`](Self::remove) returns whether

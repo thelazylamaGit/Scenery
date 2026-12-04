@@ -4,7 +4,7 @@ use kurbo::Affine;
 
 use crate::Transform;
 use crate::kinds::Draws;
-use crate::storage::{Changes, RowSet, Tree};
+use crate::storage::{RowSet, Tree};
 
 /// The columns every node has, indexed by the tree's rows. Columns rather
 /// than one struct per node, because `update` walks every node reading a
@@ -29,8 +29,10 @@ pub(super) struct Nodes {
     pub drawn: Vec<u32>,
     /// Whether `drawn` is behind `shown`.
     pub drawn_stale: bool,
-    /// Rows written since they were last read: what consumers redraw.
-    pub changes: Changes,
+    /// Whether any node was added, written, moved, shown or hidden since
+    /// consumers last caught up. One flag, not a bit per row: consumers
+    /// only ask whether anything changed.
+    pub changed: bool,
     /// Rows whose computed columns, and their descendants', are behind
     /// what was written. Unlike `changes`, only `update` clears it.
     pub moved: RowSet,
@@ -54,7 +56,7 @@ impl Nodes {
         self.shown.push(true);
         self.world.push(Affine::IDENTITY);
         self.total_opacity.push(1.0);
-        self.changes.add_row(row);
+        self.changed = true;
         self.moved.add_row(row);
     }
 
@@ -62,15 +64,15 @@ impl Nodes {
     /// recompute with its descendants.
     #[inline]
     pub fn touch(&mut self, row: u32) {
-        self.changes.set(row);
+        self.changed = true;
         self.moved.insert(row);
     }
 
-    /// Marks `row` shown or hidden: changed for consumers, and `drawn`
-    /// to be rebuilt. Nothing moved, so nothing to recompute.
+    /// Records that a node was shown or hidden: changed for consumers,
+    /// and `drawn` to be rebuilt. Nothing moved, so nothing to recompute.
     #[inline]
-    pub fn shown_changed(&mut self, row: u32) {
-        self.changes.set(row);
+    pub fn shown_changed(&mut self) {
+        self.changed = true;
         self.drawn_stale = true;
     }
 
@@ -89,9 +91,7 @@ impl Nodes {
         self.shown.swap_remove(r);
         self.world.swap_remove(r);
         self.total_opacity.swap_remove(r);
-        if r < self.draws.len() {
-            self.changes.set(row);
-        }
+        self.changed = true;
     }
 
     /// Rebuilds `drawn` from the drawing order, stepping over hidden

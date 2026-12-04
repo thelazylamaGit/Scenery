@@ -1,7 +1,5 @@
 //! [`Table`]: every object of one kind, densely.
 
-use super::Changes;
-
 /// The objects of one kind, one plain struct per row with no gaps, each
 /// row knowing the node (slot index) it belongs to. Rows move when others
 /// are removed; nodes record their row, and the world patches it.
@@ -10,7 +8,10 @@ pub struct Table<T> {
     rows: Vec<T>,
     /// The node slot of each row.
     nodes: Vec<u32>,
-    changes: Changes,
+    /// Whether any row was added, written or moved since the last
+    /// `clear_changes`. One flag, not a bit per row: consumers only ask
+    /// whether anything changed.
+    changed: bool,
 }
 
 impl<T> Default for Table<T> {
@@ -18,7 +19,7 @@ impl<T> Default for Table<T> {
         Self {
             rows: Vec::new(),
             nodes: Vec::new(),
-            changes: Changes::default(),
+            changed: false,
         }
     }
 }
@@ -30,7 +31,7 @@ impl<T> Table<T> {
             .expect("a table holds fewer than 2^32 rows");
         self.rows.push(value);
         self.nodes.push(node);
-        self.changes.add_row(row);
+        self.changed = true;
         row
     }
 
@@ -41,9 +42,7 @@ impl<T> Table<T> {
         let value = self.rows.swap_remove(row as usize);
         self.nodes.swap_remove(row as usize);
         let moved = self.nodes.get(row as usize).copied();
-        if moved.is_some() {
-            self.changes.set(row);
-        }
+        self.changed |= moved.is_some();
         (value, moved)
     }
 
@@ -55,7 +54,7 @@ impl<T> Table<T> {
     /// The row, marked changed.
     #[inline]
     pub fn get_mut(&mut self, row: u32) -> &mut T {
-        self.changes.set(row);
+        self.changed = true;
         &mut self.rows[row as usize]
     }
 
@@ -69,12 +68,14 @@ impl<T> Table<T> {
         self.rows.len()
     }
 
-    pub fn changes(&self) -> &Changes {
-        &self.changes
+    /// Whether any row was added, written or moved since the last
+    /// [`clear_changes`](Self::clear_changes).
+    pub fn is_changed(&self) -> bool {
+        self.changed
     }
 
     pub fn clear_changes(&mut self) {
-        self.changes.clear();
+        self.changed = false;
     }
 }
 
@@ -91,7 +92,7 @@ mod tests {
         table.clear_changes();
         assert_eq!(table.swap_remove(0), ('a', Some(12)));
         assert_eq!(*table.get(0), 'c');
-        assert!(table.changes().contains(0));
+        assert!(table.is_changed());
         assert_eq!(table.swap_remove(1), ('b', None));
         assert_eq!(table.len(), 1);
     }
@@ -101,7 +102,8 @@ mod tests {
         let mut table = Table::default();
         table.push(0, 1);
         table.clear_changes();
+        assert!(!table.is_changed());
         *table.get_mut(0) += 1;
-        assert!(table.changes().contains(0));
+        assert!(table.is_changed());
     }
 }

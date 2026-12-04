@@ -59,7 +59,7 @@ impl World {
     #[must_use]
     pub fn is_changed(&self) -> bool {
         self.view_changed
-            || self.nodes.changes.any()
+            || self.nodes.changed
             || self.kinds.any_changed()
     }
 
@@ -67,7 +67,7 @@ impl World {
     /// caught up with them.
     pub fn clear_changes(&mut self) {
         self.view_changed = false;
-        self.nodes.changes.clear();
+        self.nodes.changed = false;
         self.kinds.clear_changes();
     }
 

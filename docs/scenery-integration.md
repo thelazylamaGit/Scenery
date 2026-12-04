@@ -72,6 +72,27 @@ a node row in each column (~200 instructions), a hierarchy entry (~145), a
 kind row (~110) and setting the initial transform and opacity (~145); adding
 and compiling together is unchanged at 1k and +0.6% at 10k.
 
+After replacing the per-row change bitsets with one flag per column set
+(nothing read the rows; see scenery-2d.md), against the same `motiongfx_2d`
+baseline on 2026-12-05 (`534ec21` plus the change):
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Frame, 1k, 60 frames | 70,038,942 | 68,224,708 | -2.59% |
+| Add 1k circles | 746,470 | 1,034,449 | +38.6% |
+| Add 10k circles | 6,725,049 | 10,201,174 | +51.7% |
+| Compile 1k | 64,826,068 | 64,327,829 | -0.77% |
+| Compile 10k | 645,289,909 | 643,874,717 | -0.22% |
+| Sample forward, 1k | 94,477,906 | 94,499,908 | +0.02% |
+| Sample forward, 10k | 250,891,213 | 251,143,790 | +0.10% |
+| Seek backward, 1k | 105,971,242 | 105,987,926 | +0.02% |
+| Seek backward, 10k | 365,331,187 | 365,513,582 | +0.05% |
+
+Adding remains the gap. Per object at 10k: about 54 instructions growing
+around ten columns (node fields, tree, slots) where `motiongfx_2d` grew one
+list per kind, about 85 in the tree insert, and about 63 pushing node rows.
+Adding is about 1.6% of adding and compiling together.
+
 Adding objects with their placement in one step (`scenery_2d::Insert`, which
 also brought `add_to` for children) removed the separate transform
 and opacity writes, each a second lookup: adding 1k circles fell from

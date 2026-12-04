@@ -152,16 +152,23 @@ pub struct Id<K> { index: u32, generation: u32, _kind: PhantomData<K> }
   removal swaps the last row into the gap and patches its slot.
 - A write through an ID costs about 1.5 ns more than a plain `Vec` store
   (M2): the slot lookup and generation check, which exist so objects can
-  be removed safely, plus the change bits (`changes` for consumers,
-  `moved` for `update`), which make updates change-aware. Against a whole
-  sampling write (75–95 ns, mostly core) it is about 2%.
+  be removed safely, plus the `moved` bit that makes `update`
+  change-aware. Against a whole sampling write (75–95 ns, mostly core) it
+  is about 2%.
+- *Change tracking for consumers* is one flag for the node columns and one
+  per kind table, behind `World::is_changed`. It was a bit per row, for
+  retained renderers that redo only changed objects, but nothing read the
+  rows: the painter rebuilds every frame. Setting two bits on every
+  sampled write cost sampling about 0.7%; with flags, sampling matches
+  `motiongfx_2d` (see [scenery-integration.md](scenery-integration.md)).
+  A retained consumer would bring back finer tracking, preferably a
+  version per column or chunk (scenery-plan.md).
 - *Possible later optimisation:* a compiled timeline never removes
   objects (lifetimes are hide/show), so rows stay put during playback. The
   integration could resolve each animated field to its row once while
   compiling and write rows directly, skipping the lookup; this fits core's
-  dense sampling plan (phase 5). Node writes could also set only `moved`,
-  with `update` setting the consumer bits for the rows it recomputes.
-  Neither is measured yet.
+  dense sampling plan (phase 5). Not measured; after the flag change the
+  lookup is within 0.1% of `motiongfx_2d`'s sampling.
 
 ### Lifetimes: hidden objects
 
