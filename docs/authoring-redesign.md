@@ -499,9 +499,10 @@ node without a payload. Draw order is tree order. Handles stay typed and store
 `{ node: u32, payload: u32 }` (8 bytes, no lookup). No ECS.
 
 - **Children:** `.child(x)` inside builders for objects without handles;
-  `.child_of(parent)` for children that need handles (replaces `relative_to`;
-  the camera's `relative_to` means "follow" and stays). Ordered child lists
-  from the start, because layout needs order later.
+  `scene.add_child(parent, x)` and `scene.add_children(parent, [..])` for
+  children that need handles (these replaced `relative_to`; the camera's
+  `relative_to` means "follow" and stays). Ordered child lists from the
+  start, because layout needs order later.
 - **Inheritance:** transform multiplied down the tree; opacity multiplied, with
   a Vello layer only for nodes that have children and opacity below 1 (leaves
   multiply alpha directly). Styles are shared explicitly, not inherited.
@@ -546,14 +547,25 @@ Review notes to resolve during phase 2:
 
 ## Objects (independent of phase 1)
 
-- `scene.add` accepts one object, arrays, `Vec`s and iterators through one
-  blanket impl (`impl<I: IntoIterator> SceneObject for I where I::Item:
-  SceneObject`), returning a `Vec` of handles. Costs: `let [a, b] =
-  scene.add([..])` does not work, and a user type cannot implement both
-  `IntoIterator` and `SceneObject`. Add `#[diagnostic::on_unimplemented]` to
-  `SceneObject` for clear errors.
-- Components are plain functions and loops by default; props structs
-  implementing `SceneObject` only for widely reused composites.
+- `scene.add(x)`, `scene.add_child(parent, x)` and
+  `scene.add_children(parent, x)` accept anything implementing
+  `scenery_2d::Insert<Target>`, which takes the parent as an argument. Arrays
+  and tuples implement it once, in `scenery_2d`, for every target, so
+  `let [a, b] = scene.add([..])` and `let (bar, label) =
+  scene.add_children(row, (.., ..))` work on both `World` and `Scene`. Counts
+  known only at run time use a loop of `add_child`; no `Vec` or iterator impl
+  (an iterator blanket impl would conflict with the array impl). The trait
+  carries `#[diagnostic::on_unimplemented]`.
+- Objects carry their starting transform and opacity
+  (`Circle::new(5.0).position(..)`), and adding writes them in the same step
+  as the node.
+- Components (next): `Type::new()` returning `impl Component<Output = Self>`,
+  built with `component(root, |scene, root| ..)`. The root is explicit, so a
+  component always has one: the caller's `.position(..)` and other placement
+  setters apply to it, and `Group::new()` is the root when the parts are
+  siblings. Inside, `scene.add` adds under the root. No macro: it would save
+  about one call per kept handle at the cost of formatting, completion and
+  error messages, and can be added later as sugar over the same calls.
 - Objects exist from time zero (backward seeking must restore any state);
   "removal" is opacity or scale. No built-in entrance/exit helpers yet;
   reusable effects are functions returning `Animation`.

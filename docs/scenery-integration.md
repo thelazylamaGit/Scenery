@@ -70,7 +70,14 @@ instructions a write in both versions, is far larger (phase 5's dense
 sampling plan would resolve it once when compiling). Adding an object costs
 a node row in each column (~200 instructions), a hierarchy entry (~145), a
 kind row (~110) and setting the initial transform and opacity (~145); adding
-and compiling together is unchanged at 1k and +0.6% at 10k. Run with:
+and compiling together is unchanged at 1k and +0.6% at 10k.
+
+Adding objects with their placement in one step (`scenery_2d::Insert`, which
+also brought `add_child` and `add_children`) removed the separate transform
+and opacity writes, each a second lookup: adding 1k circles fell from
+1,173,416 to 1,108,046 instructions (-5.6%; +48.4% against `motiongfx_2d`)
+and 10k from 11,573,729 to 10,921,513 (-5.6%; +62.4%). Compiling, sampling,
+seeking and the frame stayed within 0.2% of `4999eaa`. Run with:
 
 ```sh
 wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/Scenery/scripts/callgrind/ab.sh canvas-frame 338d506 scripts/callgrind/frame motiongfx_2d scenery_motiongfx scenery_audio scenery_text scenery_render scenery_render_vello scenery_2d'
