@@ -148,6 +148,39 @@ inherent builders and input conversions. `Input<M, T>` prepares
 fixed/signal/computed/property inputs. `SampleTime` provides the clamped
 sample time as an explicit source through `scene.time()`.
 
+Canvas builders use `.child(..)` for children whose handles you do not
+need, or `scene.add_to(parent, ..)` when you do. Both accept one object,
+an array or a tuple. Children inherit their parent's placement and opacity.
+
+Reusable components describe construction with an explicit root:
+
+```rust
+use scenery_motiongfx::canvas::prelude::*;
+
+struct Commit { dot: Handle<Circle>, ring: Handle<Circle> }
+
+impl Commit {
+    fn new() -> impl Component<Output = Self> {
+        component(Circle::new(18.0), |scene, dot| {
+            let ring = scene.add(Circle::new(22.0).opacity(0.5));
+            Self { dot, ring }
+        })
+    }
+}
+
+let mut scene = Scene::new();
+let commit = scene.add(Commit::new().position((100.0, 20.0)));
+let compiled = scene.compile([commit.ring.scale().to(2.0)]);
+```
+
+`component(root, build)` stores the closure inline until insertion. Inside
+it, `scene.add` adds under the root and `scene.add_to` chooses another
+parent. Use `Group::new()` as the root when parts are siblings. Component
+placement setters accept the same fixed or reactive inputs as object
+setters, and apply to the root. Adding returns the closure's value, keeping
+the handles available for ordinary animation. There is no automatic group
+or component macro.
+
 `scene.try_compile(animations)` runs preparation hooks, lowers the animations
 into the core registry and timeline, validates the binding plan, bakes
 relative targets, and samples time zero. `compile` is the panicking

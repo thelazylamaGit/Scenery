@@ -521,6 +521,11 @@ Review notes to resolve during phase 2:
   retain their previous size and allocate no child storage. Callgrind against
   HEAD measured adding 1k/10k objects at -0.05%/-0.08% and compiling at
   -0.99%/-0.21%; this run did not remeasure sampling or frame encoding.
+  A subsequent `frame` comparison against `346d719` counted 69,156,576
+  instructions versus 68,868,376 (+0.41848%). Per-function counts put the
+  increase in MotionGfx action-table hash lookups; painting and display-list
+  storage counts were identical. The full frame cost is therefore slightly
+  higher in this comparison, rather than unchanged.
 - Bindings run before the world-transform pass, so `.map` on a position reads
   local, not world, coordinates.
 - Tree draw order will eventually need z-index.
@@ -564,13 +569,37 @@ Review notes to resolve during phase 2:
 - Objects carry their starting transform and opacity
   (`Circle::new(5.0).position(..)`), and adding writes them in the same step
   as the node.
-- Components (next): `Type::new()` returning `impl Component<Output = Self>`,
+- Components (implemented): `Type::new()` returning `impl Component<Output = Self>`,
   built with `component(root, |scene, root| ..)`. The root is explicit, so a
   component always has one: the caller's `.position(..)` and other placement
   setters apply to it, and `Group::new()` is the root when the parts are
   siblings. Inside, `scene.add` adds under the root. No macro: it would save
   about one call per kept handle at the cost of formatting, completion and
   error messages, and can be added later as sugar over the same calls.
+  The closure receives a `ComponentScene` borrowing the surrounding scene,
+  with `add` and `add_to`; nested contexts each use their own root. The
+  closure is stored inline and consumed once per insertion. Descriptions
+  can be cloned when their closure can, without adding storage or branches
+  to ordinary objects or scene insertion. The commit graph example uses a
+  circle root and returns its dot and ring handles.
+  Callgrind's `authoring` and `frame` harnesses against `b708e49` measured
+  the component implementation with ordinary authoring workloads:
+
+  | Case | Before | After | Change |
+  | --- | ---: | ---: | ---: |
+  | Add 1k | 1,065,155 | 1,065,203 | +0.00451% |
+  | Add 10k | 10,485,646 | 10,484,869 | -0.00741% |
+  | Compile 1k | 64,415,083 | 64,415,128 | +0.00007% |
+  | Compile 10k | 644,342,317 | 644,342,872 | +0.00009% |
+  | Forward sample 1k | 95,170,966 | 95,170,966 | 0% |
+  | Forward sample 10k | 252,819,837 | 252,819,837 | 0% |
+  | Backward seek 1k | 106,717,312 | 106,717,312 | 0% |
+  | Backward seek 10k | 367,763,383 | 367,763,383 | 0% |
+  | Frame 1k | 69,104,990 | 69,104,990 | 0% |
+
+  These compare the effect on existing workloads, not component-heavy
+  construction against equivalent handwritten insertion. No timing claim
+  is made for component construction itself.
 - Objects exist from time zero (backward seeking must restore any state);
   "removal" is opacity or scale. No built-in entrance/exit helpers yet;
   reusable effects are functions returning `Animation`.

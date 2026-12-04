@@ -100,8 +100,9 @@ Canvas. No ECS or general dynamic world registry is introduced.
 There are no 2D extension traits on `Scene`/`CompiledScene`. Sampled state
 is read with the shared `compiled.get(handle)`, typed by the authoring
 `ObjectHandle` trait that 2D handles implement. The camera is an ordinary
-object (`scene.add(Camera::new())`) created with `ObjectDefinition::unique`, so
-adding another replaces the earlier one, including its signal bindings.
+node (`scene.add(Camera::new())`), and can have a parent and children.
+Several cameras can coexist; the first added is active until
+`World::set_camera` selects another.
 
 The background is a model setting, not an object: the colour a renderer clears
 with. Authoring's `Background` trait lets a model name its colour type (and
@@ -122,8 +123,8 @@ methods, so authoring stays free of graphics types.
    Object handles themselves now store just one ID; getter methods construct
    individual targets on demand. Rectangle/Circle/Text/Line/Path/Triangle/Chevron
    handles measure 8 bytes on 64-bit targets, replacing the prior property bundles
-   (104/88/136 bytes for Rectangle/Circle/Text). The single camera's handle is
-   zero-sized. No extra target fields or pointer allocations are retained in
+   (104/88/136 bytes for Rectangle/Circle/Text). Camera handles use the same
+   node ID representation. No extra target fields or pointer allocations are retained in
    handles. Actions, bindings and springs use existing preparation/playback;
    generic runtime paths keep Property. This is a storage reduction, not a
    measured frame-time/build-time improvement. Index/scene safety rules remain.
@@ -137,6 +138,13 @@ methods, so authoring stays free of graphics types.
    and returns typed handles. For example, `square.position_x()` is a property
    target, not the current numeric x value. `Scene` is an object collection and
    construction context, not the renderer, window, or timeline itself.
+   `component(root, |scene, root| ..)` describes reusable construction under
+   an explicit root. Its closure receives a borrowing `ComponentScene`;
+   `add` inserts under the root and `add_to` chooses another parent.
+   Placement setters on the description delegate to the root's ordinary
+   setters. Insertion returns the closure's output, such as a struct of
+   handles. No extra group, timeline or per-frame component evaluator is
+   created.
 3. `scene.compile(animations)` lowers a list of `Animation` values into one
    core timeline, validates native relationships, bakes action targets, and
    initialises sampled state. `try_compile` returns construction errors

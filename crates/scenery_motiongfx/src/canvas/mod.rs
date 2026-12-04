@@ -27,6 +27,11 @@
 //! move, turn, scale and fade with their parent; a [`Group`] draws nothing
 //! and holds other nodes. [`Painter`] updates and paints a sampled world;
 //! [`PaintedScene`] makes a compiled scene a `scenery_render::Movie`.
+//!
+//! Reusable components use [`component`] with an explicit shape or group
+//! as their root. Inside its closure, `scene.add(..)` adds under that root.
+//! Adding a component returns the closure's output; its [`Component`]
+//! placement setters change the root's description.
 
 pub use kurbo::{
     Affine, BezPath, Cap, Join, Point, Rect, Size, Vec2,
@@ -91,6 +96,7 @@ mod camera;
 mod chevron;
 mod circle;
 pub mod colors;
+mod component;
 pub mod fields;
 mod group;
 mod handle;
@@ -108,6 +114,9 @@ mod triangle;
 pub use camera::Camera;
 pub use chevron::Chevron;
 pub use circle::Circle;
+pub use component::{
+    Component, ComponentDefinition, ComponentScene, component,
+};
 pub use group::Group;
 pub use handle::{Handle, Node2d};
 pub use line::Line;
@@ -127,10 +136,10 @@ pub use triangle::Triangle;
 pub mod prelude {
     pub use super::{
         Animation, Camera, Cap, Chevron, Circle, Color,
-        CompiledScene, Fillable, FontStyle, FontWeight, Group,
-        Handle, Join, Line, LineTip, Model2d, Node2d, Path, Point,
-        Rectangle, Scene, Size, Strokable, Text, TextAlign,
-        TextStyle, Triangle, Vec2,
+        CompiledScene, Component, Fillable, FontStyle, FontWeight,
+        Group, Handle, Join, Line, LineTip, Model2d, Node2d, Path,
+        Point, Rectangle, Scene, Size, Strokable, Text, TextAlign,
+        TextStyle, Triangle, Vec2, component,
     };
     pub use crate::{
         Input, Spring, all, any, chain, computed, flow, marker,

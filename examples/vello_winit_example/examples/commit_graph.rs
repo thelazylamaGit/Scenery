@@ -3,8 +3,10 @@
 
 use motiongfx::prelude::{ease, ms, s};
 use scenery_motiongfx::canvas::{
-    Animation, Circle, Color, CompiledScene, Handle, Path, Scene,
+    Animation, Circle, Color, CompiledScene, Component, Handle, Path,
+    Scene,
     colors::{MAUVE, PASTEL_BLUE, TRANSPARENT},
+    component,
 };
 use scenery_motiongfx::{all, flow, wait};
 use vello_winit_example::Window;
@@ -15,22 +17,18 @@ struct Commit {
 }
 
 impl Commit {
-    fn new(
-        scene: &mut Scene,
-        position: (f64, f64),
-        fill: Color,
-    ) -> Self {
-        let dot = scene.add(
-            Circle::new(18.0)
-                .position(position)
-                .fill(fill)
-                .scale(0.0),
-        );
-        let ring = scene.add_to(
-            dot,
-            Circle::new(18.0).fill(TRANSPARENT).stroke(fill, 3.0),
-        );
-        Self { dot, ring }
+    fn new(fill: Color) -> impl Component<Output = Self> {
+        component(
+            Circle::new(18.0).fill(fill).scale(0.0),
+            move |scene, dot| {
+                let ring = scene.add(
+                    Circle::new(18.0)
+                        .fill(TRANSPARENT)
+                        .stroke(fill, 3.0),
+                );
+                Self { dot, ring }
+            },
+        )
     }
 
     /// Grow the dot in; its child ring follows the dot's transform.
@@ -62,13 +60,13 @@ fn build_animation() -> CompiledScene {
             .stroke(MAUVE, 4.0)
             .end(0.0),
     );
-    let commits = [
-        Commit::new(&mut scene, (-360.0, -60.0), PASTEL_BLUE),
-        Commit::new(&mut scene, (-120.0, -60.0), PASTEL_BLUE),
-        Commit::new(&mut scene, (200.0, -60.0), PASTEL_BLUE),
-        Commit::new(&mut scene, (40.0, 60.0), MAUVE),
-        Commit::new(&mut scene, (240.0, 60.0), MAUVE),
-    ];
+    let commits = scene.add([
+        Commit::new(PASTEL_BLUE).position((-360.0, -60.0)),
+        Commit::new(PASTEL_BLUE).position((-120.0, -60.0)),
+        Commit::new(PASTEL_BLUE).position((200.0, -60.0)),
+        Commit::new(MAUVE).position((40.0, 60.0)),
+        Commit::new(MAUVE).position((240.0, 60.0)),
+    ]);
 
     scene.defaults(s(1), ease::cubic::ease_in_out);
 
