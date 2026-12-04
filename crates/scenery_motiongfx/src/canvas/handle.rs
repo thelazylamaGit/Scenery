@@ -1,38 +1,19 @@
 //! [`Handle`]: a typed reference to one object in a scene.
 use crate::WorldObject;
 use motiongfx::prelude::ThreadSafe;
-use motiongfx::subject::SubjectId;
 use scenery_2d::{Id, Kind, NodeId};
 
-/// A type of 2D object that a scene stores, such as [`Circle`]. Its
-/// [`Handle`]s identify single objects of the type.
+/// A type of 2D object a scene stores, such as [`Circle`]: a node of the
+/// world's hierarchy. Its handle has `position()`, `opacity()`,
+/// `shift(..)` and the rest of a node's fields, and other objects can be
+/// added under it with `scene.add_to`.
 ///
 /// [`Circle`]: super::Circle
-pub trait Object2d: 'static {
-    /// What identifies one object of this type in the world.
-    type Id: SubjectId;
-    /// The object's data in the world, which indexing a compiled scene
-    /// with its handle returns: `compiled[circle]`.
-    type State: Clone + ThreadSafe;
-    /// What its [`Object`](super::Object) description holds until it is
-    /// added: a [`Spawn`](super::Spawn) for every object but the camera.
-    type Builder: Clone + ThreadSafe;
-}
-
-/// A 2D object that is a node of the world's hierarchy: every object but
-/// the camera. Its handle has `position()`, `opacity()`, `shift(..)` and
-/// the rest of a node's fields, and other objects can be added under it
-/// with `scene.add_to`.
 pub trait Node2d: 'static {
     /// The `scenery_2d` kind that stores it, such as
-    /// [`scenery_2d::Circle`].
+    /// [`scenery_2d::Circle`]; indexing a compiled scene with a handle
+    /// returns it: `compiled[circle]`.
     type Kind: Kind + Clone + ThreadSafe;
-}
-
-impl<T: Node2d> Object2d for T {
-    type Id = Id<T::Kind>;
-    type State = T::Kind;
-    type Builder = super::Spawn<T>;
 }
 
 /// One object in a scene, as returned by `scene.add`: a `Handle<Circle>`
@@ -59,35 +40,35 @@ impl<T: Node2d> Object2d for T {
 /// assert_eq!(compiled[dot.position()], Point::new(0.0, 20.0));
 /// assert_eq!(compiled[label.opacity()], 1.0);
 /// ```
-pub struct Handle<T: Object2d> {
-    pub(crate) id: T::Id,
+pub struct Handle<T: Node2d> {
+    pub(crate) id: Id<T::Kind>,
 }
 
-impl<T: Object2d> Handle<T> {
-    pub(crate) const fn new(id: T::Id) -> Self {
+impl<T: Node2d> Handle<T> {
+    pub(crate) const fn new(id: Id<T::Kind>) -> Self {
         Self { id }
     }
     /// The object's ID in the world.
-    pub fn id(self) -> T::Id {
+    pub fn id(self) -> Id<T::Kind> {
         self.id
     }
 }
 
 // Implemented by hand: deriving would require `T: Copy`, `T: PartialEq`
 // and so on, but only the ID is stored and compared.
-impl<T: Object2d> Clone for Handle<T> {
+impl<T: Node2d> Clone for Handle<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
-impl<T: Object2d> Copy for Handle<T> {}
-impl<T: Object2d> PartialEq for Handle<T> {
+impl<T: Node2d> Copy for Handle<T> {}
+impl<T: Node2d> PartialEq for Handle<T> {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
     }
 }
-impl<T: Object2d> Eq for Handle<T> {}
-impl<T: Object2d> PartialOrd for Handle<T> {
+impl<T: Node2d> Eq for Handle<T> {}
+impl<T: Node2d> PartialOrd for Handle<T> {
     fn partial_cmp(
         &self,
         other: &Self,
@@ -95,18 +76,18 @@ impl<T: Object2d> PartialOrd for Handle<T> {
         Some(self.cmp(other))
     }
 }
-impl<T: Object2d> Ord for Handle<T> {
+impl<T: Node2d> Ord for Handle<T> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.id.cmp(&other.id)
     }
 }
-impl<T: Object2d> std::hash::Hash for Handle<T> {
+impl<T: Node2d> std::hash::Hash for Handle<T> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.id.hash(state);
     }
 }
 /// Shows the object's ID.
-impl<T: Object2d> std::fmt::Debug for Handle<T> {
+impl<T: Node2d> std::fmt::Debug for Handle<T> {
     fn fmt(
         &self,
         f: &mut std::fmt::Formatter<'_>,
@@ -122,15 +103,15 @@ impl<T: Object2d> std::fmt::Debug for Handle<T> {
 /// # Panics
 ///
 /// If the handle is from another scene.
-impl<T: Object2d, M: 'static> std::ops::Index<Handle<T>>
+impl<T: Node2d, M: 'static> std::ops::Index<Handle<T>>
     for crate::CompiledScene<M>
 where
-    T::State: WorldObject<T::Id, M>,
+    T::Kind: WorldObject<Id<T::Kind>, M>,
 {
-    type Output = T::State;
+    type Output = T::Kind;
     #[track_caller]
-    fn index(&self, handle: Handle<T>) -> &T::State {
-        T::State::get(self.world(), handle.id).unwrap_or_else(|| {
+    fn index(&self, handle: Handle<T>) -> &T::Kind {
+        T::Kind::get(self.world(), handle.id).unwrap_or_else(|| {
             panic!("object {:?} is not in this scene", handle.id)
         })
     }

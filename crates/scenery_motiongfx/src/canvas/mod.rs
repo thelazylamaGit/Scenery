@@ -20,10 +20,12 @@
 //! assert_eq!(compiled[circle.position()], Point::new(30.0, 0.0));
 //! ```
 //!
-//! Every object but the camera is a node of the world's hierarchy, with a
-//! transform and an opacity of its own. `scene.add_to(parent, ..)` adds objects (one, or an array or tuple)
-//! under another, which they then move, turn, scale and fade with; a [`Group`] is a node that
-//! draws nothing, to hold others. [`Painter`] brings a sampled world up to date and paints it;
+//! Every object, including a camera, is a node of the world's hierarchy,
+//! with a transform and an opacity of its own. `.child(..)` on a builder
+//! adds one object, an array or a tuple under it when it is added. Use
+//! `scene.add_to(parent, ..)` when you need the children's handles. Children
+//! move, turn, scale and fade with their parent; a [`Group`] draws nothing
+//! and holds other nodes. [`Painter`] updates and paints a sampled world;
 //! [`PaintedScene`] makes a compiled scene a `scenery_render::Movie`.
 
 pub use kurbo::{
@@ -107,7 +109,7 @@ pub use camera::Camera;
 pub use chevron::Chevron;
 pub use circle::Circle;
 pub use group::Group;
-pub use handle::{Handle, Node2d, Object2d};
+pub use handle::{Handle, Node2d};
 pub use line::Line;
 pub use node::{Fillable, Strokable};
 pub use object::{Object, Spawn};

@@ -21,8 +21,11 @@ type Register<T, M> = Arc<
 /// `.fill(..)`.
 pub struct ObjectDefinition<T: Insert<Scene<M>>, M> {
     state: T,
+    // What to run once the object is added, in order: each field's
+    // binding, keyed by the field so setting it again replaces it, and
+    // unkeyed steps such as adding children.
     bindings: Vec<(
-        motiongfx::field_path::field::UntypedField,
+        Option<motiongfx::field_path::field::UntypedField>,
         Register<T, M>,
     )>,
 }
@@ -67,8 +70,18 @@ impl<T: Insert<Scene<M>>, M: 'static> ObjectDefinition<T, M> {
         + Sync
         + 'static,
     ) {
-        self.bindings.retain(|(previous, _)| *previous != field);
-        self.bindings.push((field, Arc::new(register)));
+        self.bindings
+            .retain(|(previous, _)| *previous != Some(field));
+        self.bindings.push((Some(field), Arc::new(register)));
+    }
+    /// Run `step` with the scene and the object's handle each time the
+    /// object is added, after the steps added before it; for example to
+    /// add other objects under it.
+    pub fn after_insert(
+        &mut self,
+        step: impl Fn(&mut Scene<M>, T::Output) + Send + Sync + 'static,
+    ) {
+        self.bindings.push((None, Arc::new(step)));
     }
     /// Set the field at `path` from `value`. A fixed value becomes initial
     /// state; a signal, computed value or property binds the field when the
@@ -94,7 +107,7 @@ impl<T: Insert<Scene<M>>, M: 'static> ObjectDefinition<T, M> {
     {
         if let Input::Fixed(value) = value {
             self.bindings.retain(|(previous, _)| {
-                *previous != path.field.untyped()
+                *previous != Some(path.field.untyped())
             });
             *path.lens.get_mut(&mut self.state) = value;
         } else {

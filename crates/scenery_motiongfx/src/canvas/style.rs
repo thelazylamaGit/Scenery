@@ -1,22 +1,14 @@
 //! Styles: reusable sets of builder settings, such as
 //! [`TextStyle`](super::TextStyle).
-use super::{Model2d, Object, Object2d};
-use crate::Scene;
-use scenery_2d::Insert;
+use super::{Model2d, Node2d, Object};
 
 /// A style that can be applied to objects of type `T` with `.style(..)`.
-pub trait ApplyStyle<T: Object2d, M: Model2d>
-where
-    T::Builder: Insert<Scene<M>>,
-{
+pub trait ApplyStyle<T: Node2d, M: Model2d> {
     /// Set the style's fields on `object`, as if its setters were called.
     fn apply(&self, object: Object<T, M>) -> Object<T, M>;
 }
 
-impl<T: Object2d, M: Model2d> Object<T, M>
-where
-    T::Builder: Insert<Scene<M>>,
-{
+impl<T: Node2d, M: Model2d> Object<T, M> {
     /// Apply the fields set in `style`. Later setters or styles override
     /// earlier ones, as if each setter were called here.
     ///

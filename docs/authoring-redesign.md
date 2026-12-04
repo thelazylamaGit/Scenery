@@ -498,7 +498,7 @@ children via `first_child`/`next_sibling`) plus a shape payload. `Group` is a
 node without a payload. Draw order is tree order. Handles stay typed and store
 `{ node: u32, payload: u32 }` (8 bytes, no lookup). No ECS.
 
-- **Children:** `.child(x)` inside builders for objects without handles;
+- **Children (implemented):** `.child(x)` inside builders for objects without handles;
   `scene.add_to(parent, x)` (one object, or an array or tuple) for
   children that need handles (these replaced `relative_to`, the
   camera's included: cameras are nodes, so a camera added under an object
@@ -514,8 +514,13 @@ node without a payload. Draw order is tree order. Handles stay typed and store
 Review notes to resolve during phase 2:
 - Behaviour changes: rectangle strokes start scaling with the transform;
   inherited opacity changes existing `relative_to` children. Document them.
-- `.child(x)` needs type-erased child inserters; store them as clonable `Arc`s
-  or `Object: Clone` breaks.
+- `.child(x)` stores an unkeyed after-insert step alongside field bindings,
+  shared through an `Arc`. Each insertion clones the child description, so
+  adding a cloned parent adds its children again. Field setters replace only
+  their own keyed binding and preserve child steps. Objects without children
+  retain their previous size and allocate no child storage. Callgrind against
+  HEAD measured adding 1k/10k objects at -0.05%/-0.08% and compiling at
+  -0.99%/-0.21%; this run did not remeasure sampling or frame encoding.
 - Bindings run before the world-transform pass, so `.map` on a position reads
   local, not world, coordinates.
 - Tree draw order will eventually need z-index.

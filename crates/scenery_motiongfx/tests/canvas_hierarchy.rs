@@ -1,7 +1,10 @@
 //! Adding objects under others: one, several, nested, and placed in one
 //! step.
 use motiongfx::prelude::*;
+use scenery_motiongfx::canvas::Painter;
 use scenery_motiongfx::canvas::prelude::*;
+use scenery_motiongfx::wait;
+use scenery_render::Item;
 
 #[test]
 fn children_are_added_under_their_parent_with_their_placement() {
@@ -69,4 +72,60 @@ fn a_camera_rides_with_its_parent() {
     let at = world.world_transform(camera).unwrap() * Point::ZERO;
     // World transforms point y down.
     assert_eq!(at, Point::new(100.0, -20.0));
+}
+
+/// What painting `compiled` at its current time draws, in order: each
+/// circle's radius, and "rect" or "text" for the rest.
+fn drawn(compiled: &mut CompiledScene) -> Vec<String> {
+    let size = Size::new(400.0, 400.0);
+    let view = scenery_render::View {
+        viewport: size,
+        canvas: size,
+        scale_factor: 1.0,
+    };
+    let mut list = scenery_render::DisplayList::new();
+    Painter::default().paint(compiled, view, &mut list);
+    list.items()
+        .map(|item| match item {
+            Item::Circle { shape, .. } => shape.radius.to_string(),
+            Item::Rect { .. } => "rect".to_owned(),
+            Item::Glyphs { .. } => "text".to_owned(),
+            _ => "other".to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn builder_children_are_added_under_their_object_in_order() {
+    let radius = signal(1.0);
+    let mut scene = Scene::new();
+    let bar = scene.add(
+        Rectangle::new(20.0, 80.0)
+            .position((100.0, 0.0))
+            .child(
+                Text::new("42")
+                    .position((0.0, 50.0))
+                    .child(Circle::new(&radius)),
+            )
+            .child([Circle::new(2.0), Circle::new(3.0)]),
+    );
+    scene.add_to(bar, Circle::new(4.0));
+    scene.add(Circle::new(5.0));
+    let mut compiled = scene.compile([radius.to(1.5).over(s(1))]);
+    compiled.sample(s(1));
+    // Each object's children follow it, before what was added later.
+    assert_eq!(
+        drawn(&mut compiled),
+        ["rect", "text", "1.5", "2", "3", "4", "5"]
+    );
+}
+
+#[test]
+fn a_cloned_object_adds_its_children_each_time() {
+    let dot = Circle::new(5.0).child(Circle::new(1.0));
+    let mut scene = Scene::new();
+    scene.add([dot.clone(), dot]);
+    let mut compiled = scene.compile([wait(ms(0))]);
+    compiled.sample(ms(0));
+    assert_eq!(drawn(&mut compiled), ["5", "1", "5", "1"]);
 }

@@ -1,8 +1,6 @@
 //! [`Object`]: an object description being built, and [`Spawn`], what a
 //! node object is built from.
-use super::{
-    Handle, Model2d, Node2d, NodeId, Object2d, Point, Transform,
-};
+use super::{Handle, Model2d, Node2d, NodeId, Point, Transform};
 use crate::{Input, ObjectDefinition, Property, Scene, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
 use motiongfx::subject::SubjectId;
@@ -12,36 +10,24 @@ use scenery_2d::Insert;
 /// `Circle::new(10.0).fill(..)`: an `Object<Circle>`. Pass it to
 /// `scene.add(..)`.
 #[must_use = "an object is only drawn after it is passed to `scene.add(..)`"]
-pub struct Object<T: Object2d, M: 'static = scenery_2d::World>(
-    ObjectDefinition<T::Builder, M>,
-)
-where
-    T::Builder: Insert<Scene<M>>;
+pub struct Object<T: Node2d, M: Model2d = scenery_2d::World>(
+    ObjectDefinition<Spawn<T>, M>,
+);
 
-impl<T: Object2d, M: 'static> Clone for Object<T, M>
-where
-    T::Builder: Insert<Scene<M>>,
-{
+impl<T: Node2d, M: Model2d> Clone for Object<T, M> {
     fn clone(&self) -> Self {
         Self(self.0.clone())
     }
 }
 
-/// The handle an object of type `T` gets when added to a scene of `M`.
-type HandleOf<T, M> =
-    <<T as Object2d>::Builder as Insert<Scene<M>>>::Output;
-
-impl<T: Object2d, M: Model2d> Object<T, M>
-where
-    T::Builder: Insert<Scene<M>>,
-{
-    pub(crate) fn new(state: T::Builder) -> Self {
+impl<T: Node2d, M: Model2d> Object<T, M> {
+    pub(crate) fn new(state: Spawn<T>) -> Self {
         Self(ObjectDefinition::new(state))
     }
     pub(crate) fn on_insert(
         &mut self,
         field: motiongfx::field_path::field::UntypedField,
-        register: impl Fn(&mut Scene<M>, HandleOf<T, M>)
+        register: impl Fn(&mut Scene<M>, Handle<T>)
         + Send
         + Sync
         + 'static,
@@ -50,21 +36,20 @@ where
     }
     /// The state being built, as it will be when added: the fixed values
     /// set so far, with defaults for the rest.
-    pub fn state(&self) -> &T::Builder {
+    pub fn state(&self) -> &Spawn<T> {
         self.0.state()
     }
     /// The state being built, mutably; for fields no setter binds.
-    pub(crate) fn state_mut(&mut self) -> &mut T::Builder {
+    pub(crate) fn state_mut(&mut self) -> &mut Spawn<T> {
         self.0.state_mut()
     }
     pub(crate) fn property<I, S, V>(
         self,
         value: impl Into<Input<M, V>>,
-        path: Path<T::Builder, V>,
-        target: impl Fn(HandleOf<T, M>) -> Property<I, S, V> + ThreadSafe,
+        path: Path<Spawn<T>, V>,
+        target: impl Fn(Handle<T>) -> Property<I, S, V> + ThreadSafe,
     ) -> Self
     where
-        HandleOf<T, M>: Copy,
         I: SubjectId,
         S: 'static,
         V: Clone + PartialEq + ThreadSafe,
@@ -72,20 +57,46 @@ where
     {
         Self(self.0.property(value.into(), path, target))
     }
+
+    /// Add `child` under this object when it is added: one object, or an
+    /// array or tuple of them. For children no animation refers to; they
+    /// still move, turn, scale and fade with this object, and can follow
+    /// signals. Add a child with `scene.add_to(parent, ..)` instead to get
+    /// its handle. Children are added in order, after this object and
+    /// before anything added under it later.
+    ///
+    /// ```
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// let mut scene = Scene::new();
+    /// let bar = scene.add(
+    ///     Rectangle::new(20.0, 80.0)
+    ///         .position((100.0, 0.0))
+    ///         .child(Text::new("42").position((0.0, 50.0)))
+    ///         .child([Circle::new(2.0), Circle::new(3.0)]),
+    /// );
+    /// # let _ = bar;
+    /// ```
+    pub fn child<C>(mut self, child: C) -> Self
+    where
+        C: Insert<Scene<M>> + Clone + ThreadSafe,
+    {
+        // Cloned per add, so the description can be added more than once.
+        self.0.after_insert(move |scene, parent: Handle<T>| {
+            child.clone().insert(scene, Some(parent.into()));
+        });
+        self
+    }
 }
 
-impl<T: Object2d, M: 'static> Insert<Scene<M>> for Object<T, M>
-where
-    T::Builder: Insert<Scene<M>>,
-    HandleOf<T, M>: Copy + ThreadSafe,
-{
-    type Output = HandleOf<T, M>;
+impl<T: Node2d, M: Model2d> Insert<Scene<M>> for Object<T, M> {
+    type Output = Handle<T>;
     #[track_caller]
     fn insert(
         self,
         scene: &mut Scene<M>,
         parent: Option<NodeId>,
-    ) -> Self::Output {
+    ) -> Handle<T> {
         self.0.insert(scene, parent)
     }
 }
