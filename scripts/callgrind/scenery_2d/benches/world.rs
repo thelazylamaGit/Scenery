@@ -4,7 +4,7 @@
 //! cases count `update` alone, after writes made in setup.
 //!
 //! The `before` feature builds against the names lifetimes had before
-//! `deactivate`/`activate` (`hide`/`show`): to compare with a revision
+//! `set_active` (`hide`/`show`): to compare with a revision
 //! older than the rename, add a `Cargo.before.toml` that copies
 //! `Cargo.toml` with `default = ["before"]`, which `ab.sh` uses for the
 //! "before" side.
@@ -57,20 +57,16 @@ fn flat(count: usize) -> (World, Vec<NodeId>) {
     (world, ids)
 }
 
-/// Takes `id` and its subtree out of the scene.
-fn deactivate(world: &mut World, id: NodeId) {
+/// Puts `id` and its subtree in the scene or takes them out.
+fn set_active(world: &mut World, id: NodeId, active: bool) {
     #[cfg(feature = "before")]
-    world.hide(id);
+    if active {
+        world.show(id);
+    } else {
+        world.hide(id);
+    }
     #[cfg(not(feature = "before"))]
-    world.deactivate(id);
-}
-
-/// Puts `id` and its subtree back.
-fn activate(world: &mut World, id: NodeId) {
-    #[cfg(feature = "before")]
-    world.show(id);
-    #[cfg(not(feature = "before"))]
-    world.activate(id);
+    world.set_active(id, active);
 }
 
 /// Each object under the one added `index / 10`: about four levels deep.
@@ -119,7 +115,7 @@ fn active_1k_of_100k() -> (World, Painter, DisplayList) {
     let (mut world, ids) = flat(100_000);
     for (index, &id) in ids.iter().enumerate() {
         if index % 100 != 0 {
-            deactivate(&mut world, id);
+            set_active(&mut world, id, false);
         }
     }
     world.update();
@@ -176,11 +172,11 @@ fn churn((mut world, mut ids): (World, Vec<NodeId>)) -> World {
 #[bench::flat_1k_of_10k(setup = flat, args = (10_000))]
 fn seek((mut world, ids): (World, Vec<NodeId>)) -> World {
     for &id in ids.iter().step_by(10) {
-        deactivate(&mut world, id);
+        set_active(&mut world, id, false);
     }
     world.update();
     for &id in ids.iter().step_by(10) {
-        activate(&mut world, id);
+        set_active(&mut world, id, true);
     }
     world.update();
     world
@@ -227,7 +223,7 @@ fn moved_parent_of_mostly_inactive() -> World {
     }
     for (index, &id) in children.iter().enumerate() {
         if index % 100 != 0 {
-            deactivate(&mut world, id);
+            set_active(&mut world, id, false);
         }
     }
     world.update();

@@ -164,7 +164,7 @@ pub struct Id<K> { index: u32, generation: u32, _kind: PhantomData<K> }
   A retained consumer would bring back finer tracking, preferably a
   version per column or chunk (scenery-plan.md).
 - *Possible later optimisation:* a compiled timeline never removes
-  objects (lifetimes are deactivate/activate), so rows stay put during
+  objects (lifetimes are `set_active`), so rows stay put during
   playback. The
   integration could resolve each animated field to its row once while
   compiling and write rows directly, skipping the lookup; this fits core's
@@ -174,7 +174,7 @@ pub struct Id<K> { index: u32, generation: u32, _kind: PhantomData<K> }
 ### Lifetimes: inactive objects
 
 Objects that come and go over a timeline are all added once and switched
-with `world.deactivate(id)` and `world.activate(id)` (CSS's
+with `world.set_active(id, false)` and `true` (CSS's
 `display: none`, Unity's `SetActive`). An inactive object keeps its ID,
 row, data, caches and place among its siblings. It and its subtree aren't
 painted, and their transforms and opacities aren't recomputed, even when
@@ -196,8 +196,8 @@ finds its live rows in `live` by binary search, and a smaller one is
 walked, stepping over inactive rows. Steady frames pay only for what is
 in the scene, however many objects are inactive, even under a parent that
 moves. Replaying enter and exit on a seek is the timeline's: in
-`scenery_motiongfx`, `handle.enter()` and `handle.exit()` set the
-`active` field instantly, and core replays them like any other change.
+`scenery_motiongfx`, `handle.set_active(..)` sets the `active` field
+instantly, and core replays them like any other change.
 
 ### Change tracking
 

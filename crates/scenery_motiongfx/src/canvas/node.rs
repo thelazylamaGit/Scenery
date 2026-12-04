@@ -28,8 +28,7 @@ impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for f64 {
     }
 }
 
-/// Whether a node is active: switching it is the world's `activate` and
-/// `deactivate`.
+/// Whether a node is active: setting it is the world's `set_active`.
 impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for bool {
     #[inline]
     fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
@@ -130,11 +129,11 @@ impl<T: Node2d> Handle<T> {
     ) -> Target<Id<T::Kind>, bool, bool, fields::active::Marker> {
         Target::new(self.id)
     }
-    /// Bring the object and everything under it into the scene,
-    /// instantly. Build objects that enter later with
-    /// [`inactive`](super::Object::inactive).
+    /// Put the object and everything under it in the scene, or take them
+    /// out, instantly. Build objects that enter later with
+    /// `.active(false)`.
     ///
-    /// Enter and exit animations are chains around `enter` and `exit`:
+    /// Enter and exit animations are chains around it:
     ///
     /// ```
     /// use motiongfx::prelude::{ms, s};
@@ -142,15 +141,15 @@ impl<T: Node2d> Handle<T> {
     ///
     /// /// Enter and grow from nothing.
     /// fn pop_in<T: Node2d>(object: Handle<T>) -> Animation {
-    ///     chain([object.enter(), object.scale().to(1.0).over(ms(300))])
+    ///     chain([object.set_active(true), object.scale().to(1.0).over(ms(300))])
     /// }
     /// /// Fade out, then leave.
     /// fn fade_out<T: Node2d>(object: Handle<T>) -> Animation {
-    ///     chain([object.opacity().to(0.0).over(ms(300)), object.exit()])
+    ///     chain([object.opacity().to(0.0).over(ms(300)), object.set_active(false)])
     /// }
     ///
     /// let mut scene = Scene::new();
-    /// let dot = scene.add(Circle::new(10.0).scale(0.0).inactive());
+    /// let dot = scene.add(Circle::new(10.0).scale(0.0).active(false));
     /// let mut compiled = scene.compile([chain([
     ///     wait(s(1)),
     ///     pop_in(dot),
@@ -166,14 +165,11 @@ impl<T: Node2d> Handle<T> {
     /// assert!(!compiled[dot.active()]);
     /// ```
     #[track_caller]
-    pub fn enter<M: Model2d>(self) -> Animation<M> {
-        self.active().set(true)
-    }
-    /// Take the object and everything under it out of the scene,
-    /// instantly. See [`enter`](Self::enter).
-    #[track_caller]
-    pub fn exit<M: Model2d>(self) -> Animation<M> {
-        self.active().set(false)
+    pub fn set_active<M: Model2d>(
+        self,
+        active: bool,
+    ) -> Animation<M> {
+        self.active().set(active)
     }
     /// Move by `(x, y)` from wherever the object is when this starts.
     #[track_caller]

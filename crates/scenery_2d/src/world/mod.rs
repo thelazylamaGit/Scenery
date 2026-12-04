@@ -50,7 +50,7 @@ impl<K: Kind> From<Id<K>> for NodeId {
 /// An ID outlives its object. Methods that read an object return `None`
 /// once it has been removed, and [`remove`](Self::remove) returns whether
 /// it was there; methods that change one, such as
-/// [`set_parent`](Self::set_parent) or [`deactivate`](Self::deactivate),
+/// [`set_parent`](Self::set_parent) or [`set_active`](Self::set_active),
 /// panic, since changing a removed object is a mistake in the code that
 /// kept its ID.
 ///

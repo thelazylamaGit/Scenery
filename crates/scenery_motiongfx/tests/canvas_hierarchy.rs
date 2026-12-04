@@ -136,14 +136,21 @@ fn objects_enter_and_exit_with_their_children_across_seeks() {
     let row = scene.add(Group::new());
     let bar = scene.add_to(
         row,
-        Rectangle::new(4.0, 4.0).inactive().child(Circle::new(2.0)),
+        Rectangle::new(4.0, 4.0)
+            .active(false)
+            .child(Circle::new(2.0)),
     );
     scene.add(Circle::new(1.0));
     // The row moves the whole time; the bar is in the scene from 1 s to
     // 3 s.
     let mut compiled = scene.compile([all([
         row.position_x().to(40.0).over(s(4)).ease(ease::linear),
-        chain([wait(s(1)), bar.enter(), wait(s(2)), bar.exit()]),
+        chain([
+            wait(s(1)),
+            bar.set_active(true),
+            wait(s(2)),
+            bar.set_active(false),
+        ]),
     ])]);
     // Where the bar is drawn: it moved with the row while out.
     let bar_x = |compiled: &CompiledScene| {

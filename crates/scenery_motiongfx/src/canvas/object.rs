@@ -222,19 +222,14 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
         )
     }
     /// Set whether it, and everything under it, is in the scene: fixed,
-    /// or a source to follow. See [`Handle::enter`] for objects that enter
-    /// and exit on the timeline.
+    /// or a source to follow. See [`Handle::set_active`] for objects that
+    /// enter and exit on the timeline.
     pub fn active(self, value: impl Into<Input<M, bool>>) -> Self {
         self.property(
             value,
             motiongfx::path!(Spawn::<T>.active),
             |handle| handle.active().into(),
         )
-    }
-    /// Start out of the scene, for an object that enters later with
-    /// [`Handle::enter`].
-    pub fn inactive(self) -> Self {
-        self.active(false)
     }
 }
 

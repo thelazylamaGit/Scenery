@@ -262,15 +262,15 @@ runtime-composed objects, revisit then.
   (swap-remove plus a generational index), for simulations and tools.
 - On a timeline, an object has a **lifetime**. Every object the timeline
   uses is added once, and its lifetime switches it with
-  `world.deactivate(id)` and `world.activate(id)` (CSS's `display: none`,
+  `world.set_active(id, false)` and `true` (CSS's `display: none`,
   Unity's `SetActive`): an inactive object keeps its ID, data and caches,
   isn't painted or updated, even when its parent moves, and costs nothing
   per frame; activating recomputes it from where its parent is then.
   Seeking never allocates and compiled IDs stay valid. Measured in
   `docs/scenery-2d.md` (M4, and "Inactive objects aren't updated").
-- In `scenery_motiongfx`, `handle.enter()` and `handle.exit()` set a
-  node's discrete `active` field instantly, and `.inactive()` builds an
-  object that enters later. Core replays them like any other change, so
+- In `scenery_motiongfx`, `handle.set_active(..)` sets a node's discrete
+  `active` field instantly, and `.active(false)` builds an object that
+  enters later. Core replays them like any other change, so
   a seek applies only the ones it crosses, forwards or backwards.
 - Lifetimes are separate from opacity: a fade is how an object looks
   within its lifetime, so authored fades and lifetimes never fight.
@@ -280,7 +280,7 @@ runtime-composed objects, revisit then.
   the outro's end. A timeline knows the future, so unlike Svelte nothing
   has to keep a removed object alive. Reusable transitions (fade, pop,
   write-on) are functions returning an `Animation`, chains around
-  `enter()` and `exit()`. Live, untimed transitions need a clock and
+  `set_active(true)` and `set_active(false)`. Live, untimed transitions need a clock and
   belong to `scenery_ui`.
 - **Layout will build on this.** An inactive object is left out of
   layout, as `display: none` is, so entering and exiting reflows its
@@ -807,7 +807,7 @@ evaluates.
 | 10 | Done | `scenery_text`: done during phase 8, which its Text kind needs; `FontWeight`'s interpolation moved to `motiongfx_2d` with a local marker | text | Text shaping free of MotionGfx |
 | 11 | Done, as `scenery_player` | `scenery_winit`, playback and `player`; `scenery_audio` (audio extraction done) | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Partial: no Scenery-only example | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
-| 13 | Done (`531c9c0`, `73a7f33`), except sorting's bar counts; layout will build on it | Object lifetimes on the timeline, on phase 8's `activate`/`deactivate` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
+| 13 | Done (`531c9c0`, `73a7f33`), except sorting's bar counts; layout will build on it | Object lifetimes on the timeline, on phase 8's `set_active` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
 | 14 | Not started | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
 | 15 | Not started | Cameras on the timeline: switch the active camera at a point in time, and animate the view from one camera to another | `scenery_2d`, integration | A switch lands exactly on its time when seeking either way; a transition blends position, rotation and zoom; `camera_zoom` uses both |
 | 16 | Not started | A world-position source: read an object's position in world space, through its parents, as a binding or animation input | `scenery_2d`, integration | Follows parents' transforms; matches `update`'s world transforms; bindings that read it rerun when an ancestor moves |
@@ -821,9 +821,8 @@ apart from the window, and `zgui_editor` draws through
 `scenery_render_wgpu`. Phase 12 is partial: the dependency guard holds and
 the top-level docs no longer name removed crates, but every example still
 lives in `vello_winit_example`, which depends on MotionGfx, so there is no
-Scenery-only simulation yet. Phase 13 is done: `handle.enter()` and
-`handle.exit()` switch an object's lifetime on the timeline, enter and
-exit animations are chains around them, seeks across them are tested,
+Scenery-only simulation yet. Phase 13 is done: `handle.set_active(..)`
+switches an object's lifetime on the timeline, enter and exit animations are chains around them, seeks across them are tested,
 and inactive objects are neither painted nor updated (`531c9c0`,
 `73a7f33`). Sorting with a bar count per algorithm, the example from its
 exit criteria, is left for the example work; the layout API will build

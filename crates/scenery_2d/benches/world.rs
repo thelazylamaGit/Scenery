@@ -275,7 +275,7 @@ fn bench_propagate(c: &mut Criterion) {
         let id = world
             .add_to(root, Circle::new(3.0).position(spot(index)));
         if index % 100 != 0 {
-            world.deactivate(id);
+            world.set_active(id, false);
         }
     }
     world.update();
@@ -320,11 +320,11 @@ fn bench_active(c: &mut Criterion) {
     group.bench_function("seek/1000_of_10000", |b| {
         b.iter(|| {
             for &id in ids.iter().step_by(10) {
-                world.deactivate(id);
+                world.set_active(id, false);
             }
             world.update();
             for &id in ids.iter().step_by(10) {
-                world.activate(id);
+                world.set_active(id, true);
             }
             world.update();
         });
@@ -333,7 +333,7 @@ fn bench_active(c: &mut Criterion) {
     let (mut world, ids) = flat(100_000);
     for (index, &id) in ids.iter().enumerate() {
         if index % 100 != 0 {
-            world.deactivate(id);
+            world.set_active(id, false);
         }
     }
     world.update();
@@ -350,9 +350,9 @@ fn bench_active(c: &mut Criterion) {
     // timeline section's objects usually do.
     for (index, &id) in ids.iter().enumerate() {
         if index < 1_000 {
-            world.activate(id);
+            world.set_active(id, true);
         } else {
-            world.deactivate(id);
+            world.set_active(id, false);
         }
     }
     world.update();

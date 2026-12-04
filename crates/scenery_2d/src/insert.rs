@@ -118,7 +118,7 @@ pub struct Placed<K> {
     pub transform: Transform,
     /// 0 (invisible) to 1 (opaque), multiplied by its parent's.
     pub opacity: f64,
-    /// Whether it starts active; see [`World::deactivate`].
+    /// Whether it starts active; see [`World::set_active`].
     pub active: bool,
 }
 
@@ -157,10 +157,9 @@ impl<K> Placed<K> {
         self
     }
 
-    /// Added inactive, as if [`World::deactivate`] were called on it
-    /// next.
-    pub const fn inactive(mut self) -> Self {
-        self.active = false;
+    /// Whether it starts in the scene; see [`World::set_active`].
+    pub const fn active(mut self, active: bool) -> Self {
+        self.active = active;
         self
     }
 }
@@ -227,10 +226,12 @@ macro_rules! placement {
                 $crate::Placed::new(self).opacity(opacity)
             }
 
-            /// Added inactive, as if `World::deactivate` were called on
-            /// it next.
-            pub const fn inactive(self) -> $crate::Placed<Self> {
-                $crate::Placed::new(self).inactive()
+            /// Whether it starts in the scene; see `World::set_active`.
+            pub const fn active(
+                self,
+                active: bool,
+            ) -> $crate::Placed<Self> {
+                $crate::Placed::new(self).active(active)
             }
         }
     };

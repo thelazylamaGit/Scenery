@@ -2,8 +2,8 @@
 
 A standalone 2D world and painter, with no MotionGfx dependency. Objects live
 in typed tables under a node hierarchy. `Id<K>` is a Copy, generational ID;
-removing an object invalidates its ID. `deactivate`/`activate` take an object
-and its subtree out of the scene and back, keeping IDs, data and hierarchy, for
+removing an object invalidates its ID. `set_active(id, false)` takes an object
+and its subtree out of the scene, and `true` puts them back, keeping IDs, data and hierarchy, for
 timeline lifetimes; inactive objects are neither painted nor updated.
 
 ```rust

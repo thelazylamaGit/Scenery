@@ -334,7 +334,7 @@ fn an_inactive_object_leaves_with_its_subtree_and_returns_in_place() {
     let inner = world.add_to(group, Circle::new(2.0));
     world.add_to(inner, Circle::new(3.0));
     world.add(Circle::new(4.0));
-    world.deactivate(group);
+    world.set_active(group, false);
     world.update();
     assert_eq!(radii(&world), [1.0, 4.0]);
     assert_eq!(world.active(group), Some(&false));
@@ -346,7 +346,7 @@ fn an_inactive_object_leaves_with_its_subtree_and_returns_in_place() {
     world.update();
     let x = world.world_transform(inner).unwrap() * Point::ZERO;
     assert_eq!(x.x, 0.0);
-    world.activate(group);
+    world.set_active(group, true);
     assert!(world.is_changed() && !world.is_current());
     world.update();
     assert_eq!(radii(&world), [1.0, 2.0, 3.0, 4.0]);
@@ -357,7 +357,7 @@ fn an_inactive_object_leaves_with_its_subtree_and_returns_in_place() {
     world.remove(group);
     assert_eq!(world.active(inner), None);
     let late = world.add(Circle::new(5.0));
-    world.deactivate(late);
+    world.set_active(late, false);
     world.update();
     assert_eq!(radii(&world), [1.0, 4.0]);
 }
@@ -375,7 +375,7 @@ fn an_inactive_subtree_waits_for_its_ancestors_and_every_update_path()
     let others: Vec<_> =
         (0..20).map(|_| world.add(Circle::new(1.0))).collect();
     world.update();
-    world.deactivate(mid);
+    world.set_active(mid, false);
     world.update();
     let leaf_x = |world: &World| {
         (world.world_transform(leaf).unwrap() * Point::ZERO).x
@@ -398,14 +398,14 @@ fn an_inactive_subtree_waits_for_its_ancestors_and_every_update_path()
     assert_eq!(world.drawn().count(), others.len());
 
     // Activating catches the whole subtree up.
-    world.activate(mid);
+    world.set_active(mid, true);
     world.update();
     assert_eq!(leaf_x(&world), 22.0);
     // Starting inactive is the same as deactivating at once.
-    let late = world.add_to(root, Circle::new(1.0).inactive());
+    let late = world.add_to(root, Circle::new(1.0).active(false));
     world.update();
     assert_eq!(world.active(late), Some(&false));
-    world.activate(late);
+    world.set_active(late, true);
     world.update();
     assert_eq!(
         (world.world_transform(late).unwrap() * Point::ZERO).x,
@@ -435,7 +435,7 @@ fn a_large_subtree_updates_only_its_active_rows() {
     world.add(Circle::new(1.0));
     world.update();
     for &child in children.iter().step_by(3) {
-        world.deactivate(child);
+        world.set_active(child, false);
     }
     world.update();
     world.transform_mut(row).unwrap().position.x = 10.0;
@@ -448,7 +448,7 @@ fn a_large_subtree_updates_only_its_active_rows() {
         assert_eq!(x(&world, child), expected, "child {index}");
     }
     for &child in children.iter().step_by(3) {
-        world.activate(child);
+        world.set_active(child, true);
     }
     world.update();
     for &child in &children {
