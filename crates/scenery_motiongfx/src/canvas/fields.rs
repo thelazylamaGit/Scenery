@@ -40,9 +40,11 @@ macro_rules! object {
                 $($name: $value => $method($kind.$($path)+);)*);
         }
         impl<M: $crate::canvas::Model2d> $crate::WorldObject<scenery_2d::Id<$kind>, M> for $kind {
+            #[inline]
             fn get(world: &$crate::World<M>, id: scenery_2d::Id<$kind>) -> Option<&Self> {
                 world.model().canvas().get(id)
             }
+            #[inline]
             fn get_mut(world: &mut $crate::World<M>, id: scenery_2d::Id<$kind>) -> Option<&mut Self> {
                 world.model_mut().canvas_mut().get_mut(id)
             }

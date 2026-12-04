@@ -5,9 +5,11 @@ use crate::{Animation, Field, Target, World, WorldObject};
 use scenery_2d::{Id, Kind};
 
 impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for Transform {
+    #[inline]
     fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
         world.model().canvas().transform(id)
     }
+    #[inline]
     fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
         world.model_mut().canvas_mut().transform_mut(id)
     }
@@ -15,9 +17,11 @@ impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for Transform {
 
 /// A node's own opacity.
 impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for f64 {
+    #[inline]
     fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
         world.model().canvas().opacity(id)
     }
+    #[inline]
     fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
         world.model_mut().canvas_mut().opacity_mut(id)
     }

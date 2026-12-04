@@ -73,9 +73,11 @@ pub trait Model2d: 'static {
 }
 
 impl Model2d for scenery_2d::World {
+    #[inline]
     fn canvas(&self) -> &scenery_2d::World {
         self
     }
+    #[inline]
     fn canvas_mut(&mut self) -> &mut scenery_2d::World {
         self
     }
