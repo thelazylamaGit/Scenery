@@ -351,14 +351,20 @@ Decided by them:
 - **Whether a node is active is a `bool` column** of its own, read by
   the `drawn` and `live` rebuild and by propagation's walk of small
   subtrees.
-- **Inactive objects aren't updated** (2026-12-05). With
-  `propagate` (Criterion, against a baseline saved in the same session):
-  a moving parent of 100k objects, 1% active, 437 → 7.1 µs (−98%);
-  deactivating and activating 1k of 10k, 17 → 34 µs (+99%), the
-  returning objects' recompute and the `live` rebuild, paid only on
-  frames where objects come or go; writes to 1–10% of 100k flat rows
-  −4.6% to +6.7%, the full pass at 15–50% −1.8% to +3%, nested writes
-  +1.6% to +7.6%. A written small subtree doesn't check its ancestors:
+- **Inactive objects aren't updated** (2026-12-05), measured against
+  `6001366` with the `propagate` cases in both harnesses. Instruction
+  counts (`scripts/callgrind/scenery_2d`): a moving parent of 100k
+  objects, 1% active, −98.9%; writes to 1–10% of 100k flat rows −7.9% to
+  −8.6%; the full pass at 15–50% −0.7% to −0.8%; nested writes −0.8% to
+  −1.1%; one write at a 10k nested root +0.6%; removing and adding 1k of
+  10k +4.5% and deactivating and activating 1k of 10k +62%, the `live`
+  rebuild and the returning objects' recompute, paid only on frames where
+  objects come or go. Criterion, the old commit built in its own target
+  directory and measured just before: the moving parent 440 → 7.3 µs,
+  sparse writes −1.5% to −23.5%, the full pass −2.4% to −3.4%, nested
+  writes −8.1% to +0.9%, removing and adding unchanged. Written leaves
+  take a path of their own (a whole run for one row cost 34 instructions
+  a row, +15%). A written small subtree doesn't check its ancestors:
   under an inactive one it is recomputed from stale values, unseen and
   redone on return; checking cost the per-row path 7–14%.
 - **Groups are left out of `drawn`.** It costs about 3 instructions a row

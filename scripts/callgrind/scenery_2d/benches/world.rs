@@ -1,6 +1,13 @@
 //! Instruction counts for `scenery_2d`'s world: painting, updating,
 //! removing and adding, and seeking across lifetimes. The same scenes as
-//! the crate's Criterion bench; setup is not counted.
+//! the crate's Criterion bench; setup is not counted, so the `propagate`
+//! cases count `update` alone, after writes made in setup.
+//!
+//! The `before` feature builds against the names lifetimes had before
+//! `deactivate`/`activate` (`hide`/`show`): to compare with a revision
+//! older than the rename, add a `Cargo.before.toml` that copies
+//! `Cargo.toml` with `default = ["before"]`, which `ab.sh` uses for the
+//! "before" side.
 use std::hint::black_box;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
@@ -50,8 +57,25 @@ fn flat(count: usize) -> (World, Vec<NodeId>) {
     (world, ids)
 }
 
+/// Takes `id` and its subtree out of the scene.
+fn deactivate(world: &mut World, id: NodeId) {
+    #[cfg(feature = "before")]
+    world.hide(id);
+    #[cfg(not(feature = "before"))]
+    world.deactivate(id);
+}
+
+/// Puts `id` and its subtree back.
+fn activate(world: &mut World, id: NodeId) {
+    #[cfg(feature = "before")]
+    world.show(id);
+    #[cfg(not(feature = "before"))]
+    world.activate(id);
+}
+
 /// Each object under the one added `index / 10`: about four levels deep.
-fn nested(count: usize) -> (World, NodeId) {
+/// Returns every object, in the order added.
+fn nested(count: usize) -> (World, Vec<NodeId>) {
     let mut world = World::new();
     let mut parents: Vec<NodeId> = Vec::new();
     for index in 0..count {
@@ -65,7 +89,13 @@ fn nested(count: usize) -> (World, NodeId) {
         parents.push(id);
     }
     world.update();
-    (world, parents[0])
+    (world, parents)
+}
+
+/// [`nested`] and its first root.
+fn nested_root(count: usize) -> (World, NodeId) {
+    let (world, ids) = nested(count);
+    (world, ids[0])
 }
 
 /// A world and a painter that has drawn it once, so caches are warm.
@@ -89,7 +119,7 @@ fn active_1k_of_100k() -> (World, Painter, DisplayList) {
     let (mut world, ids) = flat(100_000);
     for (index, &id) in ids.iter().enumerate() {
         if index % 100 != 0 {
-            world.deactivate(id);
+            deactivate(&mut world, id);
         }
     }
     world.update();
@@ -111,7 +141,7 @@ fn paint(
 
 // One write at the root: the whole 10k tree recomputes.
 #[library_benchmark]
-#[bench::nested_10k(setup = nested, args = (10_000))]
+#[bench::nested_10k(setup = nested_root, args = (10_000))]
 fn update_nested((mut world, root): (World, NodeId)) -> World {
     world.transform_mut(root).unwrap().rotation += 0.01;
     world.update();
@@ -146,18 +176,92 @@ fn churn((mut world, mut ids): (World, Vec<NodeId>)) -> World {
 #[bench::flat_1k_of_10k(setup = flat, args = (10_000))]
 fn seek((mut world, ids): (World, Vec<NodeId>)) -> World {
     for &id in ids.iter().step_by(10) {
-        world.deactivate(id);
+        deactivate(&mut world, id);
     }
     world.update();
     for &id in ids.iter().step_by(10) {
-        world.activate(id);
+        activate(&mut world, id);
     }
+    world.update();
+    world
+}
+
+const COUNT: usize = 100_000;
+
+/// Writes `percent`% of 100k flat objects, side by side.
+fn written_sequential(percent: usize) -> World {
+    let (mut world, ids) = flat(COUNT);
+    for &id in &ids[..COUNT * percent / 100] {
+        world.transform_mut(id).unwrap().rotation += 0.01;
+    }
+    world
+}
+
+/// Writes `percent`% of 100k flat objects, spread over every row.
+fn written_scattered(percent: usize) -> World {
+    let (mut world, ids) = flat(COUNT);
+    for i in 0..COUNT * percent / 100 {
+        world.transform_mut(ids[i * 7919 % COUNT]).unwrap().rotation += 0.01;
+    }
+    world
+}
+
+/// Writes every `step`th object of a 100k nested tree.
+fn written_nested(step: usize) -> World {
+    let (mut world, ids) = nested(COUNT);
+    for &id in ids.iter().step_by(step) {
+        world.transform_mut(id).unwrap().rotation += 0.01;
+    }
+    world
+}
+
+/// Moves the parent of 100k objects, 1% of them active.
+fn moved_parent_of_mostly_inactive() -> World {
+    let mut world = World::new();
+    let root: NodeId = world.add(Group).into();
+    let mut children = Vec::with_capacity(COUNT);
+    for index in 0..COUNT {
+        children.push(NodeId::from(
+            world.add_to(root, Circle::new(3.0).position(spot(index))),
+        ));
+    }
+    for (index, &id) in children.iter().enumerate() {
+        if index % 100 != 0 {
+            deactivate(&mut world, id);
+        }
+    }
+    world.update();
+    world.transform_mut(root).unwrap().rotation += 0.01;
+    world
+}
+
+// Propagation alone, after the writes in setup.
+#[library_benchmark]
+#[bench::sequential_1(setup = written_sequential, args = (1))]
+#[bench::sequential_5(setup = written_sequential, args = (5))]
+#[bench::sequential_10(setup = written_sequential, args = (10))]
+#[bench::sequential_15(setup = written_sequential, args = (15))]
+#[bench::sequential_20(setup = written_sequential, args = (20))]
+#[bench::sequential_30(setup = written_sequential, args = (30))]
+#[bench::sequential_50(setup = written_sequential, args = (50))]
+#[bench::scattered_1(setup = written_scattered, args = (1))]
+#[bench::scattered_5(setup = written_scattered, args = (5))]
+#[bench::scattered_10(setup = written_scattered, args = (10))]
+#[bench::scattered_15(setup = written_scattered, args = (15))]
+#[bench::scattered_20(setup = written_scattered, args = (20))]
+#[bench::scattered_30(setup = written_scattered, args = (30))]
+#[bench::scattered_50(setup = written_scattered, args = (50))]
+#[bench::nested_every_100(setup = written_nested, args = (100))]
+#[bench::nested_every_20(setup = written_nested, args = (20))]
+#[bench::nested_every_10(setup = written_nested, args = (10))]
+#[bench::parent_of_1k_active_of_100k(setup = moved_parent_of_mostly_inactive)]
+fn propagate(mut world: World) -> World {
     world.update();
     world
 }
 
 library_benchmark_group!(
     name = world;
-    benchmarks = paint, update_nested, update_flat, churn, seek
+    benchmarks = paint, update_nested, update_flat, churn, seek, propagate
 );
 main!(library_benchmark_groups = world);

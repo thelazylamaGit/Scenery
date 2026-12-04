@@ -13,6 +13,10 @@ scenery_render = { workspace = true }
 [dev-dependencies]
 gungraun = "=0.20.1"
 
+[features]
+# Lifetimes as `hide`/`show`, their names before `deactivate`/`activate`.
+before = []
+
 [[bench]]
 name = "world"
 harness = false

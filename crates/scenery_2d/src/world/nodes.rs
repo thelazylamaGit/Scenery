@@ -157,6 +157,13 @@ impl Nodes {
     #[inline(always)]
     pub fn propagate_subtree(&mut self, tree: &Tree, row: u32) {
         let len = tree.subtree_len(row);
+        // Most written rows are leaves: no run to walk.
+        if len == 1 {
+            if self.active[row as usize] {
+                self.compute(tree, row);
+            }
+            return;
+        }
         if len <= SMALL_SUBTREE {
             self.propagate_run(tree, tree.subtree_rows(row));
             return;
