@@ -93,6 +93,15 @@ around ten columns (node fields, tree, slots) where `motiongfx_2d` grew one
 list per kind, about 85 in the tree insert, and about 63 pushing node rows.
 Adding is about 1.6% of adding and compiling together.
 
+Tried and reverted (2026-12-05, against `11f0698`): storing the tree's
+parent column as `Option<NonZeroU32>` (4 bytes instead of 8) and skipping
+the children reset for new slots. Adding moved +0.002% at 1k and -0.44% at
+10k, while the extra subtraction on every parent read cost the frame
++0.30% and 10k sampling +0.14%. Reserving for arrays was also considered
+and left out: it needs a public trait for a capacity hint, covers only
+array adds and only the node columns, and the measured workload adds one
+object at a time.
+
 Adding objects with their placement in one step (`scenery_2d::Insert`, which
 also brought `add_to` for children) removed the separate transform
 and opacity writes, each a second lookup: adding 1k circles fell from
