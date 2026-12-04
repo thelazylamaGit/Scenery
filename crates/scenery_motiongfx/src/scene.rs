@@ -601,10 +601,7 @@ impl<M: 'static> Scene<M> {
         steps: impl IntoIterator<Item = crate::Animation<M>>,
     ) -> CompiledScene<M> {
         self.try_compile(steps).unwrap_or_else(|error| {
-            panic!(
-                "invalid scene preparation:
-{error}"
-            )
+            panic!("invalid scene preparation: {error}")
         })
     }
     /// Compile animations into a playable [`CompiledScene`], or return
