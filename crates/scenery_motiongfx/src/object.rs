@@ -16,7 +16,8 @@ type Register<T, M> = Arc<
 /// fields set from signals or computed values once it is added to a scene.
 ///
 /// Model crates wrap this in their own builder type (such as
-/// `motiongfx_2d::Object`) to add methods like `.fill(..)`.
+/// [`canvas::Object`](crate::canvas::Object)) to add methods like
+/// `.fill(..)`.
 pub struct ObjectDefinition<T: SceneObject<M>, M> {
     state: T,
     bindings: Vec<(

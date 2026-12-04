@@ -47,8 +47,9 @@ impl TrimmedPath {
 }
 
 /// A path's frame: `base` then its node's transform, with y flipped since
-/// paths are y-up. Multiplied into `base` step by step as `motiongfx_2d`
-/// does, so frames match to the last bit.
+/// paths are y-up. Multiplied into `base` step by step: regrouping the
+/// products changes the last bits, and with them the examples' frame
+/// fingerprints.
 pub(super) fn frame(base: Affine, local: &Transform) -> Affine {
     base * Affine::translate((local.position.x, -local.position.y))
         * Affine::rotate(-local.rotation)

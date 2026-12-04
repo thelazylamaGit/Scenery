@@ -5,7 +5,7 @@ duration, a background colour and a way to paint itself at a given time.
 `Window::new(title, canvas_size).run(movie)` fits the logical canvas into the
 window and paints the movie at the clock's time into each frame through
 `scenery_render_vello::Recorder`. Any animation system can supply the movie;
-MotionGfx scenes do through `motiongfx_2d::PaintedScene`.
+MotionGfx scenes do through `scenery_motiongfx::canvas::PaintedScene`.
 
 Two backends draw the preview, chosen in code with `Window::backend`.
 `Backend::Wgpu` (the default) draws simple shapes with

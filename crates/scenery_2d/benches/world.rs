@@ -1,7 +1,6 @@
 //! The storage measurements of `docs/scenery-2d.md`:
 //!
-//! - `paint`: walking a world into a display list (M1). `motiongfx_2d`'s
-//!   `paint` bench draws the same flat scenes from today's `Canvas`.
+//! - `paint`: walking a world into a display list (M1).
 //! - `write`: sampled writes through IDs, with change bits (M2).
 //! - `update`: transform propagation (M3).
 //! - `idle`: a frame where nothing changed (M5).
@@ -44,7 +43,7 @@ fn hue(index: usize) -> Color {
 }
 
 /// `count` objects at the top level, alternating rectangles (half with an
-/// outline) and circles: the scene `motiongfx_2d`'s `paint` bench draws.
+/// outline) and circles.
 pub fn flat(count: usize) -> (World, Vec<NodeId>) {
     let mut world = World::new();
     let mut ids = Vec::with_capacity(count);

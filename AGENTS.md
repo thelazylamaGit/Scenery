@@ -17,8 +17,8 @@ example source is the reference for working usage.
 - The engine is built for motion graphics and timelines: a world that can
   be changed and painted at any time, renderers behind one sink, and hosts
   that play a `Movie`. Engine crates depend on no animation library; only
-  the crates named for MotionGfx (`scenery_motiongfx`, `motiongfx_2d`) and
-  the examples use MotionGfx (`scenery_render`'s independence test checks).
+  the crate named for MotionGfx (`scenery_motiongfx`) and the examples use
+  MotionGfx (`scenery_render`'s independence test checks).
 - `scenery_text` owns font shaping/layout; `scenery_2d` the world, objects
   and painter; `scenery_render` the sink, the display list and `Movie`, and
   the `scenery_render_*` crates the backends; `scenery_audio` sound
@@ -30,9 +30,9 @@ example source is the reference for working usage.
   animation descriptions.
 - MotionGfx comes from [the fork](https://github.com/thelazylamaGit/motiongfx)
   (checked out at `../voxell/motiongfx`). `scenery_motiongfx` owns the shared
-  scene, sampling and compiled-scene sound; `motiongfx_2d` keeps the current
-  graphics authoring until it moves onto `scenery_2d`, and its
-  `PaintedScene` makes a compiled canvas a `Movie`. Keep core's timeline,
+  scene, sampling and compiled-scene sound; its `canvas` module authors 2D
+  objects on `scenery_2d`, and `canvas::PaintedScene` makes a compiled
+  scene a `Movie`. Keep core's timeline,
   interpolation, baking and sampling as the foundation; don't add a
   competing timeline or evaluator. A change that needs core goes in the
   fork, as its own upstreamable change.

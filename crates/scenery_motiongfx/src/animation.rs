@@ -28,8 +28,9 @@ pub type MarkerName = Cow<'static, str>;
 /// (`square.shift(..)`, `signal.to(..)`), [`chain`], [`all`], [`any`],
 /// [`flow`], [`wait`], [`marker`] and [`event`].
 ///
-/// `M` is the scene's model. `motiongfx_2d` exports `Animation` with its
-/// 2D model filled in, so 2D code writes plain `Animation`.
+/// `M` is the scene's model. [`canvas`](crate::canvas) exports
+/// `Animation` with its 2D model filled in, so 2D code writes plain
+/// `Animation`.
 ///
 /// ```
 /// use motiongfx::prelude::{ms, s};
@@ -171,7 +172,7 @@ impl Timing {
 
 /// How one change adds itself to the core timeline during `compile`.
 /// Implemented for object properties and signals here, and for text
-/// selections in `motiongfx_2d`. Most implementations resolve their
+/// selections in [`canvas`](crate::canvas). Most implementations resolve their
 /// target, then call [`lower_change`].
 pub trait Step<M>: Send + Sync + 'static {
     /// Add this change to the timeline with `timing`, returning its

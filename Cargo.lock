@@ -2301,23 +2301,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "motiongfx_2d"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "kurbo",
- "motiongfx",
- "peniko",
- "peniko_motiongfx",
- "scenery_2d",
- "scenery_motiongfx",
- "scenery_render",
- "scenery_render_vello",
- "scenery_text",
- "vello",
-]
-
-[[package]]
 name = "motiongfx_interp"
 version = "0.5.0"
 source = "git+https://github.com/thelazylamaGit/motiongfx?branch=main#fae6bbda0a4c2022444409debdb110cf52bab81a"

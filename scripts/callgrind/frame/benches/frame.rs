@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use motiongfx::prelude::{ease, ms};
-use motiongfx_2d::{
-    Circle, Color, CompiledScene, PaintedScene, Painter, Scene, Size, all,
-    flow,
+use scenery_motiongfx::canvas::PaintedScene;
+use scenery_motiongfx::canvas::prelude::{
+    Circle, Color, CompiledScene, Fillable, Scene, Size, all, flow,
 };
 use scenery_render::{DisplayList, Movie, View};
 
@@ -47,7 +47,7 @@ fn compiled(count: usize) -> CompiledScene {
 }
 
 fn setup(count: usize) -> (PaintedScene, DisplayList) {
-    let movie = PaintedScene::new(compiled(count), Painter::default());
+    let movie = PaintedScene::new(compiled(count));
     (movie, DisplayList::new())
 }
 

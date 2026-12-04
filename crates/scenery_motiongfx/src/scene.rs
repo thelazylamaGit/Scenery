@@ -105,9 +105,9 @@ impl<M> SignalWorld for World<M> {
 ///
 /// Implement this rather than core's `SubjectSource<I, Self>` for
 /// `World<M>`: a blanket impl provides that, and because this is a bound
-/// on the object type, traits such as [`ObjectHandle`] can require it. A
-/// function generic over handles can then animate their fields without
-/// its own `where World<M>: SubjectSource<..>` clause.
+/// on the object type, a handle trait can require it. A function generic
+/// over handles can then animate their fields without its own
+/// `where World<M>: SubjectSource<..>` clause.
 pub trait WorldObject<I, M>: Sized + 'static {
     /// The object `id`, if `world` has it.
     fn get(world: &World<M>, id: I) -> Option<&Self>;
@@ -135,19 +135,6 @@ impl<M, T: ThreadSafe> WorldObject<SignalId, M> for T {
     fn get_mut(world: &mut World<M>, id: SignalId) -> Option<&mut T> {
         world.signals.get_mut(id)
     }
-}
-
-/// A handle to an object in a scene, as returned by `scene.add`: it names
-/// the object's ID and the type of its state, so
-/// [`CompiledScene::get`] can return a `&Circle` for a circle's handle.
-/// Model crates build traits for shared fields, such as a position, on it.
-pub trait ObjectHandle<M>: Copy {
-    /// The object's ID type, such as `CircleId`.
-    type Id: SubjectId;
-    /// The object's state, such as `Circle`.
-    type State: WorldObject<Self::Id, M> + Clone + ThreadSafe;
-    /// The object's ID.
-    fn id(self) -> Self::Id;
 }
 
 /// What a [`Step`](crate::Step) can use while the scene compiles: the
@@ -298,8 +285,9 @@ type Prepare<M> = Box<dyn FnOnce(&mut Scene<M>) + Send + Sync>;
 /// [`BindMutTargets::writer`].
 pub type BindMutWriter<M, V> =
     Box<dyn FnMut(&mut World<M>, V) + Send + Sync>;
-/// The objects a [`Scene::bind_mut`] writes: one handle, or a tuple or
-/// array of them (see [`BindMutStorage`](crate::BindMutStorage)).
+/// The objects a [`Scene::bind_mut`] writes, such as one handle. A model
+/// implements it for its handles, borrowing their objects from its own
+/// storage.
 pub trait BindMutTargets<M>: Sized {
     /// What the callback receives, such as `&mut Circle`.
     type Objects<'a>;
@@ -337,8 +325,11 @@ pub trait SceneObject<M> {
 /// A scene being built: add objects, bind values, then
 /// [`compile`](Self::compile) it with its animations.
 ///
-/// `M` is the model that stores the objects; `motiongfx_2d::Scene` is this
-/// type with its 2D model filled in, and has an example.
+/// `M` is the model that stores the objects; [`canvas::Scene`] is this
+/// type with its 2D model filled in, and [`canvas`] has an example.
+///
+/// [`canvas`]: crate::canvas
+/// [`canvas::Scene`]: crate::canvas::Scene
 pub struct Scene<M> {
     world: World<M>,
     bindings: BindingPlan<World<M>>,
@@ -560,8 +551,8 @@ impl<M: 'static> Scene<M> {
     ///
     /// # Examples
     ///
-    /// See `motiongfx_2d`'s README, which moves a line's ends and tips from
-    /// one value.
+    /// See `tests/shared_scene.rs`, which implements the targets for a
+    /// model's handle.
     #[track_caller]
     pub fn bind_mut<T, S, F>(
         &mut self,
@@ -786,18 +777,6 @@ impl<M: 'static> CompiledScene<M> {
     /// The world as last sampled, including signal values and time.
     pub fn world(&self) -> &World<M> {
         &self.world
-    }
-    /// The object `handle` refers to, as last sampled: a `&Circle` for a
-    /// circle's handle, and so on.
-    ///
-    /// # Panics
-    ///
-    /// If the handle is from another scene that has more objects of its
-    /// type. A handle from a scene with fewer objects reads the wrong one.
-    #[track_caller]
-    pub fn get<H: ObjectHandle<M>>(&self, handle: H) -> &H::State {
-        H::State::get(&self.world, handle.id())
-            .expect("the handle is from another scene")
     }
     /// The objects as last sampled.
     pub fn model(&self) -> &M {

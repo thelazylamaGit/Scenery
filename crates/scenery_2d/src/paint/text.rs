@@ -10,7 +10,7 @@ use scenery_text::TextAlign;
 use crate::{Text, Transform};
 
 /// A text's frame: `base` then its node's transform, multiplied step by
-/// step as `motiongfx_2d` does, so frames match to the last bit.
+/// step as paths are (see `path::frame`).
 #[inline]
 fn frame(base: Affine, local: &Transform) -> Affine {
     base * Affine::translate((local.position.x, -local.position.y))

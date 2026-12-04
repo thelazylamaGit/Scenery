@@ -24,8 +24,7 @@ build to ship, `--profile dist` adds whole-program optimisation.
 | [`scenery_audio`](crates/scenery_audio/README.md) | Samples, instruments, mixing, scores and device output |
 | [`scenery_player`](crates/scenery_player/README.md) | The lightweight window that plays a movie |
 | [`zgui_editor`](crates/zgui_editor/README.md) | The editor: a movie above a timeline, built with zgui |
-| [`scenery_motiongfx`](crates/scenery_motiongfx/README.md) | MotionGfx authoring: scenes, signals, sequences and timeline sound |
-| [`motiongfx_2d`](crates/motiongfx_2d/README.md) | 2D objects animated with MotionGfx, and `PaintedScene`, which makes a compiled scene a `Movie` |
+| [`scenery_motiongfx`](crates/scenery_motiongfx/README.md) | MotionGfx authoring: scenes, signals, sequences, timeline sound, and `canvas`, 2D objects on `scenery_2d` with `PaintedScene`, which makes a compiled scene a `Movie` |
 
 Only the crates named for MotionGfx depend on it; the engine crates depend
 on no animation library. The editor uses a

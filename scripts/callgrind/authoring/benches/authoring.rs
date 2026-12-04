@@ -5,9 +5,12 @@ use std::time::Duration;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use motiongfx::prelude::{ease, ms};
-use motiongfx_2d::{
-    Circle, Color, CompiledScene, Handle, Scene, Signal, Spring, all,
-    flow, signal, wait,
+use scenery_motiongfx::{
+    Signal,
+    canvas::prelude::{
+        Circle, Color, CompiledScene, Fillable, Handle, Scene, Spring,
+        all, flow, signal, wait,
+    },
 };
 
 struct Objects {

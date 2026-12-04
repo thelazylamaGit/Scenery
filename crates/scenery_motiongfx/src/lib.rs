@@ -1,13 +1,13 @@
-//! Scene authoring for MotionGfx, independent of any renderer or object
-//! model.
+//! Scene authoring for MotionGfx: scenes, animations and bindings over any
+//! object model, and [`canvas`], the 2D objects of a `scenery_2d` world.
 //!
 //! Add objects to a [`Scene`], describe [`Animation`]s as values (combined
 //! with [`chain`], [`all`], [`any`], [`flow`], [`wait`], [`marker`] and
 //! [`event`]), then
 //! [`Scene::compile`] them into a [`CompiledScene`] that can be sampled at
 //! any time. [`signal`]s and [`computed()`] values drive object fields that
-//! follow other values. A model crate such as `motiongfx_2d` supplies the
-//! objects; see its docs for a complete example.
+//! follow other values. A model supplies the objects; [`canvas`] has a
+//! complete 2D example.
 #![warn(missing_docs)]
 
 #[cfg(feature = "audio")]
@@ -37,8 +37,7 @@ pub use object::ObjectDefinition;
 mod values;
 pub use scene::{
     BindMutTargets, BindMutWriter, CompileContext, CompileError,
-    CompiledScene, Event, ObjectHandle, Scene, SceneObject, World,
-    WorldObject,
+    CompiledScene, Event, Scene, SceneObject, World, WorldObject,
 };
 pub use values::SampleTime;
 mod signals;
@@ -275,6 +274,3 @@ impl<I, S, T> Property<I, S, T> {
         Computed::new(self, calculate)
     }
 }
-
-mod updates;
-pub use updates::{BindMutHandle, BindMutStorage};

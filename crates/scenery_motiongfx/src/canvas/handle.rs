@@ -1,5 +1,5 @@
 //! [`Handle`]: a typed reference to one object in a scene.
-use crate::{ObjectHandle, WorldObject};
+use crate::WorldObject;
 use motiongfx::prelude::ThreadSafe;
 use motiongfx::subject::SubjectId;
 use scenery_2d::{Id, Kind, NodeId};
@@ -11,10 +11,8 @@ use scenery_2d::{Id, Kind, NodeId};
 pub trait Object2d: 'static {
     /// What identifies one object of this type in the world.
     type Id: SubjectId;
-    /// The object's data in the world, which [`CompiledScene::get`]
-    /// returns for its handle.
-    ///
-    /// [`CompiledScene::get`]: crate::CompiledScene::get
+    /// The object's data in the world, which indexing a compiled scene
+    /// with its handle returns: `compiled[circle]`.
     type State: Clone + ThreadSafe;
     /// What its [`Object`](super::Object) description holds until it is
     /// added: a [`Spawn`](super::Spawn) for every object but the camera.
@@ -114,17 +112,6 @@ impl<T: Object2d> std::fmt::Debug for Handle<T> {
         f: &mut std::fmt::Formatter<'_>,
     ) -> std::fmt::Result {
         f.debug_tuple("Handle").field(&self.id).finish()
-    }
-}
-
-impl<T: Object2d, M> ObjectHandle<M> for Handle<T>
-where
-    T::State: WorldObject<T::Id, M>,
-{
-    type Id = T::Id;
-    type State = T::State;
-    fn id(self) -> T::Id {
-        self.id
     }
 }
 

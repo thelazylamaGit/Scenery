@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 motiongfx = { workspace = true, features = ["std"] }
-motiongfx_2d = { workspace = true }
+scenery_motiongfx = { workspace = true }
 
 [dev-dependencies]
 gungraun = "=0.20.1"

@@ -92,8 +92,7 @@ The square creates a `Rectangle` once and schedules `position.offset`,
 timeline. The host samples it and renders the stored rectangle each frame.
 Coordinates are centered logical canvas units with positive y upward;
 rotation is counterclockwise radians. There is no scripting or expression
-graph evaluator. The low-level-equivalence and seek tests now live in
-`crates/motiongfx_2d/src/paint/tests/scene_tests.rs`.
+graph evaluator.
 
 The **insertion sort** example recreates the supplied Canvas Commons scene
 using typed rectangle/text handles and `all`:
@@ -266,7 +265,7 @@ positive y upward. Signal/builder type safety, exact curve math, cache reuse and
 backward seeking are covered by reusable backend tests:
 
 ```sh
-cargo test -p motiongfx_2d
+cargo test -p scenery_motiongfx
 ```
 
 To include the shared clock/control tests and all demos:
@@ -323,10 +322,10 @@ separately in `examples/support/lissajous_tests.rs`.
 
 ## Crate boundaries
 
-Authored examples import their shapes, styles, signals and 2D scene alias from
-`motiongfx_2d`. The shared lifecycle lives in `scenery_motiongfx`.
-`scenery_player::Window` samples that animation, paints it into a
-Vello scene with a `motiongfx_2d::Painter` through
+Authored examples import their shapes, styles and 2D scene alias from
+`scenery_motiongfx::canvas`, and signals and sequences from
+`scenery_motiongfx`. `scenery_player::Window` samples that animation, paints
+it into a Vello scene with a `canvas::Painter` through
 `scenery_render_vello::Recorder`. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their
 custom Vello drawing. See [architecture](../../docs/authoring-architecture.md).
 

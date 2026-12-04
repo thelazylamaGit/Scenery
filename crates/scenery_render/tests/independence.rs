@@ -75,13 +75,13 @@ kurbo = "0.13"
 scenery_render.workspace = true
 
 [dev-dependencies]
-motiongfx_2d = { workspace = true }
+scenery_motiongfx = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 "quoted" = "1"
 "#;
     assert_eq!(
         dependencies(manifest),
-        ["kurbo", "scenery_render", "motiongfx_2d", "quoted"]
+        ["kurbo", "scenery_render", "scenery_motiongfx", "quoted"]
     );
 }

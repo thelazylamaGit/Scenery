@@ -1,6 +1,6 @@
 //! [`Geometry`]: triangle and chevron outlines, including rounded corners.
 //! Stored inline (at most 11 path elements), so building one doesn't
-//! allocate. The same numbers as `motiongfx_2d`'s, so frames match.
+//! allocate.
 
 use kurbo::PathEl;
 use kurbo::Point;

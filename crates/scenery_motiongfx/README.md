@@ -1,9 +1,9 @@
 # Scenery MotionGfx
 
-MotionGfx authoring, signals and compiled-scene audio integration. This crate
-absorbs `motiongfx_authoring`; graphics builders still live in `motiongfx_2d`
-while their migration to Scenery's independent world is prepared. See
-[migration status](../../docs/scenery-integration.md).
+MotionGfx authoring, signals and compiled-scene audio integration, over any
+object model. The `canvas` module is the 2D model: circles, rectangles, text
+and the rest as nodes of a `scenery_2d` world, with a painter and
+`PaintedScene`. See [the integration](../../docs/scenery-integration.md).
 
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
 whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)`,
@@ -52,7 +52,7 @@ let mut animation = scene.compile([
 ## Animations
 
 `Animation<M>` is one change, group, wait, marker or event (`M` is the scene's
-model; `motiongfx_2d` exports `Animation` with it filled in). The list passed
+model; `canvas` exports `Animation` with it filled in). The list passed
 to `compile` runs in order, like `chain`.
 
 - Changes come from properties, signals and object handles: `.to(value)`,
@@ -106,7 +106,7 @@ A model can add its own kinds of change by implementing `Step<M>` and
 wrapping it with `Animation::from_step`. During `compile`, `Step::lower`
 receives a `CompileContext<M>`, which gives model access, construction-only
 caches and `report(error)`; most steps resolve their target, then call
-`lower_change`. Text selections in `motiongfx_2d` work this way.
+`lower_change`. Text selections in `canvas` work this way.
 
 ## Fields and targets
 
@@ -159,9 +159,7 @@ these views separately and own their own caches/resources.
 
 `BindMutTargets<M>` builds a `scene.bind_mut` writer with model-specific safe
 target borrowing, and names each target object so the plan can order the
-bindings that read it. The optional `BindMutStorage`/`BindMutHandle` contracts
-implement array/tuple target collections without a renderer-specific
-collection engine. A `bind_mut` runs when its source changes or something else
+bindings that read it. A `bind_mut` runs when its source changes or something else
 writes one of its targets, after any binding of the same objects, and must
 assign from sampled inputs for arbitrary-time seeking. Mutable models and
 writers remain native Rust; this does not add a scripting runtime. Invalid
@@ -172,7 +170,7 @@ as last-setter-wins backgrounds. It runs during construction and is keyed by
 type only there. It is not a per-frame system registry.
 
 See [headless shared model tests](tests/shared_scene.rs) and the
-[portable 2D model](../motiongfx_2d/README.md) for complete adapters.
+[`canvas` module](src/canvas/mod.rs) for complete adapters.
 `BindingPlan<W>` remains usable without this scene lifecycle.
 
 ## Errors

@@ -22,7 +22,6 @@ zgui_editor = { version = "0.1.0", path = "crates/zgui_editor" }
 
 # MotionGfx authoring on Scenery
 scenery_motiongfx = { version = "0.1.0", path = "crates/scenery_motiongfx" }
-motiongfx_2d = { version = "0.1.0", path = "crates/motiongfx_2d" }
 
 # MotionGfx, from the fork's `main` (Cargo.lock pins the commit), which adds
 # springs, interruptions, cues and faster sampling to upstream's core.

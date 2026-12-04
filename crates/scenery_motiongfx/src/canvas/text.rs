@@ -19,9 +19,7 @@ type TextKind = scenery_2d::Text;
 
 /// The interpolation marker for `scenery_text`'s types, which the orphan
 /// rule requires since neither the trait nor the types are this crate's.
-// `pub` (though unreachable) only so `motiongfx_2d` can infer it; private
-// again once that crate is gone.
-pub enum TextInterp {}
+enum TextInterp {}
 
 impl Interpolation<TextInterp> for FontWeight {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
