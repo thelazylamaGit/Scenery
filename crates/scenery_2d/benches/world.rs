@@ -3,6 +3,9 @@
 //! - `paint`: walking a world into a display list (M1).
 //! - `write`: sampled writes through IDs, with change bits (M2).
 //! - `update`: transform propagation (M3).
+//! - `propagate`: propagation alone, the writes before it untimed: how
+//!   its cost grows with the share of rows written, where nested writes
+//!   overlap, and under a parent whose children are mostly inactive.
 //! - `idle`: a frame where nothing changed (M5).
 //! - `churn`: removing and adding objects (M4).
 //! - `active`: objects leaving and returning over a seek, and painting a
@@ -12,6 +15,8 @@
 //!   ./scripts/bench.ps1 -p scenery_2d --bench world
 
 use std::hint::black_box;
+
+use std::time::{Duration, Instant};
 
 use criterion::{
     BenchmarkId, Criterion, criterion_group, criterion_main,
@@ -68,8 +73,9 @@ pub fn flat(count: usize) -> (World, Vec<NodeId>) {
 }
 
 /// `count` objects, each under the object added `index / 10`: groups of
-/// ten, about four levels deep. Returns the world and its first root.
-fn nested(count: usize) -> (World, NodeId) {
+/// ten, about four levels deep. Returns the world and every object, in
+/// the order added.
+fn nested(count: usize) -> (World, Vec<NodeId>) {
     let mut world = World::new();
     let mut parents: Vec<NodeId> = Vec::new();
     for index in 0..count {
@@ -86,7 +92,7 @@ fn nested(count: usize) -> (World, NodeId) {
         parents.push(id);
     }
     world.update();
-    (world, parents[0])
+    (world, parents)
 }
 
 fn bench_paint(c: &mut Criterion) {
@@ -169,13 +175,115 @@ fn bench_update(c: &mut Criterion) {
             world.update();
         });
     });
-    let (mut world, root) = nested(10_000);
+    let (mut world, ids) = nested(10_000);
+    let root = ids[0];
     group.bench_function("nested/10000", |b| {
         b.iter(|| {
             // Everything is under `root`, so all of it is recomputed.
             world.transform_mut(root).unwrap().rotation += 0.01;
             world.update();
             black_box(&world);
+        });
+    });
+    group.finish();
+}
+
+/// Times only `world.update()`, after `write` marks rows untimed.
+fn time_update(
+    world: &mut World,
+    iters: u64,
+    mut write: impl FnMut(&mut World),
+) -> Duration {
+    let mut total = Duration::ZERO;
+    for _ in 0..iters {
+        write(world);
+        let start = Instant::now();
+        world.update();
+        total += start.elapsed();
+    }
+    total
+}
+
+fn bench_propagate(c: &mut Criterion) {
+    const COUNT: usize = 100_000;
+    let mut group = c.benchmark_group("propagate");
+    let (mut world, ids) = flat(COUNT);
+    for percent in [1, 5, 10, 15, 20, 30, 50] {
+        let written = COUNT * percent / 100;
+        // Rows side by side, as objects added together are.
+        let sequential = &ids[..written];
+        group.bench_function(
+            BenchmarkId::new("flat_sequential", percent),
+            |b| {
+                b.iter_custom(|iters| {
+                    time_update(&mut world, iters, |world| {
+                        for &id in sequential {
+                            world
+                                .transform_mut(id)
+                                .unwrap()
+                                .rotation += 0.01;
+                        }
+                    })
+                });
+            },
+        );
+        // Spread over every row; 7919 is coprime with the count, so no
+        // row repeats.
+        let scattered: Vec<NodeId> =
+            (0..written).map(|i| ids[i * 7919 % COUNT]).collect();
+        group.bench_function(
+            BenchmarkId::new("flat_scattered", percent),
+            |b| {
+                b.iter_custom(|iters| {
+                    time_update(&mut world, iters, |world| {
+                        for &id in &scattered {
+                            world
+                                .transform_mut(id)
+                                .unwrap()
+                                .rotation += 0.01;
+                        }
+                    })
+                });
+            },
+        );
+    }
+    // Every `step`th object of a nested tree: many written objects lie
+    // under other written ones.
+    let (mut world, ids) = nested(COUNT);
+    for step in [100, 20, 10] {
+        group.bench_function(
+            BenchmarkId::new("nested_every", step),
+            |b| {
+                b.iter_custom(|iters| {
+                    time_update(&mut world, iters, |world| {
+                        for &id in ids.iter().step_by(step) {
+                            world
+                                .transform_mut(id)
+                                .unwrap()
+                                .rotation += 0.01;
+                        }
+                    })
+                });
+            },
+        );
+    }
+    // A moving parent of 100k objects, 1% of them active: a scene's
+    // section switched out, under a group that moves.
+    let mut world = World::new();
+    let root: NodeId = world.add(Group).into();
+    for index in 0..COUNT {
+        let id = world
+            .add_to(root, Circle::new(3.0).position(spot(index)));
+        if index % 100 != 0 {
+            world.hide(id);
+        }
+    }
+    world.update();
+    group.bench_function("parent_of_1000_active_of_100000", |b| {
+        b.iter_custom(|iters| {
+            time_update(&mut world, iters, |world| {
+                world.transform_mut(root).unwrap().rotation += 0.01;
+            })
         });
     });
     group.finish();
@@ -290,6 +398,7 @@ fn all(c: &mut Criterion) {
     bench_paint(c);
     bench_write(c);
     bench_update(c);
+    bench_propagate(c);
     bench_idle(c);
     bench_churn(c);
     bench_active(c);
