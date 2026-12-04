@@ -311,15 +311,16 @@ Input/output types are checked by Rust; input values implement `PartialEq`
 so unchanged inputs skip calculation and writes. Sources and cached outputs
 are cloned by value; choose cheap/shared types for large data.
 
-Call `prepare(world, timeline)` once before evaluation. It rejects missing
-properties, foreign derived handles, duplicate/overlapping binding writers,
-timeline actions on bound destinations, and cyclic dependencies. Validation
-uses compiled action metadata. Whole fields overlap their nested axes; sibling
+`prepare(world, timeline)` checks the plan once and returns the
+`PreparedBindings<W>` that evaluate it, so evaluating an unchecked plan is a
+compile error. It rejects missing properties, foreign derived handles,
+duplicate/overlapping binding writers, timeline actions on bound destinations,
+and cyclic dependencies. Validation uses compiled action metadata. Whole fields overlap their nested axes; sibling
 axes are independent. Bound properties can feed other bindings, even when
 consumers were registered before producers.
 
-Call `evaluate(world)` after each sample. A fixed dependency order is reused;
-there is no per-frame graph sorting. Shared derived outputs reuse their storage
+Call `PreparedBindings::evaluate(world, timeline, time_changed)` after each
+sample. A fixed dependency order is reused; there is no per-frame graph sorting. Shared derived outputs reuse their storage
 after initialization. Native closures still have execution/dispatch costs, and
 input reads, comparisons and destination writes are additional work. Evaluation
 does not use elapsed frame time; deterministic functions reconstruct their

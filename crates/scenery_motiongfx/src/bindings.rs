@@ -3,8 +3,8 @@
 //!
 //! A [`BindingPlan`] holds every binding in a scene. It is checked once
 //! ([`BindingPlan::prepare`]: missing properties, two bindings writing one
-//! field, bound fields that are also animated, cycles) and then evaluated
-//! after each sample, in dependency order. Only bindings whose inputs may
+//! field, bound fields that are also animated, cycles), which turns it into
+//! [`PreparedBindings`], evaluated after each sample in dependency order. Only bindings whose inputs may
 //! have changed run: those reading a sequence the timeline just wrote, the
 //! sample time, or a binding that recalculated. A binding whose inputs are
 //! unchanged still skips recalculating.
@@ -508,30 +508,15 @@ struct Node<W> {
 
 /// Every binding and computed value in one scene. Add them with
 /// [`bind`](Self::bind), [`bind_mut`](Self::bind_mut) and
-/// [`computed`](Self::computed), check them once with
-/// [`prepare`](Self::prepare), then call [`evaluate`](Self::evaluate)
-/// after each sample. A [`Scene`](crate::Scene) does all of this for you.
+/// [`computed`](Self::computed), then check them once with
+/// [`prepare`](Self::prepare), which returns the [`PreparedBindings`] to
+/// evaluate after each sample. A [`Scene`](crate::Scene) does all of this
+/// for you.
 pub struct BindingPlan<W> {
     id: u64,
     registered: HashMap<SourceId, usize>,
     nodes: Vec<Node<W>>,
-    /// Evaluation order: every node after the nodes it reads.
-    order: Vec<usize>,
-    /// The nodes that read each node's output, and how to mark them.
-    dependents: Vec<Vec<(usize, Mark)>>,
-    /// The nodes to run when the timeline writes a sequence, and how to
-    /// mark them.
-    watchers: HashMap<ActionKey, Box<[(usize, Mark)]>>,
-    /// Subject types with watched sequences, so sequences of other types
-    /// are skipped without a lookup.
-    watched_types: Vec<TypeId>,
-    /// The nodes that read the sample time.
-    timed: Vec<usize>,
-    /// Why each node runs in the current evaluation; 0 if it doesn't.
-    dirty: Vec<Mark>,
     values: DerivedValues,
-    prepared: bool,
-    first_evaluation: bool,
 }
 impl<W> Default for BindingPlan<W> {
     fn default() -> Self {
@@ -540,16 +525,49 @@ impl<W> Default for BindingPlan<W> {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             registered: HashMap::new(),
             nodes: Vec::new(),
-            order: Vec::new(),
-            dependents: Vec::new(),
-            watchers: HashMap::new(),
-            watched_types: Vec::new(),
-            timed: Vec::new(),
-            dirty: Vec::new(),
             values: DerivedValues::default(),
-            prepared: false,
-            first_evaluation: true,
         }
+    }
+}
+impl<W> fmt::Debug for BindingPlan<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BindingPlan")
+            .field("nodes", &self.nodes.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A [`BindingPlan`] checked by [`BindingPlan::prepare`]: its bindings in
+/// evaluation order, with the timeline sequences each one reads. Call
+/// [`evaluate`](Self::evaluate) after each sample.
+pub struct PreparedBindings<W> {
+    /// Each node's [`Node::evaluate`], by node index.
+    evaluators: Box<[Evaluate<W>]>,
+    values: DerivedValues,
+    /// Evaluation order: every node after the nodes it reads.
+    order: Box<[usize]>,
+    /// The nodes that read each node's output, and how to mark them.
+    dependents: Box<[Vec<(usize, Mark)>]>,
+    /// The nodes to run when the timeline writes a sequence, and how to
+    /// mark them.
+    watchers: HashMap<ActionKey, Box<[(usize, Mark)]>>,
+    /// Subject types with watched sequences, so sequences of other types
+    /// are skipped without a lookup.
+    watched_types: Box<[TypeId]>,
+    /// The nodes that read the sample time.
+    timed: Box<[usize]>,
+    /// Why each node runs in the current evaluation; 0 if it doesn't.
+    dirty: Box<[Mark]>,
+    /// The next evaluation runs every node.
+    first_evaluation: bool,
+}
+impl<W> fmt::Debug for PreparedBindings<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedBindings")
+            .field("nodes", &self.evaluators.len())
+            .field("watched", &self.watchers.len())
+            .field("timed", &self.timed.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -571,15 +589,6 @@ impl<W: 'static> BindingPlan<W> {
     ) {
         self.registered.insert(id, slot.index);
     }
-    /// The current value of `source`, after [`evaluate`](Self::evaluate).
-    pub fn read_source<S: BindingSource<W>>(
-        &self,
-        world: &W,
-        source: &S,
-    ) -> Option<S::Value> {
-        source.read(world, &self.values)
-    }
-
     /// Check a source read outside the plan (such as by a simulation):
     /// its properties exist and its computed values belong to this plan.
     ///
@@ -626,7 +635,6 @@ impl<W: 'static> BindingPlan<W> {
         Source: BindingSource<W>,
         F: Fn(Source::Value) -> T + ThreadSafe,
     {
-        self.prepared = false;
         let destination = destination.into();
         let validation_source = source.clone();
         let mut previous = None;
@@ -677,7 +685,6 @@ impl<W: 'static> BindingPlan<W> {
         Source: BindingSource<W>,
         F: FnMut(&mut W, Source::Value) + ThreadSafe,
     {
-        self.prepared = false;
         let destinations = targets
             .into_iter()
             .filter_map(|BindingDependency(target)| match target {
@@ -722,7 +729,6 @@ impl<W: 'static> BindingPlan<W> {
         T: Clone + PartialEq + ThreadSafe,
         F: Fn(Source::Value) -> T + ThreadSafe,
     {
-        self.prepared = false;
         let index = self.nodes.len();
         let validation_source = source.clone();
         let mut previous = None;
@@ -767,21 +773,21 @@ impl<W: 'static> BindingPlan<W> {
         }
     }
 
-    /// Check every binding against `world` and `timeline`, work out the
-    /// order to evaluate them in, and which timeline sequences each one
-    /// reads. Call again after adding bindings.
+    /// Check every binding against `world` and `timeline`, and work out
+    /// the order to evaluate them in and which timeline sequences each one
+    /// reads.
     ///
     /// # Errors
     ///
     /// A [`BindingError`] for a missing property, two bindings writing one
     /// field, a bound field that the timeline animates, a computed value
-    /// from another plan, or a cycle.
+    /// from another plan, or a cycle. The plan is dropped: these are
+    /// mistakes in how the bindings were added, not conditions to retry.
     pub fn prepare(
-        &mut self,
+        self,
         world: &W,
         timeline: &Timeline<W>,
-    ) -> Result<(), BindingError> {
-        self.prepared = false;
+    ) -> Result<PreparedBindings<W>, BindingError> {
         let count = self.nodes.len();
         let table = timeline.action_table();
         // Every animated sequence, sorted by subject and source type, so the
@@ -990,7 +996,7 @@ impl<W: 'static> BindingPlan<W> {
 
         timed.dedup();
         let mut watched_types = Vec::new();
-        self.watchers = watchers
+        let watchers = watchers
             .into_iter()
             .map(|(key, mut nodes)| {
                 merge_marks(&mut nodes);
@@ -1001,31 +1007,44 @@ impl<W: 'static> BindingPlan<W> {
                 (key, nodes.into_boxed_slice())
             })
             .collect();
-        self.watched_types = watched_types;
-        self.timed = timed;
-        self.order = order;
-        self.dependents = dependents;
-        self.dirty = vec![0; count];
-        self.prepared = true;
-        self.first_evaluation = true;
-        Ok(())
+        Ok(PreparedBindings {
+            evaluators: self
+                .nodes
+                .into_iter()
+                .map(|node| node.evaluate)
+                .collect(),
+            values: self.values,
+            order: order.into_boxed_slice(),
+            dependents: dependents.into_boxed_slice(),
+            watchers,
+            watched_types: watched_types.into_boxed_slice(),
+            timed: timed.into_boxed_slice(),
+            dirty: vec![0; count].into_boxed_slice(),
+            first_evaluation: true,
+        })
+    }
+}
+
+impl<W> PreparedBindings<W> {
+    /// The current value of `source`, after [`evaluate`](Self::evaluate).
+    pub fn read_source<S: BindingSource<W>>(
+        &self,
+        world: &W,
+        source: &S,
+    ) -> Option<S::Value> {
+        source.read(world, &self.values)
     }
 
     /// Run the bindings whose inputs may have changed: those reading a
     /// sequence `timeline` just sampled, those reading the sample time if
     /// `time_changed`, and those reading a binding that recalculated. The
     /// first call runs every binding. Call after each timeline sample.
-    ///
-    /// # Panics
-    ///
-    /// If [`prepare`](Self::prepare) hasn't succeeded since the last change.
     pub fn evaluate(
         &mut self,
         world: &mut W,
         timeline: &Timeline<W>,
         time_changed: bool,
     ) {
-        assert!(self.prepared, "prepare bindings before evaluation");
         let reset = self.first_evaluation;
         self.first_evaluation = false;
         if !reset {
@@ -1061,7 +1080,7 @@ impl<W: 'static> BindingPlan<W> {
                 }
             }
         }
-        for &index in &self.order {
+        for &index in self.order.iter() {
             // Cleared even when resetting, so marks made by this pass don't
             // carry over to the next.
             let mark = std::mem::take(&mut self.dirty[index]);
@@ -1069,7 +1088,7 @@ impl<W: 'static> BindingPlan<W> {
                 continue;
             }
             let force = reset || mark & TARGET != 0;
-            if (self.nodes[index].evaluate)(
+            if (self.evaluators[index])(
                 world,
                 &mut self.values,
                 force,

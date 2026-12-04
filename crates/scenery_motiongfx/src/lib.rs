@@ -51,6 +51,7 @@ mod spring;
 mod target;
 pub use bindings::{
     BindingDependency, BindingError, BindingPlan, BindingSource,
+    PreparedBindings,
 };
 pub use signals::{
     Signal, SignalId, SignalValues, SignalWorld, signal,

@@ -5,8 +5,8 @@ use crate::simulation::{
     step_index, step_time,
 };
 use crate::{
-    BindingError, BindingPlan, Property, SignalId, SignalValues,
-    SignalWorld, Source,
+    BindingError, BindingPlan, PreparedBindings, Property, SignalId,
+    SignalValues, SignalWorld, Source,
 };
 use motiongfx::action::ActionId;
 use motiongfx::prelude::*;
@@ -417,7 +417,7 @@ impl<M: 'static> Scene<M> {
         let handle = self.world.simulations.add(initial);
         self.simulations.push(Box::new(Simulation {
             handle,
-            read: |_: &World<M>, _: &BindingPlan<World<M>>| (),
+            read: |_: &World<M>, _: &PreparedBindings<World<M>>| (),
             step: move |state: &mut T, (), dt| step(state, dt),
         }));
         handle
@@ -451,13 +451,16 @@ impl<M: 'static> Scene<M> {
                 panic!("invalid simulation input: {error}")
             });
         let handle = self.world.simulations.add(initial);
-        self.simulations.push(Box::new(Simulation {
-            handle,
-            read: move |world: &World<M>, bindings: &BindingPlan<World<M>>| {
+        let read =
+            move |world: &World<M>,
+                  bindings: &PreparedBindings<World<M>>| {
                 bindings
                     .read_source(world, &inputs)
                     .expect("validated simulation input exists")
-            },
+            };
+        self.simulations.push(Box::new(Simulation {
+            handle,
+            read,
             step,
         }));
         handle
@@ -650,12 +653,13 @@ impl<M: 'static> Scene<M> {
         }
         let (markers, events) = resolve_cues(track.cues(), cued);
         let mut timeline = builder.compile(track);
-        self.bindings.prepare(&self.world, &timeline)?;
+        let bindings =
+            self.bindings.prepare(&self.world, &timeline)?;
         timeline.bake_actions(&registry, &self.world);
         let mut animation = CompiledScene {
             world: self.world,
             timeline,
-            bindings: self.bindings,
+            bindings,
             markers,
             events,
         };
@@ -702,7 +706,7 @@ fn overlaps(
 pub struct CompiledScene<M> {
     world: World<M>,
     timeline: Timeline<World<M>>,
-    bindings: BindingPlan<World<M>>,
+    bindings: PreparedBindings<World<M>>,
     markers: Markers,
     /// Sorted by start time.
     events: Box<[TimedEvent]>,

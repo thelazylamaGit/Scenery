@@ -3,7 +3,8 @@
 
 use crate::bindings::{BindingDependency, DerivedValues};
 use crate::{
-    BindingError, BindingPlan, BindingSource, Computed, Source, World,
+    BindingError, BindingPlan, BindingSource, Computed,
+    PreparedBindings, Source, World,
 };
 use motiongfx::prelude::ThreadSafe;
 use std::any::Any;
@@ -171,7 +172,7 @@ pub(crate) trait Stepper<M>: Send + Sync {
     fn step(
         &mut self,
         world: &mut World<M>,
-        bindings: &BindingPlan<World<M>>,
+        bindings: &PreparedBindings<World<M>>,
         dt: f64,
     );
     /// Make room for `steps` more states.
@@ -187,13 +188,13 @@ pub(crate) struct Simulation<T, R, F> {
 impl<M, T, I, R, F> Stepper<M> for Simulation<T, R, F>
 where
     T: Clone + PartialEq + ThreadSafe,
-    R: Fn(&World<M>, &BindingPlan<World<M>>) -> I + Send + Sync,
+    R: Fn(&World<M>, &PreparedBindings<World<M>>) -> I + Send + Sync,
     F: FnMut(&mut T, I, f64) + Send + Sync,
 {
     fn step(
         &mut self,
         world: &mut World<M>,
-        bindings: &BindingPlan<World<M>>,
+        bindings: &PreparedBindings<World<M>>,
         dt: f64,
     ) {
         let input = (self.read)(world, bindings);
