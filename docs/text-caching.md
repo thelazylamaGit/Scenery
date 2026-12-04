@@ -60,5 +60,5 @@ require rebuilding them. This note documents today's implementation, not a
 commitment to a future reactive or retained-rendering architecture.
 
 Implementation: [shared layout cache](../crates/scenery_text/src/lib.rs),
-[paint spans](../crates/motiongfx_2d/src/paint/text_cache.rs), and
-[deferred selections](../crates/motiongfx_2d/src/text_selection.rs).
+[text rows and paint spans](../crates/scenery_2d/src/kinds/text.rs), and
+[deferred selections](../crates/scenery_motiongfx/src/canvas/text.rs).

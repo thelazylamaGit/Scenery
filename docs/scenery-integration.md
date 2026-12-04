@@ -1,8 +1,9 @@
 # Scenery integration migration
 
-Authoring foundations and audio extraction are implemented. `motiongfx_authoring`
-now lives in `scenery_motiongfx`; the old graphics builders still use it from
-`motiongfx_2d`. The complete Scenery graphics API is the next milestone.
+Authoring foundations, audio extraction and the 2D authoring layer are
+implemented. `motiongfx_authoring` lives in `scenery_motiongfx`, and its
+`canvas` module authors 2D objects on `scenery_2d`; `motiongfx_2d` is gone
+(phase 9 of [the plan](scenery-plan.md)).
 
 ## Implemented boundaries
 
@@ -16,13 +17,67 @@ now lives in `scenery_motiongfx`; the old graphics builders still use it from
 - Existing host and sorting example import the integration's audio module.
   Window clock synchronization remains in the old host pending phase 11.
 - Generic authoring, compile errors, caller locations and arbitrary seeking
-  are preserved. (A test-only Circle prototype against `scenery_2d::World`
-  was removed after the repository split; `motiongfx_2d` exercises the same
-  object-definition seam.)
+  are preserved; `canvas` builds on the same object-definition seam any
+  model uses.
 
 `scenery_motiongfx` may ultimately remain beside `bevy_motiongfx`. The editor
 and personal examples can be a separate application depending on it. This
 milestone does not create or push any repository.
+
+## The canvas layer against `motiongfx_2d`
+
+Phase 9 kept the builder and handle API, so the examples changed only their
+imports, with three exceptions: `radius_area` builds its line tip with
+`LineTip::rounded_triangle`; `bezier_explainer`'s labels are children of their
+points, so they inherit the points' opacity and draw right after them (53 of
+its 59 frame fingerprints changed, all from that order; pixel-identical at 49
+full-size frames); and the 2D layer has no `bind_mut` targets, which nothing
+used. Every other example kept every frame fingerprint.
+
+Reading a sampled value is indexing with the field that animates it,
+`compiled[dot.opacity()]`, or with a handle for the object's own data,
+`compiled[title].selections()`. Position and opacity live on the world's
+nodes, not in each object, so the old `compiled.get(dot).opacity` had no
+equivalent.
+
+Instruction counts, WSL Ubuntu, callgrind, 2026-12-04, against `338d506`
+(`motiongfx_2d`) with the same core checkout:
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Frame: sample and paint 1k moving circles, 60 frames | 70,038,942 | 68,940,753 | -1.57% |
+| Add 1k circles | 746,470 | 1,173,716 | +57.2% |
+| Add 10k circles | 6,725,049 | 11,573,119 | +72.1% |
+| Compile 1k | 64,826,068 | 64,396,848 | -0.66% |
+| Compile 10k | 645,289,909 | 644,248,884 | -0.16% |
+| Sample forward, 1k | 94,477,906 | 95,190,649 | +0.75% |
+| Sample forward, 10k | 250,891,213 | 252,906,183 | +0.80% |
+| Seek backward, 1k | 105,971,242 | 106,746,284 | +0.73% |
+| Seek backward, 10k | 365,331,187 | 367,864,930 | +0.69% |
+
+The first port cost the frame 5.2% and sampling 1.9%. Painting rebuilt each
+circle's local transform, sine and cosine included, though `update` had just
+composed it into the world transform; it now paints from that (scenery_2d
+painting 10k flat -8.9%, 10k nested -21.5%). A sampled write cost about 54
+instructions in a call that didn't inline: the change bitsets grew on every
+write, and the canvas forwards and kind accessors weren't `#[inline]`. They
+now grow when a row is added and everything inlines into core's sampling
+loop.
+
+What remains per sampled write is the generational ID check (about 3
+instructions) and two change bits; core's lens lookup, about 200
+instructions a write in both versions, is far larger (phase 5's dense
+sampling plan would resolve it once when compiling). Adding an object costs
+a node row in each column (~200 instructions), a hierarchy entry (~145), a
+kind row (~110) and setting the initial transform and opacity (~145); adding
+and compiling together is unchanged at 1k and +0.6% at 10k. Run with:
+
+```sh
+wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/Scenery/scripts/callgrind/ab.sh canvas-frame 338d506 scripts/callgrind/frame motiongfx_2d scenery_motiongfx scenery_audio scenery_text scenery_render scenery_render_vello scenery_2d'
+```
+
+(`338d506`'s harness imported `motiongfx_2d`; the comparison used a
+`Cargo.before.toml` and a feature to switch the imports, since removed.)
 
 ## Authoring instruction counts
 

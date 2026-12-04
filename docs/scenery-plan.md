@@ -392,8 +392,8 @@ scene.add(Circle::new(radius.map(|r| r * SCALE)).fill(RED));
 
 Named reusable computed descriptions are borrowed; inline descriptions can
 move. A private compile-checked Circle prototype covers constants, inline
-computations, borrowed reusable computations and backward sampling. Public
-graphics builders remain in `motiongfx_2d` until their complete port.
+computations, borrowed reusable computations and backward sampling. The
+public builders are `scenery_motiongfx::canvas`'s.
 Scenery's own `Circle::new(3.0)` and `world.add(..)` accept plain values.
 There are no `IntoField`, `Extension` or `Build<K, X>` hooks in Scenery.
 `scene.bind(handle.field(), &signal)` remains the explicit alternative.
@@ -796,6 +796,10 @@ independent of it and can come in any order.
 | 13 | Object lifetimes on the timeline, on phase 8's `hide`/`show` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
 | 14 | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
 | later | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
+
+Phase 9 is done: the examples author with `scenery_motiongfx::canvas` on
+`scenery_2d`, and `motiongfx_2d` is removed; measurements and the example
+changes are in [scenery-integration.md](scenery-integration.md).
 
 AGENTS.md's verification list changes in phases 9–12 as crates are renamed.
 

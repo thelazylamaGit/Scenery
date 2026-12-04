@@ -28,13 +28,12 @@ engine, build a complete editor, or introduce ECS.
 | --- | --- |
 | [`motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/README.md) | Typed actions, timelines, ordering, baking and sampling; independent of graphics/windowing. |
 | [`motiongfx_interp`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_interp/README.md) | Interpolation support. |
-| [`scenery_motiongfx`](../crates/scenery_motiongfx/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. Optional timeline audio adapters; no window dependency. Graphics migration is pending. |
-| [`motiongfx_2d`](../crates/motiongfx_2d/README.md) | Portable 2D objects/storage, geometry, styles, typed handles, attachments and camera semantics. Uses Kurbo/Peniko directly, not Vello/Winit. |
+| [`scenery_motiongfx`](../crates/scenery_motiongfx/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. Optional timeline audio adapters; no window dependency. Its `canvas` module is the 2D model: builders, typed handles, styles and field targets for `scenery_2d`'s objects, a painter and `PaintedScene`. |
 | [`peniko_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
 | [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
-| [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. Built alongside `motiongfx_2d`; the authoring migration is pending. See [scenery-2d.md](scenery-2d.md). |
+| [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. The examples author it through `scenery_motiongfx::canvas`. See [scenery-2d.md](scenery-2d.md). |
 | [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations and compiled-scene scores. |
-| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. Only the `scenery_motiongfx` integration depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink, and its `PaintedScene` is a compiled scene as a `Movie`. See [render.md](render.md). |
+| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. Only the `scenery_motiongfx` integration depends on MotionGfx; `scenery_2d`'s `Painter` paints a world into any sink, and `canvas::PaintedScene` is a compiled scene as a `Movie`. See [render.md](render.md). |
 | [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
 | [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on the zgui fork as a git dependency. The examples use it with their `zgui` feature. |
 
@@ -60,13 +59,12 @@ Implementation entry points:
   [signals and storage](../crates/scenery_motiongfx/src/signals.rs), and
   [prepared dependency evaluation](../crates/scenery_motiongfx/src/bindings.rs).
 - [Generic descriptors](../crates/scenery_motiongfx/src/object.rs),
-  [portable builders](../crates/motiongfx_2d/src/object.rs),
+  [2D builders](../crates/scenery_motiongfx/src/canvas/object.rs),
   [reactive input registration](../crates/scenery_motiongfx/src/input.rs),
   [shared finalisation/sampling](../crates/scenery_motiongfx/src/scene.rs), and
-  [painting](../crates/motiongfx_2d/src/paint/mod.rs) into a
+  [painting](../crates/scenery_2d/src/paint/mod.rs) into a
   [sink](../crates/scenery_render/src/sink.rs).
-- [Direct update target borrowing](../crates/motiongfx_2d/src/updates.rs) and
-  [native host](../crates/scenery_player/src/lib.rs).
+- The [native host](../crates/scenery_player/src/lib.rs).
 
 ## Shared model boundary
 
@@ -148,8 +146,8 @@ methods, so authoring stays free of graphics types.
 4. Sampling applies the core timeline, then evaluates the bindings whose
    inputs may have changed, in the prepared dependency order.
 5. The host shows a `scenery_render::Movie`. For MotionGfx scenes that is
-   `motiongfx_2d::PaintedScene`, whose `Painter` paints the sampled
-   graphics into a `scenery_render` sink; the Vello recorder writes them as
+   `scenery_motiongfx::canvas::PaintedScene`, whose `Painter` updates the
+   sampled world and paints it into a `scenery_render` sink; the Vello recorder writes them as
    scene commands. The painter's caches initialize lazily on first painting and
    remain outside sampled/baked subject state.
    Geometry/text caches can reuse prepared data, but this is not automatic
@@ -301,8 +299,8 @@ multiplies its own opacity exactly once. Triangle also receives its cached
 geometry; the shared wedge painting implementation avoids duplicating triangle/chevron
 fill/stroke logic. No default-opacity wrappers or general render-context
 framework are needed for these arguments.
-See the [tip API](../crates/motiongfx_2d/README.md#inline-endpoint-shapes)
-for geometry, short-line fitting and current attachment limitations.
+See [line tips](../crates/scenery_2d/src/kinds/line.rs) for geometry,
+short-line fitting and current attachment limitations.
 
 Rectangles have an `anchor`: the point their position marks and they rotate
 and scale about, as a fraction of their half-size (y up), centre by default.
@@ -329,7 +327,7 @@ smooth. Stroke paint and optional cap/join builder code are shared separately.
 Future arc/dash features can opt into applicable controls without adding unused
 state now. Triangle already has filled, closed polygon geometry; it is not
 implemented as a thick chevron stroke. Both retain common vertex/style/
-registration code, while [rounded_triangle.rs](../crates/motiongfx_2d/src/rounded_triangle.rs)
+registration code, while [wedge.rs](../crates/scenery_2d/src/geometry/wedge.rs)
 builds circular fillets in a closed path for Triangle only. Effective radius is
 clamped to the inradius, leaving the requested typed property unchanged.
 The nominal apex anchor is preserved: rounding clips back the visible point.
@@ -450,8 +448,8 @@ Useful comparison cases:
 
 Native `Text` now uses Parley shaping and Vello glyph runs. The independent
 `scenery_text` crate retains source/cluster mappings and advance/line bounds;
-`motiongfx_2d` owns portable text/selection state; Vello owns shared font contexts
-and per-object layout and paint-span caches. Default output uses embedded Fira Sans, not OS
+`scenery_2d` owns text and selection state, and each text's layout; Vello owns
+glyph rendering. Default output uses embedded Fira Sans, not OS
 font discovery or the old hardcoded lettering. Additional fonts can be registered
 on the renderer and supplied to the host with `Window::renderer`.
 

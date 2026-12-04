@@ -389,8 +389,8 @@ function: with seven kinds the callers grew past LLVM's inlining
 threshold, which cost seeks 13% and removal 6%.
 
 Against `motiongfx_2d` painting the same frames (instruction counts from
-`scripts/callgrind/scenery_2d_vs_motiongfx_2d`, scenes from the parity
-test, freeing the scene not counted):
+`scripts/callgrind/scenery_2d_vs_motiongfx_2d`, removed with `motiongfx_2d`
+in phase 9; scenes from the parity test, freeing the scene not counted):
 
 | Frame | `motiongfx_2d` | `scenery_2d` | |
 | --- | --- | --- | --- |
@@ -599,13 +599,18 @@ Phase 8's remaining integration questions:
 - M7 (the measured cephal pass) is open. Layout is not needed to port current
   examples and remains separate from timeline sampling.
 - Kind fields use ordinary projections borrowed through `World::get_mut`,
-  preserving change bits. Typed projection sources for node-column transforms
-  and opacity still need implementation in the integration.
+  preserving change bits; node transforms and opacity are their own subjects
+  (`WorldObject<Id<K>>` for `Transform` and `f64` in
+  `scenery_motiongfx::canvas`).
 - Cross-kind morphing is open. The port needs a shared path representation
   where examples require it; no alternate timeline or old-bit emulation.
 - The Painter gathers primitives into existing render sinks. Further instance
   gathering/storage measurements remain open; do not claim phase 8's full
   done-criteria are satisfied by the inline-input prototype.
 
-The next graphics milestone must preserve bit-identical parity for matching
-scenes and capture old-example display lists before removing `motiongfx_2d`.
+Phase 9 moved the examples onto this world and removed `motiongfx_2d`, its
+parity test and the side-by-side harness, keeping every frame fingerprint
+but `bezier_explainer`'s (see [scenery-integration.md](scenery-integration.md)).
+Circles, triangles and chevrons now paint from the world transform `update`
+composed rather than recomposing the parent's with the local one, which
+changes the last bits of their transforms but no fingerprinted pixel.

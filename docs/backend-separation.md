@@ -9,10 +9,11 @@ current APIs, rationale and future options.
 | --- | --- |
 | Actions, timelines, interpolation, baking, sampling | Existing `motiongfx` |
 | Shared Scene/CompiledScene lifecycle, registration/property preparation, signals/computations, native binding/update execution | `scenery_motiongfx` |
-| 2D state/storage, shape builders/handles, geometry, styles, attachments, 2D camera semantics | `motiongfx_2d` |
+| 2D state/storage, geometry, attachments, 2D camera semantics | `scenery_2d` |
+| 2D shape builders/handles, styles, field targets | `scenery_motiongfx::canvas` |
 | Font shaping/layout, glyph/source mappings and bounds | `scenery_text` |
 | Display list and Vello command recording | `scenery_render` |
-| Painting sampled objects into a sink, and its caches | `motiongfx_2d` (`Painter`; `PaintedScene` is the scene as a `Movie`) |
+| Painting sampled objects into a sink, and its caches | `scenery_2d` (`Painter`); `scenery_motiongfx::canvas` (`Painter` updates and paints a compiled scene; `PaintedScene` is the scene as a `Movie`) |
 | What a player shows: duration, background, painting at a time | `scenery_render` (`Movie`, `View`) |
 | Native window/surface/clock/controls, for any `Movie` | `scenery_player`, `zgui_editor` |
 | Serialized documents, named registries and compilation | Existing `motiongfx_scene`, distinct from live authoring |
@@ -68,10 +69,9 @@ still applies the existing core timeline, evaluates prepared native bindings,
 then runs callbacks in registration order. Standalone signals, `.map`,
 `computed`, `computed!`, partial styles and typed tips retain their semantics.
 
-`motiongfx_2d::Painter` consumes read-only sampled model state and paints it
-into a `scenery_render::Sink`. It owns path traces, text layouts and
-rounded-triangle caches, initialized on first
-draw and updated by their existing input keys. These no longer live in model
+`scenery_2d::Painter` consumes an updated world and paints it into a
+`scenery_render::Sink`. It owns path traces and triangle outlines; text
+layout belongs to the world's text rows. These no longer live in model
 subjects or shared finalization. Built-in authoring field targets store IDs and
 zero-sized field markers; they expand to ordinary properties during preparation.
 Object handles now hold a single ID and expose getter methods such as
@@ -86,8 +86,8 @@ The native host samples the shared animation, paints it, then encodes the list.
 The background remains a renderer clear/base color, independent of the camera.
 
 `scenery_render` knows nothing of MotionGfx: it holds what a frame draws, not
-objects, scenes or signals, which are imported from `motiongfx_2d` so each type
-has one public path. Existing low-level demos remain explicit host
+objects, scenes or signals, which are imported from `scenery_motiongfx` so
+each type has one public path. Existing low-level demos remain explicit host
 and renderer extension examples.
 
 This split adds static type boundaries and construction adapters. It adds no
@@ -101,8 +101,8 @@ improvement has been benchmarked or claimed.
 - Headless authoring tests compose two independent test model adapters with
   shared sources, one timeline, parallel actions, waits, callbacks, validation
   errors and backward seeks.
-- A headless `motiongfx_2d` integration test combines actual Circle builders with
-  a second model; a computed relationship crosses the stores in both directions
+- A headless `scenery_motiongfx` test (`canvas_composite_model.rs`) combines
+  actual Circle builders with a second model; a computed relationship crosses the stores in both directions
   on the same schedule, including backward seeking.
 - Existing Vello tests retain core-equivalence, command-output comparisons,
   source/callback behavior, style overrides, geometry/cache and camera checks.
@@ -115,8 +115,7 @@ Headless checks are not visual window validation.
 
 ## Standalone world (phase 8)
 
-`scenery_2d` now provides the replacement storage and Painter alongside the
-existing authoring path. It depends on `scenery_text` and `scenery_render`,
+`scenery_2d` provides the storage and Painter the examples use. It depends on `scenery_text` and `scenery_render`,
 with no MotionGfx dependency, including `motiongfx_interp`. Text layout and
 selection-span mapping belong to its text rows and are refreshed by
 `World::update`; the font system is allocated only when needed. The painter
@@ -124,9 +123,8 @@ reads that layout and emits glyph runs with per-glyph colours and transforms,
 and an optional outline pass. Backend recorders split runs as required by
 their glyph APIs. See [scenery-2d.md](scenery-2d.md) for decisions and counts.
 
-The examples still author with `motiongfx_2d` and reach the hosts through
-`PaintedScene`; this standalone world has not yet replaced that authoring
-adapter. The player and editor play any `Movie` and depend on no MotionGfx
+The examples author with `scenery_motiongfx::canvas` on this world and reach
+the hosts through `canvas::PaintedScene`. The player and editor play any `Movie` and depend on no MotionGfx
 crate. The planned
 audio boundary is audited in [scenery-audio-audit.md](scenery-audio-audit.md).
 

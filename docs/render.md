@@ -31,13 +31,12 @@ in 7b can only come from the new pipelines.
 | `scenery_render_vello` | `Recorder`: the sink writing into a `vello::Scene` |
 | `scenery_render_vello_cpu` | `Renderer`: the sink drawing with `vello_cpu` into RGBA pixels |
 | `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else through a Vello renderer it is lent |
-| `motiongfx_2d` | `Painter`: paints a `Canvas` into any sink, with the caches that needs (visible path ranges, triangle outlines, shaped text) and the font system; `View` |
+| `scenery_2d` | `Painter`: paints a `World` into any sink, with the caches that needs (visible path ranges, triangle outlines); `scenery_motiongfx::canvas::Painter` updates a compiled scene's world and paints it |
 | hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`); the editor lends the renderer zgui's Vello renderer |
 
-The sink and the display list don't depend on Vello, so `motiongfx_2d`
-(portable objects and geometry) depends only on `scenery_render`'s data
-types, not on wgpu. The walk lives with the world, where `scenery_2d`'s
-will live after phase 9. The preview controls' pixel font (`labels`)
+The sink and the display list don't depend on Vello, so `scenery_2d`
+(objects and geometry) depends only on `scenery_render`'s data types, not on
+wgpu. The walk lives with the world. The preview controls' pixel font (`labels`)
 moved to the winit host, its only user.
 
 ## The sink and the display list
