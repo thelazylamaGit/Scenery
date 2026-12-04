@@ -150,6 +150,18 @@ pub struct Id<K> { index: u32, generation: u32, _kind: PhantomData<K> }
   its node index, so one handle is enough.
 - `Slots` maps index to dense row with free-list reuse (slot-map style);
   removal swaps the last row into the gap and patches its slot.
+- A write through an ID costs about 1.5 ns more than a plain `Vec` store
+  (M2): the slot lookup and generation check, which exist so objects can
+  be removed safely, plus the change bits (`changes` for consumers,
+  `moved` for `update`), which make updates change-aware. Against a whole
+  sampling write (75–95 ns, mostly core) it is about 2%.
+- *Possible later optimisation:* a compiled timeline never removes
+  objects (lifetimes are hide/show), so rows stay put during playback. The
+  integration could resolve each animated field to its row once while
+  compiling and write rows directly, skipping the lookup; this fits core's
+  dense sampling plan (phase 5). Node writes could also set only `moved`,
+  with `update` setting the consumer bits for the rows it recomputes.
+  Neither is measured yet.
 
 ### Lifetimes: hidden objects
 
