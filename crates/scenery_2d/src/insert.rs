@@ -1,5 +1,6 @@
 //! [`Insert`]: what `add` and `add_to` accept, and
-//! [`Placed`], an object with the transform and opacity it starts at.
+//! [`Placed`], an object with the transform and opacity it starts with,
+//! and whether it starts active.
 
 use kurbo::Point;
 
@@ -117,15 +118,18 @@ pub struct Placed<K> {
     pub transform: Transform,
     /// 0 (invisible) to 1 (opaque), multiplied by its parent's.
     pub opacity: f64,
+    /// Whether it starts active; see [`World::deactivate`].
+    pub active: bool,
 }
 
 impl<K> Placed<K> {
-    /// `object` at the origin, unscaled, unrotated and opaque.
+    /// `object` at the origin, unscaled, unrotated, opaque and active.
     pub const fn new(object: K) -> Self {
         Self {
             object,
             transform: Transform::IDENTITY,
             opacity: 1.0,
+            active: true,
         }
     }
 
@@ -152,6 +156,13 @@ impl<K> Placed<K> {
         self.opacity = opacity;
         self
     }
+
+    /// Added inactive, as if [`World::deactivate`] were called on it
+    /// next.
+    pub const fn inactive(mut self) -> Self {
+        self.active = false;
+        self
+    }
 }
 
 impl<K: Kind> Insert<World> for K {
@@ -163,7 +174,7 @@ impl<K: Kind> Insert<World> for K {
         world: &mut World,
         parent: Option<NodeId>,
     ) -> Id<K> {
-        world.insert_node(self, parent, Transform::IDENTITY, 1.0)
+        world.insert_node(Placed::new(self), parent)
     }
 }
 
@@ -176,12 +187,7 @@ impl<K: Kind> Insert<World> for Placed<K> {
         world: &mut World,
         parent: Option<NodeId>,
     ) -> Id<K> {
-        world.insert_node(
-            self.object,
-            parent,
-            self.transform,
-            self.opacity,
-        )
+        world.insert_node(self, parent)
     }
 }
 
@@ -219,6 +225,12 @@ macro_rules! placement {
                 opacity: f64,
             ) -> $crate::Placed<Self> {
                 $crate::Placed::new(self).opacity(opacity)
+            }
+
+            /// Added inactive, as if `World::deactivate` were called on
+            /// it next.
+            pub const fn inactive(self) -> $crate::Placed<Self> {
+                $crate::Placed::new(self).inactive()
             }
         }
     };

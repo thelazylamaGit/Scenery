@@ -7,7 +7,8 @@ impl World {
     /// Recomputes the drawing order, if the hierarchy changed, the
     /// transforms and inherited opacities of objects written since the
     /// last update and of everything under them, and the layout of texts
-    /// whose content or style changed.
+    /// whose content or style changed. Inactive objects' transforms and
+    /// opacities wait until they are activated.
     pub fn update(&mut self) {
         if self.texts_stale {
             self.shape_texts();
@@ -23,22 +24,15 @@ impl World {
         // cheaper than walking each written subtree.
         if moved * 8 > self.tree.len() {
             self.nodes.moved.clear();
-            self.nodes.propagate(&self.tree, self.tree.order());
+            self.nodes.propagate_all(&self.tree);
             return;
         }
         let mut rows = std::mem::take(&mut self.nodes.rows);
         self.nodes.moved.drain_into(&mut rows);
         // A subtree under another written row is recomputed twice, which
         // is harmless: each node reads only its parent, recomputed first.
-        if let [row] = rows.as_slice() {
-            self.nodes
-                .propagate(&self.tree, self.tree.subtree_rows(*row));
-        } else {
-            self.nodes.propagate(
-                &self.tree,
-                rows.iter()
-                    .flat_map(|&row| self.tree.subtree_rows(row)),
-            );
+        for &row in &rows {
+            self.nodes.propagate_subtree(&self.tree, row);
         }
         self.nodes.rows = rows;
     }

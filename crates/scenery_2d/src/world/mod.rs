@@ -20,7 +20,7 @@ use scenery_text::FontSystem;
 use crate::Insert;
 use crate::kinds::{Draws, Kind, Kinds};
 use crate::storage::{Id, Tree};
-use crate::{Camera, Transform};
+use crate::{Camera, Placed, Transform};
 use nodes::Nodes;
 
 /// Any object, whatever its kind: what a parent, a group member or a
@@ -50,8 +50,9 @@ impl<K: Kind> From<Id<K>> for NodeId {
 /// An ID outlives its object. Methods that read an object return `None`
 /// once it has been removed, and [`remove`](Self::remove) returns whether
 /// it was there; methods that change one, such as
-/// [`set_parent`](Self::set_parent) or [`hide`](Self::hide), panic, since
-/// changing a removed object is a mistake in the code that kept its ID.
+/// [`set_parent`](Self::set_parent) or [`deactivate`](Self::deactivate),
+/// panic, since changing a removed object is a mistake in the code that
+/// kept its ID.
 ///
 /// # Examples
 ///
@@ -171,8 +172,8 @@ impl World {
         object.insert(self, Some(parent.into()))
     }
 
-    /// Adds one node: its object, and its starting transform and opacity,
-    /// in one step.
+    /// Adds one node: its object, its starting transform and opacity, and
+    /// whether it starts active, in one step.
     ///
     /// # Panics
     ///
@@ -180,11 +181,15 @@ impl World {
     #[track_caller]
     pub(crate) fn insert_node<K: Kind>(
         &mut self,
-        object: K,
+        placed: Placed<K>,
         parent: Option<NodeId>,
-        transform: Transform,
-        opacity: f64,
     ) -> Id<K> {
+        let Placed {
+            object,
+            transform,
+            opacity,
+            active,
+        } = placed;
         let parent = parent.map(|parent| {
             assert!(
                 self.contains(parent),
@@ -195,7 +200,7 @@ impl World {
         let (index, generation, _) = self.tree.insert(parent);
         let draws = K::store(&mut self.kinds, index, object);
         self.texts_stale |= K::SHAPED;
-        self.nodes.push(draws, transform, opacity);
+        self.nodes.push(draws, transform, opacity, active);
         let id = Id::new(index, generation);
         // The first camera is the view until another is chosen.
         if draws == Draws::Camera && self.camera().is_none() {
@@ -289,7 +294,7 @@ impl World {
         }
     }
 
-    /// Every object to paint, in drawing order: shown, with shown
+    /// Every object to paint, in drawing order: active, with active
     /// ancestors, and not a group.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = Drawn<'_>> {
         let nodes = &self.nodes;

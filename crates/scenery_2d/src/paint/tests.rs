@@ -327,36 +327,133 @@ fn radii(world: &World) -> Vec<f64> {
 }
 
 #[test]
-fn a_hidden_object_hides_its_subtree_and_returns_in_place() {
+fn an_inactive_object_leaves_with_its_subtree_and_returns_in_place() {
     let mut world = World::new();
     world.add(Circle::new(1.0));
     let group = world.add(Group);
     let inner = world.add_to(group, Circle::new(2.0));
     world.add_to(inner, Circle::new(3.0));
     world.add(Circle::new(4.0));
-    world.hide(group);
+    world.deactivate(group);
     world.update();
     assert_eq!(radii(&world), [1.0, 4.0]);
-    assert_eq!(world.is_hidden(group), Some(true));
-    assert_eq!(world.is_hidden(inner), Some(false));
+    assert_eq!(world.active(group), Some(&false));
+    assert_eq!(world.active(inner), Some(&true));
 
-    // Moved while hidden, it comes back where it now is.
+    // Moved while inactive, it isn't recomputed until it returns, then
+    // comes back where it now is.
     world.transform_mut(group).unwrap().position.x = 10.0;
     world.update();
-    world.show(group);
+    let x = world.world_transform(inner).unwrap() * Point::ZERO;
+    assert_eq!(x.x, 0.0);
+    world.activate(group);
     assert!(world.is_changed() && !world.is_current());
     world.update();
     assert_eq!(radii(&world), [1.0, 2.0, 3.0, 4.0]);
     let x = world.world_transform(inner).unwrap() * Point::ZERO;
     assert_eq!(x.x, 10.0);
 
-    // Removal moves rows; whether each is shown moves with them.
+    // Removal moves rows; whether each is active moves with them.
     world.remove(group);
-    assert_eq!(world.is_hidden(inner), None);
+    assert_eq!(world.active(inner), None);
     let late = world.add(Circle::new(5.0));
-    world.hide(late);
+    world.deactivate(late);
     world.update();
     assert_eq!(radii(&world), [1.0, 4.0]);
+}
+
+#[test]
+fn an_inactive_subtree_waits_for_its_ancestors_and_every_update_path()
+{
+    let mut world = World::new();
+    let root = world.add(Group);
+    let mid = world.add_to(root, Group);
+    let leaf =
+        world.add_to(mid, Circle::new(1.0).position((1.0, 0.0)));
+    // Enough other objects that one write takes the per-row path and
+    // writing all of them the full pass.
+    let others: Vec<_> =
+        (0..20).map(|_| world.add(Circle::new(1.0))).collect();
+    world.update();
+    world.deactivate(mid);
+    world.update();
+    let leaf_x = |world: &World| {
+        (world.world_transform(leaf).unwrap() * Point::ZERO).x
+    };
+
+    // Per row: the root moves; the inactive subtree stays put.
+    world.transform_mut(root).unwrap().position.x = 10.0;
+    world.update();
+    assert_eq!(leaf_x(&world), 1.0);
+    // Full pass: the same.
+    world.transform_mut(root).unwrap().position.x = 20.0;
+    for &id in &others {
+        world.transform_mut(id).unwrap().position.y = 1.0;
+    }
+    world.update();
+    assert_eq!(leaf_x(&world), 1.0);
+    // A write under an inactive ancestor lands, but isn't drawn.
+    world.transform_mut(leaf).unwrap().position.x = 2.0;
+    world.update();
+    assert_eq!(world.drawn().count(), others.len());
+
+    // Activating catches the whole subtree up.
+    world.activate(mid);
+    world.update();
+    assert_eq!(leaf_x(&world), 22.0);
+    // Starting inactive is the same as deactivating at once.
+    let late = world.add_to(root, Circle::new(1.0).inactive());
+    world.update();
+    assert_eq!(world.active(late), Some(&false));
+    world.activate(late);
+    world.update();
+    assert_eq!(
+        (world.world_transform(late).unwrap() * Point::ZERO).x,
+        20.0
+    );
+}
+
+#[test]
+fn a_large_subtree_updates_only_its_active_rows() {
+    let mut world = World::new();
+    world.add(Circle::new(1.0));
+    let row = world.add(Group);
+    // More children than are walked one by one, every third inactive,
+    // with grandchildren under some of each.
+    let children: Vec<_> = (0..300)
+        .map(|index| {
+            let child = world.add_to(row, Circle::new(1.0));
+            if index % 7 == 0 {
+                world.add_to(
+                    child,
+                    Circle::new(1.0).position((1.0, 0.0)),
+                );
+            }
+            child
+        })
+        .collect();
+    world.add(Circle::new(1.0));
+    world.update();
+    for &child in children.iter().step_by(3) {
+        world.deactivate(child);
+    }
+    world.update();
+    world.transform_mut(row).unwrap().position.x = 10.0;
+    world.update();
+    let x = |world: &World, id: crate::Id<Circle>| {
+        (world.world_transform(id).unwrap() * Point::ZERO).x
+    };
+    for (index, &child) in children.iter().enumerate() {
+        let expected = if index % 3 == 0 { 0.0 } else { 10.0 };
+        assert_eq!(x(&world, child), expected, "child {index}");
+    }
+    for &child in children.iter().step_by(3) {
+        world.activate(child);
+    }
+    world.update();
+    for &child in &children {
+        assert_eq!(x(&world, child), 10.0);
+    }
 }
 
 #[test]

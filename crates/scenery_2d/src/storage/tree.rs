@@ -174,6 +174,14 @@ impl Tree {
         &self.order[start as usize..(start + len) as usize]
     }
 
+    /// Where `row` is in [`order`](Self::order), so only while that is
+    /// current.
+    #[inline]
+    pub fn position(&self, row: u32) -> usize {
+        debug_assert!(!self.stale, "the order is current");
+        self.runs[row as usize].start as usize
+    }
+
     /// How many nodes `row`'s subtree holds, itself included: how far to
     /// jump in [`order`](Self::order) to skip it.
     #[inline]

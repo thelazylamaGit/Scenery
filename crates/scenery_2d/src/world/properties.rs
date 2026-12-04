@@ -1,5 +1,5 @@
 //! What every object has, whatever its kind: a transform, an opacity and
-//! whether it is shown.
+//! whether it is active.
 
 use core::mem;
 
@@ -30,7 +30,8 @@ impl World {
     }
 
     /// `id`'s transform on the canvas, after its ancestors': current as of
-    /// the last [`update`](Self::update).
+    /// the last [`update`](Self::update) if `id` and its ancestors are
+    /// [active](Self::deactivate); not kept up to date while they aren't.
     pub fn world_transform(
         &self,
         id: impl Into<NodeId>,
@@ -57,44 +58,62 @@ impl World {
         Some(&mut self.nodes.opacity[row as usize])
     }
 
-    /// Whether `id` is hidden. Shown, it is drawn only if its ancestors
-    /// are shown too.
-    pub fn is_hidden(&self, id: impl Into<NodeId>) -> Option<bool> {
+    /// Whether `id` itself is active; see [`deactivate`](Self::deactivate).
+    /// Active, it is drawn and updated only if its ancestors are active
+    /// too.
+    pub fn active(&self, id: impl Into<NodeId>) -> Option<&bool> {
         let row = self.row(id.into())?;
-        Some(!self.nodes.shown[row as usize])
+        Some(&self.nodes.active[row as usize])
     }
 
-    /// Takes `id` and everything under it out of the picture without
+    /// Whether `id` itself is active, mutably, for a timeline to switch:
+    /// setting it is [`activate`](Self::activate) or
+    /// [`deactivate`](Self::deactivate).
+    #[inline]
+    pub fn active_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut bool> {
+        let row = self.row(id.into())?;
+        self.nodes.activated(row);
+        Some(&mut self.nodes.active[row as usize])
+    }
+
+    /// Takes `id` and everything under it out of the scene without
     /// removing it: it keeps its ID, its data and its place among its
-    /// siblings, and painting skips it until [`show`](Self::show). For
-    /// objects that come and go over a timeline, where removing and adding
-    /// again would allocate on every seek. Takes effect at the next
-    /// [`update`](Self::update); hidden objects' transforms are kept
-    /// current too.
+    /// siblings, but isn't painted and its transforms and opacities aren't
+    /// recomputed, even when an ancestor moves, until
+    /// [`activate`](Self::activate). Writes still land; they take effect
+    /// when it returns. For objects that come and go over a timeline,
+    /// where removing and adding again would allocate on every seek.
+    /// Takes effect at the next [`update`](Self::update).
     ///
     /// # Panics
     ///
     /// If `id` has been removed.
     #[inline]
     #[track_caller]
-    pub fn hide(&mut self, id: impl Into<NodeId>) {
-        let row = self.existing_row(id.into(), "hiding");
-        if mem::replace(&mut self.nodes.shown[row as usize], false) {
-            self.nodes.shown_changed();
+    pub fn deactivate(&mut self, id: impl Into<NodeId>) {
+        let row = self.existing_row(id.into(), "deactivating");
+        if mem::replace(&mut self.nodes.active[row as usize], false) {
+            self.nodes.deactivated();
         }
     }
 
-    /// Puts back `id` and everything under it, after [`hide`](Self::hide).
+    /// Puts back `id` and everything under it, after
+    /// [`deactivate`](Self::deactivate). The next
+    /// [`update`](Self::update) recomputes them from where their parent
+    /// is then.
     ///
     /// # Panics
     ///
     /// If `id` has been removed.
     #[inline]
     #[track_caller]
-    pub fn show(&mut self, id: impl Into<NodeId>) {
-        let row = self.existing_row(id.into(), "showing");
-        if !mem::replace(&mut self.nodes.shown[row as usize], true) {
-            self.nodes.shown_changed();
+    pub fn activate(&mut self, id: impl Into<NodeId>) {
+        let row = self.existing_row(id.into(), "activating");
+        if !mem::replace(&mut self.nodes.active[row as usize], true) {
+            self.nodes.activated(row);
         }
     }
 }

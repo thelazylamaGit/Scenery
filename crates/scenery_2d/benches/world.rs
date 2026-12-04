@@ -275,7 +275,7 @@ fn bench_propagate(c: &mut Criterion) {
         let id = world
             .add_to(root, Circle::new(3.0).position(spot(index)));
         if index % 100 != 0 {
-            world.hide(id);
+            world.deactivate(id);
         }
     }
     world.update();
@@ -320,11 +320,11 @@ fn bench_active(c: &mut Criterion) {
     group.bench_function("seek/1000_of_10000", |b| {
         b.iter(|| {
             for &id in ids.iter().step_by(10) {
-                world.hide(id);
+                world.deactivate(id);
             }
             world.update();
             for &id in ids.iter().step_by(10) {
-                world.show(id);
+                world.activate(id);
             }
             world.update();
         });
@@ -333,7 +333,7 @@ fn bench_active(c: &mut Criterion) {
     let (mut world, ids) = flat(100_000);
     for (index, &id) in ids.iter().enumerate() {
         if index % 100 != 0 {
-            world.hide(id);
+            world.deactivate(id);
         }
     }
     world.update();
@@ -350,9 +350,9 @@ fn bench_active(c: &mut Criterion) {
     // timeline section's objects usually do.
     for (index, &id) in ids.iter().enumerate() {
         if index < 1_000 {
-            world.show(id);
+            world.activate(id);
         } else {
-            world.hide(id);
+            world.deactivate(id);
         }
     }
     world.update();
@@ -377,11 +377,11 @@ fn sizes() {
         + size_of::<Affine>()               // world
         + size_of::<f64>()                  // total opacity
         + 8                                 // which table and row
-        + 1                                 // shown
+        + 1                                 // active
         + 4 + 8                             // tree: slot, parent
         + 16                                // tree: sibling and child links
         + 8                                 // slot entry
-        + 4; // drawing order
+        + 4 + 4; // drawing order, live order
     eprintln!(
         "sizes: node columns {node} B (+2 change bits); per kind, +4 B node link each: Rectangle {} B, Circle {} B, Triangle {} B, Chevron {} B, Path {} B, Line {} B",
         size_of::<Rectangle>(),

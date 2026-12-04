@@ -89,7 +89,7 @@ fn active_1k_of_100k() -> (World, Painter, DisplayList) {
     let (mut world, ids) = flat(100_000);
     for (index, &id) in ids.iter().enumerate() {
         if index % 100 != 0 {
-            world.hide(id);
+            world.deactivate(id);
         }
     }
     world.update();
@@ -146,11 +146,11 @@ fn churn((mut world, mut ids): (World, Vec<NodeId>)) -> World {
 #[bench::flat_1k_of_10k(setup = flat, args = (10_000))]
 fn seek((mut world, ids): (World, Vec<NodeId>)) -> World {
     for &id in ids.iter().step_by(10) {
-        world.hide(id);
+        world.deactivate(id);
     }
     world.update();
     for &id in ids.iter().step_by(10) {
-        world.show(id);
+        world.activate(id);
     }
     world.update();
     world

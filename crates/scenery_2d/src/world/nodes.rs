@@ -1,10 +1,16 @@
 //! [`Nodes`]: what every object has, one column per field.
 
+use core::mem;
+
 use kurbo::Affine;
 
 use crate::Transform;
 use crate::kinds::Draws;
 use crate::storage::{RowSet, Tree};
+
+/// Subtrees up to this size are walked, checking each row; larger ones
+/// find their live rows in `live` instead.
+const SMALL_SUBTREE: usize = 64;
 
 /// The columns every node has, indexed by the tree's rows. Columns rather
 /// than one struct per node, because `update` walks every node reading a
@@ -17,21 +23,25 @@ pub(super) struct Nodes {
     pub local: Vec<Transform>,
     /// The opacity relative to the parent, as written.
     pub opacity: Vec<f64>,
-    /// Whether the node, and so its subtree, is drawn.
-    pub shown: Vec<bool>,
+    /// Whether the node, and so its subtree, is active: drawn and kept
+    /// up to date.
+    pub active: Vec<bool>,
     /// The parent's world transform times `local`. Computed.
     pub world: Vec<Affine>,
     /// The node's opacity times its ancestors': what it draws with.
     /// Computed.
     pub total_opacity: Vec<f64>,
-    /// What is painted, in drawing order: the drawing order without hidden
-    /// subtrees or groups.
+    /// What is painted, in drawing order: the drawing order without
+    /// inactive subtrees or groups.
     pub drawn: Vec<u32>,
-    /// Whether `drawn` is behind `shown`.
+    /// What is kept up to date, in drawing order: the drawing order
+    /// without inactive subtrees.
+    pub live: Vec<u32>,
+    /// Whether `drawn` and `live` are behind `active`.
     pub drawn_stale: bool,
-    /// Whether any node was added, written, moved, shown or hidden since
-    /// consumers last caught up. One flag, not a bit per row: consumers
-    /// only ask whether anything changed.
+    /// Whether any node was added, written, moved, activated or
+    /// deactivated since consumers last caught up. One flag, not a bit
+    /// per row: consumers only ask whether anything changed.
     pub changed: bool,
     /// Rows whose computed columns, and their descendants', are behind
     /// what was written. Unlike `changes`, only `update` clears it.
@@ -48,12 +58,13 @@ impl Nodes {
         draws: Draws,
         local: Transform,
         opacity: f64,
+        active: bool,
     ) {
         let row = self.draws.len() as u32;
         self.draws.push(draws);
         self.local.push(local);
         self.opacity.push(opacity);
-        self.shown.push(true);
+        self.active.push(active);
         self.world.push(Affine::IDENTITY);
         self.total_opacity.push(1.0);
         self.changed = true;
@@ -68,10 +79,19 @@ impl Nodes {
         self.moved.insert(row);
     }
 
-    /// Records that a node was shown or hidden: changed for consumers,
-    /// and `drawn` to be rebuilt. Nothing moved, so nothing to recompute.
+    /// Records that `row` was activated, or may have been: changed for
+    /// consumers, `drawn` and `live` to be rebuilt, and its subtree
+    /// recomputed, which `update` skipped while it was inactive.
     #[inline]
-    pub fn shown_changed(&mut self) {
+    pub fn activated(&mut self, row: u32) {
+        self.touch(row);
+        self.drawn_stale = true;
+    }
+
+    /// Records that a row was deactivated: changed for consumers, and
+    /// `drawn` and `live` to be rebuilt. Nothing to recompute.
+    #[inline]
+    pub fn deactivated(&mut self) {
         self.changed = true;
         self.drawn_stale = true;
     }
@@ -88,23 +108,25 @@ impl Nodes {
         self.draws.swap_remove(r);
         self.local.swap_remove(r);
         self.opacity.swap_remove(r);
-        self.shown.swap_remove(r);
+        self.active.swap_remove(r);
         self.world.swap_remove(r);
         self.total_opacity.swap_remove(r);
         self.changed = true;
     }
 
-    /// Rebuilds `drawn` from the drawing order, stepping over hidden
-    /// subtrees and groups: paid when objects come or go, so painting a
-    /// frame pays only for what is drawn.
+    /// Rebuilds `drawn` and `live` from the drawing order, stepping over
+    /// inactive subtrees: paid when objects come or go, so painting and
+    /// updating a frame pay only for what is in the scene.
     pub fn collect_drawn(&mut self, tree: &Tree) {
         self.drawn_stale = false;
         self.drawn.clear();
+        self.live.clear();
         let order = tree.order();
         let mut at = 0;
         while let Some(&row) = order.get(at) {
             let r = row as usize;
-            if self.shown[r] {
+            if self.active[r] {
+                self.live.push(row);
                 // Groups and cameras are walked through, never painted.
                 if self.draws[r].paints() {
                     self.drawn.push(row);
@@ -116,26 +138,74 @@ impl Nodes {
         }
     }
 
-    /// Recomputes `rows`, in drawing order, from their parents' computed
-    /// values.
-    pub fn propagate<'r>(
-        &mut self,
-        tree: &Tree,
-        rows: impl IntoIterator<Item = &'r u32>,
-    ) {
-        for &row in rows {
-            let r = row as usize;
-            if let Some(parent) = tree.parent(row) {
-                let p = tree.row_of(parent) as usize;
-                self.total_opacity[r] =
-                    self.total_opacity[p] * self.opacity[r];
-                self.world[r] =
-                    self.world[p] * self.local[r].affine();
+    /// Recomputes every live row from its parent, in drawing order.
+    pub fn propagate_all(&mut self, tree: &Tree) {
+        let live = mem::take(&mut self.live);
+        for &row in &live {
+            self.compute(tree, row);
+        }
+        self.live = live;
+    }
+
+    /// Recomputes `row` and its subtree from `row`'s parent, stepping
+    /// over inactive subtrees: they are recomputed when activated.
+    ///
+    /// A small subtree under an inactive ancestor is still recomputed,
+    /// from that ancestor's stale values: harmless, since it isn't drawn
+    /// and is recomputed again when the ancestor returns, and cheaper
+    /// than checking every written row's ancestors.
+    #[inline(always)]
+    pub fn propagate_subtree(&mut self, tree: &Tree, row: u32) {
+        let len = tree.subtree_len(row);
+        if len <= SMALL_SUBTREE {
+            self.propagate_run(tree, tree.subtree_rows(row));
+            return;
+        }
+        // `live` holds the subtree's live rows side by side, none if `row`
+        // isn't live: two binary searches skip any number of inactive
+        // ones.
+        let start = tree.position(row);
+        let first = self
+            .live
+            .partition_point(|&live| tree.position(live) < start);
+        let count = self.live[first..].partition_point(|&live| {
+            tree.position(live) < start + len
+        });
+        let live = mem::take(&mut self.live);
+        for &row in &live[first..first + count] {
+            self.compute(tree, row);
+        }
+        self.live = live;
+    }
+
+    /// Recomputes `run`, a stretch of the drawing order whose parents are
+    /// current, stepping over its inactive subtrees.
+    #[inline(always)]
+    fn propagate_run(&mut self, tree: &Tree, run: &[u32]) {
+        let mut at = 0;
+        while let Some(&row) = run.get(at) {
+            if self.active[row as usize] {
+                self.compute(tree, row);
+                at += 1;
             } else {
-                self.total_opacity[r] = self.opacity[r];
-                // Not `IDENTITY * local`, which can turn -0.0 into 0.0.
-                self.world[r] = self.local[r].affine();
+                at += tree.subtree_len(row);
             }
+        }
+    }
+
+    /// Recomputes `row`'s world transform and opacity from its parent's.
+    #[inline(always)]
+    fn compute(&mut self, tree: &Tree, row: u32) {
+        let r = row as usize;
+        if let Some(parent) = tree.parent(row) {
+            let p = tree.row_of(parent) as usize;
+            self.total_opacity[r] =
+                self.total_opacity[p] * self.opacity[r];
+            self.world[r] = self.world[p] * self.local[r].affine();
+        } else {
+            self.total_opacity[r] = self.opacity[r];
+            // Not `IDENTITY * local`, which can turn -0.0 into 0.0.
+            self.world[r] = self.local[r].affine();
         }
     }
 }

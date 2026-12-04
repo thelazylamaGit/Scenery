@@ -164,30 +164,40 @@ pub struct Id<K> { index: u32, generation: u32, _kind: PhantomData<K> }
   A retained consumer would bring back finer tracking, preferably a
   version per column or chunk (scenery-plan.md).
 - *Possible later optimisation:* a compiled timeline never removes
-  objects (lifetimes are hide/show), so rows stay put during playback. The
+  objects (lifetimes are deactivate/activate), so rows stay put during
+  playback. The
   integration could resolve each animated field to its row once while
   compiling and write rows directly, skipping the lookup; this fits core's
   dense sampling plan (phase 5). Not measured; after the flag change the
   lookup is within 0.1% of `motiongfx_2d`'s sampling.
 
-### Lifetimes: hidden objects
+### Lifetimes: inactive objects
 
 Objects that come and go over a timeline are all added once and switched
-with `world.hide(id)` and `world.show(id)` (CSS's `display: none`,
-Unity's `SetActive`). A hidden object keeps its ID, row, data, caches and
-place among its siblings. It and its subtree aren't painted, though its
-transform is still kept current. Seeking never allocates, and the
-compiled timeline's IDs stay valid. `world.remove` stays for removing
+with `world.deactivate(id)` and `world.activate(id)` (CSS's
+`display: none`, Unity's `SetActive`). An inactive object keeps its ID,
+row, data, caches and place among its siblings. It and its subtree aren't
+painted, and their transforms and opacities aren't recomputed, even when
+an ancestor moves; activating marks the object written, so the next
+update recomputes its subtree from where its parent is then. Writes to an
+inactive object still land. Seeking never allocates, and the compiled
+timeline's IDs stay valid. `world.remove` stays for removing
 outright, which bumps the generation; a simulation or an editor deleting
 an object uses it. A removed ID reads as `None`, `remove` returns `false`
 for it, and changing it panics with the caller's line.
 
-`update` keeps a second order, `drawn`: what is painted, without hidden
-subtrees or groups. It is rebuilt only on updates where something was
-hidden, shown, added, removed or moved in the hierarchy, stepping over
-each hidden subtree in one jump. Steady frames pay only for what is
-drawn, however many objects are hidden. Replaying spawn and despawn
-events on a seek belongs to `scenery_motiongfx`.
+`update` keeps two more orders: `drawn`, what is painted, without
+inactive subtrees or groups; and `live`, what is kept up to date, without
+inactive subtrees. Both are rebuilt only on updates where something was
+activated, deactivated, added, removed or moved in the hierarchy, in one
+walk that steps over each inactive subtree in one jump. The full
+propagation pass walks `live`; a written subtree of more than 64 rows
+finds its live rows in `live` by binary search, and a smaller one is
+walked, stepping over inactive rows. Steady frames pay only for what is
+in the scene, however many objects are inactive, even under a parent that
+moves. Replaying enter and exit on a seek is the timeline's: in
+`scenery_motiongfx`, `handle.enter()` and `handle.exit()` set the
+`active` field instantly, and core replays them like any other change.
 
 ### Change tracking
 
@@ -293,7 +303,7 @@ bench (Criterion means, pinned to the performance cores):
 | M4 | Seek across 1k lifetimes of 10k, there and back | 14 µs |
 | M4 | Paint 1k active of 100k | 16.7 µs if their rows are adjacent, 27 µs if every hundredth; 1k objects alone 16.7 µs |
 | M5 | Idle, 100k | 1.4 ns |
-| M6 | Per node | 145 B of columns; Rectangle 88 B, Circle 48 B, Triangle 72 B, Chevron 48 B, Path 56 B, Line 176 B (both tips inline), +4 B each |
+| M6 | Per node | 149 B of columns; Rectangle 88 B, Circle 48 B, Triangle 72 B, Chevron 48 B, Path 56 B, Line 176 B (both tips inline), +4 B each |
 
 Decided by them:
 
@@ -338,8 +348,19 @@ Decided by them:
   child's parent from the parent's `world` entry. Keeping a copy per node
   (48 B) saved nested painting 1.3% but cost updates 5–7% and removing
   and adding 2.6%, as propagation wrote two transforms a node.
-- **Whether a node is shown is a `bool` column** of its own, read by
-  the `drawn` rebuild alone.
+- **Whether a node is active is a `bool` column** of its own, read by
+  the `drawn` and `live` rebuild and by propagation's walk of small
+  subtrees.
+- **Inactive objects aren't updated** (2026-12-05). With
+  `propagate` (Criterion, against a baseline saved in the same session):
+  a moving parent of 100k objects, 1% active, 437 → 7.1 µs (−98%);
+  deactivating and activating 1k of 10k, 17 → 34 µs (+99%), the
+  returning objects' recompute and the `live` rebuild, paid only on
+  frames where objects come or go; writes to 1–10% of 100k flat rows
+  −4.6% to +6.7%, the full pass at 15–50% −1.8% to +3%, nested writes
+  +1.6% to +7.6%. A written small subtree doesn't check its ancestors:
+  under an inactive one it is recomputed from stale values, unseen and
+  redone on return; checking cost the per-row path 7–14%.
 - **Groups are left out of `drawn`.** It costs about 3 instructions a row
   when the order is rebuilt (seeking across 1k of 10k lifetimes +13% on a
   flat scene with no groups) and saves building a frame for every group on
