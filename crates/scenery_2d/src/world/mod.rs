@@ -60,7 +60,7 @@ impl<K: Kind> From<Id<K>> for NodeId {
 ///
 /// let mut world = World::new();
 /// let row = world.add(Group);
-/// let bar = world.add_child(row, Rectangle::new(20.0, 80.0));
+/// let bar = world.add_to(row, Rectangle::new(20.0, 80.0));
 /// let dot = world.add(Circle::new(5.0));
 ///
 /// world.transform_mut(row).unwrap().position.x = 100.0;
@@ -74,7 +74,8 @@ pub struct World {
     tree: Tree,
     nodes: Nodes,
     kinds: Kinds,
-    camera: Camera,
+    /// The camera painting looks through, if any.
+    camera: Option<Id<Camera>>,
     background: Color,
     /// Whether the camera or background changed since `clear_changes`.
     view_changed: bool,
@@ -91,7 +92,7 @@ impl Default for World {
             tree: Tree::default(),
             nodes: Nodes::default(),
             kinds: Kinds::default(),
-            camera: Camera::default(),
+            camera: None,
             background: Self::DEFAULT_BACKGROUND,
             view_changed: false,
             fonts: None,
@@ -138,50 +139,36 @@ impl World {
         object.insert(self, None)
     }
 
-    /// Adds `child` as `parent`'s last child: it moves, turns, scales and
-    /// fades with `parent`, its position is an offset in `parent`'s frame,
-    /// and it is drawn after `parent`'s other children.
-    ///
-    /// # Panics
-    ///
-    /// If `parent` has been removed.
-    #[track_caller]
-    pub fn add_child<T: Insert<Self>>(
-        &mut self,
-        parent: impl Into<NodeId>,
-        child: T,
-    ) -> T::Output {
-        child.insert(self, Some(parent.into()))
-    }
-
-    /// Adds several children to `parent`, in order: an array of objects of
-    /// one kind, or a tuple of mixed kinds. Returns an array or tuple of
-    /// their IDs. The same as [`add_child`](Self::add_child), named for
-    /// reading.
+    /// Adds `object` under `parent`, as its last child: it moves, turns,
+    /// scales and fades with `parent`, its position is an offset in
+    /// `parent`'s frame, and it is drawn after `parent`'s other children.
+    /// An array of objects of one kind, or a tuple of mixed kinds, adds
+    /// each in order and returns an array or tuple of their IDs.
     ///
     /// ```
     /// use scenery_2d::{Circle, Group, Text, World};
     ///
     /// let mut world = World::new();
     /// let row = world.add(Group.position((0.0, 50.0)));
-    /// let [a, b] = world.add_children(row, [
+    /// let dot = world.add_to(row, Circle::new(2.0));
+    /// let [a, b] = world.add_to(row, [
     ///     Circle::new(4.0).position((-10.0, 0.0)),
     ///     Circle::new(4.0).position((10.0, 0.0)),
     /// ]);
-    /// let (dot, label) = world.add_children(row, (Circle::new(2.0), Text::new("Hi")));
-    /// # let _ = (a, b, dot, label);
+    /// let (ring, label) = world.add_to(dot, (Circle::new(3.0), Text::new("Hi")));
+    /// # let _ = (a, b, ring, label);
     /// ```
     ///
     /// # Panics
     ///
     /// If `parent` has been removed.
     #[track_caller]
-    pub fn add_children<T: Insert<Self>>(
+    pub fn add_to<T: Insert<Self>>(
         &mut self,
         parent: impl Into<NodeId>,
-        children: T,
+        object: T,
     ) -> T::Output {
-        children.insert(self, Some(parent.into()))
+        object.insert(self, Some(parent.into()))
     }
 
     /// Adds one node: its object, and its starting transform and opacity,
@@ -209,7 +196,13 @@ impl World {
         let draws = K::store(&mut self.kinds, index, object);
         self.texts_stale |= K::SHAPED;
         self.nodes.push(draws, transform, opacity);
-        Id::new(index, generation)
+        let id = Id::new(index, generation);
+        // The first camera is the view until another is chosen.
+        if draws == Draws::Camera && self.camera().is_none() {
+            self.camera = Some(id.cast());
+            self.view_changed = true;
+        }
+        id
     }
 
     /// Removes `id` and everything under it. Returns whether it was there.

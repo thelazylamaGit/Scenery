@@ -4,7 +4,7 @@ use crate::{Input, Property, Scene, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
 use motiongfx::subject::SubjectId;
 use scenery_2d::{Insert, NodeId};
-use std::{any::TypeId, sync::Arc};
+use std::sync::Arc;
 
 // Wires one field of a newly added object, for example by binding it to a
 // signal. Shared so a cloned definition can register it again.
@@ -25,9 +25,6 @@ pub struct ObjectDefinition<T: Insert<Scene<M>>, M> {
         motiongfx::field_path::field::UntypedField,
         Register<T, M>,
     )>,
-    // For objects a scene has one of: the key their bindings are
-    // registered under, so adding another replaces them.
-    unique: Option<TypeId>,
 }
 impl<T: Insert<Scene<M>> + Clone, M> Clone
     for ObjectDefinition<T, M>
@@ -36,7 +33,6 @@ impl<T: Insert<Scene<M>> + Clone, M> Clone
         Self {
             state: self.state.clone(),
             bindings: self.bindings.clone(),
-            unique: self.unique,
         }
     }
 }
@@ -46,18 +42,6 @@ impl<T: Insert<Scene<M>>, M: 'static> ObjectDefinition<T, M> {
         Self {
             state,
             bindings: Vec::new(),
-            unique: None,
-        }
-    }
-    /// Start from `state` for an object a scene has only one of, such as
-    /// its camera. Adding another replaces it, including any fields the
-    /// earlier one bound to signals. `K` names the kind of object, usually
-    /// its ID type.
-    pub fn unique<K: 'static>(state: T) -> Self {
-        Self {
-            state,
-            bindings: Vec::new(),
-            unique: Some(TypeId::of::<K>()),
         }
     }
     /// The state being built, as it will be when added.
@@ -85,33 +69,6 @@ impl<T: Insert<Scene<M>>, M: 'static> ObjectDefinition<T, M> {
     ) {
         self.bindings.retain(|(previous, _)| *previous != field);
         self.bindings.push((field, Arc::new(register)));
-    }
-    /// Add the object with `insert`, then run its field hooks with the
-    /// returned handle.
-    pub fn insert_with(
-        self,
-        scene: &mut Scene<M>,
-        insert: impl FnOnce(T, &mut Scene<M>) -> T::Output,
-    ) -> T::Output
-    where
-        T::Output: Copy + ThreadSafe,
-    {
-        let handle = insert(self.state, scene);
-        match self.unique {
-            // Deferred under the object's key, so a later one's (possibly
-            // empty) bindings replace these instead of conflicting.
-            Some(key) => scene.prepare_keyed(key, move |scene| {
-                for (_, register) in self.bindings {
-                    register(scene, handle);
-                }
-            }),
-            None => {
-                for (_, register) in self.bindings {
-                    register(scene, handle);
-                }
-            }
-        }
-        handle
     }
     /// Set the field at `path` from `value`. A fixed value becomes initial
     /// state; a signal, computed value or property binds the field when the
@@ -167,8 +124,10 @@ where
         scene: &mut Scene<M>,
         parent: Option<NodeId>,
     ) -> Self::Output {
-        self.insert_with(scene, |state, scene| {
-            state.insert(scene, parent)
-        })
+        let handle = self.state.insert(scene, parent);
+        for (_, register) in self.bindings {
+            register(scene, handle);
+        }
+        handle
     }
 }

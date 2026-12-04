@@ -1,4 +1,4 @@
-//! [`Insert`]: what `add`, `add_child` and `add_children` accept, and
+//! [`Insert`]: what `add` and `add_to` accept, and
 //! [`Placed`], an object with the transform and opacity it starts at.
 
 use kurbo::Point;
@@ -8,7 +8,7 @@ use crate::storage::Id;
 use crate::{NodeId, Transform, World};
 
 /// Something that can be added to `Target`, such as a [`World`]: one
-/// object, or an array or tuple of them. `add` and its siblings accept
+/// object, or an array or tuple of them. `add` and `add_to` accept
 /// any `Insert`, and return its [`Output`](Self::Output): an [`Id`] for
 /// one object, an array of them for an array, and so on.
 ///
@@ -21,8 +21,8 @@ use crate::{NodeId, Transform, World};
 ///
 /// let mut world = World::new();
 /// let row = world.add(Group);
-/// let [left, right] = world.add_children(row, [Circle::new(5.0), Circle::new(8.0)]);
-/// let (bar, dot) = world.add_children(row, (Rectangle::new(4.0, 20.0), Circle::new(2.0)));
+/// let [left, right] = world.add_to(row, [Circle::new(5.0), Circle::new(8.0)]);
+/// let (bar, dot) = world.add_to(row, (Rectangle::new(4.0, 20.0), Circle::new(2.0)));
 /// assert_eq!(world.parent(right), Some(row.into()));
 /// # let _ = (left, bar, dot);
 /// ```

@@ -4,8 +4,7 @@ use super::{Model2d, Node2d, Object, Spawn};
 type GroupKind = scenery_2d::Group;
 
 /// A node that draws nothing itself: its children move, turn, scale and
-/// fade with it. Add objects under it with `scene.add_children(group,
-/// [..])`, then animate the group to animate them together. In the world
+/// fade with it. Add objects under it with `scene.add_to(group, [..])`, then animate the group to animate them together. In the world
 /// it is a [`scenery_2d::Group`].
 ///
 /// ```
@@ -14,7 +13,7 @@ type GroupKind = scenery_2d::Group;
 ///
 /// let mut scene = Scene::new();
 /// let row = scene.add(Group::new().position((0.0, 100.0)));
-/// let [left, right] = scene.add_children(row, [
+/// let [left, right] = scene.add_to(row, [
 ///     Circle::new(10.0).position((-20.0, 0.0)),
 ///     Circle::new(10.0).position((20.0, 0.0)),
 /// ]);

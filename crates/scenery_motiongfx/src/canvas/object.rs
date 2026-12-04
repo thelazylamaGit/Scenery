@@ -38,10 +38,6 @@ where
     pub(crate) fn new(state: T::Builder) -> Self {
         Self(ObjectDefinition::new(state))
     }
-    /// An object a scene has one of: adding another replaces it.
-    pub(crate) fn unique<K: 'static>(state: T::Builder) -> Self {
-        Self(ObjectDefinition::unique::<K>(state))
-    }
     pub(crate) fn on_insert(
         &mut self,
         field: motiongfx::field_path::field::UntypedField,

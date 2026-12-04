@@ -22,7 +22,7 @@ pub trait Object2d: 'static {
 /// A 2D object that is a node of the world's hierarchy: every object but
 /// the camera. Its handle has `position()`, `opacity()`, `shift(..)` and
 /// the rest of a node's fields, and other objects can be added under it
-/// with `scene.add_child`.
+/// with `scene.add_to`.
 pub trait Node2d: 'static {
     /// The `scenery_2d` kind that stores it, such as
     /// [`scenery_2d::Circle`].

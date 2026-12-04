@@ -55,8 +55,8 @@ targets; the current 2D collection adapter targets `Canvas`. Composite targets
 require their own safe borrowing adapter or specific `BindMutTargets`
 implementation. There is no implicit mixed-store aliasing scheme.
 
-Reads use the shared `compiled.get(handle)`; the camera is an ordinary unique
-object added with `scene.add`, and the background is set through authoring's
+Reads index the compiled scene (`compiled[handle]`); cameras are ordinary
+node objects added with `scene.add` or `scene.add_to`, and the background is set through authoring's
 `Background` model trait, so no 2D extension traits on the shared lifecycle
 types remain. Handles retain the pre-existing scene
 identity limitation: do not mix handles from different scenes.

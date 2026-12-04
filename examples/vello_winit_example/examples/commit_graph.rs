@@ -26,7 +26,7 @@ impl Commit {
                 .fill(fill)
                 .scale(0.0),
         );
-        let ring = scene.add_child(
+        let ring = scene.add_to(
             dot,
             Circle::new(18.0).fill(TRANSPARENT).stroke(fill, 3.0),
         );

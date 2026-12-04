@@ -105,8 +105,8 @@ impl Nodes {
         while let Some(&row) = order.get(at) {
             let r = row as usize;
             if self.shown[r] {
-                // A group is walked through, never painted.
-                if self.draws[r] != Draws::Nothing {
+                // Groups and cameras are walked through, never painted.
+                if self.draws[r].paints() {
                     self.drawn.push(row);
                 }
                 at += 1;

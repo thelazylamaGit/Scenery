@@ -1,5 +1,6 @@
 //! The kinds of object a world holds, and how each is stored.
 
+mod camera;
 mod chevron;
 mod circle;
 mod group;
@@ -9,6 +10,8 @@ mod rectangle;
 mod text;
 mod triangle;
 
+pub use camera::Camera;
+pub(crate) use camera::view_transform;
 pub use chevron::Chevron;
 pub use circle::Circle;
 pub use group::Group;
@@ -33,6 +36,8 @@ macro_rules! kinds {
         pub enum Draws {
             /// A group: nothing of its own, only its children.
             Nothing,
+            /// A camera: a view, nothing drawn.
+            Camera,
             $($kind(u32),)*
         }
 
@@ -42,13 +47,20 @@ macro_rules! kinds {
             $(pub $table: Table<$kind>,)*
         }
 
+        impl Draws {
+            /// Whether the node paints anything itself.
+            pub fn paints(self) -> bool {
+                !matches!(self, Self::Nothing | Self::Camera)
+            }
+        }
+
         impl Kinds {
             /// Removes the row `draws` names. Returns the node slot whose
             /// row moved into its place, and that row, so the node can be
             /// told.
             pub fn remove(&mut self, draws: Draws) -> Option<(u32, Draws)> {
                 match draws {
-                    Draws::Nothing => None,
+                    Draws::Nothing | Draws::Camera => None,
                     $(Draws::$kind(row) => {
                         let (_, moved) = self.$table.swap_remove(row);
                         moved.map(|node| (node, Draws::$kind(row)))

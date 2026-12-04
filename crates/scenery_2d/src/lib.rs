@@ -28,7 +28,6 @@
 //! ```
 #![warn(missing_docs)]
 
-mod camera;
 mod geometry;
 mod insert;
 mod kinds;
@@ -37,11 +36,10 @@ mod storage;
 mod transform;
 mod world;
 
-pub use camera::Camera;
 pub use insert::{Insert, Placed};
 pub use kinds::{
-    Chevron, Circle, Group, Kind, Line, LineTip, Path, Rectangle,
-    Selection, Text, TipShape, Triangle, anchor,
+    Camera, Chevron, Circle, Group, Kind, Line, LineTip, Path,
+    Rectangle, Selection, Text, TipShape, Triangle, anchor,
 };
 pub use paint::Painter;
 /// Text shaping and layout, whose types [`Text`] uses.

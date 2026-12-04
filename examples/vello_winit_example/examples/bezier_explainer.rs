@@ -144,7 +144,7 @@ fn build_animation() -> CompiledScene {
     for (name, control) in
         ["P0", "P1", "P2"].into_iter().zip(controls)
     {
-        scene.add_child(
+        scene.add_to(
             control,
             Text::new(name)
                 .position((12.0, 25.0))
@@ -152,14 +152,14 @@ fn build_animation() -> CompiledScene {
                 .fill(INK),
         );
     }
-    scene.add_child(
+    scene.add_to(
         a,
         Text::new("A")
             .position((-22.0, 25.0))
             .font_size(14.0)
             .fill(GOLD),
     );
-    scene.add_child(
+    scene.add_to(
         b,
         Text::new("B")
             .position((12.0, -14.0))

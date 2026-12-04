@@ -499,9 +499,10 @@ node without a payload. Draw order is tree order. Handles stay typed and store
 `{ node: u32, payload: u32 }` (8 bytes, no lookup). No ECS.
 
 - **Children:** `.child(x)` inside builders for objects without handles;
-  `scene.add_child(parent, x)` and `scene.add_children(parent, [..])` for
-  children that need handles (these replaced `relative_to`; the camera's
-  `relative_to` means "follow" and stays). Ordered child lists from the
+  `scene.add_to(parent, x)` (one object, or an array or tuple) for
+  children that need handles (these replaced `relative_to`, the
+  camera's included: cameras are nodes, so a camera added under an object
+  rides with it). Ordered child lists from the
   start, because layout needs order later.
 - **Inheritance:** transform multiplied down the tree; opacity multiplied, with
   a Vello layer only for nodes that have children and opacity below 1 (leaves
@@ -547,13 +548,12 @@ Review notes to resolve during phase 2:
 
 ## Objects (independent of phase 1)
 
-- `scene.add(x)`, `scene.add_child(parent, x)` and
-  `scene.add_children(parent, x)` accept anything implementing
+- `scene.add(x)` and `scene.add_to(parent, x)` accept anything implementing
   `scenery_2d::Insert<Target>`, which takes the parent as an argument. Arrays
   and tuples implement it once, in `scenery_2d`, for every target, so
   `let [a, b] = scene.add([..])` and `let (bar, label) =
-  scene.add_children(row, (.., ..))` work on both `World` and `Scene`. Counts
-  known only at run time use a loop of `add_child`; no `Vec` or iterator impl
+  scene.add_to(row, (.., ..))` work on both `World` and `Scene`. Counts
+  known only at run time use a loop of `add_to`; no `Vec` or iterator impl
   (an iterator blanket impl would conflict with the array impl). The trait
   carries `#[diagnostic::on_unimplemented]`.
 - Objects carry their starting transform and opacity

@@ -73,7 +73,7 @@ kind row (~110) and setting the initial transform and opacity (~145); adding
 and compiling together is unchanged at 1k and +0.6% at 10k.
 
 Adding objects with their placement in one step (`scenery_2d::Insert`, which
-also brought `add_child` and `add_children`) removed the separate transform
+also brought `add_to` for children) removed the separate transform
 and opacity writes, each a second lookup: adding 1k circles fell from
 1,173,416 to 1,108,046 instructions (-5.6%; +48.4% against `motiongfx_2d`)
 and 10k from 11,573,729 to 10,921,513 (-5.6%; +62.4%). Compiling, sampling,

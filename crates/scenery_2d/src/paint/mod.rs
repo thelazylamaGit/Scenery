@@ -9,7 +9,6 @@ mod path;
 mod shapes;
 mod text;
 
-use kurbo::Affine;
 use scenery_render::{Sink, View};
 
 use crate::World;
@@ -58,7 +57,7 @@ impl Painter {
     /// # Panics
     ///
     /// If the world changed since its last [`World::update`], or holds an
-    /// invalid shape: a camera scale that isn't positive, a triangle or
+    /// invalid shape: an active camera scaled to zero or less, a triangle or
     /// chevron angle outside 0 to pi, or a dash pattern with no positive
     /// length.
     #[track_caller]
@@ -72,13 +71,7 @@ impl Painter {
             world.is_current(),
             "call World::update after changing the world and before painting it"
         );
-        let camera = world.camera();
-        let target = camera
-            .target
-            .and_then(|target| world.world_transform(target))
-            .unwrap_or(Affine::IDENTITY);
-        let screen =
-            view.screen_transform(camera.view_transform(target));
+        let screen = view.screen_transform(world.view_transform());
         let kinds = world.kinds();
         self.triangles.resize_with(kinds.triangles.len(), || None);
         self.chevrons.resize_with(kinds.chevrons.len(), || None);
@@ -95,8 +88,8 @@ impl Painter {
             let local = object.local;
             let opacity = object.opacity;
             match object.draws {
-                // Groups aren't in `drawn`.
-                Draws::Nothing => {}
+                // Groups and cameras aren't in `drawn`.
+                Draws::Nothing | Draws::Camera => {}
                 Draws::Rectangle(at) => shapes::rectangle(
                     sink,
                     kinds.rectangles.get(at),

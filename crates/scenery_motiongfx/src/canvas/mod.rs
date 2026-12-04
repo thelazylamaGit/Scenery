@@ -21,9 +21,8 @@
 //! ```
 //!
 //! Every object but the camera is a node of the world's hierarchy, with a
-//! transform and an opacity of its own. `scene.add_child(parent, ..)` and
-//! `scene.add_children(parent, [..])` add objects under another, which
-//! they then move, turn, scale and fade with; a [`Group`] is a node that
+//! transform and an opacity of its own. `scene.add_to(parent, ..)` adds objects (one, or an array or tuple)
+//! under another, which they then move, turn, scale and fade with; a [`Group`] is a node that
 //! draws nothing, to hold others. [`Painter`] brings a sampled world up to date and paints it;
 //! [`PaintedScene`] makes a compiled scene a `scenery_render::Movie`.
 
@@ -104,7 +103,7 @@ mod style;
 mod text;
 mod triangle;
 
-pub use camera::{Camera, CameraId};
+pub use camera::Camera;
 pub use chevron::Chevron;
 pub use circle::Circle;
 pub use group::Group;

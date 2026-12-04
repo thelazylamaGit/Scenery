@@ -7,18 +7,18 @@ use scenery_motiongfx::canvas::prelude::*;
 fn children_are_added_under_their_parent_with_their_placement() {
     let mut scene = Scene::new();
     let row = scene.add(Group::new().position((100.0, 0.0)));
-    let [a, b] = scene.add_children(
+    let [a, b] = scene.add_to(
         row,
         [
             Circle::new(4.0).position((-10.0, 0.0)),
             Circle::new(4.0).position((10.0, 0.0)).opacity(0.5),
         ],
     );
-    let (bar, label) = scene.add_children(
+    let (bar, label) = scene.add_to(
         row,
         (Rectangle::new(4.0, 20.0).rotation(0.25), Text::new("a")),
     );
-    let dot = scene.add_child(bar, Circle::new(1.0).scale(2.0));
+    let dot = scene.add_to(bar, Circle::new(1.0).scale(2.0));
 
     let mut compiled =
         scene.compile([row.position_x().to(0.0).over(s(1))]);
@@ -44,7 +44,7 @@ fn a_child_follows_a_signal_like_any_object() {
     let offset = signal(0.0);
     let mut scene = Scene::new();
     let parent = scene.add(Circle::new(10.0));
-    let child = scene.add_child(
+    let child = scene.add_to(
         parent,
         Circle::new(2.0).position(offset.map(|x| (x, 0.0))),
     );
@@ -55,9 +55,18 @@ fn a_child_follows_a_signal_like_any_object() {
 }
 
 #[test]
-#[should_panic(expected = "the camera cannot be a child")]
-fn the_camera_cannot_be_a_child() {
+fn a_camera_rides_with_its_parent() {
     let mut scene = Scene::new();
-    let parent = scene.add(Group::new());
-    scene.add_child(parent, Camera::new());
+    let ship = scene.add(Circle::new(10.0));
+    let camera =
+        scene.add_to(ship, Camera::new().position((0.0, 20.0)));
+    let mut compiled =
+        scene.compile([ship.position_x().to(100.0).over(s(1))]);
+    compiled.sample(s(1));
+    let mut world = compiled.model().clone();
+    world.update();
+    assert_eq!(world.camera(), Some(camera.id()));
+    let at = world.world_transform(camera).unwrap() * Point::ZERO;
+    // World transforms point y down.
+    assert_eq!(at, Point::new(100.0, -20.0));
 }

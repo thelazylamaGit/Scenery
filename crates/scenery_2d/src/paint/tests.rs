@@ -8,7 +8,8 @@ use scenery_render::{DisplayList, Item};
 
 use super::*;
 use crate::{
-    Circle, Group, Line, LineTip, Path, Rectangle, Transform, World,
+    Camera, Circle, Group, Line, LineTip, Path, Rectangle, Transform,
+    World,
 };
 
 const VIEW: View = View {
@@ -228,26 +229,56 @@ fn trimmed_paths_are_kept_until_their_shape_changes() {
 }
 
 #[test]
-fn the_camera_follows_its_target_without_turning_with_it() {
+fn a_child_camera_moves_and_turns_with_its_parent() {
     let mut world = World::new();
-    let dot = world.add(Circle::new(2.0));
-    *world.transform_mut(dot).unwrap() = Transform {
-        position: Point::new(30.0, 10.0),
-        scale: 3.0,
-        rotation: 1.0,
-    };
-    world.camera_mut().target = Some(dot.into());
+    let ship = world.add(Group.position((30.0, 10.0)).rotation(1.0));
+    let dot =
+        world.add_to(ship, Circle::new(2.0).position((5.0, 0.0)));
+    world.add_to(ship, Camera.position((5.0, 0.0)));
     world.update();
     let list = paint(&world);
     let Some(Item::Circle { transform, .. }) = list.items().next()
     else {
         panic!("a circle");
     };
-    // The followed object sits at the centre of the view.
+    // The camera rides with the ship, so the dot stays at the centre of
+    // the view, unturned.
     assert!((transform * Point::ZERO - ORIGIN).hypot() < 1e-9);
+    assert!((transform.as_coeffs()[1]).abs() < 1e-9);
     world.clear_changes();
     *world.background_mut() = Color::BLACK;
     assert!(world.is_changed());
+    let _ = dot;
+}
+
+#[test]
+fn switching_cameras_is_instant() {
+    let mut world = World::new();
+    world.add(Circle::new(2.0));
+    let first = world.add(Camera);
+    let second = world.add(Camera.position((10.0, 0.0)).scale(2.0));
+    world.update();
+    let at = |world: &World| {
+        let list = paint(world);
+        let Some(Item::Circle { transform, .. }) =
+            list.items().next()
+        else {
+            panic!("a circle");
+        };
+        transform * Point::ZERO
+    };
+    assert_eq!(world.camera(), Some(first));
+    assert_eq!(at(&world), ORIGIN);
+    world.clear_changes();
+    world.set_camera(second);
+    assert!(world.is_changed());
+    assert_eq!(at(&world), ORIGIN - kurbo::Vec2::new(5.0, 0.0));
+    // Without a camera the world is shown unmoved.
+    world.remove(second);
+    world.remove(first);
+    world.update();
+    assert_eq!(world.camera(), None);
+    assert_eq!(at(&world), ORIGIN);
 }
 
 fn paint(world: &World) -> DisplayList {
@@ -261,7 +292,7 @@ fn draws_in_tree_order_with_inherited_transform_and_opacity() {
     let mut world = World::new();
     let group = world.add(Group);
     let late = world.add(Circle::new(3.0));
-    let child = world.add_child(group, Rectangle::new(10.0, 20.0));
+    let child = world.add_to(group, Rectangle::new(10.0, 20.0));
     world.transform_mut(group).unwrap().position.x = 50.0;
     *world.opacity_mut(group).unwrap() = 0.5;
     world.update();
@@ -300,8 +331,8 @@ fn a_hidden_object_hides_its_subtree_and_returns_in_place() {
     let mut world = World::new();
     world.add(Circle::new(1.0));
     let group = world.add(Group);
-    let inner = world.add_child(group, Circle::new(2.0));
-    world.add_child(inner, Circle::new(3.0));
+    let inner = world.add_to(group, Circle::new(2.0));
+    world.add_to(inner, Circle::new(3.0));
     world.add(Circle::new(4.0));
     world.hide(group);
     world.update();

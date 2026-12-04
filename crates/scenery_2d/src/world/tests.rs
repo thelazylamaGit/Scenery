@@ -9,7 +9,7 @@ use crate::{Circle, Group, Rectangle};
 fn children_follow_their_parent() {
     let mut world = World::new();
     let row = world.add(Group);
-    let bar = world.add_child(row, Rectangle::new(10.0, 10.0));
+    let bar = world.add_to(row, Rectangle::new(10.0, 10.0));
     *world.transform_mut(row).unwrap() = Transform::at((100.0, 0.0));
     *world.transform_mut(bar).unwrap() = Transform::at((0.0, 5.0));
     *world.opacity_mut(row).unwrap() = 0.5;
@@ -21,17 +21,17 @@ fn children_follow_their_parent() {
 }
 
 #[test]
-fn placed_children_start_where_placed_in_order() {
+fn children_start_where_placed_in_order() {
     let mut world = World::new();
     let row = world.add(Group.position((100.0, 0.0)).opacity(0.5));
-    let [a, b] = world.add_children(
+    let [a, b] = world.add_to(
         row,
         [
             Circle::new(1.0).position((-10.0, 0.0)),
             Circle::new(2.0).position((10.0, 0.0)).scale(2.0),
         ],
     );
-    let (bar, dot) = world.add_children(
+    let (bar, dot) = world.add_to(
         row,
         (Rectangle::new(1.0, 1.0).rotation(0.5), Circle::new(3.0)),
     );
@@ -63,7 +63,7 @@ fn adding_a_child_to_a_removed_parent_panics() {
     let mut world = World::new();
     let group = world.add(Group);
     world.remove(group);
-    world.add_child(group, Circle::new(1.0));
+    world.add_to(group, Circle::new(1.0));
 }
 
 #[test]
@@ -71,8 +71,8 @@ fn removing_a_parent_removes_its_subtree_and_keeps_the_rest() {
     let mut world = World::new();
     let a = world.add(Circle::new(1.0));
     let group = world.add(Group);
-    let inner = world.add_child(group, Rectangle::new(1.0, 1.0));
-    let deeper = world.add_child(inner, Circle::new(2.0));
+    let inner = world.add_to(group, Rectangle::new(1.0, 1.0));
+    let deeper = world.add_to(inner, Circle::new(2.0));
     let b = world.add(Circle::new(3.0));
     assert!(world.remove(group));
     assert!(!world.contains(inner) && !world.contains(deeper));
@@ -108,7 +108,7 @@ fn writes_are_recorded_until_cleared() {
 fn a_cycle_is_refused() {
     let mut world = World::new();
     let a = world.add(Group);
-    let b = world.add_child(a, Group);
+    let b = world.add_to(a, Group);
     world.set_parent(a, Some(b.into()));
 }
 
@@ -128,7 +128,7 @@ fn updating_written_subtrees_matches_a_full_recompute() {
     for index in 0..400 {
         let parent = ids.get(random(ids.len() + 4)).copied();
         let id: NodeId = match parent {
-            Some(parent) => world.add_child(parent, Group).into(),
+            Some(parent) => world.add_to(parent, Group).into(),
             None => world.add(Group).into(),
         };
         *world.transform_mut(id).unwrap() =

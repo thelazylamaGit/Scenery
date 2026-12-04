@@ -29,7 +29,7 @@ fn built_in_targets_store_only_object_ids() {
     assert_eq!(size_of::<Handle<Path>>(), id);
     assert_eq!(size_of::<Handle<Triangle>>(), id);
     assert_eq!(size_of::<Handle<Chevron>>(), id);
-    assert_eq!(size_of::<Handle<Camera>>(), 0);
+    assert_eq!(size_of::<Handle<Camera>>(), id);
     assert_eq!(
         size_of::<TextSelectionHandle>(),
         2 * size_of::<usize>()

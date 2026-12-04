@@ -4,24 +4,56 @@
 use peniko::Color;
 use scenery_text::FontSystem;
 
+use kurbo::Affine;
+
 use super::World;
 use crate::Camera;
+use crate::storage::Id;
 
 impl World {
     /// The background of a new world: a dark blue-grey.
     pub const DEFAULT_BACKGROUND: Color =
         Color::from_rgb8(28, 28, 46);
 
-    /// What the view looks at.
+    /// The camera painting looks through: the first one added, until
+    /// [`set_camera`](Self::set_camera) chooses another. `None` when there
+    /// is none, or it was removed; painting then shows the world unmoved.
     #[must_use]
-    pub fn camera(&self) -> &Camera {
-        &self.camera
+    pub fn camera(&self) -> Option<Id<Camera>> {
+        self.camera.filter(|&camera| self.contains(camera))
     }
 
-    /// What the view looks at, mutably. Marks the world changed.
-    pub fn camera_mut(&mut self) -> &mut Camera {
+    /// Looks through `camera` from now on: switching is instant.
+    ///
+    /// # Panics
+    ///
+    /// If `camera` has been removed.
+    #[track_caller]
+    pub fn set_camera(&mut self, camera: Id<Camera>) {
+        self.existing_row(camera.into(), "looking through");
+        self.camera = Some(camera);
         self.view_changed = true;
-        &mut self.camera
+    }
+
+    /// From world coordinates to the active camera's view, as computed by
+    /// the last [`update`](Self::update).
+    ///
+    /// # Panics
+    ///
+    /// If the camera is scaled to zero or less, or isn't finite.
+    #[track_caller]
+    pub(crate) fn view_transform(&self) -> Affine {
+        let Some(camera) = self.camera() else {
+            return Affine::IDENTITY;
+        };
+        let row = self.existing_row(camera.into(), "viewing through");
+        let parent = self.tree.parent(row).map(|parent| {
+            &self.nodes.world[self.tree.row_of(parent) as usize]
+        });
+        crate::kinds::view_transform(
+            &self.nodes.local[row as usize],
+            parent,
+        )
     }
 
     /// The colour behind everything, which renderers clear each frame

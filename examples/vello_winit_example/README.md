@@ -62,7 +62,7 @@ No explicit bindings or update callbacks are needed in the example.
 The commit graph preserves the source's blue/mauve fallbacks and timing
 (3.88s total). `Path` creates the trunk and fork explicitly, with their visible
 end initially zero. A local `Commit` constructor creates a filled `Circle`
-and a stroked ring added under it with `scene.add_child(dot, ..)`; its `appear` and
+and a stroked ring added under it with `scene.add_to(dot, ..)`; its `appear` and
 `pulse` methods return animations. `flow` staggers only the dots' scales; the
 rings inherit the appearance transform.
 The pulse uses ordinary ring scale (1 to 2.4) and opacity (1 to 0) tracks in
@@ -115,7 +115,7 @@ the library's duration/easing defaults with 400ms and cubic ease-in-out.
 
 The title, dynamic input caption, per-bar value labels, and pass caption are
 `Text` scene objects. Each value label is anchored to its rectangle with
-`scene.add_child(bar, ..)` and a local position. Only the rectangle's `position_x()`
+`scene.add_to(bar, ..)` and a local position. Only the rectangle's `position_x()`
 is animated; labels inherit the movement automatically. The sorting order
 stores `(value, rectangle_handle)` pairs, without a separate component wrapper
 or label animation tracks. The pass caption uses

@@ -478,36 +478,22 @@ impl<M: 'static> Scene<M> {
     pub fn add<T: Insert<Self>>(&mut self, object: T) -> T::Output {
         object.insert(self, None)
     }
-    /// Add `child` under `parent`: it moves, turns, scales and fades with
-    /// `parent`, its position is an offset in `parent`'s frame, and it is
-    /// drawn after `parent`'s other children.
+    /// Add `object` under `parent`, as its last child: it moves, turns,
+    /// scales and fades with `parent`, its position is an offset in
+    /// `parent`'s frame, and it is drawn after `parent`'s other children.
+    /// An array or tuple of objects adds each in order and returns an
+    /// array or tuple of their handles.
     ///
     /// # Panics
     ///
     /// If `parent` is not in this scene.
     #[track_caller]
-    pub fn add_child<T: Insert<Self>>(
+    pub fn add_to<T: Insert<Self>>(
         &mut self,
         parent: impl Into<NodeId>,
-        child: T,
+        object: T,
     ) -> T::Output {
-        child.insert(self, Some(parent.into()))
-    }
-    /// Add several children under `parent`, in order: an array of objects
-    /// of one type, or a tuple of mixed types. Returns an array or tuple
-    /// of their handles. The same as [`add_child`](Self::add_child), named
-    /// for reading.
-    ///
-    /// # Panics
-    ///
-    /// If `parent` is not in this scene.
-    #[track_caller]
-    pub fn add_children<T: Insert<Self>>(
-        &mut self,
-        parent: impl Into<NodeId>,
-        children: T,
-    ) -> T::Output {
-        children.insert(self, Some(parent.into()))
+        object.insert(self, Some(parent.into()))
     }
     /// The sample time as a source, for values that depend on time
     /// directly.

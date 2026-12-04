@@ -138,7 +138,7 @@ concrete model, but conflicts with the blanket impl when generic over `M`.
 There is no rendering dependency, closed list of shape kinds, or per-sample
 type registry in this shared layer.
 
-`scene.add`, `add_child` and `add_children` take anything implementing
+`scene.add` and `scene.add_to` take anything implementing
 `scenery_2d::Insert<Scene<M>>`, which registers state and returns typed
 handles; arrays and tuples of objects return arrays and tuples of handles. A
 handle is an index into its scene; use it only with that scene and its

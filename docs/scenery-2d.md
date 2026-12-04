@@ -372,9 +372,17 @@ Decided by them:
   `circle` and `rectangle` carry `#[inline]`: without it, painting 10k
   rectangles and circles cost 4% more; with `#[inline(always)]`, the
   world bench's nested scene cost 3% more.
-- **Camera and background** live on the world (`camera_mut`,
-  `background_mut`), marking it changed. The camera follows a target
-  node's position only.
+- **Cameras** are nodes of kind `Camera`, with no kind data and no table
+  row: the node's transform is the view (position looked at, rotation,
+  scale as zoom), and painting uses the inverse of its world transform. As
+  nodes they can be children, riding with a parent, and can have children
+  that stay on screen. A world holds any number; `World::camera` is the
+  active one, the first added until `set_camera` switches (instantly).
+  Animating the view between two cameras is left for later. A camera's
+  opacity columns (16 bytes) go unused except by its children; giving
+  kinds their own columns would add a branch per node to `update`.
+- **Background** lives on the world (`background_mut`), marking it
+  changed.
 - **Hot/cold columns:** not needed. The struct-per-kind tables already
   paint faster than `Canvas`.
 

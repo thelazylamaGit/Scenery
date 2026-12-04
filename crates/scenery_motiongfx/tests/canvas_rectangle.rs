@@ -83,7 +83,7 @@ fn children_hang_off_the_anchor_point() {
             .position((100.0, 0.0)),
     );
     let label =
-        scene.add_child(bar, Text::new("1").position((0.0, -10.0)));
+        scene.add_to(bar, Text::new("1").position((0.0, -10.0)));
     let mut compiled = scene.compile([wait(ms(0))]);
     compiled.sample(ms(0));
     let mut world = compiled.model().clone();

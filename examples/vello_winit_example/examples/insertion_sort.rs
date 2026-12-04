@@ -59,7 +59,7 @@ fn build_animation() -> CompiledScene {
                     .radius(8.0)
                     .fill(PASTEL_BLUE),
             );
-            scene.add_child(
+            scene.add_to(
                 bar,
                 Text::new(value.to_string())
                     .position((0.0, -height / 2.0 - 12.0))
