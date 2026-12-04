@@ -12,7 +12,7 @@ zgui = ["dep:zgui_editor"]
 
 [dependencies]
 zgui_editor = { workspace = true, optional = true, features = ["audio"] }
-motiongfx_2d = { workspace = true }
+scenery_render = { workspace = true }
 scenery_render_vello = { workspace = true }
 scenery_player = { workspace = true, features = ["audio"] }
 scenery_motiongfx = { workspace = true, features = ["fundsp"] }
@@ -29,7 +29,6 @@ bytemuck = "1"
 # Capturing frames on the CPU as PNG files in the headless checks.
 scenery_render_vello_cpu = { workspace = true }
 # Drawing the sorting scene on the GPU in the `sorting` bench.
-scenery_render = { workspace = true }
 scenery_render_wgpu = { workspace = true }
 png = "0.18"
 

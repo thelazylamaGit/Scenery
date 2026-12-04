@@ -4,8 +4,8 @@
 //! Examples built on `VelloWinitApp` always use the winit player.
 pub use scenery_player::*;
 
-use motiongfx_2d::{CompiledScene, PaintedScene, Painter};
 use scenery_motiongfx::audio::score;
+use scenery_motiongfx::canvas::{CompiledScene, PaintedScene};
 
 #[cfg(not(feature = "zgui"))]
 use scenery_player::Window as Host;
@@ -71,6 +71,6 @@ impl Window {
         if self.audio {
             host = host.audio(score(&animation));
         }
-        host.run(PaintedScene::new(animation, Painter::default()))
+        host.run(PaintedScene::new(animation))
     }
 }

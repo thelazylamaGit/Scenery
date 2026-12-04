@@ -26,16 +26,16 @@
 
 use Loc::{Buffer, Main};
 use motiongfx::prelude::{ease, ms};
-use motiongfx_2d::{
-    Animation, Color, CompiledScene, Handle, Point, Rectangle, Scene,
-    Text, all, anchor,
-    colors::{WHITE, hsl},
-    flow, wait,
-};
 use scenery_motiongfx::audio::Instrument;
 use scenery_motiongfx::audio::fundsp::prelude32::{
     adsr_live, sine_hz,
 };
+use scenery_motiongfx::canvas::{
+    Animation, Color, CompiledScene, Handle, Point, Rectangle, Scene,
+    Text, anchor,
+    colors::{WHITE, hsl},
+};
+use scenery_motiongfx::{all, flow, wait};
 use std::time::Duration;
 use vello_winit_example::Window;
 

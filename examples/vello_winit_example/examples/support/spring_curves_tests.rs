@@ -1,14 +1,14 @@
 //! Compare reused render/cache state with fresh arbitrary-time construction.
 //! This exercises spring runs, settings morphs and backward seeks together.
 use super::*;
-use motiongfx_2d::Size;
+use scenery_motiongfx::canvas::{Painter, Size};
 
 #[test]
 fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
     let mut animation = build_animation();
     let duration = animation.duration();
     let size = Size::new(CANVAS.0, CANVAS.1);
-    let mut painter = motiongfx_2d::Painter::default();
+    let mut painter = Painter::default();
     let view = scenery_render::View {
         viewport: size,
         canvas: size,
@@ -47,7 +47,7 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
         animation.sample(time);
         let mut actual = vello::Scene::new();
         painter.paint(
-            &animation,
+            &mut animation,
             view,
             &mut scenery_render_vello::Recorder::new(&mut actual),
         );
@@ -61,8 +61,8 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
         let mut fresh = build_animation();
         fresh.sample(time);
         let mut expected = vello::Scene::new();
-        motiongfx_2d::Painter::default().paint(
-            &fresh,
+        Painter::default().paint(
+            &mut fresh,
             view,
             &mut scenery_render_vello::Recorder::new(&mut expected),
         );

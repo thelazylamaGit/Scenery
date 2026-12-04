@@ -6,11 +6,12 @@ use std::f64::consts::{FRAC_PI_4, TAU};
 use std::time::Duration;
 
 use motiongfx::prelude::{cs, ease, ms};
-use motiongfx_2d::{
-    Circle, Color, CompiledScene, Line, Path, Point, Scene, Signal,
-    all, chain,
+use scenery_motiongfx::canvas::{
+    Circle, Color, CompiledScene, Line, Path, Point, Scene,
     colors::{TRANSPARENT, WHITE},
-    computed, flow, marker, signal, wait,
+};
+use scenery_motiongfx::{
+    Signal, all, chain, computed, flow, marker, signal, wait,
 };
 use vello_winit_example::{PlaybackMode, Window};
 

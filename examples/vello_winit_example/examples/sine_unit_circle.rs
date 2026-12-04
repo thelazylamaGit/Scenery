@@ -6,11 +6,11 @@
 use std::f64::consts::TAU;
 
 use motiongfx::prelude::{ease, ms, s};
-use motiongfx_2d::{
-    Circle, Color, Line, Path, Point, Scene, Text,
+use scenery_motiongfx::canvas::{
+    Circle, Color, CompiledScene, Line, Path, Point, Scene, Text,
     colors::{BLUE, TRANSPARENT, WHITE},
-    computed, signal, wait,
 };
+use scenery_motiongfx::{CompileError, computed, signal, wait};
 use vello_winit_example::Window;
 
 const TURNS: f64 = 8.5 * 0.25;
@@ -20,8 +20,7 @@ const DOT_COLOR: Color = Color::from_rgb8(247, 217, 111);
 const CONNECTOR_COLOR: Color = Color::from_rgb8(255, 241, 182);
 const CURVE_COLOR: Color = Color::from_rgb8(244, 211, 69);
 
-fn build_animation()
--> Result<motiongfx_2d::CompiledScene, motiongfx_2d::CompileError> {
+fn build_animation() -> Result<CompiledScene, CompileError> {
     let mut scene = Scene::new();
     let progress = signal(0.0);
     let orbit = progress.map(|progress| {

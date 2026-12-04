@@ -32,8 +32,7 @@ use criterion::{
     BenchmarkId, Criterion, Throughput, criterion_group,
     criterion_main,
 };
-use motiongfx_2d::Painter;
-use motiongfx_2d::{CompiledScene, Size};
+use scenery_motiongfx::canvas::{CompiledScene, Painter, Size};
 use scenery_render::DisplayList;
 use scenery_render::View;
 use scenery_render_vello::Recorder;
@@ -166,7 +165,7 @@ fn bench_sample(c: &mut Criterion) {
                 b.iter(|| {
                     scene.reset();
                     painter.paint(
-                        &animation,
+                        &mut animation,
                         view,
                         &mut Recorder::new(&mut scene),
                     );
@@ -333,7 +332,7 @@ fn bench_frame(c: &mut Criterion) {
             scale_factor: f64::from(WIDTH) / size.width,
         };
         let mut list = DisplayList::new();
-        Painter::default().paint(&animation, view, &mut list);
+        Painter::default().paint(&mut animation, view, &mut list);
         let shapes = split(&list, true);
         let vector = split(&list, false);
 

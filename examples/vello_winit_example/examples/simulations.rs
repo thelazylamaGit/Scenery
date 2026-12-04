@@ -9,11 +9,11 @@
 //!   bounce. It reads nothing from the timeline.
 
 use motiongfx::prelude::{ms, s};
-use motiongfx_2d::{
-    Circle, Line, Point, Scene, all, chain,
+use scenery_motiongfx::canvas::{
+    Circle, CompiledScene, Line, Point, Scene,
     colors::{ORANGE, WHITE, YELLOW},
-    signal, wait,
 };
+use scenery_motiongfx::{all, chain, signal, wait};
 use vello_winit_example::Window;
 
 /// Pivot of the two rotation lines.
@@ -37,7 +37,7 @@ struct Ball {
     velocity: f64,
 }
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
 
     // Rotation updater. `rate` is in radians per second; 0 means no

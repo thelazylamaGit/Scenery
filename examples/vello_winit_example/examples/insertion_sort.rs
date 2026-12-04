@@ -2,9 +2,11 @@
 //! Labels use positions local to their bars, so they need no movement tracks.
 
 use motiongfx::prelude::{ease, ms};
-use motiongfx_2d::{
-    Rectangle, Scene, Text, TextAlign, all, colors::PASTEL_BLUE, wait,
+use scenery_motiongfx::canvas::{
+    CompiledScene, Rectangle, Scene, Text, TextAlign,
+    colors::PASTEL_BLUE,
 };
+use scenery_motiongfx::{all, wait};
 use vello_winit_example::Window;
 
 const VALUES: &[u32] = &[8, 4, 1, 2, 5, 6, 3, 7];
@@ -14,7 +16,7 @@ fn slot(index: usize, count: usize) -> f64 {
     (index as f64 - middle) * 90.0
 }
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
 
     scene.add(

@@ -2,14 +2,14 @@
 //! Geometry is created once. Only the shared view transform is animated.
 
 use motiongfx::prelude::s;
-use motiongfx_2d::{
-    Camera, Circle, Path, Scene, all,
+use scenery_motiongfx::canvas::{
+    Camera, Circle, CompiledScene, Path, Scene,
     colors::{BLUE, TRANSPARENT, YELLOW},
-    wait,
 };
+use scenery_motiongfx::{all, wait};
 use vello_winit_example::Window;
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
 
     // Map each Manim unit to 100 logical pixels. Positive y points up.

@@ -3665,8 +3665,13 @@ dependencies = [
 name = "scenery_motiongfx"
 version = "0.1.0"
 dependencies = [
+ "kurbo",
  "motiongfx",
+ "peniko",
+ "peniko_motiongfx",
+ "scenery_2d",
  "scenery_audio",
+ "scenery_render",
 ]
 
 [[package]]
@@ -4943,7 +4948,6 @@ dependencies = [
  "bytemuck",
  "criterion",
  "motiongfx",
- "motiongfx_2d",
  "peniko_motiongfx",
  "png",
  "pollster",

@@ -4,10 +4,11 @@
 //! are no per-object update callbacks, custom World, or renderer in this file.
 
 use motiongfx::prelude::{ease, ms, s};
-use motiongfx_2d::{
-    Circle, Color, Handle, Input, Line, Path, Point, Rectangle,
-    Scene, Text, all, chain, computed, signal, wait,
+use scenery_motiongfx::canvas::{
+    Circle, Color, CompiledScene, Handle, Line, Path, Point,
+    Rectangle, Scene, Text,
 };
+use scenery_motiongfx::{Input, all, chain, computed, signal, wait};
 use vello::kurbo::Rect;
 use vello_winit_example::{PlaybackMode, Window};
 
@@ -54,7 +55,7 @@ fn grid(
     lines
 }
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     let guides = signal(0.0);
     let t = signal(0.0);
@@ -139,6 +140,7 @@ fn build_animation() -> motiongfx_2d::CompiledScene {
                     .opacity(&guides),
             )
         });
+    // Labels are children of their points, so they move and fade with them.
     for (name, control) in
         ["P0", "P1", "P2"].into_iter().zip(controls)
     {
@@ -147,8 +149,7 @@ fn build_animation() -> motiongfx_2d::CompiledScene {
                 .relative_to(control)
                 .position((12.0, 25.0))
                 .font_size(14.0)
-                .fill(INK)
-                .opacity(&guides),
+                .fill(INK),
         );
     }
     scene.add(
@@ -156,16 +157,14 @@ fn build_animation() -> motiongfx_2d::CompiledScene {
             .relative_to(a)
             .position((-22.0, 25.0))
             .font_size(14.0)
-            .fill(GOLD)
-            .opacity(&guides),
+            .fill(GOLD),
     );
     scene.add(
         Text::new("B")
             .relative_to(b)
             .position((12.0, -14.0))
             .font_size(14.0)
-            .fill(GOLD)
-            .opacity(&guides),
+            .fill(GOLD),
     );
     scene.add(
         Circle::new(16.0)

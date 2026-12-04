@@ -2,20 +2,21 @@
 //! Only radius is animated. Circle size, arrow endpoint, labels and their
 //! positions all follow it automatically, including when seeking backwards.
 
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_PI_3, PI};
 
 use motiongfx::prelude::{ease, ms, s};
-use motiongfx_2d::{
-    Circle, Color, Line, Scene, Text, TextAlign, TextStyle, Triangle,
-    signal, wait,
+use scenery_motiongfx::canvas::{
+    Circle, Color, CompiledScene, Line, LineTip, Scene, Text,
+    TextAlign, TextStyle,
 };
+use scenery_motiongfx::{signal, wait};
 use vello_winit_example::Window;
 
 const SCALE: f64 = 100.0;
 const RED: Color = Color::from_rgb8(225, 50, 56);
 const INK: Color = Color::from_rgb8(36, 36, 36);
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     let radius = signal(3.0);
     let area = radius.map(|r| PI * r * r);
@@ -31,10 +32,11 @@ fn build_animation() -> motiongfx_2d::CompiledScene {
     scene.add(
         Line::new((0.0, 0.0), radius.map(|r| (r * SCALE, 0.0)))
             .line_dash([20.0, 20.0])
-            .start_tip(
-                Triangle::new().size(24.0).radius(2.0).fill(INK),
-            )
-            .end_tip(Triangle::new().size(24.0).radius(2.0).fill(INK))
+            // Tips are drawn in the line's colour.
+            .start_tip(LineTip::rounded_triangle(
+                24.0, FRAC_PI_3, 2.0,
+            ))
+            .end_tip(LineTip::rounded_triangle(24.0, FRAC_PI_3, 2.0))
             .end_offset(8.0)
             .stroke(INK, 8.0),
     );

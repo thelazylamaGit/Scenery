@@ -1,7 +1,7 @@
 //! Headless conversion regressions kept outside the animation description.
 use super::*;
 use motiongfx::prelude::{TrackFragment, TrackOrdering};
-use motiongfx_2d::Size;
+use scenery_motiongfx::canvas::{Painter, Size};
 
 // Original two-track ordering, using silent fragments to measure its schedule.
 // The converted example has one timeline but must keep the same chapter spans.
@@ -50,7 +50,7 @@ fn frame(
         canvas,
         scale_factor: 1.0,
     };
-    motiongfx_2d::Painter::default().paint(
+    Painter::default().paint(
         animation,
         view,
         &mut scenery_render_vello::Recorder::new(&mut frame),

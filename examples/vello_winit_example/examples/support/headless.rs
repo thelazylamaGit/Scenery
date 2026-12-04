@@ -12,8 +12,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use motiongfx_2d::{CompiledScene, Painter, Size};
-use scenery_render::View;
+use scenery_motiongfx::canvas::{CompiledScene, PaintedScene, Size};
+use scenery_render::{Movie, View};
 use scenery_render_vello::Recorder;
 
 #[path = "fingerprint.rs"]
@@ -21,31 +21,26 @@ mod fingerprint;
 
 const SIZE: Size = Size::new(1280.0, 720.0);
 
-pub fn check(mut animation: CompiledScene) {
-    let end = animation.duration();
+pub fn check(animation: CompiledScene) {
+    let mut movie = PaintedScene::new(animation);
+    let end = movie.duration();
     let view = View {
         viewport: SIZE,
         canvas: SIZE,
         scale_factor: 1.0,
     };
-    let mut painter = Painter::default();
     let mut scene = vello::Scene::new();
     for time in
         [Duration::ZERO, end / 2, end, end / 3, Duration::ZERO]
     {
-        animation.sample(time);
         scene.reset();
-        painter.paint(
-            &animation,
-            view,
-            &mut Recorder::new(&mut scene),
-        );
+        movie.paint(time, view, &mut Recorder::new(&mut scene));
     }
     if let Some(dir) = std::env::var_os("MGFX_FINGERPRINTS") {
-        fingerprints(&mut animation, view, Path::new(&dir));
+        fingerprints(&mut movie, view, Path::new(&dir));
     }
     if let Some(dir) = std::env::var_os("MGFX_CAPTURE") {
-        capture(&mut animation, Path::new(&dir));
+        capture(&mut movie, Path::new(&dir));
     }
 }
 
@@ -59,26 +54,16 @@ fn example_name() -> String {
 }
 
 /// Forwards in even steps, then jumps back and forth.
-fn fingerprints(
-    animation: &mut CompiledScene,
-    view: View,
-    dir: &Path,
-) {
-    let end = animation.duration();
+fn fingerprints(movie: &mut impl Movie, view: View, dir: &Path) {
+    let end = movie.duration();
     let forwards = (0..=48).map(|step| end * step / 48);
     let jumps = [7, 31, 2, 45, 19, 0, 38, 11, 48, 23]
         .map(|step| end * step / 48);
-    let mut painter = Painter::default();
     let mut scene = vello::Scene::new();
     let mut lines = String::new();
     for time in forwards.chain(jumps) {
-        animation.sample(time);
         scene.reset();
-        painter.paint(
-            animation,
-            view,
-            &mut Recorder::new(&mut scene),
-        );
+        movie.paint(time, view, &mut Recorder::new(&mut scene));
         lines += &format!(
             "{} {:016x}\n",
             time.as_nanos(),
@@ -91,16 +76,15 @@ fn fingerprints(
 }
 
 /// Draws the start, a third, two thirds and the end at half size.
-fn capture(animation: &mut CompiledScene, dir: &Path) {
+fn capture(movie: &mut impl Movie, dir: &Path) {
     let view = View {
         viewport: SIZE,
         canvas: SIZE,
         scale_factor: 0.5,
     };
     let (width, height) = (640, 360);
-    let background = *animation.background();
-    let end = animation.duration();
-    let mut painter = Painter::default();
+    let background = movie.background();
+    let end = movie.duration();
     let mut renderer =
         scenery_render_vello_cpu::Renderer::new(width, height);
     let mut pixels =
@@ -110,9 +94,8 @@ fn capture(animation: &mut CompiledScene, dir: &Path) {
         .into_iter()
         .enumerate()
     {
-        animation.sample(time);
         renderer.reset();
-        painter.paint(animation, view, &mut renderer);
+        movie.paint(time, view, &mut renderer);
         renderer.render(background, &mut pixels);
         let path = dir.join(format!("{name}-{index}.png"));
         write_png(

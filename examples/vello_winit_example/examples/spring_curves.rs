@@ -4,11 +4,13 @@
 #![allow(clippy::needless_return)]
 
 use motiongfx::prelude::{ease, ms};
-use motiongfx_2d::{
+use scenery_motiongfx::canvas::{
     BezPath, Circle, Color, CompiledScene, Line, Path, Point, Scene,
-    Spring, SpringCurve, Text, TextAlign, TextStyle, all,
+    Text, TextAlign, TextStyle,
     colors::{TRANSPARENT, WHITE},
-    computed, signal, wait,
+};
+use scenery_motiongfx::{
+    Spring, SpringCurve, all, computed, signal, wait,
 };
 use std::{sync::Arc, time::Duration};
 use vello_winit_example::Window;

@@ -2,13 +2,14 @@
 //! Objects are created once; `compile` runs the animations in order.
 
 use motiongfx::time::ms;
-use motiongfx_2d::{
-    Rectangle, Scene, Spring,
+use scenery_motiongfx::Spring;
+use scenery_motiongfx::canvas::{
+    CompiledScene, Rectangle, Scene,
     colors::{BLUE, ORANGE},
 };
 use vello_winit_example::Window;
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
 
     // Explicitly create a 160px square. Fill and stroke are independent.

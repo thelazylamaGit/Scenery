@@ -3,12 +3,13 @@
 //! while fill, opacity, position and scale animate. Scrub backwards to test it.
 
 use motiongfx::prelude::{ms, s};
-use motiongfx_2d::{
-    FontWeight, Scene, Text, TextAlign, all, colors::*, wait,
+use scenery_motiongfx::canvas::{
+    CompiledScene, FontWeight, Scene, Text, TextAlign, colors::*,
 };
+use scenery_motiongfx::{all, wait};
 use vello_winit_example::Window;
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     // Fira Sans is embedded by default. Register other font files on the
     // renderer before using their family names; no OS font install is needed.

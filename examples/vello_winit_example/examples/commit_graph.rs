@@ -2,11 +2,11 @@
 //! A reusable component creates its own objects; choreography stays below.
 
 use motiongfx::prelude::{ease, ms, s};
-use motiongfx_2d::{
-    Animation, Circle, Color, Handle, Path, Scene, all,
+use scenery_motiongfx::canvas::{
+    Animation, Circle, Color, CompiledScene, Handle, Path, Scene,
     colors::{MAUVE, PASTEL_BLUE, TRANSPARENT},
-    flow, wait,
 };
+use scenery_motiongfx::{all, flow, wait};
 use vello_winit_example::Window;
 
 struct Commit {
@@ -51,7 +51,7 @@ impl Commit {
     }
 }
 
-fn build_animation() -> motiongfx_2d::CompiledScene {
+fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     // Positive y points up here, so negate Canvas Commons' y coordinates.
     let trunk = scene.add(
