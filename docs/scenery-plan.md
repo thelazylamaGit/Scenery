@@ -732,8 +732,8 @@ it uses, and where:
   foreign type (the orphan rule needs one local type in the impl).
 - **Inline inputs**: integration-owned builders use existing `Input` conversions.
 - **Typestate, where a wrong call would be a bug**: `Scene` →
-  `CompiledScene` (exists); `BindingPlan` → a prepared plan returned by
-  `prepare`, replacing today's runtime `prepared: bool` flag; the window
+  `CompiledScene`; `BindingPlan` → `PreparedBindings`, returned by
+  `prepare`; the window
   builder. Not for runtime facts such as whether an object is currently
   alive, and not for builders whose fields all have defaults.
 - **Builders by value** with `#[must_use]`.
@@ -763,7 +763,7 @@ kind with no node tree and no removal, so building on it would mean doing
 the work twice.
 
 Status, checked against each phase's exit criteria on 2026-12-05, is in
-the tables. Phases 1–3, 5, 5b, 6 and 7 are done; 6 was completed by the
+the tables. Phases 1–7 and 5b are done; 6 was completed by the
 repository split rather than as its own step: `scenery_text`,
 `scenery_audio`, `scenery_player`, `scenery_2d`, `scenery_render` and
 `zgui_editor` depend on no MotionGfx crate (`scenery_render`'s
@@ -771,15 +771,16 @@ repository split rather than as its own step: `scenery_text`,
 lives in `scenery_motiongfx`, and `scenery_player` keeps playback in its
 own module. Phase 8's storage and Text are built; its remaining exit
 criteria and measurements are in [scenery-2d.md](scenery-2d.md). Per-glyph
-colours, transforms and stroked glyph runs are done (`9f87289`). Phase 4,
-a prepared binding plan as a type, is the one phase here not started.
+colours, transforms and stroked glyph runs are done (`9f87289`). In phase
+4, `BindingPlan::prepare` returns `PreparedBindings`, the only type that
+evaluates.
 
 | # | Status | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- | --- |
 | 1 | Done (`9abe592`) | `.back()` in core: returns resolved while baking ([back.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md)) | `motiongfx` | Core tests in back.md; Bevy crates unchanged and passing; core A/B measured |
 | 2 | Done (`b7d1f2e`) | `.back()` and `.wait()` in authoring | `scenery_motiongfx`, `motiongfx_2d` | Authoring tests in back.md; `interruption.md` updated |
 | 3 | Done (`4808732`) | Sorting flash on `.back()` | example | `glow` and `Bar` removed; sorting bench A/B |
-| 4 | Not started | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `scenery_motiongfx` | Misuse is a compile error; no behaviour change |
+| 4 | Done (`dead36b`) | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `scenery_motiongfx` | Misuse is a compile error; no behaviour change |
 | 5 | Done (fork `ab7cc2d`, `f373803`) | Dense sampling plan in core: lens, subject, ease and interpolation resolved once when compiling, sorted by source type and field | `motiongfx` | Sampling A/B measured; backward seeks still tested |
 | 5b | Done (`efa8006`) | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
 | 6 | Done, by the split | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `scenery_player` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
