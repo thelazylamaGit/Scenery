@@ -27,8 +27,8 @@ impl World {
     /// The colour behind everything, which renderers clear each frame
     /// with.
     #[must_use]
-    pub fn background(&self) -> Color {
-        self.background
+    pub fn background(&self) -> &Color {
+        &self.background
     }
 
     /// The background colour, mutably. Marks the world changed.

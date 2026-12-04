@@ -41,9 +41,9 @@ impl World {
 
     /// `id`'s own opacity, 0 (invisible) to 1 (opaque); its children are
     /// multiplied by it.
-    pub fn opacity(&self, id: impl Into<NodeId>) -> Option<f64> {
+    pub fn opacity(&self, id: impl Into<NodeId>) -> Option<&f64> {
         let row = self.row(id.into())?;
-        Some(self.nodes.opacity[row as usize])
+        Some(&self.nodes.opacity[row as usize])
     }
 
     /// `id`'s own opacity, mutably. Marks it changed.
