@@ -348,8 +348,9 @@ lack threads):
 
 - Sampling: columns are separate `Vec`s, so Rust gives disjoint `&mut`
   borrows without `unsafe`, and each column splits into chunks. Core's
-  sampler is one sequential loop over its queue today; phase 5's grouping
-  by pipeline is what gives independent groups to run in parallel.
+  sampler is one sequential loop over its queue: phase 5 gave each clip
+  its own sampler but kept the queue's write order, so splitting the
+  writes into independent groups to run in parallel is still to design.
 - Transforms: parallel subtrees from the traversal order.
 - Render preparation: per kind, then per chunk.
 - Text layout: one task per changed text.
@@ -761,47 +762,57 @@ for `scenery_2d`: today's `Canvas` is one `Vec` of whole structs per
 kind with no node tree and no removal, so building on it would mean doing
 the work twice.
 
-Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`), as are
-5 (samplers built as clips bake, fork `ab7cc2d` and `f373803`; measured in
-[scenery-integration.md](scenery-integration.md)), 5b (the clip index,
-`efa8006`) and 7 ([render.md](render.md): the display
-list, its backends, and the wgpu backend as both hosts' default). Phase 8
-storage and Text are implemented; remaining exit criteria and measurements
-are in [scenery-2d.md](scenery-2d.md). Per-glyph colours, transforms and
-stroked glyph runs are done (`9f87289`); step 0 measures text painting below
-`motiongfx_2d`. The follow-up removed the non-text update/churn regressions;
-all measured non-text cases now meet the pre-Text baseline. See the
-[Rust review and fixes](scenery-rust-review.md).
-Phases 4–6 are
-independent of it and can come in any order.
+Status, checked against each phase's exit criteria on 2026-12-05, is in
+the tables. Phases 1–3, 5, 5b, 6 and 7 are done; 6 was completed by the
+repository split rather than as its own step: `scenery_text`,
+`scenery_audio`, `scenery_player`, `scenery_2d`, `scenery_render` and
+`zgui_editor` depend on no MotionGfx crate (`scenery_render`'s
+`independence` test checks the manifests), `FontWeight`'s interpolation
+lives in `scenery_motiongfx`, and `scenery_player` keeps playback in its
+own module. Phase 8's storage and Text are built; its remaining exit
+criteria and measurements are in [scenery-2d.md](scenery-2d.md). Per-glyph
+colours, transforms and stroked glyph runs are done (`9f87289`). Phase 4,
+a prepared binding plan as a type, is the one phase here not started.
 
-| # | Phase | Main crates | Exit criteria |
-| --- | --- | --- | --- |
-| 1 | `.back()` in core: returns resolved while baking ([back.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md)) | `motiongfx` | Core tests in back.md; Bevy crates unchanged and passing; core A/B measured |
-| 2 | `.back()` and `.wait()` in authoring | `scenery_motiongfx`, `motiongfx_2d` | Authoring tests in back.md; `interruption.md` updated |
-| 3 | Sorting flash on `.back()` | example | `glow` and `Bar` removed; sorting bench A/B |
-| 4 | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `scenery_motiongfx` | Misuse is a compile error; no behaviour change |
-| 5 | Dense sampling plan in core: lens, subject, ease and interpolation resolved once when compiling, sorted by source type and field | `motiongfx` | Sampling A/B measured; backward seeks still tested |
-| 5b | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
-| 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `scenery_player` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
-| 7 | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
-| 8 | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; Integration-owned inline-input builders checked for inference and errors; no Scenery extension hooks. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
+| # | Status | Phase | Main crates | Exit criteria |
+| --- | --- | --- | --- | --- |
+| 1 | Done (`9abe592`) | `.back()` in core: returns resolved while baking ([back.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md)) | `motiongfx` | Core tests in back.md; Bevy crates unchanged and passing; core A/B measured |
+| 2 | Done (`b7d1f2e`) | `.back()` and `.wait()` in authoring | `scenery_motiongfx`, `motiongfx_2d` | Authoring tests in back.md; `interruption.md` updated |
+| 3 | Done (`4808732`) | Sorting flash on `.back()` | example | `glow` and `Bar` removed; sorting bench A/B |
+| 4 | Not started | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `scenery_motiongfx` | Misuse is a compile error; no behaviour change |
+| 5 | Done (fork `ab7cc2d`, `f373803`) | Dense sampling plan in core: lens, subject, ease and interpolation resolved once when compiling, sorted by source type and field | `motiongfx` | Sampling A/B measured; backward seeks still tested |
+| 5b | Done (`efa8006`) | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
+| 6 | Done, by the split | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `scenery_player` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
+| 7 | Done | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
+| 8 | Built; open questions in scenery-2d.md | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; Integration-owned inline-input builders checked for inference and errors; no Scenery extension hooks. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
 
 ### The split and after
 
-| # | Phase | Main crates | Exit criteria |
-| --- | --- | --- | --- |
-| 9 | Move the examples onto phase 8's `scenery_2d`; the rest of `motiongfx_2d` and all of `motiongfx_authoring` become `scenery_motiongfx` | `scenery_2d`, `scenery_motiongfx` | World and objects free of MotionGfx; examples on the integration with identical frame fingerprints; `motiongfx_2d` and `motiongfx_authoring` removed |
-| 10 | `scenery_text`: done during phase 8, which its Text kind needs; `FontWeight`'s interpolation moved to `motiongfx_2d` with a local marker | text | Text shaping free of MotionGfx |
-| 11 | `scenery_winit`, playback and `player`; `scenery_audio` (audio extraction done) | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
-| 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
-| 13 | Object lifetimes on the timeline, on phase 8's `hide`/`show` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
-| 14 | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
-| later | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
+| # | Status | Phase | Main crates | Exit criteria |
+| --- | --- | --- | --- | --- |
+| 9 | Done | Move the examples onto phase 8's `scenery_2d`; the rest of `motiongfx_2d` and all of `motiongfx_authoring` become `scenery_motiongfx` | `scenery_2d`, `scenery_motiongfx` | World and objects free of MotionGfx; examples on the integration with identical frame fingerprints; `motiongfx_2d` and `motiongfx_authoring` removed |
+| 10 | Done | `scenery_text`: done during phase 8, which its Text kind needs; `FontWeight`'s interpolation moved to `motiongfx_2d` with a local marker | text | Text shaping free of MotionGfx |
+| 11 | Done, as `scenery_player` | `scenery_winit`, playback and `player`; `scenery_audio` (audio extraction done) | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
+| 12 | Partial: no Scenery-only example | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
+| 13 | Partial: storage only | Object lifetimes on the timeline, on phase 8's `hide`/`show` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
+| 14 | Not started | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
+| 15 | Not started | Cameras on the timeline: switch the active camera at a point in time, and animate the view from one camera to another | `scenery_2d`, integration | A switch lands exactly on its time when seeking either way; a transition blends position, rotation and zoom; `camera_zoom` uses both |
+| 16 | Not started | A world-position source: read an object's position in world space, through its parents, as a binding or animation input | `scenery_2d`, integration | Follows parents' transforms; matches `update`'s world transforms; bindings that read it rerun when an ancestor moves |
+| later | Not started | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
 
-Phase 9 is done: the examples author with `scenery_motiongfx::canvas` on
-`scenery_2d`, and `motiongfx_2d` is removed; measurements and the example
-changes are in [scenery-integration.md](scenery-integration.md).
+Phases 9–11 are done: the examples author with `scenery_motiongfx::canvas`
+on `scenery_2d` and `motiongfx_2d` is removed (measurements in
+[scenery-integration.md](scenery-integration.md)); `scenery_text` has no
+MotionGfx dependency; `scenery_player` is the winit host, with playback
+apart from the window, and `zgui_editor` draws through
+`scenery_render_wgpu`. Phase 12 is partial: the dependency guard holds and
+the top-level docs no longer name removed crates, but every example still
+lives in `vello_winit_example`, which depends on MotionGfx, so there is no
+Scenery-only simulation yet. Phase 13 is partial: `scenery_2d` can hide,
+show and remove objects, but nothing on the timeline drives them, so
+enter and exit animations and seeks across them are still to do. Phases 15
+and 16 come from the camera and hierarchy work (2026-12-05): cameras are
+plain nodes, and the active one is set with `World::set_camera`.
 
 AGENTS.md's verification list changes in phases 9–12 as crates are renamed.
 
