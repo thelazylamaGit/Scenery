@@ -16,19 +16,19 @@ use std::time::Duration;
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(12.0));
-/// let mut animation = scene.compile([dot.position_x().to(100.0)]);
-/// animation.sample(ms(250));
+/// let mut compiled = scene.compile([dot.position_x().to(100.0)]);
+/// compiled.sample(ms(250));
 /// let size = Size::new(800.0, 600.0);
 /// let view = View { viewport: size, canvas: size, scale_factor: 1.0 };
 /// let mut list = DisplayList::new();
-/// Painter::default().paint(&mut animation, view, &mut list);
+/// Painter::default().paint(&mut compiled, view, &mut list);
 /// assert_eq!(list.len(), 1);
 /// ```
 #[derive(Debug, Default)]
 pub struct Painter(scenery_2d::Painter);
 
 impl Painter {
-    /// Brings `animation`'s world up to date with its last sample (see
+    /// Brings `compiled`'s world up to date with its last sample (see
     /// [`scenery_2d::World::update`]), then sends it to `sink`, after
     /// whatever `sink` already holds.
     ///
@@ -39,11 +39,11 @@ impl Painter {
     #[track_caller]
     pub fn paint<M: Model2d>(
         &mut self,
-        animation: &mut CompiledScene<M>,
+        compiled: &mut CompiledScene<M>,
         view: View,
         sink: &mut impl Sink,
     ) {
-        let world = animation.model_mut().canvas_mut();
+        let world = compiled.model_mut().canvas_mut();
         world.update();
         self.0.paint(world, view, sink);
     }
@@ -61,8 +61,8 @@ impl Painter {
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(12.0));
-/// let animation = scene.compile([dot.position_x().to(100.0).over(ms(500))]);
-/// let mut movie = PaintedScene::new(animation);
+/// let compiled = scene.compile([dot.position_x().to(100.0).over(ms(500))]);
+/// let mut movie = PaintedScene::new(compiled);
 /// let size = Size::new(800.0, 600.0);
 /// let view = View { viewport: size, canvas: size, scale_factor: 1.0 };
 /// let mut list = DisplayList::new();
@@ -71,16 +71,16 @@ impl Painter {
 /// ```
 #[derive(Debug)]
 pub struct PaintedScene {
-    animation: super::CompiledScene,
+    compiled: super::CompiledScene,
     painter: Painter,
 }
 
 impl PaintedScene {
-    /// Shows `animation`.
+    /// Shows `compiled`.
     #[must_use]
-    pub fn new(animation: super::CompiledScene) -> Self {
+    pub fn new(compiled: super::CompiledScene) -> Self {
         Self {
-            animation,
+            compiled,
             painter: Painter::default(),
         }
     }
@@ -88,11 +88,11 @@ impl PaintedScene {
 
 impl Movie for PaintedScene {
     fn duration(&self) -> Duration {
-        self.animation.duration()
+        self.compiled.duration()
     }
 
     fn background(&self) -> peniko::Color {
-        *self.animation.background()
+        *self.compiled.background()
     }
 
     fn paint(
@@ -101,7 +101,7 @@ impl Movie for PaintedScene {
         view: View,
         sink: &mut impl Sink,
     ) {
-        self.animation.sample(time);
-        self.painter.paint(&mut self.animation, view, sink);
+        self.compiled.sample(time);
+        self.painter.paint(&mut self.compiled, view, sink);
     }
 }

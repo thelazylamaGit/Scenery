@@ -12,7 +12,7 @@ fn width_and_height_animate_separately_but_overlap_size() {
     let mut scene = Scene::new();
     scene.defaults(s(1), ease::linear);
     let bar = scene.add(Rectangle::new(10.0, 20.0));
-    let mut animation = scene.compile([all([
+    let mut compiled = scene.compile([all([
         bar.height().to(60.0),
         bar.width().to(30.0),
     ])]);
@@ -21,8 +21,8 @@ fn width_and_height_animate_separately_but_overlap_size() {
         (1000, Size::new(30.0, 60.0)),
         (0, Size::new(10.0, 20.0)),
     ] {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(bar).size, size, "at {time}ms");
+        compiled.sample(ms(time));
+        assert_eq!(compiled[bar.size()], size, "at {time}ms");
     }
 
     let mut scene = Scene::new();
@@ -48,29 +48,29 @@ fn anchor_animates_and_follows_a_signal() {
     let mut scene = Scene::new();
     scene.defaults(s(1), ease::linear);
     let bar = scene.add(Rectangle::new(10.0, 10.0));
-    let mut animation =
+    let mut compiled =
         scene.compile([bar.anchor().to(anchor::BOTTOM_LEFT)]);
     for (time, anchor) in [
         (500, Vec2::new(-0.5, -0.5)),
         (1000, anchor::BOTTOM_LEFT),
         (0, anchor::CENTER),
     ] {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(bar).anchor, anchor, "at {time}ms");
+        compiled.sample(ms(time));
+        assert_eq!(compiled[bar.anchor()], anchor, "at {time}ms");
     }
 
     let mut scene = Scene::new();
     scene.defaults(s(1), ease::linear);
     let side = signal(anchor::LEFT);
     let bar = scene.add(Rectangle::new(10.0, 10.0).anchor(&side));
-    let mut animation = scene.compile([side.to(anchor::RIGHT)]);
+    let mut compiled = scene.compile([side.to(anchor::RIGHT)]);
     for (time, anchor) in [
         (500, anchor::CENTER),
         (1000, anchor::RIGHT),
         (0, anchor::LEFT),
     ] {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(bar).anchor, anchor, "at {time}ms");
+        compiled.sample(ms(time));
+        assert_eq!(compiled[bar.anchor()], anchor, "at {time}ms");
     }
 }
 
@@ -84,17 +84,14 @@ fn children_hang_off_the_anchor_point() {
     );
     let label = scene
         .add(Text::new("1").relative_to(bar).position((0.0, -10.0)));
-    let mut animation = scene.compile([wait(ms(0))]);
-    animation.sample(ms(0));
-    let mut world = animation.model().clone();
+    let mut compiled = scene.compile([wait(ms(0))]);
+    compiled.sample(ms(0));
+    let mut world = compiled.model().clone();
     world.update();
     // The bar's position is its bottom edge, so a child at the origin
     // sits there, not at the bar's centre 20 units higher. World
     // transforms flip y to point down.
     let origin = world.world_transform(bar).unwrap() * Point::ZERO;
     assert_eq!(origin, Point::new(100.0, 0.0));
-    assert_eq!(
-        animation.model().transform(label).unwrap().position,
-        Point::new(0.0, -10.0)
-    );
+    assert_eq!(compiled[label.position()], Point::new(0.0, -10.0));
 }

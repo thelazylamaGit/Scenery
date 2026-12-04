@@ -422,9 +422,9 @@ impl<M: 'static> Scene<M> {
     ///     *speed -= 9.8 * dt;
     ///     *height += *speed * dt;
     /// });
-    /// let mut animation = scene.compile([wait(s(1))]);
-    /// animation.sample(s(1));
-    /// let &(fallen, _) = animation.simulated(height);
+    /// let mut compiled = scene.compile([wait(s(1))]);
+    /// compiled.sample(s(1));
+    /// let &(fallen, _) = compiled.simulated(height);
     /// assert!(fallen < 100.0);
     /// ```
     pub fn simulate<T, F>(
@@ -725,6 +725,63 @@ impl<M: 'static> std::fmt::Debug for CompiledScene<M> {
             .finish_non_exhaustive()
     }
 }
+/// The value of a field as last sampled, read with the accessor that
+/// animates it: `compiled[dot.opacity()]`.
+///
+/// ```
+/// use motiongfx::prelude::s;
+/// use scenery_motiongfx::canvas::{Circle, Scene};
+///
+/// let mut scene = Scene::new();
+/// let dot = scene.add(Circle::new(10.0));
+/// let mut compiled = scene.compile([dot.radius().to(40.0)]);
+/// compiled.sample(s(1));
+/// assert_eq!(compiled[dot.radius()], 40.0);
+/// ```
+///
+/// # Panics
+///
+/// If the field's object isn't in this scene, as happens with a handle
+/// from another scene.
+impl<M, I, S, T, F> std::ops::Index<crate::Target<I, S, T, F>>
+    for CompiledScene<M>
+where
+    M: 'static,
+    I: SubjectId,
+    S: 'static,
+    F: crate::Field<S, T>,
+    World<M>: SubjectSource<I, S>,
+{
+    type Output = T;
+    #[track_caller]
+    fn index(&self, target: crate::Target<I, S, T, F>) -> &T {
+        &self[target.property()]
+    }
+}
+
+/// The value of a [`Property`] as last sampled, like indexing with a
+/// handle's field.
+///
+/// # Panics
+///
+/// If the property's object isn't in this scene.
+impl<M, I, S, T> std::ops::Index<Property<I, S, T>>
+    for CompiledScene<M>
+where
+    M: 'static,
+    I: SubjectId,
+    S: 'static,
+    World<M>: SubjectSource<I, S>,
+{
+    type Output = T;
+    #[track_caller]
+    fn index(&self, property: Property<I, S, T>) -> &T {
+        property.get(&self.world).unwrap_or_else(|| {
+            panic!("object {:?} is not in this scene", property.id())
+        })
+    }
+}
+
 impl<M: 'static> CompiledScene<M> {
     /// The world as last sampled, including signal values and time.
     pub fn world(&self) -> &World<M> {

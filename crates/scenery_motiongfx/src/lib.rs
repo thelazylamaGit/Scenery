@@ -242,6 +242,26 @@ where
 }
 
 impl<I, S, T> Property<I, S, T> {
+    /// The property's value in `world`, if its object is there.
+    pub(crate) fn get<'w, W: SubjectSource<I, S>>(
+        &self,
+        world: &'w W,
+    ) -> Option<&'w T>
+    where
+        I: SubjectId,
+        S: 'static,
+    {
+        world
+            .get_source(self.id)
+            .map(|source| self.path.lens.get_ref(source))
+    }
+    /// The ID of the property's object.
+    pub(crate) fn id(&self) -> I
+    where
+        I: Copy,
+    {
+        self.id
+    }
     /// A value calculated from this property, for other objects to follow.
     pub fn map<W: 'static, U, F>(
         &self,

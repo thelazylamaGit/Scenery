@@ -41,26 +41,26 @@ fn immediate_helpers_preserve_timeline_time_and_backward_seeks() {
     use scenery_motiongfx::canvas::{Text, colors};
     let mut scene = Scene::new();
     let label = scene.add(Text::new("Start"));
-    let mut animation = scene.compile([
+    let mut compiled = scene.compile([
         wait(ms(100)),
         label.set_content("Done"),
         label.set_fill(colors::ORANGE),
         wait(ms(100)),
     ]);
-    assert_eq!(animation.duration(), ms(200));
+    assert_eq!(compiled.duration(), ms(200));
     for (time, content, fill) in [
         (0, "Start", colors::WHITE),
         (150, "Done", colors::ORANGE),
         (0, "Start", colors::WHITE),
     ] {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(label).content.as_ref(), content);
-        assert_eq!(animation.get(label).fill, fill);
+        compiled.sample(ms(time));
+        assert_eq!(compiled[label.content()].as_ref(), content);
+        assert_eq!(compiled[label.fill()], fill);
     }
     let mut scene = Scene::new();
     let dot = scene.add(Circle::new(1.0));
-    let animation = scene.compile([dot.fill_to(colors::ORANGE)]);
-    assert_eq!(animation.duration(), motiongfx::prelude::s(1));
+    let compiled = scene.compile([dot.fill_to(colors::ORANGE)]);
+    assert_eq!(compiled.duration(), motiongfx::prelude::s(1));
 }
 
 #[test]
@@ -69,19 +69,16 @@ fn compact_fields_remain_sources_and_general_property_targets() {
     let a = scene.add(Circle::new(10.0));
     let b = scene.add(Circle::new(a.radius()).position(a.position()));
     scene.defaults(ms(1000), ease::linear);
-    let mut animation = scene.compile([all([
+    let mut compiled = scene.compile([all([
         a.radius().to(20.0),
         a.position_x().to(100.0),
     ])]);
     for (time, radius, x) in
         [(500, 15.0, 50.0), (1000, 20.0, 100.0), (0, 10.0, 0.0)]
     {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(b).radius, radius);
-        assert_eq!(
-            animation.model().transform(b).unwrap().position.x,
-            x
-        );
+        compiled.sample(ms(time));
+        assert_eq!(compiled[b.radius()], radius);
+        assert_eq!(compiled[b.position_x()], x);
     }
 }
 

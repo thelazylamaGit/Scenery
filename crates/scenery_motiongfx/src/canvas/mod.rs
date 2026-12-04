@@ -14,11 +14,10 @@
 //! let mut scene = Scene::new();
 //! let circle = scene.add(Circle::new(&radius)
 //!     .position(radius.map(|r| (r * 2.0, 0.0))));
-//! let mut animation = scene.compile([radius.to(20.0).ease(ease::linear)]);
-//! animation.sample(ms(500));
-//! assert_eq!(animation.get(circle).radius, 15.0);
-//! let world = animation.model();
-//! assert_eq!(world.transform(circle.id()).unwrap().position, Point::new(30.0, 0.0));
+//! let mut compiled = scene.compile([radius.to(20.0).ease(ease::linear)]);
+//! compiled.sample(ms(500));
+//! assert_eq!(compiled[circle.radius()], 15.0);
+//! assert_eq!(compiled[circle.position()], Point::new(30.0, 0.0));
 //! ```
 //!
 //! Every object but the camera is a node of the world's hierarchy, with a
@@ -44,11 +43,11 @@ pub use scenery_2d::{LineTip, NodeId, Transform, anchor};
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(10.0));
-/// let mut animation = scene.compile([
+/// let mut compiled = scene.compile([
 ///     dot.position_x().to(100.0).over(ms(500)),
 ///     dot.fill_to(colors::ORANGE),
 /// ]);
-/// animation.sample(ms(250));
+/// compiled.sample(ms(250));
 /// ```
 pub type Scene = crate::Scene<scenery_2d::World>;
 /// One animation in a 2D scene: a change, group or wait. Pass a list of

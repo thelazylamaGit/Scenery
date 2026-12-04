@@ -66,19 +66,19 @@ fn portable_objects_and_other_models_share_sources_schedule_and_backward_seeking
     scene.bind(z, &shared, |v| v * 2.0);
     let follower =
         scene.add(Circle::new(3.0).position(z.map(|z| (0.0, z))));
-    let mut animation = scene.compile([
+    let mut compiled = scene.compile([
         all([
             progress.to(1.0).ease(ease::linear),
             opacity.to(1.0).ease(ease::linear),
         ]),
         wait(s(1)),
     ]);
-    assert_eq!(animation.duration(), s(2));
+    assert_eq!(compiled.duration(), s(2));
     for time in [ms(500), s(2), ms(250), ms(0)] {
-        animation.sample(time);
+        compiled.sample(time);
         let p = time.as_secs_f64().min(1.0);
         assert_eq!(
-            animation
+            compiled
                 .model()
                 .graphics
                 .transform(dot)
@@ -86,10 +86,10 @@ fn portable_objects_and_other_models_share_sources_schedule_and_backward_seeking
                 .position,
             Point::new(p * 10.0, 0.0)
         );
-        assert_eq!(animation.model().depth.z, p * 22.0);
-        assert_eq!(animation.model().depth.opacity, p);
+        assert_eq!(compiled.model().depth.z, p * 22.0);
+        assert_eq!(compiled.model().depth.opacity, p);
         assert_eq!(
-            animation
+            compiled
                 .model()
                 .graphics
                 .transform(follower)

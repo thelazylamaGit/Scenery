@@ -56,11 +56,10 @@ impl<T: Node2d> Object2d for T {
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(10.0).opacity(0.0));
 /// let label = scene.add(Text::new("Hi").opacity(0.0));
-/// let mut animation = scene.compile([rise_in(dot), rise_in(label)]);
-/// animation.sample(s(5));
-/// let world = animation.model();
-/// assert_eq!(world.transform(dot.id()).unwrap().position, Point::new(0.0, 20.0));
-/// assert_eq!(world.opacity(label.id()), Some(&1.0));
+/// let mut compiled = scene.compile([rise_in(dot), rise_in(label)]);
+/// compiled.sample(s(5));
+/// assert_eq!(compiled[dot.position()], Point::new(0.0, 20.0));
+/// assert_eq!(compiled[label.opacity()], 1.0);
 /// ```
 pub struct Handle<T: Object2d> {
     pub(crate) id: T::Id,
@@ -126,6 +125,27 @@ where
     type State = T::State;
     fn id(self) -> T::Id {
         self.id
+    }
+}
+
+/// The object's own data as last sampled, such as a text's selections;
+/// index with one of its fields, `compiled[dot.radius()]`, for a single
+/// value.
+///
+/// # Panics
+///
+/// If the handle is from another scene.
+impl<T: Object2d, M: 'static> std::ops::Index<Handle<T>>
+    for crate::CompiledScene<M>
+where
+    T::State: WorldObject<T::Id, M>,
+{
+    type Output = T::State;
+    #[track_caller]
+    fn index(&self, handle: Handle<T>) -> &T::State {
+        T::State::get(self.world(), handle.id).unwrap_or_else(|| {
+            panic!("object {:?} is not in this scene", handle.id)
+        })
     }
 }
 

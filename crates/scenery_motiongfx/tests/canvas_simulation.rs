@@ -13,19 +13,19 @@ fn objects_follow_a_simulation_forwards_and_backwards() {
         Circle::new(size)
             .position(size.map(|size| Point::new(size, 0.0))),
     );
-    let mut animation = scene.compile([wait(s(1))]);
+    let mut compiled = scene.compile([wait(s(1))]);
 
     for (time, expected) in
         [(ms(0), 1.0), (ms(500), 6.0), (s(1), 11.0), (ms(200), 3.0)]
     {
-        animation.sample(time);
+        compiled.sample(time);
         assert_eq!(
-            animation.get(dot).radius,
+            compiled[dot.radius()],
             expected,
             "radius at {time:?}"
         );
         assert_eq!(
-            animation.model().transform(dot).unwrap().position,
+            compiled[dot.position()],
             Point::new(expected, 0.0),
             "position at {time:?}"
         );

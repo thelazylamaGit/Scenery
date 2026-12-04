@@ -28,9 +28,9 @@ where
     /// let labels = TextStyle::new().font_size(&size);
     /// let mut scene = Scene::new();
     /// let title = scene.add(Text::new("Title").style(&labels));
-    /// let mut animation = scene.compile([size.to(48.0)]);
-    /// animation.sample(s(1));
-    /// assert_eq!(animation.get(title).layout.size, 48.0);
+    /// let mut compiled = scene.compile([size.to(48.0)]);
+    /// compiled.sample(s(1));
+    /// assert_eq!(compiled[title.font_size()], 48.0);
     /// ```
     ///
     /// Incompatible styles fail at compile time:

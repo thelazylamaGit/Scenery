@@ -32,20 +32,15 @@ fn partial_styles_layer_without_resetting_unspecified_properties_or_retaining_th
     let a = scene.add(descriptor);
     let b =
         scene.add(Text::new("Other").style(&base).style(&emphasis));
-    let animation = scene.compile([wait(s(1))]);
-    let world = animation.model();
-    assert_eq!(
-        world.transform(a).unwrap().position,
-        Point::new(10.0, 20.0)
-    );
-    assert_eq!(world.opacity(a), Some(&0.5));
-    let a = animation.get(a);
-    assert_eq!(a.content.as_ref(), "Label");
-    assert_eq!(a.layout.size, 30.0);
-    assert!(a.layout.align == TextAlign::Center);
-    assert_eq!(a.fill, colors::RED);
-    assert_eq!(animation.get(b).fill, colors::BLUE);
-    assert_eq!(animation.get(b).layout.size, 40.0);
+    let compiled = scene.compile([wait(s(1))]);
+    assert_eq!(compiled[a.position()], Point::new(10.0, 20.0));
+    assert_eq!(compiled[a.opacity()], 0.5);
+    assert_eq!(compiled[a.content()].as_ref(), "Label");
+    assert_eq!(compiled[a.font_size()], 30.0);
+    assert!(compiled[a.align()] == TextAlign::Center);
+    assert_eq!(compiled[a.fill()], colors::RED);
+    assert_eq!(compiled[b.fill()], colors::BLUE);
+    assert_eq!(compiled[b.font_size()], 40.0);
 }
 
 #[test]
@@ -71,7 +66,7 @@ fn style_signals_and_computations_share_existing_caches_and_rewind() {
             scene.add(Text::new("B").style(&labels)),
         )
     };
-    let mut animation = scene.compile([
+    let mut compiled = scene.compile([
         size.to(48.0).ease(ease::linear),
         alignment.set(TextAlign::Center),
         wait(s(1)),
@@ -83,15 +78,11 @@ fn style_signals_and_computations_share_existing_caches_and_rewind() {
         (1500, 48.0, TextAlign::Center, 3),
         (0, 24.0, TextAlign::Left, 4),
     ] {
-        animation.sample(ms(time));
+        compiled.sample(ms(time));
         for text in [a, b] {
-            assert_eq!(
-                animation.model().opacity(text),
-                Some(&(size / 48.0))
-            );
-            let text = animation.get(text);
-            assert_eq!(text.layout.size, size);
-            assert!(text.layout.align == align);
+            assert_eq!(compiled[text.opacity()], (size / 48.0));
+            assert_eq!(compiled[text.font_size()], size);
+            assert!(compiled[text.align()] == align);
         }
         assert_eq!(calls.load(Ordering::Relaxed), calls_expected);
     }
@@ -106,16 +97,16 @@ fn later_style_or_direct_setter_removes_obsolete_reactive_wiring() {
     let a = scene.add(Text::new("A").style(&dynamic).style(&fixed));
     let b = scene.add(Text::new("B").style(&dynamic).font_size(30.0));
     // Residual bindings would reject these animations as conflicting writers.
-    let mut animation = scene
+    let mut compiled = scene
         .try_compile([all([
             a.font_size().to(40.0).ease(ease::linear),
             b.font_size().to(40.0).ease(ease::linear),
         ])])
         .unwrap();
     for (time, size) in [(500, 35.0), (1000, 40.0), (0, 30.0)] {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(a).layout.size, size);
-        assert_eq!(animation.get(b).layout.size, size);
+        compiled.sample(ms(time));
+        assert_eq!(compiled[a.font_size()], size);
+        assert_eq!(compiled[b.font_size()], size);
     }
 }
 
@@ -140,14 +131,14 @@ fn chained_bindings_sort_dependencies_cache_inputs_and_seek() {
         counter.fetch_add(1, Ordering::Relaxed);
         Point::new(radius * 2.0, radius * 3.0)
     });
-    let mut animation = scene
+    let mut compiled = scene
         .try_compile([
             wait(s(1)),
             source.radius().to(20.0).over(s(2)).ease(ease::linear),
             wait(s(1)),
         ])
         .unwrap();
-    assert_eq!(animation.duration(), s(4));
+    assert_eq!(compiled.duration(), s(4));
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     // Includes both holds, repeated samples, forward jumps and backward seeks.
     for (time, radius, expected_calls) in [
@@ -160,15 +151,12 @@ fn chained_bindings_sort_dependencies_cache_inputs_and_seek() {
         (1500, 12.5, 4),
         (0, 10.0, 5),
     ] {
-        animation.sample(ms(time));
+        compiled.sample(ms(time));
         let position = Point::new(radius * 2.0, radius * 3.0);
+        assert_eq!(compiled[dot.position()], position);
+        assert_eq!(compiled[connector.start()], position);
         assert_eq!(
-            animation.model().transform(dot).unwrap().position,
-            position
-        );
-        assert_eq!(animation.get(connector).start, position);
-        assert_eq!(
-            animation.get(connector).end,
+            compiled[connector.end()],
             Point::new(radius, position.y)
         );
         assert_eq!(calls.load(Ordering::Relaxed), expected_calls);
@@ -195,7 +183,7 @@ fn shared_derived_values_compute_once_and_support_offsets_and_multiple_inputs()
     scene.bind(dot.position(), &shared, |position| position);
     scene.bind(line.start(), &shared, |position| position);
     scene.bind(line.end(), offset, |position| position);
-    let mut animation = scene
+    let mut compiled = scene
         .try_compile([all([
             source.position_x().to(20.0).ease(ease::linear),
             source.radius().to(30.0).ease(ease::linear),
@@ -208,19 +196,13 @@ fn shared_derived_values_compute_once_and_support_offsets_and_multiple_inputs()
         (1000, 50.0, 3),
         (0, 10.0, 4),
     ] {
-        animation.sample(ms(time));
+        compiled.sample(ms(time));
         assert_eq!(
-            animation.model().transform(dot).unwrap().position,
+            compiled[dot.position()],
             Point::new(expected, 0.0)
         );
-        assert_eq!(
-            animation.get(line).start,
-            Point::new(expected, 0.0)
-        );
-        assert_eq!(
-            animation.get(line).end,
-            Point::new(expected, 30.0)
-        );
+        assert_eq!(compiled[line.start()], Point::new(expected, 0.0));
+        assert_eq!(compiled[line.end()], Point::new(expected, 30.0));
         assert_eq!(calls.load(Ordering::Relaxed), count);
     }
 }
@@ -315,9 +297,9 @@ fn background_sources_sample_without_geometry_and_last_configuration_wins()
     let mut scene = Scene::new();
     let color = signal(colors::BLUE);
     scene.set_background(&color);
-    let mut animation = scene.compile([color.to(colors::ORANGE)]);
-    animation.sample(s(1));
-    for (actual, expected) in animation
+    let mut compiled = scene.compile([color.to(colors::ORANGE)]);
+    compiled.sample(s(1));
+    for (actual, expected) in compiled
         .background()
         .components
         .into_iter()
@@ -325,8 +307,8 @@ fn background_sources_sample_without_geometry_and_last_configuration_wins()
     {
         assert!((actual - expected).abs() < 1e-6);
     }
-    animation.sample(ms(0));
-    assert_eq!(*animation.background(), colors::BLUE);
+    compiled.sample(ms(0));
+    assert_eq!(*compiled.background(), colors::BLUE);
     let size = Size::new(100.0, 100.0);
     let view = scenery_render::View {
         viewport: size,
@@ -334,7 +316,7 @@ fn background_sources_sample_without_geometry_and_last_configuration_wins()
         scale_factor: 1.0,
     };
     let mut list = scenery_render::DisplayList::new();
-    Painter::default().paint(&mut animation, view, &mut list);
+    Painter::default().paint(&mut compiled, view, &mut list);
     assert_eq!(list.len(), 0);
 
     let mut scene = Scene::new();
@@ -343,12 +325,12 @@ fn background_sources_sample_without_geometry_and_last_configuration_wins()
     // A later fixed setting must remove obsolete source wiring, otherwise
     // directly animating this property would be rejected as a writer conflict.
     let background = scene.set_background(colors::WHITE);
-    let mut animation =
+    let mut compiled =
         scene.try_compile([background.to(colors::BLACK)]).unwrap();
-    animation.sample(s(1));
-    assert_eq!(*animation.background(), colors::BLACK);
-    animation.sample(ms(0));
-    assert_eq!(*animation.background(), colors::WHITE);
+    compiled.sample(s(1));
+    assert_eq!(*compiled.background(), colors::BLACK);
+    compiled.sample(ms(0));
+    assert_eq!(*compiled.background(), colors::WHITE);
 }
 
 #[test]
@@ -377,7 +359,7 @@ fn shared_computed_sources_drive_builders_and_skip_unchanged_inputs()
             .stroke(&fill, 2.0)
             .opacity(&opacity),
     );
-    let mut animation = scene.compile([
+    let mut compiled = scene.compile([
         all([
             progress.to(1.0).ease(ease::linear),
             radius.to(20.0).ease(ease::linear),
@@ -394,20 +376,14 @@ fn shared_computed_sources_drive_builders_and_skip_unchanged_inputs()
         (1500, 1.0, 20.0, 3),
         (0, 0.0, 10.0, 4),
     ] {
-        animation.sample(ms(time));
+        compiled.sample(ms(time));
         let expected = Point::new(p * r, r);
-        assert_eq!(
-            animation.model().transform(a).unwrap().position,
-            expected
-        );
-        assert_eq!(
-            animation.model().transform(b).unwrap().position,
-            expected
-        );
-        assert_eq!(animation.get(a).radius, r);
-        assert_eq!(*animation.model().opacity(a).unwrap(), 1.0 - p);
-        assert_eq!(animation.get(line).end, expected);
-        assert_eq!(animation.get(line).stroke, animation.get(a).fill);
+        assert_eq!(compiled[a.position()], expected);
+        assert_eq!(compiled[b.position()], expected);
+        assert_eq!(compiled[a.radius()], r);
+        assert_eq!(compiled[a.opacity()], 1.0 - p);
+        assert_eq!(compiled[line.end()], expected);
+        assert_eq!(compiled[line.stroke()], compiled[a.fill()]);
         assert_eq!(calls.load(Ordering::Relaxed), expected_calls);
     }
 }
@@ -431,8 +407,8 @@ fn point_signals_discrete_arrays_text_and_camera_use_the_same_source_model()
     let line = scene.add(Line::new(&center, selected));
     let size = computed(&center, |p| Size::new(10.0 + p.x, 20.0));
     let rect = scene.add(Rectangle::new(10.0, 20.0).size(size));
-    scene.add(Camera::new().position(&center));
-    let mut animation = scene.compile([
+    let camera = scene.add(Camera::new().position(&center));
+    let mut compiled = scene.compile([
         center.to((100.0, 50.0)).ease(ease::linear),
         visible.set(true),
         points.set([Point::new(50.0, 60.0), Point::new(70.0, 80.0)]),
@@ -444,17 +420,14 @@ fn point_signals_discrete_arrays_text_and_camera_use_the_same_source_model()
         (2000, 100.0, 70.0, 1.0),
         (0, 0.0, 30.0, 0.0),
     ] {
-        animation.sample(ms(time));
+        compiled.sample(ms(time));
+        assert_eq!(compiled[text.position_x()], x);
+        assert_eq!(compiled[text.opacity()], alpha);
+        assert_eq!(compiled[line.end()].x, point_x);
+        assert_eq!(compiled[rect.width()], 10.0 + x);
+        assert_eq!(compiled[camera.position_x()], x);
         assert_eq!(
-            animation.model().transform(text).unwrap().position.x,
-            x
-        );
-        assert_eq!(*animation.model().opacity(text).unwrap(), alpha);
-        assert_eq!(animation.get(line).end.x, point_x);
-        assert_eq!(animation.get(rect).size.width, 10.0 + x);
-        assert_eq!(animation.model().camera().position.x, x);
-        assert_eq!(
-            animation.get(text).content.as_ref(),
+            compiled[text.content()].as_ref(),
             format!("{x} {}", point_x - 20.0)
         );
     }
@@ -467,11 +440,11 @@ fn repeated_setters_replace_wiring_and_source_aware_fields_reject_timeline_write
     let radius = signal(10.0);
     // Last setter wins; obsolete wiring must not survive a fixed override.
     let dot = scene.add(Circle::new(&radius).radius(5.0));
-    let mut animation = scene
+    let mut compiled = scene
         .try_compile([dot.radius().to(20.0).ease(ease::linear)])
         .unwrap();
-    animation.sample(ms(500));
-    assert_eq!(animation.get(dot).radius, 12.5);
+    compiled.sample(ms(500));
+    assert_eq!(compiled[dot.radius()], 12.5);
 
     let mut scene = Scene::new();
     let radius = signal(10.0);
@@ -487,11 +460,8 @@ fn repeated_setters_replace_wiring_and_source_aware_fields_reject_timeline_write
     let standalone = computed(source, |v| (v, v));
     let mut second = Scene::new();
     let dot = second.add(Circle::new(1.0).position(standalone));
-    let animation = second.try_compile([]).unwrap();
-    assert_eq!(
-        animation.model().transform(dot).unwrap().position,
-        Point::ZERO
-    );
+    let compiled = second.try_compile([]).unwrap();
+    assert_eq!(compiled[dot.position()], Point::ZERO);
 }
 
 #[test]
@@ -531,33 +501,15 @@ fn standalone_helpers_macro_and_shared_descriptions_have_independent_playback()
         second.compile([progress.to(2.0).ease(ease::linear)]);
     assert_eq!(calls.load(Ordering::Relaxed), 2);
     first.sample(ms(500));
-    assert_eq!(
-        first.model().transform(a).unwrap().position,
-        Point::new(5.0, 10.0)
-    );
-    assert_eq!(
-        first.model().transform(b).unwrap().position,
-        Point::new(50.0, 20.0)
-    );
-    assert_eq!(first.get(c).radius, 6.0);
-    assert_eq!(
-        second.model().transform(other).unwrap().position,
-        Point::new(0.0, 10.0)
-    );
+    assert_eq!(first[a.position()], Point::new(5.0, 10.0));
+    assert_eq!(first[b.position()], Point::new(50.0, 20.0));
+    assert_eq!(first[c.radius()], 6.0);
+    assert_eq!(second[other.position()], Point::new(0.0, 10.0));
     second.sample(s(1));
-    assert_eq!(
-        second.model().transform(other).unwrap().position,
-        Point::new(20.0, 10.0)
-    );
+    assert_eq!(second[other.position()], Point::new(20.0, 10.0));
     first.sample(ms(0));
-    assert_eq!(
-        first.model().transform(a).unwrap().position,
-        Point::new(0.0, 10.0)
-    );
-    assert_eq!(
-        second.model().transform(other).unwrap().position,
-        Point::new(20.0, 10.0)
-    );
+    assert_eq!(first[a.position()], Point::new(0.0, 10.0));
+    assert_eq!(second[other.position()], Point::new(20.0, 10.0));
 }
 
 #[test]
@@ -570,15 +522,15 @@ fn roots_used_only_by_actions_register_and_unused_computations_do_not_run()
         counter.fetch_add(1, Ordering::Relaxed);
         return x;
     });
-    let mut animation = Scene::new().compile([
+    let mut compiled = Scene::new().compile([
         input.to(4.0).ease(ease::linear),
         input.offset(2.0).ease(ease::linear),
     ]);
     for (time, expected) in [(500, 3.0), (1500, 5.0), (0, 2.0)] {
-        animation.sample(ms(time));
+        compiled.sample(ms(time));
 
         assert_eq!(
-            animation.world().signal_value(&input),
+            compiled.world().signal_value(&input),
             Some(&expected)
         );
     }
@@ -591,7 +543,7 @@ fn relative_targets_waits_overrides_and_multiple_objects() {
     let left = scene.add(Rectangle::new(100.0, 100.0));
     let right = scene.add(Rectangle::new(100.0, 100.0));
     scene.defaults(s(1), ease::linear);
-    let mut animation = scene.compile([
+    let mut compiled = scene.compile([
         left.shift(10.0, 0.0).over(ms(200)),
         wait(ms(300)),
         left.shift(5.0, 0.0).over(ms(500)).ease(ease::quad::ease_in),
@@ -600,42 +552,19 @@ fn relative_targets_waits_overrides_and_multiple_objects() {
             right.scale().to(3.0).over(ms(800)),
         ]),
     ]);
-    assert_eq!(animation.duration(), ms(1800));
-    animation.sample(ms(400));
-    assert_eq!(
-        animation.model().transform(left).unwrap().position.x,
-        10.0
-    );
-    animation.sample(ms(750));
-    assert!(
-        (animation.model().transform(left).unwrap().position.x
-            - 11.25)
-            .abs()
-            < 1e-6
-    );
-    animation.sample(ms(1400));
-    assert_eq!(
-        animation.model().transform(left).unwrap().position.x,
-        15.0
-    );
-    assert_eq!(
-        animation.model().transform(right).unwrap().position,
-        Point::ZERO
-    );
-    assert_eq!(animation.model().transform(left).unwrap().scale, 2.0);
-    assert_eq!(
-        animation.model().transform(right).unwrap().scale,
-        2.0
-    );
-    animation.sample(Duration::ZERO);
-    assert_eq!(
-        animation.model().transform(left).unwrap().position,
-        Point::ZERO
-    );
-    assert_eq!(
-        animation.model().transform(right).unwrap().scale,
-        1.0
-    );
+    assert_eq!(compiled.duration(), ms(1800));
+    compiled.sample(ms(400));
+    assert_eq!(compiled[left.position_x()], 10.0);
+    compiled.sample(ms(750));
+    assert!((compiled[left.position_x()] - 11.25).abs() < 1e-6);
+    compiled.sample(ms(1400));
+    assert_eq!(compiled[left.position_x()], 15.0);
+    assert_eq!(compiled[right.position()], Point::ZERO);
+    assert_eq!(compiled[left.scale()], 2.0);
+    assert_eq!(compiled[right.scale()], 2.0);
+    compiled.sample(Duration::ZERO);
+    assert_eq!(compiled[left.position()], Point::ZERO);
+    assert_eq!(compiled[right.scale()], 1.0);
 }
 
 #[test]
@@ -644,7 +573,7 @@ fn custom_target_runs_during_baking_not_playback() {
     let square = scene.add(Rectangle::new(100.0, 100.0));
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
-    let mut animation =
+    let mut compiled =
         scene.compile([square.scale().to_with(move |scale| {
             counter.fetch_add(1, Ordering::Relaxed);
             scale * 2.0
@@ -652,7 +581,7 @@ fn custom_target_runs_during_baking_not_playback() {
     let baked_calls = calls.load(Ordering::Relaxed);
     assert!(baked_calls > 0);
     for time in [ms(0), ms(500), ms(1000), ms(250), ms(0)] {
-        animation.sample(time);
+        compiled.sample(time);
     }
     assert_eq!(calls.load(Ordering::Relaxed), baked_calls);
 }
@@ -664,7 +593,7 @@ fn nested_axes_and_whole_position_operations_share_the_same_state() {
         scene.add(Rectangle::new(10.0, 10.0).position((10.0, 20.0)));
     let title = scene.add(Text::new("Title").position((-3.0, 4.0)));
     scene.defaults(s(1), ease::linear);
-    let mut animation = scene.compile([
+    let mut compiled = scene.compile([
         all([
             shape.position_x().to(30.0),
             shape.shift_y(10.0),
@@ -672,33 +601,15 @@ fn nested_axes_and_whole_position_operations_share_the_same_state() {
         ]),
         shape.shift(5.0, -10.0),
     ]);
-    animation.sample(ms(500));
-    assert_eq!(
-        animation.model().transform(shape).unwrap().position,
-        Point::new(20.0, 25.0)
-    );
-    assert_eq!(
-        animation.model().transform(title).unwrap().position,
-        Point::new(48.5, 27.0)
-    );
-    animation.sample(ms(1500));
-    assert_eq!(
-        animation.model().transform(shape).unwrap().position,
-        Point::new(32.5, 25.0)
-    );
-    assert_eq!(
-        animation.model().transform(title).unwrap().position,
-        Point::new(100.0, 50.0)
-    );
-    animation.sample(ms(0));
-    assert_eq!(
-        animation.model().transform(shape).unwrap().position,
-        Point::new(10.0, 20.0)
-    );
-    assert_eq!(
-        animation.model().transform(title).unwrap().position,
-        Point::new(-3.0, 4.0)
-    );
+    compiled.sample(ms(500));
+    assert_eq!(compiled[shape.position()], Point::new(20.0, 25.0));
+    assert_eq!(compiled[title.position()], Point::new(48.5, 27.0));
+    compiled.sample(ms(1500));
+    assert_eq!(compiled[shape.position()], Point::new(32.5, 25.0));
+    assert_eq!(compiled[title.position()], Point::new(100.0, 50.0));
+    compiled.sample(ms(0));
+    assert_eq!(compiled[shape.position()], Point::new(10.0, 20.0));
+    assert_eq!(compiled[title.position()], Point::new(-3.0, 4.0));
 }
 
 #[test]
@@ -707,7 +618,7 @@ fn text_style_animation_and_content_changes_are_seekable() {
     let title = scene.add(Text::new("First").font_size(14.0));
     let orange = colors::ORANGE;
     scene.defaults(s(1), ease::linear);
-    let mut animation = scene.compile([
+    let mut compiled = scene.compile([
         all([
             title.position_x().to(100.0),
             title.font_size().to(28.0),
@@ -721,7 +632,7 @@ fn text_style_animation_and_content_changes_are_seekable() {
         title.set_content("Third"),
         wait(ms(500)),
     ]);
-    assert_eq!(animation.duration(), s(2));
+    assert_eq!(compiled.duration(), s(2));
     for (time, content) in [
         (0, "First"),
         (500, "First"),
@@ -732,20 +643,17 @@ fn text_style_animation_and_content_changes_are_seekable() {
         (500, "First"),
         (0, "First"),
     ] {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(title).content.as_ref(), content);
+        compiled.sample(ms(time));
+        assert_eq!(compiled[title.content()].as_ref(), content);
     }
-    animation.sample(ms(500));
-    let placed = *animation.model().transform(title).unwrap();
-    assert_eq!(placed.position.x, 50.0);
-    assert_eq!(placed.scale, 1.5);
-    assert!((placed.rotation - 0.2).abs() < 1e-6);
-    assert_eq!(animation.model().opacity(title), Some(&0.75));
-    assert_eq!(animation.get(title).layout.size, 21.0);
-    animation.sample(s(1));
-    for (a, b) in animation
-        .get(title)
-        .fill
+    compiled.sample(ms(500));
+    assert_eq!(compiled[title.position_x()], 50.0);
+    assert_eq!(compiled[title.scale()], 1.5);
+    assert!((compiled[title.rotation()] - 0.2).abs() < 1e-6);
+    assert_eq!(compiled[title.opacity()], 0.75);
+    assert_eq!(compiled[title.font_size()], 21.0);
+    compiled.sample(s(1));
+    for (a, b) in compiled[title.fill()]
         .components
         .iter()
         .zip(orange.components)

@@ -23,7 +23,7 @@ fn computed_values_recalculate_only_while_their_signal_animates() {
         1.0 + p
     });
     let dot = scene.add(Circle::new(&radius));
-    let mut animation =
+    let mut compiled =
         scene.compile([wait(s(1)), progress.to(10.0), wait(s(2))]);
     // The first sample calculates everything once.
     assert_eq!(calls.load(Ordering::Relaxed), 1);
@@ -35,8 +35,8 @@ fn computed_values_recalculate_only_while_their_signal_animates() {
         (3500, 11.0, 3), // after it: nothing written
         (0, 1.0, 4),     // a backward seek restores the start
     ] {
-        animation.sample(ms(time));
-        assert_eq!(animation.get(dot).radius, radius, "at {time}ms");
+        compiled.sample(ms(time));
+        assert_eq!(compiled[dot.radius()], radius, "at {time}ms");
         assert_eq!(
             calls.load(Ordering::Relaxed),
             total,
@@ -55,11 +55,11 @@ fn time_driven_values_follow_every_change_of_time() {
         time.as_secs_f64()
     });
     let dot = scene.add(Circle::new(&radius));
-    let mut animation = scene.compile([wait(s(2))]);
+    let mut compiled = scene.compile([wait(s(2))]);
     for (time, total) in [(500, 2), (500, 2), (1500, 3), (250, 4)] {
-        animation.sample(ms(time));
+        compiled.sample(ms(time));
         assert_eq!(
-            animation.get(dot).radius,
+            compiled[dot.radius()],
             time as f64 / 1000.0,
             "at {time}ms"
         );

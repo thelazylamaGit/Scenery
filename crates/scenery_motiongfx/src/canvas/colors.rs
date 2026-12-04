@@ -19,7 +19,7 @@
 //!         .fill(hue.map(|hue| oklch(0.72, 0.17, hue))),
 //! );
 //! // Once round the colour wheel; seeking works in both directions.
-//! let animation = scene.compile([hue.to(360.0).over(s(2))]);
+//! let compiled = scene.compile([hue.to(360.0).over(s(2))]);
 //! ```
 
 use super::Color;

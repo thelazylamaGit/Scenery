@@ -19,7 +19,7 @@ fn properties_positions_and_signals_use_core_spring_sampling() {
         let mut scene = Scene::new();
         let a = scene.add(Circle::new(&root));
         let b = scene.add(Circle::new(3.0));
-        let mut animation = scene
+        let mut compiled = scene
             .try_compile([
                 all([
                     root.to(12.0).spring(settings),
@@ -28,24 +28,17 @@ fn properties_positions_and_signals_use_core_spring_sampling() {
                 wait(s(1)),
             ])
             .unwrap();
-        assert_eq!(animation.duration(), curve.duration() + s(1));
+        assert_eq!(compiled.duration(), curve.duration() + s(1));
         for time in [ms(250), curve.duration(), ms(100), ms(0)] {
-            animation.sample(time);
+            compiled.sample(time);
             let amount = curve.sample(time).position;
             assert!(
-                (animation.get(a).radius - (2.0 + 10.0 * amount))
-                    .abs()
+                (compiled[a.radius()] - (2.0 + 10.0 * amount)).abs()
                     < 0.0001
             );
             let expected = Point::new(amount * 100.0, amount * 50.0);
             assert!(
-                animation
-                    .model()
-                    .transform(b)
-                    .unwrap()
-                    .position
-                    .distance(expected)
-                    < 0.0001
+                compiled[b.position()].distance(expected) < 0.0001
             );
         }
     }
@@ -85,24 +78,28 @@ fn relative_helpers_use_spring_timing_and_preserve_action_start_values()
             .scale(2.0)
             .rotation(0.2),
     );
-    let mut animation = scene.compile([all([
+    let mut compiled = scene.compile([all([
         dot.shift(100.0, 50.0).spring(settings),
         dot.scale_by(0.5).spring(settings),
         dot.rotate(0.4).spring(settings),
     ])]);
-    assert_eq!(animation.duration(), curve.duration());
+    assert_eq!(compiled.duration(), curve.duration());
     for time in [ms(0), ms(250), ms(500), ms(100), ms(0)] {
-        animation.sample(time);
+        compiled.sample(time);
         let amount = curve.sample(time).position;
-        let state = *animation.model().transform(dot).unwrap();
         assert!(
-            state.position.distance(Point::new(
+            compiled[dot.position()].distance(Point::new(
                 20.0 + 100.0 * amount,
                 -10.0 + 50.0 * amount
             )) < 1e-4
         );
-        assert!((state.scale - (2.0 - amount)).abs() < 1e-4);
-        assert!((state.rotation - (0.2 + 0.4 * amount)).abs() < 1e-4);
+        assert!(
+            (compiled[dot.scale()] - (2.0 - amount)).abs() < 1e-4
+        );
+        assert!(
+            (compiled[dot.rotation()] - (0.2 + 0.4 * amount)).abs()
+                < 1e-4
+        );
     }
 }
 
@@ -113,18 +110,18 @@ fn colors_can_spring_overshoot_and_settle() {
     let spring = Spring::timed(ms(500)).bounce(0.6);
     let mut scene = Scene::new();
     let dot = scene.add(Circle::new(2.0).fill(Color::BLACK));
-    let mut animation =
+    let mut compiled =
         scene.compile([dot.fill_to(Color::WHITE).spring(spring)]);
     let mut peak = 0.0_f32;
     for time in 0..=500 {
-        animation.sample(ms(time));
-        peak = peak.max(animation.get(dot).fill.components[0]);
+        compiled.sample(ms(time));
+        peak = peak.max(compiled[dot.fill()].components[0]);
     }
     assert!(
         peak > 1.0,
         "red channel should overshoot, peaked at {peak}"
     );
-    assert_eq!(animation.get(dot).fill, Color::WHITE);
+    assert_eq!(compiled[dot.fill()], Color::WHITE);
 }
 
 #[test]
