@@ -129,3 +129,38 @@ fn a_cloned_object_adds_its_children_each_time() {
     compiled.sample(ms(0));
     assert_eq!(drawn(&mut compiled), ["5", "1", "5", "1"]);
 }
+
+#[test]
+fn objects_enter_and_exit_with_their_children_across_seeks() {
+    let mut scene = Scene::new();
+    let row = scene.add(Group::new());
+    let bar = scene.add_to(
+        row,
+        Rectangle::new(4.0, 4.0).inactive().child(Circle::new(2.0)),
+    );
+    scene.add(Circle::new(1.0));
+    // The row moves the whole time; the bar is in the scene from 1 s to
+    // 3 s.
+    let mut compiled = scene.compile([all([
+        row.position_x().to(40.0).over(s(4)).ease(ease::linear),
+        chain([wait(s(1)), bar.enter(), wait(s(2)), bar.exit()]),
+    ])]);
+    // Where the bar is drawn: it moved with the row while out.
+    let bar_x = |compiled: &CompiledScene| {
+        let mut world = compiled.model().clone();
+        world.update();
+        (world.world_transform(bar).unwrap() * Point::ZERO).x
+    };
+    assert_eq!(drawn(&mut compiled), ["1"]);
+    compiled.sample(s(2));
+    assert_eq!(drawn(&mut compiled), ["rect", "2", "1"]);
+    assert_eq!(bar_x(&compiled), 20.0);
+    compiled.sample(s(4));
+    assert_eq!(drawn(&mut compiled), ["1"]);
+    // Back into its lifetime, and back out before it.
+    compiled.sample(ms(1500));
+    assert_eq!(drawn(&mut compiled), ["rect", "2", "1"]);
+    assert_eq!(bar_x(&compiled), 15.0);
+    compiled.sample(ms(500));
+    assert_eq!(drawn(&mut compiled), ["1"]);
+}

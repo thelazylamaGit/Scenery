@@ -1,5 +1,6 @@
-//! What every node shares (a transform and an opacity, stored per node by
-//! the world), and the traits for fields several kinds share.
+//! What every node shares (a transform, an opacity and whether it is
+//! active, stored per node by the world), and the traits for fields several
+//! kinds share.
 use super::{Color, Handle, Model2d, Node2d, Point, Transform};
 use crate::{Animation, Field, Target, World, WorldObject};
 use scenery_2d::{Id, Kind};
@@ -24,6 +25,19 @@ impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for f64 {
     #[inline]
     fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
         world.model_mut().canvas_mut().opacity_mut(id)
+    }
+}
+
+/// Whether a node is active: switching it is the world's `activate` and
+/// `deactivate`.
+impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for bool {
+    #[inline]
+    fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
+        world.model().canvas().active(id)
+    }
+    #[inline]
+    fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
+        world.model_mut().canvas_mut().active_mut(id)
     }
 }
 
@@ -61,6 +75,7 @@ pub mod fields {
         rotation: f64 => new(Transform.rotation);
     );
     markers!(f64; opacity: f64 => new(f64););
+    markers!(bool; active: bool => discrete(bool););
 }
 
 /// A field of node `T`'s transform.
@@ -105,6 +120,60 @@ impl<T: Node2d> Handle<T> {
         self,
     ) -> Target<Id<T::Kind>, f64, f64, fields::opacity::Marker> {
         Target::new(self.id)
+    }
+    /// Whether the object, and everything under it, is in the scene.
+    /// Unlike an opacity of 0, an inactive object costs nothing: it isn't
+    /// drawn, and isn't recomputed when its parent moves. It keeps its
+    /// data, so coming back is cheap too.
+    pub fn active(
+        self,
+    ) -> Target<Id<T::Kind>, bool, bool, fields::active::Marker> {
+        Target::new(self.id)
+    }
+    /// Bring the object and everything under it into the scene,
+    /// instantly. Build objects that enter later with
+    /// [`inactive`](super::Object::inactive).
+    ///
+    /// Enter and exit animations are chains around `enter` and `exit`:
+    ///
+    /// ```
+    /// use motiongfx::prelude::{ms, s};
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// /// Enter and grow from nothing.
+    /// fn pop_in<T: Node2d>(object: Handle<T>) -> Animation {
+    ///     chain([object.enter(), object.scale().to(1.0).over(ms(300))])
+    /// }
+    /// /// Fade out, then leave.
+    /// fn fade_out<T: Node2d>(object: Handle<T>) -> Animation {
+    ///     chain([object.opacity().to(0.0).over(ms(300)), object.exit()])
+    /// }
+    ///
+    /// let mut scene = Scene::new();
+    /// let dot = scene.add(Circle::new(10.0).scale(0.0).inactive());
+    /// let mut compiled = scene.compile([chain([
+    ///     wait(s(1)),
+    ///     pop_in(dot),
+    ///     wait(s(1)),
+    ///     fade_out(dot),
+    /// ])]);
+    /// assert!(!compiled[dot.active()]);
+    /// compiled.sample(s(2));
+    /// assert!(compiled[dot.active()]);
+    /// compiled.sample(s(4));
+    /// assert!(!compiled[dot.active()]);
+    /// compiled.sample(s(0));
+    /// assert!(!compiled[dot.active()]);
+    /// ```
+    #[track_caller]
+    pub fn enter<M: Model2d>(self) -> Animation<M> {
+        self.active().set(true)
+    }
+    /// Take the object and everything under it out of the scene,
+    /// instantly. See [`enter`](Self::enter).
+    #[track_caller]
+    pub fn exit<M: Model2d>(self) -> Animation<M> {
+        self.active().set(false)
     }
     /// Move by `(x, y)` from wherever the object is when this starts.
     #[track_caller]

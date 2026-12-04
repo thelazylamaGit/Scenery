@@ -112,6 +112,8 @@ pub struct Spawn<T: Node2d> {
     pub transform: Transform,
     /// 0 (invisible) to 1 (opaque), multiplied by the parent's.
     pub opacity: f64,
+    /// Whether it, and everything under it, starts in the scene.
+    pub active: bool,
 }
 
 // By hand: deriving would require the marker `T` to be `Clone` and
@@ -122,6 +124,7 @@ impl<T: Node2d> Clone for Spawn<T> {
             kind: self.kind.clone(),
             transform: self.transform,
             opacity: self.opacity,
+            active: self.active,
         }
     }
 }
@@ -138,17 +141,19 @@ where
             .field("kind", &self.kind)
             .field("transform", &self.transform)
             .field("opacity", &self.opacity)
+            .field("active", &self.active)
             .finish()
     }
 }
 
 impl<T: Node2d> Spawn<T> {
-    /// `kind` at the origin, unscaled, unrotated and opaque.
+    /// `kind` at the origin, unscaled, unrotated, opaque and active.
     pub(crate) fn object<M: Model2d>(kind: T::Kind) -> Object<T, M> {
         Object::new(Self {
             kind,
             transform: Transform::IDENTITY,
             opacity: 1.0,
+            active: true,
         })
     }
 }
@@ -157,7 +162,7 @@ impl<T: Node2d, M: Model2d> Insert<Scene<M>> for Spawn<T> {
     type Output = Handle<T>;
     /// Adds the node last among its siblings, so it draws after
     /// everything added before it under the same parent, with its
-    /// transform and opacity in the same step.
+    /// transform, opacity and visibility in the same step.
     #[track_caller]
     fn insert(
         self,
@@ -168,6 +173,7 @@ impl<T: Node2d, M: Model2d> Insert<Scene<M>> for Spawn<T> {
             object: self.kind,
             transform: self.transform,
             opacity: self.opacity,
+            active: self.active,
         };
         Handle::new(
             placed.insert(scene.model_mut().canvas_mut(), parent),
@@ -214,6 +220,21 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
             motiongfx::path!(Spawn::<T>.opacity),
             |handle| handle.opacity().into(),
         )
+    }
+    /// Set whether it, and everything under it, is in the scene: fixed,
+    /// or a source to follow. See [`Handle::enter`] for objects that enter
+    /// and exit on the timeline.
+    pub fn active(self, value: impl Into<Input<M, bool>>) -> Self {
+        self.property(
+            value,
+            motiongfx::path!(Spawn::<T>.active),
+            |handle| handle.active().into(),
+        )
+    }
+    /// Start out of the scene, for an object that enters later with
+    /// [`Handle::enter`].
+    pub fn inactive(self) -> Self {
+        self.active(false)
     }
 }
 
