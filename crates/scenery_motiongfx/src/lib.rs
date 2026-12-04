@@ -12,6 +12,7 @@
 
 #[cfg(feature = "audio")]
 pub mod audio;
+pub mod canvas;
 
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;

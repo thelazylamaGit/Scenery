@@ -18,6 +18,12 @@ cpal = ["audio", "scenery_audio/cpal"]
 # `diagnostics` reports dropped overlapping clips, turned into errors.
 motiongfx = { workspace = true, features = ["std", "diagnostics"] }
 scenery_audio = { workspace = true, optional = true }
+# The 2D objects of `canvas`.
+scenery_2d = { workspace = true }
+scenery_render = { workspace = true }
+peniko = { workspace = true, features = ["std"] }
+peniko_motiongfx = { workspace = true }
+kurbo = "0.13"
 
 [lints]
 workspace = true

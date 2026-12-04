@@ -746,6 +746,12 @@ impl<M: 'static> CompiledScene<M> {
     pub fn model(&self) -> &M {
         self.world.model()
     }
+    /// The model, mutably, for work a sample leaves to the model, such as
+    /// bringing a 2D world's transforms up to date. Changing animated
+    /// fields here would be overwritten by the next sample.
+    pub(crate) fn model_mut(&mut self) -> &mut M {
+        self.world.model_mut()
+    }
     /// How long the animation runs.
     pub fn duration(&self) -> Duration {
         self.timeline.tracks()[0].duration()

@@ -1,0 +1,133 @@
+//! 2D objects to animate: rectangles, circles, triangles, chevrons, lines,
+//! paths, text and the camera, stored in a [`scenery_2d::World`].
+//!
+//! Build objects with their constructors and setters (`Circle::new(10.0)
+//! .fill(..)`), add them to a [`Scene`], and animate the fields their
+//! [`Handle`]s return. Each setter takes a fixed value or a signal,
+//! computed value or property to follow:
+//!
+//! ```
+//! use motiongfx::prelude::{ease, ms};
+//! use scenery_motiongfx::canvas::prelude::*;
+//!
+//! let radius = signal(10.0);
+//! let mut scene = Scene::new();
+//! let circle = scene.add(Circle::new(&radius)
+//!     .position(radius.map(|r| (r * 2.0, 0.0))));
+//! let mut animation = scene.compile([radius.to(20.0).ease(ease::linear)]);
+//! animation.sample(ms(500));
+//! assert_eq!(animation.get(circle).radius, 15.0);
+//! let world = animation.model();
+//! assert_eq!(world.transform(circle.id()).unwrap().position, Point::new(30.0, 0.0));
+//! ```
+//!
+//! Every object but the camera is a node of the world's hierarchy, with a
+//! transform and an opacity of its own; `relative_to` makes one a child of
+//! another. [`Painter`] brings a sampled world up to date and paints it;
+//! [`PaintedScene`] makes a compiled scene a `scenery_render::Movie`.
+
+pub use kurbo::{
+    Affine, BezPath, Cap, Join, Point, Rect, Size, Vec2,
+};
+pub use peniko::Color;
+pub use scenery_2d::scenery_text::{
+    FontStyle, FontWeight, SelectionError, TextAlign, TextRange,
+};
+pub use scenery_2d::{LineTip, NodeId, Transform, anchor};
+
+/// A 2D scene being built: add objects, then `compile` it with its
+/// animations.
+///
+/// ```
+/// use motiongfx::prelude::ms;
+/// use scenery_motiongfx::canvas::{Circle, Scene, colors};
+///
+/// let mut scene = Scene::new();
+/// let dot = scene.add(Circle::new(10.0));
+/// let mut animation = scene.compile([
+///     dot.position_x().to(100.0).over(ms(500)),
+///     dot.fill_to(colors::ORANGE),
+/// ]);
+/// animation.sample(ms(250));
+/// ```
+pub type Scene = crate::Scene<scenery_2d::World>;
+/// One animation in a 2D scene: a change, group or wait. Pass a list of
+/// them to `scene.compile(..)`, or combine them with `chain`/`all`/`any`/
+/// `flow`.
+pub type Animation = crate::Animation<scenery_2d::World>;
+/// The result of `scene.compile(..)`: the scene with its baked timeline,
+/// ready to sample at any time.
+pub type CompiledScene = crate::CompiledScene<scenery_2d::World>;
+/// A value calculated from signals or other values in a 2D scene, such as
+/// `Computed<f64>`; `M` is the scene's model.
+pub type Computed<T, M = scenery_2d::World> =
+    crate::Computed<crate::World<M>, T>;
+
+/// A model that contains a 2D world. [`scenery_2d::World`] is one; a model
+/// that combines 2D with other kinds of objects implements this to expose
+/// its world, and can then use every 2D object.
+pub trait Model2d: 'static {
+    /// The 2D objects.
+    fn canvas(&self) -> &scenery_2d::World;
+    /// The 2D objects, mutably.
+    fn canvas_mut(&mut self) -> &mut scenery_2d::World;
+}
+
+impl Model2d for scenery_2d::World {
+    fn canvas(&self) -> &scenery_2d::World {
+        self
+    }
+    fn canvas_mut(&mut self) -> &mut scenery_2d::World {
+        self
+    }
+}
+
+mod background;
+mod camera;
+mod chevron;
+mod circle;
+pub mod colors;
+pub mod fields;
+mod handle;
+mod input;
+mod line;
+mod node;
+mod object;
+mod paint;
+mod path;
+mod rectangle;
+mod style;
+mod text;
+mod triangle;
+
+pub use camera::{Camera, CameraId};
+pub use chevron::Chevron;
+pub use circle::Circle;
+pub use handle::{Handle, Node2d, Object2d};
+pub use line::Line;
+pub use node::{Fillable, Strokable};
+pub use object::{Object, Spawn};
+pub use paint::{PaintedScene, Painter};
+pub use path::Path;
+pub use rectangle::Rectangle;
+pub use style::ApplyStyle;
+pub use text::{
+    SelectionId, SelectionProperty, SelectionTargetError, Text,
+    TextSelection, TextSelectionHandle, TextStyle,
+};
+pub use triangle::Triangle;
+
+/// The types most 2D scenes use: `use scenery_motiongfx::canvas::prelude::*;`.
+pub mod prelude {
+    pub use super::{
+        Animation, Camera, Cap, Chevron, Circle, Color,
+        CompiledScene, Fillable, FontStyle, FontWeight, Handle, Join,
+        Line, LineTip, Model2d, Node2d, Path, Point, Rectangle,
+        Scene, Size, Strokable, Text, TextAlign, TextStyle, Triangle,
+        Vec2,
+    };
+    pub use crate::{
+        Input, Spring, all, any, chain, computed, flow, marker,
+        signal, wait,
+    };
+}

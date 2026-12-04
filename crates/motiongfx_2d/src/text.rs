@@ -6,19 +6,9 @@ use crate::{
     TextSelectionId,
 };
 use crate::{DrawObject, Model2d};
-use motiongfx::prelude::Interpolation;
 use std::sync::Arc;
 
-/// The interpolation marker for `scenery_text`'s types, which the orphan
-/// rule requires since neither the trait nor the types are this crate's.
-enum TextInterp {}
-
-impl Interpolation<TextInterp> for FontWeight {
-    fn interp(a: &Self, b: &Self, t: f32) -> Self {
-        let (a, b) = (a.value(), b.value());
-        Self::new(a + (b - a) * f64::from(t))
-    }
-}
+// `FontWeight` interpolates through `scenery_motiongfx::canvas`'s impl.
 
 /// Which side of a text block its position anchors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

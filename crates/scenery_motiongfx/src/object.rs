@@ -111,19 +111,25 @@ impl<T: SceneObject<M>, M: 'static> ObjectDefinition<T, M> {
     }
     /// Set the field at `path` from `value`. A fixed value becomes initial
     /// state; a signal, computed value or property binds the field when the
-    /// object is added. Setting a field again replaces the earlier input.
-    pub fn property<I, V>(
+    /// object is added, through the property `target` returns for its
+    /// handle. Setting a field again replaces the earlier input.
+    ///
+    /// The target's state `S` may differ from `T`: a builder can hold
+    /// several parts of an object that the model stores apart, such as a
+    /// shape and its transform.
+    pub fn property<I, S, V>(
         mut self,
         value: Input<M, V>,
         path: Path<T, V>,
-        target: impl Fn(T::Handle) -> Property<I, T, V> + ThreadSafe,
+        target: impl Fn(T::Handle) -> Property<I, S, V> + ThreadSafe,
     ) -> Self
     where
         T: 'static,
         T::Handle: Copy,
         I: SubjectId,
+        S: 'static,
         V: Clone + PartialEq + ThreadSafe,
-        World<M>: SubjectSource<I, T>,
+        World<M>: SubjectSource<I, S>,
     {
         if let Input::Fixed(value) = value {
             self.bindings.retain(|(previous, _)| {

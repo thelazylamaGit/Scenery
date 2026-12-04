@@ -1,0 +1,192 @@
+//! What every node shares (a transform and an opacity, stored per node by
+//! the world), and the traits for fields several kinds share.
+use super::{Color, Handle, Model2d, Node2d, Point, Transform};
+use crate::{Animation, Field, Target, World, WorldObject};
+use scenery_2d::{Id, Kind};
+
+impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for Transform {
+    fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
+        world.model().canvas().transform(id)
+    }
+    fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
+        world.model_mut().canvas_mut().transform_mut(id)
+    }
+}
+
+/// A node's own opacity.
+impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for f64 {
+    fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
+        world.model().canvas().opacity(id)
+    }
+    fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
+        world.model_mut().canvas_mut().opacity_mut(id)
+    }
+}
+
+// Declares field markers whose state is `$state`, in `pub mod $name`s.
+// `$method` is `new` (smooth) or `discrete`.
+macro_rules! markers {
+    ($state:ty; $($name:ident: $value:ty => $method:ident($($path:tt)+);)*) => {
+        $(
+        #[doc = concat!("The `", stringify!($name), "` field.")]
+        pub mod $name {
+            #[allow(unused_imports, reason = "used by some fields only")]
+            use super::*;
+            #[doc = concat!("Identifies the `", stringify!($name), "` field.")]
+            pub struct Marker;
+            impl $crate::Field<$state, $value> for Marker {
+                fn property<I: Copy>(id: I) -> $crate::Property<I, $state, $value> {
+                    $crate::Property::$method(id, motiongfx::path!($($path)+))
+                }
+            }
+        }
+        )*
+    };
+}
+pub(crate) use markers;
+
+/// The fields every node has, shared by every kind.
+pub mod fields {
+    use super::Transform;
+    use kurbo::Point;
+    markers!(Transform;
+        position: Point => new(Transform.position);
+        position_x: f64 => new(Transform.position.x);
+        position_y: f64 => new(Transform.position.y);
+        scale: f64 => new(Transform.scale);
+        rotation: f64 => new(Transform.rotation);
+    );
+    markers!(f64; opacity: f64 => new(f64););
+}
+
+/// A field of node `T`'s transform.
+type TransformField<T, V, F> =
+    Target<Id<<T as Node2d>::Kind>, Transform, V, F>;
+
+/// Methods of every node's handle.
+impl<T: Node2d> Handle<T> {
+    /// The position, in canvas units (y up); an offset in the parent's
+    /// frame under a parent.
+    pub fn position(
+        self,
+    ) -> TransformField<T, Point, fields::position::Marker> {
+        Target::new(self.id)
+    }
+    /// The position's x.
+    pub fn position_x(
+        self,
+    ) -> TransformField<T, f64, fields::position_x::Marker> {
+        Target::new(self.id)
+    }
+    /// The position's y (up is positive).
+    pub fn position_y(
+        self,
+    ) -> TransformField<T, f64, fields::position_y::Marker> {
+        Target::new(self.id)
+    }
+    /// The uniform scale; 1 is normal size.
+    pub fn scale(
+        self,
+    ) -> TransformField<T, f64, fields::scale::Marker> {
+        Target::new(self.id)
+    }
+    /// The rotation in radians, counterclockwise.
+    pub fn rotation(
+        self,
+    ) -> TransformField<T, f64, fields::rotation::Marker> {
+        Target::new(self.id)
+    }
+    /// 0 (invisible) to 1 (opaque); children are multiplied by it.
+    pub fn opacity(
+        self,
+    ) -> Target<Id<T::Kind>, f64, f64, fields::opacity::Marker> {
+        Target::new(self.id)
+    }
+    /// Move by `(x, y)` from wherever the object is when this starts.
+    #[track_caller]
+    pub fn shift<M: Model2d>(self, x: f64, y: f64) -> Animation<M> {
+        self.position().offset((x, y))
+    }
+    /// Move horizontally by `x`.
+    #[track_caller]
+    pub fn shift_x<M: Model2d>(self, x: f64) -> Animation<M> {
+        self.position_x().offset(x)
+    }
+    /// Move vertically by `y` (up is positive).
+    #[track_caller]
+    pub fn shift_y<M: Model2d>(self, y: f64) -> Animation<M> {
+        self.position_y().offset(y)
+    }
+    /// Scale by `factor` relative to the current scale.
+    #[track_caller]
+    pub fn scale_by<M: Model2d>(self, factor: f64) -> Animation<M> {
+        self.scale().multiply(factor)
+    }
+    /// Rotate by `angle` radians, counterclockwise.
+    #[track_caller]
+    pub fn rotate<M: Model2d>(self, angle: f64) -> Animation<M> {
+        self.rotation().offset(angle)
+    }
+}
+
+/// A field of node `T`'s kind.
+type KindField<T, V, F> =
+    Target<Id<<T as Node2d>::Kind>, <T as Node2d>::Kind, V, F>;
+
+/// Objects with a fill colour: closed shapes and text. Their handles have
+/// `fill()`, `fill_to(..)` and `set_fill(..)`.
+pub trait Fillable: Node2d {
+    /// Marker for the fill field.
+    type Fill: Field<Self::Kind, Color>;
+}
+
+/// Methods of every [`Fillable`] object's handle.
+impl<T: Fillable> Handle<T> {
+    /// The fill colour.
+    pub fn fill(self) -> KindField<T, Color, T::Fill> {
+        Target::new(self.id)
+    }
+    /// Animate the fill colour to `color`.
+    #[track_caller]
+    pub fn fill_to<M: Model2d>(
+        self,
+        color: impl Into<Color>,
+    ) -> Animation<M>
+    where
+        T::Kind: WorldObject<Id<T::Kind>, M>,
+    {
+        self.fill().to(color)
+    }
+    /// Change the fill colour instantly.
+    #[track_caller]
+    pub fn set_fill<M: Model2d>(
+        self,
+        color: impl Into<Color>,
+    ) -> Animation<M>
+    where
+        T::Kind: WorldObject<Id<T::Kind>, M>,
+    {
+        self.fill().set(color)
+    }
+}
+
+/// Objects with an outline: shapes, lines, paths and text. Their handles
+/// have `stroke()` and `stroke_width()`.
+pub trait Strokable: Node2d {
+    /// Marker for the stroke colour field.
+    type Stroke: Field<Self::Kind, Color>;
+    /// Marker for the stroke width field.
+    type StrokeWidth: Field<Self::Kind, f64>;
+}
+
+/// Methods of every [`Strokable`] object's handle.
+impl<T: Strokable> Handle<T> {
+    /// The outline colour.
+    pub fn stroke(self) -> KindField<T, Color, T::Stroke> {
+        Target::new(self.id)
+    }
+    /// The outline width in canvas units.
+    pub fn stroke_width(self) -> KindField<T, f64, T::StrokeWidth> {
+        Target::new(self.id)
+    }
+}
