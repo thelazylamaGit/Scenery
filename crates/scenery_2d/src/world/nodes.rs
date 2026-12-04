@@ -49,7 +49,8 @@ impl Nodes {
         self.shown.push(true);
         self.world.push(Affine::IDENTITY);
         self.total_opacity.push(1.0);
-        self.touch(row);
+        self.changes.add_row(row);
+        self.moved.add_row(row);
     }
 
     /// Marks `row` written: changed for consumers, and for `update` to

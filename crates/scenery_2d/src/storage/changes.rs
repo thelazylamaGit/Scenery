@@ -10,14 +10,25 @@ pub struct Changes {
 }
 
 impl Changes {
+    /// Makes room for new row `row` and marks it changed. Growing only
+    /// here keeps [`set`](Self::set), which every sampled write calls,
+    /// small enough to inline.
+    pub fn add_row(&mut self, row: u32) {
+        let words = (row / 64) as usize + 1;
+        if words > self.words.len() {
+            self.words.resize(words, 0);
+        }
+        self.set(row);
+    }
+
     /// Marks `row` changed.
+    ///
+    /// # Panics
+    ///
+    /// If `row` was never added with [`add_row`](Self::add_row).
     #[inline]
     pub fn set(&mut self, row: u32) {
-        let word = (row / 64) as usize;
-        if word >= self.words.len() {
-            self.words.resize(word + 1, 0);
-        }
-        self.words[word] |= 1 << (row % 64);
+        self.words[(row / 64) as usize] |= 1 << (row % 64);
         self.any = true;
     }
 
@@ -51,8 +62,8 @@ mod tests {
     fn records_rows_until_cleared() {
         let mut changes = Changes::default();
         assert!(!changes.any());
-        changes.set(3);
-        changes.set(130);
+        changes.add_row(3);
+        changes.add_row(130);
         assert!(changes.any());
         assert!(changes.contains(3) && changes.contains(130));
         assert!(!changes.contains(4) && !changes.contains(1000));

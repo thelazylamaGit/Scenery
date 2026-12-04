@@ -123,6 +123,9 @@ macro_rules! stored_in {
                     kinds.$table.push(node, value),
                 )
             }
+            // Inlined: every sampled write of a kind's field goes
+            // through `get_mut`.
+            #[inline]
             fn get(
                 kinds: &crate::kinds::Kinds,
                 draws: crate::kinds::Draws,
@@ -134,6 +137,7 @@ macro_rules! stored_in {
                     _ => None,
                 }
             }
+            #[inline]
             fn get_mut(
                 kinds: &mut crate::kinds::Kinds,
                 draws: crate::kinds::Draws,

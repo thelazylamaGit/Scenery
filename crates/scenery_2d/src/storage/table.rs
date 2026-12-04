@@ -30,7 +30,7 @@ impl<T> Table<T> {
             .expect("a table holds fewer than 2^32 rows");
         self.rows.push(value);
         self.nodes.push(node);
-        self.changes.set(row);
+        self.changes.add_row(row);
         row
     }
 

@@ -104,24 +104,25 @@ impl Painter {
                     local,
                     opacity,
                 ),
+                // `update` composed these objects' transforms already.
                 Draws::Circle(at) => shapes::circle(
                     sink,
                     kinds.circles.get(at),
-                    base * local.affine(),
+                    screen * *object.world,
                     opacity,
                 ),
                 Draws::Triangle(at) => shapes::triangle(
                     sink,
                     &mut self.triangles[at as usize],
                     kinds.triangles.get(at),
-                    base * local.affine(),
+                    screen * *object.world,
                     opacity,
                 ),
                 Draws::Chevron(at) => shapes::chevron(
                     sink,
                     &mut self.chevrons[at as usize],
                     kinds.chevrons.get(at),
-                    base * local.affine(),
+                    screen * *object.world,
                     opacity,
                 ),
                 Draws::Path(at) => path::path(

@@ -107,6 +107,8 @@ pub(crate) struct Drawn<'w> {
     pub parent: Option<&'w Affine>,
     /// The object's transform relative to its parent.
     pub local: &'w Transform,
+    /// The object's own world transform: the parent's, then `local`.
+    pub world: &'w Affine,
     /// The opacity it draws with, its ancestors' included.
     pub opacity: f64,
 }
@@ -251,6 +253,7 @@ impl World {
                     &nodes.world[self.tree.row_of(parent) as usize]
                 }),
                 local: &nodes.local[r],
+                world: &nodes.world[r],
                 opacity: nodes.total_opacity[r],
             }
         })

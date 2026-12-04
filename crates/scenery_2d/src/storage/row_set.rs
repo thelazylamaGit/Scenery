@@ -10,18 +10,29 @@ pub(crate) struct RowSet {
 }
 
 impl RowSet {
+    /// Makes room for new row `row` and adds it. Growing only here keeps
+    /// [`insert`](Self::insert), which every sampled write calls, small
+    /// enough to inline.
+    pub fn add_row(&mut self, row: u32) {
+        let words = (row / 64) as usize + 1;
+        if words > self.words.len() {
+            self.words.resize(words, 0);
+        }
+        self.insert(row);
+    }
+
     /// Adds `row`.
+    ///
+    /// # Panics
+    ///
+    /// If `row` was never added with [`add_row`](Self::add_row).
     #[inline]
     pub fn insert(&mut self, row: u32) {
-        let word = (row / 64) as usize;
-        if word >= self.words.len() {
-            self.words.resize(word + 1, 0);
-        }
+        let word = &mut self.words[(row / 64) as usize];
         let bit = 1 << (row % 64);
-        if self.words[word] & bit == 0 {
-            self.words[word] |= bit;
-            self.len += 1;
-        }
+        // Branchless: writes repeat on the same rows every frame.
+        self.len += u32::from(*word & bit == 0);
+        *word |= bit;
     }
 
     fn take(&mut self, row: u32) -> bool {
@@ -97,8 +108,8 @@ mod tests {
     #[test]
     fn counts_and_drains_in_order() {
         let mut set = RowSet::default();
-        set.insert(130);
-        set.insert(3);
+        set.add_row(130);
+        set.add_row(3);
         set.insert(3);
         assert_eq!(set.len(), 2);
         assert_eq!(drained(&mut set), [3, 130]);
@@ -109,8 +120,8 @@ mod tests {
     #[test]
     fn follows_rows_through_swap_removal() {
         let mut set = RowSet::default();
-        set.insert(2);
-        set.insert(9);
+        set.add_row(2);
+        set.add_row(9);
         // Row 2 goes and row 9 (the last) takes its place.
         set.swap_remove(2, 9);
         assert_eq!(drained(&mut set), [2]);
