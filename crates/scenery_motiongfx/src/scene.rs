@@ -654,7 +654,6 @@ impl<M: 'static> Scene<M> {
         timeline.bake_actions(&registry, &self.world);
         let mut animation = CompiledScene {
             world: self.world,
-            registry,
             timeline,
             bindings: self.bindings,
             markers,
@@ -702,7 +701,6 @@ fn overlaps(
 /// forwards or backwards. Renderers draw [`model`](Self::model).
 pub struct CompiledScene<M> {
     world: World<M>,
-    registry: Registry,
     timeline: Timeline<World<M>>,
     bindings: BindingPlan<World<M>>,
     markers: Markers,
@@ -886,8 +884,7 @@ impl<M: 'static> CompiledScene<M> {
         self.timeline.set_target_time(time);
         self.world.time = self.timeline.target_time();
         self.timeline.queue_actions();
-        self.timeline
-            .sample_queued_actions(&self.registry, &mut self.world);
+        self.timeline.sample_queued_actions(&mut self.world);
         let time_changed = self.world.time != previous;
         self.bindings.evaluate(
             &mut self.world,

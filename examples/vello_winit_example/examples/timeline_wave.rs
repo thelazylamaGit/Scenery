@@ -64,7 +64,7 @@ impl SubjectSource<usize, WaveState> for World {
     }
 }
 
-fn build_timeline(world: &World) -> (Registry, Timeline<World>) {
+fn build_timeline(world: &World) -> Timeline<World> {
     let mut registry = Registry::new();
     let mut b = registry.create_builder::<World>();
 
@@ -127,7 +127,7 @@ fn build_timeline(world: &World) -> (Registry, Timeline<World>) {
     .compile();
     let mut timeline = b.compile(track);
     timeline.bake_actions(&registry, world);
-    (registry, timeline)
+    timeline
 }
 
 /// All procedural math is here. Time only enters through MotionGfx's
@@ -141,7 +141,6 @@ fn wave_point(state: &WaveState, size: Size, fraction: f64) -> Point {
 
 struct TimelineWave {
     world: World,
-    registry: Registry,
     timeline: Timeline<World>,
     size: Size,
     path: BezPath,
@@ -154,10 +153,9 @@ struct TimelineWave {
 impl TimelineWave {
     fn new() -> Self {
         let world = World::default();
-        let (registry, timeline) = build_timeline(&world);
+        let timeline = build_timeline(&world);
         Self {
             world,
-            registry,
             timeline,
             size: Size::new(900.0, 420.0),
             // Reserve once. Rebuilding geometry retains this allocation.
@@ -197,10 +195,7 @@ impl VelloDemo for TimelineWave {
         if self.last_sample != Some((playback.time, self.size)) {
             self.timeline.set_target_time(playback.time);
             self.timeline.queue_actions();
-            self.timeline.sample_queued_actions(
-                &self.registry,
-                &mut self.world,
-            );
+            self.timeline.sample_queued_actions(&mut self.world);
 
             self.path.truncate(0); // Clear elements, retain capacity.
             self.path.move_to(wave_point(
@@ -285,8 +280,7 @@ mod tests {
         demo.timeline
             .set_target_time(Duration::from_secs_f64(seconds));
         demo.timeline.queue_actions();
-        demo.timeline
-            .sample_queued_actions(&demo.registry, &mut demo.world);
+        demo.timeline.sample_queued_actions(&mut demo.world);
         demo.world.wave
     }
 

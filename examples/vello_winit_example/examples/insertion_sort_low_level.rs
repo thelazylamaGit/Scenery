@@ -85,7 +85,7 @@ impl SubjectSource<usize, Bar> for World {
     }
 }
 
-fn build_timeline(world: &World) -> (Registry, Timeline<World>) {
+fn build_timeline(world: &World) -> Timeline<World> {
     let mut registry = Registry::new();
     let mut b = registry.create_builder::<World>();
     // The world stays in insertion order. Only this list of (value, ID)
@@ -122,12 +122,11 @@ fn build_timeline(world: &World) -> (Registry, Timeline<World>) {
     passes.push(TrackFragment::silent(HOLD));
     let mut timeline = b.compile(passes.ord_chain().compile());
     timeline.bake_actions(&registry, world);
-    (registry, timeline)
+    timeline
 }
 
 struct InsertionSort {
     world: World,
-    registry: Registry,
     timeline: Timeline<World>,
     size: Size,
     fill: Color,
@@ -136,10 +135,9 @@ struct InsertionSort {
 impl InsertionSort {
     fn new() -> Self {
         let world = World::new(&VALUES);
-        let (registry, timeline) = build_timeline(&world);
+        let timeline = build_timeline(&world);
         Self {
             world,
-            registry,
             timeline,
             size: Size::new(WIDTH, HEIGHT),
             // The original --cc-blue fallback, #89b4fa.
@@ -172,8 +170,7 @@ impl VelloDemo for InsertionSort {
     ) {
         self.timeline.set_target_time(playback.time);
         self.timeline.queue_actions();
-        self.timeline
-            .sample_queued_actions(&self.registry, &mut self.world);
+        self.timeline.sample_queued_actions(&mut self.world);
 
         // Canvas Commons uses centered coordinates. Preserve those while
         // fitting the entire illustration into the available viewport.
@@ -256,13 +253,12 @@ mod tests {
 
     fn sample(
         world: &mut World,
-        registry: &Registry,
         timeline: &mut Timeline<World>,
         time: Duration,
     ) {
         timeline.set_target_time(time);
         timeline.queue_actions();
-        timeline.sample_queued_actions(registry, world);
+        timeline.sample_queued_actions(world);
     }
 
     fn assert_order(world: &World, expected_ids: &[usize]) {
@@ -279,7 +275,7 @@ mod tests {
     #[test]
     fn matches_each_insertion_pass_and_source_duration() {
         let mut world = World::new(&VALUES);
-        let (registry, mut timeline) = build_timeline(&world);
+        let mut timeline = build_timeline(&world);
         assert_eq!(timeline.tracks()[0].duration(), ms(2600));
         assert_order(&world, &[0, 1, 2, 3, 4, 5]);
         for (pass, expected) in [
@@ -294,41 +290,34 @@ mod tests {
         {
             sample(
                 &mut world,
-                &registry,
                 &mut timeline,
                 ms((pass as u64 + 1) * 400),
             );
             assert_order(&world, expected);
         }
-        sample(&mut world, &registry, &mut timeline, ms(2600));
+        sample(&mut world, &mut timeline, ms(2600));
         assert_order(&world, &[3, 1, 5, 0, 4, 2]);
         // The final 600ms is a real hold, and seeking restores seeds.
-        sample(&mut world, &registry, &mut timeline, ms(2100));
+        sample(&mut world, &mut timeline, ms(2100));
         assert_order(&world, &[3, 1, 5, 0, 4, 2]);
-        sample(&mut world, &registry, &mut timeline, Duration::ZERO);
+        sample(&mut world, &mut timeline, Duration::ZERO);
         assert_order(&world, &[0, 1, 2, 3, 4, 5]);
     }
 
     #[test]
     fn eased_midpoints_are_reproducible_when_seeking_backward() {
         let mut world = World::new(&VALUES);
-        let (registry, mut timeline) = build_timeline(&world);
-        sample(&mut world, &registry, &mut timeline, ms(200));
+        let mut timeline = build_timeline(&world);
+        sample(&mut world, &mut timeline, ms(200));
         assert!((world.bars[0].x + 180.0).abs() < 1e-4);
         assert!((world.bars[1].x + 180.0).abs() < 1e-4);
         for time in
             [ms(2600), ms(1400), ms(200), ms(1000), Duration::ZERO]
         {
-            sample(&mut world, &registry, &mut timeline, time);
+            sample(&mut world, &mut timeline, time);
             let mut fresh = World::new(&VALUES);
-            let (fresh_registry, mut fresh_timeline) =
-                build_timeline(&fresh);
-            sample(
-                &mut fresh,
-                &fresh_registry,
-                &mut fresh_timeline,
-                time,
-            );
+            let mut fresh_timeline = build_timeline(&fresh);
+            sample(&mut fresh, &mut fresh_timeline, time);
             for (a, b) in world.bars.iter().zip(&fresh.bars) {
                 assert!((a.x - b.x).abs() < 1e-4);
             }
@@ -338,9 +327,9 @@ mod tests {
     #[test]
     fn equal_values_preserve_their_original_id_order() {
         let mut world = World::new(&[2, 1, 2, 1]);
-        let (registry, mut timeline) = build_timeline(&world);
+        let mut timeline = build_timeline(&world);
         let end = timeline.tracks()[0].duration();
-        sample(&mut world, &registry, &mut timeline, end);
+        sample(&mut world, &mut timeline, end);
         assert_order(&world, &[1, 3, 0, 2]);
     }
 }

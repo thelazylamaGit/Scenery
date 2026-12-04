@@ -762,7 +762,9 @@ kind with no node tree and no removal, so building on it would mean doing
 the work twice.
 
 Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`), as are
-5b (the clip index, `efa8006`) and 7 ([render.md](render.md): the display
+5 (samplers resolved at bake, fork `ab7cc2d`; measured in
+[scenery-integration.md](scenery-integration.md)), 5b (the clip index,
+`efa8006`) and 7 ([render.md](render.md): the display
 list, its backends, and the wgpu backend as both hosts' default). Phase 8
 storage and Text are implemented; remaining exit criteria and measurements
 are in [scenery-2d.md](scenery-2d.md). Per-glyph colours, transforms and
