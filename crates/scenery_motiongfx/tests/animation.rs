@@ -6,7 +6,7 @@ use motiongfx::prelude::*;
 use scenery_motiongfx::{
     Animation, AnimationError, AnimationErrorKind, CompileError,
     Property, Scene, Spring, World, all, any, chain, event, flow,
-    marker, signal, wait,
+    marker, signal, spring::presets, wait,
 };
 use std::time::Duration;
 
@@ -334,8 +334,8 @@ fn signals_register_when_compiled_and_can_spring() {
 fn every_problem_is_reported_with_its_location() {
     let line = line!();
     let result = scene().try_compile([
-        caption().to("b".to_string()).spring(Spring::physical()),
-        x(0).to(1.0).spring(Spring::physical().mass(-1.0)),
+        caption().to("b".to_string()).spring(presets::SNAPPY),
+        x(0).to(1.0).spring(Spring::physical(-1.0)),
     ]);
     let Err(CompileError::Animation(errors)) = result else {
         panic!("expected animation errors");
@@ -378,21 +378,23 @@ fn timing_on_a_wait_panics_where_it_is_written() {
 #[should_panic(expected = "a spring sets its own timing")]
 fn tween_timing_after_a_spring_panics() {
     let _: Animation<Items> =
-        x(0).to(1.0).spring(Spring::physical()).over(ms(1));
+        x(0).to(1.0).spring(Spring::physical(170.0)).over(ms(1));
 }
 
 #[test]
 #[should_panic(expected = "a spring sets its own timing")]
 fn a_spring_after_tween_timing_panics() {
-    let _: Animation<Items> =
-        x(0).to(1.0).ease(ease::linear).spring(Spring::physical());
+    let _: Animation<Items> = x(0)
+        .to(1.0)
+        .ease(ease::linear)
+        .spring(Spring::physical(170.0));
 }
 
 #[test]
 #[should_panic(expected = "a spring sets its own timing")]
 fn a_spring_after_an_instant_set_panics() {
     let _: Animation<Items> =
-        x(0).set(1.0).spring(Spring::physical());
+        x(0).set(1.0).spring(Spring::physical(170.0));
 }
 
 #[test]
@@ -400,7 +402,7 @@ fn a_spring_after_an_instant_set_panics() {
 fn compile_panics_with_the_location() {
     scene().compile([caption()
         .to("b".to_string())
-        .spring(Spring::physical())]);
+        .spring(Spring::physical(170.0))]);
 }
 
 /// Every animation stores only what its case needs; this catches a

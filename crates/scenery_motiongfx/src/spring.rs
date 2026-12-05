@@ -1,8 +1,10 @@
-//! Spring settings, re-exported from core. Pass one to
+//! Spring settings and presets, re-exported from core. Pass one to
 //! [`Animation::spring`](crate::Animation::spring) to animate a change with
-//! a spring instead of a tween.
+//! a spring instead of a tween:
+//! `circle.scale().to(1.5).spring(presets::BOUNCY)`.
 pub use motiongfx::spring::{
     Spring, SpringCurve, SpringError, SpringSample, SpringValue,
+    presets,
 };
 
 /// Spring curves prepared while compiling, shared by every action with the
@@ -54,7 +56,7 @@ mod tests {
     #[test]
     fn equal_settings_share_one_curve() {
         let mut springs = SpringCurves::default();
-        let settings = Spring::physical().damping(6.0).into();
+        let settings = Spring::physical(100.0).bounce(0.7).into();
         let first = springs.prepare(settings).unwrap();
         assert_eq!(springs.prepare(settings).unwrap(), first);
         assert_eq!(springs.recent.len(), 1);
@@ -65,9 +67,8 @@ mod tests {
     fn only_recent_settings_are_kept() {
         let mut springs = SpringCurves::default();
         for stiffness in 1..=40 {
-            let settings = Spring::physical()
-                .stiffness(f64::from(stiffness))
-                .into();
+            let settings =
+                Spring::physical(f64::from(stiffness)).into();
             springs.prepare(settings).unwrap();
         }
         assert_eq!(springs.recent.len(), SpringCurves::CAPACITY);
@@ -76,7 +77,7 @@ mod tests {
     #[test]
     fn invalid_settings_fail_every_time() {
         let mut springs = SpringCurves::default();
-        let settings = Spring::physical().mass(0.0).into();
+        let settings = Spring::physical(0.0).into();
         assert!(springs.prepare(settings).is_err());
         assert!(springs.prepare(settings).is_err());
         assert!(springs.recent.is_empty());

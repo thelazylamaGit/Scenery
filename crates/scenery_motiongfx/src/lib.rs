@@ -47,7 +47,7 @@ mod signals;
 mod simulation;
 pub use simulation::Simulated;
 mod source;
-mod spring;
+pub mod spring;
 mod target;
 pub use bindings::{
     BindingDependency, BindingError, BindingPlan, BindingSource,

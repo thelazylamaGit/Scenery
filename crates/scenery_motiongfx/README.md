@@ -273,18 +273,20 @@ combined with `.over()`/`.ease()` or `.set()`: doing so panics at that call.
 Scene defaults are simply replaced by the spring's timing. Discrete
 properties cannot spring; `compile` reports that.
 
-`Spring::physical()` configures stiffness/damping/mass; `Spring::visual(duration)`
-configures visual timing/bounce. Both support normalized rest tolerances.
-`Spring::timed(duration).bounce(...)` fits settlement into the requested time:
+A spring is set by its speed and its bounce (0 for no overshoot, up to 1).
+`Spring::physical(stiffness)` takes its speed from a stiffness and ends when it
+settles; `Spring::timed(duration)` settles in exactly that time. Both accept
+optional normalized rest tolerances. `spring::presets` holds `SMOOTH`, `SNAPPY`
+and `BOUNCY`, modelled on SwiftUI's springs:
 
 ```rust,ignore
+ball.position_x().to(200.0).spring(presets::SNAPPY)
 ball.position_x().to(200.0).spring(Spring::timed(ms(500)).bounce(0.4))
 ```
 
 Springs reserve their full settling duration (exactly the requested time for
 timed mode). `TimedSpring::duration()` returns that time infallibly, so sibling
-tweens can match it; every spring setting also has a fallible
-`settle_duration()`, and `VisualSpring::visual_duration()` returns its pace:
+tweens can match it:
 
 ```rust,ignore
 let spring = Spring::timed(ms(650)).bounce(0.65);

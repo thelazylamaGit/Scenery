@@ -387,23 +387,22 @@ and simulation determinism are not guaranteed by the type system.
 ## Analytical springs
 
 Springs are core actions, with analytical response maths in motiongfx_interp
-and thin property/signal `.to(value).spring(settings)` descriptions in authoring. Physical, visual and timed
-settings are distinct configuration types. Neither spring change exposes over/ease.
+and thin property/signal `.to(value).spring(settings)` descriptions in authoring. Physical
+(stiffness) and timed (duration) settings are distinct types sharing a bounce, with
+presets modelled on SwiftUI's. Neither spring change exposes over/ease.
 They start at rest, use finite normalized settling tolerances, and reconstruct
 from absolute elapsed time. The public SpringCurve sampler also drives graphs.
 See [spring contracts](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/springs.md) for exact units, defaults, validation and examples.
-Visual duration uses Motion's frequency/bounce calibration, including overdamped
-compensation; it is a pacing control, not the first 95% crossing or a fixed end.
 Timed mode calibrates frequency to fit conservative rest envelopes within an
 exact requested duration; the existing sampler and timeline need no new mode.
 
 Springs reserve their full settling duration (the exact requested time for timed
-mode) using existing track ordering. `settle_duration()` exposes that reserved time
+mode) using existing track ordering. `prepare()?.duration()` gives that reserved time
 (fallible, since it prepares the curve); `TimedSpring::duration()` is the
 infallible exact value, letting non-springable siblings such as colors tween in
 step via `.over(spring.duration())`. Authoring springs any interpolated
 property; only discrete properties are refused, when compiling.
-There is no arrival-based continuation or spring-specific overlap policy.
+There is no spring-specific overlap policy.
 Track compilation is unchanged; authoring turns the clips core would drop for
 overlapping a later write into `compile` errors with both lines.
 Invalid spring settings are reported by Scene::try_compile as
@@ -412,17 +411,14 @@ CompileError::Animation, with the animation's file and line.
 Rest delta/speed are normalized (0.001 and 0.01/s), deliberately independent of
 start-to-target distance so existing ordering can schedule before target baking.
 They are not Motion-style absolute pixel/property-unit thresholds. Preparation
-uses a conservative energy bound for physical/visual settlement, and analytical
+uses a conservative energy bound for physical settlement, and analytical
 tail envelopes for timed calibration. There is no initial velocity,
 live settings change, or interruption support.
 Future takeovers must preserve the earlier clip until takeover and seed the next
 motion from its sampled position/velocity without changing the original time scale.
-The spring_curves example compares physical, visual and timed spring-modified actions;
-settings interpolate through signals BETWEEN runs. Its presets expose ordinary
-Spring builders, with automatic direction alternation, shared time-axis fitting,
-parameter/settling readouts and synchronized response markers. Raw Spring
-descriptions support bounded same-mode interpolation and diagnostic Display;
-this does not change the fixed prepared coefficients of active actions.
+The spring_curves example plays the three presets side by side with ordinary
+`.to(...).spring(...)` actions, with a shared time axis, settings and settling
+readouts, and response markers synchronized with the balls.
 
 ## Reference examples and current limits
 
