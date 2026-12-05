@@ -473,9 +473,13 @@ animations. This implementation remains unchanged for now. See
 [text-caching.md](text-caching.md) for exactly what is checked, why shaping and
 paint associations are cached, and what to revisit with future dynamic effects.
 
-Typed literal/byte-range selections animate fill/opacity without independent draw
-nodes. `text.select("word")`, `select_nth` and `select_range` now return deferred
-descriptions; only used selections register while lowering actions. Lowering
+Typed literal/byte-range selections animate fill, opacity, position, scale and
+rotation without independent draw nodes. `text.select("word")`, `select_nth` and
+`select_range` now return deferred descriptions; only used selections register while lowering actions.
+`text.letters(&scene)` and `text.words(&scene)` split the content in the scene
+when called and return arrays of these range selections, so ordinary iterators,
+`flow` and indexing stagger and pick parts; the scene argument is needed because
+a handle is only an ID. Lowering
 receives a CompileContext with model access, signal registration and
 construction-only typed memoization. These registration maps drop before playback.
 Missing/invalid queries report CompileError::Animation with query/source/call location
@@ -487,7 +491,7 @@ Selections use the initial fixed source snapshot, validate UTF-8 boundaries,
 and expand to whole clusters. Changed source disables them; backward seeking to
 the same source restores them. Selection fill is independently owned, initialized
 from the text fill. No automatic edit remapping,
-per-part transforms, text matching, write-in, code highlighting or Typst adapter
+text matching, write-in, code highlighting or Typst adapter
 is implemented. These are future extensions, not reasons to add another timeline.
 Legacy immediate 5x7 lettering remains for preview chrome and two low-level demos;
 it is not an authored font mode. Full layout, 3D and a general effect stack remain

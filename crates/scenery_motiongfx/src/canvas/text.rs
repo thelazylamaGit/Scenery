@@ -2,7 +2,8 @@
 //! parts to animate on their own.
 use super::{
     Color, Fillable, FontStyle, FontWeight, Handle, Model2d, Node2d,
-    Object, SelectionError, Spawn, Strokable, TextAlign, TextRange,
+    Object, Point, SelectionError, Spawn, Strokable, TextAlign,
+    TextRange,
 };
 use crate::{
     Animation, AnimationError, AnimationErrorKind, CompileContext,
@@ -144,9 +145,15 @@ impl<M: Model2d> WorldObject<SelectionId, M> for TextSelection {
 /// The animatable fields of [`TextSelection`]s.
 pub mod selection_fields {
     use super::{Color, TextSelection};
+    use kurbo::Point;
     crate::canvas::node::markers!(TextSelection;
         fill: Color => new(TextSelection.fill);
         opacity: f64 => new(TextSelection.opacity);
+        position: Point => new(TextSelection.transform.position);
+        position_x: f64 => new(TextSelection.transform.position.x);
+        position_y: f64 => new(TextSelection.transform.position.y);
+        scale: f64 => new(TextSelection.transform.scale);
+        rotation: f64 => new(TextSelection.transform.rotation);
     );
 }
 
@@ -216,6 +223,42 @@ impl TextSelectionHandle {
     {
         self.property()
     }
+    /// How far the selection is moved from where layout put it, in the
+    /// text's space (y up); it starts at zero.
+    pub fn position(
+        &self,
+    ) -> SelectionProperty<Point, selection_fields::position::Marker>
+    {
+        self.property()
+    }
+    /// The x of [`position`](Self::position).
+    pub fn position_x(
+        &self,
+    ) -> SelectionProperty<f64, selection_fields::position_x::Marker>
+    {
+        self.property()
+    }
+    /// The y of [`position`](Self::position), up.
+    pub fn position_y(
+        &self,
+    ) -> SelectionProperty<f64, selection_fields::position_y::Marker>
+    {
+        self.property()
+    }
+    /// The selection's scale about its own centre; it starts at 1.
+    pub fn scale(
+        &self,
+    ) -> SelectionProperty<f64, selection_fields::scale::Marker> {
+        self.property()
+    }
+    /// The selection's rotation about its own centre, in radians
+    /// counterclockwise; it starts at 0.
+    pub fn rotation(
+        &self,
+    ) -> SelectionProperty<f64, selection_fields::rotation::Marker>
+    {
+        self.property()
+    }
     /// Animate the selection's colour to `color`.
     #[track_caller]
     pub fn fill_to<M: Model2d>(
@@ -260,6 +303,85 @@ impl Handle<Text> {
         range: Range<usize>,
     ) -> TextSelectionHandle {
         self.selection(Selector::Range(range))
+    }
+    /// Each letter of the text's content in `scene`, in order, to animate
+    /// letter by letter; spaces and other whitespace are left out. A
+    /// letter is what a reader sees as one character, so "é" or an emoji
+    /// is one letter.
+    ///
+    /// The content is split now, so set it before calling this; content
+    /// that follows a signal has none to split until the scene compiles.
+    /// Only letters an animation uses become selections.
+    ///
+    /// # Panics
+    ///
+    /// If the text is not in `scene`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::ms;
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// let mut scene = Scene::new();
+    /// let title = scene.add(Text::new("Hi you"));
+    /// let letters = title.letters(&scene);
+    /// assert_eq!(letters.len(), 5);
+    /// scene.compile([flow(
+    ///     ms(40),
+    ///     letters.iter().map(|letter| {
+    ///         all([
+    ///             letter.opacity().to(1.0).over(ms(300)),
+    ///             letter.position_y().offset(-20.0).over(ms(300)),
+    ///         ])
+    ///     }),
+    /// )]);
+    /// ```
+    #[track_caller]
+    pub fn letters<M: Model2d>(
+        self,
+        scene: &crate::Scene<M>,
+    ) -> Vec<TextSelectionHandle> {
+        let content = self.starting_content(scene);
+        TextRange::letters(&content)
+            .filter(|letter| {
+                !content[letter.range()].trim_start().is_empty()
+            })
+            .map(|letter| {
+                self.selection(Selector::Range(letter.range()))
+            })
+            .collect()
+    }
+    /// Each word of the text's content in `scene`, in order, to animate
+    /// word by word; the spaces and punctuation between words are left
+    /// out. Words are split at Unicode word boundaries, so "don't" is one
+    /// word.
+    ///
+    /// The content is split now, as [`letters`](Self::letters) explains.
+    ///
+    /// # Panics
+    ///
+    /// If the text is not in `scene`.
+    #[track_caller]
+    pub fn words<M: Model2d>(
+        self,
+        scene: &crate::Scene<M>,
+    ) -> Vec<TextSelectionHandle> {
+        let content = self.starting_content(scene);
+        TextRange::words(&content)
+            .map(|word| self.selection(Selector::Range(word.range())))
+            .collect()
+    }
+    #[track_caller]
+    fn starting_content<M: Model2d>(
+        self,
+        scene: &crate::Scene<M>,
+    ) -> Arc<str> {
+        let text =
+            scene.model().canvas().get(self.id).unwrap_or_else(
+                || panic!("text {:?} is not in this scene", self.id),
+            );
+        Arc::clone(&text.content)
     }
     #[track_caller]
     fn selection(self, selector: Selector) -> TextSelectionHandle {

@@ -2,7 +2,9 @@ use motiongfx::prelude::{ease, ms, s};
 use scenery_motiongfx::canvas::{
     Scene, SelectionError, SelectionTargetError, Text, colors,
 };
-use scenery_motiongfx::{AnimationErrorKind, CompileError};
+use scenery_motiongfx::{
+    AnimationErrorKind, CompileError, all, flow,
+};
 
 #[test]
 fn occurrence_and_range_queries_reuse_registered_paint_state() {
@@ -89,4 +91,64 @@ fn deferred_selection_springs_use_core_sampling() {
                 < 1e-6
         );
     }
+}
+
+#[test]
+fn letters_and_words_split_the_starting_content() {
+    let mut scene = Scene::new();
+    let title = scene.add(Text::new("Café, don't 👋!"));
+    let letters = title.letters(&scene);
+    let words = title.words(&scene);
+    let mut compiled = scene.compile([
+        all(letters.iter().map(|letter| letter.opacity().to(0.0))),
+        all(words.iter().map(|word| word.opacity().to(0.0))),
+    ]);
+    compiled.sample(s(1));
+    let ranges: Vec<_> = compiled[title]
+        .selections()
+        .iter()
+        .map(|selection| selection.range().range())
+        .collect();
+    let content = "Café, don't 👋!";
+    let parts: Vec<_> =
+        ranges.iter().map(|r| &content[r.clone()]).collect();
+    // Whitespace is no letter; an emoji or accented letter is one.
+    assert_eq!(
+        parts,
+        [
+            "C", "a", "f", "é", ",", "d", "o", "n", "'", "t", "👋",
+            "!", "Café", "don't"
+        ]
+    );
+}
+
+#[test]
+fn letters_move_on_their_own_and_return_on_backward_seeks() {
+    let mut scene = Scene::new();
+    let title = scene.add(Text::new("ab"));
+    let letters = title.letters(&scene);
+    scene.defaults(s(1), ease::linear);
+    let mut compiled = scene.compile([flow(
+        s(1),
+        letters.iter().map(|letter| {
+            all([
+                letter.position_y().offset(10.0),
+                letter.scale().to(2.0),
+                letter.rotation().to(1.0),
+            ])
+        }),
+    )]);
+    for (time, a, b) in [
+        (ms(500), 5.0, 0.0),
+        (s(2), 10.0, 10.0),
+        (ms(1500), 10.0, 5.0),
+    ] {
+        compiled.sample(time);
+        let selections = compiled[title].selections();
+        assert_eq!(selections[0].transform.position.y, a);
+        assert_eq!(selections[1].transform.position.y, b);
+    }
+    compiled.sample(s(0));
+    let first = &compiled[title].selections()[0].transform;
+    assert_eq!((first.scale, first.rotation), (1.0, 0.0));
 }
