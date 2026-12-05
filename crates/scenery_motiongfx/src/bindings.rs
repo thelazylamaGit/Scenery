@@ -50,10 +50,12 @@ impl fmt::Display for BindingError {
                 f,
                 "derived value belongs to a different binding plan"
             ),
-            Self::ConflictingWriters(p) => write!(
-                f,
-                "multiple bindings write overlapping property {p}"
-            ),
+            Self::ConflictingWriters(p) => {
+                write!(
+                    f,
+                    "multiple bindings write overlapping property {p}"
+                )
+            }
             Self::AnimatedDestination(p) => {
                 write!(f, "bound property is also animated: {p}")
             }

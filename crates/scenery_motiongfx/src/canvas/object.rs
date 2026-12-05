@@ -236,9 +236,7 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
 // Setters for a stroke's colour and width.
 macro_rules! stroke {
     ($marker:ident) => {
-        impl<M: $crate::canvas::Model2d>
-            $crate::canvas::Object<$marker, M>
-        {
+        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$marker, M> {
             /// Set the outline colour and width (fixed values or sources).
             pub fn stroke(
                 self,
@@ -247,16 +245,12 @@ macro_rules! stroke {
             ) -> Self {
                 self.property(
                     color,
-                    motiongfx::path!(
-                        $crate::canvas::Spawn::<$marker>.kind.stroke
-                    ),
+                    motiongfx::path!($crate::canvas::Spawn::<$marker>.kind.stroke),
                     |handle| handle.stroke().into(),
                 )
                 .property(
                     width,
-                    motiongfx::path!(
-                        $crate::canvas::Spawn::<$marker>.kind.stroke_width
-                    ),
+                    motiongfx::path!($crate::canvas::Spawn::<$marker>.kind.stroke_width),
                     |handle| handle.stroke_width().into(),
                 )
             }
@@ -268,20 +262,13 @@ pub(crate) use stroke;
 // Cap and join setters, for shapes whose strokes have ends or corners.
 macro_rules! stroke_options {
     ($marker:ident) => {
-        impl<M: $crate::canvas::Model2d>
-            $crate::canvas::Object<$marker, M>
-        {
+        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$marker, M> {
             /// How open stroke ends and dash ends are drawn: butt, square
             /// or round (the default). Closed outlines have no ends.
-            pub fn line_cap(
-                self,
-                value: impl Into<$crate::Input<M, $crate::canvas::Cap>>,
-            ) -> Self {
+            pub fn line_cap(self, value: impl Into<$crate::Input<M, $crate::canvas::Cap>>) -> Self {
                 self.property(
                     value,
-                    motiongfx::path!(
-                        $crate::canvas::Spawn::<$marker>.kind.line_cap
-                    ),
+                    motiongfx::path!($crate::canvas::Spawn::<$marker>.kind.line_cap),
                     |handle| handle.line_cap().into(),
                 )
             }
@@ -293,9 +280,7 @@ macro_rules! stroke_options {
             ) -> Self {
                 self.property(
                     value,
-                    motiongfx::path!(
-                        $crate::canvas::Spawn::<$marker>.kind.line_join
-                    ),
+                    motiongfx::path!($crate::canvas::Spawn::<$marker>.kind.line_join),
                     |handle| handle.line_join().into(),
                 )
             }
