@@ -91,6 +91,7 @@ impl Model2d for scenery_2d::World {
     }
 }
 
+mod axes;
 mod background;
 mod camera;
 mod chevron;
@@ -111,6 +112,7 @@ mod style;
 mod text;
 mod triangle;
 
+pub use axes::Axes;
 pub use camera::Camera;
 pub use chevron::Chevron;
 pub use circle::Circle;

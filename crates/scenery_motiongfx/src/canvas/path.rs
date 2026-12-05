@@ -1,7 +1,7 @@
 //! [`Path`]: stroked curves and polylines that can be drawn on gradually.
 use super::{
     BezPath, Cap, Color, Handle, Join, Model2d, Node2d, Object,
-    Point, Spawn, Strokable,
+    Point, Size, Spawn, Strokable, Vec2,
 };
 use crate::{Input, Scene};
 use std::sync::Arc;
@@ -30,6 +30,24 @@ impl Path {
             }
         }
         Self::from_bez_path(geometry)
+    }
+
+    /// Grid lines `spacing` apart across `size`, counted from the origin
+    /// corner, with a border: one path however many lines, so a dense
+    /// grid costs one object. For a grid matching plotted values, see
+    /// [`Axes::grid`](super::Axes::grid).
+    ///
+    /// # Panics
+    ///
+    /// If `size` or `spacing` isn't finite and positive.
+    pub fn grid<M: Model2d>(
+        size: impl Into<Size>,
+        spacing: impl Into<Vec2>,
+    ) -> Object<Self, M> {
+        let (size, spacing) = (size.into(), spacing.into());
+        super::Axes::new(0.0..size.width, 0.0..size.height, size)
+            .ticks(spacing.x, spacing.y)
+            .grid()
     }
 
     /// A path with any geometry built with [`BezPath`].
