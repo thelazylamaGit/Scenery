@@ -1,6 +1,7 @@
 //! A portable 2D store and a second model share the actual authoring lifecycle.
 use motiongfx::prelude::*;
 use scenery_2d::NodeId;
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{Circle, Model2d, Point};
 use scenery_motiongfx::{Insert, Property, Scene, World};
 use scenery_motiongfx::{all, computed, signal, wait};

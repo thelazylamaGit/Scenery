@@ -4,6 +4,7 @@
 //! are no per-object update callbacks, custom World, or renderer in this file.
 
 use motiongfx::prelude::{ease, ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     Circle, Color, CompiledScene, Handle, Line, Path, Point,
     Rectangle, Scene, Text,

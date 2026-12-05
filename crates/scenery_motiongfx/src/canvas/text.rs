@@ -6,10 +6,10 @@ use super::{
     TextRange,
 };
 use crate::{
-    Animation, AnimationError, AnimationErrorKind, CompileContext,
-    Field, Input, Property, ReturnKey, Step, Timing, World,
-    WorldObject,
-    animation::{Change, NoCalculation, lower_from, lower_to},
+    Animate, Animation, AnimationError, AnimationErrorKind,
+    CompileContext, Field, Input, Property, ReturnKey, Step, Timing,
+    World, WorldObject,
+    animation::{Change, lower_from, lower_to},
     lower_change, lower_return,
 };
 use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
@@ -457,94 +457,25 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
             .insert(self.query.clone(), id);
         Ok(F::property(id))
     }
-    #[track_caller]
-    fn change<M, A>(&self, target: Change<T, A>) -> Animation<M>
+}
+
+/// Animating the selection's field through [`Animate`].
+impl<M, T, F> crate::animate::sealed::Build<M>
+    for SelectionProperty<T, F>
+where
+    M: Model2d,
+    T: Clone + ThreadSafe,
+    F: Field<TextSelection, T>,
+{
+    type Value = T;
+    fn build<A>(self, target: Change<T, A>) -> Animation<M>
     where
-        M: Model2d,
-        T: Clone + ThreadSafe,
         A: Fn(&T) -> T + Clone + ThreadSafe,
     {
         Animation::from_step(SelectionStep {
-            property: self.clone(),
+            property: self,
             target,
         })
-    }
-    /// Animate to a target calculated from the value at the change's start.
-    #[track_caller]
-    pub fn to_with<M, A>(&self, target: A) -> Animation<M>
-    where
-        M: Model2d,
-        T: Clone + ThreadSafe,
-        A: Fn(&T) -> T + Clone + ThreadSafe,
-    {
-        self.change(Change::With(target))
-    }
-    /// Animate to `value`.
-    #[track_caller]
-    pub fn to<M: Model2d>(self, value: impl Into<T>) -> Animation<M>
-    where
-        T: Clone + ThreadSafe,
-    {
-        self.change::<M, NoCalculation<T>>(Change::To(value.into()))
-    }
-    /// Animate from `start` to the value at the change's start. If this
-    /// is the selection's first change of this field in time, it holds
-    /// `start` from the beginning of the scene, so letters waiting for a
-    /// staggered entrance stay hidden or out of place until their turn.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use motiongfx::prelude::ms;
-    /// use scenery_motiongfx::canvas::prelude::*;
-    ///
-    /// let mut scene = Scene::new();
-    /// let title = scene.add(Text::new("Hi"));
-    /// let letters = title.letters(&scene);
-    /// let mut compiled = scene.compile([flow(
-    ///     ms(100),
-    ///     letters.iter().map(|letter| letter.opacity().from(0.0)),
-    /// )]);
-    /// compiled.sample(ms(0));
-    /// // The second letter waits, hidden, for its turn.
-    /// assert_eq!(compiled[title].selections()[1].opacity, 0.0);
-    /// ```
-    #[track_caller]
-    pub fn from<M: Model2d>(self, start: impl Into<T>) -> Animation<M>
-    where
-        T: Clone + ThreadSafe,
-    {
-        self.change::<M, NoCalculation<T>>(Change::From(start.into()))
-    }
-    /// Replace the value instantly at the point where this is scheduled.
-    #[track_caller]
-    pub fn set<M: Model2d>(self, value: impl Into<T>) -> Animation<M>
-    where
-        T: Clone + ThreadSafe,
-    {
-        self.to(value).over(Duration::ZERO)
-    }
-    /// Animate by adding `delta` to the value at the change's start.
-    #[track_caller]
-    pub fn offset<M: Model2d, D: Copy + ThreadSafe>(
-        self,
-        delta: D,
-    ) -> Animation<M>
-    where
-        T: Clone + ThreadSafe + std::ops::Add<D, Output = T>,
-    {
-        self.to_with(move |previous: &T| previous.clone() + delta)
-    }
-    /// Animate by multiplying the value at the change's start by `factor`.
-    #[track_caller]
-    pub fn multiply<M: Model2d, D: Copy + ThreadSafe>(
-        self,
-        factor: D,
-    ) -> Animation<M>
-    where
-        T: Clone + ThreadSafe + std::ops::Mul<D, Output = T>,
-    {
-        self.to_with(move |previous: &T| previous.clone() * factor)
     }
 }
 

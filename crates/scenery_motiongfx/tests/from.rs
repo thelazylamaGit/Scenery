@@ -2,6 +2,7 @@
 //! the property is, on object fields, signals and text selections.
 
 use motiongfx::prelude::{ease, ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{Circle, Scene, Text};
 use scenery_motiongfx::{all, flow, signal, wait};
 

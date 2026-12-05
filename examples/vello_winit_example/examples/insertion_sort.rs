@@ -2,6 +2,7 @@
 //! Labels use positions local to their bars, so they need no movement tracks.
 
 use motiongfx::prelude::{ease, ms};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     CompiledScene, Rectangle, Scene, Text, TextAlign,
     colors::PASTEL_BLUE,

@@ -1,5 +1,6 @@
 //! Simulations: fixed steps run at compile, stored, and looked up by time.
 use motiongfx::prelude::{ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::{Scene, computed, signal, wait};
 use std::time::Duration;
 

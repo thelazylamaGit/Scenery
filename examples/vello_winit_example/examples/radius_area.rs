@@ -2,6 +2,7 @@
 //! Only radius is animated. Circle size, arrow endpoint, labels and their
 //! positions all follow it automatically, including when seeking backwards.
 
+use scenery_motiongfx::Animate;
 use std::f64::consts::{FRAC_PI_3, PI};
 
 use motiongfx::prelude::{ease, ms, s};

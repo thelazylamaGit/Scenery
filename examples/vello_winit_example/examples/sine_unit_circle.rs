@@ -2,6 +2,7 @@
 //! One progress signal drives the orbit, connecting lines and curve reveal.
 //! Objects and the full sine path are created once; sampling is seekable.
 
+use scenery_motiongfx::Animate;
 use std::f64::consts::TAU;
 
 use motiongfx::prelude::{ease, ms, s};

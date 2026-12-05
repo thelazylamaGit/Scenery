@@ -48,6 +48,7 @@ pub use scenery_2d::{LineTip, NodeId, Transform, Trim, anchor};
 /// ```
 /// use motiongfx::prelude::ms;
 /// use scenery_motiongfx::canvas::{Circle, Scene, colors};
+/// use scenery_motiongfx::Animate;
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(10.0));
@@ -144,7 +145,7 @@ pub mod prelude {
         TextStyle, Triangle, Trim, Vec2, component,
     };
     pub use crate::{
-        Input, Spring, all, any, chain, computed, flow, marker,
-        signal, wait,
+        Animate, Input, Signal, Spring, all, any, chain, computed,
+        flow, marker, signal, wait,
     };
 }

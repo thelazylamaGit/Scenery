@@ -3,10 +3,11 @@
 //! and error reporting. No renderer needed.
 
 use motiongfx::prelude::*;
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::{
     Animation, AnimationError, AnimationErrorKind, CompileError,
-    Property, Scene, Spring, World, all, any, chain, event, flow,
-    marker, signal, spring::presets, wait,
+    Property, Scene, Signal, Spring, World, all, any, chain, event,
+    flow, marker, signal, spring::presets, wait,
 };
 use std::time::Duration;
 
@@ -311,7 +312,7 @@ fn interrupting_changes_starting_together_still_overlap() {
 #[test]
 fn signals_register_when_compiled_and_can_spring() {
     let progress = signal(0.0_f64);
-    let label = signal(String::new());
+    let label = Signal::discrete(String::new());
     let spring: Spring = Spring::timed(ms(500)).bounce(0.6).into();
     let mut animation = scene().compile([
         label.set("go".to_string()),

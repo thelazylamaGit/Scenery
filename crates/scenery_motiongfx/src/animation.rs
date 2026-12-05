@@ -35,7 +35,7 @@ pub type MarkerName = Cow<'static, str>;
 ///
 /// ```
 /// use motiongfx::prelude::{ms, s};
-/// use scenery_motiongfx::{Animation, all, chain, signal, wait};
+/// use scenery_motiongfx::{Animate, Animation, all, chain, signal, wait};
 /// let x = signal(0.0);
 /// let y = signal(0.0);
 /// let move_then_rise: Animation<()> = chain([
@@ -398,7 +398,7 @@ impl<M: 'static> Animation<M> {
     ///
     /// ```
     /// use motiongfx::prelude::{ms, s};
-    /// use scenery_motiongfx::{Animation, all, signal};
+    /// use scenery_motiongfx::{Animate, Animation, all, signal};
     /// let x = signal(0.0);
     /// // Heads for 100, but turns back towards 0 after 200 ms.
     /// let turn: Animation<()> = all([
@@ -438,7 +438,7 @@ impl<M: 'static> Animation<M> {
     ///
     /// ```
     /// use motiongfx::prelude::ms;
-    /// use scenery_motiongfx::{Animation, signal};
+    /// use scenery_motiongfx::{Animate, Animation, signal};
     /// let glow = signal(0.0);
     /// // Up to 1 over 40 ms, then back to 0 over 100 ms; a retrigger
     /// // takes over and still ends at 0.
@@ -660,7 +660,7 @@ pub fn all<M: 'static>(
 ///
 /// ```
 /// use motiongfx::prelude::{ms, s};
-/// use scenery_motiongfx::{Animation, any, chain, signal};
+/// use scenery_motiongfx::{Animate, Animation, any, chain, signal};
 /// let x = signal(0.0);
 /// let y = signal(0.0);
 /// // `y` starts rising 500 ms in, while `x` is still moving.
@@ -775,9 +775,11 @@ where
 }
 
 /// What a change sets its property to, as an animation keeps it until it
-/// compiles (possibly more than once).
+/// compiles (possibly more than once). `pub` only so the sealed
+/// `Build` trait can name it; this module isn't public, so other crates
+/// can't.
 #[derive(Clone)]
-pub(crate) enum Change<T, F> {
+pub enum Change<T, F> {
     /// A value, given to core as data: no closure, so no allocation.
     To(T),
     /// A calculation from the value at the change's start.

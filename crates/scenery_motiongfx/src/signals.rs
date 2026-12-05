@@ -1,19 +1,13 @@
 //! Signals: animatable values that aren't part of any object, such as a
 //! progress value several objects follow.
 
-use crate::animation::{Change, NoCalculation};
+use crate::animation::Change;
 use crate::source::SourceId;
 use crate::{
     Animation, BindingPlan, Computed, Interp, Property, Source,
 };
 use motiongfx::prelude::*;
-use std::time::Duration;
-use std::{
-    any::Any,
-    collections::HashMap,
-    ops::{Add, Mul},
-    sync::Arc,
-};
+use std::{any::Any, collections::HashMap, sync::Arc};
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
@@ -24,16 +18,19 @@ pub struct SignalId(usize);
 struct Initial<T> {
     id: SourceId,
     value: T,
+    interp: Interp<T>,
 }
 /// An animatable value that isn't part of any object, such as a progress
-/// value that several objects follow. Create one with [`signal`].
+/// value that several objects follow. Create one with [`signal`], or
+/// [`Signal::discrete`] for a value that can't blend. Animate it through
+/// [`Animate`](crate::Animate), which `&Signal` implements.
 ///
 /// A signal is a description: each scene that uses it keeps its own current
 /// value, starting from the initial one. Clones refer to the same signal.
 ///
 /// ```
 /// use motiongfx::prelude::ms;
-/// use scenery_motiongfx::{Animation, signal};
+/// use scenery_motiongfx::{Animate, Animation, signal};
 /// let progress = signal(0.0);
 /// // Changes to signals are animations like any other.
 /// let fill: Animation<()> = progress.to(1.0).over(ms(500));
@@ -55,101 +52,26 @@ impl<T> Clone for Signal<T> {
 }
 
 impl<T: Clone + ThreadSafe> Signal<T> {
-    /// A signal starting at `initial`.
-    pub fn new(initial: T) -> Self {
+    /// A signal starting at `initial`, interpolated smoothly. (`Marker`
+    /// picks how `T` interpolates and is inferred.)
+    pub fn new<Marker>(initial: T) -> Self
+    where
+        T: Interpolation<Marker>,
+    {
+        Self::with_interp(initial, Interp::Smooth(T::interp))
+    }
+    /// A signal starting at `initial` that jumps to its new value at the
+    /// end of a change, for values that can't blend, such as text or a
+    /// `bool`. Discrete signals can't spring.
+    pub fn discrete(initial: T) -> Self {
+        Self::with_interp(initial, Interp::Discrete)
+    }
+    fn with_interp(initial: T, interp: Interp<T>) -> Self {
         Self(Arc::new(Initial {
             id: SourceId::new(),
             value: initial,
-        }))
-    }
-    /// Animate to `value`. (`Marker` picks how `T` interpolates and is
-    /// inferred.)
-    #[track_caller]
-    pub fn to<M: 'static, Marker>(
-        &self,
-        value: impl Into<T>,
-    ) -> Animation<M>
-    where
-        T: Interpolation<Marker>,
-    {
-        self.change::<M, NoCalculation<T>>(
-            Change::To(value.into()),
-            Interp::Smooth(T::interp),
-        )
-    }
-    /// Animate from `start` to the value at the change's start: an
-    /// entrance, or a flash that fades back. If this is the signal's
-    /// first change in time, it holds `start` from the beginning of the
-    /// scene.
-    #[track_caller]
-    pub fn from<M: 'static, Marker>(
-        &self,
-        start: impl Into<T>,
-    ) -> Animation<M>
-    where
-        T: Interpolation<Marker>,
-    {
-        self.change::<M, NoCalculation<T>>(
-            Change::From(start.into()),
-            Interp::Smooth(T::interp),
-        )
-    }
-    /// Replace the value instantly at the point where this is scheduled.
-    #[track_caller]
-    pub fn set<M: 'static>(
-        &self,
-        value: impl Into<T>,
-    ) -> Animation<M> {
-        self.change::<M, NoCalculation<T>>(
-            Change::To(value.into()),
-            Interp::Discrete,
-        )
-        .over(Duration::ZERO)
-    }
-    /// Animate by adding `delta` to the value at the change's start.
-    #[track_caller]
-    pub fn offset<M: 'static, D, Marker>(
-        &self,
-        delta: D,
-    ) -> Animation<M>
-    where
-        T: Interpolation<Marker> + Add<D, Output = T>,
-        D: Copy + ThreadSafe,
-    {
-        self.change(
-            Change::With(move |v: &T| v.clone() + delta),
-            Interp::Smooth(T::interp),
-        )
-    }
-    /// Animate by multiplying the value at the change's start by `factor`.
-    #[track_caller]
-    pub fn multiply<M: 'static, D, Marker>(
-        &self,
-        factor: D,
-    ) -> Animation<M>
-    where
-        T: Interpolation<Marker> + Mul<D, Output = T>,
-        D: Copy + ThreadSafe,
-    {
-        self.change(
-            Change::With(move |v: &T| v.clone() * factor),
-            Interp::Smooth(T::interp),
-        )
-    }
-    #[track_caller]
-    fn change<M: 'static, F>(
-        &self,
-        target: Change<T, F>,
-        interp: Interp<T>,
-    ) -> Animation<M>
-    where
-        F: Fn(&T) -> T + Clone + ThreadSafe,
-    {
-        Animation::from_step(SignalStep {
-            signal: self.clone(),
-            target,
             interp,
-        })
+        }))
     }
     /// A value calculated from this signal, for objects to follow.
     pub fn map<W, U, F>(&self, calculate: F) -> Computed<W, U>
@@ -162,9 +84,32 @@ impl<T: Clone + ThreadSafe> Signal<T> {
         Computed::new(self, calculate)
     }
 }
-/// A signal starting at `initial`; shorthand for [`Signal::new`].
-pub fn signal<T: Clone + ThreadSafe>(initial: T) -> Signal<T> {
+/// A signal starting at `initial`, interpolated smoothly; shorthand for
+/// [`Signal::new`]. Use [`Signal::discrete`] for values that can't blend.
+pub fn signal<T, Marker>(initial: T) -> Signal<T>
+where
+    T: Clone + ThreadSafe + Interpolation<Marker>,
+{
     Signal::new(initial)
+}
+
+/// Animating the signal through [`Animate`](crate::Animate). Implemented
+/// for a reference, so a signal stays usable after each change.
+impl<M, T> crate::animate::sealed::Build<M> for &Signal<T>
+where
+    M: 'static,
+    T: Clone + ThreadSafe,
+{
+    type Value = T;
+    fn build<A>(self, target: Change<T, A>) -> Animation<M>
+    where
+        A: Fn(&T) -> T + Clone + ThreadSafe,
+    {
+        Animation::from_step(SignalStep {
+            signal: self.clone(),
+            target,
+        })
+    }
 }
 
 /// The current value of every signal one scene uses, each in its own slot.
@@ -248,7 +193,6 @@ where
 struct SignalStep<T, F> {
     signal: Signal<T>,
     target: Change<T, F>,
-    interp: Interp<T>,
 }
 impl<M, T, F> crate::Step<M> for SignalStep<T, F>
 where
@@ -309,7 +253,7 @@ impl<T: Clone + ThreadSafe, F> SignalStep<T, F> {
         Property {
             id: context.signals().register(&self.signal),
             path: path!(T),
-            interp: self.interp,
+            interp: self.signal.0.interp,
         }
     }
 }

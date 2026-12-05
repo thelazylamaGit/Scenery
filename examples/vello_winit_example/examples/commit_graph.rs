@@ -2,6 +2,7 @@
 //! A reusable component creates its own objects; choreography stays below.
 
 use motiongfx::prelude::{ease, ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     Animation, Circle, Color, CompiledScene, Component, Handle, Path,
     Scene,

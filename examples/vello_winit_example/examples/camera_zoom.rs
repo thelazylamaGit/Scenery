@@ -2,6 +2,7 @@
 //! Geometry is created once. Only the shared view transform is animated.
 
 use motiongfx::prelude::s;
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     Camera, Circle, CompiledScene, Path, Scene,
     colors::{BLUE, TRANSPARENT, YELLOW},

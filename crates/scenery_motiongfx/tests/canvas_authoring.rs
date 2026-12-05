@@ -3,6 +3,7 @@
 #![allow(clippy::needless_return)] // Exercise explicit-return authoring syntax.
 
 use motiongfx::prelude::{ease, ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::*;
 use scenery_motiongfx::{
     BindingError, CompileError, Signal, all, computed, signal, wait,
@@ -46,7 +47,7 @@ fn partial_styles_layer_without_resetting_unspecified_properties_or_retaining_th
 #[test]
 fn style_signals_and_computations_share_existing_caches_and_rewind() {
     let size = signal(24.0);
-    let alignment = signal(TextAlign::Left);
+    let alignment = Signal::discrete(TextAlign::Left);
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
     let opacity = size.map(move |size| {
@@ -393,9 +394,11 @@ fn point_signals_discrete_arrays_text_and_camera_use_the_same_source_model()
  {
     let mut scene = Scene::new();
     let center = signal(Point::ZERO);
-    let points =
-        signal([Point::new(10.0, 20.0), Point::new(30.0, 40.0)]);
-    let visible = signal(false); // No boolean interpolation is required.
+    let points = Signal::discrete([
+        Point::new(10.0, 20.0),
+        Point::new(30.0, 40.0),
+    ]);
+    let visible = Signal::discrete(false);
     let opacity =
         computed(&visible, |visible| if visible { 1.0 } else { 0.0 });
     let selected = computed(&points, |points| points[1]);

@@ -59,7 +59,9 @@ to `compile` runs in order, like `chain`.
   `.set(value)` (instant), `.offset(delta)`, `.multiply(factor)` and
   `.to_with(|start| target)`, whose target is calculated from the value at
   the change's start. Relative targets are resolved once while baking, never
-  per frame.
+  per frame. They are the `Animate` trait's, shared by every animatable
+  value and in the canvas prelude; generic code can take
+  `impl Animate<M, Value = f64>`.
 - `.from(start)` is an entrance: it animates from `start` to the value at
   the change's start. The property's first change in time also sets its
   value before it begins, so parts of a staggered entrance wait at their
@@ -357,7 +359,8 @@ future checkpointing are in [docs/simulations.md](../../docs/simulations.md).
 
 ## Standalone sources
 
-`signal(initial)` / `Signal::new(initial)` and
+`signal(initial)` / `Signal::new(initial)` (smooth; `Signal::discrete`
+for values that can't blend, such as text or a `bool`) and
 `computed(inputs, function)` / `Computed::new(inputs, function)` construct
 scene-independent descriptions. `signal.map(function)` and
 `computed.map(function)` describe single-source calculations. `Property::map`

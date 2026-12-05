@@ -1,4 +1,5 @@
 use motiongfx::prelude::{ease, ms};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     Camera, Chevron, Circle, Handle, Line, Path, Rectangle, Scene,
     Text, TextSelectionHandle, Triangle,

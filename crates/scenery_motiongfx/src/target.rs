@@ -1,15 +1,12 @@
 //! [`Target`]: a compact [`Property`] for fields known at compile time.
+use crate::Animate;
 use crate::{
     Animation, BindingPlan, BindingSource, Computed, Property,
     Source, World,
 };
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
-use std::{
-    marker::PhantomData,
-    ops::{Add, Mul},
-    time::Duration,
-};
+use std::marker::PhantomData;
 
 /// A field known at compile time, such as a circle's radius. Implemented
 /// by empty marker types that model crates declare for each field.
@@ -77,7 +74,30 @@ impl<I: Copy, S, T, F: Field<S, T>> Target<I, S, T, F> {
         Computed::new(self, calculate)
     }
 }
-/// Animating the field; the same methods as [`Property`]'s.
+/// Animating the field through [`Animate`](crate::Animate), like a
+/// [`Property`].
+impl<M, I, S, T, F> crate::animate::sealed::Build<M>
+    for Target<I, S, T, F>
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    F: Field<S, T>,
+    World<M>: SubjectSource<I, S>,
+{
+    type Value = T;
+    fn build<A>(
+        self,
+        change: crate::animation::Change<T, A>,
+    ) -> Animation<M>
+    where
+        A: Fn(&T) -> T + Clone + ThreadSafe,
+    {
+        crate::animation::change(self, change)
+    }
+}
+
 impl<I, S, T, F> Target<I, S, T, F>
 where
     I: SubjectId,
@@ -85,82 +105,6 @@ where
     T: Clone + ThreadSafe,
     F: Field<S, T>,
 {
-    /// Animate to a target calculated from the value at the change's
-    /// start. Runs once while compiling, never per frame.
-    #[track_caller]
-    pub fn to_with<M: 'static>(
-        self,
-        target: impl Fn(&T) -> T + Clone + ThreadSafe,
-    ) -> Animation<M>
-    where
-        World<M>: SubjectSource<I, S>,
-    {
-        crate::animation::change(
-            self,
-            crate::animation::Change::With(target),
-        )
-    }
-
-    /// Animate to `value`.
-    #[track_caller]
-    pub fn to<M: 'static>(self, value: impl Into<T>) -> Animation<M>
-    where
-        World<M>: SubjectSource<I, S>,
-    {
-        crate::animation::change::<
-            M,
-            _,
-            crate::animation::NoCalculation<T>,
-        >(self, crate::animation::Change::To(value.into()))
-    }
-
-    /// Animate from `start` to the value at the change's start: an
-    /// entrance. If this is the property's first change in time, it holds
-    /// `start` from the beginning of the scene, so an object can wait
-    /// hidden or out of place for its turn.
-    #[track_caller]
-    pub fn from<M: 'static>(self, start: impl Into<T>) -> Animation<M>
-    where
-        World<M>: SubjectSource<I, S>,
-    {
-        crate::animation::change::<
-            M,
-            _,
-            crate::animation::NoCalculation<T>,
-        >(self, crate::animation::Change::From(start.into()))
-    }
-
-    /// Replace the value instantly at the point where this is scheduled.
-    #[track_caller]
-    pub fn set<M: 'static>(self, value: impl Into<T>) -> Animation<M>
-    where
-        World<M>: SubjectSource<I, S>,
-    {
-        self.to(value).over(Duration::ZERO)
-    }
-
-    /// Animate by adding `delta` to the value at the change's start.
-    #[track_caller]
-    pub fn offset<M: 'static, D>(self, delta: D) -> Animation<M>
-    where
-        T: Add<D, Output = T>,
-        D: Copy + ThreadSafe,
-        World<M>: SubjectSource<I, S>,
-    {
-        self.to_with(move |previous: &T| previous.clone() + delta)
-    }
-
-    /// Animate by multiplying the value at the change's start by `factor`.
-    #[track_caller]
-    pub fn multiply<M: 'static, D>(self, factor: D) -> Animation<M>
-    where
-        T: Mul<D, Output = T>,
-        D: Copy + ThreadSafe,
-        World<M>: SubjectSource<I, S>,
-    {
-        self.to_with(move |previous: &T| previous.clone() * factor)
-    }
-
     /// Animate a point or vector to `(x, y)`.
     #[track_caller]
     pub fn to_xy<M: 'static>(self, x: f64, y: f64) -> Animation<M>

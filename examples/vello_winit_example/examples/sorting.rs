@@ -26,6 +26,7 @@
 
 use Loc::{Buffer, Main};
 use motiongfx::prelude::{ease, ms};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::audio::Instrument;
 use scenery_motiongfx::audio::fundsp::prelude32::{
     adsr_live, sine_hz,

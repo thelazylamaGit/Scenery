@@ -1,6 +1,7 @@
 //! Bindings run only when their inputs may have changed, and still follow
 //! seeks in either direction.
 use motiongfx::prelude::{ease, ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{Circle, Scene};
 use scenery_motiongfx::{computed, signal, wait};
 use std::sync::Arc;

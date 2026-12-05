@@ -2,6 +2,7 @@
 //! The grid introduction plays once; diagonal draw/hold/erase waves then loop.
 #![allow(clippy::needless_return)] // Explicit returns clarify multi-statement math.
 
+use scenery_motiongfx::Animate;
 use std::f64::consts::{FRAC_PI_4, TAU};
 use std::time::Duration;
 

@@ -731,6 +731,7 @@ impl<M: 'static> std::fmt::Debug for CompiledScene<M> {
 /// ```
 /// use motiongfx::prelude::s;
 /// use scenery_motiongfx::canvas::{Circle, Scene};
+/// use scenery_motiongfx::Animate;
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(10.0));

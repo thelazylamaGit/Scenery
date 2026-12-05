@@ -2,6 +2,7 @@
 //! active, stored per node by the world), and the traits for fields several
 //! kinds share.
 use super::{Color, Handle, Model2d, Node2d, Point, Transform};
+use crate::Animate;
 use crate::{Animation, Field, Target, World, WorldObject};
 use scenery_2d::{Id, Kind};
 

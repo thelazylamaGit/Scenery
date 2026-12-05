@@ -12,6 +12,7 @@ use std::time::Duration;
 /// ```
 /// use motiongfx::prelude::ms;
 /// use scenery_motiongfx::canvas::{Circle, Painter, Scene, Size};
+/// use scenery_motiongfx::Animate;
 /// use scenery_render::{DisplayList, View};
 ///
 /// let mut scene = Scene::new();
@@ -57,6 +58,7 @@ impl Painter {
 /// ```
 /// use motiongfx::prelude::ms;
 /// use scenery_motiongfx::canvas::{Circle, PaintedScene, Scene, Size};
+/// use scenery_motiongfx::Animate;
 /// use scenery_render::{DisplayList, Movie, View};
 ///
 /// let mut scene = Scene::new();

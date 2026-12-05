@@ -1,6 +1,7 @@
 //! Two independent model adapters share one schedule, source graph and clock.
 use motiongfx::prelude::*;
 use scenery_2d::NodeId;
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::{
     BindMutTargets, BindMutWriter, BindingDependency, CompiledScene,
     Input, Insert, ObjectDefinition, Property, Scene, World,

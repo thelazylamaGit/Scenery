@@ -1,4 +1,5 @@
 use motiongfx::prelude::{ease, ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     Scene, SelectionError, SelectionTargetError, Text, colors,
 };

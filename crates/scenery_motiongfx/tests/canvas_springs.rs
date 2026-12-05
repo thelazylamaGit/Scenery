@@ -1,4 +1,5 @@
 use motiongfx::prelude::{ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     Animation, Circle, Color, Point, Scene, Text,
 };

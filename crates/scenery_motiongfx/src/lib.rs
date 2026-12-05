@@ -16,9 +16,10 @@ pub mod canvas;
 
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
-use std::ops::{Add, Mul};
 use std::time::Duration;
 
+mod animate;
+pub use animate::Animate;
 mod animation;
 mod background;
 pub use background::{Background, BackgroundId, BackgroundProperty};
@@ -176,86 +177,21 @@ impl<I: Copy, S, T> Property<I, S, T> {
     }
 }
 
-/// Animating the property. Each method returns an [`Animation`]; `M`, the
-/// scene's model, is inferred from where the animation is used.
-impl<I, S, T> Property<I, S, T>
+/// Animating the property through [`Animate`].
+impl<M, I, S, T> animate::sealed::Build<M> for Property<I, S, T>
 where
+    M: 'static,
     I: SubjectId,
     S: Clone + ThreadSafe,
     T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
 {
-    /// Animate to a target calculated from the value at the change's
-    /// start. Runs once while compiling, never per frame.
-    #[track_caller]
-    pub fn to_with<M: 'static>(
-        self,
-        target: impl Fn(&T) -> T + Clone + ThreadSafe,
-    ) -> Animation<M>
+    type Value = T;
+    fn build<A>(self, change: animation::Change<T, A>) -> Animation<M>
     where
-        World<M>: SubjectSource<I, S>,
+        A: Fn(&T) -> T + Clone + ThreadSafe,
     {
-        animation::change(
-            self,
-            crate::animation::Change::With(target),
-        )
-    }
-
-    /// Animate to `value`.
-    #[track_caller]
-    pub fn to<M: 'static>(self, value: impl Into<T>) -> Animation<M>
-    where
-        World<M>: SubjectSource<I, S>,
-    {
-        animation::change::<M, _, crate::animation::NoCalculation<T>>(
-            self,
-            crate::animation::Change::To(value.into()),
-        )
-    }
-
-    /// Animate from `start` to the value at the change's start: an
-    /// entrance. If this is the property's first change in time, it holds
-    /// `start` from the beginning of the scene, so an object can wait
-    /// hidden or out of place for its turn.
-    #[track_caller]
-    pub fn from<M: 'static>(self, start: impl Into<T>) -> Animation<M>
-    where
-        World<M>: SubjectSource<I, S>,
-    {
-        animation::change::<M, _, crate::animation::NoCalculation<T>>(
-            self,
-            crate::animation::Change::From(start.into()),
-        )
-    }
-
-    /// Replace the value instantly at the point where this is scheduled.
-    #[track_caller]
-    pub fn set<M: 'static>(self, value: impl Into<T>) -> Animation<M>
-    where
-        World<M>: SubjectSource<I, S>,
-    {
-        self.to(value).over(Duration::ZERO)
-    }
-
-    /// Animate by adding `delta` to the value at the change's start.
-    #[track_caller]
-    pub fn offset<M: 'static, D>(self, delta: D) -> Animation<M>
-    where
-        T: Add<D, Output = T>,
-        D: Copy + ThreadSafe,
-        World<M>: SubjectSource<I, S>,
-    {
-        self.to_with(move |previous: &T| previous.clone() + delta)
-    }
-
-    /// Animate by multiplying the value at the change's start by `factor`.
-    #[track_caller]
-    pub fn multiply<M: 'static, D>(self, factor: D) -> Animation<M>
-    where
-        T: Mul<D, Output = T>,
-        D: Copy + ThreadSafe,
-        World<M>: SubjectSource<I, S>,
-    {
-        self.to_with(move |previous: &T| previous.clone() * factor)
+        animation::change(self, change)
     }
 }
 

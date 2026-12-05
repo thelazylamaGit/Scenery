@@ -9,6 +9,7 @@
 //!   bounce. It reads nothing from the timeline.
 
 use motiongfx::prelude::{ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     Circle, CompiledScene, Line, Point, Scene,
     colors::{ORANGE, WHITE, YELLOW},

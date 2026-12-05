@@ -15,6 +15,7 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
     /// ```
     /// use motiongfx::prelude::s;
     /// use scenery_motiongfx::canvas::{Scene, Text, TextStyle};
+    /// use scenery_motiongfx::Animate;
     /// use scenery_motiongfx::signal;
     ///
     /// let size = signal(24.0);

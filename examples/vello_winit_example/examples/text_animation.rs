@@ -4,6 +4,7 @@
 //! backwards to test it.
 
 use motiongfx::prelude::{ms, s};
+use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     CompiledScene, FontWeight, Scene, Text, TextAlign, colors::*,
 };
