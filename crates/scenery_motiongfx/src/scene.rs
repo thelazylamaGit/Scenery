@@ -157,6 +157,9 @@ pub struct CompileContext<'a, M> {
     /// What each core cue stands for, indexed by its `CueId`.
     cued: Vec<Cued>,
     caches: std::collections::HashMap<TypeId, Box<dyn std::any::Any>>,
+    /// Spring curves prepared so far, shared by actions with the same
+    /// settings.
+    pub(crate) springs: crate::spring::SpringCurves,
 }
 impl<M> CompileContext<'_, M> {
     /// The model being compiled.
@@ -630,6 +633,7 @@ impl<M: 'static> Scene<M> {
             markers: Default::default(),
             cued: Vec::new(),
             caches: Default::default(),
+            springs: Default::default(),
         };
         // Lower each step as it is read; the list is never copied.
         let fragment = steps

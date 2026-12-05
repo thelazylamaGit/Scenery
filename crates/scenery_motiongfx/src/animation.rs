@@ -12,6 +12,7 @@
 use crate::{
     AnimationDefaults, CompileContext, Field, Interp, Property,
     Spring, SpringError, Target, World, bindings::PropertyKey,
+    spring::SpringCurves,
 };
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
@@ -817,7 +818,7 @@ where
         .builder
         .act_builder(property.id, property.path, target)
         .with_interp(property.interp.function());
-    let played = play(action, timing, defaults);
+    let played = play(action, timing, defaults, &mut context.springs);
     finish(context, timing, played)
 }
 
@@ -850,7 +851,7 @@ where
         .builder
         .to_builder(property.id, property.path, value)
         .with_interp(property.interp.function());
-    let played = play(action, timing, defaults);
+    let played = play(action, timing, defaults, &mut context.springs);
     finish(context, timing, played)
 }
 
@@ -882,21 +883,22 @@ where
         .builder
         .back_builder(property.id, property.path)
         .with_interp(property.interp.function());
-    let played = play(action, timing, defaults);
+    let played = play(action, timing, defaults, &mut context.springs);
     finish(context, timing, played)
 }
 
-/// Play `action` with `timing`: a spring if set, otherwise its duration
-/// and ease, falling back to `defaults`.
+/// Play `action` with `timing`: a spring if set, its curve shared through
+/// `springs`, otherwise its duration and ease, falling back to `defaults`.
 fn play<T: 'static>(
     action: InterpActionBuilder<'_, T>,
     timing: &Timing,
     defaults: AnimationDefaults,
+    springs: &mut SpringCurves,
 ) -> Result<(ActionId, TrackFragment), SpringError> {
     let id = action.id();
     let fragment = match &timing.motion {
         Motion::Spring(spring) => {
-            action.with_spring(**spring).try_play()?
+            action.play_spring(springs.prepare(**spring)?)
         }
         Motion::Tween { over, ease } => {
             let duration = over.unwrap_or(defaults.duration);
