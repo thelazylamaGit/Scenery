@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 
 use motiongfx::prelude::{ease, ms, s};
 use scenery_motiongfx::canvas::{
-    Axes, Circle, Color, CompiledScene, Group, Line, Scene, Text,
+    Axes, Circle, Color, CompiledScene, Line, Scene, Text,
     colors::{BLUE, TRANSPARENT, WHITE},
 };
 use scenery_motiongfx::{CompileError, computed, signal, wait};
@@ -14,7 +14,7 @@ use vello_winit_example::Window;
 
 /// Canvas units per unit of the graph.
 const UNIT: f64 = 80.0;
-/// Where the graph's corner sits on the canvas.
+/// Where the graph's bottom-left corner sits on the canvas.
 const CORNER: (f64, f64) = (-6.0 * UNIT, -2.0 * UNIT);
 /// How many turns the dot makes.
 const TURNS: f64 = 8.5 * 0.25;
@@ -24,11 +24,6 @@ const DOT_COLOR: Color = Color::from_rgb8(247, 217, 111);
 const CONNECTOR_COLOR: Color = Color::from_rgb8(255, 241, 182);
 const CURVE_COLOR: Color = Color::from_rgb8(244, 211, 69);
 
-/// Mathematical units, as in the original, with the circle's centre at 0.
-fn axes() -> Axes {
-    Axes::new(-2.0..10.0, -2.0..2.0, (12.0 * UNIT, 4.0 * UNIT))
-}
-
 /// Where the curve is after `turns`: it starts 1 unit right of the
 /// circle's centre.
 fn curve_x(turns: f64) -> f64 {
@@ -37,7 +32,11 @@ fn curve_x(turns: f64) -> f64 {
 
 fn build_animation() -> Result<CompiledScene, CompileError> {
     let mut scene = Scene::new();
-    let axes = axes();
+    // Mathematical units, as in the original, with the circle's centre
+    // at 0.
+    let axes =
+        Axes::new(-2.0..10.0, -2.0..2.0, (12.0 * UNIT, 4.0 * UNIT))
+            .position(CORNER);
     let center = axes.point(0.0, 0.0);
 
     let progress = signal(0.0);
@@ -60,30 +59,25 @@ fn build_animation() -> Result<CompiledScene, CompileError> {
             .fill(WHITE)
     };
 
-    // Children draw in order: the lines behind the dot, the labels on
-    // top. The whole curve is made once; it reveals along x, so its
-    // drawn end stays level with the tip.
-    scene.add(
-        Group::new()
-            .position(CORNER)
-            .child((
-                axes.lines().stroke(WHITE, 2.0),
-                Circle::new(UNIT)
-                    .position(center)
-                    .fill(TRANSPARENT)
-                    .stroke(WHITE, 4.0),
-                Line::new(center, &orbit).stroke(BLUE, 4.0),
-                Line::new(&orbit, &curve_tip)
-                    .stroke(CONNECTOR_COLOR, 2.0),
-                axes.plot_over(curve_x(0.0)..curve_x(TURNS), |x| {
-                    ((x - curve_x(0.0)) / TURN_LENGTH * TAU).sin()
-                })
-                .stroke(CURVE_COLOR, 4.0)
-                .end(&progress),
-                Circle::new(6.4).position(&orbit).fill(DOT_COLOR),
-            ))
-            .child([1, 2, 3, 4].map(label)),
-    );
+    // Drawn in order: the lines behind the dot, the labels on top. The
+    // whole curve is made once; it reveals along x, so its drawn end
+    // stays level with the tip.
+    scene.add((
+        axes.lines().stroke(WHITE, 2.0),
+        Circle::new(UNIT)
+            .position(center)
+            .fill(TRANSPARENT)
+            .stroke(WHITE, 4.0),
+        Line::new(center, &orbit).stroke(BLUE, 4.0),
+        Line::new(&orbit, &curve_tip).stroke(CONNECTOR_COLOR, 2.0),
+        axes.plot_over(curve_x(0.0)..curve_x(TURNS), |x| {
+            ((x - curve_x(0.0)) / TURN_LENGTH * TAU).sin()
+        })
+        .stroke(CURVE_COLOR, 4.0)
+        .end(&progress),
+        Circle::new(6.4).position(&orbit).fill(DOT_COLOR),
+        [1, 2, 3, 4].map(label),
+    ));
 
     // Shared calculations run when inputs change, including backward seeks.
     // `try_compile` reports binding cycles/writer conflicts before playback.

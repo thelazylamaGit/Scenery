@@ -68,7 +68,7 @@ fn preset_row(
     component(Group::new(), move |scene, _| {
         let curve = curve(spring);
         let settles = curve.duration().as_secs_f64();
-        let left = -axes.size().width / 2.0;
+        let left = axes.point(0.0, 0.0).x;
         scene.add(
             Text::new(name)
                 .position((left, 150.0))
@@ -83,21 +83,14 @@ fn preset_row(
         );
 
         // The response from rest (0) to the target (1).
-        let graph = scene.add(
-            Group::new()
-                .position((left, 0.0))
-                .child(axes.grid().stroke(GRID, 1.0))
-                .child(
-                    axes.plot(|t| {
-                        curve
-                            .sample(Duration::from_secs_f64(t))
-                            .position
-                    })
-                    .stroke(color, 2.5),
-                ),
-        );
-        let marker =
-            scene.add_to(graph, Circle::new(4.0).fill(WHITE));
+        scene.add((
+            axes.grid().stroke(GRID, 1.0),
+            axes.plot(|t| {
+                curve.sample(Duration::from_secs_f64(t)).position
+            })
+            .stroke(color, 2.5),
+        ));
+        let marker = scene.add(Circle::new(4.0).fill(WHITE));
 
         // The track, with a ring at either end.
         scene.add(
@@ -126,7 +119,9 @@ fn build_animation() -> CompiledScene {
     scene.set_background(Color::from_rgb8(12, 15, 23));
     let run = run_duration();
     let seconds = run.as_secs_f64();
+    // Each row's graph, centred across the row.
     let axes = Axes::new(0.0..seconds, 0.0..2.0, (820.0, 100.0))
+        .position((-410.0, 0.0))
         .ticks(seconds / 4.0, 0.5);
 
     scene.add(
