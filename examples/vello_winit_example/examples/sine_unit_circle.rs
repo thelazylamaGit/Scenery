@@ -19,7 +19,6 @@ const TURNS: f64 = 8.5 * 0.25;
 /// The curve advances 4 units per turn, starting 1 unit right of the
 /// circle's centre.
 const CURVE: (f64, f64) = (1.0, 4.0);
-const SEGMENTS: usize = 1088;
 const DOT_COLOR: Color = Color::from_rgb8(247, 217, 111);
 const CONNECTOR_COLOR: Color = Color::from_rgb8(255, 241, 182);
 const CURVE_COLOR: Color = Color::from_rgb8(244, 211, 69);
@@ -58,15 +57,14 @@ fn build_animation() -> Result<CompiledScene, CompileError> {
         Line::new(&orbit, &curve_tip).stroke(CONNECTOR_COLOR, 2.0),
     );
 
-    // The whole sine curve, once; only its drawn part changes. Evenly
-    // spaced samples, because `end` reveals an equal share per segment:
-    // so the drawn end keeps pace with the tip's x.
+    // The whole sine curve, once; only its drawn part changes. It
+    // reveals along x, so its drawn end stays level with the tip.
+    let last = CURVE.0 + TURNS * CURVE.1;
     scene.add_to(
         graph,
-        axes.line((0..=SEGMENTS).map(|index| {
-            let turns = TURNS * index as f64 / SEGMENTS as f64;
-            (CURVE.0 + turns * CURVE.1, (turns * TAU).sin())
-        }))
+        axes.plot_over(CURVE.0..last, |x| {
+            ((x - CURVE.0) / CURVE.1 * TAU).sin()
+        })
         .stroke(CURVE_COLOR, 4.0)
         .end(&progress),
     );
