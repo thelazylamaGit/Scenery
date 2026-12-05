@@ -14,7 +14,6 @@ use motiongfx::action::{ActionKey, ActionTable, UntypedSubjectId};
 use motiongfx::prelude::{SubjectSource, ThreadSafe, Timeline};
 use motiongfx::subject::SubjectId;
 use std::any::{Any, TypeId};
-use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::collections::HashMap;
@@ -790,39 +789,28 @@ impl<W: 'static> BindingPlan<W> {
     ) -> Result<PreparedBindings<W>, BindingError> {
         let count = self.nodes.len();
         let table = timeline.action_table();
-        // Every animated sequence, sorted by subject and source type, so the
-        // ones a property overlaps are one binary search away. Built on
-        // first use: a plan whose bindings read and write no properties
-        // never needs it.
-        let group = |key: &ActionKey| {
-            (*key.subject_id(), key.field().source_id())
-        };
-        let sequences = OnceCell::new();
+        // The animated sequences a property overlaps: its subject's
+        // sequences on fields of its source type, found by binary search
+        // in each track (`Track::subject_sequences`), then filtered by
+        // path. Searching the tracks' own layout needs no sorted copy of
+        // every sequence, which cost more than the searches when only a
+        // few properties are bound.
         let overlapping = |property: &PropertyKey| {
-            let keys: &[ActionKey] = sequences.get_or_init(|| {
-                let mut keys = timeline
-                    .tracks()
-                    .iter()
-                    .flat_map(|track| track.sequences_spans())
-                    .map(|(key, _)| *key)
-                    .collect::<Vec<_>>();
-                keys.sort_unstable_by_key(group);
-                keys
-            });
-            let same_group = match property.untyped(table) {
-                Some(subject) => {
-                    let wanted = (subject, property.source);
-                    let start = keys
-                        .partition_point(|key| group(key) < wanted);
-                    let len = keys[start..]
-                        .partition_point(|key| group(key) == wanted);
-                    &keys[start..start + len]
-                }
-                None => &[],
-            };
-            same_group.iter().filter(|key| {
-                paths_overlap(property.path, key.field().field_path())
-            })
+            let subject = property.untyped(table);
+            let source = property.source;
+            let path = property.path;
+            timeline
+                .tracks()
+                .iter()
+                .flat_map(move |track| {
+                    subject.into_iter().flat_map(move |subject| {
+                        track.subject_sequences(subject, source)
+                    })
+                })
+                .map(|(key, _)| key)
+                .filter(move |key| {
+                    paths_overlap(path, key.field().field_path())
+                })
         };
 
         // `predecessors[node]` must run before `node`. A `bind_mut` writes

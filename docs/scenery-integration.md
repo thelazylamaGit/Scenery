@@ -169,6 +169,31 @@ chain entries are 24 bytes and hash entries contain a borrowed key and index
 IDs, distinct source types, repeated destinations and registration order.
 Object setup also removes one redundant binding-replacement pass.
 
+### Compile cost after springs (2026-12-05)
+
+With each distinct spring prepared once (`79b922b`), compiling 1k circles
+takes 45.2M instructions. About a third of that is lowering animations into
+fragments: the authoring layer itself, roughly 3,300 instructions per
+action. Sorting is about 29%, and baking and vector growth most of the rest.
+
+Binding preparation sorted every animated sequence of every track by
+(subject, source type), so that each bound property could binary-search for
+the sequences it overlaps. That was one sort of all 5,000 sequences for 100
+bound radii: 3.4M instructions. It now asks each track directly
+(`Track::subject_sequences`, fork `5971171`), which binary-searches the
+order the track already keeps, with no sorted copy:
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Compile 1k | 45,185,728 | 41,574,055 | -8.0% |
+| Compile 10k | 447,985,071 | 402,170,985 | -10.2% |
+| Sample forward / seek backward | | | ±0.01% |
+
+A scene that binds no animated properties never ran the sort, so it gains
+nothing. The fork's compile also sorts each track's sequences twice. Sorting
+them once looked cheaper, but measured 8.7% to 17.7% slower (fork
+`docs/compile-order.md`), so both sorts stay.
+
 These results measure authoring foundations on the existing Canvas backend.
 They do not establish the performance of the future Scenery graphics port.
 
