@@ -6,13 +6,13 @@ use kurbo::{CurveFitSample, ParamCurveFit, fit_to_bezpath};
 use std::ops::Range;
 
 /// A coordinate system for plots: maps graph coordinates to canvas points
-/// and builds the paths that draw a graph, all in the same local
-/// coordinates. The range's start corner is at the origin, x grows right
-/// and y up.
+/// and builds the paths that draw a graph, all in the same coordinates.
+/// The ranges' start corner is at [`position`](Self::position), the
+/// origin by default; x grows right and y up.
 ///
 /// `Axes` is a description, not an object in the scene: add the parts you
-/// want under one [`Group`](super::Group), and move or scale the group to
-/// move the whole graph.
+/// want, wherever you want them. To move, scale or fade the whole graph
+/// as one, add them under a [`Group`](super::Group) and animate that.
 ///
 /// Plots and data lines measure their `start` and `end` along x
 /// ([`Trim::X`]), so animating `end` from 0 to 1 draws them left to right
@@ -23,23 +23,25 @@ use std::ops::Range;
 /// ```
 /// use scenery_motiongfx::canvas::{Axes, colors::WHITE, prelude::*};
 ///
-/// let axes = Axes::new(0.0..1.0, 0.0..1.0, (400.0, 200.0)).ticks(0.25, 0.5);
+/// let axes = Axes::new(0.0..1.0, 0.0..1.0, (400.0, 200.0))
+///     .position((-200.0, -100.0))
+///     .ticks(0.25, 0.5);
 /// let mut scene = Scene::new();
-/// scene.add(
-///     Group::new()
-///         .position((-200.0, -100.0))
-///         .child(axes.grid().stroke(Color::from_rgb8(48, 53, 67), 1.0))
-///         .child(axes.lines().stroke(WHITE, 2.0))
-///         .child(axes.plot(|x| x * x).stroke(Color::from_rgb8(255, 190, 110), 3.0))
-///         .child(Circle::new(5.0).position(axes.point(0.5, 0.25))),
-/// );
-/// assert_eq!(axes.point(1.0, 1.0), Point::new(400.0, 200.0));
+/// scene.add((
+///     axes.grid().stroke(Color::from_rgb8(48, 53, 67), 1.0),
+///     axes.lines().stroke(WHITE, 2.0),
+///     axes.plot(|x| x * x).stroke(Color::from_rgb8(255, 190, 110), 3.0),
+///     Circle::new(5.0).position(axes.point(0.5, 0.25)),
+/// ));
+/// assert_eq!(axes.point(1.0, 1.0), Point::new(200.0, 100.0));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Axes {
     x: (f64, f64),
     y: (f64, f64),
     size: Size,
+    /// Where the ranges' start corner is.
+    position: Point,
     ticks: Option<Vec2>,
     tolerance: f64,
 }
@@ -77,9 +79,19 @@ impl Axes {
             x: (x.start, x.end),
             y: (y.start, y.end),
             size,
+            position: Point::ORIGIN,
             ticks: None,
             tolerance: 0.1,
         }
+    }
+
+    /// Place the axes with the ranges' start corner at `position`, in the
+    /// coordinates of whatever the parts are added to. Every point and
+    /// path the axes make is placed with them.
+    #[must_use]
+    pub fn position(mut self, position: impl Into<Point>) -> Self {
+        self.position = position.into();
+        self
     }
 
     /// Tick marks every `x` and `y` graph units, counted from 0, on the
@@ -121,14 +133,18 @@ impl Axes {
         self.size
     }
 
-    /// Where the graph point (`x`, `y`) is, in the axes' coordinates.
-    /// Points outside the ranges map outside the axes.
+    /// Where the graph point (`x`, `y`) is, placed at the axes'
+    /// [`position`](Self::position). Points outside the ranges map
+    /// outside the axes.
     #[must_use]
     pub fn point(&self, x: f64, y: f64) -> Point {
-        Point::new(
-            (x - self.x.0) / (self.x.1 - self.x.0) * self.size.width,
-            (y - self.y.0) / (self.y.1 - self.y.0) * self.size.height,
-        )
+        self.position
+            + Vec2::new(
+                (x - self.x.0) / (self.x.1 - self.x.0)
+                    * self.size.width,
+                (y - self.y.0) / (self.y.1 - self.y.0)
+                    * self.size.height,
+            )
     }
 
     /// The two axis lines, through 0 where the other range includes it
@@ -462,6 +478,33 @@ mod tests {
     fn an_empty_plotted_range_panics() {
         let _: Object<Path, scenery_2d::World> =
             axes().plot_over(1.0..1.0, |x| x);
+    }
+
+    #[test]
+    fn placed_axes_place_every_part() {
+        let offset = Vec2::new(-50.0, 30.0);
+        let base = axes().ticks(1.0, 1.0);
+        let placed = base.position(offset.to_point());
+        assert_eq!(
+            placed.point(1.0, 1.0),
+            base.point(1.0, 1.0) + offset
+        );
+        let parts = |axes: Axes| {
+            [
+                axes.lines(),
+                axes.grid(),
+                axes.plot(|x| x),
+                axes.line([(0.0, 0.0), (2.0, 1.0)]),
+                axes.smooth_line([(0.0, 0.0), (2.0, 1.0)]),
+            ]
+            .map(|part| geometry(&part))
+        };
+        for (moved, origin) in parts(placed).iter().zip(parts(base)) {
+            assert_eq!(
+                moved.bounding_box(),
+                origin.bounding_box() + offset
+            );
+        }
     }
 
     #[test]
