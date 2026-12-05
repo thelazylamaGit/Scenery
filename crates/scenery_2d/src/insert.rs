@@ -66,7 +66,9 @@ impl<Target: ?Sized, T: Insert<Target>, const N: usize> Insert<Target>
 }
 
 /// Implements [`Insert`] for tuples: each element in order, under the
-/// same parent.
+/// same parent. Rust has no variadic generics, so each size is its own
+/// impl; up to 12 elements, as std's own tuple impls go. Nest tuples for
+/// more.
 macro_rules! tuples {
     ($($name:ident)+) => {
         impl<Target: ?Sized, $($name: Insert<Target>),+> Insert<Target>
@@ -92,6 +94,10 @@ tuples!(A B C D E);
 tuples!(A B C D E F);
 tuples!(A B C D E F G);
 tuples!(A B C D E F G H);
+tuples!(A B C D E F G H I);
+tuples!(A B C D E F G H I J);
+tuples!(A B C D E F G H I J K);
+tuples!(A B C D E F G H I J K L);
 
 /// An object with the transform and opacity it starts at, made by its
 /// `position`, `scale`, `rotation` or `opacity` methods:

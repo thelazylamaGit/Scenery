@@ -147,6 +147,46 @@ fn cloned_descriptions_and_collections_build_independent_nodes() {
 }
 
 #[test]
+fn a_twelve_object_tuple_adds_every_object_under_one_parent() {
+    let mut scene = Scene::new();
+    let parent = scene.add(Group::new());
+    let (a, b, c, d, e, f, g, h, i, j, k, l) = scene.add_to(
+        parent,
+        (
+            Circle::new(1.0),
+            Rectangle::new(1.0, 1.0),
+            Line::new((0.0, 0.0), (1.0, 0.0)),
+            Text::new("a"),
+            Circle::new(2.0),
+            Rectangle::new(2.0, 2.0),
+            Line::new((0.0, 0.0), (2.0, 0.0)),
+            Text::new("b"),
+            Circle::new(3.0),
+            Rectangle::new(3.0, 3.0),
+            Line::new((0.0, 0.0), (3.0, 0.0)),
+            Text::new("c"),
+        ),
+    );
+    let ids: [scenery_motiongfx::canvas::NodeId; 12] = [
+        a.into(),
+        b.into(),
+        c.into(),
+        d.into(),
+        e.into(),
+        f.into(),
+        g.into(),
+        h.into(),
+        i.into(),
+        j.into(),
+        k.into(),
+        l.into(),
+    ];
+    for id in ids {
+        assert_eq!(scene.model().parent(id), Some(parent.into()));
+    }
+}
+
+#[test]
 fn components_work_with_composite_models() {
     #[derive(Default)]
     struct Model {
