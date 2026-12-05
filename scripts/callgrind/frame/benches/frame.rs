@@ -7,10 +7,9 @@ use std::time::Duration;
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::canvas::PaintedScene;
-use scenery_motiongfx::canvas::prelude::{
-    Animate, Circle, Color, CompiledScene, Fillable, Scene, Size, all,
-    flow,
-};
+// A glob, so the harness builds against revisions with and without the
+// traits these methods come from.
+use scenery_motiongfx::canvas::prelude::*;
 use scenery_render::{DisplayList, Movie, View};
 
 const VIEW: View = View {

@@ -7,10 +7,9 @@ use gungraun::{library_benchmark, library_benchmark_group, main};
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::{
     Signal,
-    canvas::prelude::{
-        Animate, Circle, Color, CompiledScene, Fillable, Handle, Scene,
-        Spring, Transformable, all, flow, signal, wait,
-    },
+    // A glob, so the harness builds against revisions with and without
+    // the traits these methods come from.
+    canvas::prelude::*,
 };
 
 struct Objects {
