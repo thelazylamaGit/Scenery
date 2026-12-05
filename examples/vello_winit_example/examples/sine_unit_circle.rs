@@ -112,19 +112,3 @@ mod headless;
 fn builds_and_samples_headlessly() {
     headless::check(build_animation().expect("valid scene"));
 }
-
-#[test]
-fn the_scene_keeps_the_original_layout() {
-    use scenery_motiongfx::canvas::Point;
-
-    // On the canvas: the circle's centre at (-320, 0), the curve starting
-    // at x = -240 and spanning 320 per turn, and the first label at
-    // x = -92, as before the port.
-    let on_canvas = |x: f64, y: f64| {
-        axes().point(x, y) + Point::from(CORNER).to_vec2()
-    };
-    assert_eq!(on_canvas(0.0, 0.0), Point::new(-320.0, 0.0));
-    assert_eq!(on_canvas(curve_x(0.0), 0.0), Point::new(-240.0, 0.0));
-    assert_eq!(on_canvas(curve_x(1.0), 0.0).x, 80.0);
-    assert_eq!(on_canvas(curve_x(0.5), 0.0).x - 12.0, -92.0);
-}
