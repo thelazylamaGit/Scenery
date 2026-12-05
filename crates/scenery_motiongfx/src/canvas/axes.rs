@@ -1,5 +1,7 @@
 //! [`Axes`]: a coordinate system for plotting functions and data.
-use super::{BezPath, Model2d, Object, Path, Point, Size, Vec2};
+use super::{
+    BezPath, Model2d, Object, Path, Point, Size, Trim, Vec2,
+};
 use kurbo::{CurveFitSample, ParamCurveFit, fit_to_bezpath};
 use std::ops::Range;
 
@@ -11,6 +13,12 @@ use std::ops::Range;
 /// `Axes` is a description, not an object in the scene: add the parts you
 /// want under one [`Group`](super::Group), and move or scale the group to
 /// move the whole graph.
+///
+/// Plots and data lines measure their `start` and `end` along x
+/// ([`Trim::X`]), so animating `end` from 0 to 1 draws them left to right
+/// with the drawn end level with x: a fitted plot's segments are uneven,
+/// and data is often sampled unevenly, so an equal share per segment
+/// would run ahead in some places and lag in others. `trim_by` changes it.
 ///
 /// ```
 /// use scenery_motiongfx::canvas::{Axes, colors::WHITE, prelude::*};
@@ -180,8 +188,35 @@ impl Axes {
         &self,
         f: impl Fn(f64) -> f64,
     ) -> Object<Path, M> {
-        let source = Plotted { axes: *self, f };
+        self.plot_over(self.x.0..self.x.1, f)
+    }
+
+    /// The graph of `f` from `x.start` to `x.end` only, which may reach
+    /// past the axes' x range: for a curve that starts or stops partway
+    /// across. Otherwise as [`plot`](Self::plot).
+    ///
+    /// # Panics
+    ///
+    /// If `x` is empty or not finite, or `f` returns a value that isn't
+    /// finite.
+    pub fn plot_over<M: Model2d>(
+        &self,
+        x: Range<f64>,
+        f: impl Fn(f64) -> f64,
+    ) -> Object<Path, M> {
+        assert!(
+            x.start.is_finite()
+                && x.end.is_finite()
+                && x.start < x.end,
+            "the plotted x range must be finite and increasing, got {x:?}"
+        );
+        let source = Plotted {
+            axes: *self,
+            x: (x.start, x.end),
+            f,
+        };
         Path::from_bez_path(fit_to_bezpath(&source, self.tolerance))
+            .trim_by(Trim::X)
     }
 
     /// Straight segments through `points`, given as (x, y) in graph
@@ -192,6 +227,7 @@ impl Axes {
         points: impl IntoIterator<Item = (f64, f64)>,
     ) -> Object<Path, M> {
         Path::new(points.into_iter().map(|(x, y)| self.point(x, y)))
+            .trim_by(Trim::X)
     }
 
     /// A smooth curve through every one of `points`, given as (x, y) in
@@ -231,7 +267,7 @@ impl Axes {
                 self.point(x1, y1),
             );
         }
-        Path::from_bez_path(path)
+        Path::from_bez_path(path).trim_by(Trim::X)
     }
 }
 
@@ -291,12 +327,14 @@ fn monotone_slopes(points: &[(f64, f64)]) -> Vec<f64> {
 /// parameter running across the x range.
 struct Plotted<F> {
     axes: Axes,
+    /// The span plotted, in graph units.
+    x: (f64, f64),
     f: F,
 }
 
 impl<F: Fn(f64) -> f64> Plotted<F> {
     fn x(&self, t: f64) -> f64 {
-        self.axes.x.0 + t * (self.axes.x.1 - self.axes.x.0)
+        self.x.0 + t * (self.x.1 - self.x.0)
     }
 
     fn at(&self, t: f64) -> Point {
@@ -390,6 +428,40 @@ mod tests {
                     && (bounds.x1 - 400.0).abs() < 1e-9
             );
         }
+    }
+
+    #[test]
+    fn data_paths_reveal_along_x_and_the_frame_by_segment() {
+        let axes = axes().ticks(1.0, 1.0);
+        let points = [(0.0, 0.0), (0.5, 1.0), (2.0, 0.5)];
+        let trim_by = |path: Object<Path, scenery_2d::World>| {
+            path.state().kind.trim_by
+        };
+        assert_eq!(trim_by(axes.plot(|x| x)), Trim::X);
+        assert_eq!(trim_by(axes.line(points)), Trim::X);
+        assert_eq!(trim_by(axes.smooth_line(points)), Trim::X);
+        assert_eq!(trim_by(axes.lines()), Trim::Segments);
+        assert_eq!(trim_by(axes.grid()), Trim::Segments);
+        assert_eq!(
+            trim_by(axes.plot(|x| x).trim_by(Trim::Length)),
+            Trim::Length
+        );
+    }
+
+    #[test]
+    fn a_plot_over_part_of_the_range_starts_and_ends_there() {
+        let path = geometry(&axes().plot_over(0.5..2.0, |x| x));
+        let start = path.segments().next().expect("a curve").start();
+        let end = path.segments().last().expect("a curve").end();
+        assert!((start - axes().point(0.5, 0.5)).hypot() < 1e-9);
+        assert!((end - axes().point(2.0, 2.0)).hypot() < 1e-9);
+    }
+
+    #[test]
+    #[should_panic(expected = "plotted x range must be finite")]
+    fn an_empty_plotted_range_panics() {
+        let _: Object<Path, scenery_2d::World> =
+            axes().plot_over(1.0..1.0, |x| x);
     }
 
     #[test]

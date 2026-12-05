@@ -7,27 +7,27 @@ use scenery_render::{Paint, Sink, StrokePaint};
 
 use super::shapes::styled;
 use crate::geometry;
-use crate::{Path, Transform};
+use crate::{Path, Transform, Trim};
 
-/// The part of a path between its start and end, kept until either or
-/// the path's geometry changes.
+/// The part of a path between its start and end, kept until they, how
+/// they are measured, or the path's geometry changes.
 #[derive(Debug)]
 pub(super) struct TrimmedPath {
     /// The geometry it was trimmed from, compared by pointer.
     source: Arc<BezPath>,
-    range: (f64, f64),
+    range: (f64, f64, Trim),
     /// Shared with the sink each frame rather than copied.
     visible: Arc<BezPath>,
 }
 
 impl TrimmedPath {
     /// `path`'s visible part from `entry`, trimmed again if `entry` is
-    /// empty or was trimmed from other geometry or another range.
+    /// empty or was trimmed from other geometry, range or measure.
     fn get<'a>(
         entry: &'a mut Option<Self>,
         path: &Path,
     ) -> &'a Arc<BezPath> {
-        let range = (path.start, path.end);
+        let range = (path.start, path.end, path.trim_by);
         if entry.as_ref().is_none_or(|cached| {
             !Arc::ptr_eq(&cached.source, &path.geometry)
                 || cached.range != range
@@ -39,6 +39,7 @@ impl TrimmedPath {
                     &path.geometry,
                     path.start as f32,
                     path.end as f32,
+                    path.trim_by,
                 )),
             });
         }

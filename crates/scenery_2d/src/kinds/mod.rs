@@ -16,7 +16,7 @@ pub use chevron::Chevron;
 pub use circle::Circle;
 pub use group::Group;
 pub use line::{Line, LineTip, TipShape};
-pub use path::Path;
+pub use path::{Path, Trim};
 pub use rectangle::{Rectangle, anchor};
 pub use text::{Selection, Text};
 pub use triangle::Triangle;

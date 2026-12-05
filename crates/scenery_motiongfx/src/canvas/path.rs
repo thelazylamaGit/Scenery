@@ -1,14 +1,15 @@
 //! [`Path`]: stroked curves and polylines that can be drawn on gradually.
 use super::{
     BezPath, Cap, Color, Handle, Join, Model2d, Node2d, Object,
-    Point, Size, Spawn, Strokable, Vec2,
+    Point, Size, Spawn, Strokable, Trim, Vec2,
 };
 use crate::{Input, Scene};
 use std::sync::Arc;
 
 type PathKind = scenery_2d::Path;
 
-/// A stroked curve or polyline. Animate `end` from 0 to 1 to draw it on.
+/// A stroked curve or polyline. Animate `end` from 0 to 1 to draw it on;
+/// [`trim_by`](Object::trim_by) chooses how that is measured.
 /// In the world it is a [`scenery_2d::Path`].
 pub enum Path {}
 
@@ -115,6 +116,11 @@ super::fields::object!(Path, PathKind;
     /// Set where the visible part ends, from 0 (the path's start) to 1
     /// (its end, the default): fixed, or a source to follow.
     set end: f64 => new(end);
+    /// Set how `start` and `end` measure progress along the path: each
+    /// segment an equal share (the default), distance along it, or
+    /// horizontal position. [`Axes`](super::Axes) plots and data lines
+    /// use [`Trim::X`], so their drawn end keeps pace with x.
+    set trim_by: Trim => discrete(trim_by);
     get stroke: Color => new(stroke) shared;
     set stroke_width: f64 => new(stroke_width) shared;
     get line_cap: Cap => discrete(line_cap);

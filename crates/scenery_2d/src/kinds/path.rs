@@ -6,7 +6,8 @@ use kurbo::{BezPath, Cap, Join};
 use peniko::Color;
 
 /// A stroked curve in its node's space (y up), drawn from `start` to `end`
-/// of its length: animate `end` from 0 to 1 to draw it on. The geometry
+/// of its length, measured as [`trim_by`](Self::trim_by) says: animate
+/// `end` from 0 to 1 to draw it on. The geometry
 /// is shared, so cloning a path or replacing it with the same `Arc` is
 /// cheap, and the painter reuses its trimmed copy until either changes.
 /// Scale also scales its stroke.
@@ -14,11 +15,12 @@ use peniko::Color;
 pub struct Path {
     /// The curve.
     pub geometry: Arc<BezPath>,
-    /// Where the drawn part starts, 0 to 1. Each segment counts as an
-    /// equal share, however long.
+    /// Where the drawn part starts, 0 to 1.
     pub start: f64,
     /// Where the drawn part ends, 0 to 1.
     pub end: f64,
+    /// How `start` and `end` measure progress along the path.
+    pub trim_by: Trim,
     /// Stroke colour.
     pub stroke: Color,
     /// Stroke width in canvas units.
@@ -37,6 +39,7 @@ impl Path {
             geometry: geometry.into(),
             start: 0.0,
             end: 1.0,
+            trim_by: Trim::Segments,
             stroke: Color::WHITE,
             stroke_width: 1.0,
             line_cap: Cap::Round,
@@ -55,4 +58,44 @@ impl Path {
     }
 }
 
+/// How a [`Path`]'s `start` and `end` measure progress along it, from 0
+/// at its start to 1 at its end.
+///
+/// Libraries differ here: MotionGfx and Manim give each segment an equal
+/// share, Motion Canvas and SVG measure distance along the curve, and
+/// chart libraries reveal along x. Each suits different paths, so a path
+/// chooses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Trim {
+    /// Each segment is an equal share, however long. The default: it
+    /// matches MotionGfx's `Trace` frame for frame, and it is the
+    /// cheapest. The drawn end moves steadily only if the segments are
+    /// of equal length.
+    #[default]
+    Segments,
+    /// Distance along the curve, so the drawn end moves at a steady
+    /// speed however the path is divided.
+    Length,
+    /// Horizontal position: the drawn part ends where the path first
+    /// reaches that fraction of the way from its start's x to its end's,
+    /// so the end of a plot or time series keeps pace with its x. A path
+    /// that doubles back is drawn up to where it first gets there. One
+    /// that ends at its start's x has no horizontal progress, and is
+    /// measured by [`Length`](Self::Length) instead.
+    X,
+}
+
 super::stored_in!(Path, paths);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_trim_measure_fits_in_existing_padding() {
+        // 56 bytes before `trim_by` too: it sits beside `line_cap` and
+        // `line_join`, so every stored path stays the same size.
+        assert_eq!(size_of::<Path>(), 56);
+    }
+}

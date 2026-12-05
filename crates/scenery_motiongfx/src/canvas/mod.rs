@@ -40,7 +40,7 @@ pub use peniko::Color;
 pub use scenery_2d::scenery_text::{
     FontStyle, FontWeight, SelectionError, TextAlign, TextRange,
 };
-pub use scenery_2d::{LineTip, NodeId, Transform, anchor};
+pub use scenery_2d::{LineTip, NodeId, Transform, Trim, anchor};
 
 /// A 2D scene being built: add objects, then `compile` it with its
 /// animations.
@@ -141,7 +141,7 @@ pub mod prelude {
         CompiledScene, Component, Fillable, FontStyle, FontWeight,
         Group, Handle, Join, Line, LineTip, Model2d, Node2d, Path,
         Point, Rectangle, Scene, Size, Strokable, Text, TextAlign,
-        TextStyle, Triangle, Vec2, component,
+        TextStyle, Triangle, Trim, Vec2, component,
     };
     pub use crate::{
         Input, Spring, all, any, chain, computed, flow, marker,

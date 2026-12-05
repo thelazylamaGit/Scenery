@@ -39,7 +39,7 @@ mod world;
 pub use insert::{Insert, Placed};
 pub use kinds::{
     Camera, Chevron, Circle, Group, Kind, Line, LineTip, Path,
-    Rectangle, Selection, Text, TipShape, Triangle, anchor,
+    Rectangle, Selection, Text, TipShape, Triangle, Trim, anchor,
 };
 pub use paint::Painter;
 /// Text shaping and layout, whose types [`Text`] uses.
