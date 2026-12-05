@@ -77,6 +77,23 @@ impl<T: Clone + ThreadSafe> Signal<T> {
             Interp::Smooth(T::interp),
         )
     }
+    /// Animate from `start` to the value at the change's start: an
+    /// entrance, or a flash that fades back. If this is the signal's
+    /// first change in time, it holds `start` from the beginning of the
+    /// scene.
+    #[track_caller]
+    pub fn from<M: 'static, Marker>(
+        &self,
+        start: impl Into<T>,
+    ) -> Animation<M>
+    where
+        T: Interpolation<Marker>,
+    {
+        self.change::<M, NoCalculation<T>>(
+            Change::From(start.into()),
+            Interp::Smooth(T::interp),
+        )
+    }
     /// Replace the value instantly at the point where this is scheduled.
     #[track_caller]
     pub fn set<M: 'static>(
@@ -256,6 +273,12 @@ where
                 context,
                 property,
                 calculate.clone(),
+                timing,
+            ),
+            Change::From(start) => crate::animation::lower_from(
+                context,
+                property,
+                start.clone(),
                 timing,
             ),
         }

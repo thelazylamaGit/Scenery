@@ -28,20 +28,14 @@ fn build_animation() -> CompiledScene {
     let move_word = &words[2];
 
     scene.compile([
-        // Hide every letter below its place, then raise them in one by
-        // one.
-        all(letters.iter().map(|letter| {
-            all([
-                letter.opacity().set(0.0),
-                letter.position_y().set(-40.0),
-            ])
-        })),
+        // Raise the letters in one by one. `from` gives each its start:
+        // hidden and 40 below, which it keeps until its turn.
         flow(
             ms(40),
             letters.iter().map(|letter| {
                 all([
-                    letter.opacity().to(1.0).over(ms(400)),
-                    letter.position_y().to(0.0).over(ms(400)),
+                    letter.opacity().from(0.0).over(ms(400)),
+                    letter.position_y().from(-40.0).over(ms(400)),
                 ])
             }),
         ),
@@ -52,7 +46,7 @@ fn build_animation() -> CompiledScene {
                 all([
                     word.fill().to(ORANGE).over(ms(300)),
                     word.scale()
-                        .to(1.2)
+                        .to(1.1)
                         .over(ms(300))
                         .back()
                         .over(ms(300)),

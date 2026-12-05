@@ -8,7 +8,9 @@ use super::{
 use crate::{
     Animation, AnimationError, AnimationErrorKind, CompileContext,
     Field, Input, Property, ReturnKey, Step, Timing, World,
-    WorldObject, lower_change, lower_return,
+    WorldObject,
+    animation::{Change, NoCalculation, lower_from, lower_to},
+    lower_change, lower_return,
 };
 use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
 use std::{
@@ -455,9 +457,8 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
             .insert(self.query.clone(), id);
         Ok(F::property(id))
     }
-    /// Animate to a target calculated from the value at the change's start.
     #[track_caller]
-    pub fn to_with<M, A>(&self, target: A) -> Animation<M>
+    fn change<M, A>(&self, target: Change<T, A>) -> Animation<M>
     where
         M: Model2d,
         T: Clone + ThreadSafe,
@@ -468,14 +469,52 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
             target,
         })
     }
+    /// Animate to a target calculated from the value at the change's start.
+    #[track_caller]
+    pub fn to_with<M, A>(&self, target: A) -> Animation<M>
+    where
+        M: Model2d,
+        T: Clone + ThreadSafe,
+        A: Fn(&T) -> T + Clone + ThreadSafe,
+    {
+        self.change(Change::With(target))
+    }
     /// Animate to `value`.
     #[track_caller]
     pub fn to<M: Model2d>(self, value: impl Into<T>) -> Animation<M>
     where
         T: Clone + ThreadSafe,
     {
-        let value = value.into();
-        self.to_with(move |_| value.clone())
+        self.change::<M, NoCalculation<T>>(Change::To(value.into()))
+    }
+    /// Animate from `start` to the value at the change's start. If this
+    /// is the selection's first change of this field in time, it holds
+    /// `start` from the beginning of the scene, so letters waiting for a
+    /// staggered entrance stay hidden or out of place until their turn.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::ms;
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// let mut scene = Scene::new();
+    /// let title = scene.add(Text::new("Hi"));
+    /// let letters = title.letters(&scene);
+    /// let mut compiled = scene.compile([flow(
+    ///     ms(100),
+    ///     letters.iter().map(|letter| letter.opacity().from(0.0)),
+    /// )]);
+    /// compiled.sample(ms(0));
+    /// // The second letter waits, hidden, for its turn.
+    /// assert_eq!(compiled[title].selections()[1].opacity, 0.0);
+    /// ```
+    #[track_caller]
+    pub fn from<M: Model2d>(self, start: impl Into<T>) -> Animation<M>
+    where
+        T: Clone + ThreadSafe,
+    {
+        self.change::<M, NoCalculation<T>>(Change::From(start.into()))
     }
     /// Replace the value instantly at the point where this is scheduled.
     #[track_caller]
@@ -541,7 +580,7 @@ impl std::error::Error for SelectionTargetError {}
 /// when the scene compiles; failures are reported with this location.
 struct SelectionStep<T, F, A> {
     property: SelectionProperty<T, F>,
-    target: A,
+    target: Change<T, A>,
 }
 
 impl<M, T, F, A> Step<M> for SelectionStep<T, F, A>
@@ -557,12 +596,23 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         match self.property.resolve(context) {
-            Ok(property) => lower_change(
-                context,
-                property,
-                self.target.clone(),
-                timing,
-            ),
+            Ok(property) => match &self.target {
+                Change::To(value) => {
+                    lower_to(context, property, value.clone(), timing)
+                }
+                Change::With(calculate) => lower_change(
+                    context,
+                    property,
+                    calculate.clone(),
+                    timing,
+                ),
+                Change::From(start) => lower_from(
+                    context,
+                    property,
+                    start.clone(),
+                    timing,
+                ),
+            },
             Err(error) => {
                 context.report(AnimationError {
                     location: timing.location(),

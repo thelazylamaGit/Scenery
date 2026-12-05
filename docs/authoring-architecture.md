@@ -345,7 +345,7 @@ uses the cached curved boundary. No per-frame heap path allocation is needed;
 ordinary cache checks, bounds/transforms, and Vello recording still take work.
 
 - Use ordinary timeline properties for authored changes: `.to`, `.offset`,
-  `.multiply`, `.set`, `.to_with`, `.over`, `.ease`, `.spring`, combined with
+  `.multiply`, `.set`, `.to_with`, `.from`, `.over`, `.ease`, `.spring`, combined with
   `chain`, `all`, `any`, `flow`, `wait` and `marker`. Constructing an animation alone
   does not schedule it (it is `must_use`); passing it to `scene.compile` does.
 - `flow(interval, [..])` starts children `interval` apart and delegates to core

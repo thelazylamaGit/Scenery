@@ -60,6 +60,11 @@ to `compile` runs in order, like `chain`.
   `.to_with(|start| target)`, whose target is calculated from the value at
   the change's start. Relative targets are resolved once while baking, never
   per frame.
+- `.from(start)` is an entrance: it animates from `start` to the value at
+  the change's start. The property's first change in time also sets its
+  value before it begins, so parts of a staggered entrance wait at their
+  start: `flow(ms(40), letters.iter().map(|l| l.opacity().from(0.0)))`.
+  Later ones jump to their start when they begin.
 - `chain([..])` runs children one after another; `all([..])` starts them
   together and lasts as long as the longest; `any([..])` starts them together
   and ends with the shortest (the rest keep running); `flow(interval, [..])` starts

@@ -114,6 +114,22 @@ where
         >(self, crate::animation::Change::To(value.into()))
     }
 
+    /// Animate from `start` to the value at the change's start: an
+    /// entrance. If this is the property's first change in time, it holds
+    /// `start` from the beginning of the scene, so an object can wait
+    /// hidden or out of place for its turn.
+    #[track_caller]
+    pub fn from<M: 'static>(self, start: impl Into<T>) -> Animation<M>
+    where
+        World<M>: SubjectSource<I, S>,
+    {
+        crate::animation::change::<
+            M,
+            _,
+            crate::animation::NoCalculation<T>,
+        >(self, crate::animation::Change::From(start.into()))
+    }
+
     /// Replace the value instantly at the point where this is scheduled.
     #[track_caller]
     pub fn set<M: 'static>(self, value: impl Into<T>) -> Animation<M>

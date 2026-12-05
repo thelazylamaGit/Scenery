@@ -718,6 +718,8 @@ pub(crate) enum Change<T, F> {
     To(T),
     /// A calculation from the value at the change's start.
     With(F),
+    /// From a value to the one at the change's start: an entrance.
+    From(T),
 }
 
 /// The calculation type of a change to a fixed value, which has none.
@@ -752,6 +754,9 @@ where
                 calculate.clone(),
                 timing,
             ),
+            Change::From(start) => {
+                lower_from(context, property, start.clone(), timing)
+            }
         }
     }
 
@@ -850,6 +855,39 @@ where
     let action = context
         .builder
         .to_builder(property.id, property.path, value)
+        .with_interp(property.interp.function());
+    let played = play(action, timing, defaults, &mut context.springs);
+    finish(context, timing, played)
+}
+
+/// Register an entrance of `property` from `start` with the core builder,
+/// timed like [`lower_change`].
+pub(crate) fn lower_from<M, I, S, T>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    start: T,
+    timing: &Timing,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+{
+    if let Motion::Spring(_) = timing.motion
+        && let Interp::Discrete = property.interp
+    {
+        return report(
+            context,
+            timing,
+            AnimationErrorKind::DiscreteSpring,
+        );
+    }
+    let defaults = context.defaults;
+    let action = context
+        .builder
+        .from_builder(property.id, property.path, start)
         .with_interp(property.interp.function());
     let played = play(action, timing, defaults, &mut context.springs);
     finish(context, timing, played)
