@@ -34,9 +34,7 @@ fn build_animation() -> Result<CompiledScene, CompileError> {
     let mut scene = Scene::new();
     // Mathematical units, as in the original, with the circle's centre
     // at 0.
-    let axes =
-        Axes::new(-2.0..10.0, -2.0..2.0, (12.0 * UNIT, 4.0 * UNIT))
-            .position(CORNER);
+    let axes = Axes::new(-2.0..10.0, -2.0..2.0, (12.0 * UNIT, 4.0 * UNIT)).position(CORNER);
     let center = axes.point(0.0, 0.0);
 
     let progress = signal(0.0);
@@ -59,25 +57,26 @@ fn build_animation() -> Result<CompiledScene, CompileError> {
             .fill(WHITE)
     };
 
-    // Drawn in order: the lines behind the dot, the labels on top. The
-    // whole curve is made once; it reveals along x, so its drawn end
-    // stays level with the tip.
-    scene.add((
-        axes.lines().stroke(WHITE, 2.0),
-        Circle::new(UNIT)
-            .position(center)
-            .fill(TRANSPARENT)
-            .stroke(WHITE, 4.0),
-        Line::new(center, &orbit).stroke(BLUE, 4.0),
-        Line::new(&orbit, &curve_tip).stroke(CONNECTOR_COLOR, 2.0),
-        axes.plot_over(curve_x(0.0)..curve_x(TURNS), |x| {
+    let axis_lines = axes.lines().stroke(WHITE, 2.0);
+    let circle = Circle::new(UNIT)
+        .position(center)
+        .fill(TRANSPARENT)
+        .stroke(WHITE, 4.0);
+    let radius = Line::new(center, &orbit).stroke(BLUE, 4.0);
+    let connector = Line::new(&orbit, &curve_tip).stroke(CONNECTOR_COLOR, 2.0);
+    // Made whole once; it reveals along x, so its drawn end stays level
+    // with the tip.
+    let sine = axes
+        .plot_over(curve_x(0.0)..curve_x(TURNS), |x| {
             ((x - curve_x(0.0)) / TURN_LENGTH * TAU).sin()
         })
         .stroke(CURVE_COLOR, 4.0)
-        .end(&progress),
-        Circle::new(6.4).position(&orbit).fill(DOT_COLOR),
-        [1, 2, 3, 4].map(label),
-    ));
+        .end(&progress);
+    let dot = Circle::new(6.4).position(&orbit).fill(DOT_COLOR);
+    let labels = [1, 2, 3, 4].map(label);
+
+    // Drawn in this order: the lines behind the dot, the labels on top.
+    scene.add((axis_lines, circle, radius, connector, sine, dot, labels));
 
     // Shared calculations run when inputs change, including backward seeks.
     // `try_compile` reports binding cycles/writer conflicts before playback.
@@ -90,11 +89,7 @@ fn build_animation() -> Result<CompiledScene, CompileError> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let animation = build_animation()?;
 
-    Window::new(
-        "MotionGfx | Unit circle and sine curve",
-        (1120.0, 600.0),
-    )
-    .run(animation)?;
+    Window::new("MotionGfx | Unit circle and sine curve", (1120.0, 600.0)).run(animation)?;
     Ok(())
 }
 
