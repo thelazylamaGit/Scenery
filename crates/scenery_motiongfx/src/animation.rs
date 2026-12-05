@@ -63,6 +63,17 @@ enum Node<M> {
     /// settled value with this timing; see [`Animation::back`]. Boxed like
     /// `Interrupt`.
     Back(Box<Animation<M>>, Timing),
+    /// A group whose changes take this duration and ease unless they set
+    /// their own; see [`Animation::over`]. Boxed like `Interrupt`.
+    Defaults(Box<Animation<M>>, GroupTiming),
+}
+
+/// The duration and ease a group gives the changes inside that don't set
+/// their own, in place of the scene's.
+#[derive(Clone, Copy, Default)]
+struct GroupTiming {
+    over: Option<Duration>,
+    ease: Option<EaseFn>,
 }
 
 #[derive(Clone, Copy)]
@@ -93,6 +104,9 @@ impl<M> Clone for Animation<M> {
             Node::Interrupt(inner) => Node::Interrupt(inner.clone()),
             Node::Back(inner, timing) => {
                 Node::Back(inner.clone(), timing.clone())
+            }
+            Node::Defaults(inner, timing) => {
+                Node::Defaults(inner.clone(), *timing)
             }
         })
     }
@@ -135,6 +149,9 @@ impl<M> std::fmt::Debug for Animation<M> {
             }
             Node::Interrupt(inner) => {
                 f.debug_tuple("Interrupt").field(inner).finish()
+            }
+            Node::Defaults(inner, _) => {
+                f.debug_tuple("Defaults").field(inner).finish()
             }
             Node::Back(inner, timing) => f
                 .debug_tuple("Back")
@@ -222,8 +239,9 @@ impl ReturnKey {
     }
 }
 
-const GROUP_TIMING: &str = "groups, waits and markers have no timing of \
-     their own; set .over()/.ease()/.spring() on each animation inside";
+const GROUP_TIMING: &str = "waits and markers have no timing of their \
+     own, and a group can't spring; set .spring() on each animation \
+     inside";
 const EVENT_TIMING: &str = "an event has a length but no easing or \
      spring; set its length with .over(..)";
 const SPRING_TIMING: &str = "a spring sets its own timing, so it cannot be \
@@ -245,9 +263,9 @@ impl<M: 'static> Animation<M> {
         ))
     }
 
-    /// The timing of a single change. Groups, waits and markers have none
-    /// (yet), and events only a length, so timing modifiers on them panic
-    /// at the caller's line.
+    /// The timing of a single change. Waits and markers have none, events
+    /// only a length, and a group only defaults for the changes inside, so
+    /// timing modifiers that need one panic at the caller's line.
     #[track_caller]
     fn motion(&mut self) -> &mut Motion {
         match &mut self.0 {
@@ -256,23 +274,51 @@ impl<M: 'static> Animation<M> {
             }
             Node::Interrupt(inner) => inner.motion(),
             Node::Event(..) => panic!("{EVENT_TIMING}"),
-            Node::Group(..) | Node::Wait(_) | Node::Marker(..) => {
+            Node::Group(..)
+            | Node::Defaults(..)
+            | Node::Wait(_)
+            | Node::Marker(..) => {
                 panic!("{GROUP_TIMING}")
             }
         }
     }
 
+    /// The timing this group gives the changes inside, made the first
+    /// time it is set; `None` if this isn't a group.
+    fn group_timing(&mut self) -> Option<&mut GroupTiming> {
+        if matches!(self.0, Node::Group(..)) {
+            let group = std::mem::replace(
+                &mut self.0,
+                Node::Wait(Duration::ZERO),
+            );
+            self.0 = Node::Defaults(
+                Box::new(Self(group)),
+                GroupTiming::default(),
+            );
+        }
+        match &mut self.0 {
+            Node::Defaults(_, timing) => Some(timing),
+            Node::Interrupt(inner) => inner.group_timing(),
+            _ => None,
+        }
+    }
+
     /// How long this change takes. Without it, the scene default applies.
-    /// On an [`event`], how long the event lasts instead of the length it
-    /// was created with.
+    /// On a group, how long each change inside takes unless it sets its
+    /// own; a group inside can set its own in turn. On an [`event`], how
+    /// long the event lasts instead of the length it was created with.
     ///
     /// # Panics
     ///
-    /// At the caller's line, on a group, wait or marker, or on a spring.
+    /// At the caller's line, on a wait or marker, or on a spring.
     #[track_caller]
     pub fn over(mut self, duration: Duration) -> Self {
         if let Node::Event(_, length) = &mut self.0 {
             *length = duration;
+            return self;
+        }
+        if let Some(timing) = self.group_timing() {
+            timing.over = Some(duration);
             return self;
         }
         match self.motion() {
@@ -282,14 +328,18 @@ impl<M: 'static> Animation<M> {
         self
     }
 
-    /// Easing curve. Without it, the scene default applies.
+    /// Easing curve. Without it, the scene default applies. On a group,
+    /// the curve of each change inside unless it sets its own.
     ///
     /// # Panics
     ///
-    /// At the caller's line, on a group, wait, marker or event, or on a
-    /// spring.
+    /// At the caller's line, on a wait, marker or event, or on a spring.
     #[track_caller]
     pub fn ease(mut self, ease: EaseFn) -> Self {
+        if let Some(timing) = self.group_timing() {
+            timing.ease = Some(ease);
+            return self;
+        }
         match self.motion() {
             Motion::Tween { ease: slot, .. } => *slot = Some(ease),
             Motion::Spring(_) => panic!("{SPRING_TIMING}"),
@@ -448,7 +498,9 @@ impl<M: 'static> Animation<M> {
                     child.collect_returns(context, returns);
                 }
             }
-            Node::Interrupt(inner) | Node::Back(inner, _) => {
+            Node::Interrupt(inner)
+            | Node::Back(inner, _)
+            | Node::Defaults(inner, _) => {
                 inner.collect_returns(context, returns);
             }
             Node::Wait(_) | Node::Marker(..) | Node::Event(..) => {}
@@ -488,6 +540,18 @@ impl<M: 'static> Animation<M> {
             }
             Node::Interrupt(inner) => {
                 inner.lower(context).interrupting()
+            }
+            Node::Defaults(inner, timing) => {
+                let outer = context.defaults;
+                if let Some(over) = timing.over {
+                    context.defaults.duration = over;
+                }
+                if let Some(ease) = timing.ease {
+                    context.defaults.ease = ease;
+                }
+                let fragment = inner.lower(context);
+                context.defaults = outer;
+                fragment
             }
             Node::Back(inner, timing) => {
                 let fragment = inner.lower(context);

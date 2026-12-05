@@ -161,6 +161,8 @@ type erasure and deferred resolution that raw core users do not need. Keep
   If group timing is added later, it means only "default for children that
   have no `.over()`/`.ease()` of their own" (never a total duration), so
   `chain([a, b, c]).over(s(1))` would take 3 s, and the panic goes away.
+  (Added 2026-12-06 with exactly that meaning; `.spring()` on a group still
+  panics.)
 
 ## 3. Groups and steps
 
@@ -268,7 +270,8 @@ wrong argument types.
 Mistakes visible while building panic immediately at the caller's line
 (`#[track_caller]`):
 - `.spring()` together with `.over()`/`.ease()` or an instant `.set(..)`,
-- `.over()`/`.ease()`/`.spring()` on a group or `wait`.
+- `.over()`/`.ease()`/`.spring()` on a `wait` or marker, or `.spring()`
+  on a group (group `.over()`/`.ease()` were added 2026-12-06).
 
 Mistakes that need the scene are reported by `compile` as
 `CompileError::Animation(Vec<AnimationError>)` (all collected, not just the

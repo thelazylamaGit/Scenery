@@ -88,9 +88,11 @@ to `compile` runs in order, like `chain`.
 `.over(duration)` and `.ease(function)` time one change. Without them, the
 scene defaults apply: one second and the normalized sigmoid `smooth` easing,
 changeable with `scene.defaults(duration, ease)` at any point before
-`compile`. Groups, waits and markers have no timing of their own, so timing
-them panics at the caller's line. An event takes `.over(..)` as its length
-but panics on `.ease(..)` and `.spring(..)`.
+`compile`. On a group, `.over(..)` and `.ease(..)` are the defaults for the
+changes inside that set none, so `chain([a, b]).over(ms(400))` takes 800 ms;
+a group inside can set its own. Waits and markers have no timing, so timing
+them, or springing a group, panics at the caller's line. An event takes
+`.over(..)` as its length but panics on `.ease(..)` and `.spring(..)`.
 
 Markers and events both lower to core *cues*: numbered points that core's
 `chain`/`all`/`any`/`flow` shift exactly like clips, so their times cannot

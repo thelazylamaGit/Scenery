@@ -363,9 +363,47 @@ fn every_problem_is_reported_with_its_location() {
 }
 
 #[test]
-#[should_panic(expected = "have no timing of")]
-fn timing_on_a_group_panics_where_it_is_written() {
-    let _ = all::<Items>([x(1).to(1.0)]).over(ms(10));
+fn group_timing_is_the_default_for_the_changes_inside() {
+    // The first change takes the group's 400 ms; the second keeps its own.
+    let mut animation = scene().compile([chain([
+        x(0).to(10.0),
+        x(0).to(20.0).over(ms(100)),
+    ])
+    .over(ms(400))]);
+    assert_eq!(animation.duration(), ms(500));
+    close(item(&mut animation, 200, 0).x, 5.0);
+    close(item(&mut animation, 450, 0).x, 15.0);
+}
+
+#[test]
+fn an_inner_group_timing_wins_over_an_outer_one() {
+    let mut animation = scene().compile([all([
+        x(0).to(10.0),
+        all([x(1).to(10.0)]).over(ms(200)),
+    ])
+    .over(ms(400))]);
+    assert_eq!(animation.duration(), ms(400));
+    close(item(&mut animation, 100, 0).x, 2.5);
+    close(item(&mut animation, 100, 1).x, 5.0);
+}
+
+#[test]
+fn group_ease_is_the_default_for_the_changes_inside() {
+    let step = |t: f32| if t < 1.0 { 0.0 } else { 1.0 };
+    let mut animation = scene().compile([all([
+        x(0).to(10.0),
+        x(1).to(10.0).ease(ease::linear),
+    ])
+    .ease(step)]);
+    close(item(&mut animation, 50, 0).x, 0.0);
+    close(item(&mut animation, 50, 1).x, 5.0);
+}
+
+#[test]
+fn group_timing_reaches_through_interrupt() {
+    let animation = scene()
+        .compile([all([x(0).to(10.0)]).interrupt().over(ms(400))]);
+    assert_eq!(animation.duration(), ms(400));
 }
 
 #[test]
