@@ -3,7 +3,7 @@
 //! while fill, opacity, position, scale and rotation animate. Scrub
 //! backwards to test it.
 
-use motiongfx::prelude::{ms, s};
+use motiongfx::prelude::ms;
 use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
     CompiledScene, FontWeight, Scene, Text, TextAlign, Transformable,
@@ -49,7 +49,7 @@ fn build_animation() -> CompiledScene {
                 all([
                     word.fill().to(ORANGE).over(ms(300)),
                     word.scale()
-                        .to(1.1)
+                        .to(1.05)
                         .over(ms(300))
                         .back()
                         .over(ms(300)),
@@ -62,7 +62,7 @@ fn build_animation() -> CompiledScene {
             move_word.rotation().to(-0.2).over(ms(300)),
             move_word.rotation().to(0.0).over(ms(150)),
         ]),
-        wait(s(1)),
+        wait(ms(250)),
         // The letters drop away, last first.
         flow(
             ms(30),
