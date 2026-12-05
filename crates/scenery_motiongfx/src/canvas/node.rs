@@ -172,30 +172,100 @@ impl<T: Node2d> Handle<T> {
     ) -> Animation<M> {
         self.active().set(active)
     }
-    /// Move by `(x, y)` from wherever the object is when this starts.
+}
+
+/// What objects and text selections share: a position, a scale, a
+/// rotation and an opacity, and the moves built from them. Implemented by
+/// every object's [`Handle`] and by
+/// [`TextSelectionHandle`](super::TextSelectionHandle), so a helper written
+/// over it works for a circle or a single letter. In the canvas prelude.
+///
+/// ```
+/// use motiongfx::prelude::ms;
+/// use scenery_motiongfx::canvas::prelude::*;
+///
+/// let mut scene = Scene::new();
+/// let dot = scene.add(Circle::new(10.0));
+/// let title = scene.add(Text::new("Hi"));
+/// let letters = title.letters(&scene);
+/// scene.compile([
+///     dot.fade_in(),
+///     flow(ms(40), letters.iter().map(|letter| {
+///         all([letter.fade_in(), letter.position_y().from(-40.0)])
+///             .over(ms(400))
+///     })),
+/// ]);
+/// ```
+pub trait Transformable<M: Model2d> {
+    /// The position (y up).
+    fn position(&self) -> impl Animate<M, Value = Point>;
+    /// The position's x.
+    fn position_x(&self) -> impl Animate<M, Value = f64>;
+    /// The position's y (up is positive).
+    fn position_y(&self) -> impl Animate<M, Value = f64>;
+    /// The uniform scale; 1 is normal size.
+    fn scale(&self) -> impl Animate<M, Value = f64>;
+    /// The rotation in radians, counterclockwise.
+    fn rotation(&self) -> impl Animate<M, Value = f64>;
+    /// 0 (invisible) to 1 (opaque).
+    fn opacity(&self) -> impl Animate<M, Value = f64>;
+
+    /// Move by `(x, y)` from wherever it is when this starts.
     #[track_caller]
-    pub fn shift<M: Model2d>(self, x: f64, y: f64) -> Animation<M> {
+    fn shift(&self, x: f64, y: f64) -> Animation<M> {
         self.position().offset((x, y))
     }
     /// Move horizontally by `x`.
     #[track_caller]
-    pub fn shift_x<M: Model2d>(self, x: f64) -> Animation<M> {
+    fn shift_x(&self, x: f64) -> Animation<M> {
         self.position_x().offset(x)
     }
     /// Move vertically by `y` (up is positive).
     #[track_caller]
-    pub fn shift_y<M: Model2d>(self, y: f64) -> Animation<M> {
+    fn shift_y(&self, y: f64) -> Animation<M> {
         self.position_y().offset(y)
     }
     /// Scale by `factor` relative to the current scale.
     #[track_caller]
-    pub fn scale_by<M: Model2d>(self, factor: f64) -> Animation<M> {
+    fn scale_by(&self, factor: f64) -> Animation<M> {
         self.scale().multiply(factor)
     }
     /// Rotate by `angle` radians, counterclockwise.
     #[track_caller]
-    pub fn rotate<M: Model2d>(self, angle: f64) -> Animation<M> {
+    fn rotate(&self, angle: f64) -> Animation<M> {
         self.rotation().offset(angle)
+    }
+    /// Fade in from invisible to the opacity it has. Before its turn it
+    /// waits hidden, if this is its first opacity change.
+    #[track_caller]
+    fn fade_in(&self) -> Animation<M> {
+        self.opacity().from(0.0)
+    }
+    /// Fade out to invisible.
+    #[track_caller]
+    fn fade_out(&self) -> Animation<M> {
+        self.opacity().to(0.0)
+    }
+}
+
+impl<T: Node2d, M: Model2d> Transformable<M> for Handle<T> {
+    fn position(&self) -> impl Animate<M, Value = Point> {
+        Handle::position(*self)
+    }
+    fn position_x(&self) -> impl Animate<M, Value = f64> {
+        Handle::position_x(*self)
+    }
+    fn position_y(&self) -> impl Animate<M, Value = f64> {
+        Handle::position_y(*self)
+    }
+    fn scale(&self) -> impl Animate<M, Value = f64> {
+        Handle::scale(*self)
+    }
+    fn rotation(&self) -> impl Animate<M, Value = f64> {
+        Handle::rotation(*self)
+    }
+    fn opacity(&self) -> impl Animate<M, Value = f64> {
+        Handle::opacity(*self)
     }
 }
 

@@ -8,7 +8,8 @@ use gungraun::{library_benchmark, library_benchmark_group, main};
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::canvas::PaintedScene;
 use scenery_motiongfx::canvas::prelude::{
-    Circle, Color, CompiledScene, Fillable, Scene, Size, all, flow,
+    Animate, Circle, Color, CompiledScene, Fillable, Scene, Size, all,
+    flow,
 };
 use scenery_render::{DisplayList, Movie, View};
 

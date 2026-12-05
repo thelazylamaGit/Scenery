@@ -6,7 +6,8 @@
 use motiongfx::prelude::{ms, s};
 use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
-    CompiledScene, FontWeight, Scene, Text, TextAlign, colors::*,
+    CompiledScene, FontWeight, Scene, Text, TextAlign, Transformable,
+    colors::*,
 };
 use scenery_motiongfx::{all, chain, flow, wait};
 use vello_winit_example::Window;
@@ -35,9 +36,10 @@ fn build_animation() -> CompiledScene {
             ms(40),
             letters.iter().map(|letter| {
                 all([
-                    letter.opacity().from(0.0).over(ms(400)),
-                    letter.position_y().from(-40.0).over(ms(400)),
+                    letter.fade_in(),
+                    letter.position_y().from(-40.0),
                 ])
+                .over(ms(400))
             }),
         ),
         // Each word in turn grows and turns orange.
@@ -65,10 +67,8 @@ fn build_animation() -> CompiledScene {
         flow(
             ms(30),
             letters.iter().rev().map(|letter| {
-                all([
-                    letter.opacity().to(0.0).over(ms(300)),
-                    letter.position_y().offset(-40.0).over(ms(300)),
-                ])
+                all([letter.fade_out(), letter.shift_y(-40.0)])
+                    .over(ms(300))
             }),
         ),
     ])

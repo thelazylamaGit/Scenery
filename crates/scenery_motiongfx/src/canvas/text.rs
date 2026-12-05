@@ -3,7 +3,7 @@
 use super::{
     Color, Fillable, FontStyle, FontWeight, Handle, Model2d, Node2d,
     Object, Point, SelectionError, Spawn, Strokable, TextAlign,
-    TextRange,
+    TextRange, Transformable,
 };
 use crate::{
     Animate, Animation, AnimationError, AnimationErrorKind,
@@ -98,6 +98,28 @@ impl Handle<Text> {
         content: impl Into<Arc<str>>,
     ) -> Animation<M> {
         self.content().set(content)
+    }
+}
+
+/// Moving and fading the selection like an object; see [`Transformable`].
+impl<M: Model2d> Transformable<M> for TextSelectionHandle {
+    fn position(&self) -> impl Animate<M, Value = Point> {
+        TextSelectionHandle::position(self)
+    }
+    fn position_x(&self) -> impl Animate<M, Value = f64> {
+        TextSelectionHandle::position_x(self)
+    }
+    fn position_y(&self) -> impl Animate<M, Value = f64> {
+        TextSelectionHandle::position_y(self)
+    }
+    fn scale(&self) -> impl Animate<M, Value = f64> {
+        TextSelectionHandle::scale(self)
+    }
+    fn rotation(&self) -> impl Animate<M, Value = f64> {
+        TextSelectionHandle::rotation(self)
+    }
+    fn opacity(&self) -> impl Animate<M, Value = f64> {
+        TextSelectionHandle::opacity(self)
     }
 }
 

@@ -8,8 +8,8 @@ use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::{
     Signal,
     canvas::prelude::{
-        Circle, Color, CompiledScene, Fillable, Handle, Scene, Spring,
-        all, flow, signal, wait,
+        Animate, Circle, Color, CompiledScene, Fillable, Handle, Scene,
+        Spring, Transformable, all, flow, signal, wait,
     },
 };
 
