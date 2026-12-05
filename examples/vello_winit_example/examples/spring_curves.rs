@@ -1,92 +1,154 @@
-//! The spring presets side by side. Each ball moves with one preset, and the
-//! graph above it plots that preset's response on a shared time axis; the
-//! marker follows the response the ball is sampling. Space pauses; drag to
-//! seek.
-#![allow(clippy::needless_return)]
+//! The three spring presets side by side. Each ball springs with one preset
+//! while the graph above it plots that preset's response, and a marker
+//! follows the point the ball is at. Space pauses; drag to seek.
 
 use motiongfx::prelude::{ease, ms};
-use scenery_motiongfx::canvas::{
-    BezPath, Circle, Color, CompiledScene, Line, Path, Point, Scene,
-    Text, TextAlign, TextStyle,
-    colors::{TRANSPARENT, WHITE},
-};
-use scenery_motiongfx::{
-    Spring, SpringCurve, all, computed, signal, spring::presets, wait,
-};
-use std::{sync::Arc, time::Duration};
+use scenery_motiongfx::canvas::colors::{TRANSPARENT, WHITE};
+use scenery_motiongfx::canvas::{BezPath, prelude::*};
+use scenery_motiongfx::{Signal, SpringCurve, spring::presets};
+use std::time::Duration;
 use vello_winit_example::Window;
 
-const WIDTH: f64 = 820.0;
-const HEIGHT: f64 = 50.0;
-const TRAVEL: f64 = 180.0;
 const CANVAS: (f64, f64) = (1100.0, 1000.0);
+/// The graph's width, and its height for a full response.
+const PLOT: (f64, f64) = (820.0, 50.0);
+/// How far each ball travels either side of centre.
+const TRAVEL: f64 = 180.0;
+/// The pause after each run, with every ball at rest.
+const HOLD: Duration = ms(400);
 const MUTED: Color = Color::from_rgb8(145, 151, 170);
 const GRID: Color = Color::from_rgb8(48, 53, 67);
 
-/// Each preset, with its row's colour and height.
-const PRESETS: [(&str, Spring, Color, f64); 3] = [
-    (
-        "SMOOTH",
-        Spring::Physical(presets::SMOOTH),
-        Color::from_rgb8(90, 205, 235),
-        150.0,
-    ),
-    (
-        "SNAPPY",
-        Spring::Physical(presets::SNAPPY),
-        Color::from_rgb8(255, 190, 110),
-        -100.0,
-    ),
-    (
-        "BOUNCY",
-        Spring::Physical(presets::BOUNCY),
-        Color::from_rgb8(193, 156, 255),
-        -350.0,
-    ),
-];
-
-/// Where the balls travel to, run after run: there and back, twice.
-const RUNS: [f64; 4] = [TRAVEL, -TRAVEL, TRAVEL, -TRAVEL];
-
-/// The pause after each run, with every ball at rest.
-const HOLD: Duration = ms(400);
+fn presets() -> [(&'static str, Spring, Color); 3] {
+    [
+        (
+            "SMOOTH",
+            presets::SMOOTH.into(),
+            Color::from_rgb8(90, 205, 235),
+        ),
+        (
+            "SNAPPY",
+            presets::SNAPPY.into(),
+            Color::from_rgb8(255, 190, 110),
+        ),
+        (
+            "BOUNCY",
+            presets::BOUNCY.into(),
+            Color::from_rgb8(193, 156, 255),
+        ),
+    ]
+}
 
 fn curve(spring: Spring) -> SpringCurve {
     spring.prepare().expect("presets are valid")
 }
 
-/// The longest preset's settling time: each run lasts this long, and the
-/// graphs share it as their time axis.
+/// How long each run lasts: the slowest preset's settling time. The graphs
+/// share it as their time axis.
 fn run_duration() -> Duration {
-    PRESETS
-        .iter()
-        .map(|&(_, spring, ..)| curve(spring).duration())
+    presets()
+        .map(|(_, spring, _)| curve(spring).duration())
+        .into_iter()
         .max()
         .expect("three presets")
 }
 
-fn graph(curve: SpringCurve, seconds: f64, origin: Point) -> BezPath {
-    let mut path = BezPath::new();
-    path.move_to(origin);
-    for index in 1..=400 {
-        let fraction = index as f64 / 400.0;
-        let response =
-            curve.sample(Duration::from_secs_f64(fraction * seconds));
-        path.line_to(
-            origin + (fraction * WIDTH, response.position * HEIGHT),
+/// Where the response is at `seconds`, as a point on the graph.
+fn plot_point(curve: SpringCurve, seconds: f64) -> Point {
+    let axis = run_duration().as_secs_f64();
+    let response = curve.sample(Duration::from_secs_f64(seconds));
+    Point::new(seconds / axis * PLOT.0, response.position * PLOT.1)
+}
+
+/// One preset: its name and settings, its response graph with a marker
+/// following `elapsed`, and a ball on a track.
+struct PresetRow {
+    ball: Handle<Circle>,
+    spring: Spring,
+}
+
+fn preset_row(
+    name: &'static str,
+    spring: Spring,
+    color: Color,
+    elapsed: Signal<f64>,
+) -> impl Component<Output = PresetRow> {
+    component(Group::new(), move |scene, _| {
+        let curve = curve(spring);
+        let settles = curve.duration().as_secs_f64();
+        let graph = Group::new().position((-PLOT.0 / 2.0, 0.0));
+        let label = TextStyle::new().font_size(13.0).fill(MUTED);
+
+        scene.add(
+            Text::new(name)
+                .position((-PLOT.0 / 2.0, 150.0))
+                .font_size(20.0)
+                .fill(color),
         );
+        scene.add(
+            Text::new(format!("{spring} / SETTLES {settles:.2}S"))
+                .position((-PLOT.0 / 2.0, 120.0))
+                .style(&label),
+        );
+        scene.add(
+            graph
+                // The start and the target, then the response itself.
+                .child(
+                    Line::new((0.0, 0.0), (PLOT.0, 0.0))
+                        .stroke(GRID, 1.0),
+                )
+                .child(
+                    Line::new((0.0, PLOT.1), (PLOT.0, PLOT.1))
+                        .stroke(MUTED, 1.0)
+                        .line_dash([4.0, 6.0]),
+                )
+                .child(
+                    Path::from_bez_path(plot(curve))
+                        .stroke(color, 2.5),
+                )
+                .child(Circle::new(4.0).fill(WHITE).position(
+                    elapsed.map(move |t| plot_point(curve, t)),
+                )),
+        );
+
+        // The track, with a ring at either end.
+        scene.add(
+            Line::new((-TRAVEL, -65.0), (TRAVEL, -65.0))
+                .stroke(GRID, 1.0),
+        );
+        scene.add([-TRAVEL, TRAVEL].map(|x| {
+            Circle::new(12.0)
+                .position((x, -65.0))
+                .fill(TRANSPARENT)
+                .stroke(MUTED, 1.0)
+        }));
+        let ball = scene.add(
+            Circle::new(9.0).position((-TRAVEL, -65.0)).fill(color),
+        );
+        PresetRow { ball, spring }
+    })
+}
+
+/// `curve` from start to settled, across the graph's time axis.
+fn plot(curve: SpringCurve) -> BezPath {
+    let axis = run_duration().as_secs_f64();
+    let mut path = BezPath::new();
+    path.move_to((0.0, 0.0));
+    for step in 1..=400 {
+        path.line_to(plot_point(
+            curve,
+            axis * f64::from(step) / 400.0,
+        ));
     }
-    return path;
+    path
 }
 
 fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     scene.set_background(Color::from_rgb8(12, 15, 23));
-    let label = TextStyle::new().font_size(13.0).fill(MUTED);
-    let run = run_duration();
-    let plot_seconds = run.as_secs_f64();
-    // Time since the current run started, for the response markers.
+    // Time since the current run started, for the markers.
     let elapsed = signal(0.0);
+    let run = run_duration();
 
     scene.add(
         Text::new("SPRING PRESETS / SMOOTH, SNAPPY, BOUNCY")
@@ -94,107 +156,34 @@ fn build_animation() -> CompiledScene {
             .font_size(27.0)
             .fill(WHITE),
     );
-
-    let mut balls = Vec::new();
-    for (name, spring, color, y) in PRESETS {
-        let curve = curve(spring);
-        let origin = Point::new(-WIDTH / 2.0, y);
-        scene.add(
-            Text::new(name)
-                .position(origin + (0.0, 150.0))
-                .font_size(20.0)
-                .fill(color),
-        );
-        scene.add(
-            Text::new(Arc::<str>::from(format!(
-                "{spring} / SETTLES {:.2}S",
-                curve.duration().as_secs_f64(),
-            )))
-            .position(origin + (0.0, 120.0))
-            .style(&label),
-        );
-
-        for tick in 0..=4 {
-            let fraction = tick as f64 / 4.0;
-            let x = origin.x + fraction * WIDTH;
+    let rows = presets()
+        .into_iter()
+        .zip([150.0, -100.0, -350.0])
+        .map(|((name, spring, color), y)| {
             scene.add(
-                Line::new((x, y), (x, y + HEIGHT * 2.0))
-                    .stroke(GRID, 1.0),
-            );
-            scene.add(
-                Text::new(Arc::<str>::from(format!(
-                    "{:.2}S",
-                    fraction * plot_seconds
-                )))
-                .position((x, y - 12.0))
-                .style(&label)
-                .align(TextAlign::Center),
-            );
-        }
-        for response in [0.0, 0.5, 1.5, 2.0] {
-            let y = y + response * HEIGHT;
-            scene.add(
-                Line::new((origin.x, y), (origin.x + WIDTH, y))
-                    .stroke(GRID, 1.0),
-            );
-        }
-        scene.add(
-            Line::new(
-                origin + (0.0, HEIGHT),
-                origin + (WIDTH, HEIGHT),
+                preset_row(name, spring, color, elapsed.clone())
+                    .position((0.0, y)),
             )
-            .stroke(MUTED, 1.0)
-            .line_dash([4.0, 6.0]),
-        );
-        scene.add(
-            Path::from_bez_path(graph(curve, plot_seconds, origin))
-                .stroke(color, 2.5),
-        );
-        // Follows the response the ball is currently sampling.
-        scene.add(Circle::new(4.0).fill(WHITE).position(
-            computed!((elapsed) => {
-                let response = curve.sample(Duration::from_secs_f64(elapsed));
-                return origin + (elapsed / plot_seconds * WIDTH, response.position * HEIGHT);
-            }),
-        ));
+        });
+    let rows: Vec<PresetRow> = rows.collect();
 
-        scene.add(
-            Line::new((-400.0, y - 65.0), (400.0, y - 65.0))
-                .stroke(GRID, 1.0),
-        );
-        for x in [-TRAVEL, TRAVEL] {
-            scene.add(
-                Circle::new(12.0)
-                    .position((x, y - 65.0))
-                    .fill(TRANSPARENT)
-                    .stroke(MUTED, 1.0),
-            );
-        }
-        balls.push((
-            scene.add(
-                Circle::new(9.0)
-                    .position((-TRAVEL, y - 65.0))
-                    .fill(color),
-            ),
-            spring,
-        ));
-    }
-
-    let mut steps = vec![wait(ms(500))];
-    for target in RUNS {
-        steps.push(elapsed.set(0.0));
-        steps.push(all(balls
-            .iter()
-            .map(|(ball, spring)| {
-                ball.position_x().to(target).spring(*spring)
-            })
-            .chain([elapsed
-                .to(plot_seconds)
-                .over(run)
-                .ease(ease::linear)])));
-        steps.push(wait(HOLD));
-    }
-    scene.compile(steps)
+    // There and back, twice: every ball springs to `x` with its preset.
+    let runs = [TRAVEL, -TRAVEL, TRAVEL, -TRAVEL].map(|x| {
+        chain([
+            elapsed.set(0.0),
+            all(rows
+                .iter()
+                .map(|row| {
+                    row.ball.position_x().to(x).spring(row.spring)
+                })
+                .chain([elapsed
+                    .to(run.as_secs_f64())
+                    .over(run)
+                    .ease(ease::linear)])),
+            wait(HOLD),
+        ])
+    });
+    scene.compile([wait(ms(500)), chain(runs)])
 }
 
 fn main() -> Result<(), vello_winit_example::RunError> {
