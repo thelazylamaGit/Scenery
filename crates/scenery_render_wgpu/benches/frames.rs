@@ -392,6 +392,20 @@ fn alternating(pairs: usize) -> DisplayList {
     list
 }
 
+/// [`bars`] inside a plot-area clip. Before the shape pipeline clipped, a
+/// frame with any clip was Vello's alone, so the Vello column is also what
+/// the backend cost here then.
+fn clipped_bars(count: usize) -> DisplayList {
+    let mut list = DisplayList::new();
+    list.push_clip(
+        Affine::IDENTITY,
+        Rect::new(40.0, 40.0, 1880.0, 1040.0),
+    );
+    bars(count).replay(&mut list);
+    list.pop_clip();
+    list
+}
+
 fn main() {
     let Some(mut gpu) = gpu() else {
         eprintln!("no GPU adapter; nothing measured");
@@ -399,6 +413,7 @@ fn main() {
     };
     let scenes = [
         ("2k bars, curves under and over", bars(2_000)),
+        ("the same, in a plot clip", clipped_bars(2_000)),
         ("10k simple shapes", shapes(10_000)),
         ("50k simple shapes", shapes(50_000)),
         ("500 curves, nothing instanced", curves(500)),

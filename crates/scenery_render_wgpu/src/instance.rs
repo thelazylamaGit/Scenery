@@ -37,7 +37,8 @@ pub(crate) struct Instance {
     pub fill: u32,
     /// The stroke's colour, packed as `fill` is.
     pub stroke: u32,
-    /// The [`Kind`] in the low byte and its [`Corner`] in the next.
+    /// The [`Kind`] in the low byte, its [`Corner`] in the next, and its
+    /// entry in the clip table in the high 16 bits.
     pub shape: u32,
 }
 
@@ -66,6 +67,14 @@ pub(crate) enum Corner {
 const RIGHT_ANGLE_MITER: f64 = std::f64::consts::SQRT_2;
 
 impl Instance {
+    /// This shape drawn within clip-table entry `entry`.
+    pub fn clipped(self, entry: u16) -> Self {
+        Self {
+            shape: self.shape & 0xffff | u32::from(entry) << 16,
+            ..self
+        }
+    }
+
     /// `item` as an instance, or `None` if the shape pipeline can't draw it
     /// exactly, so it goes to Vello.
     pub fn of(item: &Item<'_>) -> Option<Self> {
@@ -258,7 +267,7 @@ mod tests {
     }
 
     fn corner_of(instance: Instance) -> u32 {
-        instance.shape >> 8
+        instance.shape >> 8 & 0xff
     }
 
     #[test]

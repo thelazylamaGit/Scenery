@@ -15,8 +15,11 @@ bevelled corners, paths, text and anything else go to a Vello renderer
 the caller lends. Items are ordered by what they overlap, so Vello
 content that isn't over a shape is drawn first, straight into the target,
 and only content over shapes goes through a scratch texture composited in
-order. A frame that clips is drawn by Vello alone for now, since that
-reordering would move items out of their clips. Items off the frame are
+order. Since that reorders items, each carries the clips open around it:
+clips aligned with the screen become one rectangle per chain, which the
+shape pipeline tests each pixel against with antialiased edges, and
+Vello items get the chain's clip layers. A turned clip sends the shapes
+inside it to Vello. Items off the frame or outside their clip are
 skipped, and a frame can carry a Vello overlay drawn last (a host's
 controls).
 

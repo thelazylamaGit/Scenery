@@ -4,10 +4,11 @@ use std::error::Error as StdError;
 use std::fmt;
 
 use peniko::Color;
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, Sink};
 use scenery_render_vello::Recorder;
 use vello::wgpu;
 
+use crate::clips::UNCLIPPED;
 use crate::instance::Instance;
 use crate::kind::BUILT_IN;
 use crate::pipeline::{
@@ -100,6 +101,9 @@ pub struct Renderer {
     shapes: ShapePipeline,
     composite: CompositePipeline,
     instances: Option<wgpu::Buffer>,
+    /// The clip table, and the shape pipeline's bind group, which holds
+    /// it and so is remade when it grows.
+    clips: Option<(wgpu::Buffer, wgpu::BindGroup)>,
     scratch: Option<Scratch>,
     /// Each Vello run's encoding, kept for its allocations.
     scene: vello::Scene,
@@ -125,10 +129,9 @@ pub struct Stats {
     /// Vello runs drawn into the scratch texture and composited, because
     /// shapes lie under them.
     pub scratch_runs: usize,
-    /// Whether Vello drew the whole frame in one render instead: because
-    /// the frame clips something, or because compositing that many runs
-    /// would cost more than instancing saves. The counts above are still
-    /// the split that was planned.
+    /// Whether Vello drew the whole frame in one render instead, because
+    /// compositing that many runs would cost more than instancing saves.
+    /// The counts above are still the split that was planned.
     pub vello_only: bool,
 }
 
@@ -158,6 +161,7 @@ impl Renderer {
             shapes: ShapePipeline::new(device, &BUILT_IN),
             composite: CompositePipeline::new(device),
             instances: None,
+            clips: None,
             scratch: None,
             scene: vello::Scene::new(),
             uploaded_size: None,
@@ -203,9 +207,9 @@ impl Renderer {
         target: Target<'_>,
     ) -> Result<(), Error> {
         self.plan.rebuild(frame.list, target.width, target.height);
-        self.vello_only = self.plan.clips()
-            || self.plan.scratch_runs() * SHAPES_PER_SCRATCH_RUN
-                > self.plan.instances().len();
+        self.vello_only = self.plan.scratch_runs()
+            * SHAPES_PER_SCRATCH_RUN
+            > self.plan.instances().len();
         if self.vello_only {
             return self.render_with_vello(
                 device, queue, vello, frame, target,
@@ -219,6 +223,7 @@ impl Renderer {
             shapes,
             composite,
             instances,
+            clips,
             scratch,
             scene,
             ..
@@ -228,24 +233,28 @@ impl Renderer {
         for run in plan.runs() {
             match run {
                 Run::Shapes(range) => {
-                    let instances = instances.as_ref().expect(
-                        "instances were uploaded for this plan",
+                    let (instances, (_, group)) = instances
+                        .as_ref()
+                        .zip(clips.as_ref())
+                        .expect(
+                            "instances were uploaded for this plan",
+                        );
+                    draw.shapes(
+                        shapes,
+                        group,
+                        instances,
+                        range.clone(),
                     );
-                    draw.shapes(shapes, instances, range.clone());
                 }
                 Run::Vector(range) => {
                     scene.reset();
                     let mut recorder = Recorder::new(scene);
-                    for &position in plan.vector_items(range.clone())
-                    {
-                        frame
-                            .list
-                            .get(position as usize)
-                            .expect(
-                                "the plan was made from this list",
-                            )
-                            .replay(&mut recorder);
-                    }
+                    replay(
+                        plan,
+                        frame.list,
+                        range.clone(),
+                        &mut recorder,
+                    );
                     draw.vello(vello, scene, scratch, composite)?;
                 }
             }
@@ -259,9 +268,9 @@ impl Renderer {
         Ok(())
     }
 
-    /// Draws the whole frame with Vello, overlay included: for frames that
-    /// clip, and frames whose Vello content is layered between shapes so
-    /// much that compositing it would cost more than instancing saves.
+    /// Draws the whole frame with Vello, overlay included: for frames whose
+    /// Vello content is layered between shapes so much that compositing it
+    /// would cost more than instancing saves.
     fn render_with_vello(
         &mut self,
         device: &wgpu::Device,
@@ -285,8 +294,8 @@ impl Renderer {
         Ok(())
     }
 
-    /// Writes the target size and the plan's instances, growing the
-    /// instance buffer when the plan has more than it holds.
+    /// Writes the target size, the plan's instances and its clip table,
+    /// growing a buffer when the plan has more than it holds.
     fn upload(
         &mut self,
         device: &wgpu::Device,
@@ -309,27 +318,97 @@ impl Renderer {
             return;
         }
         let bytes: &[u8] = bytemuck::cast_slice(instances);
-        let needed = bytes.len() as u64;
-        if self
-            .instances
-            .as_ref()
-            .is_none_or(|buffer| buffer.size() < needed)
-        {
-            self.instances = Some(
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scenery instances"),
-                    size: needed
-                        .next_power_of_two()
-                        .max(size_of::<Instance>() as u64 * 64),
-                    usage: wgpu::BufferUsages::VERTEX
-                        | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }),
-            );
-        }
-        let buffer = self.instances.as_ref().expect("just made");
+        let buffer = fitting(
+            &mut self.instances,
+            device,
+            "scenery instances",
+            wgpu::BufferUsages::VERTEX,
+            bytes.len(),
+        );
         queue.write_buffer(buffer, 0, bytes);
+
+        let table: &[u8] =
+            bytemuck::cast_slice(self.plan.clips().table());
+        if self.clips.as_ref().is_none_or(|(buffer, _)| {
+            buffer.size() < table.len() as u64
+        }) {
+            let buffer = buffer_for(
+                device,
+                "scenery clips",
+                wgpu::BufferUsages::STORAGE,
+                table.len(),
+            );
+            let group = self.shapes.group(device, &buffer);
+            self.clips = Some((buffer, group));
+        }
+        let (buffer, _) = self.clips.as_ref().expect("made above");
+        queue.write_buffer(buffer, 0, table);
     }
+}
+
+/// Replays the items of `plan`'s Vello run `range` from `list` into
+/// `recorder`, inside the clips open around each: a chain's layers are
+/// pushed where it starts and popped where it ends.
+fn replay(
+    plan: &Plan,
+    list: &DisplayList,
+    range: std::ops::Range<u32>,
+    recorder: &mut Recorder<'_>,
+) {
+    let clips = plan.clips();
+    let mut open = UNCLIPPED;
+    for item in plan.vector_items(range) {
+        if item.clip != open {
+            for _ in clips.layers(open) {
+                recorder.pop_clip();
+            }
+            for &(transform, shape) in clips.layers(item.clip) {
+                recorder.push_clip(transform, shape);
+            }
+            open = item.clip;
+        }
+        list.get(item.position as usize)
+            .expect("the plan was made from this list")
+            .replay(recorder);
+    }
+    for _ in clips.layers(open) {
+        recorder.pop_clip();
+    }
+}
+
+/// The buffer in `slot`, made or remade to hold `needed` bytes.
+fn fitting<'slot>(
+    slot: &'slot mut Option<wgpu::Buffer>,
+    device: &wgpu::Device,
+    label: &str,
+    usage: wgpu::BufferUsages,
+    needed: usize,
+) -> &'slot wgpu::Buffer {
+    if slot
+        .as_ref()
+        .is_none_or(|buffer| buffer.size() < needed as u64)
+    {
+        *slot = Some(buffer_for(device, label, usage, needed));
+    }
+    slot.as_ref().expect("made above when missing or too small")
+}
+
+/// A buffer for at least `needed` bytes, rounded up so growing scenes
+/// reallocate rarely.
+fn buffer_for(
+    device: &wgpu::Device,
+    label: &str,
+    usage: wgpu::BufferUsages,
+    needed: usize,
+) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: (needed as u64)
+            .next_power_of_two()
+            .max(size_of::<Instance>() as u64 * 64),
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 /// One frame being drawn: the passes recorded so far, and whether the
@@ -392,6 +471,7 @@ impl<'frame> Drawing<'frame> {
     fn shapes(
         &mut self,
         pipeline: &ShapePipeline,
+        group: &wgpu::BindGroup,
         instances: &wgpu::Buffer,
         range: std::ops::Range<u32>,
     ) {
@@ -399,7 +479,7 @@ impl<'frame> Drawing<'frame> {
         let view = self.target.view;
         let mut pass = render_pass(self.encoder(), view, load);
         pass.set_pipeline(&pipeline.pipeline);
-        pass.set_bind_group(0, &pipeline.frame_group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.set_vertex_buffer(0, instances.slice(..));
         pass.draw(0..4, range);
     }

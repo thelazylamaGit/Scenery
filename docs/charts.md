@@ -66,25 +66,34 @@ last step and the test of the whole plan.
   a gradient background, card or bar shouldn't bring Vello in. Paths
   still go to Vello, gradient or not: drawing paths is a rasteriser's job
   (Vello now, `vello_hybrid` later), not a fill's.
-- **Positions analytic, colours from a ramp.** The shape shader computes
-  each pixel's place along the gradient exactly (a projection for linear,
-  a distance for radial, then pad, repeat or reflect) and looks the colour
-  up in a ramp texture: one row per distinct gradient, baked as Vello
-  bakes its ramps, cached by the gradient's value so a static gradient
-  uploads once. One path for any number of stops and any interpolation
-  colour space (Oklab, hue direction), which would be costly to evaluate
-  per pixel, and the closest match to Vello's pixels. A flag in the
-  instance's spare `shape` bytes says the `fill` word is a ramp row, so
-  instances stay 60 bytes. An analytic two-stop path, as Skia and
-  WebRender have, only if a measurement asks for it. Check whether Vello
-  dithers, so dark gradients band alike in both.
+- **Gradients evaluated per pixel from a stops table.** The shape
+  shader computes each pixel's place along the gradient (a projection for
+  linear, a distance for radial, then pad, repeat or reflect) and
+  interpolates the gradient's stops, read from a per-frame table, as
+  zgui does. No ramp texture to bake, cache or upload: charts use two to
+  four stops. A flag in the instance's spare `shape` bytes says the
+  `fill` word is a gradient-table entry, so instances stay 60 bytes. The
+  wgpu backend has to look right, not match Vello's pixels (decided
+  2026-12-06), which is what made the ramp texture's exactness not worth
+  its machinery. A ramp texture only if gradients with many stops
+  measure slow.
 - **The plot area is a general group clip.** `Group::clip(rect)`, an
   animatable rectangle, the first optional set. Charts turn it on, but
   it is not chart-specific: code windows and wipes use it too. A draw-on is
   a clip whose width animates, which reveals the line and its area
   together. The sink gains `push_clip`/`pop_clip`. Vello uses a clip layer.
-  The wgpu backend uses a scissor rectangle for instanced runs when the
-  clip is axis-aligned on screen, and Vello otherwise.
+- **The wgpu backend clips per item, as zgui, GPUI and WebRender do.**
+  Layering reorders items, so instead of push and pop markers each item
+  carries the chain of clips open around it. A chain of clips aligned
+  with the screen (any translate and scale) is one rectangle, an entry in
+  a per-frame table; the instance holds its entry in the spare high 16
+  bits of `shape`, the vertex shader reads it and the fragment shader
+  multiplies by the pixel's exact coverage of it, so a wipe's edge moves
+  smoothly between pixels. A turned clip sends only the items inside it to
+  Vello, which pushes the chain's layers; browsers draw such clips into
+  a mask, and we can add an inverse-transform test if turned clips become
+  common. Not scissor rectangles: they cut on whole pixels and split a
+  run into one draw per clip.
 - **Clip for edges, culling for cost.** The clip keeps joins and stroke
   width from spilling past the plot. Line and area builders separately
   process only the visible window (binary search, interpolated end
@@ -106,10 +115,6 @@ sizes are lines of Rust (code / tests), before writing.
    to Vello until 2b. Done 2026-12-06: opacity multiplies the stops (a
    copy only while fading); rows grew by 8 bytes (rectangle 96, circle 56,
    triangle 80, path 80).
-2b. [ ] **Instanced gradients in wgpu** (~200 / 100). The ramp texture, the
-   instance flag and the shader evaluation for rectangles and circles;
-   `tests/against_vello.rs` covers them. Measure a gradient background
-   under instanced shapes against the Vello route with `bench.ps1`.
 3. [x] **Optional sets and the group clip** (~500 / 200). Sparse sets keyed
    by node that follow removal, track changes and can be animated; the
    clip as their first user, with `push_clip`/`pop_clip` through the sink,
@@ -119,11 +124,6 @@ sizes are lines of Rust (code / tests), before writing.
    created when the group is added; animating one a group wasn't built
    with does nothing. The wgpu backend draws a frame with any clip through
    Vello for now (3c).
-3c. [ ] **Clips in wgpu** (~200 / 100). Carry each item's clip chain
-   through layering, so runs can reorder without leaving their clip;
-   scissor rectangles for instanced runs under axis-aligned clips, and a
-   Vello clip layer around Vello runs, so a clipped chart keeps its
-   instanced shapes.
 3b. [x] **Gradients in an optional set** (~100 / 50). Rows back to their
    old sizes; callgrind A/B of the painter against the inline field.
    Done 2026-12-06: rows are 88/48/72/72 bytes again, and any filled
@@ -134,6 +134,22 @@ sizes are lines of Rust (code / tests), before writing.
    (1k active of 100k); memory accesses +0.4%, from the gradient pointer
    in each drawn object; churn −2.6% (smaller rows to move). The first
    attempt, looking the slot up for every object, cost +1.0–1.5%.
+3c. [x] **Clips in wgpu** (~200 / 100). Done 2026-12-07: each item
+   carries its clip chain through layering; aligned chains are entries in
+   the shape pipeline's clip table, turned ones send their items to Vello
+   with the chain's layers; an item wholly inside an aligned clip is
+   drawn unclipped. `tests/against_vello.rs` compares nested, fractional
+   and turned clips; its scenes with Vello runs over shapes now really
+   are split (the renderer had been drawing them with Vello alone, so the
+   comparison was Vello against itself). Frame bench, 2k bars under a
+   plot clip on an RTX 3080: 0.73 ms CPU and 1.21 ms per frame, against
+   1.28 ms and 1.31 ms with Vello alone, which every clipped frame was
+   before.
+2b. [ ] **Instanced gradients in wgpu** (~200 / 100). Next. The gradient
+   table, the instance flag and the shader evaluation for rectangles and
+   circles; `tests/against_vello.rs` covers them. Measure a gradient
+   background under instanced shapes against the Vello route with the
+   frame bench.
 4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets

@@ -147,6 +147,11 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
             },
         )
         .expect("the wgpu backend draws");
+    // Otherwise this would compare Vello with itself.
+    assert!(
+        !renderer.stats().vello_only,
+        "the frame is split; add `ballast` to it"
+    );
 
     let theirs = target(&gpu.device);
     let mut scene = vello::Scene::new();
@@ -312,6 +317,21 @@ fn shapes(list: &mut DisplayList) {
     }
 }
 
+/// Enough single-pixel squares on whole pixels, which both renderers draw
+/// alike, that the renderer splits a frame with Vello runs over shapes
+/// rather than handing it all to Vello: it does that when a frame has fewer
+/// than 1,000 shapes per run composited.
+fn ballast(list: &mut DisplayList) {
+    for index in 0..3_000 {
+        let (x, y) = (f64::from(index % 100), f64::from(index / 100));
+        list.rect(
+            Affine::translate((x, y + 170.0)),
+            Rect::new(0.0, 0.0, 1.0, 1.0).to_rounded_rect(0.0),
+            fill(Color::from_rgba8(255, 255, 255, 30)),
+        );
+    }
+}
+
 /// Content only Vello draws, under and over the shapes: a dashed segment
 /// and a curve before them (straight into the target), then a dashed ring
 /// and a curve after them (through the scratch texture).
@@ -369,6 +389,38 @@ fn mixed(list: &mut DisplayList) {
     );
 }
 
+/// Clips of every sort: shapes and Vello content in an aligned clip with
+/// edges between pixels, a clip nested in it, and a turned clip, which
+/// takes its shapes to Vello.
+fn clipped(list: &mut DisplayList) {
+    list.push_clip(
+        Affine::translate((20.5, 15.25)),
+        Rect::new(0.0, 0.0, 240.0, 150.0),
+    );
+    mixed(list);
+    list.push_clip(
+        Affine::scale(2.0),
+        Rect::new(60.0, 40.0, 80.0, 70.0),
+    );
+    list.rect(
+        Affine::IDENTITY,
+        Rect::new(100.0, 60.0, 200.0, 160.0).to_rounded_rect(0.0),
+        fill(Color::from_rgba8(255, 255, 255, 180)),
+    );
+    list.pop_clip();
+    list.pop_clip();
+    list.push_clip(
+        Affine::translate((260.0, 150.0)) * Affine::rotate(0.4),
+        Rect::new(-30.0, -20.0, 30.0, 20.0),
+    );
+    list.circle(
+        Affine::translate((260.0, 150.0)),
+        Circle::new(Point::ZERO, 32.0),
+        fill(Color::from_rgb8(255, 134, 47)),
+    );
+    list.pop_clip();
+}
+
 fn check(name: &str, paint: fn(&mut DisplayList)) {
     let Some(mut gpu) = gpu() else {
         eprintln!("{name}: skipped, no GPU adapter");
@@ -376,6 +428,7 @@ fn check(name: &str, paint: fn(&mut DisplayList)) {
     };
     let mut list = DisplayList::new();
     paint(&mut list);
+    ballast(&mut list);
     let (ours, theirs) = both(&mut gpu, &list);
     capture(name, &ours, &theirs);
     let difference = compare(&ours, &theirs);
@@ -417,6 +470,11 @@ fn shapes_match_vello() {
 #[test]
 fn shapes_under_and_over_vello_content_match_vello() {
     check("mixed", mixed);
+}
+
+#[test]
+fn clips_match_vello() {
+    check("clipped", clipped);
 }
 
 /// One shape at a time, so a difference can be traced to the kind and

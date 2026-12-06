@@ -9,6 +9,11 @@ struct Frame {
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 
+// The frame's clip table: per entry, a rectangle `[x0, y0, x1, y1]` in
+// pixels that every clip open around a shape intersects to. Entry 0 clips
+// nothing.
+@group(0) @binding(1) var<storage, read> clips: array<vec4<f32>>;
+
 // How a sharp box's stroke meets at its corners (see `instance::Corner`).
 const CORNER_SHARP: u32 = 0u;
 const CORNER_ROUND: u32 = 1u;
@@ -107,6 +112,7 @@ struct Varyings {
     @location(3) @interpolate(flat) fill: u32,
     @location(4) @interpolate(flat) stroke: u32,
     @location(5) @interpolate(flat) shape: u32,
+    @location(6) @interpolate(flat) clip: vec4<f32>,
 }
 
 fn unpack_shape(geometry: vec4<f32>, widths: vec2<f32>, shape: u32) -> Shape {
@@ -153,7 +159,17 @@ fn vs_main(instance: Instance) -> Varyings {
     out.fill = instance.fill;
     out.stroke = instance.stroke;
     out.shape = instance.shape;
+    // The clip-table entry is in the shape word's high half.
+    out.clip = clips[instance.shape >> 16u];
     return out;
+}
+
+// How much of the pixel centred at `at` lies inside the rectangle `clip`:
+// exact per axis, so a clip on pixel edges cuts sharply and one between
+// them, such as a wipe in motion, fades its edge.
+fn clip_coverage(at: vec2<f32>, clip: vec4<f32>) -> f32 {
+    let inside = clamp(min(at + 0.5, clip.zw) - max(at - 0.5, clip.xy), vec2(0.0), vec2(1.0));
+    return inside.x * inside.y;
 }
 
 @fragment
@@ -167,6 +183,7 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     // Colours are premultiplied, so coverage scales all four channels.
     let fill = unpack4x8unorm(in.fill) * covered.fill;
     let stroke = unpack4x8unorm(in.stroke) * stroke_coverage;
-    // The stroke over the fill, as Vello draws a fill then its stroke.
-    return stroke + fill * (1.0 - stroke.a);
+    // The stroke over the fill, as Vello draws a fill then its stroke;
+    // premultiplied, so the clip scales all four channels.
+    return (stroke + fill * (1.0 - stroke.a)) * clip_coverage(in.position.xy, in.clip);
 }

@@ -17,11 +17,13 @@ const PREMULTIPLIED_OVER: wgpu::BlendState =
     wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
 
 /// The instanced shape pipeline, and the uniform giving it the target size.
+/// Its bind group also holds the frame's clip table, which grows, so the
+/// renderer makes the group ([`ShapePipeline::group`]).
 #[derive(Debug)]
 pub(crate) struct ShapePipeline {
     pub pipeline: wgpu::RenderPipeline,
     pub frame: wgpu::Buffer,
-    pub frame_group: wgpu::BindGroup,
+    frame_layout: wgpu::BindGroupLayout,
 }
 
 impl ShapePipeline {
@@ -37,16 +39,31 @@ impl ShapePipeline {
         let frame_layout = device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("scenery frame"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    // The clip table, read once per vertex.
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage {
+                                read_only: true,
+                            },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
             },
         );
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
@@ -57,15 +74,6 @@ impl ShapePipeline {
                 | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let frame_group =
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("scenery frame"),
-                layout: &frame_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: frame.as_entire_binding(),
-                }],
-            });
         let layout = device.create_pipeline_layout(
             &wgpu::PipelineLayoutDescriptor {
                 label: Some("scenery shapes"),
@@ -123,8 +131,31 @@ impl ShapePipeline {
         Self {
             pipeline,
             frame,
-            frame_group,
+            frame_layout,
         }
+    }
+
+    /// The bind group for the target-size uniform and `clips`, the clip
+    /// table.
+    pub fn group(
+        &self,
+        device: &wgpu::Device,
+        clips: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scenery frame"),
+            layout: &self.frame_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.frame.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: clips.as_entire_binding(),
+                },
+            ],
+        })
     }
 }
 

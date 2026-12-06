@@ -7,6 +7,7 @@ use kurbo::Rect;
 use scenery_render::{DisplayList, Item};
 
 use crate::bounds::screen_bounds;
+use crate::clips::{Clips, UNCLIPPED};
 use crate::instance::Instance;
 use crate::layers::{Layers, Pipeline};
 
@@ -20,6 +21,14 @@ pub(crate) enum Run {
     Vector(Range<u32>),
 }
 
+/// An item Vello draws: where it is in the display list, and the clip
+/// chain open around it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct VectorItem {
+    pub position: u32,
+    pub clip: u32,
+}
+
 /// Where a drawable item went, in paint order, before grouping by layer.
 #[derive(Debug, Clone, Copy)]
 struct Placed {
@@ -31,8 +40,8 @@ struct Placed {
 enum Slot {
     /// An index into the staged instances.
     Instance(u32),
-    /// An index into the display list's paint order.
-    Vector(u32),
+    /// An item of the display list.
+    Vector(VectorItem),
 }
 
 /// A display list split into runs: each layer's Vello content, then its
@@ -42,19 +51,17 @@ enum Slot {
 pub(crate) struct Plan {
     /// The shape runs' instances, grouped by layer, in paint order within.
     instances: Vec<Instance>,
-    /// The Vello runs' items (indices into the display list), grouped by
-    /// layer, in paint order within.
-    vector_items: Vec<u32>,
+    /// The Vello runs' items, grouped by layer, in paint order within.
+    vector_items: Vec<VectorItem>,
     runs: Vec<Run>,
     layers: Layers,
     placed: Vec<Placed>,
     staged: Vec<Instance>,
     /// Per layer, how many instances and Vello items it has.
     per_layer: Vec<[u32; 2]>,
-    /// Whether the list clips anything. Layers reorder items, which a clip
-    /// spanning a stretch of the paint order doesn't survive, so such a
-    /// frame is drawn by Vello alone.
-    clips: bool,
+    /// The clip chains items are drawn in. Layers reorder items, so each
+    /// carries its chain rather than relying on the markers around it.
+    clips: Clips,
 }
 
 fn index(len: usize) -> u32 {
@@ -77,22 +84,44 @@ impl Plan {
         self.placed.clear();
         self.staged.clear();
         self.layers.reset(width, height);
-        self.clips = false;
+        self.clips.reset();
         let frame = Rect::new(0.0, 0.0, width.into(), height.into());
 
         for (position, item) in list.items().enumerate() {
-            if let Item::PushClip { .. } | Item::PopClip = item {
-                self.clips = true;
-                continue;
+            match item {
+                Item::PushClip { transform, shape } => {
+                    self.clips.push(transform, *shape);
+                    continue;
+                }
+                Item::PopClip => {
+                    self.clips.pop();
+                    continue;
+                }
+                _ => {}
             }
+            let (mut clip, chain) = self.clips.current();
+            let mut entry = chain.entry;
+            let bounds = screen_bounds(&item);
             // Unbounded items cover the whole frame, conservatively.
-            let visible = screen_bounds(&item)
+            let visible = bounds
                 .unwrap_or(frame)
-                .intersect(frame);
+                .intersect(frame)
+                .intersect(chain.bounds);
             if visible.width() <= 0.0 || visible.height() <= 0.0 {
                 continue;
             }
-            let instance = Instance::of(&item);
+            // An aligned chain's bounds are exact, so an item wholly inside
+            // them needs no clip: for Vello, one layer fewer.
+            if entry.is_some()
+                && bounds
+                    .is_some_and(|b| b.intersect(chain.bounds) == b)
+            {
+                (clip, entry) = (UNCLIPPED, Some(0));
+            }
+            // A chain only Vello can clip takes its items to Vello.
+            let instance = entry.and_then(|entry| {
+                Instance::of(&item).map(|shape| shape.clipped(entry))
+            });
             let pipeline = match instance {
                 Some(_) => Pipeline::Shapes,
                 None => Pipeline::Vello,
@@ -103,7 +132,10 @@ impl Plan {
                     self.staged.push(instance);
                     Slot::Instance(index(self.staged.len() - 1))
                 }
-                None => Slot::Vector(index(position)),
+                None => Slot::Vector(VectorItem {
+                    position: index(position),
+                    clip,
+                }),
             };
             self.placed.push(Placed { layer, slot });
         }
@@ -144,7 +176,8 @@ impl Plan {
         }
         self.instances
             .resize(instances as usize, Instance::default());
-        self.vector_items.resize(vectors as usize, 0);
+        self.vector_items
+            .resize(vectors as usize, VectorItem::default());
         for placed in &self.placed {
             let next = &mut self.per_layer[placed.layer as usize];
             match placed.slot {
@@ -153,8 +186,8 @@ impl Plan {
                         self.staged[staged as usize];
                     next[0] += 1;
                 }
-                Slot::Vector(position) => {
-                    self.vector_items[next[1] as usize] = position;
+                Slot::Vector(item) => {
+                    self.vector_items[next[1] as usize] = item;
                     next[1] += 1;
                 }
             }
@@ -166,8 +199,8 @@ impl Plan {
         &self.instances
     }
 
-    /// The display-list positions a Vello run draws, in order.
-    pub fn vector_items(&self, range: Range<u32>) -> &[u32] {
+    /// The items a Vello run draws, in order.
+    pub fn vector_items(&self, range: Range<u32>) -> &[VectorItem] {
         &self.vector_items[range.start as usize..range.end as usize]
     }
 
@@ -181,10 +214,9 @@ impl Plan {
         &self.runs
     }
 
-    /// Whether the list clips anything, so that only Vello can draw it in
-    /// order.
-    pub fn clips(&self) -> bool {
-        self.clips
+    /// The clip chains the plan's items refer to.
+    pub fn clips(&self) -> &Clips {
+        &self.clips
     }
 
     /// How many Vello runs go through the scratch texture: every one after
@@ -254,7 +286,12 @@ mod tests {
             plan.runs(),
             [Run::Vector(0..2), Run::Shapes(0..1)]
         );
-        assert_eq!(plan.vector_items(0..2), [1, 2]);
+        let positions: Vec<u32> = plan
+            .vector_items(0..2)
+            .iter()
+            .map(|item| item.position)
+            .collect();
+        assert_eq!(positions, [1, 2]);
     }
 
     #[test]
@@ -273,20 +310,57 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_is_noted_not_placed() {
+    fn shapes_in_an_aligned_clip_stay_instanced_and_carry_it() {
         let mut list = DisplayList::new();
         let (t, c) = circle_at(50.0, 50.0);
         list.circle(t, c, filled(Color::WHITE));
-        assert!(!plan(&list).clips());
         list.push_clip(
-            Affine::IDENTITY,
-            Rect::new(0.0, 0.0, 60.0, 60.0),
+            Affine::translate((40.0, 40.0)),
+            Rect::new(0.0, 0.0, 15.0, 15.0),
         );
         list.circle(t, c, filled(Color::BLACK));
+        // Wholly inside the clip: drawn unclipped.
+        list.circle(
+            Affine::translate((47.0, 47.0)),
+            Circle::new(Point::ZERO, 2.0),
+            filled(Color::BLACK),
+        );
+        // Wholly outside the clip: left out.
+        let (far, c) = circle_at(200.0, 200.0);
+        list.circle(far, c, filled(Color::BLACK));
         list.pop_clip();
         let plan = plan(&list);
-        assert!(plan.clips());
-        assert_eq!(plan.runs(), [Run::Shapes(0..2)]);
+        assert_eq!(plan.runs(), [Run::Shapes(0..3)]);
+        let entries: Vec<u32> = plan
+            .instances()
+            .iter()
+            .map(|instance| instance.shape >> 16)
+            .collect();
+        assert_eq!(entries, [0, 1, 0]);
+        assert_eq!(plan.clips().table()[1], [40.0, 40.0, 55.0, 55.0]);
+    }
+
+    #[test]
+    fn shapes_in_a_turned_clip_go_to_vello_with_it() {
+        let mut list = DisplayList::new();
+        let (t, c) = circle_at(50.0, 50.0);
+        list.push_clip(
+            Affine::rotate(0.2),
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+        );
+        list.circle(t, c, filled(Color::WHITE));
+        list.pop_clip();
+        list.circle(t, c, filled(Color::BLACK));
+        let plan = plan(&list);
+        assert_eq!(
+            plan.runs(),
+            [Run::Vector(0..1), Run::Shapes(0..1)]
+        );
+        let [item] = plan.vector_items(0..1) else {
+            panic!("one Vello item");
+        };
+        assert_eq!(item.position, 1);
+        assert_eq!(plan.clips().layers(item.clip).len(), 1);
     }
 
     #[test]
@@ -380,7 +454,7 @@ mod tests {
                         .iter()
                         .enumerate()
                     {
-                        drawn[item as usize] = Some((
+                        drawn[item.position as usize] = Some((
                             run_index,
                             u32::try_from(offset).unwrap(),
                         ));

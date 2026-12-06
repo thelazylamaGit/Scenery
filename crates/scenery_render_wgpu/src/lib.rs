@@ -43,6 +43,7 @@
 #![warn(missing_docs)]
 
 mod bounds;
+mod clips;
 mod instance;
 mod kind;
 mod layers;
