@@ -56,8 +56,8 @@ pub use renderer::{Error, Frame, Renderer, Stats, Target};
 use scenery_render::Item;
 
 /// Whether the shape pipeline draws `item`, rather than Vello: rectangles
-/// with one corner radius, circles and segments, unless dashed or stroked in
-/// a way it can't draw exactly.
+/// with one corner radius, circles and segments, unless filled with a
+/// gradient, dashed or stroked in a way it can't draw exactly.
 #[must_use]
 pub fn draws_instanced(item: &Item<'_>) -> bool {
     instance::Instance::of(item).is_some()

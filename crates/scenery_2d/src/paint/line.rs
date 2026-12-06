@@ -76,7 +76,7 @@ fn tip(
                     frame,
                     kurbo::Circle::new(Point::ZERO, tip.size),
                     Paint {
-                        fill: Some(fill),
+                        fill: Some(fill.into()),
                         stroke: None,
                     },
                 );
@@ -91,7 +91,7 @@ fn tip(
                     frame,
                     outline.elements(),
                     Paint {
-                        fill: Some(fill),
+                        fill: Some(fill.into()),
                         stroke: None,
                     },
                 );

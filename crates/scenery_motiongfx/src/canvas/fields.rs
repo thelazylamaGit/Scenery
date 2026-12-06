@@ -27,8 +27,8 @@ pub use super::triangle::fields as triangle;
 // default docs. `new` fields interpolate; `discrete` ones jump.
 //
 // The optional `[..]` lists the fields the kind shares with others, which
-// generic code reaches through traits: `fill` (`Fillable`), `stroke`
-// (`Strokable`, and the setter `.stroke(color, width)`) and
+// generic code reaches through traits: `fill` (`Fillable`), `gradient`,
+// `stroke` (`Strokable`, and the setter `.stroke(color, width)`) and
 // `stroke_options` (`line_cap` and `line_join`). Each adds its fields,
 // setters and trait impl, so a kind can't have one without the others.
 //
@@ -64,6 +64,20 @@ macro_rules! shared {
         impl $crate::canvas::Fillable for $marker {
             type Fill = fields::fill::Marker;
         }
+    };
+    (@markers gradient $kind:ident) => {
+        $crate::canvas::node::markers!($kind;
+            gradient: Option<std::sync::Arc<$crate::canvas::Gradient>> => discrete($kind.gradient););
+    };
+    (@impls gradient $marker:ident $kind:ident) => {
+        $crate::canvas::fields::setter!(set [
+            /// Fill with a gradient instead of the fill colour: a
+            /// [`Gradient`](crate::canvas::Gradient), `None` for the colour
+            /// again, or a source to follow. Its points are in the object's
+            /// own canvas units, y up, with its position at the origin, so
+            /// it moves, turns and scales with the object.
+        ] $marker gradient: Option<std::sync::Arc<$crate::canvas::Gradient>> => (gradient));
+        $crate::canvas::fields::getter!($marker $kind gradient: Option<std::sync::Arc<$crate::canvas::Gradient>>);
     };
     (@markers stroke $kind:ident) => {
         $crate::canvas::node::markers!($kind;

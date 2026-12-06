@@ -33,7 +33,7 @@ impl Rectangle {
 }
 
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Rectangle, RectangleKind [fill, stroke, stroke_options];
+super::fields::object!(Rectangle, RectangleKind [fill, gradient, stroke, stroke_options];
     set size: Size => new(size);
     get width: f64 => new(size.width);
     get height: f64 => new(size.height);

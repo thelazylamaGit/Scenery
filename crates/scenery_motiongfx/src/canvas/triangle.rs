@@ -22,7 +22,7 @@ impl Triangle {
 }
 
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Triangle, TriangleKind [fill, stroke, stroke_options];
+super::fields::object!(Triangle, TriangleKind [fill, gradient, stroke, stroke_options];
     set size: f64 => new(size);
     set angle: f64 => new(angle);
     set radius: f64 => new(radius);

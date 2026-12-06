@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use kurbo::{BezPath, Cap, Join};
-use peniko::Color;
+use peniko::{Color, Gradient};
 
 /// A curve in its node's space (y up), stroked, filled or both, drawn
 /// from `start` to `end` of its length, measured as
@@ -25,6 +25,9 @@ pub struct Path {
     pub trim_by: Trim,
     /// Fill colour; transparent, so not filled, by default.
     pub fill: Color,
+    /// A gradient that fills the shape instead of `fill`, in the shape's
+    /// own space: y up, with the node's position at the origin.
+    pub gradient: Option<Arc<Gradient>>,
     /// Stroke colour.
     pub stroke: Color,
     /// Stroke width in canvas units.
@@ -45,6 +48,7 @@ impl Path {
             end: 1.0,
             trim_by: Trim::Segments,
             fill: Color::TRANSPARENT,
+            gradient: None,
             stroke: Color::WHITE,
             stroke_width: 1.0,
             line_cap: Cap::Round,
@@ -56,6 +60,19 @@ impl Path {
     #[must_use]
     pub fn fill(self, fill: Color) -> Self {
         Self { fill, ..self }
+    }
+
+    /// With `gradient` filling it instead of the fill colour, in the
+    /// shape's own space: y up, with the node's position at the origin.
+    #[must_use]
+    pub fn gradient(
+        self,
+        gradient: impl Into<Arc<Gradient>>,
+    ) -> Self {
+        Self {
+            gradient: Some(gradient.into()),
+            ..self
+        }
     }
 
     /// With a stroke of `color`, `width` canvas units wide.
@@ -98,15 +115,3 @@ pub enum Trim {
 }
 
 super::stored_in!(Path, paths);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_trim_measure_fits_in_existing_padding() {
-        // `trim_by` sits beside `line_cap` and `line_join` in padding;
-        // `fill` is one colour, as every filled kind stores.
-        assert_eq!(size_of::<Path>(), 72);
-    }
-}

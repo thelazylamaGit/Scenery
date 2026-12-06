@@ -7,8 +7,9 @@ knows nothing of MotionGfx; backends are separate crates. See
 
 A painter calls the sink once per item, in paint order: rectangles
 (possibly rounded), circles, segments, short outlines, shared paths and
-glyph runs. Shapes arrive as kurbo's own types with a fill colour and an
-optional borrowed stroke, so each backend gets exactly what the painter
+glyph runs. Shapes arrive as kurbo's own types with an optional fill (a
+colour or a borrowed gradient) and an optional borrowed stroke, so each
+backend gets exactly what the painter
 knows and copies only what it must. Painters are generic over the sink, so
 calls are statically dispatched; the trait isn't meant for `dyn Sink`.
 
@@ -29,7 +30,7 @@ list.rect(
     Affine::IDENTITY,
     Rect::new(0.0, 0.0, 40.0, 20.0).to_rounded_rect(4.0),
     Paint {
-        fill: Some(Color::BLACK),
+        fill: Some(Color::BLACK.into()),
         stroke: Some(StrokePaint {
             style: &outline,
             color: Color::WHITE,

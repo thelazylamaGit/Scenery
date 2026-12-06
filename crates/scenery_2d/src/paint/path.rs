@@ -5,7 +5,7 @@ use std::sync::Arc;
 use kurbo::{Affine, BezPath};
 use scenery_render::{Paint, Sink};
 
-use super::shapes::{faded, stroke_paint, styled};
+use super::shapes::{Interior, faded, stroke_paint, styled};
 use crate::geometry;
 use crate::{Path, Transform, Trim};
 
@@ -72,8 +72,15 @@ pub(super) fn path(
         path.line_join,
         opacity,
     );
+    // `transform` flips the path itself, so its space is the shape's.
+    let interior = Interior::new(
+        path.gradient.as_deref(),
+        faded(path.fill, opacity),
+        opacity,
+        Affine::IDENTITY,
+    );
     let paint = Paint {
-        fill: faded(path.fill, opacity),
+        fill: interior.as_ref().map(Interior::fill),
         stroke: stroke_paint(stroke.as_ref()),
     };
     if paint.is_empty() {

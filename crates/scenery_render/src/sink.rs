@@ -5,7 +5,7 @@ use std::sync::Arc;
 use kurbo::{
     Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
 };
-use peniko::{Color, FontData};
+use peniko::{Color, FontData, Gradient};
 
 /// Receives a frame's items in paint order. Each backend implements it in
 /// its own form: [`DisplayList`](crate::DisplayList) records the frame,
@@ -69,8 +69,8 @@ pub trait Sink {
 /// drawn first.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Paint<'a> {
-    /// The interior's colour, if filled.
-    pub fill: Option<Color>,
+    /// The interior, if filled.
+    pub fill: Option<Fill<'a>>,
     /// The outline, if stroked.
     pub stroke: Option<StrokePaint<'a>>,
 }
@@ -80,6 +80,26 @@ impl Paint<'_> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.fill.is_none() && self.stroke.is_none()
+    }
+}
+
+/// What fills a shape's interior.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fill<'a> {
+    /// One colour, opacity included.
+    Solid(Color),
+    /// A gradient, opacity included in its stops.
+    Gradient {
+        /// The gradient, in its own space.
+        gradient: &'a Gradient,
+        /// From the gradient's space to the shape's.
+        transform: Affine,
+    },
+}
+
+impl From<Color> for Fill<'_> {
+    fn from(color: Color) -> Self {
+        Self::Solid(color)
     }
 }
 

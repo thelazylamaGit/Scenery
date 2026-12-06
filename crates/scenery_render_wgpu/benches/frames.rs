@@ -212,7 +212,7 @@ fn measure(
 
 fn fill(color: Color) -> Paint<'static> {
     Paint {
-        fill: Some(color),
+        fill: Some(color.into()),
         stroke: None,
     }
 }
@@ -274,7 +274,7 @@ fn bars(count: usize) -> DisplayList {
                     0.0
                 }),
             Paint {
-                fill: Some(hue(index)),
+                fill: Some(hue(index).into()),
                 stroke: Some(StrokePaint {
                     style: &outline,
                     color: Color::WHITE,
@@ -318,7 +318,7 @@ fn shapes(count: usize) -> DisplayList {
                 Rect::new(-size, -size * 0.6, size, size * 0.6)
                     .to_rounded_rect(size * 0.2),
                 Paint {
-                    fill: Some(hue(index)),
+                    fill: Some(hue(index).into()),
                     stroke: Some(StrokePaint {
                         style: &outline,
                         color: Color::WHITE,

@@ -166,3 +166,26 @@ macro_rules! stored_in {
     };
 }
 pub(crate) use stored_in;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_stay_small() {
+        // An unused gradient costs one null pointer per filled shape.
+        assert_eq!(
+            size_of::<Option<std::sync::Arc<peniko::Gradient>>>(),
+            8
+        );
+        assert_eq!(
+            [
+                size_of::<Rectangle>(),
+                size_of::<Circle>(),
+                size_of::<Triangle>(),
+                size_of::<Path>(),
+            ],
+            [96, 56, 80, 80]
+        );
+    }
+}

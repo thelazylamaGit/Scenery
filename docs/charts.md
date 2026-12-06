@@ -43,11 +43,19 @@ last step and the test of the whole plan.
   appears, and creates one label and grid line per key. Opacity is computed
   from time, with `active(false)` when off screen. Seeking stays exact and
   nothing is created while sampling.
-- **Gradients are a fill, stored beside the row.** `Paint::fill` becomes
-  `Option<Fill<'a>>`, either `Solid(Color)` or `Gradient(&'a Gradient)`,
-  so `Paint` stays `Copy`. A node's gradient lives in a side table keyed
-  by node, so solid-colour rows don't grow. Vello and Vello CPU take it as
-  a brush.
+- **Gradients are a fill, stored in the row.** `Paint::fill` is an
+  `Option<Fill<'a>>`, either `Solid(Color)` or `Gradient { gradient,
+  transform }` (a borrowed peniko gradient and the map from its space to
+  the shape's), so `Paint` stays `Copy`. Each filled shape kind (rectangle,
+  circle, triangle, path) holds `gradient: Option<Arc<Gradient>>` beside
+  its `fill` colour, and a gradient replaces the colour while set. That
+  costs one null pointer, 8 bytes, per filled row: a side table would
+  avoid it but needs its own removal, change tracking and animation
+  targets, which nothing else needs yet. peniko's type brings linear,
+  radial and sweep gradients, colour spaces and extend modes without our
+  own copy. Points are in the shape's own space (y up, its position at the
+  origin); the painter maps them into each kind's drawing space and fades
+  the stops by opacity, copying the gradient only when it fades.
 - **The wgpu backend draws gradients on the shapes it instances.** A
   Vello run costs about as much as 1,000 instanced shapes (render.md), so
   a gradient background, card or bar shouldn't bring Vello in. Paths
@@ -87,11 +95,12 @@ sizes are lines of Rust (code / tests), before writing.
    `Path` shares `fill` with the other filled kinds (setter, `fill_to`,
    `Fillable`); its row grew from 56 to 72 bytes, the one colour every
    filled kind stores.
-2. [ ] **Gradient fills** (~200 / 100). `Fill` in `scenery_render`, the
-   side table in `scenery_2d`, a `gradient` setter on filled kinds, linear
-   and radial. Vello, Vello CPU and the display list support it. Decide
-   how opacity applies: multiply stops into a reused scratch gradient, or
-   a layer alpha.
+2. [x] **Gradient fills** (~200 / 100). `Fill` in `scenery_render`, a
+   `gradient` field and setter on filled kinds. Vello, Vello CPU and the
+   display list support it; the wgpu backend sends gradient-filled items
+   to Vello until 2b. Done 2026-12-06: opacity multiplies the stops (a
+   copy only while fading); rows grew by 8 bytes (rectangle 96, circle 56,
+   triangle 80, path 80).
 2b. [ ] **Instanced gradients in wgpu** (~200 / 100). The ramp texture, the
    instance flag and the shader evaluation for rectangles and circles;
    `tests/against_vello.rs` covers them. Measure a gradient background

@@ -335,6 +335,25 @@ fn background_sources_sample_without_geometry_and_last_configuration_wins()
 }
 
 #[test]
+fn a_gradient_fills_a_shape_until_the_timeline_clears_it() {
+    let rising = Gradient::new_linear((0.0, 0.0), (0.0, 10.0))
+        .with_stops([colors::BLUE, colors::ORANGE]);
+    let mut scene = Scene::new();
+    let bar = scene
+        .add(Rectangle::new(10.0, 10.0).gradient(rising.clone()));
+    let mut compiled =
+        scene.compile([wait(ms(500)), bar.gradient().set(None)]);
+    for (time, filled) in [(0, true), (600, false), (100, true)] {
+        compiled.sample(ms(time));
+        assert_eq!(
+            compiled[bar.gradient()].as_deref(),
+            filled.then_some(&rising),
+            "at {time} ms"
+        );
+    }
+}
+
+#[test]
 fn shared_computed_sources_drive_builders_and_skip_unchanged_inputs()
 {
     let mut scene = Scene::new();

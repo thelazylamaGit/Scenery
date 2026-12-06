@@ -3,13 +3,13 @@
 use std::sync::Arc;
 
 use kurbo::{Cap, Point, Size};
-use peniko::Color;
-use scenery_render::{DisplayList, Item};
+use peniko::{Color, Gradient};
+use scenery_render::{DisplayList, Fill, Item};
 
 use super::*;
 use crate::{
-    Camera, Circle, Group, Line, LineTip, Path, Rectangle, Transform,
-    World,
+    Camera, Circle, Group, Line, LineTip, NodeId, Path, Rectangle,
+    Transform, Triangle, World,
 };
 
 const VIEW: View = View {
@@ -150,7 +150,10 @@ fn tips_are_styled_by_their_line() {
         match item {
             // The line's colour and opacity.
             Item::Circle { paint, .. } => {
-                assert_eq!(paint.fill, Some(blue.with_alpha(0.5)));
+                assert_eq!(
+                    paint.fill,
+                    Some(blue.with_alpha(0.5).into())
+                );
                 seen += 1;
             }
             // The line's colour, width, caps and joins.
@@ -210,7 +213,8 @@ fn a_path_paints_its_fill_and_stroke_and_skips_when_neither_shows() {
     );
     world.add(Path::new(geometry()).stroke(Color::TRANSPARENT, 2.0));
     world.update();
-    let paints: Vec<_> = paint(&world)
+    let list = paint(&world);
+    let paints: Vec<_> = list
         .items()
         .filter_map(|item| match item {
             Item::Path { paint, .. } => {
@@ -221,8 +225,83 @@ fn a_path_paints_its_fill_and_stroke_and_skips_when_neither_shows() {
         .collect();
     assert_eq!(
         paints,
-        [(Some(green), None), (Some(green), Some(Color::WHITE))]
+        [
+            (Some(green.into()), None),
+            (Some(green.into()), Some(Color::WHITE))
+        ]
     );
+}
+
+#[test]
+fn gradients_are_placed_in_each_shapes_own_space_and_faded() {
+    // Running up the shape's own y axis, 10 units long.
+    let rising = Arc::new(
+        Gradient::new_linear((0.0, 0.0), (0.0, 10.0))
+            .with_stops([Color::BLACK, Color::WHITE]),
+    );
+    let mut world = World::new();
+    let objects: [NodeId; 4] = [
+        world
+            .add(Rectangle::new(4.0, 4.0).gradient(rising.clone()))
+            .into(),
+        world.add(Circle::new(4.0).gradient(rising.clone())).into(),
+        world
+            .add(Triangle::new(4.0, 1.0).gradient(rising.clone()))
+            .into(),
+        world
+            .add(
+                Path::new(kurbo::BezPath::from_vec(vec![
+                    kurbo::PathEl::MoveTo(Point::ZERO),
+                    kurbo::PathEl::LineTo(Point::new(4.0, 4.0)),
+                ]))
+                .gradient(rising.clone()),
+            )
+            .into(),
+    ];
+    for node in objects {
+        world.transform_mut(node).unwrap().scale = 2.0;
+        *world.opacity_mut(node).unwrap() = 0.5;
+    }
+    world.update();
+    let list = paint(&world);
+    let fills: Vec<_> = list
+        .items()
+        .filter_map(|item| match item {
+            Item::Rect {
+                transform, paint, ..
+            }
+            | Item::Circle {
+                transform, paint, ..
+            }
+            | Item::Outline {
+                transform, paint, ..
+            }
+            | Item::Path {
+                transform, paint, ..
+            } => Some((transform, paint.fill)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fills.len(), 4);
+    let faded = (*rising).clone().multiply_alpha(0.5);
+    for (transform, fill) in fills {
+        let Some(Fill::Gradient {
+            gradient,
+            transform: to_shape,
+        }) = fill
+        else {
+            panic!("a gradient fill, got {fill:?}");
+        };
+        assert_eq!(*gradient, faded);
+        // The gradient's end, 10 units up the object scaled by 2, is 20
+        // pixels above the object's centre on screen.
+        let end = transform * to_shape * Point::new(0.0, 10.0);
+        assert!(
+            (end - Point::new(ORIGIN.x, ORIGIN.y - 20.0)).hypot()
+                < 1e-9,
+            "the gradient's end is at {end:?}"
+        );
+    }
 }
 
 #[test]
@@ -343,7 +422,7 @@ fn draws_in_tree_order_with_inherited_transform_and_opacity() {
     // The canvas origin is the view's centre; the group moved it 50 right.
     assert_eq!(transform * Point::ZERO, Point::new(150.0, 50.0));
     assert_eq!(shape.width(), 10.0);
-    assert_eq!(paint.fill.unwrap().components[3], 0.5);
+    assert_eq!(paint.fill, Some(Color::WHITE.with_alpha(0.5).into()));
     assert!(matches!(items[1], Item::Circle { .. }));
     let _ = (late, child);
 }

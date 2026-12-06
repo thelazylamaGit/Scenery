@@ -21,7 +21,7 @@
 //!     Affine::IDENTITY,
 //!     Rect::new(0.0, 0.0, 40.0, 20.0).to_rounded_rect(4.0),
 //!     Paint {
-//!         fill: Some(Color::BLACK),
+//!         fill: Some(Color::BLACK.into()),
 //!         stroke: Some(StrokePaint {
 //!             style: &outline,
 //!             color: Color::WHITE,
@@ -41,6 +41,6 @@ pub mod test_util;
 pub use display_list::{DisplayList, Item};
 pub use movie::{Movie, View};
 pub use sink::{
-    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
     StrokePaint,
 };

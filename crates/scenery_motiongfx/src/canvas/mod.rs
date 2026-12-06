@@ -36,7 +36,17 @@
 pub use kurbo::{
     Affine, BezPath, Cap, Join, Point, Rect, Size, Vec2,
 };
-pub use peniko::Color;
+pub use peniko::{Color, Gradient};
+
+/// A gradient fills the object as given; see `.gradient(..)` on filled
+/// shapes.
+impl<M: 'static> From<Gradient>
+    for crate::Input<M, Option<std::sync::Arc<Gradient>>>
+{
+    fn from(gradient: Gradient) -> Self {
+        Self::from(Some(std::sync::Arc::new(gradient)))
+    }
+}
 pub use scenery_2d::scenery_text::{
     FontStyle, FontWeight, SelectionError, TextAlign, TextRange,
 };
@@ -140,10 +150,10 @@ pub mod prelude {
     pub use super::{
         Animation, Camera, Cap, Chevron, Circle, Color,
         CompiledScene, Component, Fillable, Filled, FontStyle,
-        FontWeight, Group, Handle, Join, Line, LineTip, Model2d,
-        Node2d, Path, Point, Rectangle, Scene, Size, Strokable, Text,
-        TextAlign, TextStyle, Transformable, Triangle, Trim, Vec2,
-        component,
+        FontWeight, Gradient, Group, Handle, Join, Line, LineTip,
+        Model2d, Node2d, Path, Point, Rectangle, Scene, Size,
+        Strokable, Text, TextAlign, TextStyle, Transformable,
+        Triangle, Trim, Vec2, component,
     };
     pub use crate::{
         Animate, Input, Signal, Spring, all, any, chain, computed,

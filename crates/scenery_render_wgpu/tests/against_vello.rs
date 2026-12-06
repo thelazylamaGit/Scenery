@@ -243,7 +243,7 @@ fn capture(name: &str, ours: &[u8], theirs: &[u8]) {
 
 fn fill(color: Color) -> Paint<'static> {
     Paint {
-        fill: Some(color),
+        fill: Some(color.into()),
         stroke: None,
     }
 }
@@ -270,7 +270,7 @@ fn shapes(list: &mut DisplayList) {
             Rect::new(-24.0, -16.0, 24.0, 16.0)
                 .to_rounded_rect(radius),
             Paint {
-                fill: Some(orange),
+                fill: Some(orange.into()),
                 stroke: Some(StrokePaint {
                     style,
                     color: white,
@@ -289,7 +289,7 @@ fn shapes(list: &mut DisplayList) {
             * Affine::scale_non_uniform(1.4, 0.8),
         Circle::new(Point::ZERO, 18.0),
         Paint {
-            fill: Some(Color::from_rgba8(255, 80, 120, 160)),
+            fill: Some(Color::from_rgba8(255, 80, 120, 160).into()),
             stroke: Some(StrokePaint {
                 style: &ring,
                 color: white,

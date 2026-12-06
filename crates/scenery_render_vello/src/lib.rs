@@ -7,10 +7,10 @@ use std::sync::Arc;
 use kurbo::{
     Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
 };
-use peniko::{Fill, StyleRef};
+use peniko::{BrushRef, Fill as FillRule, StyleRef};
 
 use scenery_render::{
-    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
     StrokePaint,
 };
 
@@ -34,7 +34,7 @@ use scenery_render::{
 ///     Affine::translate((50.0, 50.0)),
 ///     Circle::new(Point::ZERO, 10.0),
 ///     Paint {
-///         fill: Some(Color::WHITE),
+///         fill: Some(Color::WHITE.into()),
 ///         stroke: None,
 ///     },
 /// );
@@ -58,11 +58,18 @@ impl<'scene> Recorder<'scene> {
         shape: &impl Shape,
     ) {
         if let Some(fill) = paint.fill {
+            let (brush, brush_transform) = match fill {
+                Fill::Solid(color) => (BrushRef::Solid(color), None),
+                Fill::Gradient {
+                    gradient,
+                    transform: to_shape,
+                } => (BrushRef::Gradient(gradient), Some(to_shape)),
+            };
             self.scene.fill(
-                Fill::NonZero,
+                FillRule::NonZero,
                 transform,
-                fill,
-                None,
+                brush,
+                brush_transform,
                 shape,
             );
         }
@@ -150,7 +157,7 @@ impl Sink for Recorder<'_> {
         glyphs: impl Iterator<Item = Glyph> + Clone,
     ) {
         let style: StyleRef<'_> = match run.style {
-            GlyphStyle::Fill => Fill::NonZero.into(),
+            GlyphStyle::Fill => FillRule::NonZero.into(),
             GlyphStyle::Stroke(stroke) => stroke.into(),
         };
         // Vello takes one colour and glyph transform per draw, so the run

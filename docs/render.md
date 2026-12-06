@@ -42,8 +42,9 @@ moved to the winit host, its only user.
 ## The sink and the display list
 
 A painter calls the sink once per item, in paint order. Each item comes
-as the kurbo shape it is, with a fill colour and an optional borrowed
-stroke:
+as the kurbo shape it is, with an optional fill (a colour, or a borrowed
+gradient with the map from its space to the shape's) and an optional
+borrowed stroke:
 
 | Sink call | Geometry | Vello draws it as |
 | --- | --- | --- |

@@ -22,7 +22,7 @@ renderer.rect(
     Affine::IDENTITY,
     Rect::new(0.0, 0.0, 2.0, 4.0).to_rounded_rect(0.0),
     Paint {
-        fill: Some(Color::WHITE),
+        fill: Some(Color::WHITE.into()),
         stroke: None,
     },
 );

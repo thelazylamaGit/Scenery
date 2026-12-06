@@ -7,10 +7,10 @@ use kurbo::{
     Affine, BezPath, Circle, Line, PathEl, Point, Rect, RoundedRect,
     Stroke,
 };
-use peniko::{Color, FontData};
+use peniko::{Color, FontData, Gradient};
 
 use crate::{
-    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
     StrokePaint,
 };
 
@@ -24,13 +24,13 @@ pub enum Glyphs {
     Without,
 }
 
-/// Paints one of every kind of item, with fills, plain and dashed strokes,
-/// rotation and scale.
+/// Paints one of every kind of item, with colour and gradient fills, plain
+/// and dashed strokes, rotation and scale.
 pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     let outline = Stroke::new(2.0);
     let dashed = Stroke::new(1.5).with_dashes(0.5, [4.0, 2.0]);
     let both = Paint {
-        fill: Some(Color::from_rgb8(255, 134, 47)),
+        fill: Some(Color::from_rgb8(255, 134, 47).into()),
         stroke: Some(StrokePaint {
             style: &outline,
             color: Color::WHITE,
@@ -46,7 +46,7 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
         Affine::IDENTITY,
         RoundedRect::from_rect(Rect::new(0.0, 0.0, 8.0, 8.0), 0.0),
         Paint {
-            fill: Some(Color::BLACK),
+            fill: Some(Color::BLACK.into()),
             stroke: None,
         },
     );
@@ -72,12 +72,26 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     let mut curve = BezPath::new();
     curve.move_to((0.0, 0.0));
     curve.quad_to((10.0, 20.0), (20.0, 0.0));
+    let curve = Arc::new(curve);
     sink.path(
         Affine::scale(1.5),
-        &Arc::new(curve),
+        &curve,
         Paint {
             fill: None,
             stroke: both.stroke,
+        },
+    );
+    let fade = Gradient::new_linear((0.0, 0.0), (0.0, 1.0))
+        .with_stops([Color::WHITE, Color::TRANSPARENT]);
+    sink.path(
+        spin,
+        &curve,
+        Paint {
+            fill: Some(Fill::Gradient {
+                gradient: &fade,
+                transform: Affine::scale(20.0),
+            }),
+            stroke: None,
         },
     );
     if let Glyphs::With = glyphs {

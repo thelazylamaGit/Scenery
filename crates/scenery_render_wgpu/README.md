@@ -10,9 +10,9 @@ Each frame is split into runs in paint order. Rectangles with one corner
 radius, circles and segments that the shape pipeline can draw exactly
 become 60-byte instances of one kind, a rounded box (circles and segments
 are boxes, as in GPUI's quad), with colours packed as Vello packs them;
-one instanced draw per run. Dashed outlines, bevelled
-corners, paths, text and anything else go to a Vello renderer the caller
-lends. Items are ordered by what they overlap, so Vello content that isn't
+one instanced draw per run. Gradient fills (for now), dashed outlines,
+bevelled corners, paths, text and anything else go to a Vello renderer
+the caller lends. Items are ordered by what they overlap, so Vello content that isn't
 over a shape is drawn first, straight into the target, and only content
 over shapes goes through a scratch texture composited in order. Items off
 the frame are skipped, and a frame can carry a Vello overlay drawn last

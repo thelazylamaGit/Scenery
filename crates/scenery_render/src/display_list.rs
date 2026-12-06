@@ -6,14 +6,16 @@ use std::sync::Arc;
 use kurbo::{
     Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
 };
-use peniko::{Color, FontData};
+use peniko::{Color, FontData, Gradient};
 
-use crate::{Glyph, GlyphRun, GlyphStyle, Paint, Sink, StrokePaint};
+use crate::{
+    Fill, Glyph, GlyphRun, GlyphStyle, Paint, Sink, StrokePaint,
+};
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
-/// data whose size varies (stroke styles, outline path elements, shared
-/// path geometry, fonts, glyphs). Clear and refill it each frame; it keeps
-/// its allocations.
+/// data whose size varies (stroke styles, gradients, outline path
+/// elements, shared path geometry, fonts, glyphs). Clear and refill it
+/// each frame; it keeps its allocations.
 ///
 /// # Panics
 ///
@@ -32,7 +34,7 @@ use crate::{Glyph, GlyphRun, GlyphStyle, Paint, Sink, StrokePaint};
 ///     Affine::IDENTITY,
 ///     Circle::new(Point::ZERO, 10.0),
 ///     Paint {
-///         fill: Some(Color::WHITE),
+///         fill: Some(Color::WHITE.into()),
 ///         stroke: None,
 ///     },
 /// );
@@ -48,6 +50,7 @@ pub struct DisplayList {
     paths: Vec<PathItem>,
     glyph_runs: Vec<GlyphsItem>,
     strokes: Vec<(Stroke, Color)>,
+    gradients: Vec<(Gradient, Affine)>,
     glyph_strokes: Vec<Stroke>,
     elements: Vec<PathEl>,
     geometries: Vec<Arc<BezPath>>,
@@ -162,11 +165,18 @@ enum Entry {
     Glyphs(u32),
 }
 
-/// A [`Paint`] with its stroke stored in the list's stroke table.
+/// A [`Paint`] with its gradient and stroke stored in the list's tables.
 #[derive(Debug, Clone, Copy)]
 struct StoredPaint {
-    fill: Option<Color>,
+    fill: Option<StoredFill>,
     stroke: Option<u32>,
+}
+
+/// A [`Fill`], a gradient by its index in the list's gradient table.
+#[derive(Debug, Clone, Copy)]
+enum StoredFill {
+    Solid(Color),
+    Gradient(u32),
 }
 
 /// A range of one of the list's tables.
@@ -272,6 +282,7 @@ impl DisplayList {
             paths,
             glyph_runs,
             strokes,
+            gradients,
             glyph_strokes,
             elements,
             geometries,
@@ -287,6 +298,7 @@ impl DisplayList {
         paths.clear();
         glyph_runs.clear();
         strokes.clear();
+        gradients.clear();
         glyph_strokes.clear();
         elements.clear();
         geometries.clear();
@@ -396,10 +408,24 @@ impl DisplayList {
 
     fn store(&mut self, paint: Paint<'_>) -> StoredPaint {
         StoredPaint {
-            fill: paint.fill,
+            fill: paint.fill.map(|fill| self.store_fill(fill)),
             stroke: paint
                 .stroke
                 .map(|stroke| self.store_stroke(stroke)),
+        }
+    }
+
+    fn store_fill(&mut self, fill: Fill<'_>) -> StoredFill {
+        match fill {
+            Fill::Solid(color) => StoredFill::Solid(color),
+            Fill::Gradient {
+                gradient,
+                transform,
+            } => {
+                let index = next_index(&self.gradients);
+                self.gradients.push((gradient.clone(), transform));
+                StoredFill::Gradient(index)
+            }
         }
     }
 
@@ -411,7 +437,17 @@ impl DisplayList {
 
     fn paint(&self, paint: StoredPaint) -> Paint<'_> {
         Paint {
-            fill: paint.fill,
+            fill: paint.fill.map(|fill| match fill {
+                StoredFill::Solid(color) => Fill::Solid(color),
+                StoredFill::Gradient(index) => {
+                    let (gradient, transform) =
+                        &self.gradients[index as usize];
+                    Fill::Gradient {
+                        gradient,
+                        transform: *transform,
+                    }
+                }
+            }),
             stroke: paint
                 .stroke
                 .map(|stroke| self.stroke_paint(stroke)),

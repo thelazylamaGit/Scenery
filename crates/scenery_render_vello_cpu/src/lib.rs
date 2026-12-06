@@ -15,7 +15,7 @@ use vello_cpu::{
 };
 
 use scenery_render::{
-    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
     StrokePaint,
 };
 
@@ -42,7 +42,7 @@ const SHAPE_TOLERANCE: f64 = 0.1;
 ///     Affine::IDENTITY,
 ///     Rect::new(0.0, 0.0, 2.0, 4.0).to_rounded_rect(0.0),
 ///     Paint {
-///         fill: Some(Color::WHITE),
+///         fill: Some(Color::WHITE.into()),
 ///         stroke: None,
 ///     },
 /// );
@@ -130,8 +130,9 @@ impl Renderer {
     fn paint_path(&mut self, transform: Affine, paint: Paint<'_>) {
         self.context.set_transform(transform);
         if let Some(fill) = paint.fill {
-            self.context.set_paint(fill);
-            self.context.fill_path(&self.path);
+            fill_with(&mut self.context, fill, |context| {
+                context.fill_path(&self.path);
+            });
         }
         if let Some(stroke) = paint.stroke {
             self.set_stroke(stroke);
@@ -154,6 +155,30 @@ impl Renderer {
     }
 }
 
+/// Runs `draw` with `fill` as the paint, leaving no paint transform
+/// behind for later items.
+fn fill_with(
+    context: &mut RenderContext,
+    fill: Fill<'_>,
+    draw: impl FnOnce(&mut RenderContext),
+) {
+    match fill {
+        Fill::Solid(color) => {
+            context.set_paint(color);
+            draw(context);
+        }
+        Fill::Gradient {
+            gradient,
+            transform: to_shape,
+        } => {
+            context.set_paint(gradient.clone());
+            context.set_paint_transform(to_shape);
+            draw(context);
+            context.reset_paint_transform();
+        }
+    }
+}
+
 impl Sink for Renderer {
     fn rect(
         &mut self,
@@ -166,8 +191,9 @@ impl Sink for Renderer {
             let rect = shape.rect();
             self.context.set_transform(transform);
             if let Some(fill) = paint.fill {
-                self.context.set_paint(fill);
-                self.context.fill_rect(&rect);
+                fill_with(&mut self.context, fill, |context| {
+                    context.fill_rect(&rect);
+                });
             }
             if let Some(stroke) = paint.stroke {
                 self.set_stroke(stroke);
@@ -223,8 +249,9 @@ impl Sink for Renderer {
     ) {
         self.context.set_transform(transform);
         if let Some(fill) = paint.fill {
-            self.context.set_paint(fill);
-            self.context.fill_path(geometry);
+            fill_with(&mut self.context, fill, |context| {
+                context.fill_path(geometry);
+            });
         }
         if let Some(stroke) = paint.stroke {
             self.set_stroke(stroke);
@@ -324,6 +351,33 @@ mod tests {
             pixels.chunks(4).all(|p| p[3] == 255),
             "the frame is opaque"
         );
+    }
+
+    /// A gradient's point `p` is drawn at `transform * to_shape * p`.
+    #[test]
+    fn a_gradient_maps_through_its_transform_then_the_shapes() {
+        let mut renderer = Renderer::new(64, 64);
+        let fade =
+            peniko::Gradient::new_linear((0.0, 0.0), (0.0, 1.0))
+                .with_stops([Color::BLACK, Color::WHITE]);
+        renderer.rect(
+            Affine::translate((10.0, 10.0)),
+            RoundedRect::new(0.0, 0.0, 40.0, 40.0, 0.0),
+            Paint {
+                fill: Some(Fill::Gradient {
+                    gradient: &fade,
+                    transform: Affine::scale(40.0),
+                }),
+                stroke: None,
+            },
+        );
+        let pixmap = renderer.render_to_pixmap(Color::BLACK);
+        let red = |y| pixel(pixmap.data_as_u8_slice(), 64, 30, y)[0];
+        // Black at the top edge (y = 10), white at the bottom (y = 50),
+        // halfway between at the middle.
+        assert!(red(11) < 16, "top: {}", red(11));
+        assert!(red(49) > 239, "bottom: {}", red(49));
+        assert!((100..156).contains(&red(30)), "middle: {}", red(30));
     }
 
     #[test]

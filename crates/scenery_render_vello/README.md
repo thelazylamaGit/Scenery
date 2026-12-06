@@ -17,7 +17,7 @@ Recorder::new(&mut scene).circle(
     Affine::translate((50.0, 50.0)),
     Circle::new(Point::ZERO, 10.0),
     Paint {
-        fill: Some(Color::WHITE),
+        fill: Some(Color::WHITE.into()),
         stroke: None,
     },
 );

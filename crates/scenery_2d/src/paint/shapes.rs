@@ -1,9 +1,11 @@
 //! Rectangles, circles, triangles and chevrons as sink items, and the
 //! outline styling every kind shares.
 
+use std::borrow::Cow;
+
 use kurbo::{Affine, Cap, Join, Point, Stroke};
-use peniko::Color;
-use scenery_render::{Paint, Sink, StrokePaint};
+use peniko::{Color, Gradient};
+use scenery_render::{Fill, Paint, Sink, StrokePaint};
 
 use crate::geometry::{self, Geometry};
 use crate::{Chevron, Circle, Rectangle, Transform, Triangle};
@@ -90,6 +92,49 @@ pub(super) fn faded(color: Color, opacity: f32) -> Option<Color> {
     (alpha > 0.0).then(|| color.with_alpha(alpha))
 }
 
+/// Maps a y-up shape's own space to the y-down space circles and
+/// triangles are drawn in.
+const FLIP_Y: Affine = Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
+
+/// A shape's interior, ready to paint: a colour, or a gradient with the
+/// object's opacity applied and the map into the shape's space.
+pub(super) enum Interior<'a> {
+    Solid(Color),
+    /// Borrowed unless the opacity fades it.
+    Gradient(Cow<'a, Gradient>, Affine),
+}
+
+impl<'a> Interior<'a> {
+    /// `gradient`, faded by `opacity` and drawn through `to_shape`, if
+    /// set; otherwise `solid`. `None` if neither would show.
+    pub(super) fn new(
+        gradient: Option<&'a Gradient>,
+        solid: Option<Color>,
+        opacity: f32,
+        to_shape: Affine,
+    ) -> Option<Self> {
+        let Some(gradient) = gradient else {
+            return solid.map(Self::Solid);
+        };
+        let gradient = match opacity {
+            ..=0.0 => return None,
+            1.0.. => Cow::Borrowed(gradient),
+            _ => Cow::Owned(gradient.clone().multiply_alpha(opacity)),
+        };
+        Some(Self::Gradient(gradient, to_shape))
+    }
+
+    pub(super) fn fill(&self) -> Fill<'_> {
+        match self {
+            Self::Solid(color) => Fill::Solid(*color),
+            Self::Gradient(gradient, to_shape) => Fill::Gradient {
+                gradient,
+                transform: *to_shape,
+            },
+        }
+    }
+}
+
 /// `color` with `opacity` applied, if an outline `width` wide would show.
 pub(super) fn visible(
     color: Color,
@@ -145,11 +190,18 @@ pub(super) fn rectangle(
         .local_rect(local.scale)
         .to_rounded_rect(rectangle.radius * local.scale.abs());
     let fill = rectangle.fill;
+    // The shape is drawn y down and already scaled.
+    let interior = Interior::new(
+        rectangle.gradient.as_deref(),
+        Some(fill.with_alpha(fill.components[3] * opacity)),
+        opacity,
+        Affine::scale_non_uniform(local.scale, -local.scale),
+    );
     sink.rect(
         base * local.without_scale(),
         shape,
         Paint {
-            fill: Some(fill.with_alpha(fill.components[3] * opacity)),
+            fill: interior.as_ref().map(Interior::fill),
             stroke: stroke_paint(stroke.as_ref()),
         },
     );
@@ -172,8 +224,14 @@ pub(super) fn circle(
     // A closed curve has no ends or corners: no cap or join.
     let stroke = visible(circle.stroke, circle.stroke_width, opacity)
         .map(|color| (Stroke::new(circle.stroke_width), color));
+    let interior = Interior::new(
+        circle.gradient.as_deref(),
+        faded(circle.fill, opacity),
+        opacity,
+        FLIP_Y,
+    );
     let paint = Paint {
-        fill: faded(circle.fill, opacity),
+        fill: interior.as_ref().map(Interior::fill),
         stroke: stroke_paint(stroke.as_ref()),
     };
     if !paint.is_empty() {
@@ -217,8 +275,14 @@ pub(super) fn triangle(
         triangle.line_join,
         opacity,
     );
+    let interior = Interior::new(
+        triangle.gradient.as_deref(),
+        faded(triangle.fill, opacity),
+        opacity,
+        FLIP_Y,
+    );
     let paint = Paint {
-        fill: faded(triangle.fill, opacity),
+        fill: interior.as_ref().map(Interior::fill),
         stroke: stroke_paint(stroke.as_ref()),
     };
     if !paint.is_empty() {

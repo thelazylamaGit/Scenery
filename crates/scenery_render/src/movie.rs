@@ -61,7 +61,7 @@ impl View {
 ///     fn paint(&mut self, time: Duration, view: View, sink: &mut impl Sink) {
 ///         let x = 100.0 * time.as_secs_f64();
 ///         let place = view.screen_transform(Affine::translate((x, 0.0)));
-///         let fill = Paint { fill: Some(Color::WHITE), stroke: None };
+///         let fill = Paint { fill: Some(Color::WHITE.into()), stroke: None };
 ///         sink.circle(place, Circle::new((0.0, 0.0), 10.0), fill);
 ///     }
 /// }

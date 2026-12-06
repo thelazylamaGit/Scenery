@@ -111,7 +111,7 @@ fn quadratic(start: Point, control: Point, end: Point) -> BezPath {
 }
 
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Path, PathKind [fill, stroke, stroke_options];
+super::fields::object!(Path, PathKind [fill, gradient, stroke, stroke_options];
     /// Set where the visible part starts, from 0 (the path's start) to 1
     /// (its end): fixed, or a source to follow.
     set start: f64 => new(start);

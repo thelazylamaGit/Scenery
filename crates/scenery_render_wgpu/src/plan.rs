@@ -204,7 +204,7 @@ mod tests {
 
     fn filled(color: Color) -> Paint<'static> {
         Paint {
-            fill: Some(color),
+            fill: Some(color.into()),
             stroke: None,
         }
     }

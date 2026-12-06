@@ -13,7 +13,7 @@ use kurbo::{
 };
 use peniko::Color;
 
-use scenery_render::{Item, Paint, StrokePaint};
+use scenery_render::{Fill, Item, Paint, StrokePaint};
 
 /// One shape, uploaded as-is to the shape pipeline's instance buffer.
 ///
@@ -91,8 +91,8 @@ impl Instance {
     }
 
     /// `shape` as a box, or `None` if the pipeline can't draw it exactly:
-    /// corners of different radii, a dashed outline, or a sharp corner
-    /// joined other than mitered or rounded.
+    /// corners of different radii, a gradient fill, a dashed outline, or a
+    /// sharp corner joined other than mitered or rounded.
     pub fn rect(
         transform: Affine,
         shape: &RoundedRect,
@@ -107,8 +107,8 @@ impl Instance {
         Self::new(transform, shape.rect(), radius, paint, corner)
     }
 
-    /// `shape` as a square box with corners of its radius, or `None` if its
-    /// outline is dashed.
+    /// `shape` as a square box with corners of its radius, or `None` if it
+    /// has a gradient fill or a dashed outline.
     pub fn circle(
         transform: Affine,
         shape: &Circle,
@@ -166,15 +166,15 @@ impl Instance {
             body,
             radius,
             Paint {
-                fill: Some(stroke.color),
+                fill: Some(stroke.color.into()),
                 stroke: None,
             },
             Corner::Sharp,
         )
     }
 
-    /// A box, or `None` for a dashed outline or a transform the pipeline
-    /// can't invert.
+    /// A box, or `None` for a gradient fill, a dashed outline or a
+    /// transform the pipeline can't invert.
     fn new(
         transform: Affine,
         rect: Rect,
@@ -185,6 +185,11 @@ impl Instance {
         if !transform.is_finite() || transform.determinant() == 0.0 {
             return None;
         }
+        let fill = match paint.fill {
+            None => 0,
+            Some(Fill::Solid(color)) => packed(color),
+            Some(Fill::Gradient { .. }) => return None,
+        };
         let (stroke_width, stroke) = match paint.stroke {
             Some(stroke) if !stroke.style.dash_pattern.is_empty() => {
                 return None;
@@ -200,7 +205,7 @@ impl Instance {
                 .map(|g| g as f32),
             radius: radius as f32,
             stroke_width: stroke_width as f32,
-            fill: paint.fill.map_or(0, packed),
+            fill,
             stroke,
             shape: u32::from(Kind::Box as u8)
                 | u32::from(corner as u8) << 8,
@@ -244,7 +249,7 @@ mod tests {
     }
 
     const FILLED: Paint<'static> = Paint {
-        fill: Some(Color::WHITE),
+        fill: Some(Fill::Solid(Color::WHITE)),
         stroke: None,
     };
 
@@ -262,7 +267,7 @@ mod tests {
             Affine::translate((3.0, 4.0)) * Affine::rotate(0.5);
         let color = Color::from_rgba8(255, 0, 0, 128);
         let paint = Paint {
-            fill: Some(color),
+            fill: Some(color.into()),
             stroke: None,
         };
         let instance = Instance::rect(spin, &rect(1.5), paint)
