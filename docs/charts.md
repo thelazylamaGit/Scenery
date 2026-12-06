@@ -47,10 +47,16 @@ last step and the test of the whole plan.
   `Option<Fill<'a>>`, either `Solid(Color)` or `Gradient(&'a Gradient)`,
   so `Paint` stays `Copy`. A node's gradient lives in a side table keyed
   by node, so solid-colour rows don't grow. Vello and Vello CPU take it as
-  a brush. The wgpu backend sends gradient-filled items to Vello, as it
-  already does for every path; instanced gradients (stops in a storage
-  buffer, an index per instance, as Skia's Graphite does) come later, and
-  only if measured.
+  a brush.
+- **The wgpu backend draws gradients on the shapes it instances.** A
+  Vello run costs about as much as 1,000 instanced shapes (render.md), so
+  a gradient background, card or bar shouldn't bring Vello in. Each
+  frame's gradients are baked into rows of a ramp texture, as Vello and
+  WebRender do. A flag in the instance's spare `shape` bytes says the
+  `fill` word is a ramp row rather than a colour, so instances stay 60
+  bytes. The shape shader evaluates linear and radial positions in the
+  box's space. Paths still go to Vello, gradient or not: drawing paths
+  is a rasteriser's job (Vello now, `vello_hybrid` later), not a fill's.
 - **The plot area is a general group clip.** `Group::clip(rect)`, an
   animatable rectangle, also stored in a side table. Charts turn it on, but
   it is not chart-specific: code windows and wipes use it too. A draw-on is
@@ -72,9 +78,13 @@ sizes are lines of Rust (code / tests), before writing.
    canvas builder. `Sink::path` already takes a fill.
 2. [ ] **Gradient fills** (~200 / 100). `Fill` in `scenery_render`, the
    side table in `scenery_2d`, a `gradient` setter on filled kinds, linear
-   and radial. Vello, Vello CPU and the display list support it; wgpu sends
-   it to Vello. Decide how opacity applies: multiply stops into a reused
-   scratch gradient, or a layer alpha.
+   and radial. Vello, Vello CPU and the display list support it. Decide
+   how opacity applies: multiply stops into a reused scratch gradient, or
+   a layer alpha.
+2b. [ ] **Instanced gradients in wgpu** (~200 / 100). The ramp texture, the
+   instance flag and the shader evaluation for rectangles and circles;
+   `tests/against_vello.rs` covers them. Measure a gradient background
+   under instanced shapes against the Vello route with `bench.ps1`.
 3. [ ] **Group clip** (~350 / 150). Side table, an animatable `clip` field,
    `push_clip`/`pop_clip` through the sink, display list and every backend.
    In the wgpu backend, a clip that spans instanced and Vello runs must
@@ -105,7 +115,7 @@ sizes are lines of Rust (code / tests), before writing.
     `vello_winit_example` and compare frames with the Canvas Commons
     render. It should come to about 150–200 lines.
 
-About 2,900 lines of code and 1,650 of tests in all; roughly 250 lines of
+About 3,100 lines of code and 1,750 of tests in all; roughly 250 lines of
 today's `axes.rs` move rather than grow. Steps 1–3 are independent of
 4–6, which can be done in parallel with them. Step 7 needs 4 and 5; 9
 needs 7; 11 needs everything.
@@ -113,5 +123,10 @@ needs 7; 11 needs everything.
 ## Later
 
 Band and point scales with bar builders, legends, pie and donut charts
-(the wedge geometry exists), instanced gradients, scene controls in
-`zgui_editor`.
+(the wedge geometry exists), scene controls in `zgui_editor`.
+
+An area above a baseline needs no general tessellator: it is a strip of
+quads, one per sample interval, from the baseline up to the line. If a
+chart's Vello run shows up in measurements, the wgpu backend could draw
+areas as such a kind, with edge smoothing along the top only. Not before
+it is measured.
