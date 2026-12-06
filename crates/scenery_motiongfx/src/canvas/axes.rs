@@ -99,13 +99,28 @@ impl Axes {
     ///
     /// # Panics
     ///
-    /// If a spacing isn't finite and positive.
+    /// If a spacing isn't finite and positive, or would put more than
+    /// 10,000 ticks across its range.
     #[must_use]
     pub fn ticks(mut self, x: f64, y: f64) -> Self {
         assert!(
             x.is_finite() && y.is_finite() && x > 0.0 && y > 0.0,
             "tick spacing must be finite and positive, got ({x}, {y})"
         );
+        // A spacing far below the range's would otherwise build a path
+        // too large to hold.
+        const MAX_TICKS: f64 = 10_000.0;
+        for (name, range, spacing) in
+            [("x", self.x, x), ("y", self.y, y)]
+        {
+            assert!(
+                (range.1 - range.0) / spacing <= MAX_TICKS,
+                "a {name} tick spacing of {spacing} puts more than \
+                 {MAX_TICKS} ticks across {}..{}",
+                range.0,
+                range.1
+            );
+        }
         self.ticks = Some(Vec2::new(x, y));
         self
     }
@@ -578,6 +593,13 @@ mod tests {
     fn a_smooth_line_needs_increasing_x() {
         let _: Object<Path, scenery_2d::World> =
             axes().smooth_line([(0.0, 0.0), (0.0, 1.0)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "more than 10000 ticks")]
+    fn a_tick_spacing_far_below_the_range_is_refused() {
+        // Would otherwise build about 10^15 tick marks.
+        let _ = axes().ticks(1e-15, 1.0);
     }
 
     #[test]
