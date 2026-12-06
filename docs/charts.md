@@ -1,7 +1,7 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–6 are done; step 7 is next. Read "Picking this up" at the end
+Steps 1–7 are done; step 8 is next. Read "Picking this up" at the end
 before starting a step.
 
 The goal is D3-level charting on the canvas: scales, nice ticks, line and
@@ -213,7 +213,7 @@ any measurement, as the earlier steps do.
    inside a slightly turned clip: 0.61 ms CPU and 1.11 ms per frame,
    against 1.36 ms and 1.36 ms when the clip sent them to Vello; with
    round corners the same; under an aligned clip or none, unchanged.
-4. [ ] **Numeric scales** (~400 / 300) [chart, creates the crate]. A `scale` module: `Linear`, `Log`,
+4. [x] **Numeric scales** (~400 / 300) [chart, creates the crate]. A `scale` module: `Linear`, `Log`,
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets
    (currency, SI, percent). Ticks are written into a caller's `Vec`.
@@ -233,7 +233,7 @@ any measurement, as the earlier steps do.
    round to even as Rust formats them (JavaScript rounds them up; the
    first version emulated that and was removed). About 1,140 lines of
    code with its docs and 400 of tests, over the estimate mostly in docs.
-5. [ ] **Line and area builders** (~300 / 200) [chart; the canvas's
+5. [x] **Line and area builders** (~300 / 200) [chart; the canvas's
    `Axes::smooth_line` then calls it]. Linear, monotone (moved
    from `Axes::smooth_line`), step and natural curves; `defined` gaps; an
    area between a baseline and a top; refilling an existing `BezPath`.
@@ -248,7 +248,7 @@ any measurement, as the earlier steps do.
    its tests, overshoot included, still pass. Areas are `AreaPoint
    { top, base }` samples, `AreaPoint::vertical(x, top, base)` for the
    usual case. About 410 lines of code with docs and 280 of tests.
-6. [ ] **Series helpers** (~150 / 120) [chart]. Visible window with interpolated
+6. [x] **Series helpers** (~150 / 120) [chart]. Visible window with interpolated
    ends, extent over a range, min-max decimation per pixel column (M4)
    for series much longer than the plot is wide.
    Done 2026-12-07: `Series` borrows `&[Point]` in increasing x (checked
@@ -262,11 +262,30 @@ any measurement, as the earlier steps do.
    ceiling, an average of extents over widened windows, is left for
    `fit_ceiling` in step 10. About 220 lines of code with docs and 100
    of tests.
-7. [ ] **`Axis` and `Plot`, fixed domains** (~350 / 150) [canvas, tick
+7. [x] **`Axis` and `Plot`, fixed domains** (~350 / 150) [canvas, tick
    geometry in chart if it needs no nodes]. `Axis` holds a
    scale, a side, ticks and a formatter, and builds one path for grid lines
    and one for tick marks, plus labels. `Plot` sizes and clips the area.
-   `Axes` becomes the two-line convenience over two `Axis` values.
+   `Axes` remains the function-plotting convenience with explicit tick
+   spacing; its API stays unchanged. `Plot` uses scales, and `Axis`
+   picks ticks and formats their labels through the scale.
+   Done (2026-12-07): `Scale` over `Linear`, `Pow` and `Log`, with
+   precision-aware labels and each scale's default format; `Plot` maps
+   points, supplies a clipped group and builds lines and areas through
+   `Lines`; `Axis` draws each of the four sides as separate line, tick
+   and grid paths and text labels. All coordinates are plot-local, y up;
+   place the parts under a group to move the chart. Labels use the top
+   of a text block and its alignment. Vectors implement `Insert`, so
+   labels add directly under a parent. Scales and curves are imported
+   from `scenery_chart`. Tests cover each side, reversed ranges, label
+   strings and placement, gaps, clips, insertion and side misuse; new
+   numeric expectations were generated with D3 in Node. `Axes` retains
+   its existing implementation and tests: its function fitting and
+   ticks through zero differ from the scale-driven plot's edge axes.
+   Workspace formatting, both Clippy configurations, all-features tests
+   and strict rustdoc passed. All-targets tests include headless examples
+   and GPU comparisons; the all-features run passed with tests serialized
+   (`RUST_TEST_THREADS=1`) after a parallel GPU run stalled.
 8. [ ] **Time scale** (~450 / 250) [chart], behind a `time` feature
    using `jiff`.
    UTC calendar ticks (year, quarter, month, week, day, hour) and D3's
