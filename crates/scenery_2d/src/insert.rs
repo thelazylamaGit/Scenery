@@ -9,11 +9,11 @@ use crate::storage::Id;
 use crate::{NodeId, Transform, World};
 
 /// Something that can be added to `Target`, such as a [`World`]: one
-/// object, or an array or tuple of them. `add` and `add_to` accept
+/// object, or an array, vector or tuple of them. `add` and `add_to` accept
 /// any `Insert`, and return its [`Output`](Self::Output): an [`Id`] for
 /// one object, an array of them for an array, and so on.
 ///
-/// Arrays and tuples are implemented here once for every target, so a
+/// Arrays, vectors and tuples are implemented here once for every target, so a
 /// layer built on a world (such as a scene) implements `Insert` only for
 /// its own objects and gets the rest.
 ///
@@ -30,7 +30,7 @@ use crate::{NodeId, Transform, World};
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be added to `{Target}`",
     label = "not an object for this target",
-    note = "pass an object such as `Circle::new(..)`, or an array or tuple of them"
+    note = "pass an object such as `Circle::new(..)`, or an array, vector or tuple of them"
 )]
 pub trait Insert<Target: ?Sized> {
     /// What adding it returns: the handles to reach what was added.
@@ -62,6 +62,23 @@ impl<Target: ?Sized, T: Insert<Target>, const N: usize> Insert<Target>
         parent: Option<NodeId>,
     ) -> Self::Output {
         self.map(|item| item.insert(target, parent))
+    }
+}
+
+/// Each element in order, under the same parent: for a number of objects
+/// known only at run time, such as an axis's tick labels.
+impl<Target: ?Sized, T: Insert<Target>> Insert<Target> for Vec<T> {
+    type Output = Vec<T::Output>;
+
+    #[track_caller]
+    fn insert(
+        self,
+        target: &mut Target,
+        parent: Option<NodeId>,
+    ) -> Self::Output {
+        self.into_iter()
+            .map(|item| item.insert(target, parent))
+            .collect()
     }
 }
 

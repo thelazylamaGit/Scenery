@@ -31,7 +31,7 @@ mod shape;
 mod ticks;
 
 pub use format::NumberFormat;
-pub use scale::{Linear, Log, LogLabels, Pow};
+pub use scale::{Linear, Log, LogLabels, Pow, Scale};
 pub use series::Series;
 pub use shape::{AreaPoint, Curve, Lines};
 pub use ticks::{nice, tick_increment, tick_step, ticks};

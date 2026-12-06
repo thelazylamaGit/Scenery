@@ -566,8 +566,8 @@ Review notes to resolve during phase 2:
   and tuples implement it once, in `scenery_2d`, for every target, so
   `let [a, b] = scene.add([..])` and `let (bar, label) =
   scene.add_to(row, (.., ..))` work on both `World` and `Scene`. Counts
-  known only at run time use a loop of `add_to`; no `Vec` or iterator impl
-  (an iterator blanket impl would conflict with the array impl). The trait
+  known only at run time can use a `Vec`, returning a vector of handles;
+  no iterator blanket impl (it would conflict with the array impl). The trait
   carries `#[diagnostic::on_unimplemented]`.
 - Objects carry their starting transform and opacity
   (`Circle::new(5.0).position(..)`), and adding writes them in the same step

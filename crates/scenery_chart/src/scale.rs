@@ -545,9 +545,163 @@ fn checked(domain: (f64, f64)) -> (f64, f64) {
     domain
 }
 
+/// A scale an axis can draw: where values go, which round values to tick
+/// and how to label them. [`Linear`], [`Pow`] and [`Log`] are scales; a
+/// time scale will be, with dates for labels.
+pub trait Scale {
+    /// How its labels are written: [`NumberFormat`] for numbers.
+    type Format;
+
+    /// The position of `value`.
+    fn map(&self, value: f64) -> f64;
+
+    /// The positions it maps onto.
+    fn range(&self) -> (f64, f64);
+
+    /// About `count` round values to tick, into `out` (cleared first).
+    fn ticks(&self, count: f64, out: &mut Vec<f64>);
+
+    /// The format labels take unless one is given.
+    fn default_format(&self) -> Self::Format;
+
+    /// Each of `ticks`' labels in `format`, for about `count` ticks, into
+    /// `out` (cleared first), in the same order and with one string per
+    /// tick: empty for a tick the scale leaves unlabelled.
+    fn tick_labels(
+        &self,
+        count: f64,
+        format: &Self::Format,
+        ticks: &[f64],
+        out: &mut Vec<String>,
+    );
+}
+
+/// Labels for a linear-like scale: `format` with its ticks' precision.
+fn linear_labels(
+    domain: (f64, f64),
+    count: f64,
+    format: &NumberFormat,
+    ticks: &[f64],
+    out: &mut Vec<String>,
+) {
+    let format = format.clone().for_ticks(domain.0, domain.1, count);
+    out.clear();
+    out.extend(ticks.iter().map(|&tick| format.format(tick)));
+}
+
+macro_rules! linear_like {
+    ($($scale:ty),+) => {$(
+        impl Scale for $scale {
+            type Format = NumberFormat;
+
+            fn map(&self, value: f64) -> f64 {
+                Self::map(self, value)
+            }
+
+            fn range(&self) -> (f64, f64) {
+                self.range
+            }
+
+            fn ticks(&self, count: f64, out: &mut Vec<f64>) {
+                Self::ticks(self, count, out);
+            }
+
+            fn default_format(&self) -> NumberFormat {
+                NumberFormat::fixed().grouped()
+            }
+
+            fn tick_labels(
+                &self,
+                count: f64,
+                format: &NumberFormat,
+                ticks: &[f64],
+                out: &mut Vec<String>,
+            ) {
+                linear_labels(self.domain, count, format, ticks, out);
+            }
+        }
+    )+};
+}
+
+linear_like!(Linear, Pow);
+
+impl Scale for Log {
+    type Format = NumberFormat;
+
+    fn map(&self, value: f64) -> f64 {
+        Self::map(self, value)
+    }
+
+    fn range(&self) -> (f64, f64) {
+        self.range
+    }
+
+    fn ticks(&self, count: f64, out: &mut Vec<f64>) {
+        Self::ticks(self, count, out);
+    }
+
+    /// SI prefixes, as D3 labels log scales.
+    fn default_format(&self) -> NumberFormat {
+        NumberFormat::si()
+    }
+
+    fn tick_labels(
+        &self,
+        count: f64,
+        format: &NumberFormat,
+        ticks: &[f64],
+        out: &mut Vec<String>,
+    ) {
+        let format = self.tick_format(format.clone());
+        let shown = Self::labels(self, count);
+        out.clear();
+        out.extend(ticks.iter().map(|&tick| {
+            if shown.shows(tick) {
+                format.format(tick)
+            } else {
+                String::new()
+            }
+        }));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scales_supply_ticks_and_default_labels_generically() {
+        fn check<S: Scale>(scale: S, expected: &[&str]) {
+            let mut ticks = vec![f64::NAN];
+            scale.ticks(3.0, &mut ticks);
+            let mut labels = vec!["stale".to_owned()];
+            scale.tick_labels(
+                3.0,
+                &scale.default_format(),
+                &ticks,
+                &mut labels,
+            );
+            assert_eq!(labels, expected);
+            assert_eq!(scale.range(), (0.0, 100.0));
+            assert_eq!(scale.map(ticks[0]), 0.0);
+        }
+        // d3.scaleLinear([0, 1], [0, 100]) and
+        // d3.scalePow([0, 1], [0, 100]).exponent(2):
+        // s.ticks(3).map(s.tickFormat(3)).
+        check(
+            Linear::new((0.0, 1.0), (0.0, 100.0)),
+            &["0.0", "0.5", "1.0"],
+        );
+        check(
+            Pow::new((0.0, 1.0), (0.0, 100.0), 2.0),
+            &["0.0", "0.5", "1.0"],
+        );
+        // d3.scaleLog([1, 1000], [0, 100]): same calls.
+        check(
+            Log::new((1.0, 1000.0), (0.0, 100.0)),
+            &["1", "10", "100", "1k"],
+        );
+    }
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)

@@ -6,6 +6,8 @@ animated chart, an editor panel or an SVG export can share it.
 
 - `Linear`, `Pow` (and `Pow::sqrt`) and `Log` scales map a domain onto a
   range and back, widen it to round values (`nice`) and pick round ticks.
+  `Scale` lets an axis use any of them for mapping, ticks and labels,
+  with each scale choosing its default format and tick precision.
 - `ticks`, `tick_increment`, `tick_step` and `nice` are D3's algorithms on
   their own, including fractional tick counts and exact decimal steps.
 - `Lines` draws lines and areas through data into a `BezPath` with a
