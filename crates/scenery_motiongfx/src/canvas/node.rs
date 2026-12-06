@@ -270,6 +270,11 @@ pub trait Transformable<M: Model2d> {
 
 // Implements `Transformable` for a type through its inherent methods of
 // the same names, which take `self` (`copy`) or `&self` (`ref`).
+//
+// Each body calls `Self::method(..)`, never `self.method()`: method lookup
+// tries `&Self` before `Self`, so on a `copy` type `self.method()` would
+// find this trait's `&self` method first and recurse forever. `Self::`
+// paths prefer the inherent method.
 macro_rules! transformable {
     (copy [$($generics:tt)*] $ty:ty) => {
         $crate::canvas::node::transformable!(@impl [$($generics)*] $ty, (*));
@@ -281,7 +286,7 @@ macro_rules! transformable {
         impl<M: $crate::canvas::Model2d, $($generics)*>
             $crate::canvas::Transformable<M> for $ty
         {
-            fn position(&self) -> impl $crate::Animate<M, Value = kurbo::Point> {
+            fn position(&self) -> impl $crate::Animate<M, Value = $crate::canvas::Point> {
                 Self::position($($deref)? self)
             }
             fn position_x(&self) -> impl $crate::Animate<M, Value = f64> {
