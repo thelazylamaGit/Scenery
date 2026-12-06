@@ -232,7 +232,12 @@ The clip (`World::set_clip`, added 2026-12-06) is the first set, not a
 node column as first planned. The painter turns the clips into spans of
 the drawing order (a node and its subtree are contiguous) and opens and
 closes them through the sink's `push_clip`/`pop_clip` as it walks.
-Gradients, shadows, blur and layout are to follow ([charts.md](charts.md)).
+Gradients followed the same day (`World::gradient_mut`), as
+`NodeSet<Option<Arc<Gradient>>>`: writing one creates the entry, so an
+animation can give a gradient to any filled shape, and clearing it leaves
+`None`. Rows went back to their sizes before gradients (rectangle 88,
+circle 48, triangle 72, path 72 bytes). Shadows, blur and layout are to
+follow ([charts.md](charts.md)).
 
 ### Custom kinds
 

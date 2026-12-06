@@ -56,6 +56,23 @@ impl<T> NodeSet<T> {
         Some(&mut self.values[at])
     }
 
+    /// `slot`'s value, mutably, given the default value first if it has
+    /// none. Marks it changed.
+    pub fn get_or_default(&mut self, slot: u32) -> &mut T
+    where
+        T: Default,
+    {
+        let at = match self.at(slot) {
+            Some(at) => at,
+            None => {
+                self.insert(slot, T::default());
+                self.values.len() - 1
+            }
+        };
+        self.changed = true;
+        &mut self.values[at]
+    }
+
     /// Gives `slot` `value`, returning the one it replaces.
     pub fn insert(&mut self, slot: u32, value: T) -> Option<T> {
         self.changed = true;
@@ -88,6 +105,12 @@ impl<T> NodeSet<T> {
         Some(self.values.swap_remove(at))
     }
 
+    /// Whether no node has a value.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
     /// Every value with its slot, in no particular order.
     pub fn iter(&self) -> impl Iterator<Item = (u32, &T)> {
         self.slots.iter().copied().zip(&self.values)
@@ -111,6 +134,7 @@ mod tests {
     #[test]
     fn values_follow_their_slots_through_removal() {
         let mut set = NodeSet::default();
+        assert!(set.is_empty());
         assert_eq!(set.insert(7, 'a'), None);
         assert_eq!(set.insert(2, 'b'), None);
         assert_eq!(set.insert(9, 'c'), None);
@@ -139,5 +163,8 @@ mod tests {
         set.clear_changes();
         assert_eq!(set.get_mut(5), None);
         assert!(!set.is_changed(), "no value, no change");
+        assert_eq!(*set.get_or_default(5), 0);
+        assert!(set.is_changed());
+        assert_eq!(*set.get_or_default(0), 2);
     }
 }

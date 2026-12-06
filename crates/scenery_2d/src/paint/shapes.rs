@@ -174,6 +174,7 @@ pub(super) fn rectangle(
     base: Affine,
     local: &Transform,
     opacity: f64,
+    gradient: Option<&Gradient>,
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     if opacity == 0.0 {
@@ -192,7 +193,7 @@ pub(super) fn rectangle(
     let fill = rectangle.fill;
     // The shape is drawn y down and already scaled.
     let interior = Interior::new(
-        rectangle.gradient.as_deref(),
+        gradient,
         Some(fill.with_alpha(fill.components[3] * opacity)),
         opacity,
         Affine::scale_non_uniform(local.scale, -local.scale),
@@ -213,6 +214,7 @@ pub(super) fn circle(
     circle: &Circle,
     transform: Affine,
     opacity: f64,
+    gradient: Option<&Gradient>,
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     if opacity == 0.0
@@ -225,7 +227,7 @@ pub(super) fn circle(
     let stroke = visible(circle.stroke, circle.stroke_width, opacity)
         .map(|color| (Stroke::new(circle.stroke_width), color));
     let interior = Interior::new(
-        circle.gradient.as_deref(),
+        gradient,
         faded(circle.fill, opacity),
         opacity,
         FLIP_Y,
@@ -262,6 +264,7 @@ pub(super) fn triangle(
     triangle: &Triangle,
     transform: Affine,
     opacity: f64,
+    gradient: Option<&Gradient>,
 ) {
     let Some(opacity) =
         wedge_opacity(triangle.size, opacity, transform)
@@ -276,7 +279,7 @@ pub(super) fn triangle(
         opacity,
     );
     let interior = Interior::new(
-        triangle.gradient.as_deref(),
+        gradient,
         faded(triangle.fill, opacity),
         opacity,
         FLIP_Y,

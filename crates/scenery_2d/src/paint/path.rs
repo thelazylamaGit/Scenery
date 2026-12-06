@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use kurbo::{Affine, BezPath};
+use peniko::Gradient;
 use scenery_render::{Paint, Sink};
 
 use super::shapes::{Interior, faded, stroke_paint, styled};
@@ -63,6 +64,7 @@ pub(super) fn path(
     path: &Path,
     transform: Affine,
     opacity: f64,
+    gradient: Option<&Gradient>,
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     let stroke = styled(
@@ -74,7 +76,7 @@ pub(super) fn path(
     );
     // `transform` flips the path itself, so its space is the shape's.
     let interior = Interior::new(
-        path.gradient.as_deref(),
+        gradient,
         faded(path.fill, opacity),
         opacity,
         Affine::IDENTITY,

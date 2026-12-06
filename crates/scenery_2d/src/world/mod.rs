@@ -12,9 +12,10 @@ mod update;
 mod view;
 
 use core::ops::{Index, IndexMut};
+use std::sync::Arc;
 
 use kurbo::Affine;
-use peniko::Color;
+use peniko::{Color, Gradient};
 use scenery_text::FontSystem;
 
 use crate::Insert;
@@ -77,6 +78,9 @@ pub struct World {
     kinds: Kinds,
     /// The clips of the nodes that have one.
     clips: NodeSet<Clip>,
+    /// The gradients of the nodes that have been given one; `None` once
+    /// cleared.
+    gradients: NodeSet<Option<Arc<Gradient>>>,
     /// The camera painting looks through, if any.
     camera: Option<Id<Camera>>,
     background: Color,
@@ -96,6 +100,7 @@ impl Default for World {
             nodes: Nodes::default(),
             kinds: Kinds::default(),
             clips: NodeSet::default(),
+            gradients: NodeSet::default(),
             camera: None,
             background: Self::DEFAULT_BACKGROUND,
             view_changed: false,
@@ -119,6 +124,8 @@ pub(crate) struct Drawn<'w> {
     pub opacity: f64,
     /// Where it is in the drawing order, as a [`ClipSpan`] counts.
     pub position: usize,
+    /// The gradient filling it instead of its fill colour, if any.
+    pub gradient: Option<&'w Gradient>,
 }
 
 /// A clipped node's subtree as a stretch of the drawing order, and its
@@ -248,7 +255,9 @@ impl World {
 
     #[inline]
     fn remove_row(&mut self, row: u32) {
-        self.clips.remove(self.tree.slot(row));
+        let slot = self.tree.slot(row);
+        self.clips.remove(slot);
+        self.gradients.remove(slot);
         if let Some((node, draws)) =
             self.kinds.remove(self.nodes.draws[row as usize])
         {
@@ -316,6 +325,9 @@ impl World {
     /// ancestors, and not a group.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = Drawn<'_>> {
         let nodes = &self.nodes;
+        // Without gradients, nothing needs each object's slot.
+        let gradients =
+            (!self.gradients.is_empty()).then_some(&self.gradients);
         nodes.drawn.iter().map(move |&row| {
             let r = row as usize;
             Drawn {
@@ -327,6 +339,9 @@ impl World {
                 world: &nodes.world[r],
                 opacity: nodes.total_opacity[r],
                 position: self.tree.position(row),
+                gradient: gradients
+                    .and_then(|set| set.get(self.tree.slot(row)))
+                    .and_then(Option::as_deref),
             }
         })
     }

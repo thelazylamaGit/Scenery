@@ -173,11 +173,8 @@ mod tests {
 
     #[test]
     fn rows_stay_small() {
-        // An unused gradient costs one null pointer per filled shape.
-        assert_eq!(
-            size_of::<Option<std::sync::Arc<peniko::Gradient>>>(),
-            8
-        );
+        // Paint only some shapes have, such as gradients, lives in the
+        // world's node sets rather than here.
         assert_eq!(
             [
                 size_of::<Rectangle>(),
@@ -185,7 +182,7 @@ mod tests {
                 size_of::<Triangle>(),
                 size_of::<Path>(),
             ],
-            [96, 56, 80, 80]
+            [88, 48, 72, 72]
         );
     }
 }

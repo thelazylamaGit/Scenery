@@ -1,9 +1,14 @@
 //! What every node shares (a transform, an opacity and whether it is
 //! active, stored per node by the world), and the traits for fields several
 //! kinds share.
-use super::{Color, Handle, Model2d, Node2d, Point, Transform};
+use std::sync::Arc;
+
+use super::{
+    Color, Gradient, Handle, Model2d, Node2d, Object, Point,
+    Transform,
+};
 use crate::Animate;
-use crate::{Animation, Field, Target, World, WorldObject};
+use crate::{Animation, Field, Input, Target, World, WorldObject};
 use scenery_2d::{Id, Kind, NodeId};
 
 /// Every kind's objects, stored in the 2D world under their kind's IDs.
@@ -63,6 +68,64 @@ impl<M: Model2d> WorldObject<NodeId, M> for bool {
     }
 }
 
+/// A node's gradient fill, which only filled kinds draw.
+impl<M: Model2d> WorldObject<NodeId, M> for GradientFill {
+    #[inline]
+    fn get(world: &World<M>, id: NodeId) -> Option<&Self> {
+        world.model().canvas().gradient(id)
+    }
+    #[inline]
+    fn get_mut(
+        world: &mut World<M>,
+        id: NodeId,
+    ) -> Option<&mut Self> {
+        world.model_mut().canvas_mut().gradient_mut(id)
+    }
+}
+
+/// A gradient filling an object instead of its fill colour, or `None`.
+pub(crate) type GradientFill = Option<Arc<Gradient>>;
+
+/// A filled object's gradient, as its handle's `gradient()` returns.
+pub(crate) type GradientTarget = Target<
+    NodeId,
+    GradientFill,
+    GradientFill,
+    fields::gradient::Marker,
+>;
+
+impl<T: Node2d, M: Model2d> Object<T, M> {
+    /// The `gradient` setter of filled kinds. The world stores gradients
+    /// apart from the kind, so it is written when the object is added.
+    pub(crate) fn fill_gradient(
+        mut self,
+        gradient: Input<M, GradientFill>,
+    ) -> Self {
+        let field = motiongfx::path!(GradientFill).field.untyped();
+        self.on_insert(field, move |scene, handle| {
+            let id = NodeId::from(handle.id);
+            match gradient.as_fixed() {
+                // Nothing to store: no gradient is the default.
+                Some(None) => {}
+                Some(fixed) => {
+                    *scene
+                        .model_mut()
+                        .canvas_mut()
+                        .gradient_mut(id)
+                        .expect("the object was just added") =
+                        fixed.clone();
+                }
+                None => scene.bind(
+                    GradientTarget::new(id),
+                    gradient.clone(),
+                    std::convert::identity,
+                ),
+            }
+        });
+        self
+    }
+}
+
 // Declares field markers whose state is `$state`, in `pub mod $name`s.
 // `$method` is `new` (smooth) or `discrete`.
 macro_rules! markers {
@@ -99,6 +162,9 @@ pub mod fields {
     );
     markers!(f64; opacity: f64 => new(f64););
     markers!(bool; active: bool => discrete(bool););
+    use crate::canvas::node::GradientFill;
+    markers!(GradientFill;
+        gradient: GradientFill => discrete(GradientFill););
 }
 
 /// A field of a node's transform.

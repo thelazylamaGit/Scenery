@@ -101,6 +101,7 @@ impl Painter {
                     base,
                     local,
                     opacity,
+                    object.gradient,
                 ),
                 // `update` composed these objects' transforms already.
                 Draws::Circle(at) => shapes::circle(
@@ -108,6 +109,7 @@ impl Painter {
                     kinds.circles.get(at),
                     screen * *object.world,
                     opacity,
+                    object.gradient,
                 ),
                 Draws::Triangle(at) => shapes::triangle(
                     sink,
@@ -115,6 +117,7 @@ impl Painter {
                     kinds.triangles.get(at),
                     screen * *object.world,
                     opacity,
+                    object.gradient,
                 ),
                 Draws::Chevron(at) => shapes::chevron(
                     sink,
@@ -129,6 +132,7 @@ impl Painter {
                     kinds.paths.get(at),
                     path::frame(base, local),
                     opacity,
+                    object.gradient,
                 ),
                 Draws::Line(at) => line::line(
                     sink,

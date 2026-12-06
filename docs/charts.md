@@ -56,8 +56,8 @@ last step and the test of the whole plan.
   sparse sets keyed by node, as `scenery-plan.md`'s "optional sets"
   describe, so it costs nothing per row and nothing at all in a scene that
   doesn't use it. Typed setters still decide which kinds may have it.
-  Gradients start inline (`Option<Arc<Gradient>>`, 8 bytes per filled
-  row) and move to a set once the clip has built the mechanism.
+  Gradients started inline (`Option<Arc<Gradient>>`, 8 bytes per filled
+  row) and moved to a set once the clip had built the mechanism.
   Not Lottie's or Rive's fill items: stacked paints per shape suit
   importing design-tool layers, and stacking shapes in a group does the
   same here.
@@ -124,8 +124,16 @@ sizes are lines of Rust (code / tests), before writing.
    scissor rectangles for instanced runs under axis-aligned clips, and a
    Vello clip layer around Vello runs, so a clipped chart keeps its
    instanced shapes.
-3b. [ ] **Gradients in an optional set** (~100 / 50). Rows back to their
+3b. [x] **Gradients in an optional set** (~100 / 50). Rows back to their
    old sizes; callgrind A/B of the painter against the inline field.
+   Done 2026-12-06: rows are 88/48/72/72 bytes again, and any filled
+   shape can be given a gradient by the timeline, not only one built with
+   it. Painting skips the per-object slot lookup while no node has a
+   gradient. Callgrind, scenes without gradients, against the inline
+   field: paint instructions +0.0% (flat 10k), +0.3% (nested 10k), −0.2%
+   (1k active of 100k); memory accesses +0.4%, from the gradient pointer
+   in each drawn object; churn −2.6% (smaller rows to move). The first
+   attempt, looking the slot up for every object, cost +1.0–1.5%.
 4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets

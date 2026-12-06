@@ -1,9 +1,13 @@
 //! What every object has, whatever its kind: a transform, an opacity and
-//! whether it is active; and what any object may have: a clip.
+//! whether it is active; and what any object may have: a clip or a
+//! gradient.
 
 use core::mem;
 
+use std::sync::Arc;
+
 use kurbo::Affine;
+use peniko::Gradient;
 
 use super::{NodeId, World};
 use crate::{Clip, Transform};
@@ -146,5 +150,33 @@ impl World {
             Some(clip) => self.clips.insert(id.index, clip),
             None => self.clips.remove(id.index),
         }
+    }
+
+    /// The gradient filling `id` instead of its fill colour: `Some(None)`
+    /// if it has none, `None` if `id` has been removed. Its points are in
+    /// the object's own space: y up, with its position at the origin.
+    /// Rectangles, circles, triangles and paths draw it; other kinds
+    /// ignore it.
+    pub fn gradient(
+        &self,
+        id: impl Into<NodeId>,
+    ) -> Option<&Option<Arc<Gradient>>> {
+        /// What a node never given a gradient has.
+        static NONE: Option<Arc<Gradient>> = None;
+        let id = id.into();
+        self.row(id)?;
+        Some(self.gradients.get(id.index).unwrap_or(&NONE))
+    }
+
+    /// The gradient filling `id`, mutably, to set or clear. Marks it
+    /// changed.
+    #[inline]
+    pub fn gradient_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut Option<Arc<Gradient>>> {
+        let id = id.into();
+        self.row(id)?;
+        Some(self.gradients.get_or_default(id.index))
     }
 }

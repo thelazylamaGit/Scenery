@@ -243,24 +243,18 @@ fn gradients_are_placed_in_each_shapes_own_space_and_faded() {
     );
     let mut world = World::new();
     let objects: [NodeId; 4] = [
+        world.add(Rectangle::new(4.0, 4.0)).into(),
+        world.add(Circle::new(4.0)).into(),
+        world.add(Triangle::new(4.0, 1.0)).into(),
         world
-            .add(Rectangle::new(4.0, 4.0).gradient(rising.clone()))
-            .into(),
-        world.add(Circle::new(4.0).gradient(rising.clone())).into(),
-        world
-            .add(Triangle::new(4.0, 1.0).gradient(rising.clone()))
-            .into(),
-        world
-            .add(
-                Path::new(kurbo::BezPath::from_vec(vec![
-                    kurbo::PathEl::MoveTo(Point::ZERO),
-                    kurbo::PathEl::LineTo(Point::new(4.0, 4.0)),
-                ]))
-                .gradient(rising.clone()),
-            )
+            .add(Path::new(kurbo::BezPath::from_vec(vec![
+                kurbo::PathEl::MoveTo(Point::ZERO),
+                kurbo::PathEl::LineTo(Point::new(4.0, 4.0)),
+            ])))
             .into(),
     ];
     for node in objects {
+        *world.gradient_mut(node).unwrap() = Some(rising.clone());
         world.transform_mut(node).unwrap().scale = 2.0;
         *world.opacity_mut(node).unwrap() = 0.5;
     }
@@ -705,4 +699,39 @@ fn painting_a_changed_world_without_updating_panics() {
     let mut world = World::new();
     world.add(Circle::new(3.0));
     paint(&world);
+}
+
+#[test]
+fn a_gradient_fills_until_cleared_and_goes_with_its_node() {
+    let rising = Arc::new(
+        Gradient::new_linear((0.0, 0.0), (0.0, 10.0))
+            .with_stops([Color::BLACK, Color::WHITE]),
+    );
+    let mut world = World::new();
+    let [kept, removed] =
+        [(); 2].map(|()| NodeId::from(world.add(Circle::new(4.0))));
+    for node in [kept, removed] {
+        *world.gradient_mut(node).unwrap() = Some(rising.clone());
+    }
+    world.remove(removed);
+    assert_eq!(world.gradient(removed), None);
+    let fill = |world: &mut World| {
+        world.update();
+        let list = paint(world);
+        let fills: Vec<bool> = list
+            .items()
+            .filter_map(|item| match item {
+                Item::Circle { paint, .. } => Some(matches!(
+                    paint.fill,
+                    Some(Fill::Gradient { .. })
+                )),
+                _ => None,
+            })
+            .collect();
+        fills
+    };
+    assert_eq!(fill(&mut world), [true]);
+    *world.gradient_mut(kept).unwrap() = None;
+    assert_eq!(world.gradient(kept), Some(&None));
+    assert_eq!(fill(&mut world), [false], "the fill colour again");
 }

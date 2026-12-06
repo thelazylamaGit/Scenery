@@ -65,19 +65,36 @@ macro_rules! shared {
             type Fill = fields::fill::Marker;
         }
     };
-    (@markers gradient $kind:ident) => {
-        $crate::canvas::node::markers!($kind;
-            gradient: Option<std::sync::Arc<$crate::canvas::Gradient>> => discrete($kind.gradient););
-    };
+    // Stored per node, so its marker is every node's.
+    (@markers gradient $kind:ident) => {};
     (@impls gradient $marker:ident $kind:ident) => {
-        $crate::canvas::fields::setter!(set [
+        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$marker, M> {
             /// Fill with a gradient instead of the fill colour: a
             /// [`Gradient`](crate::canvas::Gradient), `None` for the colour
             /// again, or a source to follow. Its points are in the object's
             /// own canvas units, y up, with its position at the origin, so
             /// it moves, turns and scales with the object.
-        ] $marker gradient: Option<std::sync::Arc<$crate::canvas::Gradient>> => (gradient));
-        $crate::canvas::fields::getter!($marker $kind gradient: Option<std::sync::Arc<$crate::canvas::Gradient>>);
+            pub fn gradient(
+                self,
+                gradient: impl Into<$crate::Input<M, Option<std::sync::Arc<$crate::canvas::Gradient>>>>,
+            ) -> Self {
+                self.fill_gradient(gradient.into())
+            }
+        }
+        impl $crate::canvas::Handle<$marker> {
+            /// The object's gradient, to set (`.set(..)`) or for other
+            /// objects to follow.
+            pub fn gradient(
+                self,
+            ) -> $crate::Target<
+                scenery_2d::NodeId,
+                Option<std::sync::Arc<$crate::canvas::Gradient>>,
+                Option<std::sync::Arc<$crate::canvas::Gradient>>,
+                $crate::canvas::fields::node::gradient::Marker,
+            > {
+                $crate::Target::new(self.id.into())
+            }
+        }
     };
     (@markers stroke $kind:ident) => {
         $crate::canvas::node::markers!($kind;

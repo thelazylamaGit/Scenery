@@ -1,9 +1,7 @@
 //! [`Rectangle`]: rectangles, optionally with rounded corners.
 
-use std::sync::Arc;
-
 use kurbo::{Cap, Join, Rect, Size, Vec2};
-use peniko::{Color, Gradient};
+use peniko::Color;
 
 /// A rectangle, placed by its node's transform at its
 /// [`anchor`](Self::anchor). Scale changes its size and corner radius but
@@ -18,9 +16,6 @@ pub struct Rectangle {
     pub anchor: Vec2,
     /// Fill colour.
     pub fill: Color,
-    /// A gradient that fills the shape instead of `fill`, in the shape's
-    /// own space: y up, with the node's position at the origin.
-    pub gradient: Option<Arc<Gradient>>,
     /// Outline colour.
     pub stroke: Color,
     /// Outline width in canvas units.
@@ -39,7 +34,6 @@ impl Default for Rectangle {
             size: Size::new(100.0, 100.0),
             anchor: anchor::CENTER,
             fill: Color::WHITE,
-            gradient: None,
             stroke: Color::TRANSPARENT,
             stroke_width: 0.0,
             line_cap: Cap::Round,
@@ -63,19 +57,6 @@ impl Rectangle {
     #[must_use]
     pub fn fill(self, fill: Color) -> Self {
         Self { fill, ..self }
-    }
-
-    /// With `gradient` filling it instead of the fill colour, in the
-    /// shape's own space: y up, with the node's position at the origin.
-    #[must_use]
-    pub fn gradient(
-        self,
-        gradient: impl Into<Arc<Gradient>>,
-    ) -> Self {
-        Self {
-            gradient: Some(gradient.into()),
-            ..self
-        }
     }
 
     /// With an outline of `color`, `width` canvas units wide.

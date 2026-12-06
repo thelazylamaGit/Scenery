@@ -341,13 +341,25 @@ fn a_gradient_fills_a_shape_until_the_timeline_clears_it() {
     let mut scene = Scene::new();
     let bar = scene
         .add(Rectangle::new(10.0, 10.0).gradient(rising.clone()));
-    let mut compiled =
-        scene.compile([wait(ms(500)), bar.gradient().set(None)]);
+    // Built without one, given one by the timeline.
+    let plain = scene.add(Circle::new(5.0));
+    let mut compiled = scene.compile([
+        wait(ms(500)),
+        all([
+            bar.gradient().set(None),
+            plain.gradient().set(Some(Arc::new(rising.clone()))),
+        ]),
+    ]);
     for (time, filled) in [(0, true), (600, false), (100, true)] {
         compiled.sample(ms(time));
         assert_eq!(
             compiled[bar.gradient()].as_deref(),
             filled.then_some(&rising),
+            "at {time} ms"
+        );
+        assert_eq!(
+            compiled[plain.gradient()].as_deref(),
+            (!filled).then_some(&rising),
             "at {time} ms"
         );
     }
