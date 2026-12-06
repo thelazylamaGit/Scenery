@@ -43,19 +43,25 @@ last step and the test of the whole plan.
   appears, and creates one label and grid line per key. Opacity is computed
   from time, with `active(false)` when off screen. Seeking stays exact and
   nothing is created while sampling.
-- **Gradients are a fill, stored in the row.** `Paint::fill` is an
-  `Option<Fill<'a>>`, either `Solid(Color)` or `Gradient { gradient,
-  transform }` (a borrowed peniko gradient and the map from its space to
-  the shape's), so `Paint` stays `Copy`. Each filled shape kind (rectangle,
-  circle, triangle, path) holds `gradient: Option<Arc<Gradient>>` beside
-  its `fill` colour, and a gradient replaces the colour while set. That
-  costs one null pointer, 8 bytes, per filled row: a side table would
-  avoid it but needs its own removal, change tracking and animation
-  targets, which nothing else needs yet. peniko's type brings linear,
-  radial and sweep gradients, colour spaces and extend modes without our
-  own copy. Points are in the shape's own space (y up, its position at the
-  origin); the painter maps them into each kind's drawing space and fades
-  the stops by opacity, copying the gradient only when it fades.
+- **Gradients are a fill.** `Paint::fill` is an `Option<Fill<'a>>`,
+  either `Solid(Color)` or `Gradient { gradient, transform }` (a borrowed
+  peniko gradient and the map from its space to the shape's), so `Paint`
+  stays `Copy`. peniko's type brings linear, radial and sweep gradients,
+  colour spaces and extend modes without our own copy. Points are in the
+  shape's own space (y up, its position at the origin); the painter maps
+  them into each kind's drawing space and fades the stops by opacity,
+  copying the gradient only when it fades. A gradient replaces the fill
+  colour while set.
+- **Rare paint lives in optional sets.** Data only some objects have
+  (clips, gradients, later shadows, blur, blend modes, layout) goes in
+  sparse sets keyed by node, as `scenery-plan.md`'s "optional sets"
+  describe, so it costs nothing per row and nothing at all in a scene that
+  doesn't use it. Typed setters still decide which kinds may have it.
+  Gradients start inline (`Option<Arc<Gradient>>`, 8 bytes per filled
+  row) and move to a set once the clip has built the mechanism.
+  Not Lottie's or Rive's fill items: stacked paints per shape suit
+  importing design-tool layers, and stacking shapes in a group does the
+  same here.
 - **The wgpu backend draws gradients on the shapes it instances.** A
   Vello run costs about as much as 1,000 instanced shapes (render.md), so
   a gradient background, card or bar shouldn't bring Vello in. Paths
@@ -74,7 +80,7 @@ last step and the test of the whole plan.
   WebRender have, only if a measurement asks for it. Check whether Vello
   dithers, so dark gradients band alike in both.
 - **The plot area is a general group clip.** `Group::clip(rect)`, an
-  animatable rectangle, also stored in a side table. Charts turn it on, but
+  animatable rectangle, the first optional set. Charts turn it on, but
   it is not chart-specific: code windows and wipes use it too. A draw-on is
   a clip whose width animates, which reveals the line and its area
   together. The sink gains `push_clip`/`pop_clip`. Vello uses a clip layer.
@@ -105,10 +111,13 @@ sizes are lines of Rust (code / tests), before writing.
    instance flag and the shader evaluation for rectangles and circles;
    `tests/against_vello.rs` covers them. Measure a gradient background
    under instanced shapes against the Vello route with `bench.ps1`.
-3. [ ] **Group clip** (~350 / 150). Side table, an animatable `clip` field,
-   `push_clip`/`pop_clip` through the sink, display list and every backend.
-   In the wgpu backend, a clip that spans instanced and Vello runs must
-   apply to both.
+3. [ ] **Optional sets and the group clip** (~500 / 200). Sparse sets keyed
+   by node that follow removal, track changes and can be animated; the
+   clip as their first user, with `push_clip`/`pop_clip` through the sink,
+   display list and every backend. In the wgpu backend, a clip that spans
+   instanced and Vello runs must apply to both.
+3b. [ ] **Gradients in an optional set** (~100 / 50). Rows back to their
+   old sizes; callgrind A/B of the painter against the inline field.
 4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets
