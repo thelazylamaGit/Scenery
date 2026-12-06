@@ -11,6 +11,7 @@ scrubbing controls from `scenery_player`:
 
 | Example | Source | What it exercises |
 | --- | --- | --- |
+| `nvidia_stock` | Supplied Canvas Commons NVDA scene | UTC date and price domains, planned tick fades, fixed text/strokes, gradient area, reveal clip, fitted price ceiling and arbitrary seeking |
 | `zoom_path` | D3's van Wijk–Nuij zoom | A shared computed `ZoomView` drives camera position and scale from one progress signal |
 | `lissajous` | Lissajous table | Procedural path construction, reactive reference dots, nested timing, one-time grid intro and a looping curve chapter |
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
@@ -31,6 +32,7 @@ cargo run -p vello_winit_example --example commit_graph
 cargo run -p vello_winit_example --example moving_square
 cargo run -p vello_winit_example --example camera_zoom
 cargo run -p vello_winit_example --example zoom_path
+cargo run -p vello_winit_example --example nvidia_stock
 cargo run -p vello_winit_example --example sine_unit_circle
 cargo run -p vello_winit_example --example bezier_explainer
 cargo run -p vello_winit_example --example radius_area

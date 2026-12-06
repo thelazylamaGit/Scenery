@@ -1,7 +1,6 @@
 # Charts: plan
 
-Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–10 are done; step 11 is next. The NVDA source is available at
+Status: steps 1–11 are done (2026-12-07). The NVDA source is available at
 `C:/Files/Code/Web/motion-canvas/nvidia-stock`.
 Read "Picking this up" at the end
 before starting a step.
@@ -365,9 +364,39 @@ any measurement, as the earlier steps do.
     the new example's headless seeks, the audio feature matrix and strict
     rustdoc. GPU tests ran serially. No windows were visually checked and
     audio was not heard.
-11. [ ] **Stock chart example**. Port the NVDA scene to
+11. [x] **Stock chart example**. Port the NVDA scene to
     `vello_winit_example` and compare frames with the Canvas Commons
     render. It should come to about 150–200 lines.
+    Done (2026-12-07): `nvidia_stock` in `vello_winit_example`, with the
+    supplied CSV (1,441 observations), editorial frame, original colours,
+    date labels, reveal, 2007 focus, holds and return timing. The camera
+    stays fixed: the plot's date and price scales animate, and all text,
+    grid and line widths remain in canvas units. The stock line uses
+    straight segments, as the source does; its gradient area has no stroke.
+    Arial is loaded from Windows when available, otherwise the embedded
+    Fira Sans fallback is used; no proprietary font is bundled.
+
+    Reading the actual source exposed a more specific price-fitting policy
+    than the step 10 generic conservative table. `fit_price_ceiling` and
+    the small `Copy` `PriceCeiling` now implement that positive-price policy:
+    exact endpoint headroom, inverse-height interpolation constrained by
+    sampled visible maxima, and a multiplicative envelope over taller
+    intervening peaks. The generic `fit_ceiling` retains its conservative
+    interval guarantee. Tests use outputs from the supplied TypeScript run
+    in Node, check containment over both zoom legs, and reproduce the focus
+    frame byte-for-byte after a backwards seek.
+
+    Captured and visually compared the same five 1920×1080 checkpoints
+    (reveal, all-time, mid-zoom, focus, returned) against the source's
+    `output/verification` PNGs. Layout, geometry, tick labels, font sizes
+    and timing agree; text rasterisation and gradient rounding differ
+    slightly between Canvas Commons and Vello CPU. Set `NVDA_CAPTURE` to
+    a directory when testing the example to regenerate these checkpoints.
+    No live windows were visually checked; audio was not heard.
+    Workspace formatting, default/all-features Clippy and tests, all
+    headless examples, the audio feature matrix and strict rustdoc passed.
+    GPU tests ran serially. The pre-existing local-override lockfile
+    changes are preserved and excluded from these commits.
 
 About 3,100 lines of code and 1,750 of tests in all; roughly 250 lines of
 today's `axes.rs` move rather than grow. Steps 1–3 are independent of
@@ -418,7 +447,8 @@ For whoever continues this plan, person or agent:
 - Measure before claiming a speed-up: callgrind for CPU
   (`scripts/callgrind/ab.sh`), `scripts/bench.ps1 -p scenery_render_wgpu
   --bench frames` for GPU frames.
-- The NVDA scene's Motion Canvas source is not in this repository; ask
-  the user for it before step 9 (its `selectTicks` and `planTicks` are
-  the timed presence) and step 11.
+- The NVDA source was supplied at
+  `C:/Files/Code/Web/motion-canvas/nvidia-stock`. Its `selectTicks`,
+  `planTicks` and price fitting were run in Node for comparison. If that
+  checkout is unavailable when revisiting the port, ask the user for it.
 
