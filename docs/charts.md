@@ -1,7 +1,8 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–7 are done; step 8 is next. Read "Picking this up" at the end
+Steps 1–8 are done; step 10 is next, before step 9 (agreed 2026-12-07).
+Read "Picking this up" at the end
 before starting a step.
 
 The goal is D3-level charting on the canvas: scales, nice ticks, line and
@@ -286,10 +287,24 @@ any measurement, as the earlier steps do.
    and strict rustdoc passed. All-targets tests include headless examples
    and GPU comparisons; the all-features run passed with tests serialized
    (`RUST_TEST_THREADS=1`) after a parallel GPU run stalled.
-8. [ ] **Time scale** (~450 / 250) [chart], behind a `time` feature
+8. [x] **Time scale** (~450 / 250) [chart], behind a `time` feature
    using `jiff`.
    UTC calendar ticks (year, quarter, month, week, day, hour) and D3's
    multi-scale labels (`2007`, `Mar 2007`, `14 Mar`).
+   Done (2026-12-07): `Time` implements `Scale` over Unix milliseconds,
+   so existing `Plot`, `Axis`, `Series` and numeric signals share its
+   coordinates. Calendar ticks and `nice` follow D3's `scaleUtc`, from
+   milliseconds to multi-year intervals, including Sunday weeks,
+   epoch-aligned two-day ticks, quarters and reversed domains. `TimeFormat`
+   defaults to D3's per-tick boundary formats (`March`, `Wed 14`); validated
+   Jiff strftime patterns supply contextual labels such as `%b %Y` and
+   `%d %b`. Jiff has only its `std` feature enabled, with no timezone
+   database; calendar operations are limited to its supported years
+   -9999 through 9999. Mapping and inversion retain fractional
+   milliseconds rather than copying JavaScript's Date rounding.
+   Verified workspace formatting, default/all-features Clippy and tests
+   (GPU tests serialized), the audio feature matrix and strict rustdoc.
+   The lockfile is resolved without the local checkout patches.
 9. [ ] **Animated domains and planned ticks** (~300 / 200) [canvas].
    Domains from signals, rebuilt through `bind_mut`; the tick planner
    with timed and density presence and the look closure (see the

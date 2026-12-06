@@ -29,6 +29,13 @@ mod scale;
 mod series;
 mod shape;
 mod ticks;
+#[cfg(feature = "time")]
+mod time;
+
+#[cfg(feature = "time")]
+pub use jiff;
+#[cfg(feature = "time")]
+pub use time::{Time, TimeFormat};
 
 pub use format::NumberFormat;
 pub use scale::{Linear, Log, LogLabels, Pow, Scale};

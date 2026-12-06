@@ -27,5 +27,10 @@ aim is D3's behaviour, not its output to the last JavaScript quirk: formats
 without a precision write whole numbers (D3 writes six decimals), and exact
 halves round to even as Rust formats them (JavaScript rounds them up).
 
-Time scales and zoom paths follow;
-see [charts.md](../../docs/charts.md).
+With the `time` feature, `Time` maps Unix milliseconds onto positions,
+selects UTC calendar ticks (milliseconds through years) and rounds domains
+to their interval. `TimeFormat` defaults to D3's multi-scale labels, or
+accepts a validated Jiff strftime pattern (`%b %Y`, `%d %b`). `jiff` is
+re-exported for parsing timestamps. No timezone database is included.
+
+Zoom paths follow; see [charts.md](../../docs/charts.md).

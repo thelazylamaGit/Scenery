@@ -546,8 +546,8 @@ fn checked(domain: (f64, f64)) -> (f64, f64) {
 }
 
 /// A scale an axis can draw: where values go, which round values to tick
-/// and how to label them. [`Linear`], [`Pow`] and [`Log`] are scales; a
-/// time scale will be, with dates for labels.
+/// and how to label them. [`Linear`], [`Pow`] and [`Log`] are scales;
+/// `Time`, with the `time` feature, supplies UTC date labels.
 pub trait Scale {
     /// How its labels are written: [`NumberFormat`] for numbers.
     type Format;
