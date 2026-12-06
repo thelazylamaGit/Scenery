@@ -12,6 +12,10 @@ animated chart, an editor panel or an SVG export can share it.
   `Curve` (linear, monotone, natural spline, steps), breaking at missing
   points, as d3-shape's `line` and `area`. It refills the path and keeps its
   buffers, so an animated chart rebuilds without allocating.
+- `Series` borrows samples in order of x and gives what a plot of part of
+  them needs: the window over an x range with interpolated ends (an
+  iterator straight into `Lines`), values between samples, the extent a y
+  axis fits, and M4 decimation for series far longer than the plot is wide.
 - `NumberFormat` writes labels: fixed decimals, percentages or SI prefixes,
   with a currency symbol, thousands grouping and trimmed zeros. A scale's
   `tick_format` fills in the precision its ticks need, as D3's does.
@@ -21,5 +25,5 @@ aim is D3's behaviour, not its output to the last JavaScript quirk: formats
 without a precision write whole numbers (D3 writes six decimals), and exact
 halves round to even as Rust formats them (JavaScript rounds them up).
 
-Series helpers, time scales and zoom paths follow;
+Time scales and zoom paths follow;
 see [charts.md](../../docs/charts.md).

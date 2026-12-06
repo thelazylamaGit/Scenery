@@ -1,7 +1,7 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–5 are done; step 6 is next. Read "Picking this up" at the end
+Steps 1–6 are done; step 7 is next. Read "Picking this up" at the end
 before starting a step.
 
 The goal is D3-level charting on the canvas: scales, nice ticks, line and
@@ -251,6 +251,17 @@ any measurement, as the earlier steps do.
 6. [ ] **Series helpers** (~150 / 120) [chart]. Visible window with interpolated
    ends, extent over a range, min-max decimation per pixel column (M4)
    for series much longer than the plot is wide.
+   Done 2026-12-07: `Series` borrows `&[Point]` in increasing x (checked
+   on construction) with `window(range)`, an iterator of the interpolated
+   start, the samples strictly inside and the interpolated end, as the
+   NVDA scene's `visibleSamples` (the range is limited to the data, and
+   empty beyond it); `y_at`, `span`, `extent(range)`, and
+   `decimate(range, columns, out)` keeping each pixel column's first,
+   lowest, highest and last sample (M4). Gaps aren't modelled: a series
+   with missing samples goes through `Lines` directly. The NVDA scene's
+   ceiling, an average of extents over widened windows, is left for
+   `fit_ceiling` in step 10. About 220 lines of code with docs and 100
+   of tests.
 7. [ ] **`Axis` and `Plot`, fixed domains** (~350 / 150) [canvas, tick
    geometry in chart if it needs no nodes]. `Axis` holds a
    scale, a side, ticks and a formatter, and builds one path for grid lines
