@@ -18,12 +18,12 @@ const ARC_ACCURACY: f64 = 1e-3;
 /// `trim_by` says.
 pub(crate) fn trace_range(
     path: &BezPath,
-    t_start: f32,
-    t_end: f32,
+    t_start: f64,
+    t_end: f64,
     trim_by: Trim,
 ) -> BezPath {
-    let t_start = t_start.clamp(0.0, 1.0) as f64;
-    let t_end = t_end.clamp(0.0, 1.0) as f64;
+    let t_start = t_start.clamp(0.0, 1.0);
+    let t_end = t_end.clamp(0.0, 1.0);
 
     if t_start >= t_end {
         return BezPath::new();
@@ -238,7 +238,7 @@ mod tests {
         );
     }
     /// Where the drawn part of `path` ends when trimmed to `t`.
-    fn end_at(path: &BezPath, t: f32, trim_by: Trim) -> kurbo::Point {
+    fn end_at(path: &BezPath, t: f64, trim_by: Trim) -> kurbo::Point {
         trace_range(path, 0.0, t, trim_by)
             .segments()
             .last()

@@ -37,8 +37,8 @@ impl TrimmedPath {
                 range,
                 visible: Arc::new(geometry::trace_range(
                     &path.geometry,
-                    path.start as f32,
-                    path.end as f32,
+                    path.start,
+                    path.end,
                     path.trim_by,
                 )),
             });
