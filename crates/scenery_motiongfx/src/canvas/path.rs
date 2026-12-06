@@ -1,7 +1,7 @@
 //! [`Path`]: stroked curves and polylines that can be drawn on gradually.
 use super::{
-    BezPath, Cap, Color, Handle, Join, Model2d, Node2d, Object,
-    Point, Size, Spawn, Strokable, Trim, Vec2,
+    BezPath, Handle, Model2d, Node2d, Object, Point, Size, Spawn,
+    Trim, Vec2,
 };
 use crate::{Input, Scene};
 use std::sync::Arc;
@@ -106,11 +106,8 @@ fn quadratic(start: Point, control: Point, end: Point) -> BezPath {
     geometry
 }
 
-super::object::stroke!(Path);
-super::object::stroke_options!(Path);
-
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Path, PathKind;
+super::fields::object!(Path, PathKind [stroke, stroke_options];
     /// Set where the visible part starts, from 0 (the path's start) to 1
     /// (its end): fixed, or a source to follow.
     set start: f64 => new(start);
@@ -122,14 +119,5 @@ super::fields::object!(Path, PathKind;
     /// horizontal position. [`Axes`](super::Axes) plots and data lines
     /// use [`Trim::X`], so their drawn end keeps pace with x.
     set trim_by: Trim => discrete(trim_by);
-    get stroke: Color => new(stroke) shared;
-    set stroke_width: f64 => new(stroke_width) shared;
-    get line_cap: Cap => discrete(line_cap);
-    get line_join: Join => discrete(line_join);
     set geometry: Arc<BezPath> => discrete(geometry);
 );
-
-impl Strokable for Path {
-    type Stroke = fields::stroke::Marker;
-    type StrokeWidth = fields::stroke_width::Marker;
-}

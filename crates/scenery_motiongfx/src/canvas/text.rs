@@ -1,9 +1,8 @@
 //! [`Text`]: text objects, with real font shaping, and selections of their
 //! parts to animate on their own.
 use super::{
-    Color, Fillable, FontStyle, FontWeight, Handle, Model2d, Node2d,
-    Object, Point, SelectionError, Spawn, Strokable, TextAlign,
-    TextRange,
+    Color, FontStyle, FontWeight, Handle, Model2d, Node2d, Object,
+    Point, SelectionError, Spawn, TextAlign, TextRange,
 };
 use crate::{
     Animate, Animation, AnimationError, AnimationErrorKind,
@@ -55,10 +54,8 @@ impl<M: 'static> From<f64> for Input<M, FontWeight> {
     }
 }
 
-super::object::stroke!(Text);
-
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Text, TextKind;
+super::fields::object!(Text, TextKind [fill, stroke];
     set content: Arc<str> => discrete(content);
     set font_size: f64 => new(layout.size);
     set font_family: Arc<str> => discrete(layout.family);
@@ -69,18 +66,7 @@ super::fields::object!(Text, TextKind;
     set tabular_numbers: bool => discrete(layout.tabular_numbers);
     set wrap_width: f64 => new(layout.wrap_width);
     set align: TextAlign => discrete(layout.align);
-    set fill: Color => new(fill) shared;
-    get stroke: Color => new(stroke) shared;
-    set stroke_width: f64 => new(stroke_width) shared;
 );
-
-impl Fillable for Text {
-    type Fill = fields::fill::Marker;
-}
-impl Strokable for Text {
-    type Stroke = fields::stroke::Marker;
-    type StrokeWidth = fields::stroke_width::Marker;
-}
 
 super::style::partial_style!(Text, TextStyle;
     font_size: f64, fill: Color, opacity: f64, align: TextAlign,

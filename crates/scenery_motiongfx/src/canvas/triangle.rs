@@ -1,8 +1,5 @@
 //! [`Triangle`]: a filled arrowhead, optionally with rounded corners.
-use super::{
-    Cap, Color, Fillable, Join, Model2d, Node2d, Object, Spawn,
-    Strokable,
-};
+use super::{Model2d, Node2d, Object, Spawn};
 
 type TriangleKind = scenery_2d::Triangle;
 
@@ -24,25 +21,9 @@ impl Triangle {
     }
 }
 
-super::object::stroke!(Triangle);
-super::object::stroke_options!(Triangle);
-
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Triangle, TriangleKind;
+super::fields::object!(Triangle, TriangleKind [fill, stroke, stroke_options];
     set size: f64 => new(size);
     set angle: f64 => new(angle);
     set radius: f64 => new(radius);
-    set fill: Color => new(fill) shared;
-    get stroke: Color => new(stroke) shared;
-    set stroke_width: f64 => new(stroke_width) shared;
-    get line_cap: Cap => discrete(line_cap);
-    get line_join: Join => discrete(line_join);
 );
-
-impl Fillable for Triangle {
-    type Fill = fields::fill::Marker;
-}
-impl Strokable for Triangle {
-    type Stroke = fields::stroke::Marker;
-    type StrokeWidth = fields::stroke_width::Marker;
-}

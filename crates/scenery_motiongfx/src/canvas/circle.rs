@@ -1,7 +1,5 @@
 //! [`Circle`]: filled circles and, with a transparent fill, rings.
-use super::{
-    Color, Fillable, Model2d, Node2d, Object, Spawn, Strokable,
-};
+use super::{Model2d, Node2d, Object, Spawn};
 use crate::Input;
 
 type CircleKind = scenery_2d::Circle;
@@ -25,20 +23,7 @@ impl Circle {
     }
 }
 
-super::object::stroke!(Circle);
-
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Circle, CircleKind;
+super::fields::object!(Circle, CircleKind [fill, stroke];
     set radius: f64 => new(radius);
-    set fill: Color => new(fill) shared;
-    get stroke: Color => new(stroke) shared;
-    set stroke_width: f64 => new(stroke_width) shared;
 );
-
-impl Fillable for Circle {
-    type Fill = fields::fill::Marker;
-}
-impl Strokable for Circle {
-    type Stroke = fields::stroke::Marker;
-    type StrokeWidth = fields::stroke_width::Marker;
-}

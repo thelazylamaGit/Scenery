@@ -1,7 +1,5 @@
 //! [`Chevron`]: an open arrowhead, drawn as a stroke.
-use super::{
-    Cap, Color, Join, Model2d, Node2d, Object, Spawn, Strokable,
-};
+use super::{Model2d, Node2d, Object, Spawn};
 
 type ChevronKind = scenery_2d::Chevron;
 
@@ -22,20 +20,8 @@ impl Chevron {
     }
 }
 
-super::object::stroke!(Chevron);
-super::object::stroke_options!(Chevron);
-
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Chevron, ChevronKind;
+super::fields::object!(Chevron, ChevronKind [stroke, stroke_options];
     set size: f64 => new(size);
     set angle: f64 => new(angle);
-    get stroke: Color => new(stroke) shared;
-    set stroke_width: f64 => new(stroke_width) shared;
-    get line_cap: Cap => discrete(line_cap);
-    get line_join: Join => discrete(line_join);
 );
-
-impl Strokable for Chevron {
-    type Stroke = fields::stroke::Marker;
-    type StrokeWidth = fields::stroke_width::Marker;
-}

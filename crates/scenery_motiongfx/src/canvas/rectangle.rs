@@ -1,8 +1,5 @@
 //! [`Rectangle`]: rectangles, optionally with rounded corners.
-use super::{
-    Cap, Color, Fillable, Join, Model2d, Node2d, Object, Size, Spawn,
-    Strokable, Vec2,
-};
+use super::{Model2d, Node2d, Object, Size, Spawn, Vec2};
 
 type RectangleKind = scenery_2d::Rectangle;
 
@@ -35,11 +32,8 @@ impl Rectangle {
     }
 }
 
-super::object::stroke!(Rectangle);
-super::object::stroke_options!(Rectangle);
-
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Rectangle, RectangleKind;
+super::fields::object!(Rectangle, RectangleKind [fill, stroke, stroke_options];
     set size: Size => new(size);
     get width: f64 => new(size.width);
     get height: f64 => new(size.height);
@@ -48,18 +42,5 @@ super::fields::object!(Rectangle, RectangleKind;
     /// [`anchor::BOTTOM`](super::anchor::BOTTOM); or a signal, computed
     /// value or property for it to follow. Children hang off this point.
     set anchor: Vec2 => new(anchor);
-    set fill: Color => new(fill) shared;
     set radius: f64 => new(radius);
-    get stroke: Color => new(stroke) shared;
-    set stroke_width: f64 => new(stroke_width) shared;
-    get line_cap: Cap => discrete(line_cap);
-    get line_join: Join => discrete(line_join);
 );
-
-impl Fillable for Rectangle {
-    type Fill = fields::fill::Marker;
-}
-impl Strokable for Rectangle {
-    type Stroke = fields::stroke::Marker;
-    type StrokeWidth = fields::stroke_width::Marker;
-}

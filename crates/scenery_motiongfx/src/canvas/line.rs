@@ -1,8 +1,5 @@
 //! [`Line`]: straight lines, optionally dashed, trimmed or with tips.
-use super::{
-    Cap, Color, Join, LineTip, Model2d, Node2d, Object, Point, Spawn,
-    Strokable,
-};
+use super::{LineTip, Model2d, Node2d, Object, Point, Spawn};
 use crate::Input;
 use std::sync::Arc;
 
@@ -46,17 +43,10 @@ impl<M: Model2d> Object<Line, M> {
     }
 }
 
-super::object::stroke!(Line);
-super::object::stroke_options!(Line);
-
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Line, LineKind;
+super::fields::object!(Line, LineKind [stroke, stroke_options];
     set start: Point => new(start);
     set end: Point => new(end);
-    get stroke: Color => new(stroke) shared;
-    set stroke_width: f64 => new(stroke_width) shared;
-    get line_cap: Cap => discrete(line_cap);
-    get line_join: Join => discrete(line_join);
     /// Set how much of the line is drawn, from 0 (none) to 1 (all, the
     /// default), starting at `start`: fixed, or a source to follow.
     set reveal: f64 => new(reveal);
@@ -71,8 +61,3 @@ super::fields::object!(Line, LineKind;
     get end_x: f64 => new(end.x);
     get end_y: f64 => new(end.y);
 );
-
-impl Strokable for Line {
-    type Stroke = fields::stroke::Marker;
-    type StrokeWidth = fields::stroke_width::Marker;
-}
