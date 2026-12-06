@@ -241,10 +241,11 @@ impl VelloDemo for InsertionSort {
     }
 }
 
-fn main() {
-    let event_loop = EventLoop::new().unwrap();
+fn main() -> Result<(), vello_winit_example::Error> {
+    let event_loop = EventLoop::new()?;
     let mut app = VelloWinitApp::new(InsertionSort::new());
-    event_loop.run_app(&mut app).unwrap();
+    event_loop.run_app(&mut app)?;
+    app.take_error().map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

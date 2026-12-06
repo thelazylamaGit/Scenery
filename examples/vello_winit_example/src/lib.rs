@@ -14,7 +14,7 @@ use zgui_editor::Window as Host;
 
 /// What a failed [`Window::run`] returns, for the host this build uses.
 #[cfg(not(feature = "zgui"))]
-pub type RunError = winit::error::EventLoopError;
+pub type RunError = scenery_player::Error;
 
 /// What a failed [`Window::run`] returns, for the host this build uses.
 #[cfg(feature = "zgui")]

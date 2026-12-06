@@ -27,7 +27,7 @@
 //! }
 //!
 //! Window::new("Moving dot", (800.0, 450.0)).run(Dot)?;
-//! # Ok::<(), winit::error::EventLoopError>(())
+//! # Ok::<(), scenery_player::Error>(())
 //! ```
 //!
 //! For custom drawing without a timeline, implement [`VelloDemo`] and run
@@ -35,6 +35,8 @@
 #![warn(missing_docs)]
 use scenery_render::{DisplayList, Movie, View};
 use scenery_render_vello::Recorder;
+use std::error::Error as StdError;
+use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vello::kurbo::Size;
@@ -131,15 +133,9 @@ impl Window {
     ///
     /// # Errors
     ///
-    /// If the windowing event loop can't be created or fails.
-    ///
-    /// # Panics
-    ///
-    /// If the window, GPU surface or Vello renderer can't be created.
-    pub fn run(
-        self,
-        movie: impl Movie,
-    ) -> Result<(), winit::error::EventLoopError> {
+    /// If the event loop, window, GPU surface or renderer can't be
+    /// created, or a frame can't be drawn.
+    pub fn run(self, movie: impl Movie) -> Result<(), Error> {
         let event_loop = winit::event_loop::EventLoop::new()?;
         #[cfg(feature = "audio")]
         let audio = self.score.and_then(|score| {
@@ -161,7 +157,66 @@ impl Window {
         {
             app.audio = audio;
         }
-        event_loop.run_app(&mut app)
+        event_loop.run_app(&mut app)?;
+        app.take_error().map_or(Ok(()), Err)
+    }
+}
+
+/// Why the player stopped before its window was closed.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Error {
+    /// The windowing event loop couldn't start, or failed.
+    EventLoop(winit::error::EventLoopError),
+    /// The window couldn't be created.
+    Window(winit::error::OsError),
+    /// Vello couldn't create the GPU surface or its renderer, or draw a
+    /// frame.
+    Vello(vello::Error),
+    /// The wgpu backend couldn't draw a frame.
+    Render(scenery_render_wgpu::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::EventLoop(_) => "the window's event loop failed",
+            Self::Window(_) => "could not create the window",
+            Self::Vello(_) => "vello failed",
+            Self::Render(_) => "could not draw a frame",
+        })
+    }
+}
+
+impl StdError for Error {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::EventLoop(error) => Some(error),
+            Self::Window(error) => Some(error),
+            Self::Vello(error) => Some(error),
+            Self::Render(error) => Some(error),
+        }
+    }
+}
+
+impl From<winit::error::EventLoopError> for Error {
+    fn from(error: winit::error::EventLoopError) -> Self {
+        Self::EventLoop(error)
+    }
+}
+impl From<winit::error::OsError> for Error {
+    fn from(error: winit::error::OsError) -> Self {
+        Self::Window(error)
+    }
+}
+impl From<vello::Error> for Error {
+    fn from(error: vello::Error) -> Self {
+        Self::Vello(error)
+    }
+}
+impl From<scenery_render_wgpu::Error> for Error {
+    fn from(error: scenery_render_wgpu::Error) -> Self {
+        Self::Render(error)
     }
 }
 
@@ -296,7 +351,9 @@ pub trait VelloDemo {
 }
 
 /// The preview application: runs a [`VelloDemo`] in a window with
-/// playback controls. Pass it to winit's `EventLoop::run_app`.
+/// playback controls. Pass it to winit's `EventLoop::run_app`, then check
+/// [`take_error`](Self::take_error): on a failure the app stops the event
+/// loop and keeps the error there.
 pub struct VelloWinitApp<'s, D: VelloDemo> {
     /// Vello's GPU devices and surfaces.
     context: RenderContext,
@@ -318,6 +375,8 @@ pub struct VelloWinitApp<'s, D: VelloDemo> {
     last_frame: Instant,
     /// Hidden behind other windows. Not every platform reports this.
     occluded: bool,
+    /// The first failure, which stopped the event loop.
+    failed: Option<Error>,
     /// The scene's sound, driven by the clock; see [`Window::audio`].
     #[cfg(feature = "audio")]
     audio: Option<audio::AudioSync>,
@@ -404,9 +463,23 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             controls,
             last_frame: Instant::now(),
             occluded: false,
+            failed: None,
             #[cfg(feature = "audio")]
             audio: None,
         }
+    }
+
+    /// Why the app stopped the event loop, if it failed: the window, GPU
+    /// surface or renderer couldn't be created, or a frame couldn't be
+    /// drawn. `None` if the window was closed normally.
+    pub fn take_error(&mut self) -> Option<Error> {
+        self.failed.take()
+    }
+
+    /// Stops the event loop with `error`, keeping only the first failure.
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: Error) {
+        self.failed.get_or_insert(error);
+        event_loop.exit();
     }
 
     fn request_redraw(&self) {
@@ -442,11 +515,11 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         }
     }
 
-    fn render(&mut self) {
+    fn render(&mut self) -> Result<(), Error> {
         self.tick_playback();
         let RenderState::Active { surface, window } = &mut self.state
         else {
-            return;
+            return Ok(());
         };
 
         self.scene.reset();
@@ -455,7 +528,7 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         let scale_factor = window.scale_factor();
 
         if size.width == 0 || size.height == 0 {
-            return;
+            return Ok(());
         }
 
         if surface.config.width != size.width
@@ -516,9 +589,9 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
                     size.width,
                     size.height,
                 );
-                return;
+                return Ok(());
             }
-            _ => return,
+            _ => return Ok(()),
         };
 
         let (width, height) =
@@ -529,22 +602,18 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         );
         let drawn = match self.backend {
             Backend::Vello => {
-                vello
-                    .render_to_texture(
-                        &dev.device,
-                        &dev.queue,
-                        &self.scene,
-                        &surface.target_view,
-                        &RenderParams {
-                            base_color: background,
-                            width,
-                            height,
-                            antialiasing_method: AaConfig::Area,
-                        },
-                    )
-                    .unwrap_or_else(|error| {
-                        panic!("rendering failed: {error}")
-                    });
+                vello.render_to_texture(
+                    &dev.device,
+                    &dev.queue,
+                    &self.scene,
+                    &surface.target_view,
+                    &RenderParams {
+                        base_color: background,
+                        width,
+                        height,
+                        antialiasing_method: AaConfig::Area,
+                    },
+                )?;
                 &surface.target_view
             }
             Backend::Wgpu => {
@@ -556,25 +625,21 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
                 let (_, view) = target
                     .as_ref()
                     .expect("fitted to the surface above");
-                renderer
-                    .render(
-                        &dev.device,
-                        &dev.queue,
-                        vello,
-                        scenery_render_wgpu::Frame {
-                            list: &self.frame_list,
-                            background,
-                            overlay: Some(&self.scene),
-                        },
-                        scenery_render_wgpu::Target {
-                            view,
-                            width,
-                            height,
-                        },
-                    )
-                    .unwrap_or_else(|error| {
-                        panic!("rendering failed: {error}")
-                    });
+                renderer.render(
+                    &dev.device,
+                    &dev.queue,
+                    vello,
+                    scenery_render_wgpu::Frame {
+                        list: &self.frame_list,
+                        background,
+                        overlay: Some(&self.scene),
+                    },
+                    scenery_render_wgpu::Target {
+                        view,
+                        width,
+                        height,
+                    },
+                )?;
                 view
             }
         };
@@ -592,6 +657,7 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         );
         dev.queue.submit([enc.finish()]);
         dev.queue.present(texture);
+        Ok(())
     }
 
     fn handle_resize(
@@ -610,27 +676,31 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
     }
 }
 
-impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+impl<D: VelloDemo> VelloWinitApp<'_, D> {
+    /// Opens the window, or reuses the one kept while suspended, and
+    /// makes its GPU surface and, the first time, the renderer.
+    fn open(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+    ) -> Result<(), Error> {
         let RenderState::Suspended(cached_window) = &mut self.state
         else {
-            return;
+            return Ok(());
         };
 
-        let window = cached_window.take().unwrap_or_else(|| {
-            let (w, h) = self.demo.initial_logical_size();
-            let attr = WinitWindow::default_attributes()
-                .with_inner_size(LogicalSize::new(
-                    w,
-                    h + PlaybackControls::HEIGHT,
-                ))
-                .with_title(self.demo.window_title());
-            Arc::new(event_loop.create_window(attr).unwrap_or_else(
-                |error| {
-                    panic!("could not create the window: {error}")
-                },
-            ))
-        });
+        let window = match cached_window.take() {
+            Some(window) => window,
+            None => {
+                let (w, h) = self.demo.initial_logical_size();
+                let attr = WinitWindow::default_attributes()
+                    .with_inner_size(LogicalSize::new(
+                        w,
+                        h + PlaybackControls::HEIGHT,
+                    ))
+                    .with_title(self.demo.window_title());
+                Arc::new(event_loop.create_window(attr)?)
+            }
+        };
 
         self.handle_resize(
             window.scale_factor(),
@@ -644,10 +714,7 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
             size.height,
             wgpu::PresentMode::AutoVsync,
         );
-        let surface = pollster::block_on(surface_future)
-            .unwrap_or_else(|error| {
-                panic!("could not create a GPU surface: {error}")
-            });
+        let surface = pollster::block_on(surface_future)?;
 
         let device_handle = &self.context.devices[surface.dev_id];
         surface
@@ -655,25 +722,18 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
             .configure(&device_handle.device, &surface.config);
 
         if self.renderer.is_none() {
-            self.renderer = Some(
-                Renderer::new(
-                    &device_handle.device,
-                    RendererOptions {
-                        use_cpu: false,
-                        antialiasing_support:
-                            vello::AaSupport::area_only(),
-                        // Vello's own choice of threads, so its pipelines
-                        // compile side by side.
-                        num_init_threads: None,
-                        pipeline_cache: None,
-                    },
-                )
-                .unwrap_or_else(|error| {
-                    panic!(
-                        "could not create the Vello renderer: {error}"
-                    )
-                }),
-            );
+            self.renderer = Some(Renderer::new(
+                &device_handle.device,
+                RendererOptions {
+                    use_cpu: false,
+                    antialiasing_support: vello::AaSupport::area_only(
+                    ),
+                    // Vello's own choice of threads, so its pipelines
+                    // compile side by side.
+                    num_init_threads: None,
+                    pipeline_cache: None,
+                },
+            )?);
         }
 
         self.state = RenderState::Active {
@@ -682,6 +742,15 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
         };
         self.last_frame = Instant::now();
         self.request_redraw();
+        Ok(())
+    }
+}
+
+impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if let Err(error) = self.open(event_loop) {
+            self.fail(event_loop, error);
+        }
     }
 
     fn suspended(&mut self, _el: &ActiveEventLoop) {
@@ -698,8 +767,15 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
         _id: winit::window::WindowId,
         event: WindowEvent,
     ) {
+        // Events can still arrive between a failure and the loop stopping.
+        if self.failed.is_some() {
+            return;
+        }
         if let WindowEvent::RedrawRequested = event {
-            self.render();
+            if let Err(error) = self.render() {
+                self.fail(el, error);
+                return;
+            }
             // Keep the frame loop going only while playing; vsync paces it.
             if self.animating() {
                 self.request_redraw();
@@ -737,7 +813,10 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
                 self.handle_resize(scale_factor, size);
                 // Draw now for smooth resizing; the request also restarts
                 // the frame loop after the window is restored.
-                self.render();
+                if let Err(error) = self.render() {
+                    self.fail(el, error);
+                    return;
+                }
                 redraw = true;
             }
             WindowEvent::ScaleFactorChanged {

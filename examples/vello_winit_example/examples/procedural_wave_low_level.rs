@@ -65,10 +65,11 @@ impl VelloDemo for Wave {
     }
 }
 
-fn main() {
-    let event_loop = EventLoop::new().unwrap();
+fn main() -> Result<(), vello_winit_example::Error> {
+    let event_loop = EventLoop::new()?;
     let mut app = VelloWinitApp::new(Wave {
         size: Size::new(900.0, 420.0),
     });
-    event_loop.run_app(&mut app).unwrap();
+    event_loop.run_app(&mut app)?;
+    app.take_error().map_or(Ok(()), Err)
 }
