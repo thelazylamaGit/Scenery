@@ -381,6 +381,43 @@ useful when custom kinds bring parameter structs in storage buffers, and
 `wgsl_to_wgpu` needs fixed WGSL at build time, which runtime composition
 rules out; `naga_oil` would tie us to wgpu's exact naga version.
 
+## Direction (2026-12-07)
+
+`scenery_render` is meant to outlive the motion-graphics use: a later
+retained UI should paint through the same vocabulary and backends. So:
+
+- **The vocabulary stays typed and renderer-neutral.** The sink keeps
+  each shape's kind (rect, circle, segment, glyph run, path) instead of
+  "fill this path with this brush", which is what lets an instancing
+  backend recognise a box. Nothing in it knows about time or animation.
+  An adapter to a flattened interface (anyrender's `PaintScene`, say) is
+  cheap if we want to plug into one; the reverse would lose the kinds.
+- **It grows by what UIs and motion graphics share**, which is what CSS
+  paints and GPUI, zgui and WebRender draw analytically: clip shapes
+  (rounded rectangles at any rotation, paths), corner radii per corner,
+  box shadows, opacity layers (a group faded as one, so overlapping
+  children don't show through each other, as CSS and After Effects fade
+  them), images. A retained UI later adds damage tracking and reuse of
+  unchanged display-list chunks on top of the same items.
+- **Complete backends and an accelerating one.** Vello, Vello CPU and
+  later tiny-skia draw every item directly. The wgpu backend draws every
+  primitive analytically and hands only general paths to a path
+  rasteriser, today Vello. "Falls back to Vello" should come to mean
+  "is a path": glyph runs (as instanced distance-field glyphs, see
+  "Later"), clip shapes, corner radii and shadows move into the shape
+  pipeline; path clips and opacity layers get masks and offscreen
+  targets; the path rasteriser itself becomes `vello_hybrid` or our own.
+- **One conformance suite.** The scenes `tests/against_vello.rs` draws
+  should run through every backend against one reference (Vello CPU:
+  deterministic and GPU-free), each accepted difference a named
+  tolerance with its reason, as gradient sampling is. A new backend is
+  done when it passes.
+
+Order, after the clip shapes: the charts ([charts.md](charts.md)), glyph
+runs in the shape pipeline, corner radii and box shadows, opacity layers,
+our own path rasteriser; tiny-skia whenever it's wanted. The conformance
+suite grows with each.
+
 ## Later
 
 - **More shape kinds** as descriptors: capsules, rings, arcs, regular
