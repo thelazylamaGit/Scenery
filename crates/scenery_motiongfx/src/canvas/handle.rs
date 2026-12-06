@@ -103,10 +103,8 @@ impl<T: Node2d> std::fmt::Debug for Handle<T> {
 /// # Panics
 ///
 /// If the handle is from another scene.
-impl<T: Node2d, M: 'static> std::ops::Index<Handle<T>>
+impl<T: Node2d, M: super::Model2d> std::ops::Index<Handle<T>>
     for crate::CompiledScene<M>
-where
-    T::Kind: WorldObject<Id<T::Kind>, M>,
 {
     type Output = T::Kind;
     #[track_caller]

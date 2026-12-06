@@ -4,39 +4,61 @@
 use super::{Color, Handle, Model2d, Node2d, Point, Transform};
 use crate::Animate;
 use crate::{Animation, Field, Target, World, WorldObject};
-use scenery_2d::{Id, Kind};
+use scenery_2d::{Id, Kind, NodeId};
 
-impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for Transform {
+/// Every kind's objects, stored in the 2D world under their kind's IDs.
+impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for K {
     #[inline]
     fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
-        world.model().canvas().transform(id)
+        world.model().canvas().get(id)
     }
     #[inline]
     fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
+        world.model_mut().canvas_mut().get_mut(id)
+    }
+}
+
+/// A node's transform, stored per node whatever its kind.
+impl<M: Model2d> WorldObject<NodeId, M> for Transform {
+    #[inline]
+    fn get(world: &World<M>, id: NodeId) -> Option<&Self> {
+        world.model().canvas().transform(id)
+    }
+    #[inline]
+    fn get_mut(
+        world: &mut World<M>,
+        id: NodeId,
+    ) -> Option<&mut Self> {
         world.model_mut().canvas_mut().transform_mut(id)
     }
 }
 
 /// A node's own opacity.
-impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for f64 {
+impl<M: Model2d> WorldObject<NodeId, M> for f64 {
     #[inline]
-    fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
+    fn get(world: &World<M>, id: NodeId) -> Option<&Self> {
         world.model().canvas().opacity(id)
     }
     #[inline]
-    fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
+    fn get_mut(
+        world: &mut World<M>,
+        id: NodeId,
+    ) -> Option<&mut Self> {
         world.model_mut().canvas_mut().opacity_mut(id)
     }
 }
 
 /// Whether a node is active: setting it is the world's `set_active`.
-impl<K: Kind, M: Model2d> WorldObject<Id<K>, M> for bool {
+impl<M: Model2d> WorldObject<NodeId, M> for bool {
     #[inline]
-    fn get(world: &World<M>, id: Id<K>) -> Option<&Self> {
+    fn get(world: &World<M>, id: NodeId) -> Option<&Self> {
         world.model().canvas().active(id)
     }
     #[inline]
-    fn get_mut(world: &mut World<M>, id: Id<K>) -> Option<&mut Self> {
+    fn get_mut(
+        world: &mut World<M>,
+        id: NodeId,
+    ) -> Option<&mut Self> {
         world.model_mut().canvas_mut().active_mut(id)
     }
 }
@@ -79,9 +101,8 @@ pub mod fields {
     markers!(bool; active: bool => discrete(bool););
 }
 
-/// A field of node `T`'s transform.
-type TransformField<T, V, F> =
-    Target<Id<<T as Node2d>::Kind>, Transform, V, F>;
+/// A field of a node's transform.
+type TransformField<V, F> = Target<NodeId, Transform, V, F>;
 
 /// Methods of every node's handle.
 impl<T: Node2d> Handle<T> {
@@ -89,38 +110,36 @@ impl<T: Node2d> Handle<T> {
     /// frame under a parent.
     pub fn position(
         self,
-    ) -> TransformField<T, Point, fields::position::Marker> {
-        Target::new(self.id)
+    ) -> TransformField<Point, fields::position::Marker> {
+        Target::new(self.id.into())
     }
     /// The position's x.
     pub fn position_x(
         self,
-    ) -> TransformField<T, f64, fields::position_x::Marker> {
-        Target::new(self.id)
+    ) -> TransformField<f64, fields::position_x::Marker> {
+        Target::new(self.id.into())
     }
     /// The position's y (up is positive).
     pub fn position_y(
         self,
-    ) -> TransformField<T, f64, fields::position_y::Marker> {
-        Target::new(self.id)
+    ) -> TransformField<f64, fields::position_y::Marker> {
+        Target::new(self.id.into())
     }
     /// The uniform scale; 1 is normal size.
-    pub fn scale(
-        self,
-    ) -> TransformField<T, f64, fields::scale::Marker> {
-        Target::new(self.id)
+    pub fn scale(self) -> TransformField<f64, fields::scale::Marker> {
+        Target::new(self.id.into())
     }
     /// The rotation in radians, counterclockwise.
     pub fn rotation(
         self,
-    ) -> TransformField<T, f64, fields::rotation::Marker> {
-        Target::new(self.id)
+    ) -> TransformField<f64, fields::rotation::Marker> {
+        Target::new(self.id.into())
     }
     /// 0 (invisible) to 1 (opaque); children are multiplied by it.
     pub fn opacity(
         self,
-    ) -> Target<Id<T::Kind>, f64, f64, fields::opacity::Marker> {
-        Target::new(self.id)
+    ) -> Target<NodeId, f64, f64, fields::opacity::Marker> {
+        Target::new(self.id.into())
     }
     /// Whether the object, and everything under it, is in the scene.
     /// Unlike an opacity of 0, an inactive object costs nothing: it isn't
@@ -128,8 +147,8 @@ impl<T: Node2d> Handle<T> {
     /// data, so coming back is cheap too.
     pub fn active(
         self,
-    ) -> Target<Id<T::Kind>, bool, bool, fields::active::Marker> {
-        Target::new(self.id)
+    ) -> Target<NodeId, bool, bool, fields::active::Marker> {
+        Target::new(self.id.into())
     }
     /// Put the object and everything under it in the scene, or take them
     /// out, instantly. Build objects that enter later with
@@ -327,10 +346,7 @@ pub trait Filled<M: Model2d> {
     }
 }
 
-impl<T: Fillable, M: Model2d> Filled<M> for Handle<T>
-where
-    T::Kind: WorldObject<Id<T::Kind>, M>,
-{
+impl<T: Fillable, M: Model2d> Filled<M> for Handle<T> {
     fn fill(&self) -> impl Animate<M, Value = Color> {
         Self::fill(*self)
     }
