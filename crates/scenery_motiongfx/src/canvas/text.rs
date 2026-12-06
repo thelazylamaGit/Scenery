@@ -35,6 +35,7 @@ impl Interpolation<TextInterp> for FontWeight {
 /// alignment. Create one with [`Text::new`]. The font defaults to the
 /// embedded Fira Sans; share settings between texts with a [`TextStyle`].
 /// In the world it is a [`scenery_2d::Text`].
+#[derive(Debug)]
 pub enum Text {}
 
 impl Node2d for Text {
@@ -200,7 +201,7 @@ struct Selections(HashMap<Arc<Query>, SelectionId>);
 /// Part of a text to animate, from `text.select(..)`. The text is searched
 /// when the scene compiles, and only if an animation uses the selection;
 /// `compile` reports a selection that isn't found, with its line.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct TextSelectionHandle {
     query: Arc<Query>,
     location: &'static Location<'static>,
@@ -211,6 +212,17 @@ pub struct SelectionProperty<T, F> {
     query: Arc<Query>,
     location: &'static Location<'static>,
     marker: PhantomData<fn() -> (T, F)>,
+}
+impl<T, F> std::fmt::Debug for SelectionProperty<T, F> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("SelectionProperty")
+            .field("query", &self.query)
+            .field("location", &self.location)
+            .finish()
+    }
 }
 
 impl<T, F> Clone for SelectionProperty<T, F> {

@@ -74,6 +74,17 @@ pub struct World<M> {
     pub(crate) simulations: SimulationStates,
     time: Duration,
 }
+impl<M: std::fmt::Debug> std::fmt::Debug for World<M> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("World")
+            .field("model", &self.model)
+            .field("time", &self.time)
+            .finish_non_exhaustive()
+    }
+}
 impl<M> World<M> {
     /// The model: the scene's objects.
     pub fn model(&self) -> &M {
@@ -160,6 +171,16 @@ pub struct CompileContext<'a, M> {
     /// Spring curves prepared so far, shared by actions with the same
     /// settings.
     pub(crate) springs: crate::spring::SpringCurves,
+}
+impl<M> std::fmt::Debug for CompileContext<'_, M> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("CompileContext")
+            .field("errors", &self.errors)
+            .finish_non_exhaustive()
+    }
 }
 impl<M> CompileContext<'_, M> {
     /// The model being compiled.

@@ -12,6 +12,7 @@ type LineKind = scenery_2d::Line;
 /// unless it is moved or attached). Create one with [`Line::new`]; add an
 /// arrowhead or dot with `start_tip`/`end_tip`. In the world it is a
 /// [`scenery_2d::Line`].
+#[derive(Debug)]
 pub enum Line {}
 
 impl Node2d for Line {

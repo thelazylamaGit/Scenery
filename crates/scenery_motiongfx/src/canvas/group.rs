@@ -23,6 +23,7 @@ type GroupKind = scenery_2d::Group;
 /// assert_eq!(compiled[left.position()], Point::new(-20.0, 0.0));
 /// # let _ = right;
 /// ```
+#[derive(Debug)]
 pub enum Group {}
 
 impl Node2d for Group {

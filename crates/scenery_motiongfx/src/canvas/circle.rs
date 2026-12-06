@@ -9,6 +9,7 @@ type CircleKind = scenery_2d::Circle;
 /// A circle, centred on its position. Create one with [`Circle::new`];
 /// for a ring, use a transparent fill and a stroke. Scale also scales the
 /// stroke. In the world it is a [`scenery_2d::Circle`].
+#[derive(Debug)]
 pub enum Circle {}
 
 impl Node2d for Circle {

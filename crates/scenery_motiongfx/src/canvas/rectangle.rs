@@ -9,6 +9,7 @@ type RectangleKind = scenery_2d::Rectangle;
 /// A rectangle placed by its anchor, its centre unless set otherwise.
 /// Create one with [`Rectangle::new`]. Scale changes its size but not its
 /// stroke width. In the world it is a [`scenery_2d::Rectangle`].
+#[derive(Debug)]
 pub enum Rectangle {}
 
 impl Node2d for Rectangle {

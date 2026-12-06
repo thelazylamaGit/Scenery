@@ -15,6 +15,18 @@ pub struct AudioSync {
     last: Option<PlaybackState>,
 }
 
+impl std::fmt::Debug for AudioSync {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("AudioSync")
+            .field("mode", &self.mode)
+            .field("last", &self.last)
+            .finish_non_exhaustive()
+    }
+}
+
 impl AudioSync {
     /// Open the default output device for `score`, or `None` if it has no
     /// sound.

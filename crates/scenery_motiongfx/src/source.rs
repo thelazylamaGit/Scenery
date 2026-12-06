@@ -97,6 +97,16 @@ type Register<W, T> = dyn Fn(
     ) -> crate::bindings::ComputedSlot<T>
     + Send
     + Sync;
+impl<W, T> std::fmt::Debug for Computed<W, T> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("Computed")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
 impl<W, T> Clone for Computed<W, T> {
     fn clone(&self) -> Self {
         Self {

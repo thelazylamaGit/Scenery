@@ -7,6 +7,7 @@ type ChevronKind = scenery_2d::Chevron;
 
 /// An open arrowhead facing +x, with its apex at its position. Create one
 /// with [`Chevron::new`]. In the world it is a [`scenery_2d::Chevron`].
+#[derive(Debug)]
 pub enum Chevron {}
 
 impl Node2d for Chevron {

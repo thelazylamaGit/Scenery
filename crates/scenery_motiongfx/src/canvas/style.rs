@@ -56,6 +56,16 @@ macro_rules! partial_style {
                 Self { $($field: None,)* }
             }
         }
+        impl<M: $crate::canvas::Model2d> ::std::fmt::Debug for $style<M> {
+            fn fmt(
+                &self,
+                f: &mut ::std::fmt::Formatter<'_>,
+            ) -> ::std::fmt::Result {
+                f.debug_struct(stringify!($style))
+                    $(.field(stringify!($field), &self.$field))*
+                    .finish()
+            }
+        }
         impl<M: $crate::canvas::Model2d> Clone for $style<M> {
             fn clone(&self) -> Self {
                 Self { $($field: self.$field.clone(),)* }

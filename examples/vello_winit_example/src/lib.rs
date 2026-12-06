@@ -21,6 +21,7 @@ pub type RunError = scenery_player::Error;
 pub type RunError = zgui_editor::Error;
 
 /// A window that plays a compiled scene, with its sound if asked.
+#[derive(Debug)]
 pub struct Window {
     host: Host,
     audio: bool,

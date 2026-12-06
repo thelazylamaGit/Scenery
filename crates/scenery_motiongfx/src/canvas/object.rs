@@ -14,6 +14,15 @@ pub struct Object<T: Node2d, M: Model2d = scenery_2d::World>(
     ObjectDefinition<Spawn<T>, M>,
 );
 
+impl<T: Node2d, M: Model2d> std::fmt::Debug for Object<T, M> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_tuple("Object").field(&self.0).finish()
+    }
+}
+
 impl<T: Node2d, M: Model2d> Clone for Object<T, M> {
     fn clone(&self) -> Self {
         Self(self.0.clone())

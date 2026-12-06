@@ -11,6 +11,7 @@ type PathKind = scenery_2d::Path;
 /// A stroked curve or polyline. Animate `end` from 0 to 1 to draw it on;
 /// [`trim_by`](Object::trim_by) chooses how that is measured.
 /// In the world it is a [`scenery_2d::Path`].
+#[derive(Debug)]
 pub enum Path {}
 
 impl Node2d for Path {

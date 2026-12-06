@@ -63,6 +63,7 @@ pub use playback::{
 
 /// A preview window for a [`Movie`]. Playback runs for the movie's
 /// duration.
+#[derive(Debug)]
 pub struct Window {
     title: &'static str,
     canvas: Size,
@@ -431,6 +432,16 @@ impl WgpuState {
             });
         let view = texture.create_view(&Default::default());
         self.target = Some((texture, view));
+    }
+}
+
+impl<D: VelloDemo> fmt::Debug for VelloWinitApp<'_, D> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VelloWinitApp")
+            .field("backend", &self.backend)
+            .field("playback", &self.controls.clock.state())
+            .field("failed", &self.failed)
+            .finish_non_exhaustive()
     }
 }
 

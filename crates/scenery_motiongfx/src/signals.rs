@@ -118,6 +118,16 @@ pub struct SignalValues {
     ids: HashMap<SourceId, SignalId>,
     values: Vec<Box<dyn Any + Send + Sync>>,
 }
+impl std::fmt::Debug for SignalValues {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("SignalValues")
+            .field("len", &self.values.len())
+            .finish_non_exhaustive()
+    }
+}
 impl SignalValues {
     /// The current value of `signal`, or `None` if it was never registered.
     pub fn registered_value<T: ThreadSafe>(

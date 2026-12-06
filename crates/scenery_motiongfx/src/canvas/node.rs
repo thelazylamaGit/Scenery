@@ -51,6 +51,7 @@ macro_rules! markers {
             #[allow(unused_imports, reason = "used by some fields only")]
             use super::*;
             #[doc = concat!("Identifies the `", stringify!($name), "` field.")]
+            #[derive(Debug)]
             pub struct Marker;
             impl $crate::Field<$state, $value> for Marker {
                 fn property<I: Copy>(id: I) -> $crate::Property<I, $state, $value> {

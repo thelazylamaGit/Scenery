@@ -56,6 +56,7 @@ pub type Error = zgui::Error;
 
 /// An editor window for a [`Movie`]. Playback runs for the movie's
 /// duration.
+#[derive(Debug)]
 pub struct Window {
     title: &'static str,
     canvas: Size,

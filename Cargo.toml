@@ -50,6 +50,9 @@ symphonia = { version = "0.6.1", features = ["mp3"] }
 cpal = "0.18.2"
 rtrb = "0.4.1"
 
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+
 [workspace.lints.clippy]
 redundant_type_annotations = "warn"
 

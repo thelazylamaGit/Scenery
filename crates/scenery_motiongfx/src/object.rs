@@ -29,6 +29,18 @@ pub struct ObjectDefinition<T: Insert<Scene<M>>, M> {
         Register<T, M>,
     )>,
 }
+impl<T: Insert<Scene<M>>, M> std::fmt::Debug
+    for ObjectDefinition<T, M>
+{
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("ObjectDefinition")
+            .field("bindings", &self.bindings.len())
+            .finish_non_exhaustive()
+    }
+}
 impl<T: Insert<Scene<M>> + Clone, M> Clone
     for ObjectDefinition<T, M>
 {

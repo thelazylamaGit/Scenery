@@ -165,13 +165,13 @@ impl<M> std::fmt::Debug for Animation<M> {
 /// Timing of a single change: a tween or a spring, plus where the change
 /// was written (for errors). Unset tween values fall back to the scene
 /// defaults when the animation is compiled.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Timing {
     motion: Motion,
     location: &'static Location<'static>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum Motion {
     Tween {
         over: Option<Duration>,
@@ -228,6 +228,7 @@ pub trait Step<M>: Send + Sync + 'static {
 
 /// The property a change returns with [`Animation::back`], so a property
 /// changed several times inside one animation returns once.
+#[derive(Debug)]
 pub struct ReturnKey(PropertyKey);
 
 impl ReturnKey {
@@ -786,6 +787,23 @@ pub enum Change<T, F> {
     With(F),
     /// From a value to the one at the change's start: an entrance.
     From(T),
+}
+
+impl<T: std::fmt::Debug, F> std::fmt::Debug for Change<T, F> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        match self {
+            Self::To(value) => {
+                f.debug_tuple("To").field(value).finish()
+            }
+            Self::With(_) => f.write_str("With(..)"),
+            Self::From(value) => {
+                f.debug_tuple("From").field(value).finish()
+            }
+        }
+    }
 }
 
 /// The calculation type of a change to a fixed value, which has none.

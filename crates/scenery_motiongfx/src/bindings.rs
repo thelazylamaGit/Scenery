@@ -106,6 +106,17 @@ pub(crate) struct PropertyKey {
     source: TypeId,
     path: &'static str,
 }
+impl std::fmt::Debug for PropertyKey {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("PropertyKey")
+            .field("subject", &self.subject.describe())
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
 fn paths_overlap(a: &str, b: &str) -> bool {
     let (short, long) =
         if a.len() <= b.len() { (a, b) } else { (b, a) };
@@ -322,9 +333,9 @@ impl PropertyKey {
 
 /// What a binding source reads, so the plan can order bindings.
 #[doc(hidden)]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct BindingDependency(Dependency);
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum Dependency {
     Property(PropertyKey),
     Computed {
@@ -355,6 +366,16 @@ impl BindingDependency {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct DerivedValues(Vec<Option<Box<dyn Any + Send + Sync>>>);
+impl std::fmt::Debug for DerivedValues {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("DerivedValues")
+            .field("len", &self.0.len())
+            .finish_non_exhaustive()
+    }
+}
 
 /// A registered source a binding reads while sampling: a property, a
 /// computed value's [`ComputedSlot`], or a tuple of up to five of these.
@@ -409,6 +430,17 @@ pub struct ComputedSlot<T> {
     marker: PhantomData<fn() -> T>,
 }
 impl<T> Copy for ComputedSlot<T> {}
+impl<T> std::fmt::Debug for ComputedSlot<T> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("ComputedSlot")
+            .field("plan", &self.plan)
+            .field("index", &self.index)
+            .finish()
+    }
+}
 impl<T> Clone for ComputedSlot<T> {
     fn clone(&self) -> Self {
         *self

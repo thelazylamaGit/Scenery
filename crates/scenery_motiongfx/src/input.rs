@@ -33,6 +33,27 @@ impl<M, T: Clone> Clone for Input<M, T> {
         }
     }
 }
+impl<M, T: std::fmt::Debug> std::fmt::Debug for Input<M, T> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        match self {
+            Self::Fixed(v) => {
+                f.debug_tuple("Fixed").field(v).finish()
+            }
+            Self::Signal(v) => {
+                f.debug_tuple("Signal").field(v).finish()
+            }
+            Self::Computed(v) => {
+                f.debug_tuple("Computed").field(v).finish()
+            }
+            Self::Reader(v) => {
+                f.debug_tuple("Reader").field(v).finish()
+            }
+        }
+    }
+}
 impl<M, T> Input<M, T> {
     /// The value, if this input is fixed.
     pub fn as_fixed(&self) -> Option<&T> {
@@ -78,6 +99,14 @@ where
 pub struct Reader<M, T> {
     register: Arc<Register<M, T>>,
 }
+impl<M, T> std::fmt::Debug for Reader<M, T> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("Reader").finish_non_exhaustive()
+    }
+}
 impl<M, T> Clone for Reader<M, T> {
     fn clone(&self) -> Self {
         Self {
@@ -95,6 +124,16 @@ type Register<M, T> = dyn Fn(
 pub struct PreparedReader<M, T> {
     reader: Arc<dyn MappedRead<M, T>>,
     dependencies: Vec<BindingDependency>,
+}
+impl<M, T> std::fmt::Debug for PreparedReader<M, T> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("PreparedReader")
+            .field("dependencies", &self.dependencies)
+            .finish_non_exhaustive()
+    }
 }
 impl<M, T> Clone for PreparedReader<M, T> {
     fn clone(&self) -> Self {
@@ -212,6 +251,27 @@ pub enum PreparedInput<M, T> {
     Signal(Property<crate::SignalId, T, T>),
     Computed(crate::bindings::ComputedSlot<T>),
     Reader(PreparedReader<M, T>),
+}
+impl<M, T: std::fmt::Debug> std::fmt::Debug for PreparedInput<M, T> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        match self {
+            Self::Fixed(v) => {
+                f.debug_tuple("Fixed").field(v).finish()
+            }
+            Self::Signal(v) => {
+                f.debug_tuple("Signal").field(v).finish()
+            }
+            Self::Computed(v) => {
+                f.debug_tuple("Computed").field(v).finish()
+            }
+            Self::Reader(v) => {
+                f.debug_tuple("Reader").field(v).finish()
+            }
+        }
+    }
 }
 impl<M, T: Clone> Clone for PreparedInput<M, T> {
     fn clone(&self) -> Self {

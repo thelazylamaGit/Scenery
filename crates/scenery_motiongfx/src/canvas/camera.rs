@@ -29,6 +29,7 @@ type CameraKind = scenery_2d::Camera;
 /// assert_eq!(compiled.model().camera(), Some(camera.id()));
 /// assert_eq!(compiled[camera.scale()], 1.0);
 /// ```
+#[derive(Debug)]
 pub enum Camera {}
 
 impl Node2d for Camera {

@@ -84,6 +84,7 @@ pub struct PlaybackState {
 
 /// The preview clock. It doesn't read the system clock: the caller
 /// advances it, which keeps it testable.
+#[derive(Debug)]
 pub struct Playback {
     config: PlaybackConfig,
     phase: f64,
