@@ -1,0 +1,117 @@
+# Charts: plan
+
+Status: planned 2026-12-06. Nothing implemented yet; tick steps off below
+as they land.
+
+The goal is D3-level charting on the canvas: scales, nice ticks, line and
+area builders, axes whose domains animate, and contextual zoom. The
+reference case is a stock-history chart (the NVDA scene, written for
+Canvas Commons with D3): 1,441 weekly samples drawn on as a line over a
+gradient area, then zoomed into a year and back out, with calendar and
+price ticks that move, enter and leave with the zoom. Porting it is the
+last step and the test of the whole plan.
+
+## Decisions
+
+- **Math is pure; wiring is signals.** Scales, tick selection, curve
+  builders, zoom paths and extent fitting are plain functions and `Copy`
+  values with no scene types, tested against D3's outputs. Scenes connect
+  them with ordinary signals and `computed`, so every animated value stays
+  visible and can be eased, sprung or chained like any other.
+- **No `zoom_to` animation.** A zoom is one `progress` signal, a
+  `ZoomPath` (van Wijk–Nuij) for the x domain, and a ceiling fitted against
+  the whole path for y. The ceiling depends on progress, not on the
+  current domain (it looks ahead so it doesn't chase each new local
+  maximum), so a helper would hide nothing but the signal. Revisit if
+  multi-leg zooms keep repeating the same lines.
+
+  ```rust
+  let progress = signal(0.0);
+  let path = ZoomPath::new(full, focus);
+  let ceiling = fit_ceiling(&series, &path, 0.13);
+  let x_domain = progress.map(move |p| path.at(p));
+  let y_top = progress.map(move |p| ceiling.at(p));
+  ```
+
+- **Fixed or animated domains through one API.** An `Axis` whose domain
+  is fixed builds its geometry once, as `Axes` does today. A domain from a
+  signal rebuilds through `bind_mut`, only when the domain changes, into
+  reused buffers. The input's type picks the path; static plots pay
+  nothing for animation.
+- **Ticks are planned, not spawned.** For an animated domain the axis
+  samples the domain's path at compile time, collects every tick key that
+  appears, and creates one label and grid line per key. Opacity is computed
+  from time, with `active(false)` when off screen. Seeking stays exact and
+  nothing is created while sampling.
+- **Gradients are a fill, stored beside the row.** `Paint::fill` becomes
+  `Option<Fill<'a>>`, either `Solid(Color)` or `Gradient(&'a Gradient)`,
+  so `Paint` stays `Copy`. A node's gradient lives in a side table keyed
+  by node, so solid-colour rows don't grow. Vello and Vello CPU take it as
+  a brush. The wgpu backend sends gradient-filled items to Vello, as it
+  already does for every path; instanced gradients (stops in a storage
+  buffer, an index per instance, as Skia's Graphite does) come later, and
+  only if measured.
+- **The plot area is a general group clip.** `Group::clip(rect)`, an
+  animatable rectangle, also stored in a side table. Charts turn it on, but
+  it is not chart-specific: code windows and wipes use it too. A draw-on is
+  a clip whose width animates, which reveals the line and its area
+  together. The sink gains `push_clip`/`pop_clip`. Vello uses a clip layer.
+  The wgpu backend uses a scissor rectangle for instanced runs when the
+  clip is axis-aligned on screen, and Vello otherwise.
+- **Clip for edges, culling for cost.** The clip keeps joins and stroke
+  width from spilling past the plot. Line and area builders separately
+  process only the visible window (binary search, interpolated end
+  points), so a zoomed view doesn't rebuild the whole series.
+
+## Steps
+
+Each step is one or more focused commits, verified on its own. Estimated
+sizes are lines of Rust (code / tests), before writing.
+
+1. [ ] **Filled paths** (~60 / 60). A `fill` on `scenery_2d::Path` and its
+   canvas builder. `Sink::path` already takes a fill.
+2. [ ] **Gradient fills** (~200 / 100). `Fill` in `scenery_render`, the
+   side table in `scenery_2d`, a `gradient` setter on filled kinds, linear
+   and radial. Vello, Vello CPU and the display list support it; wgpu sends
+   it to Vello. Decide how opacity applies: multiply stops into a reused
+   scratch gradient, or a layer alpha.
+3. [ ] **Group clip** (~350 / 150). Side table, an animatable `clip` field,
+   `push_clip`/`pop_clip` through the sink, display list and every backend.
+   In the wgpu backend, a clip that spans instanced and Vello runs must
+   apply to both.
+4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,
+   `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
+   `tickIncrement`, and number formatting by closure plus a few presets
+   (currency, SI, percent). Ticks are written into a caller's `Vec`.
+5. [ ] **Line and area builders** (~300 / 200). Linear, monotone (moved
+   from `Axes::smooth_line`), step and natural curves; `defined` gaps; an
+   area between a baseline and a top; refilling an existing `BezPath`.
+6. [ ] **Series helpers** (~150 / 120). Visible window with interpolated
+   ends, extent over a range, min-max decimation per pixel column (M4)
+   for series much longer than the plot is wide.
+7. [ ] **`Axis` and `Plot`, fixed domains** (~350 / 150). `Axis` holds a
+   scale, a side, ticks and a formatter, and builds one path for grid lines
+   and one for tick marks, plus labels. `Plot` sizes and clips the area.
+   `Axes` becomes the two-line convenience over two `Axis` values.
+8. [ ] **Time scale** (~450 / 250), behind a `time` feature using `jiff`.
+   UTC calendar ticks (year, quarter, month, week, day, hour) and D3's
+   multi-scale labels (`2007`, `Mar 2007`, `14 Mar`).
+9. [ ] **Animated domains and planned ticks** (~250 / 150). Domains from
+   signals, rebuilt through `bind_mut`; the enter/exit tick planner.
+10. [ ] **Zoom** (~150 / 120). `ZoomPath` (van Wijk–Nuij) for 1D domains
+    and 2D views, so the camera can use it; `fit_ceiling` for a moving
+    window. Update the `camera_zoom` example.
+11. [ ] **Stock chart example**. Port the NVDA scene to
+    `vello_winit_example` and compare frames with the Canvas Commons
+    render. It should come to about 150–200 lines.
+
+About 2,900 lines of code and 1,650 of tests in all; roughly 250 lines of
+today's `axes.rs` move rather than grow. Steps 1–3 are independent of
+4–6, which can be done in parallel with them. Step 7 needs 4 and 5; 9
+needs 7; 11 needs everything.
+
+## Later
+
+Band and point scales with bar builders, legends, pie and donut charts
+(the wedge geometry exists), instanced gradients, scene controls in
+`zgui_editor`.
