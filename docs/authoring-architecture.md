@@ -55,6 +55,13 @@ crate; further splits should have concrete responsibilities.
 
 Implementation entry points:
 
+Animated chart axes use a private post-bake compile pass to sample their
+scale sources through the existing timeline and bindings, then create
+retained tick nodes and label layouts. Playback projects those nodes
+through the current scales and applies planned presence; it never creates
+tick objects. `prepare_with` remains the earlier pre-timeline setup hook.
+See [charts.md](charts.md) for the policy and source comparison.
+
 - [Standalone source descriptions](../crates/scenery_motiongfx/src/source.rs),
   [signals and storage](../crates/scenery_motiongfx/src/signals.rs), and
   [prepared dependency evaluation](../crates/scenery_motiongfx/src/bindings.rs).

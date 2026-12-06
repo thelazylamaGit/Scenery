@@ -306,6 +306,7 @@ fn resolve_cues(
     (markers.into_boxed_slice(), events.into_boxed_slice())
 }
 type Prepare<M> = Box<dyn FnOnce(&mut Scene<M>) + Send + Sync>;
+type Plan<M> = Box<dyn FnOnce(&mut CompiledScene<M>) + Send + Sync>;
 /// Writes a value into a `bind_mut`'s objects, made by
 /// [`BindMutTargets::writer`].
 pub type BindMutWriter<M, V> =
@@ -345,6 +346,7 @@ pub struct Scene<M> {
     world: World<M>,
     bindings: BindingPlan<World<M>>,
     preparation: Vec<(TypeId, Prepare<M>)>,
+    planning: Vec<Plan<M>>,
     defaults: crate::AnimationDefaults,
     simulations: Vec<Box<dyn Stepper<M>>>,
     simulation_rate: u32,
@@ -372,6 +374,7 @@ impl<M: 'static> Scene<M> {
             },
             bindings: BindingPlan::default(),
             preparation: Vec::new(),
+            planning: Vec::new(),
             defaults: crate::AnimationDefaults::default(),
             simulations: Vec::new(),
             simulation_rate: DEFAULT_RATE,
@@ -565,6 +568,44 @@ impl<M: 'static> Scene<M> {
             source.register(&mut self.world, &mut self.bindings);
         self.bindings.bind(destination, source, calculate);
     }
+
+    pub(crate) fn bind_world<S, F>(
+        &mut self,
+        targets: Vec<crate::BindingDependency>,
+        source: S,
+        write: F,
+    ) where
+        S: Source<World<M>>,
+        F: FnMut(&mut World<M>, S::Value) + ThreadSafe,
+    {
+        let source =
+            source.register(&mut self.world, &mut self.bindings);
+        self.bindings.bind_mut(targets, source, write);
+    }
+
+    // Plan retained objects from the actual baked timeline, including easing,
+    // holds and springs. Ordinary scenes keep the single-sample compile path.
+    pub(crate) fn plan_source<S, F>(&mut self, source: S, finish: F)
+    where
+        S: Source<World<M>>,
+        F: FnOnce(&mut M, Vec<(Duration, S::Value)>) + ThreadSafe,
+    {
+        let source =
+            source.register(&mut self.world, &mut self.bindings);
+        self.planning.push(Box::new(move |compiled| {
+            let duration = compiled.duration();
+            let steps = if duration.is_zero() { 0 } else { (duration.as_secs_f64() * 120.0).ceil().clamp(120.0, 2400.0) as u32 };
+            let mut samples = Vec::with_capacity(steps as usize + 1);
+            for index in 0..=steps {
+                let time = if steps == 0 { Duration::ZERO } else { duration.mul_f64(f64::from(index) / f64::from(steps)) };
+                compiled.sample(time);
+                let value = compiled.bindings.read_source(&compiled.world, &source)
+                    .expect("planning source was validated with the scene's bindings");
+                samples.push((time, value));
+            }
+            finish(compiled.model_mut(), samples);
+        }));
+    }
     /// Like [`bind`](Self::bind), but `write` gets mutable access to whole
     /// objects: `targets` is one handle, or a tuple or array of them. Use
     /// it to change several objects from one calculation, or to change one
@@ -687,6 +728,12 @@ impl<M: 'static> Scene<M> {
         };
         animation
             .run_simulations(self.simulations, self.simulation_rate);
+        if !self.planning.is_empty() {
+            for plan in self.planning {
+                plan(&mut animation);
+            }
+            animation.bindings.invalidate();
+        }
         animation.sample(Duration::ZERO);
         Ok(animation)
     }

@@ -1,0 +1,938 @@
+//! Charts driven by sources, with retained ticks planned from the baked timeline.
+
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+
+use scenery_2d::{Insert, NodeId};
+use scenery_chart::{AreaPoint, Curve, Lines, Scale, Series};
+
+use super::{
+    Axis, BezPath, Color, Group, Handle, Model2d, Object, Path, Plot,
+    Point, Rect, Text,
+};
+use crate::{BindingDependency, Computed, Scene, Source, World};
+
+impl<X, Y> Plot<X, Y>
+where
+    X: Scale + Clone + PartialEq + Send + Sync + 'static,
+    Y: Scale + Clone + PartialEq + Send + Sync + 'static,
+{
+    /// Follows a source of plots, rebuilding paths only when its scales change.
+    pub fn follow<M: Model2d>(
+        source: impl Source<World<M>, Value = Self>,
+    ) -> AnimatedPlot<X, Y, M> {
+        AnimatedPlot {
+            source: crate::computed(source, std::convert::identity),
+        }
+    }
+}
+
+/// A source of plots whose paths follow its current scales in fixed canvas coordinates.
+#[derive(Debug)]
+pub struct AnimatedPlot<X, Y, M: Model2d = scenery_2d::World> {
+    source: Computed<World<M>, Plot<X, Y>>,
+}
+
+impl<X, Y, M> AnimatedPlot<X, Y, M>
+where
+    X: Scale + Clone + PartialEq + Send + Sync + 'static,
+    Y: Scale + Clone + PartialEq + Send + Sync + 'static,
+    M: Model2d,
+{
+    /// A line through the visible window of ordered samples, with fixed stroke width.
+    ///
+    /// # Panics
+    /// If sample x coordinates are not in increasing order.
+    #[track_caller]
+    pub fn line(
+        &self,
+        points: impl Into<Arc<[Point]>>,
+        curve: Curve,
+    ) -> Object<Path, M> {
+        self.path(points.into(), curve, None)
+    }
+
+    /// An area from ordered samples down to `baseline`, clipped by the caller's group.
+    ///
+    /// # Panics
+    /// If sample x coordinates are not in increasing order.
+    #[track_caller]
+    pub fn area(
+        &self,
+        points: impl Into<Arc<[Point]>>,
+        baseline: f64,
+        curve: Curve,
+    ) -> Object<Path, M> {
+        self.path(points.into(), curve, Some(baseline))
+    }
+
+    #[track_caller]
+    fn path(
+        &self,
+        points: Arc<[Point]>,
+        curve: Curve,
+        baseline: Option<f64>,
+    ) -> Object<Path, M> {
+        let _ = Series::new(&points);
+        let source = self.source.clone();
+        let mut object = Path::from_bez_path(BezPath::new());
+        object.on_insert(
+            motiongfx::path!(scenery_2d::Path.geometry)
+                .field
+                .untyped(),
+            move |scene, handle| {
+                let points = points.clone();
+                let mut lines = Lines::new(curve);
+                scene.bind_world(
+                    vec![BindingDependency::object::<
+                        _,
+                        scenery_2d::Path,
+                    >(handle.id())],
+                    &source,
+                    move |world, plot| {
+                        let data = Series::new(&points);
+                        let (a, b) = plot.x().domain();
+                        let window =
+                            data.window((a.min(b), a.max(b)));
+                        let path = Arc::make_mut(
+                            &mut world
+                                .model_mut()
+                                .canvas_mut()
+                                .get_mut(handle.id())
+                                .expect("chart path exists")
+                                .geometry,
+                        );
+                        if let Some(baseline) = baseline {
+                            let base = plot.y().map(baseline);
+                            lines.area(
+                                window.map(|p| {
+                                    AreaPoint::vertical(
+                                        plot.x().map(p.x),
+                                        plot.y().map(p.y),
+                                        base,
+                                    )
+                                }),
+                                path,
+                            );
+                        } else {
+                            lines.line(
+                                window.map(|p| plot.point(p.x, p.y)),
+                                path,
+                            );
+                        }
+                    },
+                );
+            },
+        );
+        object
+    }
+}
+
+/// A planned tick's current position-independent styling inputs.
+#[derive(Clone, Copy, Debug)]
+pub struct Tick<'a> {
+    /// The tick's data value.
+    pub value: f64,
+    /// Its label, laid out once for this value/label identity.
+    pub label: &'a str,
+    /// Presence from zero to one, independent of playback history.
+    pub presence: f64,
+    /// The coarsest data interval at which this tick was selected during planning.
+    pub level: f64,
+    /// That interval's current spacing in canvas units.
+    pub spacing: f64,
+}
+
+/// Colours, stroke width and separate grid/label opacity for a tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TickLook {
+    grid: Color,
+    label: Color,
+    width: f64,
+    grid_opacity: f64,
+    label_opacity: f64,
+}
+impl Default for TickLook {
+    fn default() -> Self {
+        Self {
+            grid: Color::WHITE,
+            label: Color::WHITE,
+            width: 1.0,
+            grid_opacity: 1.0,
+            label_opacity: 1.0,
+        }
+    }
+}
+impl TickLook {
+    /// White one-unit lines and white labels at full opacity.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Grid and tick-mark colour.
+    #[must_use]
+    pub fn grid(self, grid: Color) -> Self {
+        Self { grid, ..self }
+    }
+    /// Label colour.
+    #[must_use]
+    pub fn label(self, label: Color) -> Self {
+        Self { label, ..self }
+    }
+    /// Grid and tick-mark stroke width in canvas units.
+    #[must_use]
+    pub fn width(self, width: f64) -> Self {
+        Self { width, ..self }
+    }
+    /// Both line and label opacity.
+    #[must_use]
+    pub fn opacity(self, opacity: f64) -> Self {
+        Self {
+            grid_opacity: opacity,
+            label_opacity: opacity,
+            ..self
+        }
+    }
+    /// Line opacity, independently of the labels.
+    #[must_use]
+    pub fn grid_opacity(self, grid_opacity: f64) -> Self {
+        Self {
+            grid_opacity,
+            ..self
+        }
+    }
+    /// Label opacity, independently of the lines.
+    #[must_use]
+    pub fn label_opacity(self, label_opacity: f64) -> Self {
+        Self {
+            label_opacity,
+            ..self
+        }
+    }
+}
+
+type Formatter<S> =
+    Arc<dyn Fn(&S, &[f64]) -> <S as Scale>::Format + Send + Sync>;
+type Look = Arc<dyn for<'a> Fn(Tick<'a>) -> TickLook + Send + Sync>;
+
+/// An animated axis whose tick objects are created during scene compilation.
+///
+/// Add it like an object. It returns a group handle for moving or fading the
+/// whole axis; tick fonts and stroke widths remain in canvas units.
+pub struct AnimatedAxis<S: Scale, M: Model2d = scenery_2d::World> {
+    axis: Axis<S>,
+    source: Computed<World<M>, S>,
+    margin: f64,
+    filter: Option<Arc<dyn Fn(f64) -> bool + Send + Sync>>,
+    format: Option<Formatter<S>>,
+    look: Look,
+    fade: Duration,
+    density: Option<(f64, f64)>,
+    grid_clip: Option<Rect>,
+    labels_clip: Option<Rect>,
+    family: Arc<str>,
+}
+
+impl<S: Scale, M: Model2d> std::fmt::Debug for AnimatedAxis<S, M> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("AnimatedAxis")
+            .field("margin", &self.margin)
+            .field("fade", &self.fade)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<S> Axis<S>
+where
+    S: Scale + Clone + PartialEq + Send + Sync + 'static,
+    S::Format: Clone + Send + Sync + 'static,
+{
+    /// Follows `scale`, planning keyed tick lifetimes from its baked animation.
+    ///
+    /// The axis adds grid lines, tick marks and labels. Add its static
+    /// [`line`](Axis::line) separately if a domain edge is wanted.
+    ///
+    /// # Examples
+    /// ```
+    /// use scenery_chart::Linear;
+    /// use scenery_motiongfx::{Animate, signal};
+    /// use scenery_motiongfx::canvas::{Axis, Scene, Side};
+    /// let high = signal(100.0);
+    /// let scale = high.map(|high| Linear::new((0.0, high), (0.0, 400.0)));
+    /// let mut scene = Scene::new();
+    /// scene.add(Axis::new(Linear::new((0.0, 100.0), (0.0, 400.0)), Side::Left)
+    ///     .ticks(5.0).follow(&scale));
+    /// let _compiled = scene.compile([high.to(200.0)]);
+    /// ```
+    pub fn follow<M: Model2d>(
+        self,
+        scale: impl Source<World<M>, Value = S>,
+    ) -> AnimatedAxis<S, M> {
+        AnimatedAxis {
+            axis: self,
+            source: crate::computed(scale, std::convert::identity),
+            margin: 0.0,
+            filter: None,
+            format: None,
+            look: Arc::new(|tick| {
+                TickLook::new().opacity(tick.presence)
+            }),
+            fade: Duration::from_millis(220),
+            density: None,
+            grid_clip: None,
+            labels_clip: None,
+            family: "Fira Sans".into(),
+        }
+    }
+}
+
+impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
+    /// Excludes ticks within `margin` canvas units of either range edge.
+    ///
+    /// # Panics
+    /// If the margin is negative or not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn margin(self, margin: f64) -> Self {
+        assert!(
+            margin.is_finite() && margin >= 0.0,
+            "tick margin must be finite and nonnegative, got {margin}"
+        );
+        Self { margin, ..self }
+    }
+    /// Keeps only values accepted by `filter`, such as positive price ticks.
+    #[must_use]
+    pub fn filter(
+        self,
+        filter: impl Fn(f64) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            filter: Some(Arc::new(filter)),
+            ..self
+        }
+    }
+    /// Chooses a format from the current scale and its selected tick values.
+    #[must_use]
+    pub fn format_with(
+        self,
+        format: impl Fn(&S, &[f64]) -> S::Format + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            format: Some(Arc::new(format)),
+            ..self
+        }
+    }
+    /// Styles each retained tick from its current presence, level and spacing.
+    #[must_use]
+    pub fn look(
+        self,
+        look: impl for<'a> Fn(Tick<'a>) -> TickLook
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self {
+            look: Arc::new(look),
+            ..self
+        }
+    }
+    /// Half-duration of a fade around entry/exit, 220 milliseconds by default.
+    #[must_use]
+    pub fn fade(self, fade: Duration) -> Self {
+        Self { fade, ..self }
+    }
+    /// Uses spacing-based presence: zero at `hidden`, full at `visible` canvas units.
+    ///
+    /// # Panics
+    /// If the thresholds are not finite, nonnegative and increasing.
+    #[must_use]
+    #[track_caller]
+    pub fn density(self, hidden: f64, visible: f64) -> Self {
+        assert!(
+            hidden.is_finite()
+                && visible.is_finite()
+                && hidden >= 0.0
+                && visible > hidden,
+            "density thresholds must increase, got {hidden}..{visible}"
+        );
+        Self {
+            density: Some((hidden, visible)),
+            ..self
+        }
+    }
+    /// Clips grid lines in the axis group's own coordinates.
+    #[must_use]
+    pub fn grid_clip(self, grid_clip: Rect) -> Self {
+        Self {
+            grid_clip: Some(grid_clip),
+            ..self
+        }
+    }
+    /// Clips labels separately, for a date or price strip beside the plot.
+    #[must_use]
+    pub fn labels_clip(self, labels_clip: Rect) -> Self {
+        Self {
+            labels_clip: Some(labels_clip),
+            ..self
+        }
+    }
+    /// Font family used for the pre-laid-out labels.
+    #[must_use]
+    pub fn font_family(self, family: impl Into<Arc<str>>) -> Self {
+        Self {
+            family: family.into(),
+            ..self
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Span {
+    start: f64,
+    end: f64,
+}
+
+#[derive(Debug)]
+struct PlannedTicks {
+    tracks: Vec<Track>,
+    duration: f64,
+}
+
+fn timed_presence(
+    spans: &[Span],
+    time: f64,
+    duration: f64,
+    fade: f64,
+) -> f64 {
+    if time <= 0.0 {
+        return f64::from(
+            spans.iter().any(|span| span.start == f64::NEG_INFINITY),
+        );
+    }
+    if time >= duration {
+        return f64::from(
+            spans.iter().any(|span| span.end == f64::INFINITY),
+        );
+    }
+    let fade = fade.min(duration / 4.0);
+    spans
+        .iter()
+        .map(|span| {
+            let enter_start = (span.start - fade).max(0.0);
+            let enter_end = (span.start + fade).min(duration);
+            let exit_start = (span.end - fade).max(0.0);
+            let exit_end = (span.end + fade).min(duration);
+            let enter = if span.start.is_infinite() {
+                1.0
+            } else {
+                smooth(
+                    (time - enter_start)
+                        / (enter_end - enter_start).max(1e-9),
+                )
+            };
+            let exit = if span.end.is_infinite() {
+                1.0
+            } else {
+                1.0 - smooth(
+                    (time - exit_start)
+                        / (exit_end - exit_start).max(1e-9),
+                )
+            };
+            enter * exit
+        })
+        .fold(0.0, f64::max)
+}
+#[derive(Debug)]
+struct Track {
+    value: f64,
+    label: Arc<str>,
+    level: f64,
+    spans: Vec<Span>,
+    grid: Option<scenery_2d::Id<scenery_2d::Path>>,
+    mark: Option<scenery_2d::Id<scenery_2d::Path>>,
+    text: Option<scenery_2d::Id<scenery_2d::Text>>,
+}
+
+impl<S, M> Insert<Scene<M>> for AnimatedAxis<S, M>
+where
+    S: Scale + Clone + PartialEq + Send + Sync + 'static,
+    S::Format: Clone + Send + Sync + 'static,
+    M: Model2d,
+{
+    type Output = Handle<Group>;
+    fn insert(
+        self,
+        scene: &mut Scene<M>,
+        parent: Option<NodeId>,
+    ) -> Self::Output {
+        let root = Group::new().insert(scene, parent);
+        let grid = scene.add_to(root, Group::new());
+        let labels = scene.add_to(root, Group::new());
+        if let Some(rect) = self.grid_clip {
+            scene
+                .model_mut()
+                .canvas_mut()
+                .set_clip(grid, Some(scenery_2d::Clip::new(rect)));
+        }
+        if let Some(rect) = self.labels_clip {
+            scene
+                .model_mut()
+                .canvas_mut()
+                .set_clip(labels, Some(scenery_2d::Clip::new(rect)));
+        }
+        let planned: Arc<OnceLock<PlannedTicks>> =
+            Arc::new(OnceLock::new());
+        let output = planned.clone();
+        let source = self.source.clone();
+        let axis = self.axis.clone();
+        let fade = self.fade.as_secs_f64();
+        let density = self.density;
+        let look = self.look;
+        scene.bind_world(
+            vec![BindingDependency::object::<_, scenery_2d::Group>(
+                root.id(),
+            )],
+            (&source, scene.time()),
+            move |world, (scale, time)| {
+                let Some(plan) = output.get() else { return };
+                let world = world.model_mut().canvas_mut();
+                let (a, b) = scale.range();
+                for track in &plan.tracks {
+                    let along = scale.map(track.value);
+                    let spacing = (scale
+                        .map(track.value + track.level)
+                        - along)
+                        .abs();
+                    let presence = if let Some((hidden, visible)) =
+                        density
+                    {
+                        smooth(
+                            (spacing - hidden) / (visible - hidden),
+                        )
+                    } else {
+                        timed_presence(
+                            &track.spans,
+                            time.as_secs_f64(),
+                            plan.duration,
+                            fade,
+                        )
+                    };
+                    let active = presence > 0.00001
+                        && along >= a.min(b)
+                        && along <= a.max(b);
+                    let style = look(Tick {
+                        value: track.value,
+                        label: &track.label,
+                        presence,
+                        level: track.level,
+                        spacing,
+                    });
+                    for (id, opacity) in [
+                        (
+                            track.grid.map(NodeId::from),
+                            style.grid_opacity,
+                        ),
+                        (
+                            track.mark.map(NodeId::from),
+                            style.grid_opacity,
+                        ),
+                        (
+                            track.text.map(NodeId::from),
+                            style.label_opacity,
+                        ),
+                    ] {
+                        if let Some(id) = id {
+                            let visible = active && opacity > 0.0;
+                            if world.active(id) != Some(&visible) {
+                                world.set_active(id, visible);
+                            }
+                            if !visible {
+                                continue;
+                            }
+                            *world
+                                .opacity_mut(id)
+                                .expect("tick exists") = opacity;
+                            let position = if Some(id)
+                                == track.text.map(NodeId::from)
+                            {
+                                axis.label_position(along).0
+                            } else {
+                                axis.point(along, 0.0)
+                            };
+                            world
+                                .transform_mut(id)
+                                .expect("tick exists")
+                                .position = position;
+                        }
+                    }
+                    if active {
+                        for id in [track.grid, track.mark]
+                            .into_iter()
+                            .flatten()
+                        {
+                            if world.active(id) == Some(&true)
+                                && world.get(id).is_some_and(|path| {
+                                    path.stroke != style.grid
+                                        || path.stroke_width
+                                            != style.width
+                                })
+                            {
+                                let path = world
+                                    .get_mut(id)
+                                    .expect("tick exists");
+                                path.stroke = style.grid;
+                                path.stroke_width = style.width;
+                            }
+                        }
+                        if let Some(id) = track.text
+                            && world.active(id) == Some(&true)
+                            && world.get(id).is_some_and(|text| {
+                                text.fill != style.label
+                            })
+                        {
+                            world
+                                .get_mut(id)
+                                .expect("tick exists")
+                                .fill = style.label;
+                        }
+                    }
+                }
+            },
+        );
+        let axis = self.axis;
+        let formatter = self.format;
+        let filter = self.filter;
+        let margin = self.margin;
+        let family = self.family;
+        scene.plan_source(source, move |model, samples| {
+            let duration = samples
+                .last()
+                .map_or(0.0, |(time, _)| time.as_secs_f64());
+            let mut tracks: Vec<Track> = Vec::new();
+            let mut previous = Vec::new();
+            let mut ticks = Vec::new();
+            let mut texts = Vec::new();
+            for (time, scale) in samples {
+                scale.ticks(axis.count, &mut ticks);
+                let level = ticks
+                    .windows(2)
+                    .map(|p| (p[1] - p[0]).abs())
+                    .find(|step| *step > 0.0)
+                    .unwrap_or_else(|| {
+                        let (a, b) = scale.domain();
+                        (b - a).abs()
+                    });
+                let format = formatter.as_ref().map_or_else(
+                    || axis.format.clone(),
+                    |f| f(&scale, &ticks),
+                );
+                scale.tick_labels(
+                    axis.count, &format, &ticks, &mut texts,
+                );
+                let (a, b) = scale.range();
+                let mut current = Vec::new();
+                for (&value, text) in ticks.iter().zip(&texts) {
+                    let position = scale.map(value);
+                    if text.is_empty()
+                        || position < a.min(b) + margin
+                        || position > a.max(b) - margin
+                        || filter.as_ref().is_some_and(|f| !f(value))
+                    {
+                        continue;
+                    }
+                    let index = tracks
+                        .iter()
+                        .position(|t| {
+                            t.value == value
+                                && t.label.as_ref() == text
+                        })
+                        .unwrap_or_else(|| {
+                            tracks.push(Track {
+                                value,
+                                label: text.as_str().into(),
+                                level,
+                                spans: Vec::new(),
+                                grid: None,
+                                mark: None,
+                                text: None,
+                            });
+                            tracks.len() - 1
+                        });
+                    tracks[index].level =
+                        tracks[index].level.max(level);
+                    if !previous.contains(&index) {
+                        tracks[index].spans.push(Span {
+                            start: if time.is_zero() {
+                                f64::NEG_INFINITY
+                            } else {
+                                time.as_secs_f64()
+                            },
+                            end: f64::INFINITY,
+                        });
+                    }
+                    current.push(index);
+                }
+                for &index in &previous {
+                    if !current.contains(&index) {
+                        tracks[index]
+                            .spans
+                            .last_mut()
+                            .expect("selected tick has a span")
+                            .end = time.as_secs_f64();
+                    }
+                }
+                previous = current;
+            }
+            let world = model.canvas_mut();
+            if density.is_some() {
+                // Density is a function of the current scale, with one stable,
+                // coarsest label per value when formats change along the path.
+                tracks.sort_by(|a, b| {
+                    a.value
+                        .total_cmp(&b.value)
+                        .then(b.level.total_cmp(&a.level))
+                });
+                tracks.dedup_by(|a, b| a.value == b.value);
+            }
+            for track in &mut tracks {
+                let mut path = BezPath::new();
+                path.move_to(axis.point(0.0, axis.across.0));
+                path.line_to(axis.point(0.0, axis.across.1));
+                track.grid = Some(world.add_to(
+                    grid,
+                    scenery_2d::Path::new(path).active(false),
+                ));
+                if axis.tick_size != 0.0 {
+                    let mut path = BezPath::new();
+                    path.move_to(axis.point(0.0, axis.edge()));
+                    path.line_to(axis.point(
+                        0.0,
+                        axis.edge()
+                            + axis.outwards() * axis.tick_size,
+                    ));
+                    track.mark = Some(world.add_to(
+                        root,
+                        scenery_2d::Path::new(path).active(false),
+                    ));
+                }
+                let (_, align) = axis.label_position(0.0);
+                let text: Object<Text, M> =
+                    Text::new(track.label.clone())
+                        .font_size(axis.label_size)
+                        .font_family(family.clone())
+                        .align(align);
+                track.text = Some(world.add_to(
+                    labels,
+                    text.state().kind.clone().active(false),
+                ));
+            }
+            world.update();
+            planned
+                .set(PlannedTicks { tracks, duration })
+                .expect("axis is planned once");
+        });
+        root
+    }
+}
+
+fn smooth(value: f64) -> f64 {
+    let t = value.clamp(0.0, 1.0);
+    t * t * t * (10.0 + t * (-15.0 + 6.0 * t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Scene as CanvasScene, Side};
+    use super::*;
+    use crate::{Animate, signal, wait};
+    use motiongfx::prelude::{ease, s};
+    use scenery_chart::{Linear, NumberFormat};
+    use std::sync::Mutex;
+
+    #[test]
+    fn timed_ticks_follow_the_reference_and_keep_the_same_nodes_when_seeking()
+     {
+        let high = signal(100.0);
+        let scale =
+            high.map(|high| Linear::new((0.0, high), (0.0, 400.0)));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let output = seen.clone();
+        let mut scene = CanvasScene::new();
+        scene.add(
+            Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Left,
+            )
+            .ticks(400.0 / 110.0)
+            .format(NumberFormat::fixed().currency("$").trim())
+            .follow(&scale)
+            .margin(18.0)
+            .filter(|value| value > 0.0)
+            .look(move |tick| {
+                output
+                    .lock()
+                    .expect("test observer is not poisoned")
+                    .push((tick.value, tick.presence));
+                TickLook::new().opacity(tick.presence)
+            }),
+        );
+        let mut compiled = scene
+            .compile([high.to(200.0).over(s(2)).ease(ease::linear)]);
+        let count = compiled.model().len();
+        // nvidia-stock's planTicks(t => [0, 100+100*t], 'price', 400, 2), run in Node.
+        for (progress, expected) in [
+            (
+                0.0,
+                &[(20.0, 1.0), (40.0, 1.0), (60.0, 1.0), (80.0, 1.0)]
+                    [..],
+            ),
+            (
+                0.1,
+                &[
+                    (20.0, 0.8710781),
+                    (40.0, 0.8710781),
+                    (60.0, 0.8710781),
+                    (80.0, 0.8710781),
+                    (100.0, 0.7247925),
+                    (50.0, 0.1289219),
+                ][..],
+            ),
+            (
+                0.5,
+                &[(100.0, 1.0), (50.0, 1.0), (150.0, 0.042431)][..],
+            ),
+            (1.0, &[(50.0, 1.0), (100.0, 1.0), (150.0, 1.0)][..]),
+            (
+                0.1,
+                &[
+                    (20.0, 0.8710781),
+                    (40.0, 0.8710781),
+                    (60.0, 0.8710781),
+                    (80.0, 0.8710781),
+                    (100.0, 0.7247925),
+                    (50.0, 0.1289219),
+                ][..],
+            ),
+        ] {
+            compiled.sample(if progress == 0.0 {
+                s(2)
+            } else {
+                Duration::ZERO
+            });
+            seen.lock().expect("observer").clear();
+            compiled.sample(Duration::from_secs_f64(progress * 2.0));
+            let actual = seen.lock().expect("observer");
+            for &(value, presence) in expected {
+                let found = actual
+                    .iter()
+                    .find(|(v, _)| *v == value)
+                    .expect("reference tick was planned");
+                assert!(
+                    (found.1 - presence).abs() < 0.04,
+                    "at {progress}, tick {value}: {} vs {presence}",
+                    found.1
+                );
+            }
+            assert_eq!(
+                compiled.model().len(),
+                count,
+                "sampling must not create or remove ticks"
+            );
+        }
+    }
+
+    #[test]
+    fn animated_paths_cull_and_map_data_without_scaling_their_strokes()
+     {
+        let start = signal(0.0);
+        let plot = start.map(|left| {
+            Plot::new(
+                Linear::new((left, left + 1.0), (0.0, 100.0)),
+                Linear::new((0.0, 10.0), (0.0, 200.0)),
+            )
+        });
+        let plot = Plot::follow(&plot);
+        let points: Arc<[Point]> =
+            [(0.0, 0.0), (1.0, 10.0), (2.0, 5.0)]
+                .map(Point::from)
+                .into();
+        let mut scene = CanvasScene::new();
+        let line = scene.add(
+            plot.line(points.clone(), Curve::Linear)
+                .stroke(Color::WHITE, 3.0),
+        );
+        let area = scene.add(plot.area(points, 0.0, Curve::Linear));
+        let mut compiled = scene
+            .compile([start.to(1.0).over(s(1)).ease(ease::linear)]);
+        compiled.sample(Duration::from_millis(500));
+        assert_eq!(compiled[line].stroke_width, 3.0);
+        let elements = compiled[line].geometry.elements();
+        assert_eq!(
+            elements.first(),
+            Some(&kurbo::PathEl::MoveTo(Point::new(0.0, 100.0)))
+        );
+        assert_eq!(
+            elements.last(),
+            Some(&kurbo::PathEl::LineTo(Point::new(100.0, 150.0)))
+        );
+        assert_eq!(
+            compiled[area].geometry.elements().last(),
+            Some(&kurbo::PathEl::ClosePath)
+        );
+        let middle = (*compiled[line].geometry).clone();
+        compiled.sample(s(1));
+        compiled.sample(Duration::from_millis(500));
+        assert_eq!(compiled[line].geometry.as_ref(), &middle);
+    }
+
+    #[test]
+    fn density_presence_depends_on_the_scale_and_zero_duration_plans_initialize()
+     {
+        let high = signal(100.0);
+        let scale =
+            high.map(|high| Linear::new((0.0, high), (0.0, 400.0)));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let output = seen.clone();
+        let mut scene = CanvasScene::new();
+        scene.add(
+            Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Bottom,
+            )
+            .follow(&scale)
+            .density(30.0, 80.0)
+            .look(move |tick| {
+                output
+                    .lock()
+                    .expect("observer")
+                    .push((tick.value, tick.presence));
+                TickLook::new().opacity(tick.presence)
+            }),
+        );
+        let mut compiled = scene.compile([
+            high.to(200.0).over(s(1)),
+            wait(s(1)),
+            high.to(100.0).over(s(1)),
+        ]);
+        seen.lock().expect("observer").clear();
+        compiled.sample(s(3));
+        let end = seen.lock().expect("observer").clone();
+        seen.lock().expect("observer").clear();
+        compiled.sample(Duration::ZERO);
+        assert_eq!(*seen.lock().expect("observer"), end);
+        let initial = Linear::new((0.0, 10.0), (0.0, 100.0));
+        let scale = signal(0.0).map(move |_| initial);
+        let mut scene = CanvasScene::new();
+        scene.add(Axis::new(initial, Side::Bottom).follow(&scale));
+        let compiled = scene.compile([]);
+        assert!(
+            compiled.model().len() > 3,
+            "the zero-duration axis has its tick nodes"
+        );
+    }
+}

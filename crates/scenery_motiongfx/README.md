@@ -12,6 +12,16 @@ so each part can be styled and added under a group. Import scales and
 `Curve` from `scenery_chart`. The existing `Axes` keeps its function
 plotting and explicit tick spacing API.
 
+`Plot::follow(&source)` follows computed plots and rebuilds line/area
+geometry through `bind_mut`, using the series' visible window. An axis's
+`.follow(&scale)` produces an `AnimatedAxis` that can be added directly.
+Compilation samples the existing baked timeline to discover tick keys and
+their lifetimes; playback changes retained nodes' positions and opacity.
+Labels keep their font size and strokes keep their width. `.look(..)` uses
+a tick's presence, level and spacing to style it with `TickLook`; `.density`
+can select spacing-based presence instead of timed fades. Fixed `Plot` and
+`Axis` parts retain their existing construction path.
+
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
 whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)`,
 which collects them for offline rendering or for `scenery_audio`'s clock-driven `Player`. `fundsp`, `rustysynth`,

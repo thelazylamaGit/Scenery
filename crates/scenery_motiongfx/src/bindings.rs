@@ -1048,6 +1048,9 @@ impl<W: 'static> BindingPlan<W> {
 }
 
 impl<W> PreparedBindings<W> {
+    pub(crate) fn invalidate(&mut self) {
+        self.first_evaluation = true;
+    }
     /// The current value of `source`, after [`evaluate`](Self::evaluate).
     pub fn read_source<S: BindingSource<W>>(
         &self,

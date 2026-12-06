@@ -552,6 +552,9 @@ pub trait Scale {
     /// How its labels are written: [`NumberFormat`] for numbers.
     type Format;
 
+    /// The data values mapped from, in domain order.
+    fn domain(&self) -> (f64, f64);
+
     /// The position of `value`.
     fn map(&self, value: f64) -> f64;
 
@@ -594,6 +597,8 @@ macro_rules! linear_like {
         impl Scale for $scale {
             type Format = NumberFormat;
 
+            fn domain(&self) -> (f64, f64) { Self::domain(self) }
+
             fn map(&self, value: f64) -> f64 {
                 Self::map(self, value)
             }
@@ -627,6 +632,10 @@ linear_like!(Linear, Pow);
 
 impl Scale for Log {
     type Format = NumberFormat;
+
+    fn domain(&self) -> (f64, f64) {
+        Self::domain(self)
+    }
 
     fn map(&self, value: f64) -> f64 {
         Self::map(self, value)

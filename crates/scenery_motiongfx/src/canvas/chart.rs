@@ -23,7 +23,7 @@ pub enum Side {
 
 impl Side {
     /// Whether the axis runs along x.
-    fn horizontal(self) -> bool {
+    pub(super) fn horizontal(self) -> bool {
         matches!(self, Self::Bottom | Self::Top)
     }
 
@@ -201,15 +201,15 @@ impl<X: Scale, Y: Scale> Plot<X, Y> {
 /// about 10 ticks, marks 6 units long and labels 3 units past them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Axis<S: Scale> {
-    scale: S,
-    side: Side,
-    count: f64,
-    format: S::Format,
+    pub(super) scale: S,
+    pub(super) side: Side,
+    pub(super) count: f64,
+    pub(super) format: S::Format,
     /// The plot's extent across the axis, from its near side to its far.
-    across: (f64, f64),
-    tick_size: f64,
-    padding: f64,
-    label_size: f64,
+    pub(super) across: (f64, f64),
+    pub(super) tick_size: f64,
+    pub(super) padding: f64,
+    pub(super) label_size: f64,
 }
 
 impl<S: Scale> Axis<S> {
@@ -292,7 +292,7 @@ impl<S: Scale> Axis<S> {
     }
 
     /// The edge of the plot the axis is on, across it.
-    fn edge(&self) -> f64 {
+    pub(super) fn edge(&self) -> f64 {
         if self.side.far() {
             self.across.1
         } else {
@@ -301,16 +301,44 @@ impl<S: Scale> Axis<S> {
     }
 
     /// Which way is outwards from the plot, across the axis.
-    fn outwards(&self) -> f64 {
+    pub(super) fn outwards(&self) -> f64 {
         if self.side.far() { 1.0 } else { -1.0 }
     }
 
     /// The point `along` the axis and `across` it.
-    fn point(&self, along: f64, across: f64) -> Point {
+    pub(super) fn point(&self, along: f64, across: f64) -> Point {
         if self.side.horizontal() {
             Point::new(along, across)
         } else {
             Point::new(across, along)
+        }
+    }
+
+    /// A path of one segment per tick, from `from` to `to` across.
+    pub(super) fn label_position(
+        &self,
+        along: f64,
+    ) -> (Point, TextAlign) {
+        let across = self.edge()
+            + self.outwards()
+                * (self.tick_size.max(0.0) + self.padding);
+        // A text position marks the top of a block, whose default line height is 1.3 em.
+        match self.side {
+            Side::Bottom => {
+                (Point::new(along, across), TextAlign::Center)
+            }
+            Side::Top => (
+                Point::new(along, across + 1.3 * self.label_size),
+                TextAlign::Center,
+            ),
+            Side::Left => (
+                Point::new(across, along + 0.65 * self.label_size),
+                TextAlign::Right,
+            ),
+            Side::Right => (
+                Point::new(across, along + 0.65 * self.label_size),
+                TextAlign::Left,
+            ),
         }
     }
 
@@ -365,28 +393,13 @@ impl<S: Scale> Axis<S> {
             &mut labels,
         );
         let size = self.label_size;
-        // Text hangs from its top: the gap past the marks, and on the far
-        // side a line's height more. Beside a vertical axis, half a line
-        // above the tick (lines are 1.3 sizes high) centres it.
-        let gap = self.tick_size.max(0.0) + self.padding;
-        let across = self.edge() + self.outwards() * gap;
-        let (top, align) = match self.side {
-            Side::Bottom => (across, TextAlign::Center),
-            Side::Top => (across + 1.3 * size, TextAlign::Center),
-            Side::Left => (0.65 * size, TextAlign::Right),
-            Side::Right => (0.65 * size, TextAlign::Left),
-        };
         ticks
             .iter()
             .zip(labels)
             .filter(|(_, label)| !label.is_empty())
             .map(|(&value, label)| {
                 let along = self.scale.map(value);
-                let position = if self.side.horizontal() {
-                    Point::new(along, top)
-                } else {
-                    Point::new(across, along + top)
-                };
+                let (position, align) = self.label_position(along);
                 Text::new(label.as_str())
                     .font_size(size)
                     .align(align)

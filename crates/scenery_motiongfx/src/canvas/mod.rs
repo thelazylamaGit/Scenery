@@ -102,6 +102,7 @@ impl Model2d for scenery_2d::World {
     }
 }
 
+mod animated_chart;
 mod axes;
 mod background;
 mod camera;
@@ -124,6 +125,9 @@ mod style;
 mod text;
 mod triangle;
 
+pub use animated_chart::{
+    AnimatedAxis, AnimatedPlot, Tick, TickLook,
+};
 pub use axes::Axes;
 pub use camera::Camera;
 pub use chart::{Axis, Plot, Side};

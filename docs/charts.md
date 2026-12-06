@@ -1,7 +1,8 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–8 and 10 are done; step 9 is next and needs the NVDA source.
+Steps 1–10 are done; step 11 is next. The NVDA source is available at
+`C:/Files/Code/Web/motion-canvas/nvidia-stock`.
 Read "Picking this up" at the end
 before starting a step.
 
@@ -306,10 +307,33 @@ any measurement, as the earlier steps do.
    Verified workspace formatting, default/all-features Clippy and tests
    (GPU tests serialized), the audio feature matrix and strict rustdoc.
    The lockfile is resolved without the local checkout patches.
-9. [ ] **Animated domains and planned ticks** (~300 / 200) [canvas].
+9. [x] **Animated domains and planned ticks** (~300 / 200) [canvas].
    Domains from signals, rebuilt through `bind_mut`; the tick planner
    with timed and density presence and the look closure (see the
    decision above).
+   Done (2026-12-07): `Plot::follow` consumes a source of plots;
+   `Axis::follow` consumes a source of scales. These typed descriptions
+   keep fixed plots on their existing path. Animated paths refill their
+   geometry through mutable bindings, culling the ordered series to its
+   visible window. Animated axes retain one grid/mark/label per planned
+   value/label identity. Timed quintic fades follow the supplied scene's
+   `planTicks`; density presence uses the coarsest planned level per value,
+   with one stable label. `Tick` exposes value, label, presence, level and
+   spacing; a `TickLook` builder controls colours, widths and independent
+   line/label opacity. Separate grid and label clips support axis strips.
+
+   A private compile hook samples the actual baked MotionGfx timeline and
+   existing bindings (120 Hz, capped at 2,400 intervals), after simulations
+   are prepared. It records scale values temporarily to discover tick
+   lifetimes, creates retained nodes, and lays their labels out. It adds no
+   public planning API, timeline, scheduling rules or sampling-time nodes;
+   scenes without animated axes do not run the pass. This phase is later
+   than `prepare_with`, which runs before the timeline exists. Backward
+   seeks, zero-duration scenes, density independence, tick fades against
+   the supplied TypeScript run in Node, and fixed stroke widths are tested.
+   Workspace formatting, default/all-features Clippy, tests, headless
+   examples, the audio feature matrix and strict rustdoc passed. GPU
+   tests ran serially.
 10. [x] **Zoom** (~150 / 120) [chart]. `ZoomPath` (van Wijk–Nuij) for 1D domains
     and 2D views, so the camera can use it; `fit_ceiling` for a moving
     window. Add a separate `zoom_path` example, keeping `camera_zoom`
