@@ -50,13 +50,21 @@ last step and the test of the whole plan.
   a brush.
 - **The wgpu backend draws gradients on the shapes it instances.** A
   Vello run costs about as much as 1,000 instanced shapes (render.md), so
-  a gradient background, card or bar shouldn't bring Vello in. Each
-  frame's gradients are baked into rows of a ramp texture, as Vello and
-  WebRender do. A flag in the instance's spare `shape` bytes says the
-  `fill` word is a ramp row rather than a colour, so instances stay 60
-  bytes. The shape shader evaluates linear and radial positions in the
-  box's space. Paths still go to Vello, gradient or not: drawing paths
-  is a rasteriser's job (Vello now, `vello_hybrid` later), not a fill's.
+  a gradient background, card or bar shouldn't bring Vello in. Paths
+  still go to Vello, gradient or not: drawing paths is a rasteriser's job
+  (Vello now, `vello_hybrid` later), not a fill's.
+- **Positions analytic, colours from a ramp.** The shape shader computes
+  each pixel's place along the gradient exactly (a projection for linear,
+  a distance for radial, then pad, repeat or reflect) and looks the colour
+  up in a ramp texture: one row per distinct gradient, baked as Vello
+  bakes its ramps, cached by the gradient's value so a static gradient
+  uploads once. One path for any number of stops and any interpolation
+  colour space (Oklab, hue direction), which would be costly to evaluate
+  per pixel, and the closest match to Vello's pixels. A flag in the
+  instance's spare `shape` bytes says the `fill` word is a ramp row, so
+  instances stay 60 bytes. An analytic two-stop path, as Skia and
+  WebRender have, only if a measurement asks for it. Check whether Vello
+  dithers, so dark gradients band alike in both.
 - **The plot area is a general group clip.** `Group::clip(rect)`, an
   animatable rectangle, also stored in a side table. Charts turn it on, but
   it is not chart-specific: code windows and wipes use it too. A draw-on is
