@@ -1,7 +1,6 @@
 # Charts: plan
 
-Status: planned 2026-12-06. Nothing implemented yet; tick steps off below
-as they land.
+Status: in progress since 2026-12-06; tick steps off below as they land.
 
 The goal is D3-level charting on the canvas: scales, nice ticks, line and
 area builders, axes whose domains animate, and contextual zoom. The
@@ -111,11 +110,20 @@ sizes are lines of Rust (code / tests), before writing.
    instance flag and the shader evaluation for rectangles and circles;
    `tests/against_vello.rs` covers them. Measure a gradient background
    under instanced shapes against the Vello route with `bench.ps1`.
-3. [ ] **Optional sets and the group clip** (~500 / 200). Sparse sets keyed
+3. [x] **Optional sets and the group clip** (~500 / 200). Sparse sets keyed
    by node that follow removal, track changes and can be animated; the
    clip as their first user, with `push_clip`/`pop_clip` through the sink,
-   display list and every backend. In the wgpu backend, a clip that spans
-   instanced and Vello runs must apply to both.
+   display list and every backend. Done 2026-12-06: `NodeSet` in
+   scenery_2d, `World::set_clip`, the painter's clip spans over the drawing
+   order, and `Group::clip(rect)` with `group.clip()` to animate. A clip is
+   created when the group is added; animating one a group wasn't built
+   with does nothing. The wgpu backend draws a frame with any clip through
+   Vello for now (3c).
+3c. [ ] **Clips in wgpu** (~200 / 100). Carry each item's clip chain
+   through layering, so runs can reorder without leaving their clip;
+   scissor rectangles for instanced runs under axis-aligned clips, and a
+   Vello clip layer around Vello runs, so a clipped chart keeps its
+   instanced shapes.
 3b. [ ] **Gradients in an optional set** (~100 / 50). Rows back to their
    old sizes; callgrind A/B of the painter against the inline field.
 4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,

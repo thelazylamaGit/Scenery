@@ -151,7 +151,7 @@ pub mod prelude {
         Animation, Camera, Cap, Chevron, Circle, Color,
         CompiledScene, Component, Fillable, Filled, FontStyle,
         FontWeight, Gradient, Group, Handle, Join, Line, LineTip,
-        Model2d, Node2d, Path, Point, Rectangle, Scene, Size,
+        Model2d, Node2d, Path, Point, Rect, Rectangle, Scene, Size,
         Strokable, Text, TextAlign, TextStyle, Transformable,
         Triangle, Trim, Vec2, component,
     };

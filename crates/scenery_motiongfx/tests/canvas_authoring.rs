@@ -354,6 +354,39 @@ fn a_gradient_fills_a_shape_until_the_timeline_clears_it() {
 }
 
 #[test]
+fn a_group_clip_is_fixed_followed_or_animated() {
+    let mut scene = Scene::new();
+    let reveal = signal(0.0);
+    let fixed =
+        scene.add(Group::new().clip(Rect::new(0.0, 0.0, 5.0, 5.0)));
+    let wipe = scene.add(
+        Group::new()
+            .clip(reveal.map(|w| Rect::new(0.0, 0.0, w, 10.0))),
+    );
+    let mut compiled = scene.compile([all([
+        reveal.to(100.0).over(s(1)).ease(ease::linear),
+        fixed
+            .clip()
+            .to(Rect::new(0.0, 0.0, 50.0, 5.0))
+            .over(s(1))
+            .ease(ease::linear),
+    ])]);
+    for (time, width) in [(500, 50.0), (1000, 100.0), (0, 0.0)] {
+        compiled.sample(ms(time));
+        assert_eq!(
+            compiled[wipe.clip()].width(),
+            width,
+            "at {time} ms"
+        );
+        assert_eq!(
+            compiled[fixed.clip()].width(),
+            5.0 + width * 0.45,
+            "at {time} ms"
+        );
+    }
+}
+
+#[test]
 fn shared_computed_sources_drive_builders_and_skip_unchanged_inputs()
 {
     let mut scene = Scene::new();

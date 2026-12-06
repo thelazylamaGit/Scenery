@@ -219,6 +219,21 @@ Paths keep `Arc<BezPath>` (shared, cheap to clone and compare). Text keeps
 its string and shaped layout in its row, with the shaping cache as today.
 No arena until a measurement asks for one.
 
+### Optional sets
+
+Data only some nodes have lives in a `NodeSet<T>`: values packed densely,
+found through an index by node slot (EnTT's sparse set). A world without
+any such value pays nothing; once a set holds one, every node costs four
+bytes of index in it. Slots are stable while rows move, so the world only
+mirrors removal. A set has one changed flag rather than per-row bits: its
+values are few.
+
+The clip (`World::set_clip`, added 2026-12-06) is the first set, not a
+node column as first planned. The painter turns the clips into spans of
+the drawing order (a node and its subtree are contiguous) and opens and
+closes them through the sink's `push_clip`/`pop_clip` as it walks.
+Gradients, shadows, blur and layout are to follow ([charts.md](charts.md)).
+
 ### Custom kinds
 
 ```rust
