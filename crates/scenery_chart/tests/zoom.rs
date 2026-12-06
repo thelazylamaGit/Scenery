@@ -1,6 +1,57 @@
 //! D3 interpolateZoom fixtures generated in Node.
 use kurbo::Point;
-use scenery_chart::{Series, ZoomPath, ZoomView, fit_ceiling};
+use scenery_chart::{
+    Series, ZoomPath, ZoomView, fit_ceiling, fit_price_ceiling,
+};
+
+#[test]
+fn fitted_price_ceilings_match_the_supplied_scene() {
+    // nvidia-stock/src/charts/motion.ts zoomPath, run in Node; from [0,20] to [4,8].
+    let points =
+        [(0.0, 10.0), (10.0, 30.0), (20.0, 20.0)].map(Point::from);
+    let series = Series::new(&points);
+    let path = ZoomPath::new((0.0, 20.0), (4.0, 8.0));
+    let ceiling = fit_price_ceiling(&series, &path, 0.13).unwrap();
+    for (progress, expected) in
+        [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().zip([
+            33.9,
+            32.66934538540969,
+            31.50184531497484,
+            30.406647829066436,
+            29.379999999999995,
+        ])
+    {
+        close(ceiling.at(progress), expected);
+    }
+    assert_eq!(ceiling.at(-1.0), ceiling.at(0.0));
+    assert_eq!(ceiling.at(2.0), ceiling.at(1.0));
+    assert!(
+        fit_price_ceiling(&Series::new(&[]), &path, 0.13).is_none()
+    );
+    let negative = [Point::new(0.0, -1.0), Point::new(20.0, -1.0)];
+    assert!(
+        fit_price_ceiling(&Series::new(&negative), &path, 0.13)
+            .is_none()
+    );
+    // Same call over a pan from [0,1] to [19,20], crossing a taller peak.
+    let points =
+        [(0.0, 2.0), (10.0, 100.0), (20.0, 3.0)].map(Point::from);
+    let path = ZoomPath::new((0.0, 1.0), (19.0, 20.0));
+    let ceiling =
+        fit_price_ceiling(&Series::new(&points), &path, 0.13)
+            .unwrap();
+    for (progress, expected) in
+        [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().zip([
+            13.334,
+            68.20820680864483,
+            118.9731548694513,
+            70.76157469303375,
+            14.351000000000003,
+        ])
+    {
+        close(ceiling.at(progress), expected);
+    }
+}
 
 type View = ((f64, f64), f64);
 

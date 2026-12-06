@@ -43,4 +43,7 @@ pub use scale::{Linear, Log, LogLabels, Pow, Scale};
 pub use series::Series;
 pub use shape::{AreaPoint, Curve, Lines};
 pub use ticks::{nice, tick_increment, tick_step, ticks};
-pub use zoom::{Ceiling, ZoomPath, ZoomView, fit_ceiling};
+pub use zoom::{
+    Ceiling, PriceCeiling, ZoomPath, ZoomView, fit_ceiling,
+    fit_price_ceiling,
+};

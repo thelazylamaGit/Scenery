@@ -244,6 +244,141 @@ fn log_sinh(value: f64) -> f64 {
 // A fixed table bounds setup storage and makes sampling independent of series length.
 const CEILING_STEPS: usize = 128;
 
+/// An inverse-height trajectory for positive prices above a fixed zero baseline.
+///
+/// Created by [`fit_price_ceiling`]. Endpoints are exact; magnification is
+/// fitted before playback, so sampling never refits a visible data window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PriceCeiling {
+    start: f64,
+    end: f64,
+    exponent: f64,
+    extra: f64,
+    envelope: bool,
+}
+
+impl PriceCeiling {
+    /// The positive upper price bound at `progress`, holding endpoints outside 0–1.
+    #[must_use]
+    pub fn at(&self, progress: f64) -> f64 {
+        if progress <= 0.0 {
+            return self.start;
+        }
+        if progress >= 1.0 {
+            return self.end;
+        }
+        if self.envelope || self.start == self.end {
+            return self.geometric(progress)
+                * (self.extra * 4.0 * progress * (1.0 - progress))
+                    .exp();
+        }
+        let (coarse, fine) =
+            (self.start.max(self.end), self.start.min(self.end));
+        let progress = if self.end > self.start {
+            1.0 - progress
+        } else {
+            progress
+        };
+        1.0 / (1.0 / coarse
+            + (1.0 / fine - 1.0 / coarse)
+                * progress.powf(self.exponent))
+    }
+
+    fn geometric(&self, progress: f64) -> f64 {
+        (self.start.ln() * (1.0 - progress)
+            + self.end.ln() * progress)
+            .exp()
+    }
+}
+
+/// Fits a zero-based price ceiling with exact endpoints and smooth screen-space magnification.
+///
+/// Endpoint maxima receive `headroom`; 999 interior samples constrain an
+/// inverse-height trajectory to leave at least 2.5% above visible maxima,
+/// with a small reserve between samples. A pan across a taller intervening
+/// peak uses a temporary multiplicative envelope. Interpolating inverse height
+/// distributes vertical screen-space motion across progress.
+///
+/// Returns `None` for empty coverage, nonpositive endpoint maxima or nonfinite
+/// heights. This is a sampled fit for positive prices, rather than the
+/// conservative interval bound [`fit_ceiling`] provides for arbitrary data.
+///
+/// # Examples
+/// ```
+/// use kurbo::Point;
+/// use scenery_chart::{Series, ZoomPath, fit_price_ceiling};
+/// let points = [(0.0, 10.0), (10.0, 30.0), (20.0, 20.0)].map(Point::from);
+/// let path = ZoomPath::new((0.0, 20.0), (4.0, 8.0));
+/// let ceiling = fit_price_ceiling(&Series::new(&points), &path, 0.13)
+///     .expect("the path stays over positive prices");
+/// assert!(ceiling.at(0.5) > 30.0);
+/// ```
+///
+/// # Panics
+/// If `headroom` is negative or not finite.
+#[must_use]
+#[track_caller]
+pub fn fit_price_ceiling(
+    series: &Series<'_>,
+    path: &ZoomPath,
+    headroom: f64,
+) -> Option<PriceCeiling> {
+    assert!(
+        headroom.is_finite() && headroom >= 0.0,
+        "headroom must be finite and nonnegative, got {headroom}"
+    );
+    let start = series.extent(path.at(0.0))?.1 * (1.0 + headroom);
+    let end = series.extent(path.at(1.0))?.1 * (1.0 + headroom);
+    if !start.is_finite()
+        || !end.is_finite()
+        || start <= 0.0
+        || end <= 0.0
+    {
+        return None;
+    }
+    let (coarse, fine) = (start.max(end), start.min(end));
+    let reverse = end > start;
+    let mut fit = PriceCeiling {
+        start,
+        end,
+        exponent: 1.0,
+        extra: 0.0,
+        envelope: false,
+    };
+    for index in 1..1000 {
+        let progress = f64::from(index) / 1000.0;
+        let needed = series.extent(path.at(progress))?.1 * 1.025;
+        if !needed.is_finite() {
+            return None;
+        }
+        if needed <= 0.0 {
+            continue;
+        }
+        fit.extra = fit.extra.max(
+            (needed / fit.geometric(progress)).ln()
+                / (4.0 * progress * (1.0 - progress)),
+        );
+        let cap = (1.0 / needed - 1.0 / coarse)
+            / (1.0 / fine - 1.0 / coarse);
+        fit.envelope |= needed > coarse;
+        if cap > 0.0 && cap < 1.0 {
+            fit.exponent = fit.exponent.max(
+                cap.ln()
+                    / if reverse {
+                        (1.0 - progress).ln()
+                    } else {
+                        progress.ln()
+                    },
+            );
+        }
+    }
+    if fit.extra > 0.0 {
+        fit.extra += 0.015;
+    }
+    fit.exponent *= 1.015;
+    (fit.exponent.is_finite() && fit.extra.is_finite()).then_some(fit)
+}
+
 /// A ceiling fitted over an entire zoom, sampled solely by progress.
 ///
 /// Created by [`fit_ceiling`]. Clones share one table of 129 heights; sampling

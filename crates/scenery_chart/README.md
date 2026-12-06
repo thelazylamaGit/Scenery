@@ -41,4 +41,10 @@ the resulting `Ceiling` shares one table and samples by progress alone.
 Its bound covers the series' linear interpolation over progress 0–1;
 overshooting curves need additional room.
 
+For positive prices above a zero baseline, `fit_price_ceiling` returns a
+small `Copy` `PriceCeiling`: exact endpoint headroom and a fitted inverse-height
+trajectory, with an envelope for intervening peaks. This sampled fitting
+policy matches the supplied NVDA scene; use `fit_ceiling` when a conservative
+interval bound for arbitrary data is needed.
+
 See [charts.md](../../docs/charts.md) for the plan and decisions.
