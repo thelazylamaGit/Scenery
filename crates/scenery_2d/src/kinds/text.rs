@@ -32,10 +32,11 @@ use crate::Transform;
 ///
 /// let mut world = World::new();
 /// let title = world.add(Text::new("Make words move.").font_size(72.0));
-/// let words = world[title].select(TextRange::find("Make words move.", "words", 0).unwrap());
+/// let words = world[title].select(TextRange::find("Make words move.", "words", 0)?);
 /// world[title].selection_mut(words).opacity = 0.5;
 /// world.update();
 /// assert!(world[title].size().width > 0.0);
+/// # Ok::<(), scenery_text::SelectionError>(())
 /// ```
 #[derive(Clone, Debug)]
 pub struct Text {

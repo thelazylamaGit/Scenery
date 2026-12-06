@@ -97,6 +97,6 @@ impl std::fmt::Debug for Sound {
         f.debug_struct("Sound")
             .field("duration", &self.duration())
             .field("level", &self.level)
-            .finish()
+            .finish_non_exhaustive()
     }
 }

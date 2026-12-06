@@ -178,7 +178,7 @@ impl std::fmt::Debug for Score {
         f.debug_struct("Score")
             .field("events", &self.events.len())
             .field("duration", &self.duration)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
