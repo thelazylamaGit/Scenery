@@ -54,6 +54,7 @@ borrowed stroke:
 | `outline` | path elements (triangles, chevrons) | the element slice |
 | `path` | shared `Arc<BezPath>` | the path |
 | `glyphs` | font, size, coordinates, glyphs | a glyph run |
+| `push_clip`, `pop_clip` | `Rect`, clipping the items between them | a clip layer |
 
 Vello flattens curved shapes and dashes with tolerances that depend on the
 shape's type, so the recorder passes each shape on as the type it arrived

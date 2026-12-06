@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
+    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Stroke,
 };
 use peniko::{Color, FontData, Gradient};
 
@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
-/// data whose size varies (stroke styles, gradients, outline path
+/// data whose size varies (stroke styles, gradients, clips, outline path
 /// elements, shared path geometry, fonts, glyphs). Clear and refill it
 /// each frame; it keeps its allocations.
 ///
@@ -51,6 +51,7 @@ pub struct DisplayList {
     glyph_runs: Vec<GlyphsItem>,
     strokes: Vec<(Stroke, Color)>,
     gradients: Vec<(Gradient, Affine)>,
+    clips: Vec<(Affine, Rect)>,
     glyph_strokes: Vec<Stroke>,
     elements: Vec<PathEl>,
     geometries: Vec<Arc<BezPath>>,
@@ -115,6 +116,16 @@ pub enum Item<'a> {
         /// The glyphs.
         glyphs: &'a [Glyph],
     },
+    /// The start of a clip: the items up to the matching
+    /// [`PopClip`](Self::PopClip) are drawn only within `shape`.
+    PushClip {
+        /// From the clip's space to the target's pixels.
+        transform: Affine,
+        /// The clip.
+        shape: &'a Rect,
+    },
+    /// The end of the clip pushed last.
+    PopClip,
 }
 
 impl Item<'_> {
@@ -149,6 +160,10 @@ impl Item<'_> {
             Item::Glyphs { run, glyphs } => {
                 sink.glyphs(run, glyphs.iter().copied());
             }
+            Item::PushClip { transform, shape } => {
+                sink.push_clip(transform, *shape);
+            }
+            Item::PopClip => sink.pop_clip(),
         }
     }
 }
@@ -163,6 +178,8 @@ enum Entry {
     Outline(u32),
     Path(u32),
     Glyphs(u32),
+    PushClip(u32),
+    PopClip,
 }
 
 /// A [`Paint`] with its gradient and stroke stored in the list's tables.
@@ -283,6 +300,7 @@ impl DisplayList {
             glyph_runs,
             strokes,
             gradients,
+            clips,
             glyph_strokes,
             elements,
             geometries,
@@ -299,6 +317,7 @@ impl DisplayList {
         glyph_runs.clear();
         strokes.clear();
         gradients.clear();
+        clips.clear();
         glyph_strokes.clear();
         elements.clear();
         geometries.clear();
@@ -403,6 +422,14 @@ impl DisplayList {
                     glyphs: slice(&self.glyphs, item.glyphs),
                 }
             }
+            Entry::PushClip(i) => {
+                let (transform, shape) = &self.clips[i as usize];
+                Item::PushClip {
+                    transform: *transform,
+                    shape,
+                }
+            }
+            Entry::PopClip => Item::PopClip,
         }
     }
 
@@ -579,6 +606,15 @@ impl Sink for DisplayList {
             glyphs,
         });
     }
+
+    fn push_clip(&mut self, transform: Affine, shape: Rect) {
+        self.order.push(Entry::PushClip(next_index(&self.clips)));
+        self.clips.push((transform, shape));
+    }
+
+    fn pop_clip(&mut self) {
+        self.order.push(Entry::PopClip);
+    }
 }
 
 #[cfg(test)]
@@ -626,6 +662,12 @@ mod tests {
         ) {
             let glyphs: Vec<Glyph> = glyphs.collect();
             self.0.push(format!("glyphs {run:?} {glyphs:?}"));
+        }
+        fn push_clip(&mut self, t: Affine, s: Rect) {
+            self.0.push(format!("push_clip {t:?} {s:?}"));
+        }
+        fn pop_clip(&mut self) {
+            self.0.push("pop_clip".to_owned());
         }
     }
 

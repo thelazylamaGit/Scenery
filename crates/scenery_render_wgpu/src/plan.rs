@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use kurbo::Rect;
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, Item};
 
 use crate::bounds::screen_bounds;
 use crate::instance::Instance;
@@ -51,6 +51,10 @@ pub(crate) struct Plan {
     staged: Vec<Instance>,
     /// Per layer, how many instances and Vello items it has.
     per_layer: Vec<[u32; 2]>,
+    /// Whether the list clips anything. Layers reorder items, which a clip
+    /// spanning a stretch of the paint order doesn't survive, so such a
+    /// frame is drawn by Vello alone.
+    clips: bool,
 }
 
 fn index(len: usize) -> u32 {
@@ -73,9 +77,14 @@ impl Plan {
         self.placed.clear();
         self.staged.clear();
         self.layers.reset(width, height);
+        self.clips = false;
         let frame = Rect::new(0.0, 0.0, width.into(), height.into());
 
         for (position, item) in list.items().enumerate() {
+            if let Item::PushClip { .. } | Item::PopClip = item {
+                self.clips = true;
+                continue;
+            }
             // Unbounded items cover the whole frame, conservatively.
             let visible = screen_bounds(&item)
                 .unwrap_or(frame)
@@ -172,6 +181,12 @@ impl Plan {
         &self.runs
     }
 
+    /// Whether the list clips anything, so that only Vello can draw it in
+    /// order.
+    pub fn clips(&self) -> bool {
+        self.clips
+    }
+
     /// How many Vello runs go through the scratch texture: every one after
     /// the first run, which Vello draws straight into the target.
     pub fn scratch_runs(&self) -> usize {
@@ -255,6 +270,23 @@ mod tests {
             plan.runs(),
             [Run::Shapes(0..1), Run::Vector(0..1), Run::Shapes(1..2)]
         );
+    }
+
+    #[test]
+    fn a_clip_is_noted_not_placed() {
+        let mut list = DisplayList::new();
+        let (t, c) = circle_at(50.0, 50.0);
+        list.circle(t, c, filled(Color::WHITE));
+        assert!(!plan(&list).clips());
+        list.push_clip(
+            Affine::IDENTITY,
+            Rect::new(0.0, 0.0, 60.0, 60.0),
+        );
+        list.circle(t, c, filled(Color::BLACK));
+        list.pop_clip();
+        let plan = plan(&list);
+        assert!(plan.clips());
+        assert_eq!(plan.runs(), [Run::Shapes(0..2)]);
     }
 
     #[test]

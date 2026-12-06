@@ -25,7 +25,7 @@ pub enum Glyphs {
 }
 
 /// Paints one of every kind of item, with colour and gradient fills, plain
-/// and dashed strokes, rotation and scale.
+/// and dashed strokes, rotation, scale and a clip.
 pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     let outline = Stroke::new(2.0);
     let dashed = Stroke::new(1.5).with_dashes(0.5, [4.0, 2.0]);
@@ -81,6 +81,8 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
             stroke: both.stroke,
         },
     );
+    // The gradient-filled curve is clipped to its left half.
+    sink.push_clip(spin, Rect::new(0.0, -5.0, 10.0, 25.0));
     let fade = Gradient::new_linear((0.0, 0.0), (0.0, 1.0))
         .with_stops([Color::WHITE, Color::TRANSPARENT]);
     sink.path(
@@ -94,6 +96,7 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
             stroke: None,
         },
     );
+    sink.pop_clip();
     if let Glyphs::With = glyphs {
         let run = GlyphRun {
             transform: spin,

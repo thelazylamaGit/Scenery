@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
+    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Stroke,
 };
 use peniko::{Color, FontData, Gradient};
 
@@ -63,6 +63,13 @@ pub trait Sink {
         run: GlyphRun<'_>,
         glyphs: impl Iterator<Item = Glyph> + Clone,
     );
+
+    /// Clips the items that follow to `shape`, within any clip already
+    /// pushed, until the matching [`pop_clip`](Self::pop_clip).
+    fn push_clip(&mut self, transform: Affine, shape: Rect);
+
+    /// Ends the clip pushed last.
+    fn pop_clip(&mut self);
 }
 
 /// How a shape is painted: its interior, its outline, or both. The fill is

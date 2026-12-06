@@ -125,9 +125,10 @@ pub struct Stats {
     /// Vello runs drawn into the scratch texture and composited, because
     /// shapes lie under them.
     pub scratch_runs: usize,
-    /// Whether Vello drew the whole frame in one render instead, because
-    /// compositing that many runs would cost more than instancing saves.
-    /// The counts above are still the split that was planned.
+    /// Whether Vello drew the whole frame in one render instead: because
+    /// the frame clips something, or because compositing that many runs
+    /// would cost more than instancing saves. The counts above are still
+    /// the split that was planned.
     pub vello_only: bool,
 }
 
@@ -202,9 +203,9 @@ impl Renderer {
         target: Target<'_>,
     ) -> Result<(), Error> {
         self.plan.rebuild(frame.list, target.width, target.height);
-        self.vello_only = self.plan.scratch_runs()
-            * SHAPES_PER_SCRATCH_RUN
-            > self.plan.instances().len();
+        self.vello_only = self.plan.clips()
+            || self.plan.scratch_runs() * SHAPES_PER_SCRATCH_RUN
+                > self.plan.instances().len();
         if self.vello_only {
             return self.render_with_vello(
                 device, queue, vello, frame, target,
@@ -258,9 +259,9 @@ impl Renderer {
         Ok(())
     }
 
-    /// Draws the whole frame with Vello, overlay included: for frames whose
-    /// Vello content is layered between shapes so much that compositing it
-    /// would cost more than instancing saves.
+    /// Draws the whole frame with Vello, overlay included: for frames that
+    /// clip, and frames whose Vello content is layered between shapes so
+    /// much that compositing it would cost more than instancing saves.
     fn render_with_vello(
         &mut self,
         device: &wgpu::Device,

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
+    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
 };
 use peniko::{BrushRef, Fill as FillRule, StyleRef};
 
@@ -192,6 +192,20 @@ impl Sink for Recorder<'_> {
                     }),
                 );
         }
+    }
+
+    #[inline]
+    fn push_clip(&mut self, transform: Affine, shape: Rect) {
+        self.scene.push_clip_layer(
+            FillRule::NonZero,
+            transform,
+            &shape,
+        );
+    }
+
+    #[inline]
+    fn pop_clip(&mut self) {
+        self.scene.pop_layer();
     }
 }
 

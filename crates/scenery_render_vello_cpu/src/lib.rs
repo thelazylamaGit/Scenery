@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
+    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
 };
 use peniko::Color;
 use vello_cpu::{
@@ -316,6 +316,17 @@ impl Sink for Renderer {
             };
         }
     }
+
+    fn push_clip(&mut self, transform: Affine, shape: Rect) {
+        // A clip rather than a clip layer: no layer to composite, and an
+        // axis-aligned rectangle takes `vello_cpu`'s fast path.
+        self.context.set_transform(transform);
+        self.context.push_clip_rect(&shape);
+    }
+
+    fn pop_clip(&mut self) {
+        self.context.pop_clip();
+    }
 }
 
 #[cfg(test)]
@@ -378,6 +389,34 @@ mod tests {
         assert!(red(11) < 16, "top: {}", red(11));
         assert!(red(49) > 239, "bottom: {}", red(49));
         assert!((100..156).contains(&red(30)), "middle: {}", red(30));
+    }
+
+    #[test]
+    fn a_clip_bounds_the_items_until_it_is_popped() {
+        let mut renderer = Renderer::new(64, 64);
+        let white = Paint {
+            fill: Some(Color::WHITE.into()),
+            stroke: None,
+        };
+        let square = RoundedRect::new(0.0, 0.0, 40.0, 40.0, 0.0);
+        // The clip's own transform places it: its left half of the
+        // square, 20 wide.
+        renderer.push_clip(
+            Affine::translate((10.0, 0.0)),
+            Rect::new(-10.0, 0.0, 10.0, 40.0),
+        );
+        renderer.rect(Affine::IDENTITY, square, white);
+        renderer.pop_clip();
+        renderer.rect(Affine::translate((0.0, 50.0)), square, white);
+        let pixmap = renderer.render_to_pixmap(Color::BLACK);
+        let red =
+            |x, y| pixel(pixmap.data_as_u8_slice(), 64, x, y)[0];
+        assert_eq!((red(10, 20), red(30, 20)), (255, 0), "clipped");
+        assert_eq!(
+            (red(10, 55), red(30, 55)),
+            (255, 255),
+            "after the pop"
+        );
     }
 
     #[test]

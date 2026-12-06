@@ -12,11 +12,13 @@ become 60-byte instances of one kind, a rounded box (circles and segments
 are boxes, as in GPUI's quad), with colours packed as Vello packs them;
 one instanced draw per run. Gradient fills (for now), dashed outlines,
 bevelled corners, paths, text and anything else go to a Vello renderer
-the caller lends. Items are ordered by what they overlap, so Vello content that isn't
-over a shape is drawn first, straight into the target, and only content
-over shapes goes through a scratch texture composited in order. Items off
-the frame are skipped, and a frame can carry a Vello overlay drawn last
-(a host's controls).
+the caller lends. Items are ordered by what they overlap, so Vello
+content that isn't over a shape is drawn first, straight into the target,
+and only content over shapes goes through a scratch texture composited in
+order. A frame that clips is drawn by Vello alone for now, since that
+reordering would move items out of their clips. Items off the frame are
+skipped, and a frame can carry a Vello overlay drawn last (a host's
+controls).
 
 `Renderer::render(device, queue, vello, frame, target)` draws into an
 `Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` and
