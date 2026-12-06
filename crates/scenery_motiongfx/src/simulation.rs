@@ -9,6 +9,7 @@ use crate::{
 use motiongfx::prelude::ThreadSafe;
 use std::any::Any;
 use std::marker::PhantomData;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
@@ -23,6 +24,9 @@ const NANOS_PER_SECOND: u128 = 1_000_000_000;
 /// [`Scene::simulate`]: crate::Scene::simulate
 /// [`Scene::simulate_with`]: crate::Scene::simulate_with
 pub struct Simulated<T> {
+    /// The [`SimulationStates`] that made it, so a handle from another
+    /// scene is refused instead of reading that slot here.
+    scene: u64,
     slot: usize,
     marker: PhantomData<fn() -> T>,
 }
@@ -37,7 +41,10 @@ impl<T> std::fmt::Debug for Simulated<T> {
         &self,
         f: &mut std::fmt::Formatter<'_>,
     ) -> std::fmt::Result {
-        f.debug_tuple("Simulated").field(&self.slot).finish()
+        f.debug_struct("Simulated")
+            .field("scene", &self.scene)
+            .field("slot", &self.slot)
+            .finish()
     }
 }
 
@@ -68,16 +75,14 @@ impl<M, T: Clone + PartialEq + ThreadSafe> BindingSource<World<M>>
         vec![BindingDependency::time()]
     }
     fn validate(&self, world: &World<M>) -> Result<(), BindingError> {
-        world
-            .simulations
-            .history::<T>(self.slot)
-            .map(|_| ())
-            .ok_or_else(|| {
+        world.simulations.history(*self).map(|_| ()).ok_or_else(
+            || {
                 BindingError::MissingProperty(format!(
                     "simulation {}",
                     self.slot
                 ))
-            })
+            },
+        )
     }
 }
 impl<M, T: Clone + PartialEq + ThreadSafe> Source<World<M>>
@@ -101,12 +106,15 @@ impl<M, T: Clone + PartialEq + ThreadSafe> Source<World<M>>
 /// Every simulation's stored states in one scene, one history per
 /// simulation, indexed by step.
 pub(crate) struct SimulationStates {
+    id: u64,
     rate: u32,
     histories: Vec<Box<dyn Any + Send + Sync>>,
 }
 impl Default for SimulationStates {
     fn default() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             rate: DEFAULT_RATE,
             histories: Vec::new(),
         }
@@ -120,12 +128,22 @@ impl SimulationStates {
     ) -> Simulated<T> {
         self.histories.push(Box::new(vec![initial]));
         Simulated {
+            scene: self.id,
             slot: self.histories.len() - 1,
             marker: PhantomData,
         }
     }
-    fn history<T: 'static>(&self, slot: usize) -> Option<&Vec<T>> {
-        self.histories.get(slot)?.downcast_ref()
+    /// `simulation`'s stored states; `None` if it is from another scene.
+    fn history<T: 'static>(
+        &self,
+        simulation: Simulated<T>,
+    ) -> Option<&[T]> {
+        if simulation.scene != self.id {
+            return None;
+        }
+        let history: &Vec<T> =
+            self.histories.get(simulation.slot)?.downcast_ref()?;
+        Some(history)
     }
     fn history_mut<T: 'static>(
         &mut self,
@@ -142,7 +160,7 @@ impl SimulationStates {
         simulation: Simulated<T>,
         time: Duration,
     ) -> Option<&T> {
-        let history = self.history::<T>(simulation.slot)?;
+        let history = self.history(simulation)?;
         history
             .get(step_index(time, self.rate).min(history.len() - 1))
     }

@@ -154,3 +154,16 @@ fn step_times_survive_long_scenes() {
     animation.sample(Duration::from_secs(600));
     assert_eq!(*animation.simulated(steps), 36_000);
 }
+
+#[test]
+#[should_panic(expected = "the simulation belongs to this scene")]
+fn a_handle_from_another_scene_is_refused() {
+    let mut first = Scene::<()>::new();
+    let mine = first.simulate(1_u32, |_, _| {});
+    let mut second = Scene::<()>::new();
+    // Same type and slot as `mine`, so only the scene tells them apart.
+    let _theirs = second.simulate(2_u32, |_, _| {});
+    let _first = first.compile([]);
+    let second = second.compile([]);
+    second.simulated(mine);
+}
