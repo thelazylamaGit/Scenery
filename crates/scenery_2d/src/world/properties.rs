@@ -10,7 +10,7 @@ use kurbo::Affine;
 use peniko::Gradient;
 
 use super::{NodeId, World};
-use crate::{Clip, Transform};
+use crate::{Clip, ClipPath, Transform};
 
 impl World {
     /// `id`'s transform relative to its parent.
@@ -149,6 +149,48 @@ impl World {
         match clip {
             Some(clip) => self.clips.insert(id.index, clip),
             None => self.clips.remove(id.index),
+        }
+    }
+
+    /// `id`'s clip path, if it has one.
+    pub fn clip_path(
+        &self,
+        id: impl Into<NodeId>,
+    ) -> Option<&ClipPath> {
+        let id = id.into();
+        self.row(id)?;
+        self.clip_paths.get(id.index)
+    }
+
+    /// `id`'s clip path, mutably, if it has one. Marks it changed.
+    #[inline]
+    pub fn clip_path_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut ClipPath> {
+        let id = id.into();
+        self.row(id)?;
+        self.clip_paths.get_mut(id.index)
+    }
+
+    /// Limits what `id` and everything under it draw to the inside of
+    /// `clip`, or lifts the limit with `None`. Returns the clip path it
+    /// replaces.
+    ///
+    /// # Panics
+    ///
+    /// If `id` has been removed.
+    #[track_caller]
+    pub fn set_clip_path(
+        &mut self,
+        id: impl Into<NodeId>,
+        clip: Option<ClipPath>,
+    ) -> Option<ClipPath> {
+        let id = id.into();
+        self.existing_row(id, "clipping");
+        match clip {
+            Some(clip) => self.clip_paths.insert(id.index, clip),
+            None => self.clip_paths.remove(id.index),
         }
     }
 

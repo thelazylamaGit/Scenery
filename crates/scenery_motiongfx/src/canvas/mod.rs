@@ -148,7 +148,7 @@ pub use triangle::Triangle;
 /// The types most 2D scenes use: `use scenery_motiongfx::canvas::prelude::*;`.
 pub mod prelude {
     pub use super::{
-        Animation, Camera, Cap, Chevron, Circle, Color,
+        Animation, BezPath, Camera, Cap, Chevron, Circle, Color,
         CompiledScene, Component, Fillable, Filled, FontStyle,
         FontWeight, Gradient, Group, Handle, Join, Line, LineTip,
         Model2d, Node2d, Path, Point, Rect, Rectangle, Scene, Size,

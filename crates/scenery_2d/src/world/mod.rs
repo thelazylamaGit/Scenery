@@ -19,9 +19,10 @@ use peniko::{Color, Gradient};
 use scenery_text::FontSystem;
 
 use crate::Insert;
+use crate::clip::Area;
 use crate::kinds::{Draws, Kind, Kinds};
 use crate::storage::{Id, NodeSet, Tree};
-use crate::{Camera, Clip, Placed, Transform};
+use crate::{Camera, Clip, ClipPath, Placed, Transform};
 use nodes::Nodes;
 
 /// Any object, whatever its kind: what a parent, a group member or a
@@ -78,6 +79,8 @@ pub struct World {
     kinds: Kinds,
     /// The clips of the nodes that have one.
     clips: NodeSet<Clip>,
+    /// The clip paths of the nodes that have one.
+    clip_paths: NodeSet<ClipPath>,
     /// The gradients of the nodes that have been given one; `None` once
     /// cleared.
     gradients: NodeSet<Option<Arc<Gradient>>>,
@@ -100,6 +103,7 @@ impl Default for World {
             nodes: Nodes::default(),
             kinds: Kinds::default(),
             clips: NodeSet::default(),
+            clip_paths: NodeSet::default(),
             gradients: NodeSet::default(),
             camera: None,
             background: Self::DEFAULT_BACKGROUND,
@@ -128,8 +132,8 @@ pub(crate) struct Drawn<'w> {
     pub gradient: Option<&'w Gradient>,
 }
 
-/// A clipped node's subtree as a stretch of the drawing order, and its
-/// clip on the canvas.
+/// A clipped node's subtree as a stretch of the drawing order, and one of
+/// its clips on the canvas.
 #[derive(Debug, Clone)]
 pub(crate) struct ClipSpan {
     /// The drawing order positions it covers: the node and its subtree.
@@ -137,7 +141,7 @@ pub(crate) struct ClipSpan {
     /// The node's world transform.
     pub world: Affine,
     /// The clip in the y-down space `world` maps from.
-    pub rect: kurbo::Rect,
+    pub area: Area,
 }
 
 impl World {
@@ -257,6 +261,7 @@ impl World {
     fn remove_row(&mut self, row: u32) {
         let slot = self.tree.slot(row);
         self.clips.remove(slot);
+        self.clip_paths.remove(slot);
         self.gradients.remove(slot);
         if let Some((node, draws)) =
             self.kinds.remove(self.nodes.draws[row as usize])
@@ -348,19 +353,25 @@ impl World {
 
     /// Every clip as a stretch of the drawing order, into `out`, ordered
     /// by where they start, so an enclosing clip comes before those inside
-    /// it.
+    /// it. A node with a clip and a clip path has a span for each.
     pub(crate) fn clip_spans(&self, out: &mut Vec<ClipSpan>) {
         out.clear();
-        out.extend(self.clips.iter().map(|(slot, clip)| {
+        let span = |slot: u32, area: Area| {
             let row = self.tree.row_of(slot);
             let start = self.tree.position(row);
             ClipSpan {
                 positions: start..start + self.tree.subtree_len(row),
                 world: self.nodes.world[row as usize],
-                rect: clip.y_down(),
+                area,
             }
+        };
+        out.extend(self.clips.iter().map(|(slot, clip)| {
+            span(slot, Area::RoundedRect(clip.y_down()))
         }));
-        out.sort_unstable_by_key(|span| span.positions.start);
+        out.extend(self.clip_paths.iter().map(|(slot, clip)| {
+            span(slot, Area::Path(Arc::clone(&clip.path)))
+        }));
+        out.sort_by_key(|span| span.positions.start);
     }
 
     /// Every kind's table, for painting what [`drawn`](Self::drawn)

@@ -37,7 +37,7 @@ mod storage;
 mod transform;
 mod world;
 
-pub use clip::Clip;
+pub use clip::{Clip, ClipPath};
 pub use insert::{Insert, Placed};
 pub use kinds::{
     Camera, Chevron, Circle, Group, Kind, Line, LineTip, Path,

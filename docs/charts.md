@@ -84,16 +84,19 @@ last step and the test of the whole plan.
   together. The sink gains `push_clip`/`pop_clip`. Vello uses a clip layer.
 - **The wgpu backend clips per item, as zgui, GPUI and WebRender do.**
   Layering reorders items, so instead of push and pop markers each item
-  carries the chain of clips open around it. A chain of clips aligned
-  with the screen (any translate and scale) is one rectangle, an entry in
-  a per-frame table; the instance holds its entry in the spare high 16
-  bits of `shape`, the vertex shader reads it and the fragment shader
-  multiplies by the pixel's exact coverage of it, so a wipe's edge moves
-  smoothly between pixels. A turned clip sends only the items inside it to
-  Vello, which pushes the chain's layers; browsers draw such clips into
-  a mask, and we can add an inverse-transform test if turned clips become
-  common. Not scissor rectangles: they cut on whole pixels and split a
-  run into one draw per clip.
+  carries the chain of clips open around it. A chain is an entry in a
+  per-frame table if it is a screen rectangle (every clip aligned with
+  the screen, any translate and scale, narrows it) and at most one box
+  at any angle with even corners. The instance holds its entry in the
+  spare high 16 bits of `shape`; the fragment shader multiplies by the
+  pixel's exact coverage of the rectangle, so a wipe's edge moves
+  smoothly between pixels, and by the antialiased coverage of the box,
+  tested in the box's own space through the inverse of its transform.
+  Shapes in entry 0, no clip, skip both. Any other chain (a path, uneven
+  corners, a second turned box) sends only its items to Vello, which
+  pushes the chain's clips; browsers draw such clips into a mask, which
+  we can add when they become common. Not scissor rectangles: they cut on
+  whole pixels and split a run into one draw per clip.
 - **Clip for edges, culling for cost.** The clip keeps joins and stroke
   width from spilling past the plot. Line and area builders separately
   process only the visible window (binary search, interpolated end
@@ -159,6 +162,20 @@ sizes are lines of Rust (code / tests), before writing.
    0.79 ms per frame, against 4.06 ms when the gradients go to Vello
    (which made the frame fall back to Vello alone) and 0.76 ms with no
    gradients.
+3d. [x] **Clip shapes**. Done 2026-12-07: `push_clip`
+   takes a `ClipShape`, a rounded rectangle or a path, through the
+   display list and every backend; Vello CPU clips to a rectangle with
+   no radius directly and to anything else as a path. In scenery_2d a
+   `Clip` has a corner radius and a `ClipPath` (a second optional set,
+   CSS's `clip-path` beside `overflow` and `border-radius`) intersects
+   with it; the canvas adds `Group::clip_radius` and `Group::clip_path`,
+   fixed, bound or animated like `Group::clip`. The wgpu backend draws
+   turned and rounded clips itself (see the decision above);
+   `tests/against_vello.rs` adds a turned rounded clip with an aligned
+   one inside it, and a path clip. Frame bench, 2k bars on an RTX 3080
+   inside a slightly turned clip: 0.61 ms CPU and 1.11 ms per frame,
+   against 1.36 ms and 1.36 ms when the clip sent them to Vello; with
+   round corners the same; under an aligned clip or none, unchanged.
 4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets

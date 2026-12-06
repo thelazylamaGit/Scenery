@@ -94,7 +94,8 @@ pub(super) fn faded(color: Color, opacity: f32) -> Option<Color> {
 
 /// Maps a y-up shape's own space to the y-down space circles and
 /// triangles are drawn in.
-const FLIP_Y: Affine = Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
+pub(super) const FLIP_Y: Affine =
+    Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 
 /// A shape's interior, ready to paint: a colour, or a gradient with the
 /// object's opacity applied and the map into the shape's space.

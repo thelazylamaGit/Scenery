@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use kurbo::{Cap, Point, Size};
+use kurbo::{Cap, Point, Shape as _, Size};
 use peniko::{Color, Gradient};
 use scenery_render::{ClipShape, DisplayList, Fill, Item};
 
 use super::*;
 use crate::{
-    Camera, Circle, Clip, Group, Line, LineTip, NodeId, Path,
-    Rectangle, Transform, Triangle, World,
+    Camera, Circle, Clip, ClipPath, Group, Line, LineTip, NodeId,
+    Path, Rectangle, Transform, Triangle, World,
 };
 
 const VIEW: View = View {
@@ -376,6 +376,65 @@ fn a_clip_is_placed_in_its_nodes_own_space() {
             ORIGIN.x + 20.0,
             ORIGIN.y - 20.0
         )
+    );
+}
+
+#[test]
+fn a_clip_rounds_its_corners_and_a_clip_path_intersects_it() {
+    let mut world = World::new();
+    let group = world.add(Group.position((10.0, 20.0)));
+    world.set_clip(
+        group,
+        Some(
+            Clip::new(kurbo::Rect::new(0.0, 0.0, 5.0, 3.0))
+                .with_radius(1.0),
+        ),
+    );
+    // A y-up triangle above the group's origin.
+    let mut triangle = kurbo::BezPath::new();
+    triangle.move_to((0.0, 0.0));
+    triangle.line_to((4.0, 0.0));
+    triangle.line_to((0.0, 4.0));
+    triangle.close_path();
+    world.set_clip_path(group, Some(ClipPath::new(triangle)));
+    world.add_to(group, Circle::new(1.0));
+    world.update();
+    let list = paint(&world);
+    assert_eq!(
+        kinds(&world),
+        ["push_clip", "push_clip", "circle", "pop_clip", "pop_clip"]
+    );
+    let mut items = list.items();
+    let Some(Item::PushClip {
+        shape: ClipShape::RoundedRect(rect),
+        ..
+    }) = items.next()
+    else {
+        panic!("the rounded clip first");
+    };
+    assert_eq!(rect.radii().as_single_radius(), Some(1.0));
+    let Some(Item::PushClip {
+        transform,
+        shape: ClipShape::Path(path),
+    }) = items.next()
+    else {
+        panic!("then the clip path");
+    };
+    // y points up in the group and down on screen.
+    assert_eq!(
+        transform.transform_rect_bbox(path.bounding_box()),
+        kurbo::Rect::new(
+            ORIGIN.x + 10.0,
+            ORIGIN.y - 20.0 - 4.0,
+            ORIGIN.x + 14.0,
+            ORIGIN.y - 20.0
+        )
+    );
+    assert_eq!(
+        world
+            .set_clip_path(group, None)
+            .map(|c| c.path.elements().len()),
+        Some(4)
     );
 }
 

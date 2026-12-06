@@ -236,8 +236,12 @@ Gradients followed the same day (`World::gradient_mut`), as
 `NodeSet<Option<Arc<Gradient>>>`: writing one creates the entry, so an
 animation can give a gradient to any filled shape, and clearing it leaves
 `None`. Rows went back to their sizes before gradients (rectangle 88,
-circle 48, triangle 72, path 72 bytes). Shadows, blur and layout are to
-follow ([charts.md](charts.md)).
+circle 48, triangle 72, path 72 bytes). A clip's corners can be rounded
+(`Clip::radius`), and clip paths (`World::set_clip_path`) are a third
+set: CSS keeps `clip-path` apart from `overflow` and `border-radius`, and
+a node with both is drawn within their intersection, the painter
+opening a span for each. Shadows, blur and layout are to follow
+([charts.md](charts.md)).
 
 ### Custom kinds
 

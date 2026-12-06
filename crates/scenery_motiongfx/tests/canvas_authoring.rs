@@ -2,6 +2,7 @@
 //! and computed values, observed in the sampled state.
 #![allow(clippy::needless_return)] // Exercise explicit-return authoring syntax.
 
+use kurbo::Shape as _;
 use motiongfx::prelude::{ease, ms, s};
 use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::*;
@@ -369,12 +370,24 @@ fn a_gradient_fills_a_shape_until_the_timeline_clears_it() {
 fn a_group_clip_is_fixed_followed_or_animated() {
     let mut scene = Scene::new();
     let reveal = signal(0.0);
-    let fixed =
-        scene.add(Group::new().clip(Rect::new(0.0, 0.0, 5.0, 5.0)));
+    // The radius may come before the rectangle it rounds.
+    let fixed = scene.add(
+        Group::new()
+            .clip_radius(1.0)
+            .clip(Rect::new(0.0, 0.0, 5.0, 5.0)),
+    );
     let wipe = scene.add(
         Group::new()
             .clip(reveal.map(|w| Rect::new(0.0, 0.0, w, 10.0))),
     );
+    let shaped = scene.add(Group::new().clip_path(reveal.map(|w| {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((w, 0.0));
+        path.line_to((0.0, w));
+        path.close_path();
+        Arc::new(path)
+    })));
     let mut compiled = scene.compile([all([
         reveal.to(100.0).over(s(1)).ease(ease::linear),
         fixed
@@ -382,6 +395,7 @@ fn a_group_clip_is_fixed_followed_or_animated() {
             .to(Rect::new(0.0, 0.0, 50.0, 5.0))
             .over(s(1))
             .ease(ease::linear),
+        fixed.clip_radius().to(3.0).over(s(1)).ease(ease::linear),
     ])]);
     for (time, width) in [(500, 50.0), (1000, 100.0), (0, 0.0)] {
         compiled.sample(ms(time));
@@ -393,6 +407,16 @@ fn a_group_clip_is_fixed_followed_or_animated() {
         assert_eq!(
             compiled[fixed.clip()].width(),
             5.0 + width * 0.45,
+            "at {time} ms"
+        );
+        assert_eq!(
+            compiled[fixed.clip_radius()],
+            1.0 + width * 0.02,
+            "at {time} ms"
+        );
+        assert_eq!(
+            compiled[shaped.clip_path()].bounding_box().width(),
+            width,
             "at {time} ms"
         );
     }
