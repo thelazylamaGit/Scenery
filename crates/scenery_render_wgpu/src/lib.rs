@@ -44,6 +44,7 @@
 
 mod bounds;
 mod clips;
+mod gradients;
 mod instance;
 mod kind;
 mod layers;
@@ -57,9 +58,11 @@ pub use renderer::{Error, Frame, Renderer, Stats, Target};
 use scenery_render::Item;
 
 /// Whether the shape pipeline draws `item`, rather than Vello: rectangles
-/// with one corner radius, circles and segments, unless filled with a
-/// gradient, dashed or stroked in a way it can't draw exactly.
+/// with one corner radius, circles and segments, unless dashed, stroked in
+/// a way it can't draw exactly, or filled with a gradient it can't draw
+/// (a radial one between two centres).
 #[must_use]
 pub fn draws_instanced(item: &Item<'_>) -> bool {
-    instance::Instance::of(item).is_some()
+    instance::Instance::of(item, &mut gradients::Gradients::default())
+        .is_some()
 }

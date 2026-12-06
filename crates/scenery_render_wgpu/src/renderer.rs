@@ -101,9 +101,7 @@ pub struct Renderer {
     shapes: ShapePipeline,
     composite: CompositePipeline,
     instances: Option<wgpu::Buffer>,
-    /// The clip table, and the shape pipeline's bind group, which holds
-    /// it and so is remade when it grows.
-    clips: Option<(wgpu::Buffer, wgpu::BindGroup)>,
+    tables: Tables,
     scratch: Option<Scratch>,
     /// Each Vello run's encoding, kept for its allocations.
     scene: vello::Scene,
@@ -161,7 +159,7 @@ impl Renderer {
             shapes: ShapePipeline::new(device, &BUILT_IN),
             composite: CompositePipeline::new(device),
             instances: None,
-            clips: None,
+            tables: Tables::default(),
             scratch: None,
             scene: vello::Scene::new(),
             uploaded_size: None,
@@ -223,7 +221,7 @@ impl Renderer {
             shapes,
             composite,
             instances,
-            clips,
+            tables,
             scratch,
             scene,
             ..
@@ -233,9 +231,9 @@ impl Renderer {
         for run in plan.runs() {
             match run {
                 Run::Shapes(range) => {
-                    let (instances, (_, group)) = instances
+                    let (instances, group) = instances
                         .as_ref()
-                        .zip(clips.as_ref())
+                        .zip(tables.group.as_ref())
                         .expect(
                             "instances were uploaded for this plan",
                         );
@@ -294,7 +292,7 @@ impl Renderer {
         Ok(())
     }
 
-    /// Writes the target size, the plan's instances and its clip table,
+    /// Writes the target size, the plan's instances and its tables,
     /// growing a buffer when the plan has more than it holds.
     fn upload(
         &mut self,
@@ -327,22 +325,70 @@ impl Renderer {
         );
         queue.write_buffer(buffer, 0, bytes);
 
-        let table: &[u8] =
-            bytemuck::cast_slice(self.plan.clips().table());
-        if self.clips.as_ref().is_none_or(|(buffer, _)| {
-            buffer.size() < table.len() as u64
-        }) {
-            let buffer = buffer_for(
-                device,
+        self.tables.upload(device, queue, &self.shapes, &self.plan);
+    }
+}
+
+/// The shape pipeline's per-frame tables, and the bind group holding
+/// them, which is remade when one grows.
+#[derive(Debug, Default)]
+struct Tables {
+    /// Clips, gradient records and gradient stops, in binding order.
+    buffers: [Option<wgpu::Buffer>; 3],
+    group: Option<wgpu::BindGroup>,
+}
+
+impl Tables {
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        shapes: &ShapePipeline,
+        plan: &Plan,
+    ) {
+        let gradients = plan.gradients();
+        let tables: [(&str, &[u8]); 3] = [
+            (
                 "scenery clips",
-                wgpu::BufferUsages::STORAGE,
-                table.len(),
-            );
-            let group = self.shapes.group(device, &buffer);
-            self.clips = Some((buffer, group));
+                bytemuck::cast_slice(plan.clips().table()),
+            ),
+            (
+                "scenery gradients",
+                bytemuck::cast_slice(gradients.records()),
+            ),
+            (
+                "scenery gradient stops",
+                bytemuck::cast_slice(gradients.stops()),
+            ),
+        ];
+        let mut grown = false;
+        for (slot, (label, bytes)) in
+            self.buffers.iter_mut().zip(tables)
+        {
+            if slot.as_ref().is_none_or(|buffer| {
+                buffer.size() < bytes.len() as u64
+            }) {
+                *slot = Some(buffer_for(
+                    device,
+                    label,
+                    wgpu::BufferUsages::STORAGE,
+                    bytes.len(),
+                ));
+                grown = true;
+            }
+            if let Some(buffer) = slot
+                && !bytes.is_empty()
+            {
+                queue.write_buffer(buffer, 0, bytes);
+            }
         }
-        let (buffer, _) = self.clips.as_ref().expect("made above");
-        queue.write_buffer(buffer, 0, table);
+        if grown {
+            let buffers = self
+                .buffers
+                .each_ref()
+                .map(|slot| slot.as_ref().expect("made above"));
+            self.group = Some(shapes.group(device, buffers));
+        }
     }
 }
 

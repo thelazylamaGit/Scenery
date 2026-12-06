@@ -51,18 +51,16 @@ impl ShapePipeline {
                         count: None,
                     },
                     // The clip table, read once per vertex.
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::VERTEX,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage {
-                                read_only: true,
-                            },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
+                    table(1, wgpu::ShaderStages::VERTEX),
+                    // Gradient records: the map into the gradient's space
+                    // per vertex, the rest per pixel.
+                    table(
+                        2,
+                        wgpu::ShaderStages::VERTEX
+                            | wgpu::ShaderStages::FRAGMENT,
+                    ),
+                    // Gradient stops.
+                    table(3, wgpu::ShaderStages::FRAGMENT),
                 ],
             },
         );
@@ -135,27 +133,41 @@ impl ShapePipeline {
         }
     }
 
-    /// The bind group for the target-size uniform and `clips`, the clip
-    /// table.
+    /// The bind group for the target-size uniform and the frame's tables:
+    /// clips, gradient records and gradient stops.
     pub fn group(
         &self,
         device: &wgpu::Device,
-        clips: &wgpu::Buffer,
+        [clips, gradients, stops]: [&wgpu::Buffer; 3],
     ) -> wgpu::BindGroup {
+        let buffers = [&self.frame, clips, gradients, stops];
+        let entries: [_; 4] =
+            std::array::from_fn(|binding| wgpu::BindGroupEntry {
+                binding: binding as u32,
+                resource: buffers[binding].as_entire_binding(),
+            });
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scenery frame"),
             layout: &self.frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.frame.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: clips.as_entire_binding(),
-                },
-            ],
+            entries: &entries,
         })
+    }
+}
+
+/// A read-only storage buffer at `binding`, seen by `visibility`.
+fn table(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
     }
 }
 

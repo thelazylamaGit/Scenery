@@ -12,8 +12,8 @@ use std::sync::Arc;
 use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
 };
-use peniko::Color;
-use scenery_render::{DisplayList, Paint, Sink, StrokePaint};
+use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
+use scenery_render::{DisplayList, Fill, Paint, Sink, StrokePaint};
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
 
@@ -421,7 +421,126 @@ fn clipped(list: &mut DisplayList) {
     list.pop_clip();
 }
 
-fn check(name: &str, paint: fn(&mut DisplayList)) {
+/// Gradient fills: linear, radial and sweep, each extend mode, straight
+/// interpolation through transparency, in turned and scaled shapes and
+/// under an outline; and a radial gradient between two centres, which goes
+/// to Vello.
+fn gradients(list: &mut DisplayList) {
+    let orange = Color::from_rgb8(255, 134, 47);
+    let blue = Color::from_rgb8(80, 160, 255);
+    let green = Color::from_rgb8(120, 220, 160);
+    let linear = Gradient::new_linear((-30.0, 0.0), (30.0, 0.0))
+        .with_stops([(0.0, orange), (0.4, blue), (1.0, green)]);
+    // Back to where it started, so repeating it has no hard edge: Vello
+    // samples gradients at pixel corners and we at pixel centres, which
+    // puts a hard edge's pixels on opposite sides.
+    let short = Gradient::new_linear((-6.0, -6.0), (6.0, 6.0))
+        .with_stops([orange, blue, orange]);
+    let radial = Gradient::new_radial((0.0, 0.0), 26.0).with_stops([
+        Color::WHITE,
+        blue,
+        Color::from_rgba8(0, 0, 0, 0),
+    ]);
+    let sweep =
+        Gradient::new_sweep((0.0, 0.0), 0.0, std::f32::consts::TAU)
+            .with_stops([orange, blue, green, orange]);
+    let faded = Gradient::new_linear((-30.0, 0.0), (30.0, 0.0))
+        .with_stops([
+            Color::from_rgba8(255, 0, 0, 255),
+            Color::from_rgba8(0, 0, 255, 0),
+        ]);
+    let straight = faded.clone().with_interpolation_alpha_space(
+        InterpolationAlphaSpace::Unpremultiplied,
+    );
+    let two_centres = Gradient::new_two_point_radial(
+        (0.0, 0.0),
+        4.0,
+        (8.0, 0.0),
+        26.0,
+    )
+    .with_stops([Color::WHITE, orange]);
+    let outline = Stroke::new(3.0);
+    let rect =
+        Rect::new(-30.0, -20.0, 30.0, 20.0).to_rounded_rect(6.0);
+    let shapes: [(&Gradient, Affine); 3] = [
+        (&linear, Affine::IDENTITY),
+        (&linear, Affine::rotate(0.5)),
+        (&faded, Affine::IDENTITY),
+    ];
+    for (index, (gradient, inner)) in shapes.into_iter().enumerate() {
+        list.rect(
+            Affine::translate((45.0 + index as f64 * 75.0, 35.0)),
+            rect,
+            Paint {
+                fill: Some(Fill::Gradient {
+                    gradient,
+                    transform: inner,
+                }),
+                stroke: Some(StrokePaint {
+                    style: &outline,
+                    color: Color::WHITE,
+                }),
+            },
+        );
+    }
+    list.rect(
+        Affine::translate((270.0, 35.0)),
+        rect,
+        Paint {
+            fill: Some(Fill::Gradient {
+                gradient: &straight,
+                transform: Affine::IDENTITY,
+            }),
+            stroke: None,
+        },
+    );
+    for (index, extend) in
+        [Extend::Pad, Extend::Repeat, Extend::Reflect]
+            .into_iter()
+            .enumerate()
+    {
+        let gradient = short.clone().with_extend(extend);
+        list.rect(
+            Affine::translate((45.0 + index as f64 * 75.0, 90.0))
+                * Affine::scale(0.8),
+            rect,
+            Paint {
+                fill: Some(Fill::Gradient {
+                    gradient: &gradient,
+                    transform: Affine::IDENTITY,
+                }),
+                stroke: None,
+            },
+        );
+    }
+    for (gradient, at) in
+        [(&radial, 45.0), (&sweep, 120.0), (&two_centres, 195.0)]
+    {
+        list.circle(
+            Affine::translate((at, 155.0)),
+            Circle::new(Point::ZERO, 28.0),
+            Paint {
+                fill: Some(Fill::Gradient {
+                    gradient,
+                    transform: Affine::IDENTITY,
+                }),
+                stroke: None,
+            },
+        );
+    }
+}
+
+/// How far a frame may be from Vello's on average, per pixel: edges differ
+/// by antialiasing a little.
+const MEAN: f64 = 1.0;
+
+/// Gradient frames may differ more: Vello evaluates gradients at each
+/// pixel's top-left corner (`fine.wgsl`), we at its centre, as CSS does, so
+/// a steep gradient is half a pixel apart. `a_gradient_tilts_with_an_uneven_scale`
+/// checks our placement exactly.
+const GRADIENT_MEAN: f64 = 2.5;
+
+fn check(name: &str, paint: fn(&mut DisplayList), mean: f64) {
     let Some(mut gpu) = gpu() else {
         eprintln!("{name}: skipped, no GPU adapter");
         return;
@@ -441,7 +560,7 @@ fn check(name: &str, paint: fn(&mut DisplayList)) {
         "{name}: pixels far from Vello's"
     );
     assert!(difference.largest <= 96, "{name}: {difference:?}");
-    assert!(difference.mean < 1.0, "{name}: {difference:?}");
+    assert!(difference.mean < mean, "{name}: {difference:?}");
     assert!(
         difference.visible * 100 < pixels,
         "{name}: {difference:?}"
@@ -464,17 +583,69 @@ fn check(name: &str, paint: fn(&mut DisplayList)) {
 
 #[test]
 fn shapes_match_vello() {
-    check("shapes", shapes);
+    check("shapes", shapes, MEAN);
 }
 
 #[test]
 fn shapes_under_and_over_vello_content_match_vello() {
-    check("mixed", mixed);
+    check("mixed", mixed, MEAN);
 }
 
 #[test]
 fn clips_match_vello() {
-    check("clipped", clipped);
+    check("clipped", clipped, MEAN);
+}
+
+#[test]
+fn gradients_match_vello() {
+    check("gradients", gradients, GRADIENT_MEAN);
+}
+
+/// Under a non-uniform scale a linear gradient's bands tilt with the
+/// shape, as the affine map from its space requires. Vello projects onto
+/// the gradient's line on screen instead, keeping the bands square to it,
+/// so this compares with the expected colours rather than with Vello.
+#[test]
+fn a_gradient_tilts_with_an_uneven_scale() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!("uneven gradient: skipped, no GPU adapter");
+        return;
+    };
+    let orange = Color::from_rgb8(255, 134, 47);
+    let blue = Color::from_rgb8(80, 160, 255);
+    let gradient = Gradient::new_linear((-6.0, -6.0), (6.0, 6.0))
+        .with_stops([orange, blue]);
+    let (x, y, squash) = (160.0, 100.0, 0.6);
+    let mut list = DisplayList::new();
+    list.rect(
+        Affine::translate((x, y))
+            * Affine::scale_non_uniform(1.0, squash),
+        Rect::new(-30.0, -20.0, 30.0, 20.0).to_rounded_rect(0.0),
+        Paint {
+            fill: Some(Fill::Gradient {
+                gradient: &gradient,
+                transform: Affine::IDENTITY,
+            }),
+            stroke: None,
+        },
+    );
+    let (ours, _) = both(&mut gpu, &list);
+    let [o, b] = [orange, blue].map(|c| c.to_rgba8().to_u8_array());
+    for column in 150..=170_u32 {
+        // The pixel's centre in the gradient's space, and how far along.
+        let (dx, dy) = (f64::from(column) + 0.5 - x, 100.5 - y);
+        let t = ((dx + dy / squash + 12.0) / 24.0).clamp(0.0, 1.0);
+        let at = (100 * WIDTH + column) as usize * 4;
+        for channel in 0..3 {
+            let expected = f64::from(o[channel])
+                + (f64::from(b[channel]) - f64::from(o[channel])) * t;
+            let got = f64::from(ours[at + channel]);
+            assert!(
+                (got - expected).abs() <= 2.0,
+                "column {column}, channel {channel}: {got} not {expected:.1}"
+            );
+        }
+    }
 }
 
 /// One shape at a time, so a difference can be traced to the kind and

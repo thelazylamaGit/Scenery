@@ -14,6 +14,38 @@ struct Frame {
 // nothing.
 @group(0) @binding(1) var<storage, read> clips: array<vec4<f32>>;
 
+// One gradient fill (see `gradients::Record`).
+struct Gradient {
+    // The map from the box's space into the gradient's: `[a, b, c, d]`,
+    // then `[e, f]` and padding.
+    linear: vec4<f32>,
+    translation: vec4<f32>,
+    // Linear: start, end. Radial: centre, start radius, end radius. Sweep:
+    // centre, start angle, end angle.
+    geometry: vec4<f32>,
+    // The kind, extend mode and straight-alpha flag, one byte each; the
+    // first stop; how many stops.
+    info: vec4<u32>,
+}
+
+// A straight sRGB colour and, in `offset.x`, where it is along the gradient.
+struct Stop {
+    color: vec4<f32>,
+    offset: vec4<f32>,
+}
+
+@group(0) @binding(2) var<storage, read> gradients: array<Gradient>;
+@group(0) @binding(3) var<storage, read> stops: array<Stop>;
+
+// Set in an instance's shape word when its fill word is a gradient record.
+const GRADIENT_FILL: u32 = 0x8000u;
+
+const GRADIENT_LINEAR: u32 = 0u;
+const GRADIENT_RADIAL: u32 = 1u;
+const EXTEND_REPEAT: u32 = 1u;
+const EXTEND_REFLECT: u32 = 2u;
+const TAU: f32 = 6.283185307179586;
+
 // How a sharp box's stroke meets at its corners (see `instance::Corner`).
 const CORNER_SHARP: u32 = 0u;
 const CORNER_ROUND: u32 = 1u;
@@ -113,10 +145,13 @@ struct Varyings {
     @location(4) @interpolate(flat) stroke: u32,
     @location(5) @interpolate(flat) shape: u32,
     @location(6) @interpolate(flat) clip: vec4<f32>,
+    // The point in the gradient's space, for a gradient fill: an affine
+    // map of `local`, so interpolating it is exact.
+    @location(7) gradient: vec2<f32>,
 }
 
 fn unpack_shape(geometry: vec4<f32>, widths: vec2<f32>, shape: u32) -> Shape {
-    return Shape(geometry, widths.x, widths.y, shape & 0xffu, (shape >> 8u) & 0xffu);
+    return Shape(geometry, widths.x, widths.y, shape & 0xffu, (shape >> 8u) & 0x7fu);
 }
 
 fn direction(edge: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
@@ -161,7 +196,75 @@ fn vs_main(instance: Instance) -> Varyings {
     out.shape = instance.shape;
     // The clip-table entry is in the shape word's high half.
     out.clip = clips[instance.shape >> 16u];
+    out.gradient = vec2(0.0);
+    if (instance.shape & GRADIENT_FILL) != 0u {
+        let g = gradients[instance.fill];
+        out.gradient = g.linear.xy * local.x + g.linear.zw * local.y + g.translation.xy;
+    }
     return out;
+}
+
+// `t` brought into 0..1 by the gradient's extend mode, as Vello extends it.
+fn extended(t: f32, extend: u32) -> f32 {
+    switch extend {
+        case EXTEND_REPEAT: {
+            return fract(t);
+        }
+        case EXTEND_REFLECT: {
+            return abs(t - 2.0 * round(0.5 * t));
+        }
+        default: {
+            return clamp(t, 0.0, 1.0);
+        }
+    }
+}
+
+fn premultiplied(color: vec4<f32>) -> vec4<f32> {
+    return vec4(color.rgb * color.a, color.a);
+}
+
+// The colour `t` along the stops `first..first + count`, premultiplied:
+// interpolated premultiplied, or straight and then premultiplied.
+fn stop_color(first: u32, count: u32, t: f32, straight: bool) -> vec4<f32> {
+    var below = stops[first];
+    if t <= below.offset.x {
+        return premultiplied(below.color);
+    }
+    for (var i = 1u; i < count; i += 1u) {
+        let above = stops[first + i];
+        if t <= above.offset.x {
+            let span = above.offset.x - below.offset.x;
+            let along = select((t - below.offset.x) / span, 1.0, span <= 0.0);
+            if straight {
+                return premultiplied(mix(below.color, above.color, along));
+            }
+            return mix(premultiplied(below.color), premultiplied(above.color), along);
+        }
+        below = above;
+    }
+    return premultiplied(below.color);
+}
+
+// The premultiplied colour of gradient record `index` at `point`, in the
+// gradient's space.
+fn gradient_color(index: u32, point: vec2<f32>) -> vec4<f32> {
+    let g = gradients[index];
+    let kind = g.info.x & 0xffu;
+    var t: f32;
+    if kind == GRADIENT_LINEAR {
+        let along = g.geometry.zw - g.geometry.xy;
+        t = dot(point - g.geometry.xy, along) / dot(along, along);
+    } else if kind == GRADIENT_RADIAL {
+        t = (length(point - g.geometry.xy) - g.geometry.z) / (g.geometry.w - g.geometry.z);
+    } else {
+        // Sweep: the angle from the centre in turns, 0 along +x.
+        let from_centre = point - g.geometry.xy;
+        let turns = fract(atan2(from_centre.y, from_centre.x) / TAU + 1.0);
+        t = (turns * TAU - g.geometry.z) / (g.geometry.w - g.geometry.z);
+    }
+    let extend = (g.info.x >> 8u) & 0xffu;
+    let straight = ((g.info.x >> 16u) & 0xffu) != 0u;
+    return stop_color(g.info.y, g.info.z, extended(t, extend), straight);
 }
 
 // How much of the pixel centred at `at` lies inside the rectangle `clip`:
@@ -181,7 +284,11 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     let covered = coverage(in.local, s, footprint);
     let stroke_coverage = select(0.0, covered.stroke, s.stroke_width > 0.0);
     // Colours are premultiplied, so coverage scales all four channels.
-    let fill = unpack4x8unorm(in.fill) * covered.fill;
+    var fill = unpack4x8unorm(in.fill);
+    if (in.shape & GRADIENT_FILL) != 0u {
+        fill = gradient_color(in.fill, in.gradient);
+    }
+    fill *= covered.fill;
     let stroke = unpack4x8unorm(in.stroke) * stroke_coverage;
     // The stroke over the fill, as Vello draws a fill then its stroke;
     // premultiplied, so the clip scales all four channels.

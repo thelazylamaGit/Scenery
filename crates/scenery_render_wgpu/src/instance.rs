@@ -15,6 +15,8 @@ use peniko::Color;
 
 use scenery_render::{Fill, Item, Paint, StrokePaint};
 
+use crate::gradients::Gradients;
+
 /// One shape, uploaded as-is to the shape pipeline's instance buffer.
 ///
 /// Values are converted the way Vello converts them (`f32` transform
@@ -33,14 +35,18 @@ pub(crate) struct Instance {
     /// The stroke's width in the box's space; zero when not stroked.
     pub stroke_width: f32,
     /// The fill, premultiplied RGBA8 with red in the low byte; zero when
-    /// not filled.
+    /// not filled. With [`GRADIENT_FILL`] set, a gradient record instead.
     pub fill: u32,
     /// The stroke's colour, packed as `fill` is.
     pub stroke: u32,
-    /// The [`Kind`] in the low byte, its [`Corner`] in the next, and its
-    /// entry in the clip table in the high 16 bits.
+    /// The [`Kind`] in the low byte, its [`Corner`] in the low bits of the
+    /// next and [`GRADIENT_FILL`] in its top bit, and its entry in the clip
+    /// table in the high 16 bits.
     pub shape: u32,
 }
+
+/// Set in [`Instance::shape`] when `fill` is a gradient record.
+pub(crate) const GRADIENT_FILL: u32 = 1 << 15;
 
 const _: () = assert!(size_of::<Instance>() == 60);
 
@@ -75,20 +81,24 @@ impl Instance {
         }
     }
 
-    /// `item` as an instance, or `None` if the shape pipeline can't draw it
-    /// exactly, so it goes to Vello.
-    pub fn of(item: &Item<'_>) -> Option<Self> {
+    /// `item` as an instance, its gradient fill added to `gradients`, or
+    /// `None` if the shape pipeline can't draw it exactly, so it goes to
+    /// Vello.
+    pub fn of(
+        item: &Item<'_>,
+        gradients: &mut Gradients,
+    ) -> Option<Self> {
         match *item {
             Item::Rect {
                 transform,
                 shape,
                 paint,
-            } => Self::rect(transform, shape, paint),
+            } => Self::rect(transform, shape, paint, gradients),
             Item::Circle {
                 transform,
                 shape,
                 paint,
-            } => Self::circle(transform, shape, paint),
+            } => Self::circle(transform, shape, paint, gradients),
             Item::Segment {
                 transform,
                 shape,
@@ -100,12 +110,13 @@ impl Instance {
     }
 
     /// `shape` as a box, or `None` if the pipeline can't draw it exactly:
-    /// corners of different radii, a gradient fill, a dashed outline, or a
-    /// sharp corner joined other than mitered or rounded.
+    /// corners of different radii, a gradient it can't draw, a dashed
+    /// outline, or a sharp corner joined other than mitered or rounded.
     pub fn rect(
         transform: Affine,
         shape: &RoundedRect,
         paint: Paint<'_>,
+        gradients: &mut Gradients,
     ) -> Option<Self> {
         let radius = shape.radii().as_single_radius()?;
         let corner = match paint.stroke {
@@ -113,22 +124,37 @@ impl Instance {
             Some(stroke) if radius == 0.0 => corner(stroke.style)?,
             _ => Corner::Sharp,
         };
-        Self::new(transform, shape.rect(), radius, paint, corner)
+        Self::new(
+            transform,
+            shape.rect(),
+            radius,
+            paint,
+            corner,
+            gradients,
+        )
     }
 
     /// `shape` as a square box with corners of its radius, or `None` if it
-    /// has a gradient fill or a dashed outline.
+    /// has a gradient it can't draw or a dashed outline.
     pub fn circle(
         transform: Affine,
         shape: &Circle,
         paint: Paint<'_>,
+        gradients: &mut Gradients,
     ) -> Option<Self> {
         let Circle { center, radius } = *shape;
         let square = Rect::from_center_size(
             center,
             (2.0 * radius, 2.0 * radius),
         );
-        Self::new(transform, square, radius, paint, Corner::Sharp)
+        Self::new(
+            transform,
+            square,
+            radius,
+            paint,
+            Corner::Sharp,
+            gradients,
+        )
     }
 
     /// `shape` as a box along it, filled with the stroke's colour: as long
@@ -179,26 +205,25 @@ impl Instance {
                 stroke: None,
             },
             Corner::Sharp,
+            // A solid fill adds no gradient.
+            &mut Gradients::default(),
         )
     }
 
-    /// A box, or `None` for a gradient fill, a dashed outline or a
-    /// transform the pipeline can't invert.
+    /// A box, or `None` for a gradient it can't draw, a dashed outline or
+    /// a transform the pipeline can't invert. A gradient is added to
+    /// `gradients` last, once nothing else can turn the shape away.
     fn new(
         transform: Affine,
         rect: Rect,
         radius: f64,
         paint: Paint<'_>,
         corner: Corner,
+        gradients: &mut Gradients,
     ) -> Option<Self> {
         if !transform.is_finite() || transform.determinant() == 0.0 {
             return None;
         }
-        let fill = match paint.fill {
-            None => 0,
-            Some(Fill::Solid(color)) => packed(color),
-            Some(Fill::Gradient { .. }) => return None,
-        };
         let (stroke_width, stroke) = match paint.stroke {
             Some(stroke) if !stroke.style.dash_pattern.is_empty() => {
                 return None;
@@ -207,6 +232,18 @@ impl Instance {
                 (stroke.style.width, packed(stroke.color))
             }
             None => (0.0, 0),
+        };
+        let (fill, flag) = match paint.fill {
+            None => (0, 0),
+            Some(Fill::Solid(color)) => (packed(color), 0),
+            // The gradient's transform maps its space into the shape's,
+            // which is the box's.
+            Some(Fill::Gradient {
+                gradient,
+                transform,
+            }) => {
+                (gradients.push(gradient, transform)?, GRADIENT_FILL)
+            }
         };
         Some(Self {
             transform: transform.as_coeffs().map(|c| c as f32),
@@ -217,7 +254,8 @@ impl Instance {
             fill,
             stroke,
             shape: u32::from(Kind::Box as u8)
-                | u32::from(corner as u8) << 8,
+                | u32::from(corner as u8) << 8
+                | flag,
         })
     }
 }
@@ -267,7 +305,7 @@ mod tests {
     }
 
     fn corner_of(instance: Instance) -> u32 {
-        instance.shape >> 8 & 0xff
+        instance.shape >> 8 & 0x7f
     }
 
     #[test]
@@ -279,8 +317,13 @@ mod tests {
             fill: Some(color.into()),
             stroke: None,
         };
-        let instance = Instance::rect(spin, &rect(1.5), paint)
-            .expect("drawable");
+        let instance = Instance::rect(
+            spin,
+            &rect(1.5),
+            paint,
+            &mut Gradients::default(),
+        )
+        .expect("drawable");
         assert_eq!(
             instance.transform,
             spin.as_coeffs().map(|c| c as f32)
@@ -300,7 +343,15 @@ mod tests {
             Rect::new(0.0, 0.0, 4.0, 4.0),
             RoundedRectRadii::new(1.0, 2.0, 1.0, 1.0),
         );
-        assert!(Instance::rect(id, &uneven, FILLED).is_none());
+        assert!(
+            Instance::rect(
+                id,
+                &uneven,
+                FILLED,
+                &mut Gradients::default()
+            )
+            .is_none()
+        );
 
         // kurbo's strokes default to round joins.
         let miter = Stroke::new(1.0).with_join(Join::Miter);
@@ -310,8 +361,13 @@ mod tests {
             .with_join(Join::Miter)
             .with_miter_limit(1.2);
         let corner = |stroke: &Stroke, radius| {
-            Instance::rect(id, &rect(radius), stroked(stroke))
-                .map(corner_of)
+            Instance::rect(
+                id,
+                &rect(radius),
+                stroked(stroke),
+                &mut Gradients::default(),
+            )
+            .map(corner_of)
         };
         assert_eq!(corner(&miter, 0.0), Some(Corner::Sharp as u32));
         assert_eq!(corner(&round, 0.0), Some(Corner::Round as u32));
@@ -324,9 +380,13 @@ mod tests {
     #[test]
     fn a_circle_is_a_square_with_corners_of_its_radius() {
         let circle = Circle::new(Point::new(5.0, 6.0), 3.0);
-        let instance =
-            Instance::circle(Affine::IDENTITY, &circle, FILLED)
-                .expect("drawable");
+        let instance = Instance::circle(
+            Affine::IDENTITY,
+            &circle,
+            FILLED,
+            &mut Gradients::default(),
+        )
+        .expect("drawable");
         assert_eq!(instance.geometry, [2.0, 3.0, 8.0, 9.0]);
         assert_eq!(instance.radius, 3.0);
     }
@@ -374,7 +434,8 @@ mod tests {
             Instance::circle(
                 Affine::IDENTITY,
                 &circle,
-                stroked(&dashed)
+                stroked(&dashed),
+                &mut Gradients::default()
             )
             .is_none()
         );
@@ -388,10 +449,72 @@ mod tests {
                 .is_none()
         );
         let flat = Affine::scale_non_uniform(1.0, 0.0);
-        assert!(Instance::circle(flat, &circle, FILLED).is_none());
         assert!(
-            Instance::circle(Affine::IDENTITY, &circle, FILLED)
-                .is_some()
+            Instance::circle(
+                flat,
+                &circle,
+                FILLED,
+                &mut Gradients::default()
+            )
+            .is_none()
         );
+        assert!(
+            Instance::circle(
+                Affine::IDENTITY,
+                &circle,
+                FILLED,
+                &mut Gradients::default()
+            )
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn a_gradient_fill_is_a_record_unless_the_shader_cant_draw_it() {
+        let mut gradients = Gradients::default();
+        let linear =
+            peniko::Gradient::new_linear((0.0, 0.0), (10.0, 0.0))
+                .with_stops([Color::BLACK, Color::WHITE]);
+        let two_centres = peniko::Gradient::new_two_point_radial(
+            (0.0, 0.0),
+            1.0,
+            (4.0, 0.0),
+            8.0,
+        )
+        .with_stops([Color::BLACK, Color::WHITE]);
+        let fill = |gradient| Paint {
+            fill: Some(Fill::Gradient {
+                gradient,
+                transform: Affine::scale(2.0),
+            }),
+            stroke: None,
+        };
+        let id = Affine::IDENTITY;
+        let filled = Instance::rect(
+            id,
+            &rect(0.0),
+            fill(&linear),
+            &mut gradients,
+        )
+        .expect("a linear gradient is drawn here");
+        assert_eq!(filled.shape & GRADIENT_FILL, GRADIENT_FILL);
+        assert_eq!(filled.fill, 0);
+        assert_eq!(corner_of(filled), Corner::Sharp as u32);
+        // The record maps the box's space into the gradient's.
+        let record = gradients.records()[0];
+        assert_eq!(
+            record.to_gradient[..6],
+            [0.5, 0.0, 0.0, 0.5, 0.0, 0.0]
+        );
+        assert!(
+            Instance::rect(
+                id,
+                &rect(0.0),
+                fill(&two_centres),
+                &mut gradients
+            )
+            .is_none()
+        );
+        assert_eq!(gradients.records().len(), 1);
     }
 }

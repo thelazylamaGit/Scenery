@@ -145,11 +145,20 @@ sizes are lines of Rust (code / tests), before writing.
    plot clip on an RTX 3080: 0.73 ms CPU and 1.21 ms per frame, against
    1.28 ms and 1.31 ms with Vello alone, which every clipped frame was
    before.
-2b. [ ] **Instanced gradients in wgpu** (~200 / 100). Next. The gradient
+2b. [x] **Instanced gradients in wgpu** (~200 / 100). The gradient
    table, the instance flag and the shader evaluation for rectangles and
-   circles; `tests/against_vello.rs` covers them. Measure a gradient
-   background under instanced shapes against the Vello route with the
-   frame bench.
+   circles; `tests/against_vello.rs` covers them. Done 2026-12-07: linear,
+   concentric radial and sweep gradients with every extend mode and both
+   alpha spaces; radial gradients between two centres still go to Vello.
+   Stops interpolate in sRGB, as Vello 0.11's do whatever the colour
+   space asks. Two differences from Vello, both ours the correct one: we
+   sample at pixel centres (Vello at corners, half a pixel off), and a
+   linear gradient's bands tilt under a non-uniform scale (Vello keeps
+   them square to the gradient's line on screen). Frame bench, 10k shapes
+   with a gradient background and 100 gradient cards on an RTX 3080:
+   0.79 ms per frame, against 4.06 ms when the gradients go to Vello
+   (which made the frame fall back to Vello alone) and 0.76 ms with no
+   gradients.
 4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets

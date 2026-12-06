@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
 };
-use peniko::Color;
-use scenery_render::{DisplayList, Paint, Sink, StrokePaint};
+use peniko::{Color, Gradient};
+use scenery_render::{DisplayList, Fill, Paint, Sink, StrokePaint};
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
 
@@ -343,6 +343,62 @@ fn shapes(count: usize) -> DisplayList {
     list
 }
 
+/// A gradient the shape pipeline draws (linear) or one that only Vello
+/// does (radial between two centres), for the same scene both ways.
+fn backdrop(instanced: bool) -> Gradient {
+    let stops =
+        [Color::from_rgb8(40, 30, 80), Color::from_rgb8(10, 60, 90)];
+    if instanced {
+        Gradient::new_linear((0.0, 0.0), (0.0, 1080.0))
+            .with_stops(stops)
+    } else {
+        Gradient::new_two_point_radial(
+            (960.0, 540.0),
+            0.0,
+            (970.0, 540.0),
+            1100.0,
+        )
+        .with_stops(stops)
+    }
+}
+
+/// [`shapes`] over a full-frame gradient, and with 100 gradient cards
+/// among them: what a gradient costs when the shape pipeline draws it,
+/// and when Vello does.
+fn gradient_cards(count: usize, instanced: bool) -> DisplayList {
+    let gradient = backdrop(instanced);
+    let paint = |gradient| Paint {
+        fill: Some(Fill::Gradient {
+            gradient,
+            transform: Affine::IDENTITY,
+        }),
+        stroke: None,
+    };
+    let mut list = DisplayList::new();
+    list.rect(
+        Affine::IDENTITY,
+        Rect::new(0.0, 0.0, 1920.0, 1080.0).to_rounded_rect(0.0),
+        paint(&gradient),
+    );
+    let shapes = shapes(count);
+    let per_card = shapes.len() / 100;
+    for card in 0..100 {
+        shapes
+            .items_in(card * per_card..(card + 1) * per_card)
+            .for_each(|item| item.replay(&mut list));
+        let (x, y) = (
+            (card % 10) as f64 * 190.0 + 20.0,
+            (card / 10) as f64 * 105.0 + 20.0,
+        );
+        list.rect(
+            Affine::translate((x, y)),
+            Rect::new(0.0, 0.0, 120.0, 60.0).to_rounded_rect(8.0),
+            paint(&gradient),
+        );
+    }
+    list
+}
+
 /// Only curves: nothing the shape pipeline draws.
 fn curves(count: usize) -> DisplayList {
     let line = Stroke::new(2.0);
@@ -415,6 +471,14 @@ fn main() {
         ("2k bars, curves under and over", bars(2_000)),
         ("the same, in a plot clip", clipped_bars(2_000)),
         ("10k simple shapes", shapes(10_000)),
+        (
+            "10k + 101 gradients, instanced",
+            gradient_cards(10_000, true),
+        ),
+        (
+            "10k + 101 gradients, by Vello",
+            gradient_cards(10_000, false),
+        ),
         ("50k simple shapes", shapes(50_000)),
         ("500 curves, nothing instanced", curves(500)),
         ("50 layers of shapes and dashes", alternating(50)),

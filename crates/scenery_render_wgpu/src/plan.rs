@@ -8,6 +8,7 @@ use scenery_render::{DisplayList, Item};
 
 use crate::bounds::screen_bounds;
 use crate::clips::{Clips, UNCLIPPED};
+use crate::gradients::Gradients;
 use crate::instance::Instance;
 use crate::layers::{Layers, Pipeline};
 
@@ -62,6 +63,8 @@ pub(crate) struct Plan {
     /// The clip chains items are drawn in. Layers reorder items, so each
     /// carries its chain rather than relying on the markers around it.
     clips: Clips,
+    /// The instances' gradient fills.
+    gradients: Gradients,
 }
 
 fn index(len: usize) -> u32 {
@@ -85,6 +88,7 @@ impl Plan {
         self.staged.clear();
         self.layers.reset(width, height);
         self.clips.reset();
+        self.gradients.reset();
         let frame = Rect::new(0.0, 0.0, width.into(), height.into());
 
         for (position, item) in list.items().enumerate() {
@@ -120,7 +124,8 @@ impl Plan {
             }
             // A chain only Vello can clip takes its items to Vello.
             let instance = entry.and_then(|entry| {
-                Instance::of(&item).map(|shape| shape.clipped(entry))
+                Instance::of(&item, &mut self.gradients)
+                    .map(|shape| shape.clipped(entry))
             });
             let pipeline = match instance {
                 Some(_) => Pipeline::Shapes,
@@ -212,6 +217,11 @@ impl Plan {
     /// The runs, in drawing order.
     pub fn runs(&self) -> &[Run] {
         &self.runs
+    }
+
+    /// The gradient fills the plan's instances refer to.
+    pub fn gradients(&self) -> &Gradients {
+        &self.gradients
     }
 
     /// The clip chains the plan's items refer to.
@@ -419,17 +429,17 @@ mod tests {
         let mut drawn = vec![None; list.len()];
         let mut instance_owner = Vec::new();
         for item in 0..list.len() {
-            if let Some(instance) =
-                Instance::of(&list.get(item).expect("in the list"))
-                && screen_bounds(
-                    &list.get(item).expect("in the list"),
-                )
-                .is_some_and(|bounds| {
-                    let visible = bounds
-                        .intersect(Rect::new(0.0, 0.0, 400.0, 300.0));
-                    visible.width() > 0.0 && visible.height() > 0.0
-                })
-            {
+            if let Some(instance) = Instance::of(
+                &list.get(item).expect("in the list"),
+                &mut Gradients::default(),
+            ) && screen_bounds(
+                &list.get(item).expect("in the list"),
+            )
+            .is_some_and(|bounds| {
+                let visible = bounds
+                    .intersect(Rect::new(0.0, 0.0, 400.0, 300.0));
+                visible.width() > 0.0 && visible.height() > 0.0
+            }) {
                 instance_owner.push((item, instance));
             }
         }
