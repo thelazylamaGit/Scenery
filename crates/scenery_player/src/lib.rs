@@ -299,17 +299,17 @@ pub trait VelloDemo {
 /// playback controls. Pass it to winit's `EventLoop::run_app`.
 pub struct VelloWinitApp<'s, D: VelloDemo> {
     /// Vello's GPU devices and surfaces.
-    pub context: RenderContext,
+    context: RenderContext,
     /// Vello's renderer, created when the window first appears.
-    pub renderer: Option<Renderer>,
+    renderer: Option<Renderer>,
     /// The window and its surface, while it exists.
-    pub state: RenderState<'s>,
+    state: RenderState<'s>,
     /// The frame being drawn, rebuilt each frame.
-    pub scene: Scene,
+    scene: Scene,
     /// The content being shown.
-    pub demo: D,
+    demo: D,
     /// Which renderer draws the frames.
-    pub backend: Backend,
+    backend: Backend,
     /// The wgpu backend's state, made when it first draws.
     shapes: Option<WgpuState>,
     /// The frame's display list, for the wgpu backend.
@@ -376,7 +376,7 @@ impl WgpuState {
 }
 
 /// Whether the app has a window to draw to.
-pub enum RenderState<'s> {
+enum RenderState<'s> {
     /// No surface; holds the window to reuse on resume, if one was made.
     Suspended(Option<Arc<WinitWindow>>),
     /// Drawing to `window` through `surface`.
