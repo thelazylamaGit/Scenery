@@ -227,11 +227,12 @@ any measurement, as the earlier steps do.
    fractional. No `Scale` trait yet: step 7's `Axis` decides what it
    needs. Every expected value in the tests came from D3 (d3-array 3.2,
    d3-scale 4.0, d3-format 3.1) run in Node; D3's `nice` keeps the
-   domain unless the step settles, which a guess had got wrong. Two
-   deliberate differences: no precision means whole numbers (D3: six
-   decimals), and exact ties round up as JavaScript does, which Rust's
-   formatting doesn't. About 1,240 lines of code with its docs and
-   420 of tests: over the estimate, mostly docs and exact rounding.
+   domain unless the step settles, which a guess had got wrong. The aim
+   is D3's behaviour, not its exact output (decided 2026-12-07): no
+   precision means whole numbers (D3: six decimals), and exact halves
+   round to even as Rust formats them (JavaScript rounds them up; the
+   first version emulated that and was removed). About 1,140 lines of
+   code with its docs and 400 of tests, over the estimate mostly in docs.
 5. [ ] **Line and area builders** (~300 / 200) [chart; the canvas's
    `Axes::smooth_line` then calls it]. Linear, monotone (moved
    from `Axes::smooth_line`), step and natural curves; `defined` gaps; an
@@ -300,7 +301,9 @@ For whoever continues this plan, person or agent:
 - Maths in [chart] is checked against D3: compute the expected values
   with D3 (d3-array, d3-scale, d3-shape, d3-time) and paste them into the
   tests with the D3 call that produced them in a comment. Run D3 rather
-  than recalling its output: several remembered values were wrong. Node
+  than recalling its output: several remembered values were wrong.
+  Match D3's behaviour (which ticks, which precision), not its output to
+  the last JavaScript quirk: Rust's rounding and formatting may differ. Node
   is installed; `npm install d3-array d3-scale d3-format d3-shape d3-time`
   in a scratch directory and write an `.mjs` script.
 - Measure before claiming a speed-up: callgrind for CPU

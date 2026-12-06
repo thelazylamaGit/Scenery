@@ -12,10 +12,10 @@ animated chart, an editor panel or an SVG export can share it.
   with a currency symbol, thousands grouping and trimmed zeros. A scale's
   `tick_format` fills in the precision its ticks need, as D3's does.
 
-The tests check against values D3 produced; each names the D3 call. Two
-differences are deliberate: formats without a precision write whole numbers
-(D3 writes six decimals), and ties round up as JavaScript's `toFixed` does,
-which Rust's formatting doesn't (it rounds them to even).
+The tests check against values D3 produced; each names the D3 call. The
+aim is D3's behaviour, not its output to the last JavaScript quirk: formats
+without a precision write whole numbers (D3 writes six decimals), and exact
+halves round to even as Rust formats them (JavaScript rounds them up).
 
 Curve and area builders, series helpers, time scales and zoom paths follow;
 see [charts.md](../../docs/charts.md).

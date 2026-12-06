@@ -258,7 +258,7 @@ fn prefix(exponent: i32) -> &'static str {
 fn si(x: f64, significant: usize) -> (String, &'static str) {
     let Some((coefficient, exponent)) = scientific(x, significant)
     else {
-        return (written(x), "");
+        return (fixed(x, 0), "");
     };
     // The prefix of the rounded value, which may have carried a power.
     let prefix_power = exponent.div_euclid(3).clamp(-8, 8) * 3;
@@ -282,137 +282,29 @@ fn si(x: f64, significant: usize) -> (String, &'static str) {
     (digits, prefix(prefix_power))
 }
 
-/// `x` (finite and not negative) as JavaScript's `toExponential`
-/// writes it: its significant digits without the point, and the power of
-/// ten of the first, rounded to `significant` digits (0 for as few as
-/// tell it apart), halves up.
+/// `x` (finite and not negative) in scientific notation: its significant
+/// digits without the point, and the power of ten of the first, rounded
+/// to `significant` digits (0 for as few as tell it apart).
 fn scientific(x: f64, significant: usize) -> Option<(String, i32)> {
     if !x.is_finite() {
         return None;
     }
-    let written = if significant == 0 {
-        format!("{x:e}")
-    } else {
-        let decimals = significant - 1;
-        let rounded = format!("{x:.decimals$e}");
-        let (_, power) = rounded.split_once('e')?;
-        let power: i32 = power.parse().ok()?;
-        // A tie is decided at the last kept digit's place.
-        if is_tie(x, decimals as i32 - power) {
-            round_up_scientific(x, decimals)
-        } else {
-            rounded
-        }
+    let written = match significant {
+        0 => format!("{x:e}"),
+        _ => format!("{x:.*e}", significant - 1),
     };
     let (mantissa, power) = written.split_once('e')?;
     Some((mantissa.replace('.', ""), power.parse().ok()?))
 }
 
-/// `x` (finite and not negative) with `decimals` decimals, as
-/// JavaScript's `toFixed` writes it: halves round up, where Rust's
-/// formatting rounds them to even.
+/// `x` (finite and not negative) with `decimals` decimals. Exact halves
+/// round to even, where JavaScript's `toFixed` rounds them up.
 fn fixed(x: f64, decimals: usize) -> String {
-    if !x.is_finite() {
-        return written(x);
-    }
-    if is_tie(x, decimals as i32) {
-        // Exact with one more digit, which is a 5: drop it and carry.
-        let longer = format!("{x:.*}", decimals + 1);
-        let mut digits = longer[..longer.len() - 1].to_owned();
-        if digits.ends_with('.') {
-            digits.pop();
-        }
-        increment(&mut digits);
-        digits
-    } else {
-        format!("{x:.decimals$}")
-    }
-}
-
-/// Infinity as JavaScript writes it, for the formats that can't.
-fn written(x: f64) -> String {
     if x.is_infinite() {
         "Infinity".to_owned()
     } else {
-        x.to_string()
+        format!("{x:.decimals$}")
     }
-}
-
-/// Whether `x` (finite and not negative) lies exactly halfway between
-/// two multiples of 10^-`decimals`, so rounding to them is a tie.
-fn is_tie(x: f64, decimals: i32) -> bool {
-    if x == 0.0 {
-        return false;
-    }
-    // x = mantissa × 2^power exactly.
-    let bits = x.to_bits();
-    let raw_power = ((bits >> 52) & 0x7ff) as i32;
-    let (mantissa, power) = if raw_power == 0 {
-        (bits & ((1 << 52) - 1), -1074)
-    } else {
-        ((bits & ((1 << 52) - 1)) | (1 << 52), raw_power - 1075)
-    };
-    let zeros = mantissa.trailing_zeros() as i32;
-    let (odd, power) = (mantissa >> zeros, power + zeros);
-    if decimals >= 0 {
-        // x × 10^decimals = odd × 5^decimals × 2^(power + decimals), a
-        // half exactly when that power of two is -1.
-        power + decimals == -1
-    } else {
-        // x / 10^places = odd × 2^(power - places) / 5^places: a half
-        // exactly when the power of two is -1 and 5^places divides odd.
-        let places = -decimals;
-        power - places == -1
-            && 5u64
-                .checked_pow(places as u32)
-                .is_some_and(|five| odd % five == 0)
-    }
-}
-
-/// `x` rounded up at `decimals` decimals in scientific notation, for a
-/// tie, where Rust's formatting rounds to even.
-fn round_up_scientific(x: f64, decimals: usize) -> String {
-    let longer = format!("{x:.*e}", decimals + 1);
-    let (mantissa, power) =
-        longer.split_once('e').expect("scientific");
-    let mut power: i32 = power.parse().expect("an exponent");
-    let mut digits = mantissa[..mantissa.len() - 1].to_owned();
-    if digits.ends_with('.') {
-        digits.pop();
-    }
-    increment(&mut digits);
-    // 9.99 carried to 10.00: one more power, one digit fewer.
-    if digits.starts_with("10") {
-        power += 1;
-        digits = digits.replacen('.', "", 1);
-        digits.insert(1, '.');
-        digits.truncate(decimals + 2);
-        if digits.ends_with('.') {
-            digits.pop();
-        }
-    }
-    format!("{digits}e{power}")
-}
-
-/// Adds one to the last digit of the decimal `digits`, carrying.
-fn increment(digits: &mut String) {
-    let mut bytes = std::mem::take(digits).into_bytes();
-    let mut carry = true;
-    for byte in bytes.iter_mut().rev() {
-        match *byte {
-            b'.' => {}
-            b'9' => *byte = b'0',
-            _ => {
-                *byte += 1;
-                carry = false;
-                break;
-            }
-        }
-    }
-    if carry {
-        bytes.insert(0, b'1');
-    }
-    *digits = String::from_utf8(bytes).expect("ASCII digits");
 }
 
 /// Removes trailing zeros after a decimal point, and the point if
@@ -441,24 +333,6 @@ fn group(digits: &str, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ties_round_up_as_javascript_does() {
-        assert_eq!(fixed(2.5, 0), "3");
-        assert_eq!(fixed(0.125, 2), "0.13");
-        assert_eq!(fixed(9.5, 0), "10");
-        assert_eq!(fixed(0.995, 2), "0.99"); // Not a tie: below in binary.
-        assert_eq!(fixed(1234565.0, 0), "1234565");
-        assert_eq!(
-            scientific(1_234_565.0, 6),
-            Some(("123457".into(), 6))
-        );
-        assert_eq!(
-            scientific(9_999_995.0, 6),
-            Some(("100000".into(), 7))
-        );
-        assert_eq!(scientific(25.0, 1), Some(("3".into(), 1)));
-    }
 
     #[test]
     fn exponents_are_the_leading_digits_power() {
