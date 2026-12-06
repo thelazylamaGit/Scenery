@@ -31,6 +31,7 @@ mod shape;
 mod ticks;
 #[cfg(feature = "time")]
 mod time;
+mod zoom;
 
 #[cfg(feature = "time")]
 pub use jiff;
@@ -42,3 +43,4 @@ pub use scale::{Linear, Log, LogLabels, Pow, Scale};
 pub use series::Series;
 pub use shape::{AreaPoint, Curve, Lines};
 pub use ticks::{nice, tick_increment, tick_step, ticks};
+pub use zoom::{Ceiling, ZoomPath, ZoomView, fit_ceiling};

@@ -1,7 +1,7 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–8 are done; step 10 is next, before step 9 (agreed 2026-12-07).
+Steps 1–8 and 10 are done; step 9 is next and needs the NVDA source.
 Read "Picking this up" at the end
 before starting a step.
 
@@ -40,7 +40,8 @@ last step and the test of the whole plan.
   ```rust
   let progress = signal(0.0);
   let path = ZoomPath::new(full, focus);
-  let ceiling = fit_ceiling(&series, &path, 0.13);
+  let ceiling = fit_ceiling(&series, &path, 0.13)
+      .expect("the zoom stays over the series");
   let x_domain = progress.map(move |p| path.at(p));
   let y_top = progress.map(move |p| ceiling.at(p));
   ```
@@ -309,9 +310,37 @@ any measurement, as the earlier steps do.
    Domains from signals, rebuilt through `bind_mut`; the tick planner
    with timed and density presence and the look closure (see the
    decision above).
-10. [ ] **Zoom** (~150 / 120) [chart]. `ZoomPath` (van Wijk–Nuij) for 1D domains
+10. [x] **Zoom** (~150 / 120) [chart]. `ZoomPath` (van Wijk–Nuij) for 1D domains
     and 2D views, so the camera can use it; `fit_ceiling` for a moving
-    window. Update the `camera_zoom` example.
+    window. Add a separate `zoom_path` example, keeping `camera_zoom`
+    unchanged (agreed 2026-12-07).
+    Done (2026-12-07), before step 9 as agreed: `ZoomPath::new` for x
+    domains and `view` for 2D `ZoomView` values with named `center` and
+    `width` fields, with `at`, `view_at` and D3's suggested duration.
+    Centred zooms, pans,
+    reverse paths, extrapolation and timestamp-sized coordinates are
+    tested against `interpolateZoom` run in Node. Normalised parameters,
+    `asinh` and logarithmic hyperbolic functions keep long pans finite.
+    The new `zoom_path` example drives its camera's position and scale
+    from one progress signal and a shared computed view, including the
+    return leg. `camera_zoom` retains its original animation.
+
+    `fit_ceiling` is our fitting policy, not a D3 primitive: 128 progress
+    intervals conservatively cover every visited x window, including
+    a pan's pullback. Each knot averages maxima over widening progress
+    neighbourhoods, anticipating peaks while remaining above both
+    adjacent intervals' data. Headroom is a fraction of the maximum's
+    absolute value. The result is optional when coverage lacks data;
+    `Ceiling` is `Clone`, sharing one fixed table, rather than `Copy`.
+    It samples without reading the series and holds endpoint heights
+    outside progress 0–1. The bound applies to linear interpolation;
+    curves that overshoot need extra room. Narrow-spike tests check
+    between knots, in both directions. `ZoomPath` is 80 bytes and
+    `Ceiling` one pointer, with one shared allocation for its 129 heights.
+    Verified workspace formatting, default/all-features Clippy and tests,
+    the new example's headless seeks, the audio feature matrix and strict
+    rustdoc. GPU tests ran serially. No windows were visually checked and
+    audio was not heard.
 11. [ ] **Stock chart example**. Port the NVDA scene to
     `vello_winit_example` and compare frames with the Canvas Commons
     render. It should come to about 150–200 lines.

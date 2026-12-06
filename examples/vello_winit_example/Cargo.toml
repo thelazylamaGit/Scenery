@@ -16,6 +16,7 @@ scenery_render = { workspace = true }
 scenery_render_vello = { workspace = true }
 scenery_player = { workspace = true, features = ["audio"] }
 scenery_motiongfx = { workspace = true, features = ["fundsp"] }
+scenery_chart = { workspace = true }
 motiongfx = { workspace = true, default-features = true }
 peniko_motiongfx = { workspace = true }
 vello = { workspace = true }

@@ -1,6 +1,6 @@
 # Vello / Winit examples
 
-`moving_square`, `insertion_sort`, `sorting`, `commit_graph`, `camera_zoom`, `sine_unit_circle`, `lissajous`, `simulations`
+`moving_square`, `insertion_sort`, `sorting`, `commit_graph`, `camera_zoom`, `zoom_path`, `sine_unit_circle`, `lissajous`, `simulations`
 and `bezier_explainer` / `radius_area` use the plain native
 authoring API: each builds a list of animations and passes it to
 `scene.compile`. The other comparison scenes retain the low-level MotionGfx API.
@@ -11,6 +11,7 @@ scrubbing controls from `scenery_player`:
 
 | Example | Source | What it exercises |
 | --- | --- | --- |
+| `zoom_path` | D3's van Wijk–Nuij zoom | A shared computed `ZoomView` drives camera position and scale from one progress signal |
 | `lissajous` | Lissajous table | Procedural path construction, reactive reference dots, nested timing, one-time grid intro and a looping curve chapter |
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
 | `insertion_sort` | Canvas Commons sorting | Procedural creation, nested position targets, moving text labels, discrete pass captions |
@@ -29,6 +30,7 @@ scrubbing controls from `scenery_player`:
 cargo run -p vello_winit_example --example commit_graph
 cargo run -p vello_winit_example --example moving_square
 cargo run -p vello_winit_example --example camera_zoom
+cargo run -p vello_winit_example --example zoom_path
 cargo run -p vello_winit_example --example sine_unit_circle
 cargo run -p vello_winit_example --example bezier_explainer
 cargo run -p vello_winit_example --example radius_area

@@ -33,4 +33,12 @@ to their interval. `TimeFormat` defaults to D3's multi-scale labels, or
 accepts a validated Jiff strftime pattern (`%b %Y`, `%d %b`). `jiff` is
 re-exported for parsing timestamps. No timezone database is included.
 
-Zoom paths follow; see [charts.md](../../docs/charts.md).
+`ZoomPath` follows D3's van Wijk–Nuij interpolation between x domains or
+2D `ZoomView` values (named `center` and `width` fields), including a pan's
+pullback and a suggested duration. `fit_ceiling` fits an optional conservative upper
+bound over the whole path, with headroom and an averaged look-ahead;
+the resulting `Ceiling` shares one table and samples by progress alone.
+Its bound covers the series' linear interpolation over progress 0–1;
+overshooting curves need additional room.
+
+See [charts.md](../../docs/charts.md) for the plan and decisions.

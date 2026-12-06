@@ -4978,6 +4978,7 @@ dependencies = [
  "peniko_motiongfx",
  "png",
  "pollster",
+ "scenery_chart",
  "scenery_motiongfx",
  "scenery_player",
  "scenery_render",
