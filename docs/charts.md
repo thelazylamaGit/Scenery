@@ -82,8 +82,11 @@ last step and the test of the whole plan.
 Each step is one or more focused commits, verified on its own. Estimated
 sizes are lines of Rust (code / tests), before writing.
 
-1. [ ] **Filled paths** (~60 / 60). A `fill` on `scenery_2d::Path` and its
-   canvas builder. `Sink::path` already takes a fill.
+1. [x] **Filled paths** (~60 / 60). A `fill` on `scenery_2d::Path` and its
+   canvas builder. `Sink::path` already takes a fill. Done 2026-12-06:
+   `Path` shares `fill` with the other filled kinds (setter, `fill_to`,
+   `Fillable`); its row grew from 56 to 72 bytes, the one colour every
+   filled kind stores.
 2. [ ] **Gradient fills** (~200 / 100). `Fill` in `scenery_render`, the
    side table in `scenery_2d`, a `gradient` setter on filled kinds, linear
    and radial. Vello, Vello CPU and the display list support it. Decide

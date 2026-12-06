@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use kurbo::{Affine, BezPath};
-use scenery_render::{Paint, Sink, StrokePaint};
+use scenery_render::{Paint, Sink};
 
-use super::shapes::styled;
+use super::shapes::{faded, stroke_paint, styled};
 use crate::geometry;
 use crate::{Path, Transform, Trim};
 
@@ -64,29 +64,23 @@ pub(super) fn path(
     transform: Affine,
     opacity: f64,
 ) {
-    let visible = TrimmedPath::get(cache, path);
     let opacity = opacity.clamp(0.0, 1.0) as f32;
-    let Some((style, color)) = styled(
+    let stroke = styled(
         path.stroke,
         path.stroke_width,
         path.line_cap,
         path.line_join,
         opacity,
-    ) else {
-        return;
+    );
+    let paint = Paint {
+        fill: faded(path.fill, opacity),
+        stroke: stroke_paint(stroke.as_ref()),
     };
-    if visible.is_empty() {
+    if paint.is_empty() {
         return;
     }
-    sink.path(
-        transform,
-        visible,
-        Paint {
-            fill: None,
-            stroke: Some(StrokePaint {
-                style: &style,
-                color,
-            }),
-        },
-    );
+    let visible = TrimmedPath::get(cache, path);
+    if !visible.is_empty() {
+        sink.path(transform, visible, paint);
+    }
 }

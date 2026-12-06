@@ -1,4 +1,5 @@
-//! [`Path`]: stroked curves and polylines that can be drawn on gradually.
+//! [`Path`]: stroked and filled curves and polylines that can be drawn on
+//! gradually.
 use super::{
     BezPath, Handle, Model2d, Node2d, Object, Point, Size, Spawn,
     Trim, Vec2,
@@ -8,8 +9,11 @@ use std::sync::Arc;
 
 type PathKind = scenery_2d::Path;
 
-/// A stroked curve or polyline. Animate `end` from 0 to 1 to draw it on;
-/// [`trim_by`](Object::trim_by) chooses how that is measured.
+/// A curve or polyline, stroked, filled or both; unfilled by default.
+/// Animate `end` from 0 to 1 to draw it on;
+/// [`trim_by`](Object::trim_by) chooses how that is measured. The fill
+/// covers the drawn part, each open subpath closed by a straight line
+/// back to its start.
 /// In the world it is a [`scenery_2d::Path`].
 #[derive(Debug)]
 pub enum Path {}
@@ -107,7 +111,7 @@ fn quadratic(start: Point, control: Point, end: Point) -> BezPath {
 }
 
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Path, PathKind [stroke, stroke_options];
+super::fields::object!(Path, PathKind [fill, stroke, stroke_options];
     /// Set where the visible part starts, from 0 (the path's start) to 1
     /// (its end): fixed, or a source to follow.
     set start: f64 => new(start);

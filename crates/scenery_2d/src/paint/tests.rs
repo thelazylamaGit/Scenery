@@ -193,6 +193,39 @@ fn a_line_transform_moves_its_points_but_not_its_width() {
 }
 
 #[test]
+fn a_path_paints_its_fill_and_stroke_and_skips_when_neither_shows() {
+    let geometry = || {
+        let mut geometry = kurbo::BezPath::new();
+        geometry.move_to((0.0, 0.0));
+        geometry.line_to((10.0, 0.0));
+        geometry.line_to((10.0, 10.0));
+        geometry
+    };
+    let green = Color::from_rgb8(0, 200, 0);
+    let mut world = World::new();
+    let filled = world.add(Path::new(geometry()).fill(green));
+    world[filled].stroke = Color::TRANSPARENT;
+    world.add(
+        Path::new(geometry()).fill(green).stroke(Color::WHITE, 2.0),
+    );
+    world.add(Path::new(geometry()).stroke(Color::TRANSPARENT, 2.0));
+    world.update();
+    let paints: Vec<_> = paint(&world)
+        .items()
+        .filter_map(|item| match item {
+            Item::Path { paint, .. } => {
+                Some((paint.fill, paint.stroke.map(|s| s.color)))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        paints,
+        [(Some(green), None), (Some(green), Some(Color::WHITE))]
+    );
+}
+
+#[test]
 fn trimmed_paths_are_kept_until_their_shape_changes() {
     let mut world = World::new();
     let mut geometry = kurbo::BezPath::new();

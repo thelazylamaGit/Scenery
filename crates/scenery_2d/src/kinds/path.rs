@@ -1,13 +1,15 @@
-//! [`Path`]: stroked curves that can be drawn on gradually.
+//! [`Path`]: stroked and filled curves that can be drawn on gradually.
 
 use std::sync::Arc;
 
 use kurbo::{BezPath, Cap, Join};
 use peniko::Color;
 
-/// A stroked curve in its node's space (y up), drawn from `start` to `end`
-/// of its length, measured as [`trim_by`](Self::trim_by) says: animate
-/// `end` from 0 to 1 to draw it on. The geometry
+/// A curve in its node's space (y up), stroked, filled or both, drawn
+/// from `start` to `end` of its length, measured as
+/// [`trim_by`](Self::trim_by) says: animate `end` from 0 to 1 to draw it
+/// on. The fill covers the drawn part, each open subpath closed by a
+/// straight line back to its start. The geometry
 /// is shared, so cloning a path or replacing it with the same `Arc` is
 /// cheap, and the painter reuses its trimmed copy until either changes.
 /// Scale also scales its stroke.
@@ -21,6 +23,8 @@ pub struct Path {
     pub end: f64,
     /// How `start` and `end` measure progress along the path.
     pub trim_by: Trim,
+    /// Fill colour; transparent, so not filled, by default.
+    pub fill: Color,
     /// Stroke colour.
     pub stroke: Color,
     /// Stroke width in canvas units.
@@ -32,7 +36,7 @@ pub struct Path {
 }
 
 impl Path {
-    /// A white path along `geometry`, drawn whole.
+    /// A white, unfilled path along `geometry`, drawn whole.
     #[must_use]
     pub fn new(geometry: impl Into<Arc<BezPath>>) -> Self {
         Self {
@@ -40,11 +44,18 @@ impl Path {
             start: 0.0,
             end: 1.0,
             trim_by: Trim::Segments,
+            fill: Color::TRANSPARENT,
             stroke: Color::WHITE,
             stroke_width: 1.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
         }
+    }
+
+    /// With fill colour `fill`.
+    #[must_use]
+    pub fn fill(self, fill: Color) -> Self {
+        Self { fill, ..self }
     }
 
     /// With a stroke of `color`, `width` canvas units wide.
@@ -94,8 +105,8 @@ mod tests {
 
     #[test]
     fn the_trim_measure_fits_in_existing_padding() {
-        // 56 bytes before `trim_by` too: it sits beside `line_cap` and
-        // `line_join`, so every stored path stays the same size.
-        assert_eq!(size_of::<Path>(), 56);
+        // `trim_by` sits beside `line_cap` and `line_join` in padding;
+        // `fill` is one colour, as every filled kind stores.
+        assert_eq!(size_of::<Path>(), 72);
     }
 }

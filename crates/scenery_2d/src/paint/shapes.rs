@@ -113,7 +113,7 @@ pub(super) fn styled(
     })
 }
 
-fn stroke_paint(
+pub(super) fn stroke_paint(
     outline: Option<&(Stroke, Color)>,
 ) -> Option<StrokePaint<'_>> {
     outline.map(|(style, color)| StrokePaint {

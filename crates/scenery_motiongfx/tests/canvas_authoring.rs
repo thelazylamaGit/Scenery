@@ -360,6 +360,10 @@ fn shared_computed_sources_drive_builders_and_skip_unchanged_inputs()
             .stroke(&fill, 2.0)
             .opacity(&opacity),
     );
+    let area = scene.add(
+        Path::new([(0.0, 0.0), (10.0, 10.0), (20.0, 0.0)])
+            .fill(&fill),
+    );
     let mut compiled = scene.compile([
         all([
             progress.to(1.0).ease(ease::linear),
@@ -385,6 +389,7 @@ fn shared_computed_sources_drive_builders_and_skip_unchanged_inputs()
         assert_eq!(compiled[a.opacity()], 1.0 - p);
         assert_eq!(compiled[line.end()], expected);
         assert_eq!(compiled[line.stroke()], compiled[a.fill()]);
+        assert_eq!(compiled[area.fill()], compiled[a.fill()]);
         assert_eq!(calls.load(Ordering::Relaxed), expected_calls);
     }
 }
