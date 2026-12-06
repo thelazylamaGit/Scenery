@@ -216,26 +216,7 @@ where
         timing: &crate::Timing,
     ) -> TrackFragment {
         let property = self.property(context);
-        match &self.target {
-            Change::To(value) => crate::animation::lower_to(
-                context,
-                property,
-                value.clone(),
-                timing,
-            ),
-            Change::With(calculate) => crate::lower_change(
-                context,
-                property,
-                calculate.clone(),
-                timing,
-            ),
-            Change::From(start) => crate::animation::lower_from(
-                context,
-                property,
-                start.clone(),
-                timing,
-            ),
-        }
+        self.target.lower(context, property, timing)
     }
 
     fn back_key(

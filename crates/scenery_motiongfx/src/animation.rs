@@ -827,21 +827,7 @@ where
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        let property = self.source.property();
-        match &self.target {
-            Change::To(value) => {
-                lower_to(context, property, value.clone(), timing)
-            }
-            Change::With(calculate) => lower_change(
-                context,
-                property,
-                calculate.clone(),
-                timing,
-            ),
-            Change::From(start) => {
-                lower_from(context, property, start.clone(), timing)
-            }
-        }
+        self.target.lower(context, self.source.property(), timing)
     }
 
     fn back_key(
@@ -876,6 +862,48 @@ where
     Animation::from_step(PropertyStep { source, target })
 }
 
+impl<T, F> Change<T, F>
+where
+    T: Clone + ThreadSafe,
+    F: Fn(&T) -> T + Clone + ThreadSafe,
+{
+    /// Register this change of `property` with the core builder, timed
+    /// like [`lower_change`].
+    pub(crate) fn lower<M, I, S>(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        property: Property<I, S, T>,
+        timing: &Timing,
+    ) -> TrackFragment
+    where
+        M: 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        World<M>: SubjectSource<I, S>,
+    {
+        match self {
+            Self::To(value) => lower_action(
+                context,
+                property,
+                timing,
+                |b, id, path| b.to_builder(id, path, value.clone()),
+            ),
+            Self::With(calculate) => lower_change(
+                context,
+                property,
+                calculate.clone(),
+                timing,
+            ),
+            Self::From(start) => lower_action(
+                context,
+                property,
+                timing,
+                |b, id, path| b.from_builder(id, path, start.clone()),
+            ),
+        }
+    }
+}
+
 /// Register one change with the core builder: a spring if set (refused
 /// on discrete properties), otherwise the change's own duration and ease,
 /// falling back to the scene defaults. Problems are reported with the
@@ -893,88 +921,9 @@ where
     T: Clone + ThreadSafe,
     World<M>: SubjectSource<I, S>,
 {
-    if let Motion::Spring(_) = timing.motion
-        && let Interp::Discrete = property.interp
-    {
-        return report(
-            context,
-            timing,
-            AnimationErrorKind::DiscreteSpring,
-        );
-    }
-    let defaults = context.defaults;
-    let action = context
-        .builder
-        .act_builder(property.id, property.path, target)
-        .with_interp(property.interp.function());
-    let played = play(action, timing, defaults, &mut context.springs);
-    finish(context, timing, played)
-}
-
-/// Register a change of `property` to the fixed `value` with the core
-/// builder, timed like [`lower_change`].
-pub(crate) fn lower_to<M, I, S, T>(
-    context: &mut CompileContext<'_, M>,
-    property: Property<I, S, T>,
-    value: T,
-    timing: &Timing,
-) -> TrackFragment
-where
-    M: 'static,
-    I: SubjectId,
-    S: Clone + ThreadSafe,
-    T: Clone + ThreadSafe,
-    World<M>: SubjectSource<I, S>,
-{
-    if let Motion::Spring(_) = timing.motion
-        && let Interp::Discrete = property.interp
-    {
-        return report(
-            context,
-            timing,
-            AnimationErrorKind::DiscreteSpring,
-        );
-    }
-    let defaults = context.defaults;
-    let action = context
-        .builder
-        .to_builder(property.id, property.path, value)
-        .with_interp(property.interp.function());
-    let played = play(action, timing, defaults, &mut context.springs);
-    finish(context, timing, played)
-}
-
-/// Register an entrance of `property` from `start` with the core builder,
-/// timed like [`lower_change`].
-pub(crate) fn lower_from<M, I, S, T>(
-    context: &mut CompileContext<'_, M>,
-    property: Property<I, S, T>,
-    start: T,
-    timing: &Timing,
-) -> TrackFragment
-where
-    M: 'static,
-    I: SubjectId,
-    S: Clone + ThreadSafe,
-    T: Clone + ThreadSafe,
-    World<M>: SubjectSource<I, S>,
-{
-    if let Motion::Spring(_) = timing.motion
-        && let Interp::Discrete = property.interp
-    {
-        return report(
-            context,
-            timing,
-            AnimationErrorKind::DiscreteSpring,
-        );
-    }
-    let defaults = context.defaults;
-    let action = context
-        .builder
-        .from_builder(property.id, property.path, start)
-        .with_interp(property.interp.function());
-    let played = play(action, timing, defaults, &mut context.springs);
-    finish(context, timing, played)
+    lower_action(context, property, timing, |b, id, path| {
+        b.act_builder(id, path, target)
+    })
 }
 
 /// Register a return of `property` to its settled value with the core
@@ -991,6 +940,31 @@ where
     T: Clone + ThreadSafe,
     World<M>: SubjectSource<I, S>,
 {
+    lower_action(context, property, timing, |b, id, path| {
+        b.back_builder(id, path)
+    })
+}
+
+/// Register the action `build` makes for `property` with the core
+/// builder, timed like [`lower_change`].
+fn lower_action<M, I, S, T, B>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    timing: &Timing,
+    build: B,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+    B: for<'b, 'w> FnOnce(
+        &'b mut TimelineBuilder<'w, World<M>>,
+        I,
+        Path<S, T>,
+    ) -> ActionBuilder<'b, T>,
+{
     if let Motion::Spring(_) = timing.motion
         && let Interp::Discrete = property.interp
     {
@@ -1001,10 +975,9 @@ where
         );
     }
     let defaults = context.defaults;
-    let action = context
-        .builder
-        .back_builder(property.id, property.path)
-        .with_interp(property.interp.function());
+    let action =
+        build(&mut context.builder, property.id, property.path)
+            .with_interp(property.interp.function());
     let played = play(action, timing, defaults, &mut context.springs);
     finish(context, timing, played)
 }

@@ -8,9 +8,7 @@ use super::{
 use crate::{
     Animate, Animation, AnimationError, AnimationErrorKind,
     CompileContext, Field, Input, Property, ReturnKey, Step, Timing,
-    World, WorldObject,
-    animation::{Change, lower_from, lower_to},
-    lower_change, lower_return,
+    World, WorldObject, animation::Change, lower_return,
 };
 use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
 use std::{
@@ -561,23 +559,9 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         match self.property.resolve(context) {
-            Ok(property) => match &self.target {
-                Change::To(value) => {
-                    lower_to(context, property, value.clone(), timing)
-                }
-                Change::With(calculate) => lower_change(
-                    context,
-                    property,
-                    calculate.clone(),
-                    timing,
-                ),
-                Change::From(start) => lower_from(
-                    context,
-                    property,
-                    start.clone(),
-                    timing,
-                ),
-            },
+            Ok(property) => {
+                self.target.lower(context, property, timing)
+            }
             Err(error) => {
                 context.report(AnimationError {
                     location: timing.location(),
