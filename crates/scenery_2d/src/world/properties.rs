@@ -1,12 +1,12 @@
 //! What every object has, whatever its kind: a transform, an opacity and
-//! whether it is active.
+//! whether it is active; and what any object may have: a clip.
 
 use core::mem;
 
 use kurbo::Affine;
 
 use super::{NodeId, World};
-use crate::Transform;
+use crate::{Clip, Transform};
 
 impl World {
     /// `id`'s transform relative to its parent.
@@ -107,6 +107,44 @@ impl World {
             } else {
                 self.nodes.deactivated();
             }
+        }
+    }
+
+    /// `id`'s clip, if it has one.
+    pub fn clip(&self, id: impl Into<NodeId>) -> Option<&Clip> {
+        let id = id.into();
+        self.row(id)?;
+        self.clips.get(id.index)
+    }
+
+    /// `id`'s clip, mutably, if it has one. Marks it changed.
+    #[inline]
+    pub fn clip_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut Clip> {
+        let id = id.into();
+        self.row(id)?;
+        self.clips.get_mut(id.index)
+    }
+
+    /// Limits what `id` and everything under it draw to `clip`, or lifts
+    /// the limit with `None`. Returns the clip it replaces.
+    ///
+    /// # Panics
+    ///
+    /// If `id` has been removed.
+    #[track_caller]
+    pub fn set_clip(
+        &mut self,
+        id: impl Into<NodeId>,
+        clip: Option<Clip>,
+    ) -> Option<Clip> {
+        let id = id.into();
+        self.existing_row(id, "clipping");
+        match clip {
+            Some(clip) => self.clips.insert(id.index, clip),
+            None => self.clips.remove(id.index),
         }
     }
 }

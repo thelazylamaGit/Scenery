@@ -28,6 +28,7 @@
 //! ```
 #![warn(missing_docs)]
 
+mod clip;
 mod geometry;
 mod insert;
 mod kinds;
@@ -36,6 +37,7 @@ mod storage;
 mod transform;
 mod world;
 
+pub use clip::Clip;
 pub use insert::{Insert, Placed};
 pub use kinds::{
     Camera, Chevron, Circle, Group, Kind, Line, LineTip, Path,

@@ -2,8 +2,9 @@
 //!
 //! The walk is here; how each kind becomes sink items is in `shapes`
 //! (rectangles, circles, triangles, chevrons), `line` (lines and their
-//! tips) and `path`.
+//! tips) and `path`, and how clips open and close around them in `clips`.
 
+mod clips;
 mod line;
 mod path;
 mod shapes;
@@ -13,6 +14,7 @@ use scenery_render::{Sink, View};
 
 use crate::World;
 use crate::kinds::Draws;
+use clips::Clips;
 use path::TrimmedPath;
 use shapes::Outline;
 
@@ -48,6 +50,7 @@ pub struct Painter {
     line_tips: Vec<[Option<Outline>; 2]>,
     /// Per path row: its trimmed geometry, checked the same way.
     paths: Vec<Option<TrimmedPath>>,
+    clips: Clips,
 }
 
 impl Painter {
@@ -78,7 +81,9 @@ impl Painter {
         self.line_tips
             .resize_with(kinds.lines.len(), Default::default);
         self.paths.resize_with(kinds.paths.len(), || None);
+        self.clips.start(world);
         for object in world.drawn() {
+            self.clips.reach(object.position, screen, sink);
             // `screen * parent` only below a parent: a root keeps `screen`
             // itself, so its frame matches one painted without a hierarchy
             // to the last bit.
@@ -142,6 +147,7 @@ impl Painter {
                 ),
             }
         }
+        self.clips.finish(sink);
     }
 }
 

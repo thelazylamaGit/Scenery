@@ -55,6 +55,7 @@ impl World {
         self.view_changed
             || self.nodes.changed
             || self.kinds.any_changed()
+            || self.clips.is_changed()
     }
 
     /// Forgets which objects changed, once a painter or renderer has
@@ -63,6 +64,7 @@ impl World {
         self.view_changed = false;
         self.nodes.changed = false;
         self.kinds.clear_changes();
+        self.clips.clear_changes();
     }
 
     /// Whether [`update`](Self::update) has run since the last change.

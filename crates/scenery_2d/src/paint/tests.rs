@@ -8,8 +8,8 @@ use scenery_render::{DisplayList, Fill, Item};
 
 use super::*;
 use crate::{
-    Camera, Circle, Group, Line, LineTip, NodeId, Path, Rectangle,
-    Transform, Triangle, World,
+    Camera, Circle, Clip, Group, Line, LineTip, NodeId, Path,
+    Rectangle, Transform, Triangle, World,
 };
 
 const VIEW: View = View {
@@ -31,6 +31,8 @@ fn kinds(world: &World) -> Vec<&'static str> {
             Item::Segment { .. } => "segment",
             Item::Outline { .. } => "outline",
             Item::Path { .. } => "path",
+            Item::PushClip { .. } => "push_clip",
+            Item::PopClip => "pop_clip",
             _ => "other",
         })
         .collect()
@@ -302,6 +304,109 @@ fn gradients_are_placed_in_each_shapes_own_space_and_faded() {
             "the gradient's end is at {end:?}"
         );
     }
+}
+
+#[test]
+fn a_clip_opens_around_its_subtree_and_nests() {
+    let mut world = World::new();
+    let outer = world.add(Group);
+    world.set_clip(
+        outer,
+        Some(Clip::new(kurbo::Rect::new(0.0, 0.0, 50.0, 50.0))),
+    );
+    world.add_to(outer, Circle::new(1.0));
+    let inner = world.add_to(outer, Rectangle::new(4.0, 4.0));
+    world.set_clip(
+        inner,
+        Some(Clip::new(kurbo::Rect::new(0.0, 0.0, 2.0, 2.0))),
+    );
+    world.add_to(inner, Circle::new(1.0));
+    world.add_to(outer, Circle::new(1.0));
+    world.add(Circle::new(1.0));
+    world.update();
+    assert_eq!(
+        kinds(&world),
+        [
+            "push_clip",
+            "circle",
+            // A clipped object is drawn within its own clip.
+            "push_clip",
+            "rect",
+            "circle",
+            "pop_clip",
+            "circle",
+            "pop_clip",
+            "circle",
+        ]
+    );
+
+    // An inactive clipped subtree opens nothing; one with nothing drawn
+    // in it neither.
+    world.set_active(inner, false);
+    world.set_clip(outer, None);
+    let empty = world.add(Group);
+    world.set_clip(
+        empty,
+        Some(Clip::new(kurbo::Rect::new(0.0, 0.0, 1.0, 1.0))),
+    );
+    world.update();
+    assert_eq!(kinds(&world), ["circle", "circle", "circle"]);
+}
+
+#[test]
+fn a_clip_is_placed_in_its_nodes_own_space() {
+    let mut world = World::new();
+    let group = world.add(Group.position((10.0, 20.0)).scale(2.0));
+    // 5 units right and 3 up of the group, scaled by 2.
+    world.set_clip(
+        group,
+        Some(Clip::new(kurbo::Rect::new(0.0, 0.0, 5.0, 3.0))),
+    );
+    world.add_to(group, Circle::new(1.0));
+    world.update();
+    let list = paint(&world);
+    let Some(Item::PushClip { transform, shape }) =
+        list.items().next()
+    else {
+        panic!("a clip first");
+    };
+    let corner = |p: Point| transform * p;
+    let on_screen = kurbo::Rect::from_points(
+        corner(Point::new(shape.x0, shape.y0)),
+        corner(Point::new(shape.x1, shape.y1)),
+    );
+    // The canvas origin is the view's centre, and y points up there.
+    assert_eq!(
+        on_screen,
+        kurbo::Rect::new(
+            ORIGIN.x + 10.0,
+            ORIGIN.y - 20.0 - 6.0,
+            ORIGIN.x + 20.0,
+            ORIGIN.y - 20.0
+        )
+    );
+}
+
+#[test]
+fn a_removed_nodes_clip_goes_with_it() {
+    let mut world = World::new();
+    let group = world.add(Group);
+    world.set_clip(
+        group,
+        Some(Clip::new(kurbo::Rect::new(0.0, 0.0, 1.0, 1.0))),
+    );
+    world.update();
+    world.clear_changes();
+    world.clip_mut(group).expect("a clip").rect.x1 = 2.0;
+    assert!(world.is_changed());
+    assert!(world.remove(group));
+    assert_eq!(world.clip(group), None);
+    // The slot is reused without the old clip.
+    let next = world.add(Group);
+    world.add_to(next, Circle::new(1.0));
+    world.update();
+    assert_eq!(world.clip(next), None);
+    assert_eq!(kinds(&world), ["circle"]);
 }
 
 #[test]
