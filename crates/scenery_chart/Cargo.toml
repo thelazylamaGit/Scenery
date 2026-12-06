@@ -1,11 +1,12 @@
 [package]
 name = "scenery_chart"
-description = "Chart maths: scales, ticks and number formats, independent of any scene or renderer."
+description = "Chart maths: scales, ticks, number formats, and lines and areas through data, independent of any scene or renderer."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+kurbo = "0.13"
 
 [lints]
 workspace = true

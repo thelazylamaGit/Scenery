@@ -1,10 +1,12 @@
 //! Chart maths: scales that map data onto the screen, the ticks to label
-//! them with and the formats to write the labels in.
+//! them with, the formats to write the labels in, and the lines and
+//! areas that draw the data.
 //!
 //! Everything here is plain functions and small values, with no scene,
 //! timeline or renderer, so a chart in an animation, an editor panel or
 //! an SVG export can share it. The algorithms follow D3's (d3-array,
-//! d3-scale, d3-format) and the tests check against its outputs.
+//! d3-scale, d3-format, d3-shape) and the tests check against its
+//! outputs.
 //!
 //! ```
 //! use scenery_chart::{Linear, NumberFormat};
@@ -24,8 +26,10 @@
 
 mod format;
 mod scale;
+mod shape;
 mod ticks;
 
 pub use format::NumberFormat;
 pub use scale::{Linear, Log, LogLabels, Pow};
+pub use shape::{AreaPoint, Curve, Lines};
 pub use ticks::{nice, tick_increment, tick_step, ticks};

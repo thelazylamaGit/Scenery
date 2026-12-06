@@ -1,13 +1,17 @@
 # scenery_chart
 
 Chart maths with no scene, timeline or renderer: what D3's d3-array,
-d3-scale and d3-format do, as plain functions and small `Copy` values, so an
+d3-scale, d3-format and d3-shape do, as plain functions and small `Copy` values, so an
 animated chart, an editor panel or an SVG export can share it.
 
 - `Linear`, `Pow` (and `Pow::sqrt`) and `Log` scales map a domain onto a
   range and back, widen it to round values (`nice`) and pick round ticks.
 - `ticks`, `tick_increment`, `tick_step` and `nice` are D3's algorithms on
   their own, including fractional tick counts and exact decimal steps.
+- `Lines` draws lines and areas through data into a `BezPath` with a
+  `Curve` (linear, monotone, natural spline, steps), breaking at missing
+  points, as d3-shape's `line` and `area`. It refills the path and keeps its
+  buffers, so an animated chart rebuilds without allocating.
 - `NumberFormat` writes labels: fixed decimals, percentages or SI prefixes,
   with a currency symbol, thousands grouping and trimmed zeros. A scale's
   `tick_format` fills in the precision its ticks need, as D3's does.
@@ -17,5 +21,5 @@ aim is D3's behaviour, not its output to the last JavaScript quirk: formats
 without a precision write whole numbers (D3 writes six decimals), and exact
 halves round to even as Rust formats them (JavaScript rounds them up).
 
-Curve and area builders, series helpers, time scales and zoom paths follow;
+Series helpers, time scales and zoom paths follow;
 see [charts.md](../../docs/charts.md).

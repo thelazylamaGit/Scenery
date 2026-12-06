@@ -12,6 +12,7 @@ repository = "https://github.com/thelazylamaGit/Scenery"
 # scenery
 scenery_text = { version = "0.1.0", path = "crates/scenery_text" }
 scenery_2d = { version = "0.1.0", path = "crates/scenery_2d" }
+scenery_chart = { version = "0.1.0", path = "crates/scenery_chart" }
 scenery_audio = { version = "0.1.0", path = "crates/scenery_audio", default-features = false }
 scenery_render = { version = "0.1.0", path = "crates/scenery_render" }
 scenery_render_vello = { version = "0.1.0", path = "crates/scenery_render_vello" }

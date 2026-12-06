@@ -1,7 +1,7 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–4 are done; step 5 is next. Read "Picking this up" at the end
+Steps 1–5 are done; step 6 is next. Read "Picking this up" at the end
 before starting a step.
 
 The goal is D3-level charting on the canvas: scales, nice ticks, line and
@@ -237,6 +237,17 @@ any measurement, as the earlier steps do.
    `Axes::smooth_line` then calls it]. Linear, monotone (moved
    from `Axes::smooth_line`), step and natural curves; `defined` gaps; an
    area between a baseline and a top; refilling an existing `BezPath`.
+   Done 2026-12-07: `Lines` with `Curve::{Linear, MonotoneX, Natural,
+   Step, StepBefore, StepAfter}`; `line` and `area` take points as
+   `Option`s (or plain points), a `None` breaking the run, and refill the
+   caller's path. The builder keeps its run and spline buffers, so a
+   rebuild allocates nothing once warm (tested). Every curve, as a line
+   and an area, with gaps and repeated points, matched d3-shape 3.2's
+   paths on the first run. `Axes::smooth_line` now draws through it,
+   taking D3's one-sided end tangents instead of the old secant ones;
+   its tests, overshoot included, still pass. Areas are `AreaPoint
+   { top, base }` samples, `AreaPoint::vertical(x, top, base)` for the
+   usual case. About 410 lines of code with docs and 280 of tests.
 6. [ ] **Series helpers** (~150 / 120) [chart]. Visible window with interpolated
    ends, extent over a range, min-max decimation per pixel column (M4)
    for series much longer than the plot is wide.

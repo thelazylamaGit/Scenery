@@ -20,6 +20,8 @@ motiongfx = { workspace = true, features = ["std", "diagnostics"] }
 scenery_audio = { workspace = true, optional = true }
 # The 2D objects of `canvas`.
 scenery_2d = { workspace = true }
+# Scales, ticks and curves for charts.
+scenery_chart = { workspace = true }
 scenery_render = { workspace = true }
 peniko = { workspace = true, features = ["std"] }
 peniko_motiongfx = { workspace = true }

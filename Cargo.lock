@@ -3644,6 +3644,9 @@ dependencies = [
 [[package]]
 name = "scenery_chart"
 version = "0.1.0"
+dependencies = [
+ "kurbo",
+]
 
 [[package]]
 name = "scenery_motiongfx"
@@ -3655,6 +3658,7 @@ dependencies = [
  "peniko_motiongfx",
  "scenery_2d",
  "scenery_audio",
+ "scenery_chart",
  "scenery_render",
 ]
 

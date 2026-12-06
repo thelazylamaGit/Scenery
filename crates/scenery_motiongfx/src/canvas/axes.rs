@@ -3,6 +3,7 @@ use super::{
     BezPath, Model2d, Object, Path, Point, Size, Trim, Vec2,
 };
 use kurbo::{CurveFitSample, ParamCurveFit, fit_to_bezpath};
+use scenery_chart::{Curve, Lines};
 use std::ops::Range;
 
 /// A coordinate system for plots: maps graph coordinates to canvas points
@@ -278,26 +279,13 @@ impl Axes {
             points.windows(2).all(|pair| pair[0].0 < pair[1].0),
             "smooth_line needs strictly increasing x values"
         );
-        let slopes = monotone_slopes(&points);
         let mut path = BezPath::new();
-        if let Some(&(x, y)) = points.first() {
-            path.move_to(self.point(x, y));
-        }
-        // A cubic Hermite segment as a Bézier: controls a third of the
-        // way along each end's tangent. The axes' map is affine, so the
-        // controls map like any point.
-        for (index, pair) in points.windows(2).enumerate() {
-            let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-            let third = (x1 - x0) / 3.0;
-            path.curve_to(
-                self.point(x0 + third, y0 + slopes[index] * third),
-                self.point(
-                    x1 - third,
-                    y1 - slopes[index + 1] * third,
-                ),
-                self.point(x1, y1),
-            );
-        }
+        // The axes' map is affine, so the curve through the mapped points
+        // is the mapped curve.
+        Lines::new(Curve::MonotoneX).line(
+            points.into_iter().map(|(x, y)| self.point(x, y)),
+            &mut path,
+        );
         Path::from_bez_path(path).trim_by(Trim::X)
     }
 }
@@ -328,32 +316,6 @@ fn steps(range: (f64, f64), step: f64) -> impl Iterator<Item = f64> {
 /// dimension", 1990): a slope no steeper than either neighbouring secant
 /// allows, and zero at a local peak or trough, so every segment stays
 /// between its end values.
-fn monotone_slopes(points: &[(f64, f64)]) -> Vec<f64> {
-    let secants: Vec<f64> = points
-        .windows(2)
-        .map(|pair| (pair[1].1 - pair[0].1) / (pair[1].0 - pair[0].0))
-        .collect();
-    let Some((&first, &last)) = secants.first().zip(secants.last())
-    else {
-        return vec![0.0; points.len()];
-    };
-    let mut slopes = Vec::with_capacity(points.len());
-    slopes.push(first);
-    for index in 1..secants.len() {
-        let (before, after) = (secants[index - 1], secants[index]);
-        let (h0, h1) = (
-            points[index].0 - points[index - 1].0,
-            points[index + 1].0 - points[index].0,
-        );
-        let parabola = (before * h1 + after * h0) / (h0 + h1);
-        let slope = (before.signum() + after.signum())
-            * before.abs().min(after.abs()).min(0.5 * parabola.abs());
-        slopes.push(slope);
-    }
-    slopes.push(last);
-    slopes
-}
-
 /// A function's graph as a curve for kurbo's fitting, with the
 /// parameter running across the x range.
 struct Plotted<F> {

@@ -20,7 +20,7 @@ example source is the reference for working usage.
   the crate named for MotionGfx (`scenery_motiongfx`) and the examples use
   MotionGfx (`scenery_render`'s independence test checks).
 - `scenery_text` owns font shaping/layout; `scenery_chart` chart maths
-  (scales, ticks, formats; no scene types); `scenery_2d` the world, objects
+  (scales, ticks, formats, curves; no scene types); `scenery_2d` the world, objects
   and painter; `scenery_render` the sink, the display list and `Movie`, and
   the `scenery_render_*` crates the backends; `scenery_audio` sound
   resources, voices, mixing, scores, clock-driven playback and output.
