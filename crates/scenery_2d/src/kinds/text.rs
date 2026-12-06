@@ -38,7 +38,7 @@ use crate::Transform;
 /// assert!(world[title].size().width > 0.0);
 /// # Ok::<(), scenery_text::SelectionError>(())
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Text {
     /// The text shown.
     pub content: Arc<str>,
@@ -53,7 +53,7 @@ pub struct Text {
     /// keep their shape.
     pub stroke_width: f64,
     selections: Vec<Selection>,
-    shaped: Shaped,
+    shaped: Uncompared<Shaped>,
 }
 
 /// Part of a [`Text`], painted with its own colour, opacity and
@@ -116,7 +116,7 @@ impl Text {
             stroke: Color::TRANSPARENT,
             stroke_width: 0.0,
             selections: Vec::new(),
-            shaped: Shaped::default(),
+            shaped: Uncompared::default(),
         }
     }
 
@@ -255,7 +255,7 @@ impl Text {
             spans,
             covering,
             centres,
-        } = &mut self.shaped;
+        } = &mut *self.shaped;
         cache.get(fonts, &self.content, &self.layout);
         let key = (cache.builds(), self.selections.len());
         if *mapped == Some(key) {
@@ -311,16 +311,43 @@ impl Text {
     }
 }
 
-impl PartialEq for Text {
-    /// Compares what the text shows, not its cached layout.
-    fn eq(&self, other: &Self) -> bool {
-        self.content == other.content
-            && self.layout == other.layout
-            && self.fill == other.fill
-            && self.stroke == other.stroke
-            && self.stroke_width == other.stroke_width
-            && self.selections == other.selections
+/// A cache kept beside the fields it is derived from, equal to any other,
+/// so two texts compare by what they show and not by their cached layout.
+#[derive(Clone, Debug, Default)]
+struct Uncompared<T>(T);
+
+impl<T> PartialEq for Uncompared<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl<T> std::ops::Deref for Uncompared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> std::ops::DerefMut for Uncompared<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
     }
 }
 
 super::stored_in!(Text, texts, shaped);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equality_ignores_the_cached_layout_but_not_what_is_shown() {
+        let fresh = Text::new("Hi");
+        let mut shaped = fresh.clone();
+        shaped.shape(&mut FontSystem::default());
+        assert!(shaped.prepared().is_some());
+        assert_eq!(shaped, fresh);
+        assert_ne!(shaped, fresh.fill(Color::BLACK));
+    }
+}
