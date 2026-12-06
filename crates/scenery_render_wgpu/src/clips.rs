@@ -2,15 +2,18 @@
 //!
 //! A display list clips with push and pop markers around a stretch of
 //! items, but layering reorders items, so each item instead carries the
-//! chain of clips open around it. A chain of clips that are all aligned
-//! with the screen is one rectangle: an entry in the table the shape
-//! pipeline tests each pixel against. Any other chain (a turned clip) can
-//! only be drawn by Vello, so its items go to Vello, which pushes the
-//! chain's layers around them.
+//! chain of clips open around it. The shape pipeline clips to an entry in
+//! a table: a screen rectangle, which every clip aligned with the screen
+//! narrows, and at most one box at any angle, with round corners or not.
+//! Any other chain (a path clip, a box with uneven corners, or a second
+//! turned box) can only be drawn by Vello, so its items go to Vello, which
+//! pushes the chain's clips around them.
 
 use std::ops::Range;
 
-use kurbo::{Affine, Rect};
+use bytemuck::{Pod, Zeroable};
+use kurbo::{Affine, Rect, RoundedRect, Shape as _, Vec2};
+use scenery_render::ClipShape;
 
 /// A chain no clip is open in: chain 0, table entry 0.
 pub(crate) const UNCLIPPED: u32 = 0;
@@ -18,17 +21,48 @@ pub(crate) const UNCLIPPED: u32 = 0;
 /// Everything open around an item.
 #[derive(Debug, Clone)]
 pub(crate) struct Chain {
-    /// The screen box nothing in the chain draws outside: exact when the
-    /// chain has a table entry, a bounding box otherwise.
+    /// The screen box nothing in the chain draws outside: exact when
+    /// [`Chain::exact`], a bounding box otherwise.
     pub bounds: Rect,
-    /// Its entry in the shape pipeline's clip table, if every clip in it is
-    /// aligned with the screen.
+    /// Its entry in the shape pipeline's clip table, if the shader can
+    /// clip to it.
     pub entry: Option<u16>,
-    /// What Vello pushes for it, outermost first: a range of
-    /// [`Clips::layers`].
+    /// Whether the chain is exactly its bounds: only clips to rectangles
+    /// aligned with the screen.
+    pub exact: bool,
+    /// The positions of its clips in the display list, outermost first: a
+    /// range of [`Clips::layers`].
     layers: Range<u32>,
     /// The chain this one was opened in.
     parent: u32,
+}
+
+/// One entry of the shape pipeline's clip table, as the shader reads it.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct Entry {
+    /// A screen rectangle `[x0, y0, x1, y1]` in pixels.
+    pub rect: [f32; 4],
+    /// The map from pixels into the box's space, centred on the box, as
+    /// kurbo's coefficients `[a, b, c, d, e, f]`, padded to two `vec4`s.
+    pub to_box: [f32; 8],
+    /// The box's half width and height and its corner radius, then 1 if
+    /// there is a box.
+    pub shape: [f32; 4],
+}
+
+impl Entry {
+    /// Clips nothing: far past any target, but finite, so the shader's
+    /// arithmetic stays exact.
+    const EVERYWHERE: Self = Self {
+        rect: [-1e9, -1e9, 1e9, 1e9],
+        to_box: [0.0; 8],
+        shape: [0.0; 4],
+    };
+
+    fn has_box(&self) -> bool {
+        self.shape[3] != 0.0
+    }
 }
 
 /// The clip chains of one frame and the shape pipeline's table of them.
@@ -36,10 +70,9 @@ pub(crate) struct Chain {
 #[derive(Debug)]
 pub(crate) struct Clips {
     chains: Vec<Chain>,
-    /// Every chain's Vello layers: a transform and a rectangle each.
-    layers: Vec<(Affine, Rect)>,
-    /// Per entry, a screen rectangle `[x0, y0, x1, y1]` in pixels.
-    table: Vec<[f32; 4]>,
+    /// Every chain's clips, as display-list positions.
+    layers: Vec<u32>,
+    table: Vec<Entry>,
     /// The chain items are in now.
     current: u32,
 }
@@ -80,43 +113,73 @@ impl Clips {
         self.chains.push(Chain {
             bounds: everywhere,
             entry: Some(0),
+            exact: true,
             layers: 0..0,
             parent: UNCLIPPED,
         });
-        // Far past any target, but finite, so the shader's arithmetic
-        // stays exact.
-        self.table.push([-1e9, -1e9, 1e9, 1e9]);
+        self.table.push(Entry::EVERYWHERE);
     }
 
-    /// Opens a clip to `shape` drawn through `transform` inside the
-    /// current chain.
-    pub fn push(&mut self, transform: Affine, shape: Rect) {
+    /// Opens the clip at display-list position `position`, to `shape`
+    /// drawn through `transform`, inside the current chain.
+    pub fn push(
+        &mut self,
+        position: u32,
+        transform: Affine,
+        shape: ClipShape<'_>,
+    ) {
         let parent = self.current;
         let outer = &self.chains[parent as usize];
+        let reach = match shape {
+            ClipShape::RoundedRect(rect) => rect.rect(),
+            ClipShape::Path(path) => path.bounding_box(),
+        };
         let bounds = outer
             .bounds
-            .intersect(transform.transform_rect_bbox(shape));
-        let start = self.layers.len();
-        let entry = match outer.entry {
-            Some(_) if aligned(transform) => {
-                u16::try_from(self.table.len()).ok()
+            .intersect(transform.transform_rect_bbox(reach));
+        let screen_rect = match shape {
+            ClipShape::RoundedRect(rect)
+                if aligned(transform)
+                    && rect.radii().as_single_radius()
+                        == Some(0.0) =>
+            {
+                Some(rect.rect())
             }
             _ => None,
         };
-        if entry.is_some() {
-            self.table.push(table_rect(bounds));
-            // The whole chain is one rectangle on screen.
-            self.layers.push((Affine::IDENTITY, bounds));
-        } else {
-            let outer = outer.layers.clone();
-            self.layers.extend_from_within(
-                outer.start as usize..outer.end as usize,
-            );
-            self.layers.push((transform, shape));
-        }
+        let exact = outer.exact && screen_rect.is_some();
+        let entry = outer
+            .entry
+            .and_then(|entry| {
+                let outer = self.table[usize::from(entry)];
+                match (screen_rect, shape) {
+                    (Some(_), _) => Some(Entry {
+                        rect: table_rect(bounds),
+                        ..outer
+                    }),
+                    (None, ClipShape::RoundedRect(rect))
+                        if !outer.has_box() =>
+                    {
+                        boxed(outer, transform, rect)
+                    }
+                    _ => None,
+                }
+            })
+            .and_then(|entry| {
+                let index = u16::try_from(self.table.len()).ok()?;
+                self.table.push(entry);
+                Some(index)
+            });
+        let start = self.layers.len();
+        let outer = outer.layers.clone();
+        self.layers.extend_from_within(
+            outer.start as usize..outer.end as usize,
+        );
+        self.layers.push(position);
         self.chains.push(Chain {
             bounds,
             entry,
+            exact,
             layers: index(start)..index(self.layers.len()),
             parent,
         });
@@ -133,17 +196,43 @@ impl Clips {
         (self.current, &self.chains[self.current as usize])
     }
 
-    /// What Vello pushes for chain `chain`, outermost first.
-    pub fn layers(&self, chain: u32) -> &[(Affine, Rect)] {
+    /// The display-list positions of chain `chain`'s clips, outermost
+    /// first.
+    pub fn layers(&self, chain: u32) -> &[u32] {
         let range = &self.chains[chain as usize].layers;
         &self.layers[range.start as usize..range.end as usize]
     }
 
     /// The shape pipeline's clip table: never empty, entry 0 clips
     /// nothing.
-    pub fn table(&self) -> &[[f32; 4]] {
+    pub fn table(&self) -> &[Entry] {
         &self.table
     }
+}
+
+/// `outer` narrowed by `rect` drawn through `transform`, or `None` if the
+/// shader can't draw the box: uneven corners, or no inverse.
+fn boxed(
+    outer: Entry,
+    transform: Affine,
+    rect: RoundedRect,
+) -> Option<Entry> {
+    let radius = rect.radii().as_single_radius()?;
+    let shape = rect.rect().abs();
+    let centre = shape.center().to_vec2();
+    let to_box = Affine::translate(-centre) * transform.inverse();
+    if !to_box.is_finite() {
+        return None;
+    }
+    let [a, b, c, d, e, f] = to_box.as_coeffs().map(|v| v as f32);
+    let half = Vec2::new(shape.width(), shape.height()) * 0.5;
+    // kurbo limits a radius to half the shorter side.
+    let radius = radius.min(half.x).min(half.y);
+    Some(Entry {
+        to_box: [a, b, c, d, e, f, 0.0, 0.0],
+        shape: [half.x as f32, half.y as f32, radius as f32, 1.0],
+        ..outer
+    })
 }
 
 fn index(len: usize) -> u32 {
@@ -157,27 +246,32 @@ fn table_rect(rect: Rect) -> [f32; 4] {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use kurbo::BezPath;
+
     use super::*;
 
     #[test]
     fn aligned_clips_nest_into_one_rectangle() {
         let mut clips = Clips::default();
         clips.push(
+            0,
             Affine::translate((10.0, 0.0)),
-            Rect::new(0.0, 0.0, 100.0, 50.0),
+            Rect::new(0.0, 0.0, 100.0, 50.0).into(),
         );
         clips.push(
+            1,
             Affine::scale(2.0),
-            Rect::new(20.0, 10.0, 200.0, 100.0),
+            Rect::new(20.0, 10.0, 200.0, 100.0).into(),
         );
         let (inner, chain) = clips.current();
         assert_eq!(chain.bounds, Rect::new(40.0, 20.0, 110.0, 50.0));
+        assert!(chain.exact);
         assert_eq!(chain.entry, Some(2));
-        assert_eq!(clips.table()[2], [40.0, 20.0, 110.0, 50.0]);
-        assert_eq!(
-            clips.layers(inner),
-            [(Affine::IDENTITY, chain.bounds)]
-        );
+        assert_eq!(clips.table()[2].rect, [40.0, 20.0, 110.0, 50.0]);
+        assert!(!clips.table()[2].has_box());
+        assert_eq!(clips.layers(inner), [0, 1]);
         clips.pop();
         clips.pop();
         clips.pop();
@@ -185,21 +279,60 @@ mod tests {
     }
 
     #[test]
-    fn a_turned_clip_keeps_its_layers_for_vello() {
+    fn one_turned_or_rounded_box_is_the_shaders() {
         let mut clips = Clips::default();
         let outer = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let turned = Affine::rotate(0.3);
-        let shape = Rect::new(0.0, 0.0, 50.0, 50.0);
-        clips.push(Affine::IDENTITY, outer);
-        clips.push(turned, shape);
-        let (id, chain) = clips.current();
-        assert_eq!(chain.entry, None);
-        assert_eq!(
-            clips.layers(id),
-            [(Affine::IDENTITY, outer), (turned, shape)]
+        let turned =
+            Affine::translate((50.0, 0.0)) * Affine::rotate(0.3);
+        clips.push(0, Affine::IDENTITY, outer.into());
+        clips.push(
+            1,
+            turned,
+            Rect::new(0.0, 0.0, 40.0, 20.0)
+                .to_rounded_rect(30.0)
+                .into(),
         );
-        // Anything opened inside it is Vello's too.
-        clips.push(Affine::IDENTITY, outer);
+        let chain = clips.current().1;
+        assert!(!chain.exact);
+        let entry = clips.table()[usize::from(chain.entry.unwrap())];
+        assert_eq!(entry.rect, [0.0, 0.0, 100.0, 100.0]);
+        // Centred, and the radius limited to half the shorter side.
+        assert_eq!(entry.shape, [20.0, 10.0, 10.0, 1.0]);
+        let [a, b, c, d, e, f, ..] = entry.to_box.map(f64::from);
+        let to_box = Affine::new([a, b, c, d, e, f]);
+        let centre = turned * kurbo::Point::new(20.0, 10.0);
+        assert!((to_box * centre).to_vec2().hypot() < 1e-4);
+        // An aligned rectangle inside it narrows the rectangle, keeping
+        // the box.
+        clips.push(
+            2,
+            Affine::IDENTITY,
+            Rect::new(50.0, 0.0, 80.0, 30.0).into(),
+        );
+        let inner = clips.table()
+            [usize::from(clips.current().1.entry.unwrap())];
+        assert_eq!(inner.rect, [50.0, 0.0, 80.0, 30.0]);
+        assert_eq!(inner.shape, entry.shape);
+        // A second box is Vello's, and so is anything inside it.
+        clips.push(3, turned, outer.into());
         assert_eq!(clips.current().1.entry, None);
+        assert_eq!(clips.layers(clips.current().0), [0, 1, 2, 3]);
+        clips.push(4, Affine::IDENTITY, outer.into());
+        assert_eq!(clips.current().1.entry, None);
+    }
+
+    #[test]
+    fn a_path_clip_is_vellos() {
+        let mut clips = Clips::default();
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((10.0, 0.0));
+        path.line_to((0.0, 10.0));
+        path.close_path();
+        let path = Arc::new(path);
+        clips.push(0, Affine::IDENTITY, ClipShape::Path(&path));
+        let chain = clips.current().1;
+        assert_eq!(chain.entry, None);
+        assert_eq!(chain.bounds, Rect::new(0.0, 0.0, 10.0, 10.0));
     }
 }

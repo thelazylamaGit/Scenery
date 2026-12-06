@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
+    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
 };
 use peniko::Color;
 use vello_cpu::{
@@ -15,8 +15,8 @@ use vello_cpu::{
 };
 
 use scenery_render::{
-    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
-    StrokePaint,
+    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
+    Paint, Sink, StrokePaint,
 };
 
 /// Vello's tolerance for flattening curved shapes into path segments, used
@@ -317,11 +317,24 @@ impl Sink for Renderer {
         }
     }
 
-    fn push_clip(&mut self, transform: Affine, shape: Rect) {
+    fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {
         // A clip rather than a clip layer: no layer to composite, and an
         // axis-aligned rectangle takes `vello_cpu`'s fast path.
         self.context.set_transform(transform);
-        self.context.push_clip_rect(&shape);
+        match shape {
+            ClipShape::RoundedRect(rect)
+                if rect.radii().as_single_radius() == Some(0.0) =>
+            {
+                self.context.push_clip_rect(&rect.rect());
+            }
+            ClipShape::RoundedRect(rect) => {
+                self.build_path(rect.path_elements(SHAPE_TOLERANCE));
+                self.context.push_clip_path(&self.path);
+            }
+            ClipShape::Path(path) => {
+                self.context.push_clip_path(path)
+            }
+        }
     }
 
     fn pop_clip(&mut self) {
@@ -403,7 +416,7 @@ mod tests {
         // square, 20 wide.
         renderer.push_clip(
             Affine::translate((10.0, 0.0)),
-            Rect::new(-10.0, 0.0, 10.0, 40.0),
+            kurbo::Rect::new(-10.0, 0.0, 10.0, 40.0).into(),
         );
         renderer.rect(Affine::IDENTITY, square, white);
         renderer.pop_clip();
@@ -416,6 +429,42 @@ mod tests {
             (red(10, 55), red(30, 55)),
             (255, 255),
             "after the pop"
+        );
+    }
+
+    #[test]
+    fn a_clip_can_have_round_corners_or_any_shape() {
+        let mut renderer = Renderer::new(64, 64);
+        let white = Paint {
+            fill: Some(Color::WHITE.into()),
+            stroke: None,
+        };
+        let square = RoundedRect::new(0.0, 0.0, 64.0, 64.0, 0.0);
+        renderer.push_clip(
+            Affine::IDENTITY,
+            RoundedRect::new(0.0, 0.0, 30.0, 30.0, 12.0).into(),
+        );
+        renderer.rect(Affine::IDENTITY, square, white);
+        renderer.pop_clip();
+        let triangle = Arc::new(BezPath::from_vec(vec![
+            PathEl::MoveTo((34.0, 34.0).into()),
+            PathEl::LineTo((64.0, 34.0).into()),
+            PathEl::LineTo((34.0, 64.0).into()),
+            PathEl::ClosePath,
+        ]));
+        renderer
+            .push_clip(Affine::IDENTITY, ClipShape::Path(&triangle));
+        renderer.rect(Affine::IDENTITY, square, white);
+        renderer.pop_clip();
+        let pixmap = renderer.render_to_pixmap(Color::BLACK);
+        let red =
+            |x, y| pixel(pixmap.data_as_u8_slice(), 64, x, y)[0];
+        assert_eq!(red(15, 15), 255, "inside the rounded clip");
+        assert_eq!(red(1, 1), 0, "cut off by its corner");
+        assert_eq!(
+            (red(38, 38), red(60, 60)),
+            (255, 0),
+            "the triangle"
         );
     }
 

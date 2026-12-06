@@ -8,28 +8,6 @@ fn quad_rect(s: Shape) -> Quad {
     return Quad(low, vec2(high.x - low.x, 0.0), vec2(0.0, high.y - low.y));
 }
 
-// The distance to a box of `half` size with corners of `radius`, centred at
-// the origin (negative inside), and the outline's normal nearest `p` (its
-// sign doesn't matter to coverage).
-struct BoxEdge {
-    distance: f32,
-    normal: vec2<f32>,
-}
-
-fn rounded_box(p: vec2<f32>, half: vec2<f32>, radius: f32) -> BoxEdge {
-    let q = abs(p) - half + vec2(radius);
-    let distance = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-    var normal: vec2<f32>;
-    if q.x > 0.0 && q.y > 0.0 {
-        normal = normalize(q);
-    } else if q.x > q.y {
-        normal = vec2(1.0, 0.0);
-    } else {
-        normal = vec2(0.0, 1.0);
-    }
-    return BoxEdge(distance, normal);
-}
-
 fn coverage_rect(p: vec2<f32>, s: Shape, f: Footprint) -> Coverage {
     let centre = (s.geometry.xy + s.geometry.zw) * 0.5;
     let half = abs(s.geometry.zw - s.geometry.xy) * 0.5;

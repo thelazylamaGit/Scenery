@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
+    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
 };
 use peniko::{BrushRef, Fill as FillRule, StyleRef};
 
 use scenery_render::{
-    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
-    StrokePaint,
+    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
+    Paint, Sink, StrokePaint,
 };
 
 /// A [`Sink`] that records each item into a `vello::Scene` as it arrives,
@@ -195,12 +195,27 @@ impl Sink for Recorder<'_> {
     }
 
     #[inline]
-    fn push_clip(&mut self, transform: Affine, shape: Rect) {
-        self.scene.push_clip_layer(
-            FillRule::NonZero,
-            transform,
-            &shape,
-        );
+    fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {
+        match shape {
+            // A plain rectangle as itself, for Vello's rectangle handling.
+            ClipShape::RoundedRect(rect)
+                if rect.radii().as_single_radius() == Some(0.0) =>
+            {
+                self.scene.push_clip_layer(
+                    FillRule::NonZero,
+                    transform,
+                    &rect.rect(),
+                );
+            }
+            ClipShape::RoundedRect(rect) => self
+                .scene
+                .push_clip_layer(FillRule::NonZero, transform, &rect),
+            ClipShape::Path(path) => self.scene.push_clip_layer(
+                FillRule::NonZero,
+                transform,
+                path.as_ref(),
+            ),
+        }
     }
 
     #[inline]

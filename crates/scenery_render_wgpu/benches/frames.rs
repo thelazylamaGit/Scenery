@@ -455,7 +455,23 @@ fn clipped_bars(count: usize) -> DisplayList {
     let mut list = DisplayList::new();
     list.push_clip(
         Affine::IDENTITY,
-        Rect::new(40.0, 40.0, 1880.0, 1040.0),
+        Rect::new(40.0, 40.0, 1880.0, 1040.0).into(),
+    );
+    bars(count).replay(&mut list);
+    list.pop_clip();
+    list
+}
+
+/// [`bars`] inside a slightly turned clip with corners of `radius`, as a
+/// card tilted into view. Before the shape pipeline clipped to turned
+/// boxes, Vello drew everything inside one.
+fn turned_clip_bars(count: usize, radius: f64) -> DisplayList {
+    let mut list = DisplayList::new();
+    list.push_clip(
+        Affine::translate((960.0, 540.0)) * Affine::rotate(0.05),
+        Rect::new(-900.0, -500.0, 900.0, 500.0)
+            .to_rounded_rect(radius)
+            .into(),
     );
     bars(count).replay(&mut list);
     list.pop_clip();
@@ -470,6 +486,11 @@ fn main() {
     let scenes = [
         ("2k bars, curves under and over", bars(2_000)),
         ("the same, in a plot clip", clipped_bars(2_000)),
+        ("the same, in a turned clip", turned_clip_bars(2_000, 0.0)),
+        (
+            "the same, turned and rounded",
+            turned_clip_bars(2_000, 24.0),
+        ),
         ("10k simple shapes", shapes(10_000)),
         (
             "10k + 101 gradients, instanced",

@@ -408,8 +408,10 @@ fn replay(
             for _ in clips.layers(open) {
                 recorder.pop_clip();
             }
-            for &(transform, shape) in clips.layers(item.clip) {
-                recorder.push_clip(transform, shape);
+            for &position in clips.layers(item.clip) {
+                list.get(position as usize)
+                    .expect("the plan was made from this list")
+                    .replay(recorder);
             }
             open = item.clip;
         }

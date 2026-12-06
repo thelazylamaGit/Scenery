@@ -13,7 +13,9 @@ use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
 };
 use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
-use scenery_render::{DisplayList, Fill, Paint, Sink, StrokePaint};
+use scenery_render::{
+    ClipShape, DisplayList, Fill, Paint, Sink, StrokePaint,
+};
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
 
@@ -390,17 +392,18 @@ fn mixed(list: &mut DisplayList) {
 }
 
 /// Clips of every sort: shapes and Vello content in an aligned clip with
-/// edges between pixels, a clip nested in it, and a turned clip, which
-/// takes its shapes to Vello.
+/// edges between pixels, a clip nested in it, a turned clip, a rounded
+/// clip turned and scaled with an aligned clip inside it, and a path clip,
+/// which takes its shapes to Vello.
 fn clipped(list: &mut DisplayList) {
     list.push_clip(
         Affine::translate((20.5, 15.25)),
-        Rect::new(0.0, 0.0, 240.0, 150.0),
+        Rect::new(0.0, 0.0, 240.0, 150.0).into(),
     );
     mixed(list);
     list.push_clip(
         Affine::scale(2.0),
-        Rect::new(60.0, 40.0, 80.0, 70.0),
+        Rect::new(60.0, 40.0, 80.0, 70.0).into(),
     );
     list.rect(
         Affine::IDENTITY,
@@ -411,12 +414,47 @@ fn clipped(list: &mut DisplayList) {
     list.pop_clip();
     list.push_clip(
         Affine::translate((260.0, 150.0)) * Affine::rotate(0.4),
-        Rect::new(-30.0, -20.0, 30.0, 20.0),
+        Rect::new(-30.0, -20.0, 30.0, 20.0).into(),
     );
     list.circle(
         Affine::translate((260.0, 150.0)),
         Circle::new(Point::ZERO, 32.0),
         fill(Color::from_rgb8(255, 134, 47)),
+    );
+    list.pop_clip();
+    list.push_clip(
+        Affine::translate((55.0, 160.0))
+            * Affine::rotate(-0.3)
+            * Affine::scale_non_uniform(1.5, 1.0),
+        Rect::new(-30.0, -25.0, 30.0, 25.0)
+            .to_rounded_rect(14.0)
+            .into(),
+    );
+    list.push_clip(
+        Affine::IDENTITY,
+        Rect::new(10.0, 120.0, 90.5, 200.0).into(),
+    );
+    list.rect(
+        Affine::IDENTITY,
+        Rect::new(0.0, 110.0, 140.0, 200.0).to_rounded_rect(0.0),
+        fill(Color::from_rgb8(80, 160, 255)),
+    );
+    list.pop_clip();
+    list.pop_clip();
+    let mut triangle = BezPath::new();
+    triangle.move_to((0.0, -30.0));
+    triangle.line_to((30.0, 25.0));
+    triangle.line_to((-30.0, 25.0));
+    triangle.close_path();
+    let triangle = Arc::new(triangle);
+    list.push_clip(
+        Affine::translate((150.0, 165.0)),
+        ClipShape::Path(&triangle),
+    );
+    list.circle(
+        Affine::translate((150.0, 165.0)),
+        Circle::new(Point::ZERO, 28.0),
+        fill(Color::from_rgb8(120, 220, 160)),
     );
     list.pop_clip();
 }

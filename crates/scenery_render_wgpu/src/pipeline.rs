@@ -50,8 +50,8 @@ impl ShapePipeline {
                         },
                         count: None,
                     },
-                    // The clip table, read once per vertex.
-                    table(1, wgpu::ShaderStages::VERTEX),
+                    // The clip table, read per pixel of a clipped shape.
+                    table(1, wgpu::ShaderStages::FRAGMENT),
                     // Gradient records: the map into the gradient's space
                     // per vertex, the rest per pixel.
                     table(

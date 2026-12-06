@@ -54,7 +54,7 @@ borrowed stroke:
 | `outline` | path elements (triangles, chevrons) | the element slice |
 | `path` | shared `Arc<BezPath>` | the path |
 | `glyphs` | font, size, coordinates, glyphs | a glyph run |
-| `push_clip`, `pop_clip` | `Rect`, clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance |
+| `push_clip`, `pop_clip` | `ClipShape` (a rounded rectangle or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance unless it's a path |
 
 Vello flattens curved shapes and dashes with tolerances that depend on the
 shape's type, so the recorder passes each shape on as the type it arrived

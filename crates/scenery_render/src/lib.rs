@@ -41,6 +41,6 @@ pub mod test_util;
 pub use display_list::{DisplayList, Item};
 pub use movie::{Movie, View};
 pub use sink::{
-    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
-    StrokePaint,
+    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
+    Paint, Sink, StrokePaint,
 };

@@ -66,10 +66,31 @@ pub trait Sink {
 
     /// Clips the items that follow to `shape`, within any clip already
     /// pushed, until the matching [`pop_clip`](Self::pop_clip).
-    fn push_clip(&mut self, transform: Affine, shape: Rect);
+    fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>);
 
     /// Ends the clip pushed last.
     fn pop_clip(&mut self);
+}
+
+/// The shape a clip keeps drawing within, in its own space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClipShape<'a> {
+    /// A rectangle, with rounded corners if its radii aren't zero.
+    RoundedRect(RoundedRect),
+    /// Any path, its inside by the non-zero rule.
+    Path(&'a Arc<BezPath>),
+}
+
+impl From<Rect> for ClipShape<'_> {
+    fn from(rect: Rect) -> Self {
+        Self::RoundedRect(rect.to_rounded_rect(0.0))
+    }
+}
+
+impl From<RoundedRect> for ClipShape<'_> {
+    fn from(rect: RoundedRect) -> Self {
+        Self::RoundedRect(rect)
+    }
 }
 
 /// How a shape is painted: its interior, its outline, or both. The fill is

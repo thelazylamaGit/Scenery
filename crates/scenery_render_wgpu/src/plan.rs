@@ -94,7 +94,11 @@ impl Plan {
         for (position, item) in list.items().enumerate() {
             match item {
                 Item::PushClip { transform, shape } => {
-                    self.clips.push(transform, *shape);
+                    self.clips.push(
+                        index(position),
+                        transform,
+                        shape,
+                    );
                     continue;
                 }
                 Item::PopClip => {
@@ -114,9 +118,9 @@ impl Plan {
             if visible.width() <= 0.0 || visible.height() <= 0.0 {
                 continue;
             }
-            // An aligned chain's bounds are exact, so an item wholly inside
-            // them needs no clip: for Vello, one layer fewer.
-            if entry.is_some()
+            // An exact chain clips nothing from an item wholly inside its
+            // bounds: for Vello, fewer layers.
+            if chain.exact
                 && bounds
                     .is_some_and(|b| b.intersect(chain.bounds) == b)
             {
@@ -244,10 +248,10 @@ impl Plan {
 mod tests {
     use std::sync::Arc;
 
-    use kurbo::{Affine, Circle, Line, Point, Stroke};
+    use kurbo::{Affine, BezPath, Circle, Line, Point, Stroke};
     use peniko::{Blob, Color, FontData};
     use scenery_render::test_util::{Glyphs, frame};
-    use scenery_render::{Paint, Sink, StrokePaint};
+    use scenery_render::{ClipShape, Paint, Sink, StrokePaint};
 
     use super::*;
 
@@ -326,7 +330,7 @@ mod tests {
         list.circle(t, c, filled(Color::WHITE));
         list.push_clip(
             Affine::translate((40.0, 40.0)),
-            Rect::new(0.0, 0.0, 15.0, 15.0),
+            Rect::new(0.0, 0.0, 15.0, 15.0).into(),
         );
         list.circle(t, c, filled(Color::BLACK));
         // Wholly inside the clip: drawn unclipped.
@@ -347,17 +351,41 @@ mod tests {
             .map(|instance| instance.shape >> 16)
             .collect();
         assert_eq!(entries, [0, 1, 0]);
-        assert_eq!(plan.clips().table()[1], [40.0, 40.0, 55.0, 55.0]);
+        assert_eq!(
+            plan.clips().table()[1].rect,
+            [40.0, 40.0, 55.0, 55.0]
+        );
     }
 
     #[test]
-    fn shapes_in_a_turned_clip_go_to_vello_with_it() {
+    fn shapes_in_a_turned_clip_stay_instanced() {
         let mut list = DisplayList::new();
         let (t, c) = circle_at(50.0, 50.0);
         list.push_clip(
             Affine::rotate(0.2),
-            Rect::new(0.0, 0.0, 100.0, 100.0),
+            Rect::new(0.0, 0.0, 100.0, 100.0).into(),
         );
+        // Inside the turned clip's bounding box but not exactly inside the
+        // clip, so it keeps its entry.
+        list.circle(t, c, filled(Color::WHITE));
+        list.pop_clip();
+        let plan = plan(&list);
+        assert_eq!(plan.runs(), [Run::Shapes(0..1)]);
+        assert_eq!(plan.instances()[0].shape >> 16, 1);
+        assert_eq!(plan.clips().table()[1].shape[3], 1.0);
+    }
+
+    #[test]
+    fn shapes_in_a_path_clip_go_to_vello_with_it() {
+        let mut list = DisplayList::new();
+        let (t, c) = circle_at(50.0, 50.0);
+        let mut triangle = BezPath::new();
+        triangle.move_to((0.0, 0.0));
+        triangle.line_to((100.0, 0.0));
+        triangle.line_to((0.0, 100.0));
+        triangle.close_path();
+        let triangle = Arc::new(triangle);
+        list.push_clip(Affine::IDENTITY, ClipShape::Path(&triangle));
         list.circle(t, c, filled(Color::WHITE));
         list.pop_clip();
         list.circle(t, c, filled(Color::BLACK));
@@ -370,7 +398,7 @@ mod tests {
             panic!("one Vello item");
         };
         assert_eq!(item.position, 1);
-        assert_eq!(plan.clips().layers(item.clip).len(), 1);
+        assert_eq!(plan.clips().layers(item.clip), [0]);
     }
 
     #[test]

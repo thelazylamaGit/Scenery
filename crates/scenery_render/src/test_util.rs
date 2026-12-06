@@ -81,8 +81,12 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
             stroke: both.stroke,
         },
     );
-    // The gradient-filled curve is clipped to its left half.
-    sink.push_clip(spin, Rect::new(0.0, -5.0, 10.0, 25.0));
+    // The gradient-filled curve is clipped to its left half, the clip's
+    // corners rounded.
+    sink.push_clip(
+        spin,
+        Rect::new(0.0, -5.0, 10.0, 25.0).to_rounded_rect(3.0).into(),
+    );
     let fade = Gradient::new_linear((0.0, 0.0), (0.0, 1.0))
         .with_stops([Color::WHITE, Color::TRANSPARENT]);
     sink.path(

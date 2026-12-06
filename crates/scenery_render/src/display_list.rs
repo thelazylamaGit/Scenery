@@ -4,12 +4,13 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Stroke,
+    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
 };
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
-    Fill, Glyph, GlyphRun, GlyphStyle, Paint, Sink, StrokePaint,
+    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, Paint, Sink,
+    StrokePaint,
 };
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
@@ -51,7 +52,7 @@ pub struct DisplayList {
     glyph_runs: Vec<GlyphsItem>,
     strokes: Vec<(Stroke, Color)>,
     gradients: Vec<(Gradient, Affine)>,
-    clips: Vec<(Affine, Rect)>,
+    clips: Vec<(Affine, StoredClip)>,
     glyph_strokes: Vec<Stroke>,
     elements: Vec<PathEl>,
     geometries: Vec<Arc<BezPath>>,
@@ -122,7 +123,7 @@ pub enum Item<'a> {
         /// From the clip's space to the target's pixels.
         transform: Affine,
         /// The clip.
-        shape: &'a Rect,
+        shape: ClipShape<'a>,
     },
     /// The end of the clip pushed last.
     PopClip,
@@ -161,11 +162,18 @@ impl Item<'_> {
                 sink.glyphs(run, glyphs.iter().copied());
             }
             Item::PushClip { transform, shape } => {
-                sink.push_clip(transform, *shape);
+                sink.push_clip(transform, shape);
             }
             Item::PopClip => sink.pop_clip(),
         }
     }
+}
+
+/// A clip's shape as the list keeps it: a path shared, not copied.
+#[derive(Debug, Clone)]
+enum StoredClip {
+    RoundedRect(RoundedRect),
+    Path(Arc<BezPath>),
 }
 
 /// Which kind an entry of the paint order is, and its index in that kind's
@@ -426,7 +434,14 @@ impl DisplayList {
                 let (transform, shape) = &self.clips[i as usize];
                 Item::PushClip {
                     transform: *transform,
-                    shape,
+                    shape: match shape {
+                        StoredClip::RoundedRect(rect) => {
+                            ClipShape::RoundedRect(*rect)
+                        }
+                        StoredClip::Path(path) => {
+                            ClipShape::Path(path)
+                        }
+                    },
                 }
             }
             Entry::PopClip => Item::PopClip,
@@ -607,8 +622,16 @@ impl Sink for DisplayList {
         });
     }
 
-    fn push_clip(&mut self, transform: Affine, shape: Rect) {
+    fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {
         self.order.push(Entry::PushClip(next_index(&self.clips)));
+        let shape = match shape {
+            ClipShape::RoundedRect(rect) => {
+                StoredClip::RoundedRect(rect)
+            }
+            ClipShape::Path(path) => {
+                StoredClip::Path(Arc::clone(path))
+            }
+        };
         self.clips.push((transform, shape));
     }
 
@@ -663,7 +686,7 @@ mod tests {
             let glyphs: Vec<Glyph> = glyphs.collect();
             self.0.push(format!("glyphs {run:?} {glyphs:?}"));
         }
-        fn push_clip(&mut self, t: Affine, s: Rect) {
+        fn push_clip(&mut self, t: Affine, s: ClipShape<'_>) {
             self.0.push(format!("push_clip {t:?} {s:?}"));
         }
         fn pop_clip(&mut self) {

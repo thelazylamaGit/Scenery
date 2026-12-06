@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kurbo::{Cap, Point, Size};
 use peniko::{Color, Gradient};
-use scenery_render::{DisplayList, Fill, Item};
+use scenery_render::{ClipShape, DisplayList, Fill, Item};
 
 use super::*;
 use crate::{
@@ -359,16 +359,14 @@ fn a_clip_is_placed_in_its_nodes_own_space() {
     world.add_to(group, Circle::new(1.0));
     world.update();
     let list = paint(&world);
-    let Some(Item::PushClip { transform, shape }) =
-        list.items().next()
+    let Some(Item::PushClip {
+        transform,
+        shape: ClipShape::RoundedRect(shape),
+    }) = list.items().next()
     else {
-        panic!("a clip first");
+        panic!("a rectangle clip first");
     };
-    let corner = |p: Point| transform * p;
-    let on_screen = kurbo::Rect::from_points(
-        corner(Point::new(shape.x0, shape.y0)),
-        corner(Point::new(shape.x1, shape.y1)),
-    );
+    let on_screen = transform.transform_rect_bbox(shape.rect());
     // The canvas origin is the view's centre, and y points up there.
     assert_eq!(
         on_screen,

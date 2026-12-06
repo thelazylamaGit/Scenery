@@ -9,10 +9,21 @@ struct Frame {
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 
-// The frame's clip table: per entry, a rectangle `[x0, y0, x1, y1]` in
-// pixels that every clip open around a shape intersects to. Entry 0 clips
-// nothing.
-@group(0) @binding(1) var<storage, read> clips: array<vec4<f32>>;
+// One entry of the frame's clip table (see `clips::Entry`): what every clip
+// open around a shape intersects to.
+struct Clip {
+    // A rectangle `[x0, y0, x1, y1]` in pixels.
+    rect: vec4<f32>,
+    // The map from pixels into the box's space, centred on the box: `[a, b,
+    // c, d]`, then `[e, f]` and padding.
+    linear: vec4<f32>,
+    translation: vec4<f32>,
+    // The box's half size and corner radius, then 1 if there is a box.
+    shape: vec4<f32>,
+}
+
+// Entry 0 clips nothing.
+@group(0) @binding(1) var<storage, read> clips: array<Clip>;
 
 // One gradient fill (see `gradients::Record`).
 struct Gradient {
@@ -122,6 +133,28 @@ fn box_coverage(
         * slab(dot(p, y_axis), half.y, units_along(f, y_axis));
 }
 
+// The distance to a box of `half` size with corners of `radius`, centred at
+// the origin (negative inside), and the outline's normal nearest `p` (its
+// sign doesn't matter to coverage).
+struct BoxEdge {
+    distance: f32,
+    normal: vec2<f32>,
+}
+
+fn rounded_box(p: vec2<f32>, half: vec2<f32>, radius: f32) -> BoxEdge {
+    let q = abs(p) - half + vec2(radius);
+    let distance = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+    var normal: vec2<f32>;
+    if q.x > 0.0 && q.y > 0.0 {
+        normal = normalize(q);
+    } else if q.x > q.y {
+        normal = vec2(1.0, 0.0);
+    } else {
+        normal = vec2(0.0, 1.0);
+    }
+    return BoxEdge(distance, normal);
+}
+
 struct Instance {
     @builtin(vertex_index) corner: u32,
     // The affine `[a, b, c, d, e, f]`: x' = a x + c y + e, y' = b x + d y + f.
@@ -144,10 +177,9 @@ struct Varyings {
     @location(3) @interpolate(flat) fill: u32,
     @location(4) @interpolate(flat) stroke: u32,
     @location(5) @interpolate(flat) shape: u32,
-    @location(6) @interpolate(flat) clip: vec4<f32>,
     // The point in the gradient's space, for a gradient fill: an affine
     // map of `local`, so interpolating it is exact.
-    @location(7) gradient: vec2<f32>,
+    @location(6) gradient: vec2<f32>,
 }
 
 fn unpack_shape(geometry: vec4<f32>, widths: vec2<f32>, shape: u32) -> Shape {
@@ -194,8 +226,6 @@ fn vs_main(instance: Instance) -> Varyings {
     out.fill = instance.fill;
     out.stroke = instance.stroke;
     out.shape = instance.shape;
-    // The clip-table entry is in the shape word's high half.
-    out.clip = clips[instance.shape >> 16u];
     out.gradient = vec2(0.0);
     if (instance.shape & GRADIENT_FILL) != 0u {
         let g = gradients[instance.fill];
@@ -267,12 +297,21 @@ fn gradient_color(index: u32, point: vec2<f32>) -> vec4<f32> {
     return stop_color(g.info.y, g.info.z, extended(t, extend), straight);
 }
 
-// How much of the pixel centred at `at` lies inside the rectangle `clip`:
-// exact per axis, so a clip on pixel edges cuts sharply and one between
-// them, such as a wipe in motion, fades its edge.
-fn clip_coverage(at: vec2<f32>, clip: vec4<f32>) -> f32 {
-    let inside = clamp(min(at + 0.5, clip.zw) - max(at - 0.5, clip.xy), vec2(0.0), vec2(1.0));
-    return inside.x * inside.y;
+// How much of the pixel centred at `at` lies inside `clip`. Against its
+// rectangle exact per axis, so a clip on pixel edges cuts sharply and one
+// between them, such as a wipe in motion, fades its edge; against its box
+// antialiased like a shape's edge.
+fn clip_coverage(at: vec2<f32>, clip: Clip) -> f32 {
+    let inside = clamp(min(at + 0.5, clip.rect.zw) - max(at - 0.5, clip.rect.xy), vec2(0.0), vec2(1.0));
+    var coverage = inside.x * inside.y;
+    if clip.shape.w != 0.0 {
+        let p = clip.linear.xy * at.x + clip.linear.zw * at.y + clip.translation.xy;
+        let outline = rounded_box(p, clip.shape.xy, clip.shape.z);
+        // The map is affine: a pixel's step is its columns.
+        let footprint = Footprint(clip.linear.xy, clip.linear.zw);
+        coverage *= edge(outline.distance, outline.normal, footprint);
+    }
+    return coverage;
 }
 
 @fragment
@@ -290,7 +329,14 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     }
     fill *= covered.fill;
     let stroke = unpack4x8unorm(in.stroke) * stroke_coverage;
-    // The stroke over the fill, as Vello draws a fill then its stroke;
-    // premultiplied, so the clip scales all four channels.
-    return (stroke + fill * (1.0 - stroke.a)) * clip_coverage(in.position.xy, in.clip);
+    // The stroke over the fill, as Vello draws a fill then its stroke.
+    var color = stroke + fill * (1.0 - stroke.a);
+    // The clip-table entry is in the shape word's high half; most shapes
+    // are in entry 0, which clips nothing. Premultiplied, so the clip
+    // scales all four channels.
+    let entry = in.shape >> 16u;
+    if entry != 0u {
+        color *= clip_coverage(in.position.xy, clips[entry]);
+    }
+    return color;
 }

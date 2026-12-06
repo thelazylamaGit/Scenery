@@ -51,7 +51,7 @@ impl Clips {
             // A clip whose subtree has nothing left to paint is skipped;
             // spans nest, so the one opened last always ends first.
             if position < span.positions.end {
-                sink.push_clip(screen * span.world, span.rect);
+                sink.push_clip(screen * span.world, span.rect.into());
                 self.open.push(span.positions.end);
             }
         }
