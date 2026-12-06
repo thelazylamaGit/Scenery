@@ -1,7 +1,7 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
-Steps 1–3d are done; step 4 is next. Read "Picking this up" at the end
+Steps 1–4 are done; step 5 is next. Read "Picking this up" at the end
 before starting a step.
 
 The goal is D3-level charting on the canvas: scales, nice ticks, line and
@@ -217,6 +217,21 @@ any measurement, as the earlier steps do.
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets
    (currency, SI, percent). Ticks are written into a caller's `Vec`.
+   Done 2026-12-07: `crates/scenery_chart` with `Linear`, `Pow` (and
+   `sqrt`) and `Log` (any base, negative domains, D3's every-multiple
+   ticks and its rule for which log ticks get labels); the free functions
+   `ticks`, `tick_increment`, `tick_step` and `nice`; and `NumberFormat`
+   (fixed, percent, SI per value or shared prefix, currency, grouping,
+   trim, D3's U+2212 minus) with `tick_format` filling precision from
+   the step. Counts are `f64`, since plot length over spacing is
+   fractional. No `Scale` trait yet: step 7's `Axis` decides what it
+   needs. Every expected value in the tests came from D3 (d3-array 3.2,
+   d3-scale 4.0, d3-format 3.1) run in Node; D3's `nice` keeps the
+   domain unless the step settles, which a guess had got wrong. Two
+   deliberate differences: no precision means whole numbers (D3: six
+   decimals), and exact ties round up as JavaScript does, which Rust's
+   formatting doesn't. About 1,240 lines of code with its docs and
+   420 of tests: over the estimate, mostly docs and exact rounding.
 5. [ ] **Line and area builders** (~300 / 200) [chart; the canvas's
    `Axes::smooth_line` then calls it]. Linear, monotone (moved
    from `Axes::smooth_line`), step and natural curves; `defined` gaps; an
@@ -284,7 +299,10 @@ For whoever continues this plan, person or agent:
   push. Then tick the step here with its "Done" note in the same commit.
 - Maths in [chart] is checked against D3: compute the expected values
   with D3 (d3-array, d3-scale, d3-shape, d3-time) and paste them into the
-  tests with the D3 call that produced them in a comment.
+  tests with the D3 call that produced them in a comment. Run D3 rather
+  than recalling its output: several remembered values were wrong. Node
+  is installed; `npm install d3-array d3-scale d3-format d3-shape d3-time`
+  in a scratch directory and write an `.mjs` script.
 - Measure before claiming a speed-up: callgrind for CPU
   (`scripts/callgrind/ab.sh`), `scripts/bench.ps1 -p scenery_render_wgpu
   --bench frames` for GPU frames.

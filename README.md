@@ -18,6 +18,7 @@ build to ship, `--profile dist` adds whole-program optimisation.
 | Crate | What it is |
 | --- | --- |
 | [`scenery_text`](crates/scenery_text/README.md) | Font shaping and layout |
+| [`scenery_chart`](crates/scenery_chart/README.md) | Chart maths: scales, ticks and number formats, as D3's |
 | [`scenery_2d`](crates/scenery_2d/README.md) | A 2D world of shapes and text, and the painter that draws it |
 | [`scenery_render`](crates/scenery_render/README.md) | The paint sink, the display list, and `Movie` |
 | [`scenery_render_vello`](crates/scenery_render_vello/README.md), [`_vello_cpu`](crates/scenery_render_vello_cpu/README.md), [`_wgpu`](crates/scenery_render_wgpu/README.md) | Renderers |

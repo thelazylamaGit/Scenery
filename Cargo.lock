@@ -3642,6 +3642,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_chart"
+version = "0.1.0"
+
+[[package]]
 name = "scenery_motiongfx"
 version = "0.1.0"
 dependencies = [
