@@ -1,9 +1,9 @@
 use motiongfx::prelude::{ms, s};
 use scenery_motiongfx::Animate;
-use scenery_motiongfx::canvas::Transformable;
 use scenery_motiongfx::canvas::{
     Animation, Circle, Color, Point, Scene, Text,
 };
+use scenery_motiongfx::canvas::{Filled, Transformable};
 use scenery_motiongfx::{
     AnimationError, AnimationErrorKind, CompileError, Spring, all,
     signal, spring::presets, wait,

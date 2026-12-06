@@ -2,11 +2,11 @@
 //! Objects are created once; `compile` runs the animations in order.
 
 use motiongfx::{prelude::ease, time::ms};
-use scenery_motiongfx::canvas::Transformable;
 use scenery_motiongfx::canvas::{
     CompiledScene, Rectangle, Scene,
     colors::{BLUE, ORANGE},
 };
+use scenery_motiongfx::canvas::{Filled, Transformable};
 use vello_winit_example::Window;
 
 fn build_animation() -> CompiledScene {

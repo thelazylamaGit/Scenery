@@ -292,7 +292,7 @@ type KindField<T, V, F> =
     Target<Id<<T as Node2d>::Kind>, <T as Node2d>::Kind, V, F>;
 
 /// Objects with a fill colour: closed shapes and text. Their handles have
-/// `fill()`, `fill_to(..)` and `set_fill(..)`.
+/// `fill()`, and `fill_to(..)` and `set_fill(..)` from [`Filled`].
 pub trait Fillable: Node2d {
     /// Marker for the fill field.
     type Fill: Field<Self::Kind, Color>;
@@ -304,27 +304,35 @@ impl<T: Fillable> Handle<T> {
     pub fn fill(self) -> KindField<T, Color, T::Fill> {
         Target::new(self.id)
     }
+}
+
+/// What objects and text selections with a fill colour share: the fill,
+/// and the changes built from it. Implemented by the [`Handle`] of every
+/// [`Fillable`] object and by
+/// [`TextSelectionHandle`](super::TextSelectionHandle). In the canvas
+/// prelude.
+pub trait Filled<M: Model2d> {
+    /// The fill colour.
+    fn fill(&self) -> impl Animate<M, Value = Color>;
+
     /// Animate the fill colour to `color`.
     #[track_caller]
-    pub fn fill_to<M: Model2d>(
-        self,
-        color: impl Into<Color>,
-    ) -> Animation<M>
-    where
-        T::Kind: WorldObject<Id<T::Kind>, M>,
-    {
+    fn fill_to(&self, color: impl Into<Color>) -> Animation<M> {
         self.fill().to(color)
     }
     /// Change the fill colour instantly.
     #[track_caller]
-    pub fn set_fill<M: Model2d>(
-        self,
-        color: impl Into<Color>,
-    ) -> Animation<M>
-    where
-        T::Kind: WorldObject<Id<T::Kind>, M>,
-    {
+    fn set_fill(&self, color: impl Into<Color>) -> Animation<M> {
         self.fill().set(color)
+    }
+}
+
+impl<T: Fillable, M: Model2d> Filled<M> for Handle<T>
+where
+    T::Kind: WorldObject<Id<T::Kind>, M>,
+{
+    fn fill(&self) -> impl Animate<M, Value = Color> {
+        Self::fill(*self)
     }
 }
 

@@ -100,8 +100,13 @@ impl Handle<Text> {
     }
 }
 
-// Moving and fading the selection like an object.
+// Moving, fading and colouring the selection like an object.
 super::node::transformable!(ref [] TextSelectionHandle);
+impl<M: Model2d> super::Filled<M> for TextSelectionHandle {
+    fn fill(&self) -> impl Animate<M, Value = Color> {
+        Self::fill(self)
+    }
+}
 
 /// Identifies one selected part of a text.
 #[derive(
@@ -252,22 +257,6 @@ impl TextSelectionHandle {
             location: self.location,
             marker: PhantomData,
         }
-    }
-    /// Animate the selection's colour to `color`.
-    #[track_caller]
-    pub fn fill_to<M: Model2d>(
-        &self,
-        color: impl Into<Color>,
-    ) -> Animation<M> {
-        self.fill().to(color)
-    }
-    /// Change the selection's colour instantly.
-    #[track_caller]
-    pub fn set_fill<M: Model2d>(
-        &self,
-        color: impl Into<Color>,
-    ) -> Animation<M> {
-        self.fill().set(color)
     }
 }
 

@@ -47,7 +47,7 @@ pub use scenery_2d::{LineTip, NodeId, Transform, Trim, anchor};
 ///
 /// ```
 /// use motiongfx::prelude::ms;
-/// use scenery_motiongfx::canvas::{Circle, Scene, colors};
+/// use scenery_motiongfx::canvas::{Circle, Filled, Scene, colors};
 /// use scenery_motiongfx::Animate;
 ///
 /// let mut scene = Scene::new();
@@ -123,7 +123,7 @@ pub use component::{
 pub use group::Group;
 pub use handle::{Handle, Node2d};
 pub use line::Line;
-pub use node::{Fillable, Strokable, Transformable};
+pub use node::{Fillable, Filled, Strokable, Transformable};
 pub use object::{Object, Spawn};
 pub use paint::{PaintedScene, Painter};
 pub use path::Path;
@@ -139,10 +139,11 @@ pub use triangle::Triangle;
 pub mod prelude {
     pub use super::{
         Animation, Camera, Cap, Chevron, Circle, Color,
-        CompiledScene, Component, Fillable, FontStyle, FontWeight,
-        Group, Handle, Join, Line, LineTip, Model2d, Node2d, Path,
-        Point, Rectangle, Scene, Size, Strokable, Text, TextAlign,
-        TextStyle, Transformable, Triangle, Trim, Vec2, component,
+        CompiledScene, Component, Fillable, Filled, FontStyle,
+        FontWeight, Group, Handle, Join, Line, LineTip, Model2d,
+        Node2d, Path, Point, Rectangle, Scene, Size, Strokable, Text,
+        TextAlign, TextStyle, Transformable, Triangle, Trim, Vec2,
+        component,
     };
     pub use crate::{
         Animate, Input, Signal, Spring, all, any, chain, computed,
