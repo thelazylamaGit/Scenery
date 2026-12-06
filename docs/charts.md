@@ -212,6 +212,18 @@ needs 7; 11 needs everything.
 Band and point scales with bar builders, legends, pie and donut charts
 (the wedge geometry exists), scene controls in `zgui_editor`.
 
+A clip from a node's own shape, as Motion Canvas's `clip` on a `Rect`
+and CSS's `overflow: hidden` clip: a rectangle's children clipped to its
+size, anchor and radius, the rectangle itself unclipped so its stroke
+stays whole. For cards and code windows with visible rounded
+backgrounds; charts don't need it, since the NVDA scene's four clips
+(plot, date and price strips, reveal) are all invisible rectangles,
+which `Group::clip` covers.
+
+Reveal an area with a clip, not a trim: a trimmed path's fill is the
+drawn part closed straight back to its start, and an area's outline
+returns to its starting x, so `Trim::X` measures it by length.
+
 An area above a baseline needs no general tessellator: it is a strip of
 quads, one per sample interval, from the baseline up to the line. If a
 chart's Vello run shows up in measurements, the wgpu backend could draw
