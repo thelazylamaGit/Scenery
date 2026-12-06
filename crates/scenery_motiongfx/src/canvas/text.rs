@@ -3,7 +3,7 @@
 use super::{
     Color, Fillable, FontStyle, FontWeight, Handle, Model2d, Node2d,
     Object, Point, SelectionError, Spawn, Strokable, TextAlign,
-    TextRange, Transformable,
+    TextRange,
 };
 use crate::{
     Animate, Animation, AnimationError, AnimationErrorKind,
@@ -100,27 +100,8 @@ impl Handle<Text> {
     }
 }
 
-/// Moving and fading the selection like an object; see [`Transformable`].
-impl<M: Model2d> Transformable<M> for TextSelectionHandle {
-    fn position(&self) -> impl Animate<M, Value = Point> {
-        TextSelectionHandle::position(self)
-    }
-    fn position_x(&self) -> impl Animate<M, Value = f64> {
-        TextSelectionHandle::position_x(self)
-    }
-    fn position_y(&self) -> impl Animate<M, Value = f64> {
-        TextSelectionHandle::position_y(self)
-    }
-    fn scale(&self) -> impl Animate<M, Value = f64> {
-        TextSelectionHandle::scale(self)
-    }
-    fn rotation(&self) -> impl Animate<M, Value = f64> {
-        TextSelectionHandle::rotation(self)
-    }
-    fn opacity(&self) -> impl Animate<M, Value = f64> {
-        TextSelectionHandle::opacity(self)
-    }
-}
+// Moving and fading the selection like an object.
+super::node::transformable!(ref [] TextSelectionHandle);
 
 /// Identifies one selected part of a text.
 #[derive(
@@ -165,19 +146,48 @@ impl<M: Model2d> WorldObject<SelectionId, M> for TextSelection {
     }
 }
 
-/// The animatable fields of [`TextSelection`]s.
-pub mod selection_fields {
-    use super::{Color, TextSelection};
-    use kurbo::Point;
-    crate::canvas::node::markers!(TextSelection;
-        fill: Color => new(TextSelection.fill);
-        opacity: f64 => new(TextSelection.opacity);
-        position: Point => new(TextSelection.transform.position);
-        position_x: f64 => new(TextSelection.transform.position.x);
-        position_y: f64 => new(TextSelection.transform.position.y);
-        scale: f64 => new(TextSelection.transform.scale);
-        rotation: f64 => new(TextSelection.transform.rotation);
-    );
+// Declares each selection field once: its marker in `selection_fields`
+// and its `TextSelectionHandle` accessor, documented by the entry's doc
+// comment.
+macro_rules! selection_fields {
+    ($($(#[$doc:meta])* $name:ident: $value:ty => ($($path:tt)+);)*) => {
+        /// The animatable fields of [`TextSelection`]s.
+        pub mod selection_fields {
+            use super::{Color, TextSelection};
+            use kurbo::Point;
+            crate::canvas::node::markers!(TextSelection;
+                $($name: $value => new(TextSelection.$($path)+);)*);
+        }
+        impl TextSelectionHandle {
+            $(
+                $(#[$doc])*
+                pub fn $name(
+                    &self,
+                ) -> SelectionProperty<$value, selection_fields::$name::Marker> {
+                    self.property()
+                }
+            )*
+        }
+    };
+}
+
+selection_fields! {
+    /// The selection's colour; it starts as the text's fill.
+    fill: Color => (fill);
+    /// The selection's opacity, multiplied by the text's own.
+    opacity: f64 => (opacity);
+    /// How far the selection is moved from where layout put it, in the
+    /// text's space (y up); it starts at zero.
+    position: Point => (transform.position);
+    /// The x of [`position`](Self::position).
+    position_x: f64 => (transform.position.x);
+    /// The y of [`position`](Self::position), up.
+    position_y: f64 => (transform.position.y);
+    /// The selection's scale about its own centre; it starts at 1.
+    scale: f64 => (transform.scale);
+    /// The selection's rotation about its own centre, in radians
+    /// counterclockwise; it starts at 0.
+    rotation: f64 => (transform.rotation);
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -242,56 +252,6 @@ impl TextSelectionHandle {
             location: self.location,
             marker: PhantomData,
         }
-    }
-    /// The selection's colour; it starts as the text's fill.
-    pub fn fill(
-        &self,
-    ) -> SelectionProperty<Color, selection_fields::fill::Marker>
-    {
-        self.property()
-    }
-    /// The selection's opacity, multiplied by the text's own.
-    pub fn opacity(
-        &self,
-    ) -> SelectionProperty<f64, selection_fields::opacity::Marker>
-    {
-        self.property()
-    }
-    /// How far the selection is moved from where layout put it, in the
-    /// text's space (y up); it starts at zero.
-    pub fn position(
-        &self,
-    ) -> SelectionProperty<Point, selection_fields::position::Marker>
-    {
-        self.property()
-    }
-    /// The x of [`position`](Self::position).
-    pub fn position_x(
-        &self,
-    ) -> SelectionProperty<f64, selection_fields::position_x::Marker>
-    {
-        self.property()
-    }
-    /// The y of [`position`](Self::position), up.
-    pub fn position_y(
-        &self,
-    ) -> SelectionProperty<f64, selection_fields::position_y::Marker>
-    {
-        self.property()
-    }
-    /// The selection's scale about its own centre; it starts at 1.
-    pub fn scale(
-        &self,
-    ) -> SelectionProperty<f64, selection_fields::scale::Marker> {
-        self.property()
-    }
-    /// The selection's rotation about its own centre, in radians
-    /// counterclockwise; it starts at 0.
-    pub fn rotation(
-        &self,
-    ) -> SelectionProperty<f64, selection_fields::rotation::Marker>
-    {
-        self.property()
     }
     /// Animate the selection's colour to `color`.
     #[track_caller]
