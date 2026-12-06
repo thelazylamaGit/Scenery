@@ -1,6 +1,8 @@
 # Charts: plan
 
 Status: in progress since 2026-12-06; tick steps off below as they land.
+Steps 1–3d are done; step 4 is next. Read "Picking this up" at the end
+before starting a step.
 
 The goal is D3-level charting on the canvas: scales, nice ticks, line and
 area builders, axes whose domains animate, and contextual zoom. The
@@ -12,6 +14,16 @@ last step and the test of the whole plan.
 
 ## Decisions
 
+- **Two layers, as D3 has.** The maths goes in a new crate,
+  `crates/scenery_chart`: scales, ticks, number and date formats, curve
+  and area builders, series helpers and zoom paths. It depends on
+  `kurbo` (for `BezPath`) and, behind a `time` feature, `jiff`; not on
+  MotionGfx, scenery_2d or a renderer, so a static chart in the editor,
+  a retained UI, an SVG export or another project can use it. Its tests
+  check against D3's outputs. The wiring, nodes, signals and planned
+  ticks goes in `scenery_motiongfx::canvas` (a `chart` module replacing
+  most of today's `axes.rs`), as `d3-axis` and `d3-zoom` are the only
+  parts of D3 that touch the DOM. Decided 2026-12-07.
 - **Math is pure; wiring is signals.** Scales, tick selection, curve
   builders, zoom paths and extent fitting are plain functions and `Copy`
   values with no scene types, tested against D3's outputs. Scenes connect
@@ -39,9 +51,30 @@ last step and the test of the whole plan.
   nothing for animation.
 - **Ticks are planned, not spawned.** For an animated domain the axis
   samples the domain's path at compile time, collects every tick key that
-  appears, and creates one label and grid line per key. Opacity is computed
-  from time, with `active(false)` when off screen. Seeking stays exact and
-  nothing is created while sampling.
+  appears, and creates one label and grid line per key, its label laid
+  out once. Seeking stays exact and nothing is created while sampling.
+- **A tick's look is a function of its presence, which the axis computes
+  and the scene can style.** Each sample the axis gives every planned tick
+  a `presence` from 0 to 1 and its position from the current scale. Two
+  ways to compute presence, chosen per axis:
+  - *Timed* (D3's and the NVDA scene's): a tick is in or out of the
+    selection `ticks(count)` makes for the current domain; entering, it
+    fades in over a duration, leaving, out. Planning samples ahead, so a
+    fade completes even where the zoom stops.
+  - *By density*: presence follows how far apart the tick's level is on
+    screen (say 0 below 30 px, 1 above 80 px). Levels nest (years,
+    months, weeks; or 100, 50, 10), so zooming in fades finer grid lines
+    in between the coarser ones continuously, as map and DAW grids do. A
+    function of the domain alone, so it holds under springs and seeks.
+
+  How presence looks is the scene's: a closure from the tick (key, level,
+  presence, spacing in pixels) to its look (line and label opacity, stroke
+  width, colour, label shown or not). The default fades both; a grid can
+  instead keep major lines solid and fade minor ones, thin lines as they
+  crowd, or show labels only on major ticks. A tick with presence 0 or
+  off the plot is `active(false)`: painting, transforms and text skip it,
+  and the axis's binding skips writing its position, so a long zoom costs
+  only the ticks on screen.
 - **Gradients are a fill.** `Paint::fill` is an `Option<Fill<'a>>`,
   either `Solid(Color)` or `Gradient { gradient, transform }` (a borrowed
   peniko gradient and the map from its space to the shape's), so `Paint`
@@ -105,7 +138,11 @@ last step and the test of the whole plan.
 ## Steps
 
 Each step is one or more focused commits, verified on its own. Estimated
-sizes are lines of Rust (code / tests), before writing.
+sizes are lines of Rust (code / tests), before writing. Where a step
+lands is in brackets: [chart] is `crates/scenery_chart`, [canvas] is
+`scenery_motiongfx::canvas`. When a step is done, tick it and add a
+"Done (date):" note saying what landed, what changed from the plan, and
+any measurement, as the earlier steps do.
 
 1. [x] **Filled paths** (~60 / 60). A `fill` on `scenery_2d::Path` and its
    canvas builder. `Sink::path` already takes a fill. Done 2026-12-06:
@@ -176,26 +213,31 @@ sizes are lines of Rust (code / tests), before writing.
    inside a slightly turned clip: 0.61 ms CPU and 1.11 ms per frame,
    against 1.36 ms and 1.36 ms when the clip sent them to Vello; with
    round corners the same; under an aligned clip or none, unchanged.
-4. [ ] **Numeric scales** (~400 / 300). A `scale` module: `Linear`, `Log`,
+4. [ ] **Numeric scales** (~400 / 300) [chart, creates the crate]. A `scale` module: `Linear`, `Log`,
    `Pow`/`Sqrt`; `nice`, `ticks(count)` matching d3-array's
    `tickIncrement`, and number formatting by closure plus a few presets
    (currency, SI, percent). Ticks are written into a caller's `Vec`.
-5. [ ] **Line and area builders** (~300 / 200). Linear, monotone (moved
+5. [ ] **Line and area builders** (~300 / 200) [chart; the canvas's
+   `Axes::smooth_line` then calls it]. Linear, monotone (moved
    from `Axes::smooth_line`), step and natural curves; `defined` gaps; an
    area between a baseline and a top; refilling an existing `BezPath`.
-6. [ ] **Series helpers** (~150 / 120). Visible window with interpolated
+6. [ ] **Series helpers** (~150 / 120) [chart]. Visible window with interpolated
    ends, extent over a range, min-max decimation per pixel column (M4)
    for series much longer than the plot is wide.
-7. [ ] **`Axis` and `Plot`, fixed domains** (~350 / 150). `Axis` holds a
+7. [ ] **`Axis` and `Plot`, fixed domains** (~350 / 150) [canvas, tick
+   geometry in chart if it needs no nodes]. `Axis` holds a
    scale, a side, ticks and a formatter, and builds one path for grid lines
    and one for tick marks, plus labels. `Plot` sizes and clips the area.
    `Axes` becomes the two-line convenience over two `Axis` values.
-8. [ ] **Time scale** (~450 / 250), behind a `time` feature using `jiff`.
+8. [ ] **Time scale** (~450 / 250) [chart], behind a `time` feature
+   using `jiff`.
    UTC calendar ticks (year, quarter, month, week, day, hour) and D3's
    multi-scale labels (`2007`, `Mar 2007`, `14 Mar`).
-9. [ ] **Animated domains and planned ticks** (~250 / 150). Domains from
-   signals, rebuilt through `bind_mut`; the enter/exit tick planner.
-10. [ ] **Zoom** (~150 / 120). `ZoomPath` (van Wijk–Nuij) for 1D domains
+9. [ ] **Animated domains and planned ticks** (~300 / 200) [canvas].
+   Domains from signals, rebuilt through `bind_mut`; the tick planner
+   with timed and density presence and the look closure (see the
+   decision above).
+10. [ ] **Zoom** (~150 / 120) [chart]. `ZoomPath` (van Wijk–Nuij) for 1D domains
     and 2D views, so the camera can use it; `fit_ceiling` for a moving
     window. Update the `camera_zoom` example.
 11. [ ] **Stock chart example**. Port the NVDA scene to
@@ -229,3 +271,24 @@ quads, one per sample interval, from the baseline up to the line. If a
 chart's Vello run shows up in measurements, the wgpu backend could draw
 areas as such a kind, with edge smoothing along the top only. Not before
 it is measured.
+
+## Picking this up
+
+For whoever continues this plan, person or agent:
+
+- Read `AGENTS.md` (verification commands, commit rules) and the
+  decisions above; they were settled with the user, so don't reopen them
+  without a reason the decision didn't consider.
+- Work one step at a time, in order unless the step list says otherwise.
+  Commit each finished, verified step in focused commits on `main`; never
+  push. Then tick the step here with its "Done" note in the same commit.
+- Maths in [chart] is checked against D3: compute the expected values
+  with D3 (d3-array, d3-scale, d3-shape, d3-time) and paste them into the
+  tests with the D3 call that produced them in a comment.
+- Measure before claiming a speed-up: callgrind for CPU
+  (`scripts/callgrind/ab.sh`), `scripts/bench.ps1 -p scenery_render_wgpu
+  --bench frames` for GPU frames.
+- The NVDA scene's Motion Canvas source is not in this repository; ask
+  the user for it before step 9 (its `selectTicks` and `planTicks` are
+  the timed presence) and step 11.
+
