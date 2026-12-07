@@ -24,6 +24,7 @@
 //! assert_eq!(format.format(300.0), "$300");
 //! ```
 
+mod domain;
 mod format;
 mod scale;
 mod series;
@@ -38,9 +39,10 @@ pub use jiff;
 #[cfg(feature = "time")]
 pub use time::{Time, TimeFormat};
 
+pub use domain::Domain;
 pub use format::NumberFormat;
 pub use scale::{Linear, Log, LogLabels, Pow, Scale};
-pub use series::Series;
+pub use series::{Series, upper_envelope};
 pub use shape::{AreaPoint, Curve, Lines};
 pub use ticks::{nice, tick_increment, tick_step, ticks};
 pub use zoom::{

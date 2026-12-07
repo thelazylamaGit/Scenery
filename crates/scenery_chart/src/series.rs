@@ -2,6 +2,36 @@
 
 use kurbo::Point;
 
+/// A piecewise-linear upper bound over several ordered series.
+///
+/// Uses their union of x coordinates and includes vertical peaks at duplicate
+/// x values. Crossings between knots are bounded conservatively. Empty inputs
+/// contribute nothing. This does not bound spline overshoot.
+pub fn upper_envelope(series: &[Series<'_>]) -> Vec<Point> {
+    let mut knots: Vec<_> = series
+        .iter()
+        .flat_map(|s| s.points.iter().copied())
+        .collect();
+    knots.sort_by(|a, b| {
+        a.x.total_cmp(&b.x).then(b.y.total_cmp(&a.y))
+    });
+    knots.dedup_by(|a, b| a.x == b.x);
+    for point in &mut knots {
+        point.y = series
+            .iter()
+            .filter(|s| {
+                s.span().is_some_and(|(a, b)| {
+                    point.x >= a && point.x <= b
+                })
+            })
+            .filter_map(|s| s.y_at(point.x))
+            .fold(point.y, f64::max);
+    }
+    // Between union knots the inputs are linear. Connecting endpoint maxima
+    // bounds the interior even where the highest series changes identity.
+    knots
+}
+
 /// Samples in increasing order of x, such as prices over time, and what a
 /// plot of part of them needs: the samples in an x range with exact ends,
 /// the extent of their values, and fewer samples for a plot narrower than
