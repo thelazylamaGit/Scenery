@@ -107,6 +107,7 @@ mod axes;
 mod background;
 mod camera;
 mod chart;
+mod chart_view;
 mod chevron;
 mod circle;
 pub mod colors;
@@ -115,12 +116,15 @@ pub mod fields;
 mod group;
 mod handle;
 mod input;
+mod legend;
 mod line;
+mod line_chart;
 mod node;
 mod object;
 mod paint;
 mod path;
 mod rectangle;
+pub mod scale;
 mod style;
 mod text;
 mod triangle;
@@ -131,6 +135,11 @@ pub use animated_chart::{
 pub use axes::Axes;
 pub use camera::Camera;
 pub use chart::{Axis, Plot, Side};
+pub use chart_view::{ChartView, ChartViewHandle};
+#[doc(hidden)]
+pub use chart_view::{DomainInterp, RangeInterp};
+#[cfg(feature = "time")]
+pub use chart_view::{date, dates};
 pub use chevron::Chevron;
 pub use circle::Circle;
 pub use component::{
@@ -138,12 +147,20 @@ pub use component::{
 };
 pub use group::Group;
 pub use handle::{Handle, Node2d};
+pub use legend::{
+    Legend, LegendEntry, LegendEntryHandle, LegendHandle,
+};
 pub use line::Line;
+pub use line_chart::{
+    ChartAxis, LineChart, LineChartHandle, LineSeries,
+    LineSeriesHandle,
+};
 pub use node::{Fillable, Filled, Strokable, Transformable};
 pub use object::{Object, Spawn};
 pub use paint::{PaintedScene, Painter};
 pub use path::Path;
 pub use rectangle::Rectangle;
+pub use scenery_chart::Domain;
 pub use style::ApplyStyle;
 pub use text::{
     SelectionId, SelectionProperty, SelectionTargetError, Text,
@@ -156,10 +173,10 @@ pub mod prelude {
     pub use super::{
         Animation, BezPath, Camera, Cap, Chevron, Circle, Color,
         CompiledScene, Component, Fillable, Filled, FontStyle,
-        FontWeight, Gradient, Group, Handle, Join, Line, LineTip,
-        Model2d, Node2d, Path, Point, Rect, Rectangle, Scene, Size,
-        Strokable, Text, TextAlign, TextStyle, Transformable,
-        Triangle, Trim, Vec2, component,
+        FontWeight, Gradient, Group, Handle, Join, Legend, Line,
+        LineChart, LineSeries, LineTip, Model2d, Node2d, Path, Point,
+        Rect, Rectangle, Scene, Size, Strokable, Text, TextAlign,
+        TextStyle, Transformable, Triangle, Trim, Vec2, component,
     };
     pub use crate::{
         Animate, Input, Signal, Spring, all, any, chain, computed,

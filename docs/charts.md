@@ -30,21 +30,16 @@ last step and the test of the whole plan.
   values with no scene types, tested against D3's outputs. Scenes connect
   them with ordinary signals and `computed`, so every animated value stays
   visible and can be eased, sprung or chained like any other.
-- **No `zoom_to` animation.** A zoom is one `progress` signal, a
-  `ZoomPath` (van Wijk–Nuij) for the x domain, and a ceiling fitted against
-  the whole path for y. The ceiling depends on progress, not on the
-  current domain (it looks ahead so it doesn't chase each new local
-  maximum), so a helper would hide nothing but the signal. Revisit if
-  multi-leg zooms keep repeating the same lines.
-
-  ```rust
-  let progress = signal(0.0);
-  let path = ZoomPath::new(full, focus);
-  let ceiling = fit_ceiling(&series, &path, 0.13)
-      .expect("the zoom stays over the series");
-  let x_domain = progress.map(move |p| path.at(p));
-  let y_top = progress.map(move |p| ceiling.at(p));
-  ```
+- **Public chart components and direct controls (2026-12-08).**
+  `LineChart` composes the lower-level plot and axis tools. Its reveal
+  cutoff and x/y domains use the ordinary animation API. `zoom_to` is
+  now a useful helper: it resolves the starting view through core baking
+  and prepares optional positive-height fitting for the whole transition.
+  It adds no competing clock or evaluator. Without fitting it writes x
+  alone; fitted transitions write both domains. Direct view animations and
+  source-driven domains remain available, with normal conflict checking.
+  `ChartView` can be registered independently, and named series metadata
+  supports generated, explicitly populated or entirely custom legends.
 
 - **Fixed or animated domains through one API.** An `Axis` whose domain
   is fixed builds its geometry once, as `Axes` does today. A domain from a
@@ -454,3 +449,33 @@ For whoever continues this plan, person or agent:
   `planTicks` and price fitting were run in Node for comparison. If that
   checkout is unavailable when revisiting the port, ask the user for it.
 
+
+## LineChart authoring follow-up
+
+Done (2026-12-08): public `LineChart`, `LineSeries`, `ChartView`,
+`ChartAxis`, scale adapters and ordinary legend components. Fixed and
+reactive domain inputs share the builder API. `reveal()` is a data-x
+property, `view()` exposes both domains, and `zoom_to` composes with
+existing timing, easing, overlap checks and backward seeks. The optional
+`fit_y_from(baseline, headroom)` reuses the existing price fit; multiple
+series share a mathematical upper envelope. Fitting covers linear data;
+spline overshoot needs extra allowance, and fitted transitions require
+positive data coverage. Planned axis styles have fixed layout inputs.
+
+The original low-level `Plot`, `Axis`, `AnimatedPlot` and `Axes` APIs
+remain available. Maths gained named `Domain` bounds and `upper_envelope`;
+there is no dependency from `scenery_chart` to the authoring layer.
+The NVDA example now declares one chart and animates its public controls,
+including a separately accessible area-opacity animation. No new example
+tests or capture scaffolding are retained. Offline frames were captured
+using a temporary program. The view state is 40 bytes and a series
+builder is 248 bytes on this Windows x64 build; data and fitted transition
+storage are shared, and area nodes only exist when a fill is configured.
+
+Focused verification passed: formatting, default/all-feature Clippy and tests
+for the two changed libraries, their all-feature doctests and strict rustdoc,
+and NVDA's default compile/all-feature Clippy checks. Fourteen authoring
+integration tests cover direct and fitted motion, shared sources, conflicts,
+legends and backward seeks; four mathematical tests cover domains/envelopes.
+The all-time, focus and mid-zoom CPU frames were visually checked. No live
+window was checked and audio was not heard. No repository-wide checks ran.

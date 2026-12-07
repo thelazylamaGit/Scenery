@@ -1,0 +1,420 @@
+use motiongfx::prelude::{ease, ms};
+use scenery_chart::{Domain, Series};
+use scenery_motiongfx::canvas::{
+    Legend, LegendEntry, LineChart, LineSeries, prelude::*, scale,
+};
+
+fn observations() -> [Point; 5] {
+    [
+        (0.0, 2.0),
+        (25.0, 12.0),
+        (50.0, 50.0),
+        (75.0, 8.0),
+        (100.0, 5.0),
+    ]
+    .map(Point::from)
+}
+
+#[test]
+fn reveal_and_view_are_independent_and_share_one_clipped_data_layer()
+{
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(
+            LineSeries::new(observations())
+                .fill(Color::WHITE)
+                .baseline(0.0),
+        )
+        .size((800.0, 400.0))
+        .x_domain(0.0..100.0)
+        .y_domain(0.0..60.0),
+    );
+    let line = chart.series[0].line;
+    let area = chart.series[0].area.unwrap();
+    let layer = scene.model().parent(line).unwrap();
+    assert_eq!(scene.model().parent(area), Some(layer));
+    let plot_layer = scene.model().parent(layer).unwrap();
+    assert_eq!(
+        scene.model().clip(plot_layer).unwrap().rect,
+        Rect::new(-400.0, -200.0, 400.0, 200.0)
+    );
+    let mut compiled = scene.compile([
+        chart.reveal().set(0.0),
+        chart.reveal().to(50.0).over(ms(1000)).ease(ease::linear),
+        chart
+            .view()
+            .x_domain()
+            .to(25.0..75.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+    ]);
+    compiled.sample(ms(500));
+    assert_eq!(compiled[chart.reveal()], 25.0);
+    assert_eq!(
+        compiled[chart.view().x_domain()],
+        Domain::from(0.0..100.0)
+    );
+    assert_eq!(compiled.model().clip(layer).unwrap().rect.x1, -200.0);
+    compiled.sample(ms(2000));
+    assert_eq!(compiled[chart.reveal()], 50.0);
+    assert_eq!(compiled.model().clip(layer).unwrap().rect.x1, 0.0);
+    assert_eq!(compiled.model()[area.id()].stroke_width, 0.0);
+}
+
+#[test]
+fn zoom_bakes_after_direct_view_animation_and_reproduces_backward_seeks()
+ {
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(observations()));
+    let mut compiled = scene.compile([
+        all([
+            chart.view().x_domain().to(20.0..80.0),
+            chart.view().y_domain().to(0.0..75.0),
+        ])
+        .over(ms(1000))
+        .ease(ease::linear),
+        chart.zoom_to(40.0..60.0).over(ms(1000)).ease(ease::linear),
+        chart
+            .zoom_to(chart.full_range())
+            .over(ms(1000))
+            .ease(ease::linear),
+    ]);
+    compiled.sample(ms(1000));
+    assert_eq!(
+        compiled[chart.view().x_domain()],
+        Domain::from(20.0..80.0)
+    );
+    compiled.sample(ms(1500));
+    let middle = compiled[chart.view().x_domain()];
+    assert!(middle.span() > 20.0 && middle.span() < 60.0);
+    assert_eq!(
+        compiled[chart.view().y_domain()],
+        Domain::from(0.0..75.0)
+    );
+    let geometry =
+        compiled.model()[chart.series[0].line.id()].geometry.clone();
+    let count = compiled.model().len();
+    compiled.sample(ms(3000));
+    assert_eq!(compiled[chart.view().x_domain()], chart.full_range());
+    compiled.sample(ms(1500));
+    assert_eq!(compiled[chart.view().x_domain()], middle);
+    assert_eq!(
+        compiled.model()[chart.series[0].line.id()].geometry,
+        geometry
+    );
+    assert_eq!(
+        compiled.model().len(),
+        count,
+        "seeking must not spawn ticks or marks"
+    );
+}
+
+#[test]
+fn fitted_zoom_keeps_intermediate_peaks_and_does_not_jump_after_manual_y_changes()
+ {
+    let points = observations();
+    let mut scene = Scene::new();
+    let chart =
+        scene.add(LineChart::new(points).fit_y_from(0.0, 0.13));
+    let mut compiled = scene.compile([
+        chart.zoom_to(0.0..25.0).over(ms(1000)).ease(ease::linear),
+        chart.zoom_to(75.0..100.0).over(ms(1000)).ease(ease::linear),
+        chart.view().y_domain().to(0.0..100.0).over(ms(1000)),
+        chart.zoom_to(25.0..50.0).over(ms(1000)).ease(ease::linear),
+    ]);
+    for tick in 0..=200 {
+        compiled.sample(ms(tick * 10));
+        let x = compiled[chart.view().x_domain()];
+        let y = compiled[chart.view().y_domain()];
+        let maximum =
+            Series::new(&points).extent(x.bounds()).unwrap().1;
+        assert!(
+            y.end + 1e-8 >= maximum,
+            "data escaped the fitted viewport at {tick}"
+        );
+    }
+    compiled.sample(ms(3000));
+    assert_eq!(
+        compiled[chart.view().y_domain()],
+        Domain::from(0.0..100.0)
+    );
+    compiled.sample(ms(3001));
+    assert!(
+        (compiled[chart.view().y_domain()].end - 100.0).abs() < 1.0
+    );
+}
+
+#[test]
+fn multi_series_fitting_and_legends_share_names_but_not_identity() {
+    let first = [Point::new(0.0, 2.0), Point::new(10.0, 3.0)];
+    let second = [Point::new(2.0, 8.0), Point::new(20.0, 6.0)];
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(
+            LineSeries::new(first)
+                .name("Same name")
+                .stroke(Color::WHITE, 3.0),
+        )
+        .series(
+            LineSeries::new(second)
+                .name("Same name")
+                .stroke(Color::BLACK, 2.0),
+        )
+        .fit_y_from(0.0, 0.1)
+        .legend(
+            Legend::new().labels(&TextStyle::new().font_size(23.0)),
+        ),
+    );
+    assert_ne!(chart.series[0].line, chart.series[1].line);
+    assert_eq!(chart.full_range(), Domain::from(0.0..20.0));
+    let legend = chart.legend.as_ref().unwrap();
+    assert_eq!(legend.entries.len(), 2);
+    assert_eq!(
+        scene.model()[legend.entries[0].label.id()].layout.size,
+        23.0
+    );
+    assert_eq!(
+        scene.model()[legend.entries[1].sample.id()].stroke,
+        Color::BLACK
+    );
+    let mut compiled =
+        scene.compile([chart.zoom_to(5.0..15.0).over(ms(1000))]);
+    compiled.sample(ms(1000));
+    assert!(compiled[chart.view().y_domain()].end >= 8.0);
+}
+
+#[test]
+fn custom_component_and_manual_legend_use_only_public_api() {
+    let mut scene = Scene::new();
+    let component = component(Group::new(), |scene, root| {
+        let chart = scene.add(
+            LineChart::new(observations()).position((20.0, 10.0)),
+        );
+        let legend =
+            scene.add(Legend::new().entries([LegendEntry::line(
+                "Custom wording",
+                Color::BLACK,
+                4.0,
+            )]));
+        (root, chart, legend)
+    });
+    let (root, chart, legend) = scene.add(component);
+    assert_eq!(scene.model().parent(chart.root), Some(root.into()));
+    assert_eq!(scene.model().parent(legend.root), Some(root.into()));
+    let mut compiled = scene.compile([legend.entries[0]
+        .sample
+        .opacity()
+        .to(0.25)
+        .over(ms(1000))]);
+    compiled.sample(ms(1000));
+    assert_eq!(compiled[legend.entries[0].sample.opacity()], 0.25);
+}
+
+#[test]
+fn source_driven_domains_reject_competing_timeline_writers() {
+    let domain = signal(Domain::from(0.0..100.0));
+    let mut scene = Scene::new();
+    let chart =
+        scene.add(LineChart::new(observations()).x_domain(&domain));
+    assert!(scene.try_compile([chart.zoom_to(20.0..40.0)]).is_err());
+}
+
+#[test]
+fn zoom_and_direct_domain_animation_report_overlap() {
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(observations()));
+    assert!(
+        scene
+            .try_compile([all([
+                chart.zoom_to(20.0..40.0),
+                chart.view().x_domain().to(30.0..60.0),
+            ])])
+            .is_err()
+    );
+}
+
+#[test]
+fn log_and_power_scales_work_without_a_chart_specific_registry() {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new([
+            Point::new(1.0, 1.0),
+            Point::new(100.0, 100.0),
+        ])
+        .x_scale(scale::log())
+        .y_scale(scale::pow(2.0)),
+    );
+    let mut compiled =
+        scene.compile([chart.view().y_domain().to(1.0..400.0)]);
+    compiled.sample(ms(1000));
+    assert!(
+        !compiled.model()[chart.series[0].line.id()]
+            .geometry
+            .elements()
+            .is_empty()
+    );
+}
+
+#[cfg(feature = "time")]
+#[test]
+fn calendar_ranges_are_plain_domains_used_by_the_same_view_controls()
+{
+    use scenery_motiongfx::canvas::{date, dates};
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new([
+            Point::new(date("2006-01-01"), 2.0),
+            Point::new(date("2010-01-01"), 20.0),
+        ])
+        .x_scale(scale::time()),
+    );
+    let mut compiled = scene.compile([
+        chart.reveal().set(date("2007-01-01")),
+        chart
+            .zoom_to(dates("2007-01-01", "2009-01-01"))
+            .over(ms(1000)),
+    ]);
+    compiled.sample(ms(1000));
+    assert_eq!(
+        compiled[chart.view().x_domain()],
+        dates("2007-01-01", "2009-01-01")
+    );
+    assert_eq!(compiled[chart.reveal()], date("2007-01-01"));
+}
+
+#[test]
+fn unfitted_zoom_can_run_alongside_an_independent_y_animation() {
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(observations()));
+    let mut compiled = scene.compile([all([
+        chart.zoom_to(20.0..40.0),
+        chart.view().y_domain().to(0.0..100.0),
+    ])
+    .over(ms(1000))]);
+    compiled.sample(ms(1000));
+    assert_eq!(
+        compiled[chart.view().x_domain()],
+        Domain::from(20.0..40.0)
+    );
+    assert_eq!(
+        compiled[chart.view().y_domain()],
+        Domain::from(0.0..100.0)
+    );
+}
+
+#[test]
+fn shared_range_source_links_views_and_a_scalar_drives_reveal() {
+    let domain = signal(0.0..100.0);
+    let cursor = signal(0.0);
+    let visible = cursor.map(|x| x..(x + 50.0));
+    let mut scene = Scene::new();
+    let first =
+        scene.add(LineChart::new(observations()).x_domain(&domain));
+    let second =
+        scene.add(LineChart::new(observations()).x_domain(&domain));
+    let tracking = scene.add(
+        LineChart::new(observations())
+            .x_domain(&visible)
+            .reveal(&cursor),
+    );
+    let mut compiled = scene.compile([all([
+        domain.to(20.0..60.0),
+        cursor.to(50.0),
+    ])
+    .over(ms(1000))]);
+    compiled.sample(ms(1000));
+    assert_eq!(
+        compiled[first.view().x_domain()],
+        compiled[second.view().x_domain()]
+    );
+    assert_eq!(
+        compiled[tracking.view().x_domain()],
+        Domain::from(50.0..100.0)
+    );
+    assert_eq!(compiled[tracking.reveal()], 50.0);
+}
+
+#[test]
+fn generated_legend_tracks_series_styling_and_explicit_entries_replace_it()
+ {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(LineSeries::new(observations()).name("Price"))
+            .legend(Legend::new()),
+    );
+    let row = chart.legend.as_ref().unwrap().entries[0];
+    let manual = scene.add(
+        LineChart::new(
+            LineSeries::new(observations()).name("Unused"),
+        )
+        .legend(Legend::new().entries([LegendEntry::line(
+            "Editorial name",
+            Color::BLACK,
+            5.0,
+        )])),
+    );
+    assert_eq!(manual.legend.as_ref().unwrap().entries.len(), 1);
+    assert_eq!(
+        scene.model()
+            [manual.legend.as_ref().unwrap().entries[0].label.id()]
+        .content
+        .as_ref(),
+        "Editorial name"
+    );
+    let mut compiled = scene.compile([chart.series[0]
+        .line
+        .stroke_width()
+        .to(7.0)
+        .over(ms(1000))]);
+    compiled.sample(ms(1000));
+    assert_eq!(compiled[row.sample.stroke_width()], 7.0);
+}
+
+#[test]
+fn fitted_and_unfitted_zooms_return_with_the_existing_back_action() {
+    for fitted in [false, true] {
+        let mut scene = Scene::new();
+        let description = LineChart::new(observations());
+        let description = if fitted {
+            description.fit_y_from(0.0, 0.13)
+        } else {
+            description
+        };
+        let chart = scene.add(description);
+        let mut compiled = scene.compile([chart
+            .zoom_to(30.0..50.0)
+            .over(ms(1000))
+            .back()
+            .over(ms(1000))]);
+        compiled.sample(ms(1500));
+        let returning = compiled[chart.view().x_domain()];
+        assert!(returning.span() > 20.0 && returning.span() < 100.0);
+        compiled.sample(ms(2000));
+        assert_eq!(
+            compiled[chart.view().x_domain()],
+            chart.full_range()
+        );
+    }
+}
+
+#[cfg(feature = "time")]
+#[test]
+fn fine_time_axes_keep_distinct_intraday_labels() {
+    use scenery_chart::Scale;
+    use scenery_motiongfx::canvas::{date, scale::PlotScale};
+    let start = date("2007-01-01");
+    let scale = scale::time().configure(
+        Domain::new(start, start + 3_600_000.0),
+        (0.0, 800.0),
+    );
+    let mut ticks = Vec::new();
+    scale.ticks(5.0, &mut ticks);
+    let mut labels = Vec::new();
+    scale.tick_labels(
+        5.0,
+        &scale.axis_format(&ticks),
+        &ticks,
+        &mut labels,
+    );
+    assert!(labels.windows(2).any(|pair| pair[0] != pair[1]));
+}

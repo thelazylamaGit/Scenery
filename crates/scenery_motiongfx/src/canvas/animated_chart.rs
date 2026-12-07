@@ -10,7 +10,7 @@ use scenery_chart::{AreaPoint, Curve, Lines, Scale, Series};
 
 use super::{
     Axis, BezPath, Color, Group, Handle, Model2d, Object, Path, Plot,
-    Point, Rect, Text,
+    Point, Rect, Text, TextStyle,
 };
 use crate::{BindingDependency, Computed, Scene, Source, World};
 
@@ -233,6 +233,8 @@ pub struct AnimatedAxis<S: Scale, M: Model2d = scenery_2d::World> {
     grid_clip: Option<Rect>,
     labels_clip: Option<Rect>,
     family: Arc<str>,
+    label_style: Option<TextStyle<M>>,
+    label_opacity: f64,
 }
 
 impl<S: Scale, M: Model2d> std::fmt::Debug for AnimatedAxis<S, M> {
@@ -287,6 +289,8 @@ where
             grid_clip: None,
             labels_clip: None,
             family: "Fira Sans".into(),
+            label_style: None,
+            label_opacity: 1.0,
         }
     }
 }
@@ -389,6 +393,27 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
+
+    /// Apply a fixed text style to planned labels, including their layout metrics.
+    ///
+    /// # Panics
+    /// If the style contains reactive inputs; planned labels require fixed metrics.
+    #[track_caller]
+    pub fn label_style(mut self, style: &TextStyle<M>) -> Self {
+        assert!(
+            style.is_fixed(),
+            "planned axis labels require a fixed text style"
+        );
+        let text: Object<Text, M> = Text::new("").style(style);
+        self.axis.label_size = text.state().kind.layout.size;
+        self.label_opacity = text.state().opacity;
+        self.family = text.state().kind.layout.family.clone();
+        let color = text.state().kind.fill;
+        let look = self.look;
+        self.look = Arc::new(move |tick| look(tick).label(color));
+        self.label_style = Some(style.clone());
+        self
+    }
 }
 
 #[derive(Debug)]
@@ -472,7 +497,8 @@ where
     ) -> Self::Output {
         let root = Group::new().insert(scene, parent);
         let grid = scene.add_to(root, Group::new());
-        let labels = scene.add_to(root, Group::new());
+        let labels = scene
+            .add_to(root, Group::new().opacity(self.label_opacity));
         if let Some(rect) = self.grid_clip {
             scene
                 .model_mut()
@@ -609,6 +635,7 @@ where
         let filter = self.filter;
         let margin = self.margin;
         let family = self.family;
+        let label_style = self.label_style;
         scene.plan_source(source, move |model, samples| {
             let duration = samples
                 .last()
@@ -721,11 +748,15 @@ where
                     ));
                 }
                 let (_, align) = axis.label_position(0.0);
-                let text: Object<Text, M> =
-                    Text::new(track.label.clone())
-                        .font_size(axis.label_size)
-                        .font_family(family.clone())
-                        .align(align);
+                let mut text: Object<Text, M> =
+                    Text::new(track.label.clone());
+                if let Some(style) = &label_style {
+                    text = text.style(style);
+                }
+                let text = text
+                    .font_size(axis.label_size)
+                    .font_family(family.clone())
+                    .align(align);
                 track.text = Some(world.add_to(
                     labels,
                     text.state().kind.clone().active(false),

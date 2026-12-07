@@ -72,6 +72,9 @@ macro_rules! partial_style {
             }
         }
         impl<M: $crate::canvas::Model2d> $style<M> {
+            pub(super) fn is_fixed(&self) -> bool {
+                true $(&& self.$field.as_ref().is_none_or(|input| input.as_fixed().is_some()))*
+            }
             /// A style with no fields set.
             pub fn new() -> Self {
                 Self::default()

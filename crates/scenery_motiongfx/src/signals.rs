@@ -66,12 +66,22 @@ impl<T: Clone + ThreadSafe> Signal<T> {
     pub fn discrete(initial: T) -> Self {
         Self::with_interp(initial, Interp::Discrete)
     }
-    fn with_interp(initial: T, interp: Interp<T>) -> Self {
+    pub(crate) fn with_interp(initial: T, interp: Interp<T>) -> Self {
         Self(Arc::new(Initial {
             id: SourceId::new(),
             value: initial,
             interp,
         }))
+    }
+    pub(crate) fn property(
+        &self,
+        id: SignalId,
+    ) -> Property<SignalId, T, T> {
+        Property {
+            id,
+            path: path!(T),
+            interp: self.0.interp,
+        }
     }
     /// A value calculated from this signal, for objects to follow.
     pub fn map<W, U, F>(&self, calculate: F) -> Computed<W, U>
@@ -241,10 +251,6 @@ impl<T: Clone + ThreadSafe, F> SignalStep<T, F> {
         &self,
         context: &mut crate::CompileContext<'_, M>,
     ) -> Property<SignalId, T, T> {
-        Property {
-            id: context.signals().register(&self.signal),
-            path: path!(T),
-            interp: self.signal.0.interp,
-        }
+        context.register_signal(&self.signal)
     }
 }

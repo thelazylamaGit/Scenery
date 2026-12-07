@@ -24,6 +24,15 @@ engine, build a complete editor, or introduce ECS.
 
 ## Current crate responsibilities
 
+Charts follow the same component model. `canvas::LineChart` assembles public
+plot/axis tools into ordinary groups, paths and text and returns typed handles.
+Its reveal cutoff and view domains are regular animation properties; contextual
+zoom lowers to the existing timeline, with positive-height fitting prepared at
+bake time. `ChartView` can be registered independently for custom visualisations.
+The mathematical `Domain`, upper-envelope and fitting calculations stay in
+`scenery_chart`. Legend metadata and ordinary legend components are public so
+project-specific helpers need no crate-private chart access.
+
 | Crate | Responsibility and boundary |
 | --- | --- |
 | [`motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/README.md) | Typed actions, timelines, ordering, baking and sampling; independent of graphics/windowing. |

@@ -191,6 +191,16 @@ impl<M> CompileContext<'_, M> {
     pub fn model_mut(&mut self) -> &mut M {
         self.world.model_mut()
     }
+    /// Register a standalone signal and return its animatable property.
+    ///
+    /// Custom animation steps use this before calling `lower_change`.
+    /// Registering the same signal again returns the same slot.
+    pub fn register_signal<T: Clone + ThreadSafe>(
+        &mut self,
+        signal: &crate::Signal<T>,
+    ) -> Property<SignalId, T, T> {
+        signal.property(self.world.signals.register(signal))
+    }
     /// A cache of type `T`, shared by every step while this scene compiles;
     /// for example to resolve each text selection once.
     pub fn cache<T: Default + 'static>(&mut self) -> &mut T {
@@ -204,9 +214,6 @@ impl<M> CompileContext<'_, M> {
     /// together.
     pub fn report(&mut self, error: crate::AnimationError) {
         self.errors.push(error);
-    }
-    pub(crate) fn signals(&mut self) -> &mut SignalValues {
-        &mut self.world.signals
     }
     /// Claim a marker name and a cue for it. Returns `None` (and reports
     /// the duplicate) if the name was already used.
@@ -499,6 +506,16 @@ impl<M: 'static> Scene<M> {
     /// The model, mutably.
     pub fn model_mut(&mut self) -> &mut M {
         self.world.model_mut()
+    }
+    /// Register a signal and expose its property to reusable components.
+    ///
+    /// Repeated registration returns the same property. The property's
+    /// interpolation is the signal's, unlike a read-only source reader.
+    pub fn register_signal<T: Clone + ThreadSafe>(
+        &mut self,
+        signal: &crate::Signal<T>,
+    ) -> Property<SignalId, T, T> {
+        signal.property(self.world.signals.register(signal))
     }
     /// Add an object and return its typed handle: `scene.add(Circle::new(
     /// 10.0))`. An array or tuple of objects returns an array or tuple of

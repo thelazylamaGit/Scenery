@@ -8,6 +8,7 @@ repository.workspace = true
 
 [features]
 default = []
+time = ["scenery_chart/time"]
 audio = ["dep:scenery_audio"]
 fundsp = ["audio", "scenery_audio/fundsp"]
 rustysynth = ["audio", "scenery_audio/rustysynth"]

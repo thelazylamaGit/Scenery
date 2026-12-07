@@ -22,6 +22,61 @@ a tick's presence, level and spacing to style it with `TickLook`; `.density`
 can select spacing-based presence instead of timed fades. Fixed `Plot` and
 `Axis` parts retain their existing construction path.
 
+`canvas::LineChart` composes these tools into a multi-series component. Pass
+points directly for one line, or a `LineSeries` with a name, stroke and optional
+fill/gradient. Additional `.series(..)` share its scales and view. `.size(..)`
+sets the inner plot rectangle; labels extend outside it. Axes inherit the
+dimensions and scale sources and accept preferred canvas-unit tick spacing.
+Chart label styles are fixed because their text is planned; legends accept
+ordinary reactive text styles.
+
+```rust
+use motiongfx::prelude::ms;
+use scenery_motiongfx::canvas::{scale, prelude::*};
+let mut scene = Scene::new();
+let chart = scene.add(LineChart::new([
+    Point::new(0.0, 2.0), Point::new(100.0, 20.0),
+]).size((800.0, 400.0)).x_scale(scale::linear()));
+let full = chart.full_range();
+scene.compile([
+    chart.reveal().set(full.start),
+    chart.reveal().to(full.end).over(ms(1000)),
+    chart.zoom_to(40.0..60.0).over(ms(1000)),
+]);
+```
+
+`reveal()` is the last drawn **data x coordinate**, not a percentage or a
+scheduled action. `view().x_domain()` and `view().y_domain()` are ordinary
+animation properties. They also work as sources for custom marks and linked
+views. `ChartView::new(..).register(&mut scene)` exposes the same view controls
+without requiring a `LineChart` or creating nodes. Source-bound chart domains
+cannot also be animated; the existing binding checks report competing writers.
+
+`zoom_to(..)` uses contextual zoom interpolation from the view at the action's
+timeline start. Without fitting it animates only x, so y can animate independently.
+`.fit_y_from(baseline, headroom)` opts into fitted vertical framing of positive
+heights above that baseline. It prepares the existing price-ceiling curve once
+during baking and samples it by progress, without chasing current-window maxima.
+Multiple series use their shared upper envelope. This fits linear observations;
+curves that overshoot may need extra room. Explicit initial y domains and fitted
+y are alternatives. Fitted zooms require data coverage along their path.
+
+The `time` feature adds `scale::time()`, `date("2007-01-01")` and
+`dates("2007-01-01", "2008-01-01")`. Calendar values are UTC Unix milliseconds;
+numeric and calendar domains use the same view properties and animations.
+
+`.legend(Legend::new())` generates rows from named series, binding sample colour
+and width to their line handles. Explicit `Legend::entries(..)` replaces those
+generated entries; legends can also be inserted independently. Labels, sample
+cells, gaps and placement are configurable. Returned row, text and path handles
+support ordinary animation. `LineSeriesHandle::legend` exposes initial metadata
+for fully custom legends; names are display text, not series identity.
+
+Chart components use the public `Insert`/`Component` mechanism and the existing
+timeline. Custom components can reuse the plot source, scales, axes, metadata and
+view handles without private hooks or a separate chart registry. See
+[`nvidia_stock`](../../examples/vello_winit_example/examples/nvidia_stock.rs).
+
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
 whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)`,
 which collects them for offline rendering or for `scenery_audio`'s clock-driven `Player`. `fundsp`, `rustysynth`,
