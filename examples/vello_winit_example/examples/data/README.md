@@ -2,5 +2,7 @@
 
 `nvda.csv` is the supplied 1,441-row weekly NVDA CSV, copied unchanged from
 `nvidia-stock/src/data/NVDA Historical Data.csv` in the Canvas Commons project.
-The example uses its Date and Price columns, orders samples chronologically,
-and validates the bundled data in its tests. It does not download live prices.
+`nvda.rs` reads its Date and Price columns into chronological chart points
+(Unix milliseconds, USD). Examples can share this asset module without
+repeating the source-specific date and number parsing. It is a reader for this
+bundled file, not a general CSV parser. No live prices are downloaded.

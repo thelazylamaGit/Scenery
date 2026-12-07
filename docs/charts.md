@@ -373,8 +373,10 @@ any measurement, as the earlier steps do.
     stays fixed: the plot's date and price scales animate, and all text,
     grid and line widths remain in canvas units. The stock line uses
     straight segments, as the source does; its gradient area has no stroke.
-    Arial is loaded from Windows when available, otherwise the embedded
-    Fira Sans fallback is used; no proprietary font is bundled.
+    Text uses the embedded Fira Sans, native y-up positions and shared
+    `TextStyle` settings. There is no source-coordinate wrapper or system
+    font loading. The source-specific CSV reader lives beside the asset in
+    `data/nvda.rs`; the scene only asks for chronological price points.
 
     Reading the actual source exposed a more specific price-fitting policy
     than the step 10 generic conservative table. `fit_price_ceiling` and
@@ -382,21 +384,21 @@ any measurement, as the earlier steps do.
     exact endpoint headroom, inverse-height interpolation constrained by
     sampled visible maxima, and a multiplicative envelope over taller
     intervening peaks. The generic `fit_ceiling` retains its conservative
-    interval guarantee. Tests use outputs from the supplied TypeScript run
-    in Node, check containment over both zoom legs, and reproduce the focus
-    frame byte-for-byte after a backwards seek.
+    interval guarantee. Library tests use outputs from the supplied
+    TypeScript run in Node and check containment across zoom paths.
 
     Captured and visually compared the same five 1920×1080 checkpoints
     (reveal, all-time, mid-zoom, focus, returned) against the source's
-    `output/verification` PNGs. Layout, geometry, tick labels, font sizes
-    and timing agree; text rasterisation and gradient rounding differ
-    slightly between Canvas Commons and Vello CPU. Set `NVDA_CAPTURE` to
-    a directory when testing the example to regenerate these checkpoints.
+    `output/verification` PNGs. Geometry, tick labels and timing agree;
+    typography uses Scenery's default font rather than reproducing Arial.
+    Gradient rounding also differs slightly between Canvas Commons and
+    Vello CPU. The default-font all-time and focus frames were also checked
+    offline after simplifying the example. Example-specific tests and capture
+    scaffolding have been removed; correctness tests belong in the library.
     No live windows were visually checked; audio was not heard.
-    Workspace formatting, default/all-features Clippy and tests, all
-    headless examples, the audio feature matrix and strict rustdoc passed.
-    GPU tests ran serially. The pre-existing local-override lockfile
-    changes are preserved and excluded from these commits.
+    The original implementation passed workspace checks. Subsequent example
+    edits use focused compilation and formatting checks. The pre-existing
+    local-override lockfile changes are preserved and excluded from these commits.
 
 About 3,100 lines of code and 1,750 of tests in all; roughly 250 lines of
 today's `axes.rs` move rather than grow. Steps 1–3 are independent of
