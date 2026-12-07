@@ -11,14 +11,37 @@ use scenery_2d::{Insert, NodeId};
 pub trait Component<M: Model2d = scenery_2d::World>:
     Insert<Scene<M>> + Sized
 {
+    /// The node kind used as this component's root.
+    type Root: Node2d;
+
+    /// Update the owned root description, retaining the component's other parts.
+    ///
+    /// Implementors move their root into `update`, store its result, and return
+    /// themselves. This supplies the shared placement setters without cloning
+    /// the root or creating a temporary replacement.
+    fn map_root(
+        self,
+        update: impl FnOnce(
+            Object<Self::Root, M>,
+        ) -> Object<Self::Root, M>,
+    ) -> Self;
+
     /// Set the root's position in its parent's frame, from a value or source.
-    fn position(self, value: impl Into<Input<M, Point>>) -> Self;
+    fn position(self, value: impl Into<Input<M, Point>>) -> Self {
+        self.map_root(|root| root.position(value))
+    }
     /// Set the root's uniform scale, from a value or source.
-    fn scale(self, value: impl Into<Input<M, f64>>) -> Self;
+    fn scale(self, value: impl Into<Input<M, f64>>) -> Self {
+        self.map_root(|root| root.scale(value))
+    }
     /// Set the root's counterclockwise rotation in radians, from a value or source.
-    fn rotation(self, value: impl Into<Input<M, f64>>) -> Self;
+    fn rotation(self, value: impl Into<Input<M, f64>>) -> Self {
+        self.map_root(|root| root.rotation(value))
+    }
     /// Set the root's opacity, multiplied into its children, from a value or source.
-    fn opacity(self, value: impl Into<Input<M, f64>>) -> Self;
+    fn opacity(self, value: impl Into<Input<M, f64>>) -> Self {
+        self.map_root(|root| root.opacity(value))
+    }
 }
 
 /// Describe a component by its root and a closure that adds its parts.
@@ -131,20 +154,13 @@ where
     M: Model2d,
     F: FnOnce(&mut ComponentScene<'_, M>, Handle<T>) -> O,
 {
-    fn position(mut self, value: impl Into<Input<M, Point>>) -> Self {
-        self.root = self.root.position(value);
-        self
-    }
-    fn scale(mut self, value: impl Into<Input<M, f64>>) -> Self {
-        self.root = self.root.scale(value);
-        self
-    }
-    fn rotation(mut self, value: impl Into<Input<M, f64>>) -> Self {
-        self.root = self.root.rotation(value);
-        self
-    }
-    fn opacity(mut self, value: impl Into<Input<M, f64>>) -> Self {
-        self.root = self.root.opacity(value);
+    type Root = T;
+
+    fn map_root(
+        mut self,
+        update: impl FnOnce(Object<T, M>) -> Object<T, M>,
+    ) -> Self {
+        self.root = update(self.root);
         self
     }
 }

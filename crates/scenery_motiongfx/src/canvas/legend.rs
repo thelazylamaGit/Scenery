@@ -2,9 +2,8 @@
 
 use super::{
     Color, Component, Group, Handle, Model2d, NodeId, Object, Path,
-    Point, Size, Text, TextStyle,
+    Size, Text, TextStyle,
 };
-use crate::Input;
 use scenery_2d::Insert;
 use std::sync::Arc;
 
@@ -115,20 +114,13 @@ impl<M: Model2d> Legend<M> {
     }
 }
 impl<M: Model2d> Component<M> for Legend<M> {
-    fn position(mut self, v: impl Into<Input<M, Point>>) -> Self {
-        self.root = self.root.position(v);
-        self
-    }
-    fn scale(mut self, v: impl Into<Input<M, f64>>) -> Self {
-        self.root = self.root.scale(v);
-        self
-    }
-    fn rotation(mut self, v: impl Into<Input<M, f64>>) -> Self {
-        self.root = self.root.rotation(v);
-        self
-    }
-    fn opacity(mut self, v: impl Into<Input<M, f64>>) -> Self {
-        self.root = self.root.opacity(v);
+    type Root = Group;
+
+    fn map_root(
+        mut self,
+        update: impl FnOnce(Object<Group, M>) -> Object<Group, M>,
+    ) -> Self {
+        self.root = update(self.root);
         self
     }
 }

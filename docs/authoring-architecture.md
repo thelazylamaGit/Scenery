@@ -160,7 +160,10 @@ methods, so authoring stays free of graphics types.
    an explicit root. Its closure receives a borrowing `ComponentScene`;
    `add` inserts under the root and `add_to` chooses another parent.
    Placement setters on the description delegate to the root's ordinary
-   setters. Insertion returns the closure's output, such as a struct of
+   setters through default methods on `Component`. Implementations declare
+   their `Root` node kind and provide one owned `map_root` hook; the hook
+   preserves the remaining description without cloning its root.
+   Insertion returns the closure's output, such as a struct of
    handles. No extra group, timeline or per-frame component evaluator is
    created.
 3. `scene.compile(animations)` lowers a list of `Animation` values into one

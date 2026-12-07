@@ -242,20 +242,13 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> LineChart<X, Y, M> {
 impl<X: PlotScale, Y: PlotScale, M: Model2d> Component<M>
     for LineChart<X, Y, M>
 {
-    fn position(mut self, v: impl Into<Input<M, Point>>) -> Self {
-        self.config.root = self.config.root.position(v);
-        self
-    }
-    fn scale(mut self, v: impl Into<Input<M, f64>>) -> Self {
-        self.config.root = self.config.root.scale(v);
-        self
-    }
-    fn rotation(mut self, v: impl Into<Input<M, f64>>) -> Self {
-        self.config.root = self.config.root.rotation(v);
-        self
-    }
-    fn opacity(mut self, v: impl Into<Input<M, f64>>) -> Self {
-        self.config.root = self.config.root.opacity(v);
+    type Root = Group;
+
+    fn map_root(
+        mut self,
+        update: impl FnOnce(Object<Group, M>) -> Object<Group, M>,
+    ) -> Self {
+        self.config.root = update(self.config.root);
         self
     }
 }

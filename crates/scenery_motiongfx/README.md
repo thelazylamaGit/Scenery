@@ -271,6 +271,12 @@ setters, and apply to the root. Adding returns the closure's value, keeping
 the handles available for ordinary animation. There is no automatic group
 or component macro.
 
+Custom `Component` implementations declare their `Root` node kind and implement
+`map_root(self, update)`: move the root into the supplied function, store its
+result, and return the component. Position, scale, rotation and opacity have
+shared default implementations through this hook. It consumes and returns the
+root directly, without cloning, boxing or a temporary replacement.
+
 `scene.try_compile(animations)` runs preparation hooks, lowers the animations
 into the core registry and timeline, validates the binding plan, bakes
 relative targets, and samples time zero. `compile` is the panicking
