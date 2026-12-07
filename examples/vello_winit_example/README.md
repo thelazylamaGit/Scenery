@@ -11,7 +11,7 @@ scrubbing controls from `scenery_player`:
 
 | Example | Source | What it exercises |
 | --- | --- | --- |
-| `nvidia_stock` | Supplied Canvas Commons NVDA scene | UTC date and price domains, planned tick fades, fixed text/strokes, gradient area, reveal clip, fitted price ceiling and arbitrary seeking |
+| `nvidia_stock` | Supplied Canvas Commons NVDA scene | `LineChart`, calendar axes, data-coordinate reveal, gradient area, fitted contextual zoom and ordinary view properties |
 | `zoom_path` | D3's van Wijk–Nuij zoom | A shared computed `ZoomView` drives camera position and scale from one progress signal |
 | `lissajous` | Lissajous table | Procedural path construction, reactive reference dots, nested timing, one-time grid intro and a looping curve chapter |
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
