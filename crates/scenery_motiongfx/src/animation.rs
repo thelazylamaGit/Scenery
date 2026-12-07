@@ -18,7 +18,11 @@ use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
 use std::collections::HashSet;
 use std::{
-    any::Any, borrow::Cow, panic::Location, sync::Arc, time::Duration,
+    any::Any,
+    borrow::Cow,
+    panic::Location,
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 
 /// The name of a [`marker`]. Literal names are borrowed, not allocated.
@@ -924,6 +928,64 @@ where
     lower_action(context, property, timing, |b, id, path| {
         b.act_builder(id, path, target)
     })
+}
+
+/// Register a change whose target preparation can fail during timeline baking.
+///
+/// Like [`lower_change`], preparation reads the value at the action's start.
+/// Failures become [`AnimationErrorKind::Target`] errors returned by
+/// [`Scene::try_compile`](crate::Scene::try_compile), with the action's location.
+/// A failed target holds its start value while the remaining actions are checked.
+pub fn lower_fallible_change<M, I, S, T, E>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    prepare: impl Fn(&T) -> Result<T, E> + ThreadSafe,
+    timing: &Timing,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    E: std::error::Error + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+{
+    let errors = context.cache::<BakingErrors>().clone();
+    let location = timing.location;
+    lower_change(
+        context,
+        property,
+        move |start: &T| match prepare(start) {
+            Ok(target) => target,
+            Err(error) => {
+                errors
+                    .0
+                    .lock()
+                    .expect("bake errors mutex is not poisoned")
+                    .push(AnimationError {
+                        location,
+                        kind: AnimationErrorKind::Target(Arc::new(
+                            error,
+                        )),
+                    });
+                start.clone()
+            }
+        },
+        timing,
+    )
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct BakingErrors(Arc<Mutex<Vec<AnimationError>>>);
+impl BakingErrors {
+    pub(crate) fn take(&self) -> Vec<AnimationError> {
+        std::mem::take(
+            &mut *self
+                .0
+                .lock()
+                .expect("bake errors mutex is not poisoned"),
+        )
+    }
 }
 
 /// Register a return of `property` to its settled value with the core

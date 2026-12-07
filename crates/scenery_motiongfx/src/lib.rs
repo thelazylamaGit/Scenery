@@ -28,7 +28,7 @@ mod input;
 pub use animation::{
     Animation, AnimationError, AnimationErrorKind, MarkerName,
     ReturnKey, Step, Timing, all, any, chain, event, flow,
-    lower_change, lower_return, marker, wait,
+    lower_change, lower_fallible_change, lower_return, marker, wait,
 };
 mod macros;
 mod object;

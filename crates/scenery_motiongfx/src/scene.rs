@@ -195,7 +195,7 @@ impl<M> CompileContext<'_, M> {
     ///
     /// Custom animation steps use this before calling `lower_change`.
     /// Registering the same signal again returns the same slot.
-    pub fn register_signal<T: Clone + ThreadSafe>(
+    pub(crate) fn register_signal<T: Clone + ThreadSafe>(
         &mut self,
         signal: &crate::Signal<T>,
     ) -> Property<SignalId, T, T> {
@@ -719,6 +719,14 @@ impl<M: 'static> Scene<M> {
             .into_iter()
             .map(|step| step.lower(&mut context))
             .ord_chain();
+        let bake_errors = context
+            .caches
+            .remove(&TypeId::of::<crate::animation::BakingErrors>())
+            .map(|errors| {
+                errors
+                    .downcast::<crate::animation::BakingErrors>()
+                    .expect("compilation cache key matches its type")
+            });
         let CompileContext {
             builder,
             mut errors,
@@ -736,6 +744,12 @@ impl<M: 'static> Scene<M> {
         let bindings =
             self.bindings.prepare(&self.world, &timeline)?;
         timeline.bake_actions(&registry, &self.world);
+        if let Some(bake_errors) = bake_errors {
+            errors.extend(bake_errors.take());
+            if !errors.is_empty() {
+                return Err(CompileError::Animation(errors));
+            }
+        }
         let mut animation = CompiledScene {
             world: self.world,
             timeline,
