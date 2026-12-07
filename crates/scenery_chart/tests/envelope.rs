@@ -1,5 +1,5 @@
 use kurbo::Point;
-use scenery_chart::{Domain, Series, upper_envelope};
+use scenery_chart::{Series, upper_envelope};
 
 #[test]
 fn upper_bound_covers_crossing_lines_with_different_sampling_and_coverage()
@@ -37,18 +37,4 @@ fn upper_bound_preserves_duplicate_x_peaks_and_accepts_empty_series()
         upper_envelope(&[Series::new(&[]), Series::new(&points)]);
     assert_eq!(bound[1], Point::new(1.0, 10.0));
     assert!(upper_envelope(&[]).is_empty());
-}
-
-#[test]
-fn named_domains_accept_numeric_ranges() {
-    let domain = Domain::from(-10.0..20.0);
-    assert_eq!(domain.start, -10.0);
-    assert_eq!(domain.end, 20.0);
-    assert_eq!(domain.span(), 30.0);
-}
-
-#[test]
-#[should_panic(expected = "finite and increasing")]
-fn reversed_domain_is_rejected() {
-    let _ = Domain::new(10.0, 0.0);
 }

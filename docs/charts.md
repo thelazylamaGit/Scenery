@@ -479,3 +479,33 @@ integration tests cover direct and fitted motion, shared sources, conflicts,
 legends and backward seeks; four mathematical tests cover domains/envelopes.
 The all-time, focus and mid-zoom CPU frames were visually checked. No live
 window was checked and audio was not heard. No repository-wide checks ran.
+
+
+### LineChart cleanup
+
+Done (2026-12-08): replaced the new Domain wrapper with standard Rust
+ranges, removing its fixed/signal/computed conversion layer. A shared private
+configuration moves unchanged between scale setters. Axis assembly and series
+rendering now live in focused modules; chart insertion reuses them and computes
+data bounds once. Reveal clipping also supplies the plot boundary, so marks
+share one clip group. Existing low-level chart utilities remain available.
+
+Domain interpolation clamps spring progress to preserve increasing bounds.
+Area baselines must map to a finite y coordinate before geometry is created.
+Fitted zooms without coverage return collected target-preparation errors from
+try_compile, including the requested range and caller location. Preparation
+uses the existing compilation cache and timeline baking; it adds no evaluator.
+The contextual transition payload remains private in ChartView because core's
+interpolator is a function pointer; sampling needs access to the baked path.
+
+Scene::register_signal remains public for component construction; the
+CompileContext counterpart is crate-private for animation lowering. Both use
+the same existing signal storage.
+
+Cleanup verification passed for scenery_chart and scenery_motiongfx: default
+and all-feature tests, default/all-feature Clippy, all-feature doctests, strict
+rustdoc and formatting. The NVIDIA example compiled with default features and
+passed all-feature Clippy. Seventeen chart integration tests include regressions
+for spring inversion, invalid log baselines and multiple fitting errors with
+caller locations. No example tests were added, no workspace checks ran, and no
+new offline frames or live windows were checked for this cleanup.

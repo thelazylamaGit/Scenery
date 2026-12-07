@@ -3,48 +3,44 @@
 use super::{Model2d, Point};
 use crate::{
     Animation, CompileContext, Property, SignalId, Step, Timing,
-    lower_change,
+    lower_change, lower_fallible_change,
 };
 use motiongfx::prelude::{Interpolation, TrackFragment};
 use scenery_chart::{
-    Domain, PriceCeiling, Series, ZoomPath, fit_price_ceiling,
+    PriceCeiling, Series, ZoomPath, fit_price_ceiling,
 };
-use std::sync::Arc;
-
-/// Interpolation marker for named chart domains.
-#[doc(hidden)]
-#[derive(Debug)]
-pub enum DomainInterp {}
-impl Interpolation<DomainInterp> for Domain {
-    fn interp(a: &Self, b: &Self, t: f32) -> Self {
-        let t = f64::from(t);
-        Self::new(
-            a.start * (1.0 - t) + b.start * t,
-            a.end * (1.0 - t) + b.end * t,
-        )
-    }
-}
+use std::{ops::Range, sync::Arc};
 
 /// Interpolation marker for numeric domain-range sources.
 #[doc(hidden)]
 #[derive(Debug)]
 pub enum RangeInterp {}
-impl Interpolation<RangeInterp> for std::ops::Range<f64> {
+impl Interpolation<RangeInterp> for Range<f64> {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
-        let domain = Domain::interp(
-            &Domain::from(a.clone()),
-            &Domain::from(b.clone()),
-            t,
-        );
-        domain.start..domain.end
+        let t = f64::from(t.clamp(0.0, 1.0));
+        (a.start * (1.0 - t) + b.start * t)
+            ..(a.end * (1.0 - t) + b.end * t)
     }
+}
+
+#[track_caller]
+pub(super) fn validate_range(range: &Range<f64>) {
+    assert!(
+        range.start.is_finite()
+            && range.end.is_finite()
+            && range.start < range.end,
+        "domain bounds must be finite and increasing, got {range:?}"
+    );
+}
+fn bounds(range: &Range<f64>) -> (f64, f64) {
+    (range.start, range.end)
 }
 
 /// The visible data bounds of a plot, independent of its scene transform.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartView {
-    pub(crate) x: Domain,
-    pub(crate) y: Domain,
+    pub(crate) x: Range<f64>,
+    pub(crate) y: Range<f64>,
     transition: Option<Arc<Transition>>,
 }
 
@@ -53,20 +49,22 @@ impl ChartView {
     ///
     /// # Panics
     /// If numeric ranges are not finite and strictly increasing.
-    pub fn new(x: impl Into<Domain>, y: impl Into<Domain>) -> Self {
+    pub fn new(x: Range<f64>, y: Range<f64>) -> Self {
+        validate_range(&x);
+        validate_range(&y);
         Self {
-            x: x.into(),
-            y: y.into(),
+            x,
+            y,
             transition: None,
         }
     }
     /// The visible horizontal domain.
-    pub fn x_domain(&self) -> Domain {
-        self.x
+    pub fn x_domain(&self) -> Range<f64> {
+        self.x.clone()
     }
     /// The visible vertical domain.
-    pub fn y_domain(&self) -> Domain {
-        self.y
+    pub fn y_domain(&self) -> Range<f64> {
+        self.y.clone()
     }
 
     /// Register view domains for a custom chart component, without creating nodes.
@@ -103,14 +101,14 @@ pub(crate) fn interpolate_view(
         && plan.start_x == a.x
         && plan.start_y == a.y
     {
-        let x: Domain = plan.path.at(p).into();
-        let mut y = Domain::interp(&a.y, &b.y, p as f32);
-        if let Some(fit) = &plan.fit {
-            let fitted = fit.at(p);
-            let correction =
-                ((a.y.end - a.y.start) / fit.at(0.0)).powf(1.0 - p);
-            y = Domain::new(y.start, y.start + fitted * correction);
-        }
+        let (start, end) = plan.path.at(p);
+        let x = start..end;
+        let mut y = Range::interp(&a.y, &b.y, p as f32);
+        let fit = &plan.fit;
+        let fitted = fit.at(p);
+        let correction =
+            ((a.y.end - a.y.start) / fit.at(0.0)).powf(1.0 - p);
+        y = y.start..(y.start + fitted * correction);
         return ChartView::new(x, y);
     }
     if let Some(plan) = &a.transition
@@ -120,17 +118,17 @@ pub(crate) fn interpolate_view(
         return interpolate_view(b, a, 1.0 - t);
     }
     ChartView::new(
-        Domain::interp(&a.x, &b.x, t),
-        Domain::interp(&a.y, &b.y, t),
+        Range::interp(&a.x, &b.x, t),
+        Range::interp(&a.y, &b.y, t),
     )
 }
 
 #[derive(Clone, Debug, PartialEq)]
 struct Transition {
-    start_x: Domain,
-    start_y: Domain,
+    start_x: Range<f64>,
+    start_y: Range<f64>,
     path: ZoomPath,
-    fit: Option<PriceCeiling>,
+    fit: PriceCeiling,
 }
 
 /// Animatable domains of one chart; changing these does not scale its labels.
@@ -139,12 +137,16 @@ pub struct ChartViewHandle {
     pub(crate) property: Property<SignalId, ChartView, ChartView>,
 }
 impl ChartViewHandle {
-    /// The horizontal domain, accepting named bounds or a numeric range.
-    pub fn x_domain(self) -> Property<SignalId, ChartView, Domain> {
+    /// The horizontal domain as an ordinary numeric range.
+    pub fn x_domain(
+        self,
+    ) -> Property<SignalId, ChartView, Range<f64>> {
         Property::new(self.property.id, motiongfx::path!(ChartView.x))
     }
-    /// The vertical domain, accepting named bounds or a numeric range.
-    pub fn y_domain(self) -> Property<SignalId, ChartView, Domain> {
+    /// The vertical domain as an ordinary numeric range.
+    pub fn y_domain(
+        self,
+    ) -> Property<SignalId, ChartView, Range<f64>> {
         Property::new(self.property.id, motiongfx::path!(ChartView.y))
     }
     /// A source of both domains, for custom plot parts or linked views.
@@ -162,11 +164,12 @@ impl ChartViewHandle {
     #[track_caller]
     pub fn zoom_to<M: Model2d>(
         self,
-        domain: impl Into<Domain>,
+        domain: Range<f64>,
     ) -> Animation<M> {
+        validate_range(&domain);
         Animation::from_step(Zoom {
             view: self,
-            target: domain.into(),
+            target: domain,
             fit: None,
         })
     }
@@ -182,51 +185,78 @@ pub(crate) struct FitData {
 
 pub(crate) struct Zoom {
     pub(crate) view: ChartViewHandle,
-    pub(crate) target: Domain,
+    pub(crate) target: Range<f64>,
     pub(crate) fit: Option<FitData>,
 }
+
+/// A contextual vertical fit could not cover the requested path with finite data.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartFitError {
+    range: Range<f64>,
+}
+impl ChartFitError {
+    /// The destination range for which preparation failed.
+    pub fn range(&self) -> Range<f64> {
+        self.range.clone()
+    }
+}
+impl std::fmt::Display for ChartFitError {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        write!(
+            f,
+            "zoom to {:?} needs finite positive data coverage throughout its path",
+            self.range
+        )
+    }
+}
+impl std::error::Error for ChartFitError {}
 impl<M: Model2d> Step<M> for Zoom {
     fn lower(
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        let target = self.target;
-        if self.fit.is_none() {
+        let target = self.target.clone();
+        let Some(fitting) = self.fit.clone() else {
             let mut property = self.view.x_domain();
             property.interp =
                 crate::Interp::Smooth(interpolate_zoom_domain);
             return lower_change(
                 context,
                 property,
-                move |_: &Domain| target,
+                move |_: &Range<f64>| target.clone(),
                 timing,
             );
-        }
-        let fitting = self.fit.clone();
-        lower_change(
+        };
+        lower_fallible_change(
             context,
             self.view.property,
             move |start: &ChartView| {
                 let path =
-                    ZoomPath::new(start.x.bounds(), target.bounds());
-                let mut y = start.y;
-                let fit = fitting.as_ref().map(|f| {
-                let fitted = fit_price_ceiling(&Series::new(&f.points), &path, f.headroom)
-                    .expect("fitted zoom needs positive data coverage throughout its path");
-                y = Domain::new(f.baseline, f.baseline + fitted.at(1.0));
-                fitted
-            });
-                ChartView {
-                    x: target,
+                    ZoomPath::new(bounds(&start.x), bounds(&target));
+                let fit = fit_price_ceiling(
+                    &Series::new(&fitting.points),
+                    &path,
+                    fitting.headroom,
+                )
+                .ok_or_else(|| ChartFitError {
+                    range: target.clone(),
+                })?;
+                let y = fitting.baseline
+                    ..(fitting.baseline + fit.at(1.0));
+                Ok::<_, ChartFitError>(ChartView {
+                    x: target.clone(),
                     y,
                     transition: Some(Arc::new(Transition {
-                        start_x: start.x,
-                        start_y: start.y,
+                        start_x: start.x.clone(),
+                        start_y: start.y.clone(),
                         path,
                         fit,
                     })),
-                }
+                })
             },
             timing,
         )
@@ -259,10 +289,14 @@ impl<M: Model2d> Step<M> for Zoom {
     }
 }
 
-fn interpolate_zoom_domain(a: &Domain, b: &Domain, t: f32) -> Domain {
-    ZoomPath::new(a.bounds(), b.bounds())
-        .at(f64::from(t).clamp(0.0, 1.0))
-        .into()
+fn interpolate_zoom_domain(
+    a: &Range<f64>,
+    b: &Range<f64>,
+    t: f32,
+) -> Range<f64> {
+    let (start, end) = ZoomPath::new(bounds(a), bounds(b))
+        .at(f64::from(t).clamp(0.0, 1.0));
+    start..end
 }
 
 /// A UTC date at midnight, represented in the chart's Unix milliseconds.
@@ -288,6 +322,8 @@ pub fn date(value: &str) -> f64 {
 /// If either date is invalid or the endpoints are not strictly increasing.
 #[cfg(feature = "time")]
 #[track_caller]
-pub fn dates(start: &str, end: &str) -> Domain {
-    Domain::new(date(start), date(end))
+pub fn dates(start: &str, end: &str) -> Range<f64> {
+    let range = date(start)..date(end);
+    validate_range(&range);
+    range
 }

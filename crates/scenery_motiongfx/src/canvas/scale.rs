@@ -1,6 +1,7 @@
 //! Mathematical scales configured for a plot's domains and dimensions.
 
-use scenery_chart::{Domain, Linear, Log, Pow, Scale};
+use scenery_chart::{Linear, Log, Pow, Scale};
+use std::ops::Range;
 
 /// A scale that can be reconfigured for a plot's current data and canvas bounds.
 ///
@@ -15,7 +16,14 @@ pub trait PlotScale:
     + 'static
 {
     /// This scale with a new data domain and positional range.
-    fn configure(&self, domain: Domain, range: (f64, f64)) -> Self;
+    ///
+    /// # Panics
+    /// Built-in scales require finite, strictly increasing domain bounds.
+    fn configure(
+        &self,
+        domain: Range<f64>,
+        range: (f64, f64),
+    ) -> Self;
 
     /// The format to use for the selected ticks, unless explicitly overridden.
     fn axis_format(&self, _ticks: &[f64]) -> Self::Format {
@@ -26,8 +34,10 @@ pub trait PlotScale:
 macro_rules! configurable {
     ($($scale:ty),* $(,)?) => { $(
         impl PlotScale for $scale {
-            fn configure(&self, domain: Domain, range: (f64, f64)) -> Self {
-                (*self).with_domain(domain.bounds()).with_range(range)
+            #[track_caller]
+            fn configure(&self, domain: Range<f64>, range: (f64, f64)) -> Self {
+                super::chart_view::validate_range(&domain);
+                (*self).with_domain((domain.start, domain.end)).with_range(range)
             }
         }
     )* };
@@ -51,8 +61,15 @@ pub fn pow(exponent: f64) -> Pow {
 
 #[cfg(feature = "time")]
 impl PlotScale for scenery_chart::Time {
-    fn configure(&self, domain: Domain, range: (f64, f64)) -> Self {
-        self.with_domain(domain.bounds()).with_range(range)
+    #[track_caller]
+    fn configure(
+        &self,
+        domain: Range<f64>,
+        range: (f64, f64),
+    ) -> Self {
+        super::chart_view::validate_range(&domain);
+        self.with_domain((domain.start, domain.end))
+            .with_range(range)
     }
     fn axis_format(&self, ticks: &[f64]) -> Self::Format {
         let interval = ticks.windows(2).next().map_or_else(

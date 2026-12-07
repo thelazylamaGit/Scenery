@@ -4,8 +4,7 @@ Chart maths with no scene, timeline or renderer: what D3's d3-array,
 d3-scale, d3-format and d3-shape do, as plain functions and small `Copy` values, so an
 animated chart, an editor panel or an SVG export can share it.
 
-`Domain` names continuous bounds as `start` and `end`, and accepts numeric
-ranges. `upper_envelope` bounds the linear interpolation of several series
+`upper_envelope` bounds the linear interpolation of several series
 over their combined coverage, for fitting a shared view without merging their
 rendered paths or requiring matching sample times.
 

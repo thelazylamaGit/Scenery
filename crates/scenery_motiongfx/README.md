@@ -59,7 +59,11 @@ heights above that baseline. It prepares the existing price-ceiling curve once
 during baking and samples it by progress, without chasing current-window maxima.
 Multiple series use their shared upper envelope. This fits linear observations;
 curves that overshoot may need extra room. Explicit initial y domains and fitted
-y are alternatives. Fitted zooms require data coverage along their path.
+y are alternatives. Fitted zooms require data coverage along their path;
+missing coverage returns a target-preparation error from `try_compile`. Domain
+properties use ordinary `Range<f64>` values and clamp spring overshoot to keep
+bounds increasing. Filled series require a baseline that maps to a finite y
+coordinate (for example, a positive baseline on a logarithmic scale).
 
 The `time` feature adds `scale::time()`, `date("2007-01-01")` and
 `dates("2007-01-01", "2008-01-01")`. Calendar values are UTC Unix milliseconds;

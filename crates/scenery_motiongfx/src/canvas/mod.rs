@@ -135,9 +135,9 @@ pub use animated_chart::{
 pub use axes::Axes;
 pub use camera::Camera;
 pub use chart::{Axis, Plot, Side};
-pub use chart_view::{ChartView, ChartViewHandle};
 #[doc(hidden)]
-pub use chart_view::{DomainInterp, RangeInterp};
+pub use chart_view::RangeInterp;
+pub use chart_view::{ChartFitError, ChartView, ChartViewHandle};
 #[cfg(feature = "time")]
 pub use chart_view::{date, dates};
 pub use chevron::Chevron;
@@ -160,7 +160,6 @@ pub use object::{Object, Spawn};
 pub use paint::{PaintedScene, Painter};
 pub use path::Path;
 pub use rectangle::Rectangle;
-pub use scenery_chart::Domain;
 pub use style::ApplyStyle;
 pub use text::{
     SelectionId, SelectionProperty, SelectionTargetError, Text,

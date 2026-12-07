@@ -29,8 +29,10 @@ plot/axis tools into ordinary groups, paths and text and returns typed handles.
 Its reveal cutoff and view domains are regular animation properties; contextual
 zoom lowers to the existing timeline, with positive-height fitting prepared at
 bake time. `ChartView` can be registered independently for custom visualisations.
-The mathematical `Domain`, upper-envelope and fitting calculations stay in
-`scenery_chart`. Legend metadata and ordinary legend components are public so
+Domains use standard Rust ranges. Upper-envelope and fitting calculations stay
+in `scenery_chart`. Fallible target preparation collects diagnostics through the
+existing compilation cache during baking, before sampling or planning begins.
+Legend metadata and ordinary legend components are public so
 project-specific helpers need no crate-private chart access.
 
 | Crate | Responsibility and boundary |
