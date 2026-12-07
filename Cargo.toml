@@ -24,19 +24,21 @@ zgui_editor = { version = "0.1.0", path = "crates/zgui_editor" }
 # MotionGfx authoring on Scenery
 scenery_motiongfx = { version = "0.1.0", path = "crates/scenery_motiongfx" }
 
-# MotionGfx, from the fork's `main` (Cargo.lock pins the commit), which adds
-# springs, interruptions, cues and faster sampling to upstream's core.
-motiongfx = { git = "https://github.com/thelazylamaGit/motiongfx", branch = "main", default-features = false }
-peniko_motiongfx = { git = "https://github.com/thelazylamaGit/motiongfx", branch = "main", default-features = false }
+# MotionGfx, from the fork checkout next to this one
+# (github.com/thelazylamaGit/motiongfx, `main`), which adds springs,
+# interruptions, cues and faster sampling to upstream's core.
+motiongfx = { path = "../voxell/motiongfx/crates/motiongfx", default-features = false }
+peniko_motiongfx = { path = "../voxell/motiongfx/crates/peniko_motiongfx", default-features = false }
 
-# zgui, from the fork's `motiongfx` branch (Cargo.lock pins the commit), which
-# adds the `SurfaceRenderer` hooks the editor uses.
-zgui = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
-zgui-ui = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
-zgui-ui-icons = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
-zgui-ui-primitives = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
-zgui-platform-headless = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
-zgui-ui-tokens = { git = "https://github.com/thelazylamaGit/zgui", branch = "motiongfx" }
+# zgui, from the fork checkout next to this one
+# (github.com/thelazylamaGit/zgui, `motiongfx` branch), which adds the
+# `SurfaceRenderer` hooks the editor uses.
+zgui = { path = "../zgui/crates/zgui" }
+zgui-ui = { path = "../zgui/crates/zgui-ui" }
+zgui-ui-icons = { path = "../zgui/crates/zgui-ui-icons" }
+zgui-ui-primitives = { path = "../zgui/crates/zgui-ui-primitives" }
+zgui-platform-headless = { path = "../zgui/crates/zgui-platform-headless" }
+zgui-ui-tokens = { path = "../zgui/crates/zgui-ui-tokens" }
 
 # graphics and windowing
 peniko = { version = "0.6", default-features = false }

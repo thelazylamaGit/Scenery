@@ -31,31 +31,19 @@ Only the crates named for MotionGfx depend on it; the engine crates depend
 on no animation library. The editor uses a
 [zgui fork](https://github.com/thelazylamaGit/zgui) (branch `motiongfx`) and
 MotionGfx comes from [a fork](https://github.com/thelazylamaGit/motiongfx)
-(branch `main`), both fetched by Cargo. See
-[the architecture](docs/architecture.md) and
+(branch `main`). See [the architecture](docs/architecture.md) and
 [the authoring architecture](docs/authoring-architecture.md).
 
-### Working on zgui or MotionGfx too
+### Building
 
-To build against checkouts next to this repository instead of the pinned
-commits, create `.cargo/config.toml` (gitignored) with either section:
+Both forks are path dependencies on checkouts next to this repository, so
+edits to them build here straight away:
 
-```toml
-[patch."https://github.com/thelazylamaGit/zgui"]
-zgui = { path = "../zgui/crates/zgui" }
-zgui-ui = { path = "../zgui/crates/zgui-ui" }
-zgui-ui-icons = { path = "../zgui/crates/zgui-ui-icons" }
-zgui-ui-primitives = { path = "../zgui/crates/zgui-ui-primitives" }
-zgui-platform-headless = { path = "../zgui/crates/zgui-platform-headless" }
-zgui-ui-tokens = { path = "../zgui/crates/zgui-ui-tokens" }
-
-[patch."https://github.com/thelazylamaGit/motiongfx"]
-motiongfx = { path = "../voxell/motiongfx/crates/motiongfx" }
-peniko_motiongfx = { path = "../voxell/motiongfx/crates/peniko_motiongfx" }
+```text
+Rust/
+  Scenery/           this repository
+  zgui/              thelazylamaGit/zgui, branch motiongfx
+  voxell/motiongfx/  thelazylamaGit/motiongfx, branch main
 ```
-
-The override also rewrites `Cargo.lock`. Push those changes and run
-`cargo update -p zgui` or `cargo update -p motiongfx` without the override
-before committing it.
 
 Licensed under either of Apache License 2.0 or MIT, at your option.

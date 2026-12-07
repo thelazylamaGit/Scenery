@@ -81,11 +81,10 @@ code explain *why*. Performance notes and measurements belong in `docs/`.
 Update the architecture notes and READMEs when a public API or limitation
 changes.
 
-## Local overrides
+## Forks
 
-`.cargo/config.toml` (gitignored) may patch the zgui and MotionGfx git
-dependencies to sibling checkouts; see the README. The patch rewrites
-`Cargo.lock`, so commit the lock only as resolved without it.
+zgui and MotionGfx are path dependencies on the sibling checkouts (see the
+README), so changes to them build here without pushing.
 
 ## Verification
 
