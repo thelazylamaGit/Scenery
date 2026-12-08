@@ -48,9 +48,9 @@ gradient as `nvidia_stock`. A point signal advances through the observations
 over 32 seconds, driving the reveal cutoff, price/date readout and tip marker.
 The tip crosses an initially stationary four-year window; once it reaches the
 right edge, ordinary view-domain animations pan to follow it without leading
-space. A fixed, zero-based y domain covers the full history so equal dollar
-changes keep the same screen height, including during declines. Early bumps
-therefore remain small compared with the later rise. The final overview puts
+space. The zero-based y domain expands with each new record high and holds
+through declines, keeping early detail visible without magnifying every dip.
+The price values and y-axis labels remain in dollars. The final overview puts
 earlier bumps in proportion before a fitted contextual zoom into 2007 and a
 return to the full history. Text and strokes stay in canvas units.
 

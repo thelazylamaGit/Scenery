@@ -544,8 +544,9 @@ Done (2026-12-08): added the separate nvidia_stock_follow example with the same
 CSV loader and visual styling. A point signal drives reveal, a tip marker and
 the current quote; ordinary x/y domain actions follow the chronology with a
 roughly four-year window: the tip starts at the left and the window stays still
-until it reaches the right. The y domain remains fixed at the full-history
-extent while following. Ordinary domain animations expand to the full view
+until it reaches the right. The zero-based y domain expands with the revealed
+record high and holds through declines, keeping early prices legible. Ordinary
+domain animations expand to the full view
 without exposing future dates; fitted zoom_to then provides the 2007 focus,
 followed by ordinary domain animations back to the overview. No authoring-library changes or permanent example tests were
 needed. The existing nvidia_stock example is unchanged. Offline CPU frames
