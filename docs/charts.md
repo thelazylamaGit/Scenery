@@ -536,3 +536,17 @@ Tests cover static computations, indirect bound properties, time-driven scales,
 returning zooms, fades after scale motion stops, zero-duration fades, holds,
 overlapping visits and storage capacity during seeks. Instruction measurements
 and compilation/storage tradeoffs are in [chart-retained-performance.md](chart-retained-performance.md).
+
+
+### Following a stock through time
+
+Done (2026-12-08): added the separate nvidia_stock_follow example with the same
+CSV loader and visual styling. A point signal drives reveal, a tip marker and
+the current quote; ordinary x/y domain actions follow the chronology with a
+roughly four-year window and a zero-based running-peak y domain. The timeline
+then uses the existing fitted zoom_to for the full view, a 2007 focus and the
+full view again. No authoring-library changes or permanent example tests were
+needed. The existing nvidia_stock example is unchanged. Offline CPU frames
+were inspected and a backward seek reproduced identical pixels. The temporary
+capture program was removed. Example-only compile, Clippy and formatting checks
+were used; no workspace checks, live window or audio playback were performed.

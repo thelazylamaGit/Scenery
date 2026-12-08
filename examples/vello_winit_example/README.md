@@ -12,6 +12,7 @@ scrubbing controls from `scenery_player`:
 | Example | Source | What it exercises |
 | --- | --- | --- |
 | `nvidia_stock` | Supplied Canvas Commons NVDA scene | `LineChart`, calendar axes, data-coordinate reveal, gradient area, fitted contextual zoom and ordinary view properties |
+| `nvidia_stock_follow` | Same supplied NVDA data | Follow a revealed price tip with view-domain animations, then mix full-history and contextual zooms |
 | `zoom_path` | D3's van Wijk–Nuij zoom | A shared computed `ZoomView` drives camera position and scale from one progress signal |
 | `lissajous` | Lissajous table | Procedural path construction, reactive reference dots, nested timing, one-time grid intro and a looping curve chapter |
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
@@ -33,6 +34,7 @@ cargo run -p vello_winit_example --example moving_square
 cargo run -p vello_winit_example --example camera_zoom
 cargo run -p vello_winit_example --example zoom_path
 cargo run -p vello_winit_example --example nvidia_stock
+cargo run -p vello_winit_example --example nvidia_stock_follow
 cargo run -p vello_winit_example --example sine_unit_circle
 cargo run -p vello_winit_example --example bezier_explainer
 cargo run -p vello_winit_example --example radius_area
@@ -40,6 +42,21 @@ cargo run -p vello_winit_example --example text_animation
 cargo run -p vello_winit_example --example simulations
 cargo run -p vello_winit_example --example sorting
 ```
+
+`nvidia_stock_follow` uses the same bundled data, palette, typography and
+gradient as `nvidia_stock`. A point signal advances through the observations
+over 32 seconds, driving the reveal cutoff, price/date readout and tip marker.
+Ordinary view-domain animations follow a roughly four-year window with space
+ahead of the tip. The y domain stays zero-based and expands with the running
+record high, retaining the scale through declines. The final overview puts
+earlier bumps in proportion before a fitted contextual zoom into 2007 and a
+return to the full history. Text and strokes stay in canvas units.
+
+The example schedules the observed points and running peaks during construction;
+following adds no per-frame scan of past prices. View domains are animated
+directly, so later `chart.zoom_to(..)` actions can take over without competing
+with a permanent domain binding. Adjust the window, leading space and duration
+in the example. No extra chart utility or animation API is needed.
 
 With the `zgui` feature, the examples that open `Window` run in the
 [zgui editor](../../crates/zgui_editor/README.md) instead of the winit preview
