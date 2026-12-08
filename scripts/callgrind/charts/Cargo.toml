@@ -1,0 +1,19 @@
+[package]
+name = "callgrind-charts"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+motiongfx = { workspace = true, features = ["std"] }
+scenery_motiongfx = { workspace = true }
+scenery_chart = { workspace = true }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "charts"
+harness = false
+
+[lints]
