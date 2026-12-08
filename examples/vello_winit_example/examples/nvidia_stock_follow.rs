@@ -94,6 +94,7 @@ fn build_animation() -> CompiledScene {
             ))
         }))
         .font_size(25.0)
+        .tabular_numbers(true)
         .fill(SECONDARY)
         .align(TextAlign::Right)
         .position((826.0, 368.0)),
@@ -141,6 +142,7 @@ fn build_animation() -> CompiledScene {
             ))
         }))
         .style(&labels)
+        .tabular_numbers(true)
         .fill(SECONDARY)
         .position((-830.0, 241.0)),
         Text::new("SOURCE / Supplied NVDA historical CSV")
