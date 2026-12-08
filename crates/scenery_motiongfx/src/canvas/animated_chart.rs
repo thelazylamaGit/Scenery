@@ -527,30 +527,24 @@ where
             move |world, (scale, time)| {
                 let Some(plan) = output.get() else { return };
                 let world = world.model_mut().canvas_mut();
-                let (a, b) = scale.range();
                 for track in &plan.tracks {
                     let along = scale.map(track.value);
                     let spacing = (scale
                         .map(track.value + track.level)
                         - along)
                         .abs();
-                    let presence = if let Some((hidden, visible)) =
-                        density
-                    {
-                        smooth(
+                    let mut presence = timed_presence(
+                        &track.spans,
+                        time.as_secs_f64(),
+                        plan.duration,
+                        fade,
+                    );
+                    if let Some((hidden, visible)) = density {
+                        presence *= smooth(
                             (spacing - hidden) / (visible - hidden),
-                        )
-                    } else {
-                        timed_presence(
-                            &track.spans,
-                            time.as_secs_f64(),
-                            plan.duration,
-                            fade,
-                        )
-                    };
-                    let active = presence > 0.00001
-                        && along >= a.min(b)
-                        && along <= a.max(b);
+                        );
+                    }
+                    let active = presence > 0.0;
                     let style = look(Tick {
                         value: track.value,
                         label: &track.label,
@@ -644,7 +638,9 @@ where
             let mut previous = Vec::new();
             let mut ticks = Vec::new();
             let mut texts = Vec::new();
-            for (time, scale) in samples {
+            let fade = fade.min(duration / 4.0);
+            let mut previous_scale = None;
+            for (time, scale) in &samples {
                 scale.ticks(axis.count, &mut ticks);
                 let level = ticks
                     .windows(2)
@@ -656,18 +652,15 @@ where
                     });
                 let format = formatter.as_ref().map_or_else(
                     || axis.format.clone(),
-                    |f| f(&scale, &ticks),
+                    |f| f(scale, &ticks),
                 );
                 scale.tick_labels(
                     axis.count, &format, &ticks, &mut texts,
                 );
-                let (a, b) = scale.range();
                 let mut current = Vec::new();
                 for (&value, text) in ticks.iter().zip(&texts) {
-                    let position = scale.map(value);
                     if text.is_empty()
-                        || position < a.min(b) + margin
-                        || position > a.max(b) - margin
+                        || !within_bounds(scale, value, margin)
                         || filter.as_ref().is_some_and(|f| !f(value))
                     {
                         continue;
@@ -693,12 +686,20 @@ where
                     tracks[index].level =
                         tracks[index].level.max(level);
                     if !previous.contains(&index) {
+                        let entering =
+                            previous_scale.is_some_and(|previous| {
+                                !within_bounds(
+                                    previous, value, margin,
+                                )
+                            });
+                        let start = if time.is_zero() {
+                            f64::NEG_INFINITY
+                        } else {
+                            time.as_secs_f64()
+                                + if entering { fade } else { 0.0 }
+                        };
                         tracks[index].spans.push(Span {
-                            start: if time.is_zero() {
-                                f64::NEG_INFINITY
-                            } else {
-                                time.as_secs_f64()
-                            },
+                            start,
                             end: f64::INFINITY,
                         });
                     }
@@ -706,14 +707,25 @@ where
                 }
                 for &index in &previous {
                     if !current.contains(&index) {
-                        tracks[index]
+                        let track = &mut tracks[index];
+                        track
                             .spans
                             .last_mut()
                             .expect("selected tick has a span")
                             .end = time.as_secs_f64();
                     }
                 }
+                // A bounds exit must also finish an already-running density fade.
+                for track in &mut tracks {
+                    if !within_bounds(scale, track.value, margin)
+                        && let Some(span) = track.spans.last_mut()
+                    {
+                        span.end =
+                            span.end.min(time.as_secs_f64() - fade);
+                    }
+                }
                 previous = current;
+                previous_scale = Some(scale);
             }
             let world = model.canvas_mut();
             if density.is_some() {
@@ -725,6 +737,33 @@ where
                         .then(b.level.total_cmp(&a.level))
                 });
                 tracks.dedup_by(|a, b| a.value == b.value);
+                // Density controls which levels are visible; only bounds determine
+                // their lifetimes. Reuse the retained span storage for those visits.
+                for track in &mut tracks {
+                    track.spans.clear();
+                    let mut inside = false;
+                    for (time, scale) in &samples {
+                        let visible =
+                            within_bounds(scale, track.value, margin);
+                        if visible && !inside {
+                            track.spans.push(Span {
+                                start: if time.is_zero() {
+                                    f64::NEG_INFINITY
+                                } else {
+                                    time.as_secs_f64() + fade
+                                },
+                                end: f64::INFINITY,
+                            });
+                        } else if inside && !visible {
+                            track
+                                .spans
+                                .last_mut()
+                                .expect("visible tick has a span")
+                                .end = time.as_secs_f64() - fade;
+                        }
+                        inside = visible;
+                    }
+                }
             }
             for track in &mut tracks {
                 let mut path = BezPath::new();
@@ -771,6 +810,16 @@ where
     }
 }
 
+fn within_bounds(
+    scale: &impl Scale,
+    value: f64,
+    margin: f64,
+) -> bool {
+    let (a, b) = scale.range();
+    let position = scale.map(value);
+    position >= a.min(b) + margin && position <= a.max(b) - margin
+}
+
 fn smooth(value: f64) -> f64 {
     let t = value.clamp(0.0, 1.0);
     t * t * t * (10.0 + t * (-15.0 + 6.0 * t))
@@ -815,7 +864,8 @@ mod tests {
         let mut compiled = scene
             .compile([high.to(200.0).over(s(2)).ease(ease::linear)]);
         let count = compiled.model().len();
-        // nvidia-stock's planTicks(t => [0, 100+100*t], 'price', 400, 2), run in Node.
+        // Interior tick fades follow nvidia-stock's planTicks(t => [0, 100+100*t],
+        // 'price', 400, 2), run in Node. Bounds entry/exit now fade within bounds.
         for (progress, expected) in [
             (
                 0.0,
@@ -829,14 +879,10 @@ mod tests {
                     (40.0, 0.8710781),
                     (60.0, 0.8710781),
                     (80.0, 0.8710781),
-                    (100.0, 0.7247925),
                     (50.0, 0.1289219),
                 ][..],
             ),
-            (
-                0.5,
-                &[(100.0, 1.0), (50.0, 1.0), (150.0, 0.042431)][..],
-            ),
+            (0.5, &[(100.0, 1.0), (50.0, 1.0)][..]),
             (1.0, &[(50.0, 1.0), (100.0, 1.0), (150.0, 1.0)][..]),
             (
                 0.1,
@@ -845,7 +891,6 @@ mod tests {
                     (40.0, 0.8710781),
                     (60.0, 0.8710781),
                     (80.0, 0.8710781),
-                    (100.0, 0.7247925),
                     (50.0, 0.1289219),
                 ][..],
             ),
@@ -873,6 +918,82 @@ mod tests {
                 compiled.model().len(),
                 count,
                 "sampling must not create or remove ticks"
+            );
+        }
+    }
+
+    #[test]
+    fn ticks_finish_fading_at_bounds_and_reappear_when_seeking() {
+        for density in [false, true] {
+            let left = signal(0.0);
+            let scale = left.map(|left| {
+                Linear::new((left, left + 100.0), (0.0, 400.0))
+            });
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let output = seen.clone();
+            let mut scene = CanvasScene::new();
+            let axis = Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Bottom,
+            )
+            .ticks(5.0)
+            .follow(&scale);
+            let axis = if density {
+                axis.density(30.0, 60.0)
+            } else {
+                axis
+            };
+            scene.add(axis.look(move |tick| {
+                output
+                    .lock()
+                    .expect("observer")
+                    .push((tick.value, tick.presence));
+                TickLook::new().opacity(tick.presence)
+            }));
+            let mut compiled = scene.compile([left
+                .to(50.0)
+                .over(s(2))
+                .ease(ease::linear)]);
+            let count = compiled.model().len();
+            let mut observe = |time, value| {
+                seen.lock().expect("observer").clear();
+                compiled.sample(Duration::from_secs_f64(time));
+                assert_eq!(compiled.model().len(), count);
+                seen.lock()
+                    .expect("observer")
+                    .iter()
+                    .find(|(tick, _)| *tick == value)
+                    .expect("the exiting tick is retained")
+                    .1
+            };
+            let early = observe(0.5, 20.0);
+            let fading = observe(0.7, 20.0);
+            let departing = observe(0.8, 20.0);
+            assert!(
+                early > fading
+                    && fading > departing
+                    && departing < 0.001,
+                "density={density}: expected a completed exit fade, got {early}, {fading}, {departing}"
+            );
+            assert_eq!(
+                observe(0.9, 20.0),
+                0.0,
+                "density={density}: offscreen tick stays inactive"
+            );
+            assert_eq!(
+                observe(0.7, 120.0),
+                0.0,
+                "incoming tick starts outside"
+            );
+            let entering = observe(0.9, 120.0);
+            assert!(
+                entering > 0.0 && entering < observe(1.1, 120.0),
+                "incoming tick fades after entry"
+            );
+            assert_eq!(
+                observe(0.7, 20.0),
+                fading,
+                "seeking must reproduce the fade"
             );
         }
     }

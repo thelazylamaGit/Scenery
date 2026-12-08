@@ -19,7 +19,10 @@ Compilation samples the existing baked timeline to discover tick keys and
 their lifetimes; playback changes retained nodes' positions and opacity.
 Labels keep their font size and strokes keep their width. `.look(..)` uses
 a tick's presence, level and spacing to style it with `TickLook`; `.density`
-can select spacing-based presence instead of timed fades. Fixed `Plot` and
+can select spacing-based presence instead of timed density fades. Bounds exits
+finish their planned fade before departure; bounds entries fade in after arrival.
+Ticks become inactive at zero presence, without a separate position cutoff.
+Fixed `Plot` and
 `Axis` parts retain their existing construction path.
 
 `canvas::LineChart` composes these tools into a multi-series component. Pass

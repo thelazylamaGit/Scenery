@@ -509,3 +509,14 @@ passed all-feature Clippy. Seventeen chart integration tests include regressions
 for spring inversion, invalid log baselines and multiple fitting errors with
 caller locations. No example tests were added, no workspace checks ran, and no
 new offline frames or live windows were checked for this cleanup.
+
+
+### Tick bounds fades
+
+Done (2026-12-08): bounds now contribute to planned tick lifetimes rather than
+switching visibility off at the mapped anchor. Exit fades finish at the sampled
+boundary crossing, including when a density fade is already running; entry
+fades start at arrival. Spacing-based density uses the same retained span
+storage for bounds visits. Sampling deactivates ticks at zero presence. No
+playback-triggered actions or new public settings are involved. The regression
+covers timed/density modes, entry/exit, retained node counts and backward seeks.
