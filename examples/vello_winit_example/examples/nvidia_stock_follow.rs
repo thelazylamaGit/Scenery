@@ -28,6 +28,9 @@ fn build_animation() -> CompiledScene {
     scene.set_background(BACKGROUND);
     let points = nvda::prices();
     let first = points[0];
+    let ceiling =
+        points.iter().map(|point| point.y).fold(0.0, f64::max)
+            * (1.0 + HEADROOM);
     let head = signal(first);
     let window = date("2003-01-01") - date("1999-01-01");
     let labels = TextStyle::new().font_size(21.0).fill(MUTED);
@@ -149,34 +152,24 @@ fn build_animation() -> CompiledScene {
             .position((830.0, -478.0)),
     ));
 
-    // Schedule data samples once. Playback interpolates these ordinary actions;
-    // neither following nor the running peak needs a per-frame history scan.
-    let mut peak = first.y;
+    // Keep the initial window still until the tip reaches its right edge.
     let follow = chain(points.windows(2).map(|pair| {
         let previous = pair[0];
         let current = pair[1];
-        peak = peak.max(current.y);
-        let start = (current.x - window * 0.8).max(full.start);
+        let start = (current.x - window).max(full.start);
         let duration = ms(32_000).mul_f64(
             (current.x - previous.x) / (full.end - full.start),
         );
         all([
             head.to(current),
             chart.view().x_domain().to(start..(start + window)),
-            chart
-                .view()
-                .y_domain()
-                .to(0.0..(peak * (1.0 + HEADROOM))),
         ])
         .over(duration)
         .ease(ease::linear)
     }));
 
     scene.compile([
-        chart
-            .view()
-            .y_domain()
-            .set(0.0..(first.y * (1.0 + HEADROOM))),
+        chart.view().y_domain().set(0.0..ceiling),
         chart.root.opacity().to(1.0).over(ms(900)),
         wait(ms(300)),
         marker("follow"),
@@ -186,7 +179,9 @@ fn build_animation() -> CompiledScene {
         chapter.content().set("FULL HISTORY"),
         all([
             chart
-                .zoom_to(full.clone())
+                .view()
+                .x_domain()
+                .to(full.clone())
                 .over(ms(3200))
                 .ease(ease::sine::ease_in_out),
             tip.opacity().to(0.0).over(ms(300)),
@@ -202,10 +197,12 @@ fn build_animation() -> CompiledScene {
         marker("focus"),
         wait(ms(2700)),
         chapter.content().set("FULL HISTORY"),
-        chart
-            .zoom_to(full)
-            .over(ms(4500))
-            .ease(ease::sine::ease_in_out),
+        all([
+            chart.view().x_domain().to(full),
+            chart.view().y_domain().to(0.0..ceiling),
+        ])
+        .over(ms(4500))
+        .ease(ease::sine::ease_in_out),
         marker("returned"),
         wait(ms(1800)),
     ])

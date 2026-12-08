@@ -46,16 +46,20 @@ cargo run -p vello_winit_example --example sorting
 `nvidia_stock_follow` uses the same bundled data, palette, typography and
 gradient as `nvidia_stock`. A point signal advances through the observations
 over 32 seconds, driving the reveal cutoff, price/date readout and tip marker.
-Ordinary view-domain animations follow a roughly four-year window with space
-ahead of the tip. The y domain stays zero-based and expands with the running
-record high, retaining the scale through declines. The final overview puts
+The tip crosses an initially stationary four-year window; once it reaches the
+right edge, ordinary view-domain animations pan to follow it without leading
+space. A fixed, zero-based y domain covers the full history so equal dollar
+changes keep the same screen height, including during declines. Early bumps
+therefore remain small compared with the later rise. The final overview puts
 earlier bumps in proportion before a fitted contextual zoom into 2007 and a
 return to the full history. Text and strokes stay in canvas units.
 
-The example schedules the observed points and running peaks during construction;
+The example schedules the observed points during construction;
 following adds no per-frame scan of past prices. View domains are animated
 directly, so later `chart.zoom_to(..)` actions can take over without competing
-with a permanent domain binding. Adjust the window, leading space and duration
+with a permanent domain binding. The overview uses ordinary domain interpolation
+to keep the latest date pinned to the right edge, avoiding the contextual path's
+intermediate expansion into future dates. Adjust the window and duration
 in the example. No extra chart utility or animation API is needed.
 
 With the `zgui` feature, the examples that open `Window` run in the
