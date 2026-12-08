@@ -39,7 +39,7 @@ fn build_animation() -> CompiledScene {
         LineChart::new(
             LineSeries::new(nvda::prices())
                 .name("NVDA")
-                .stroke(GREEN, 3.0)
+                .stroke(GREEN, 1.0)
                 .gradient(gradient)
                 .baseline(0.0),
         )
@@ -64,53 +64,40 @@ fn build_animation() -> CompiledScene {
     let area =
         chart.series[0].area.expect("NVDA has a gradient area");
 
-    scene.add(
+    let date_label = TimeFormat::new("%d %b %Y")
+        .expect("authored format is valid");
+
+    scene.add((
         Rectangle::new(8.0, 36.0)
             .fill(GREEN)
             .position((-824.0, 425.0)),
-    );
-    scene.add(
         Text::new("MARKET HISTORY / 01")
             .font_size(22.0)
             .fill(Color::from_rgb8(138, 154, 144))
             .letter_spacing(3.0)
             .position((-797.0, 440.0)),
-    );
-    scene.add(
         Text::new("NVIDIA")
             .font_size(82.0)
             .fill(Color::from_rgb8(238, 244, 235))
             .font_weight(FontWeight::BOLD)
             .letter_spacing(-3.0)
             .position((-830.0, 392.0)),
-    );
-    scene.add(
         Text::new("NVDA / NASDAQ")
             .font_size(23.0)
             .fill(GREEN)
             .position((-475.0, 335.0)),
-    );
-    scene.add(
         Text::new("A quarter century of acceleration.")
             .font_size(25.0)
             .fill(SECONDARY)
             .align(TextAlign::Right)
             .position((826.0, 368.0)),
-    );
-    scene.add(
         Text::new("Weekly price · USD")
             .style(&labels)
             .align(TextAlign::Right)
             .position((826.0, 324.0)),
-    );
-    for y in [266.0, -452.0] {
-        scene.add(
-            Path::new([(-830.0, y), (830.0, y)]).stroke(GRID, 1.0),
-        );
-    }
-    let date_label = TimeFormat::new("%d %b %Y")
-        .expect("authored format is valid");
-    scene.add(
+        [266.0, -452.0].map(|y| {
+            Path::new([(-830.0, y), (830.0, y)]).stroke(GRID, 1.0)
+        }),
         Text::new(computed(chart.view().x_domain(), move |range| {
             Arc::<str>::from(format!(
                 "{} — {}",
@@ -121,26 +108,20 @@ fn build_animation() -> CompiledScene {
         .style(&labels)
         .fill(SECONDARY)
         .position((-830.0, 241.0)),
-    );
-    scene.add(
         Text::new("PRICE HISTORY")
             .style(&labels)
             .font_size(17.0)
             .align(TextAlign::Right)
             .letter_spacing(2.0)
             .position((826.0, 238.0)),
-    );
-    scene.add(
         Text::new("SOURCE / Supplied NVDA historical CSV")
             .style(&footer)
             .position((-830.0, -478.0)),
-    );
-    scene.add(
         Text::new("1,441 observations / 1999—2026")
             .style(&footer)
             .align(TextAlign::Right)
             .position((830.0, -478.0)),
-    );
+    ));
 
     scene.compile([
         chart.reveal().set(full.start),
