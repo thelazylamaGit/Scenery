@@ -1048,6 +1048,37 @@ impl<W: 'static> BindingPlan<W> {
 }
 
 impl<W> PreparedBindings<W> {
+    // Compilation-only query: endpoints alone cannot prove constancy.
+    pub(crate) fn is_constant<T>(
+        &self,
+        source: ComputedSlot<T>,
+    ) -> bool {
+        let mut varying = vec![false; self.evaluators.len()];
+        for &node in self.timed.iter() {
+            varying[node] = true;
+        }
+        for nodes in self.watchers.values() {
+            for &(node, _) in nodes.iter() {
+                varying[node] = true;
+            }
+        }
+        for &node in self.order.iter() {
+            if varying[node] {
+                for &(dependent, _) in &self.dependents[node] {
+                    varying[dependent] = true;
+                }
+            }
+        }
+        !varying[source.index]
+    }
+
+    // A planned clock with no fades need not wake on scene time.
+    pub(crate) fn stop_clock<T>(&mut self, source: ComputedSlot<T>) {
+        let mut timed = std::mem::take(&mut self.timed).into_vec();
+        timed.retain(|&node| node != source.index);
+        self.timed = timed.into_boxed_slice();
+    }
+
     pub(crate) fn invalidate(&mut self) {
         self.first_evaluation = true;
     }

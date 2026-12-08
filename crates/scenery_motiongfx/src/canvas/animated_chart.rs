@@ -1,5 +1,8 @@
 //! Charts driven by sources, with retained ticks planned from the baked timeline.
 
+mod active_ticks;
+use active_ticks::ActiveTicks;
+
 use std::{
     sync::{Arc, OnceLock},
     time::Duration,
@@ -331,7 +334,10 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
-    /// Styles each retained tick from its current presence, level and spacing.
+    /// Styles visible ticks when their scale or planned presence changes.
+    ///
+    /// Ticks at zero presence skip this callback. Settled holds do not
+    /// evaluate tick styles or write tick objects.
     #[must_use]
     pub fn look(
         self,
@@ -426,6 +432,58 @@ struct Span {
 struct PlannedTicks {
     tracks: Vec<Track>,
     duration: f64,
+    fades: Vec<(f64, f64)>,
+}
+
+impl PlannedTicks {
+    fn fade_time(&self, time: f64) -> f64 {
+        let index =
+            self.fades.partition_point(|&(_, end)| end <= time);
+        let Some(&(start, _)) = self.fades.get(index) else {
+            return self.duration;
+        };
+        if time < start {
+            // Presence is constant between fades, including instantaneous steps.
+            let previous =
+                index.checked_sub(1).map_or(0.0, |i| self.fades[i].1);
+            return previous + (start - previous) / 2.0;
+        }
+        time
+    }
+}
+
+fn fade_windows(
+    tracks: &[Track],
+    duration: f64,
+    fade: f64,
+) -> Vec<(f64, f64)> {
+    let fade = fade.min(duration / 4.0);
+    let mut windows = Vec::new();
+    for span in tracks.iter().flat_map(|track| &track.spans) {
+        for edge in [span.start, span.end] {
+            if edge.is_finite() {
+                let start = (edge - fade).max(0.0);
+                let end = (edge + fade).min(duration);
+                if start <= end {
+                    windows.push((start, end));
+                }
+            }
+        }
+    }
+    windows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut count = 0;
+    for index in 0..windows.len() {
+        let (start, end) = windows[index];
+        if count > 0 && start <= windows[count - 1].1 {
+            windows[count - 1].1 = windows[count - 1].1.max(end);
+        } else {
+            windows[count] = (start, end);
+            count += 1;
+        }
+    }
+    windows.truncate(count);
+    windows.shrink_to_fit();
+    windows
 }
 
 fn timed_presence(
@@ -483,6 +541,23 @@ struct Track {
     text: Option<scenery_2d::Id<scenery_2d::Text>>,
 }
 
+impl Track {
+    fn hide(&self, world: &mut scenery_2d::World) {
+        for id in [
+            self.grid.map(NodeId::from),
+            self.mark.map(NodeId::from),
+            self.text.map(NodeId::from),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if world.active(id) == Some(&true) {
+                world.set_active(id, false);
+            }
+        }
+    }
+}
+
 impl<S, M> Insert<Scene<M>> for AnimatedAxis<S, M>
 where
     S: Scale + Clone + PartialEq + Send + Sync + 'static,
@@ -513,38 +588,77 @@ where
         }
         let planned: Arc<OnceLock<PlannedTicks>> =
             Arc::new(OnceLock::new());
+        let clock_plan = planned.clone();
+        let clock = crate::computed(scene.time(), move |time| {
+            clock_plan.get().map_or(time.as_secs_f64(), |plan| {
+                plan.fade_time(time.as_secs_f64())
+            })
+        });
+        let clock_slot = scene.register_computed(&clock);
         let output = planned.clone();
         let source = self.source.clone();
         let axis = self.axis.clone();
         let fade = self.fade.as_secs_f64();
         let density = self.density;
         let look = self.look;
+        let mut visible = Vec::new();
+        let mut active = None;
         scene.bind_world(
             vec![BindingDependency::object::<_, scenery_2d::Group>(
                 root.id(),
             )],
-            (&source, scene.time()),
+            (&source, &clock),
             move |world, (scale, time)| {
                 let Some(plan) = output.get() else { return };
                 let world = world.model_mut().canvas_mut();
-                for track in &plan.tracks {
+                visible.resize(plan.tracks.len(), false);
+                let active = active.get_or_insert_with(|| {
+                    ActiveTicks::new(
+                        &plan.tracks,
+                        plan.duration,
+                        fade,
+                    )
+                });
+                active.update(time, |index| {
+                    if visible[index] {
+                        plan.tracks[index].hide(world);
+                        visible[index] = false;
+                    }
+                });
+                for &index in active.indices() {
+                    let track = &plan.tracks[index];
+                    let was_visible = &mut visible[index];
+                    let mut presence = timed_presence(
+                        &track.spans,
+                        time,
+                        plan.duration,
+                        fade,
+                    );
+                    if presence == 0.0 {
+                        if *was_visible {
+                            track.hide(world);
+                            *was_visible = false;
+                        }
+                        continue;
+                    }
                     let along = scale.map(track.value);
                     let spacing = (scale
                         .map(track.value + track.level)
                         - along)
                         .abs();
-                    let mut presence = timed_presence(
-                        &track.spans,
-                        time.as_secs_f64(),
-                        plan.duration,
-                        fade,
-                    );
                     if let Some((hidden, visible)) = density {
                         presence *= smooth(
                             (spacing - hidden) / (visible - hidden),
                         );
                     }
-                    let active = presence > 0.0;
+                    if presence == 0.0 {
+                        if *was_visible {
+                            track.hide(world);
+                            *was_visible = false;
+                        }
+                        continue;
+                    }
+                    *was_visible = true;
                     let style = look(Tick {
                         value: track.value,
                         label: &track.label,
@@ -567,7 +681,7 @@ where
                         ),
                     ] {
                         if let Some(id) = id {
-                            let visible = active && opacity > 0.0;
+                            let visible = opacity > 0.0;
                             if world.active(id) != Some(&visible) {
                                 world.set_active(id, visible);
                             }
@@ -590,36 +704,33 @@ where
                                 .position = position;
                         }
                     }
-                    if active {
-                        for id in [track.grid, track.mark]
-                            .into_iter()
-                            .flatten()
-                        {
-                            if world.active(id) == Some(&true)
-                                && world.get(id).is_some_and(|path| {
-                                    path.stroke != style.grid
-                                        || path.stroke_width
-                                            != style.width
-                                })
-                            {
-                                let path = world
-                                    .get_mut(id)
-                                    .expect("tick exists");
-                                path.stroke = style.grid;
-                                path.stroke_width = style.width;
-                            }
-                        }
-                        if let Some(id) = track.text
-                            && world.active(id) == Some(&true)
-                            && world.get(id).is_some_and(|text| {
-                                text.fill != style.label
+                    for id in
+                        [track.grid, track.mark].into_iter().flatten()
+                    {
+                        if world.active(id) == Some(&true)
+                            && world.get(id).is_some_and(|path| {
+                                path.stroke != style.grid
+                                    || path.stroke_width
+                                        != style.width
                             })
                         {
-                            world
+                            let path = world
                                 .get_mut(id)
-                                .expect("tick exists")
-                                .fill = style.label;
+                                .expect("tick exists");
+                            path.stroke = style.grid;
+                            path.stroke_width = style.width;
                         }
+                    }
+                    if let Some(id) = track.text
+                        && world.active(id) == Some(&true)
+                        && world.get(id).is_some_and(|text| {
+                            text.fill != style.label
+                        })
+                    {
+                        world
+                            .get_mut(id)
+                            .expect("tick exists")
+                            .fill = style.label;
                     }
                 }
             },
@@ -630,7 +741,7 @@ where
         let margin = self.margin;
         let family = self.family;
         let label_style = self.label_style;
-        scene.plan_source(source, move |model, samples| {
+        scene.plan_source(source, move |compiled, samples| {
             let duration = samples
                 .last()
                 .map_or(0.0, |(time, _)| time.as_secs_f64());
@@ -727,7 +838,7 @@ where
                 previous = current;
                 previous_scale = Some(scale);
             }
-            let world = model.canvas_mut();
+            let world = compiled.model_mut().canvas_mut();
             if density.is_some() {
                 // Density is a function of the current scale, with one stable,
                 // coarsest label per value when formats change along the path.
@@ -802,8 +913,16 @@ where
                 ));
             }
             world.update();
+            let fades = fade_windows(&tracks, duration, fade);
+            if fades.is_empty() {
+                compiled.stop_clock(clock_slot);
+            }
             planned
-                .set(PlannedTicks { tracks, duration })
+                .set(PlannedTicks {
+                    tracks,
+                    duration,
+                    fades,
+                })
                 .expect("axis is planned once");
         });
         root
@@ -963,8 +1082,7 @@ mod tests {
                     .expect("observer")
                     .iter()
                     .find(|(tick, _)| *tick == value)
-                    .expect("the exiting tick is retained")
-                    .1
+                    .map_or(0.0, |(_, presence)| *presence)
             };
             let early = observe(0.5, 20.0);
             let fading = observe(0.7, 20.0);
@@ -994,6 +1112,195 @@ mod tests {
                 observe(0.7, 20.0),
                 fading,
                 "seeking must reproduce the fade"
+            );
+        }
+    }
+
+    #[test]
+    fn static_axes_plan_once_and_do_not_wake_for_unrelated_animation()
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let formats = Arc::new(AtomicUsize::new(0));
+        let styles = Arc::new(AtomicUsize::new(0));
+        let format_count = formats.clone();
+        let style_count = styles.clone();
+        let fixed = signal(100.0);
+        let source = fixed
+            .map(|high| high)
+            .map(|high| Linear::new((0.0, high), (0.0, 400.0)));
+        let mut scene = CanvasScene::new();
+        scene.add(
+            Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Bottom,
+            )
+            .follow(&source)
+            .format_with(move |scale, _| {
+                format_count.fetch_add(1, Ordering::Relaxed);
+                scale.default_format()
+            })
+            .look(move |tick| {
+                style_count.fetch_add(1, Ordering::Relaxed);
+                TickLook::new().opacity(tick.presence)
+            }),
+        );
+        let dot = scene.add(super::super::Circle::new(2.0));
+        let mut compiled =
+            scene.compile([dot.position_x().to(100.0).over(s(3))]);
+        assert_eq!(
+            formats.load(Ordering::Relaxed),
+            1,
+            "a constant computed scale needs one planning sample"
+        );
+        styles.store(0, Ordering::Relaxed);
+        for time in [0.5, 2.0, 1.0, 3.0, 0.0] {
+            compiled.sample(Duration::from_secs_f64(time));
+        }
+        assert_eq!(
+            styles.load(Ordering::Relaxed),
+            0,
+            "static ticks must not update with scene time"
+        );
+    }
+
+    #[test]
+    fn planning_follows_bound_properties_and_time_dependencies() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        for time_driven in [false, true] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let output = calls.clone();
+            let left = signal(0.0);
+            let mut scene = CanvasScene::new();
+            let root = scene.add(
+                Group::new()
+                    .position(left.map(|x| Point::new(x, 0.0))),
+            );
+            let source = if time_driven {
+                crate::computed(scene.time(), |time| {
+                    Linear::new(
+                        (0.0, 100.0 + time.as_secs_f64()),
+                        (0.0, 400.0),
+                    )
+                })
+            } else {
+                root.position_x().map(|left| {
+                    Linear::new((left, left + 100.0), (0.0, 400.0))
+                })
+            };
+            scene.add(
+                Axis::new(
+                    Linear::new((0.0, 100.0), (0.0, 400.0)),
+                    Side::Bottom,
+                )
+                .follow(&source)
+                .format_with(move |scale, _| {
+                    output.fetch_add(1, Ordering::Relaxed);
+                    scale.default_format()
+                }),
+            );
+            scene.compile([
+                left.to(50.0).over(s(1)),
+                wait(s(1)),
+                left.to(0.0).over(s(1)),
+            ]);
+            assert!(
+                calls.load(Ordering::Relaxed) > 1,
+                "time_driven={time_driven}: indirect animation must not be classified as static"
+            );
+        }
+    }
+
+    #[test]
+    fn tick_updates_sleep_during_holds_and_resume_when_seeking() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let output = calls.clone();
+        let left = signal(0.0);
+        let source = left.map(|left| {
+            Linear::new((left, left + 100.0), (0.0, 400.0))
+        });
+        let mut scene = CanvasScene::new();
+        scene.add(
+            Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Bottom,
+            )
+            .follow(&source)
+            .look(move |tick| {
+                assert!(
+                    tick.presence > 0.0,
+                    "inactive ticks need no styling"
+                );
+                output.fetch_add(1, Ordering::Relaxed);
+                TickLook::new().opacity(tick.presence)
+            }),
+        );
+        let mut compiled = scene.compile([
+            left.to(50.0).over(s(1)).ease(ease::linear),
+            wait(s(4)),
+            left.to(0.0).over(s(1)).ease(ease::linear),
+        ]);
+        compiled.sample(s(1));
+        calls.store(0, Ordering::Relaxed);
+        compiled.sample(Duration::from_secs_f64(1.1));
+        assert!(
+            calls.load(Ordering::Relaxed) > 0,
+            "fades keep running after the scale stops"
+        );
+        compiled.sample(s(2));
+        calls.store(0, Ordering::Relaxed);
+        for time in [2.1, 3.0, 4.0, 2.5] {
+            compiled.sample(Duration::from_secs_f64(time));
+        }
+        assert_eq!(
+            calls.load(Ordering::Relaxed),
+            0,
+            "held scales and settled fades do no tick work"
+        );
+        compiled.sample(Duration::from_secs_f64(0.5));
+        assert!(
+            calls.load(Ordering::Relaxed) > 0,
+            "seeking into a zoom wakes visible ticks"
+        );
+    }
+
+    #[test]
+    fn zero_duration_fades_switch_tick_keys_and_seek_backwards() {
+        let left = signal(0.0);
+        let source = left.map(|left| {
+            Linear::new((left, left + 100.0), (0.0, 400.0))
+        });
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let output = seen.clone();
+        let mut scene = CanvasScene::new();
+        scene.add(
+            Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Bottom,
+            )
+            .ticks(5.0)
+            .follow(&source)
+            .fade(Duration::ZERO)
+            .look(move |tick| {
+                output.lock().expect("observer").push(tick.value);
+                TickLook::new().opacity(tick.presence)
+            }),
+        );
+        let mut compiled = scene
+            .compile([left.to(50.0).over(s(2)).ease(ease::linear)]);
+        for (time, exiting, entering) in [
+            (0.5, true, false),
+            (0.9, false, true),
+            (0.5, true, false),
+        ] {
+            seen.lock().expect("observer").clear();
+            compiled.sample(Duration::from_secs_f64(time));
+            let values = seen.lock().expect("observer");
+            assert_eq!(values.contains(&20.0), exiting, "at {time}");
+            assert_eq!(
+                values.contains(&120.0),
+                entering,
+                "at {time}"
             );
         }
     }

@@ -600,18 +600,31 @@ impl<M: 'static> Scene<M> {
         self.bindings.bind_mut(targets, source, write);
     }
 
+    pub(crate) fn register_computed<
+        T: Clone + PartialEq + ThreadSafe,
+    >(
+        &mut self,
+        source: &crate::Computed<World<M>, T>,
+    ) -> crate::bindings::ComputedSlot<T> {
+        source.register(&mut self.world, &mut self.bindings)
+    }
+
     // Plan retained objects from the actual baked timeline, including easing,
     // holds and springs. Ordinary scenes keep the single-sample compile path.
-    pub(crate) fn plan_source<S, F>(&mut self, source: S, finish: F)
-    where
-        S: Source<World<M>>,
-        F: FnOnce(&mut M, Vec<(Duration, S::Value)>) + ThreadSafe,
+    pub(crate) fn plan_source<T, F>(
+        &mut self,
+        source: crate::Computed<World<M>, T>,
+        finish: F,
+    ) where
+        T: Clone + PartialEq + ThreadSafe,
+        F: FnOnce(&mut CompiledScene<M>, Vec<(Duration, T)>)
+            + ThreadSafe,
     {
-        let source =
-            source.register(&mut self.world, &mut self.bindings);
+        let source = self.register_computed(&source);
         self.planning.push(Box::new(move |compiled| {
             let duration = compiled.duration();
-            let steps = if duration.is_zero() { 0 } else { (duration.as_secs_f64() * 120.0).ceil().clamp(120.0, 2400.0) as u32 };
+            let constant = compiled.bindings.is_constant(source);
+            let steps = if constant || duration.is_zero() { 0 } else { (duration.as_secs_f64() * 120.0).ceil().clamp(120.0, 2400.0) as u32 };
             let mut samples = Vec::with_capacity(steps as usize + 1);
             for index in 0..=steps {
                 let time = if steps == 0 { Duration::ZERO } else { duration.mul_f64(f64::from(index) / f64::from(steps)) };
@@ -620,7 +633,7 @@ impl<M: 'static> Scene<M> {
                     .expect("planning source was validated with the scene's bindings");
                 samples.push((time, value));
             }
-            finish(compiled.model_mut(), samples);
+            finish(compiled, samples);
         }));
     }
     /// Like [`bind`](Self::bind), but `write` gets mutable access to whole
@@ -883,6 +896,13 @@ where
 }
 
 impl<M: 'static> CompiledScene<M> {
+    pub(crate) fn stop_clock<T>(
+        &mut self,
+        source: crate::bindings::ComputedSlot<T>,
+    ) {
+        self.bindings.stop_clock(source);
+    }
+
     /// The world as last sampled, including signal values and time.
     pub fn world(&self) -> &World<M> {
         &self.world

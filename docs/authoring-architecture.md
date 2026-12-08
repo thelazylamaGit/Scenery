@@ -35,6 +35,15 @@ existing compilation cache during baking, before sampling or planning begins.
 Legend metadata and ordinary legend components are public so
 project-specific helpers need no crate-private chart access.
 
+Axis planning queries the prepared binding graph for constant computed sources;
+that query and its temporary flags exist only during compilation. Constant
+scales plan once. Axes use an ordinary cached computed fade clock whose output
+is stable between fades, so held scales do not wake tick updates. Clocks with
+no transitions are removed from the time-wakeup list. A private index of baked
+tick lifetimes maintains the candidate set in either seek direction, without
+changing core timeline evaluation. This does not add general scene-visibility
+culling to bindings. See [measurements](chart-retained-performance.md).
+
 | Crate | Responsibility and boundary |
 | --- | --- |
 | [`motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/README.md) | Typed actions, timelines, ordering, baking and sampling; independent of graphics/windowing. |

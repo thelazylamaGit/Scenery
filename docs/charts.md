@@ -520,3 +520,19 @@ fades start at arrival. Spacing-based density uses the same retained span
 storage for bounds visits. Sampling deactivates ticks at zero presence. No
 playback-triggered actions or new public settings are involved. The regression
 covers timed/density modes, entry/exit, retained node counts and backward seeks.
+
+
+### Retained axis work
+
+Done (2026-12-08): dependency-proven static scales plan from one sample. A
+cached computed fade clock stops tick work during holds and is disconnected
+from time when there are no transitions. A private retained candidate index
+uses the existing baked lifetimes, merges overlapping fade visits and updates
+its set when a boundary is crossed, including backward seeks. Zero-presence
+ticks skip mapping, styling and object writes; departure deactivates them once.
+No public configuration or alternate animation evaluator was introduced.
+
+Tests cover static computations, indirect bound properties, time-driven scales,
+returning zooms, fades after scale motion stops, zero-duration fades, holds,
+overlapping visits and storage capacity during seeks. Instruction measurements
+and compilation/storage tradeoffs are in [chart-retained-performance.md](chart-retained-performance.md).

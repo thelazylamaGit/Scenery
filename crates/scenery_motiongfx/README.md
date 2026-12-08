@@ -16,12 +16,18 @@ plotting and explicit tick spacing API.
 geometry through `bind_mut`, using the series' visible window. An axis's
 `.follow(&scale)` produces an `AnimatedAxis` that can be added directly.
 Compilation samples the existing baked timeline to discover tick keys and
-their lifetimes; playback changes retained nodes' positions and opacity.
+their lifetimes; a dependency-proven constant scale needs only one sample.
+Playback changes retained nodes' positions and opacity only when their inputs
+change or a planned fade is running. Static axes stop their clock; held axes
+skip tick updates. A retained lifetime index visits candidate ticks and
+deactivates departing ticks once, without scanning every retained tick.
+The index reserves playback storage during compilation.
 Labels keep their font size and strokes keep their width. `.look(..)` uses
 a tick's presence, level and spacing to style it with `TickLook`; `.density`
 can select spacing-based presence instead of timed density fades. Bounds exits
 finish their planned fade before departure; bounds entries fade in after arrival.
 Ticks become inactive at zero presence, without a separate position cutoff.
+See [retained chart measurements](../../docs/chart-retained-performance.md).
 Fixed `Plot` and
 `Axis` parts retain their existing construction path.
 
