@@ -463,3 +463,43 @@ fn fitted_zoom_without_coverage_returns_a_compile_error() {
         assert_eq!(fit.range(), range);
     }
 }
+
+#[test]
+fn settled_fitted_zoom_survives_backward_domain_seeks() {
+    let mut scene = Scene::new();
+    let chart = scene
+        .add(LineChart::new(observations()).fit_y_from(0.0, 0.13));
+    let mut compiled = scene.compile([
+        all([
+            chart.view().x_domain().to(0.0..75.0),
+            chart.view().y_domain().to(0.0..60.0),
+        ])
+        .over(ms(1000)),
+        chart.zoom_to(25.0..50.0).over(ms(1000)),
+        wait(ms(1000)),
+        all([
+            chart.view().x_domain().to(chart.full_range()),
+            chart.view().y_domain().to(0.0..60.0),
+        ])
+        .over(ms(1000)),
+        wait(ms(1000)),
+    ]);
+    compiled.sample(ms(2500));
+    let expected = compiled[chart.view().domains()].clone();
+    let geometry =
+        compiled.model()[chart.series[0].line.id()].geometry.clone();
+    compiled.sample(ms(5000));
+    compiled.sample(ms(2500));
+    assert_eq!(
+        compiled[chart.view().x_domain()],
+        expected.x_domain()
+    );
+    assert_eq!(
+        compiled[chart.view().y_domain()],
+        expected.y_domain()
+    );
+    assert_eq!(
+        compiled.model()[chart.series[0].line.id()].geometry,
+        geometry
+    );
+}
