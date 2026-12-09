@@ -1,6 +1,158 @@
 //! [`Series`]: samples in order of x, and the parts of them a plot shows.
 
 use kurbo::Point;
+use std::sync::Arc;
+
+fn interpolate_y(a: Point, b: Point, x: f64) -> f64 {
+    if a.x == b.x || x >= b.x {
+        b.y
+    } else if x <= a.x {
+        a.y
+    } else {
+        a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+    }
+}
+
+/// Shared ordered samples validated once, for repeated arbitrary-x queries.
+#[derive(Clone, Debug)]
+pub struct SeriesSampler {
+    points: Arc<[Point]>,
+}
+
+impl SeriesSampler {
+    /// Share `points` and check their order once.
+    ///
+    /// # Panics
+    /// If samples are nonfinite or not in nondecreasing x order.
+    #[track_caller]
+    pub fn new(points: impl Into<Arc<[Point]>>) -> Self {
+        let points = points.into();
+        assert!(
+            points.iter().all(|p| p.x.is_finite() && p.y.is_finite()),
+            "sample coordinates must be finite"
+        );
+        let _ = Series::new(&points);
+        Self { points }
+    }
+
+    /// The shared observations, in x order.
+    pub fn points(&self) -> &[Point] {
+        &self.points
+    }
+
+    /// Borrow the validated data for window, extent and decimation queries.
+    pub fn as_series(&self) -> Series<'_> {
+        Series {
+            points: &self.points,
+        }
+    }
+
+    /// The piecewise-linear point at `x`, clamped to the data's ends.
+    ///
+    /// Returns `None` for empty data or a nonfinite query.
+    pub fn point_at(&self, x: f64) -> Option<Point> {
+        let (first, last) =
+            (self.points.first()?, self.points.last()?);
+        if !x.is_finite() {
+            return None;
+        }
+        let x = x.clamp(first.x, last.x);
+        Some(Point::new(x, self.as_series().y_at(x)?))
+    }
+
+    /// Prepare the highest value revealed through any x, including between samples.
+    pub fn prefix_maximum(&self) -> PrefixMaximum {
+        let mut maximum = f64::NEG_INFINITY;
+        let maxima = self
+            .points
+            .iter()
+            .map(|p| {
+                maximum = maximum.max(p.y);
+                maximum
+            })
+            .collect();
+        PrefixMaximum {
+            series: self.clone(),
+            maxima,
+        }
+    }
+}
+
+impl From<SeriesSampler> for Arc<[Point]> {
+    fn from(series: SeriesSampler) -> Self {
+        series.points
+    }
+}
+
+/// A prepared running high, queried in either direction without scanning history.
+#[derive(Clone, Debug)]
+pub struct PrefixMaximum {
+    series: SeriesSampler,
+    maxima: Box<[f64]>,
+}
+
+impl PrefixMaximum {
+    /// The maximum at or before `x`, including its interpolated price.
+    ///
+    /// Returns `None` before the first observation, for empty data or a
+    /// nonfinite query. Queries take logarithmic time and allocate nothing.
+    pub fn at(&self, x: f64) -> Option<f64> {
+        let points = &self.series.points;
+        if !x.is_finite() || x < points.first()?.x {
+            return None;
+        }
+        let after = points.partition_point(|p| p.x <= x);
+        let a = points[after - 1];
+        let b = points.get(after).copied().unwrap_or(a);
+        Some(self.maxima[after - 1].max(interpolate_y(a, b, x)))
+    }
+}
+
+#[cfg(test)]
+mod sampler_tests {
+    use super::*;
+
+    #[test]
+    fn prepared_queries_interpolate_without_anticipating_peaks_and_support_reverse_order()
+     {
+        let sampler = SeriesSampler::new(
+            [(0.0, 2.0), (10.0, 10.0), (20.0, 3.0), (30.0, 20.0)]
+                .map(Point::from),
+        );
+        let maximum = sampler.prefix_maximum();
+        for (x, expected) in [
+            (30.0, 20.0),
+            (22.0, 10.0),
+            (5.0, 6.0),
+            (25.0, 11.5),
+            (0.0, 2.0),
+            (100.0, 20.0),
+        ] {
+            assert_eq!(maximum.at(x), Some(expected));
+        }
+        assert_eq!(maximum.at(-1.0), None);
+        assert_eq!(sampler.point_at(5.0), Some(Point::new(5.0, 6.0)));
+        assert_eq!(
+            sampler.point_at(100.0),
+            Some(Point::new(30.0, 20.0))
+        );
+        assert_eq!(sampler.point_at(f64::NAN), None);
+        let empty = SeriesSampler::new([]);
+        assert_eq!(empty.point_at(0.0), None);
+        assert_eq!(empty.prefix_maximum().at(0.0), None);
+    }
+
+    #[test]
+    fn duplicate_x_values_contribute_every_peak() {
+        let sampler = SeriesSampler::new(
+            [(0.0, 2.0), (10.0, 15.0), (10.0, 3.0), (20.0, 4.0)]
+                .map(Point::from),
+        );
+        let maximum = sampler.prefix_maximum();
+        assert_eq!(maximum.at(10.0), Some(15.0));
+        assert_eq!(maximum.at(15.0), Some(15.0));
+    }
+}
 
 /// A piecewise-linear upper bound over several ordered series.
 ///
@@ -95,13 +247,7 @@ impl<'a> Series<'a> {
         let b =
             self.points.get(after).or_else(|| self.points.last())?;
         let a = self.points[after.saturating_sub(1)];
-        Some(if a.x == b.x || x >= b.x {
-            b.y
-        } else if x <= a.x {
-            a.y
-        } else {
-            a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
-        })
+        Some(interpolate_y(a, *b, x))
     }
 
     /// The samples from `range.0` to `range.1` (in increasing x), with an

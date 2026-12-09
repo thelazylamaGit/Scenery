@@ -558,6 +558,9 @@ pub trait Scale {
     /// The position of `value`.
     fn map(&self, value: f64) -> f64;
 
+    /// The data value at `position`, extrapolating beyond the range.
+    fn invert(&self, position: f64) -> f64;
+
     /// The positions it maps onto.
     fn range(&self) -> (f64, f64);
 
@@ -603,6 +606,8 @@ macro_rules! linear_like {
                 Self::map(self, value)
             }
 
+    fn invert(&self, position: f64) -> f64 { Self::invert(self, position) }
+
             fn range(&self) -> (f64, f64) {
                 self.range
             }
@@ -639,6 +644,10 @@ impl Scale for Log {
 
     fn map(&self, value: f64) -> f64 {
         Self::map(self, value)
+    }
+
+    fn invert(&self, position: f64) -> f64 {
+        Self::invert(self, position)
     }
 
     fn range(&self) -> (f64, f64) {

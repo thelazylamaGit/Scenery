@@ -40,7 +40,9 @@ pub use time::{Time, TimeFormat};
 
 pub use format::NumberFormat;
 pub use scale::{Linear, Log, LogLabels, Pow, Scale};
-pub use series::{Series, upper_envelope};
+pub use series::{
+    PrefixMaximum, Series, SeriesSampler, upper_envelope,
+};
 pub use shape::{AreaPoint, Curve, Lines};
 pub use ticks::{nice, tick_increment, tick_step, ticks};
 pub use zoom::{

@@ -215,6 +215,10 @@ impl Scale for Time {
     fn map(&self, value: f64) -> f64 {
         Self::map(self, value)
     }
+
+    fn invert(&self, position: f64) -> f64 {
+        Self::invert(self, position)
+    }
     fn range(&self) -> (f64, f64) {
         Self::range(self)
     }

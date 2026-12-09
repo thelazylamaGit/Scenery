@@ -10,7 +10,7 @@ rendered paths or requiring matching sample times.
 
 - `Linear`, `Pow` (and `Pow::sqrt`) and `Log` scales map a domain onto a
   range and back, widen it to round values (`nice`) and pick round ticks.
-  `Scale` lets an axis use any of them for mapping, ticks and labels,
+  `Scale` lets an axis use any of them for mapping, inversion, ticks and labels,
   with each scale choosing its default format and tick precision.
 - `ticks`, `tick_increment`, `tick_step` and `nice` are D3's algorithms on
   their own, including fractional tick counts and exact decimal steps.
@@ -22,6 +22,11 @@ rendered paths or requiring matching sample times.
   them needs: the window over an x range with interpolated ends (an
   iterator straight into `Lines`), values between samples, the extent a y
   axis fits, and M4 decimation for series far longer than the plot is wide.
+- `SeriesSampler` shares finite ordered data validated once, interpolates a
+  point at any x and exposes a borrowed `Series` for the other queries.
+  `prefix_maximum()` prepares a `PrefixMaximum`: running-high queries include
+  the interpolated current value, take logarithmic time and work in any seek
+  order. Only users of that statistic allocate its table.
 - `NumberFormat` writes labels: fixed decimals, percentages or SI prefixes,
   with a currency symbol, thousands grouping and trimmed zeros. A scale's
   `tick_format` fills in the precision its ticks need, as D3's does.
