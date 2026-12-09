@@ -29,6 +29,10 @@ plot/axis tools into ordinary groups, paths and text and returns typed handles.
 Its reveal cutoff and view domains are regular animation properties; contextual
 zoom lowers to the existing timeline, with positive-height fitting prepared at
 bake time. `ChartView` can be registered independently for custom visualisations.
+Following is another prepared view transition, timed together with the ordinary
+reveal property. It uses two core actions independent of sample count and
+hands control to later domain or zoom actions without permanent bindings.
+Series sampling and prefix-maximum queries remain in scenery_chart.
 Domains use standard Rust ranges. Upper-envelope and fitting calculations stay
 in `scenery_chart`. Fallible target preparation collects diagnostics through the
 existing compilation cache during baking, before sampling or planning begins.

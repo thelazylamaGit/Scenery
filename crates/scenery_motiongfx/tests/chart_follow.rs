@@ -1,0 +1,286 @@
+use motiongfx::prelude::{ease, ms};
+use scenery_motiongfx::canvas::{prelude::*, scale};
+
+fn data() -> [Point; 5] {
+    [
+        (0.0, 2.0),
+        (25.0, 12.0),
+        (50.0, 50.0),
+        (75.0, 8.0),
+        (100.0, 5.0),
+    ]
+    .map(Point::from)
+}
+
+fn close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() < 1e-6,
+        "{actual} != {expected}"
+    );
+}
+
+#[test]
+fn easing_drives_the_complete_traversal_and_the_sampled_tip() {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(data())
+            .x_domain(0.0..25.0)
+            .y_domain(0.0..60.0)
+            .reveal(0.0),
+    );
+    let head = chart.series[0].point_at(chart.reveal());
+    let tip = scene.add_to(
+        chart.root,
+        Circle::new(3.0).position(computed(
+            (&head, chart.plot()),
+            |(point, plot)| plot.point(point.x, point.y),
+        )),
+    );
+    let mut compiled = scene.compile([chart
+        .follow()
+        .to(100.0)
+        .over(ms(1000))
+        .ease(ease::cubic::ease_in_out)]);
+    compiled.sample(ms(250));
+    close(compiled[chart.reveal()], 6.25);
+    assert_eq!(compiled[chart.view().x_domain()], 0.0..25.0);
+    compiled.sample(ms(500));
+    close(compiled[chart.reveal()], 50.0);
+    assert_eq!(compiled[chart.view().x_domain()], 25.0..50.0);
+    assert_eq!(compiled[chart.view().y_domain()], 0.0..60.0);
+    let expected = compiled[tip.position()];
+    compiled.sample(ms(1000));
+    assert_eq!(compiled[chart.view().x_domain()], 75.0..100.0);
+    compiled.sample(ms(500));
+    assert_eq!(compiled[tip.position()], expected);
+}
+
+#[test]
+fn partial_starts_resume_then_handoff_to_zoom_and_reproduce_shuffled_seeks()
+ {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(data())
+            .x_domain(0.0..25.0)
+            .reveal(10.0)
+            .fit_y(0.0, 0.1),
+    );
+    let mut compiled = scene.compile([
+        chart
+            .follow()
+            .fit_y(0.0, 0.1)
+            .to(50.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+        wait(ms(200)),
+        chart
+            .follow()
+            .fit_y(0.0, 0.1)
+            .to(100.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+        wait(ms(200)),
+        chart.zoom_to(20.0..40.0).over(ms(1000)).ease(ease::linear),
+        wait(ms(200)),
+        all([
+            chart.view().x_domain().to(0.0..100.0),
+            chart.view().y_domain().to(0.0..60.0),
+        ])
+        .over(ms(1000)),
+    ]);
+    let times = [0, 500, 1100, 1700, 2300, 2900, 3500, 4600];
+    let snapshots = times.map(|time| {
+        compiled.sample(ms(time));
+        (
+            compiled[chart.reveal()],
+            compiled[chart.view().x_domain()].clone(),
+            compiled[chart.view().y_domain()].clone(),
+            compiled.model()[chart.series[0].line.id()]
+                .geometry
+                .clone(),
+        )
+    });
+    for index in [7, 6, 5, 4, 3, 2, 1, 0, 4, 2, 7, 1, 6, 3] {
+        compiled.sample(ms(times[index]));
+        let expected = &snapshots[index];
+        assert_eq!(compiled[chart.reveal()], expected.0);
+        assert_eq!(compiled[chart.view().x_domain()], expected.1);
+        assert_eq!(compiled[chart.view().y_domain()], expected.2);
+        assert_eq!(
+            compiled.model()[chart.series[0].line.id()].geometry,
+            expected.3
+        );
+    }
+}
+
+#[test]
+fn explicit_reverse_follows_the_left_edge_and_back_retraces_the_original_path()
+ {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(data()).x_domain(75.0..100.0).reveal(100.0),
+    );
+    let mut compiled = scene.compile([chart
+        .follow()
+        .to(0.0)
+        .over(ms(1000))
+        .ease(ease::linear)
+        .back()
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    for (time, expected) in [
+        (250, 75.0..100.0),
+        (500, 50.0..75.0),
+        (1000, 0.0..25.0),
+        (1500, 50.0..75.0),
+        (2000, 75.0..100.0),
+    ] {
+        compiled.sample(ms(time));
+        assert_eq!(compiled[chart.view().x_domain()], expected);
+    }
+    close(compiled[chart.reveal()], 100.0);
+}
+
+#[test]
+fn anchors_are_visual_positions_on_nonlinear_scales_too() {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(
+            [(1.0, 2.0), (10.0, 8.0), (100.0, 4.0)].map(Point::from),
+        )
+        .x_scale(scale::log())
+        .x_domain(1.0..100.0)
+        .reveal(10.0),
+    );
+    let tip = scene.add(Circle::new(1.0).position(
+        chart.plot().map(move |plot| plot.point(55.0, 0.0)),
+    ));
+    let mut compiled = scene.compile([chart
+        .follow()
+        .anchor(0.5)
+        .to(100.0)
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    compiled.sample(ms(500));
+    close(compiled[chart.reveal()], 55.0);
+    close(compiled[chart.view().x_domain()].start, 5.5);
+    close(compiled[chart.view().x_domain()].end, 550.0);
+    close(compiled[tip.position()].x, 0.0);
+}
+
+#[test]
+fn fitting_uses_all_series_and_does_not_anticipate_unrevealed_peaks()
+{
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(data())
+            .series([(0.0, 3.0), (100.0, 40.0)].map(Point::from))
+            .x_domain(0.0..25.0)
+            .y_domain(0.0..3.3)
+            .reveal(0.0),
+    );
+    let mut compiled = scene.compile([chart
+        .follow()
+        .fit_y(0.0, 0.1)
+        .to(100.0)
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    for (time, ceiling) in [
+        (0, 3.3),
+        (250, 13.475),
+        (500, 55.0),
+        (750, 55.0),
+        (1000, 55.0),
+    ] {
+        compiled.sample(ms(time));
+        close(compiled[chart.view().y_domain()].end, ceiling);
+    }
+    compiled.sample(ms(250));
+    close(compiled[chart.view().y_domain()].end, 13.475);
+}
+
+#[test]
+fn interruption_captures_the_actual_reveal_and_view() {
+    let mut scene = Scene::new();
+    let chart = scene
+        .add(LineChart::new(data()).x_domain(0.0..25.0).reveal(0.0));
+    let mut compiled = scene.compile([all([
+        chart.follow().to(100.0).over(ms(1000)).ease(ease::linear),
+        chart
+            .follow()
+            .to(0.0)
+            .over(ms(500))
+            .ease(ease::linear)
+            .delay(ms(500))
+            .interrupt(),
+    ])]);
+    for (time, cursor, domain) in [
+        (500, 50.0, 25.0..50.0),
+        (750, 25.0, 25.0..50.0),
+        (1000, 0.0, 0.0..25.0),
+        (750, 25.0, 25.0..50.0),
+    ] {
+        compiled.sample(ms(time));
+        close(compiled[chart.reveal()], cursor);
+        assert_eq!(compiled[chart.view().x_domain()], domain);
+    }
+}
+
+#[test]
+fn mismatched_anchor_is_a_compile_error_instead_of_a_jump() {
+    let mut scene = Scene::new();
+    let chart = scene
+        .add(LineChart::new(data()).x_domain(0.0..25.0).reveal(0.0));
+    let action = chart.follow().anchor(0.5).to(100.0);
+    let error = scene.try_compile([action]).unwrap_err();
+    assert!(
+        error.to_string().contains("align the starting x domain")
+    );
+}
+
+#[test]
+fn fitting_starts_continuously_from_a_different_y_domain() {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(data())
+            .x_domain(0.0..25.0)
+            .y_domain(1.0..100.0)
+            .reveal(0.0),
+    );
+    let mut compiled = scene.compile([chart
+        .follow()
+        .fit_y(0.0, 0.1)
+        .to(100.0)
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    compiled.sample(std::time::Duration::from_nanos(1));
+    close(compiled[chart.view().y_domain()].start, 1.0);
+    assert!(
+        (compiled[chart.view().y_domain()].end - 100.0).abs() < 1e-3
+    );
+    compiled.sample(ms(1000));
+    close(compiled[chart.view().y_domain()].start, 0.0);
+    close(compiled[chart.view().y_domain()].end, 55.0);
+}
+
+#[test]
+fn follow_reports_competing_reveal_bindings_and_invalid_scale_coordinates()
+ {
+    let mut scene = Scene::new();
+    let cursor = signal(0.0);
+    let chart = scene.add(
+        LineChart::new(data()).x_domain(0.0..25.0).reveal(&cursor),
+    );
+    assert!(scene.try_compile([chart.follow().to(100.0)]).is_err());
+
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new([(1.0, 2.0), (10.0, 8.0)].map(Point::from))
+            .x_scale(scale::log())
+            .x_domain(1.0..10.0)
+            .reveal(1.0),
+    );
+    let error =
+        scene.try_compile([chart.follow().to(0.0)]).unwrap_err();
+    assert!(error.to_string().contains("valid on the x scale"));
+}

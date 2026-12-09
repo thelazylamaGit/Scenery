@@ -28,7 +28,6 @@ fn build_animation() -> CompiledScene {
     scene.set_background(BACKGROUND);
     let points = nvda::prices();
     let first = points[0];
-    let head = signal(first);
     let window = date("2003-01-01") - date("1999-01-01");
     let labels = TextStyle::new().font_size(21.0).fill(MUTED);
     let footer = TextStyle::new().font_size(17.0).fill(FOOTER);
@@ -54,8 +53,8 @@ fn build_animation() -> CompiledScene {
         .x_scale(scale::time())
         .y_scale(scale::linear())
         .x_domain(first.x..(first.x + window))
-        .reveal(head.map(|point| point.x))
-        .fit_y_from(0.0, HEADROOM)
+        .reveal(first.x)
+        .fit_y(0.0, HEADROOM)
         .grid(GRID)
         .labels(&labels)
         .x_axis(|axis| axis.spacing(190.0).label_gap(22.0))
@@ -66,6 +65,7 @@ fn build_animation() -> CompiledScene {
                 .format(NumberFormat::fixed().currency("$").trim())
         }),
     );
+    let head = chart.series[0].point_at(chart.reveal());
     let full = chart.full_range();
     let focus = dates("2007-01-01", "2007-12-30");
     let date_label = TimeFormat::new("%d %b %Y")
@@ -151,29 +151,15 @@ fn build_animation() -> CompiledScene {
             .position((830.0, -478.0)),
     ));
 
-    // Keep the initial window still until the tip reaches its right edge.
-    let mut peak = first.y;
-    let follow = chain(points.windows(2).map(|pair| {
-        let previous = pair[0];
-        let current = pair[1];
-        peak = peak.max(current.y);
-        let start = (current.x - window).max(full.start);
-        let duration = s(12).mul_f64(
-            (current.x - previous.x) / (full.end - full.start),
-        );
-        all([
-            head.to(current),
-            chart.view().x_domain().to(start..(start + window)),
-            chart
-                .view()
-                .y_domain()
-                .to(0.0..(peak * (1.0 + HEADROOM))),
-        ])
-        .over(duration)
-        .ease(ease::linear)
-    }));
-
-    let ceiling = peak * (1.0 + HEADROOM);
+    let follow = chart
+        .follow()
+        .fit_y(0.0, HEADROOM)
+        .to(full.end)
+        .over(s(12))
+        .ease(ease::cubic::ease_in_out);
+    let ceiling =
+        points.iter().map(|point| point.y).fold(first.y, f64::max)
+            * (1.0 + HEADROOM);
 
     scene.compile([
         chart

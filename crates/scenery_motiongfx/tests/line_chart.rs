@@ -104,8 +104,7 @@ fn fitted_zoom_keeps_intermediate_peaks_and_does_not_jump_after_manual_y_changes
  {
     let points = observations();
     let mut scene = Scene::new();
-    let chart =
-        scene.add(LineChart::new(points).fit_y_from(0.0, 0.13));
+    let chart = scene.add(LineChart::new(points).fit_y(0.0, 0.13));
     let mut compiled = scene.compile([
         chart.zoom_to(0.0..25.0).over(ms(1000)).ease(ease::linear),
         chart.zoom_to(75.0..100.0).over(ms(1000)).ease(ease::linear),
@@ -147,7 +146,7 @@ fn multi_series_fitting_and_legends_share_names_but_not_identity() {
                 .name("Same name")
                 .stroke(Color::BLACK, 2.0),
         )
-        .fit_y_from(0.0, 0.1)
+        .fit_y(0.0, 0.1)
         .legend(
             Legend::new().labels(&TextStyle::new().font_size(23.0)),
         ),
@@ -354,7 +353,7 @@ fn fitted_and_unfitted_zooms_return_with_the_existing_back_action() {
         let mut scene = Scene::new();
         let description = LineChart::new(observations());
         let description = if fitted {
-            description.fit_y_from(0.0, 0.13)
+            description.fit_y(0.0, 0.13)
         } else {
             description
         };
@@ -431,8 +430,8 @@ fn logarithmic_area_rejects_its_zero_baseline_before_generating_geometry()
 #[test]
 fn fitted_zoom_without_coverage_returns_a_compile_error() {
     let mut scene = Scene::new();
-    let chart = scene
-        .add(LineChart::new(observations()).fit_y_from(0.0, 0.13));
+    let chart =
+        scene.add(LineChart::new(observations()).fit_y(0.0, 0.13));
     let result = scene.try_compile([
         chart.zoom_to(200.0..300.0),
         chart.zoom_to(400.0..500.0),
@@ -467,8 +466,8 @@ fn fitted_zoom_without_coverage_returns_a_compile_error() {
 #[test]
 fn settled_fitted_zoom_survives_backward_domain_seeks() {
     let mut scene = Scene::new();
-    let chart = scene
-        .add(LineChart::new(observations()).fit_y_from(0.0, 0.13));
+    let chart =
+        scene.add(LineChart::new(observations()).fit_y(0.0, 0.13));
     let mut compiled = scene.compile([
         all([
             chart.view().x_domain().to(0.0..75.0),

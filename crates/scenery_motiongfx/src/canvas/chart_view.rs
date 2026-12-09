@@ -37,11 +37,23 @@ fn bounds(range: &Range<f64>) -> (f64, f64) {
 }
 
 /// The visible data bounds of a plot, independent of its scene transform.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ChartView {
     pub(crate) x: Range<f64>,
     pub(crate) y: Range<f64>,
-    transition: Option<Arc<Transition>>,
+    pub(super) transition: Option<Arc<dyn ViewTransition>>,
+}
+
+impl PartialEq for ChartView {
+    fn eq(&self, other: &Self) -> bool {
+        self.x == other.x
+            && self.y == other.y
+            && match (&self.transition, &other.transition) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
 }
 
 impl ChartView {
@@ -98,24 +110,16 @@ pub(crate) fn interpolate_view(
 ) -> ChartView {
     let p = f64::from(t).clamp(0.0, 1.0);
     if let Some(plan) = &b.transition
-        && plan.start_x == a.x
-        && plan.start_y == a.y
+        && plan.start().x == a.x
+        && plan.start().y == a.y
     {
-        let (start, end) = plan.path.at(p);
-        let x = start..end;
-        let mut y = Range::interp(&a.y, &b.y, p as f32);
-        let fit = &plan.fit;
-        let fitted = fit.at(p);
-        let correction =
-            ((a.y.end - a.y.start) / fit.at(0.0)).powf(1.0 - p);
-        y = y.start..(y.start + fitted * correction);
-        return ChartView::new(x, y);
+        return plan.at(p);
     }
     if let Some(plan) = &a.transition
-        && plan.start_x == b.x
-        && plan.start_y == b.y
+        && plan.start().x == b.x
+        && plan.start().y == b.y
     {
-        return interpolate_view(b, a, 1.0 - t);
+        return plan.at(1.0 - p);
     }
     ChartView::new(
         Range::interp(&a.x, &b.x, t),
@@ -123,12 +127,46 @@ pub(crate) fn interpolate_view(
     )
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct Transition {
-    start_x: Range<f64>,
-    start_y: Range<f64>,
+/// One prepared transition; its immutable plan also reproduces backward samples.
+pub(super) trait ViewTransition:
+    std::fmt::Debug + Send + Sync
+{
+    fn start(&self) -> &ChartView;
+    fn at(&self, progress: f64) -> ChartView;
+}
+
+#[derive(Debug)]
+struct ZoomTransition {
+    start: ChartView,
+    end_y: Range<f64>,
     path: ZoomPath,
     fit: PriceCeiling,
+}
+impl ViewTransition for ZoomTransition {
+    fn start(&self) -> &ChartView {
+        &self.start
+    }
+    fn at(&self, p: f64) -> ChartView {
+        let (start, end) = self.path.at(p);
+        let y = Range::interp(&self.start.y, &self.end_y, p as f32);
+        let correction = ((self.start.y.end - self.start.y.start)
+            / self.fit.at(0.0))
+        .powf(1.0 - p);
+        ChartView::new(
+            start..end,
+            y.start..(y.start + self.fit.at(p) * correction),
+        )
+    }
+}
+
+#[track_caller]
+pub(super) fn validate_fit(baseline: f64, headroom: f64) {
+    assert!(
+        baseline.is_finite()
+            && headroom.is_finite()
+            && headroom >= 0.0,
+        "fitting needs a finite baseline and nonnegative headroom"
+    );
 }
 
 /// Animatable domains of one chart; changing these does not scale its labels.
@@ -249,10 +287,13 @@ impl<M: Model2d> Step<M> for Zoom {
                     ..(fitting.baseline + fit.at(1.0));
                 Ok::<_, ChartFitError>(ChartView {
                     x: target.clone(),
-                    y,
-                    transition: Some(Arc::new(Transition {
-                        start_x: start.x.clone(),
-                        start_y: start.y.clone(),
+                    y: y.clone(),
+                    transition: Some(Arc::new(ZoomTransition {
+                        start: ChartView::new(
+                            start.x.clone(),
+                            start.y.clone(),
+                        ),
+                        end_y: y,
                         path,
                         fit,
                     })),

@@ -1,8 +1,11 @@
 //! Multi-series charts composed from existing plot parts and animation properties.
 mod axis;
+mod follow;
+pub use follow::{ChartFollowError, Follow};
 mod series;
 use super::chart_view::{
-    ChartView, ChartViewHandle, FitData, Zoom, validate_range,
+    ChartView, ChartViewHandle, FitData, Zoom, validate_fit,
+    validate_range,
 };
 use super::{
     AnimatedPlot, Color, Component, Group, Handle, Legend,
@@ -184,17 +187,8 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> LineChart<X, Y, M> {
     /// If baseline is nonfinite, headroom is negative/nonfinite, or observations
     /// are not above baseline. Explicit y domains and fitting are alternatives.
     #[track_caller]
-    pub fn fit_y_from(
-        mut self,
-        baseline: f64,
-        headroom: f64,
-    ) -> Self {
-        assert!(
-            baseline.is_finite()
-                && headroom.is_finite()
-                && headroom >= 0.0,
-            "fitting needs a finite baseline and nonnegative headroom"
-        );
+    pub fn fit_y(mut self, baseline: f64, headroom: f64) -> Self {
+        validate_fit(baseline, headroom);
         self.config.fit = Some((baseline, headroom));
         self
     }
@@ -270,6 +264,7 @@ pub struct LineChartHandle<
     reveal: Property<SignalId, f64, f64>,
     full: Range<f64>,
     fit: Option<FitData>,
+    x: X,
     plot: crate::Computed<crate::World<M>, Plot<X, Y>>,
 }
 impl<X: PlotScale, Y: PlotScale, M: Model2d>
@@ -297,9 +292,29 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d>
     pub fn marks(&self) -> AnimatedPlot<X, Y, M> {
         Plot::follow(&self.plot)
     }
+    /// Follow the advancing reveal through the current view, with optional anchoring and y fitting.
+    ///
+    /// The initial view and reveal are read at the action's start. Without
+    /// an anchor, the view stays still until the endpoint reaches an edge.
+    /// Y stays fixed unless the returned control opts into fitting.
+    ///
+    /// # Examples
+    /// ```
+    /// use scenery_motiongfx::canvas::prelude::*;
+    /// use motiongfx::prelude::{ms, ease};
+    /// let mut scene = Scene::new();
+    /// let chart = scene.add(LineChart::new([(0.0, 2.0), (100.0, 8.0)].map(Point::from))
+    ///     .x_domain(0.0..25.0).reveal(0.0));
+    /// scene.compile([chart.follow().fit_y(0.0, 0.13).to(100.0)
+    ///     .over(ms(1200)).ease(ease::cubic::ease_in_out)]);
+    /// ```
+    pub fn follow(&self) -> Follow<'_, X, Y, M> {
+        Follow::new(self)
+    }
+
     /// A contextual zoom from the view at this action's timeline start.
     ///
-    /// Fits y only if `fit_y_from` was configured. The camera and text stay fixed.
+    /// Fits y only if `fit_y` was configured. The camera and text stay fixed.
     /// Fitting is prepared during baking; sampling only evaluates the curve.
     ///
     /// # Panics
@@ -343,6 +358,7 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
             (-config.size.height / 2.0, config.size.height / 2.0);
         let initial_x = x.configure(initial.x.clone(), xr);
         let initial_y = y.configure(initial.y.clone(), yr);
+        let follow_x = x.clone();
         let plot = computed(view.domains(), move |v| {
             Plot::new(x.configure(v.x, xr), y.configure(v.y, yr))
         });
@@ -398,6 +414,7 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
             reveal,
             full,
             fit,
+            x: follow_x,
             plot,
         }
     }
@@ -412,12 +429,14 @@ impl<M: Model2d> Config<M> {
             self.fit.is_none() || self.y_domain.is_none(),
             "choose fitted y or an explicit y domain"
         );
-        let first = self.series[0].points[0];
-        let data =
-            self.series.iter().flat_map(|s| s.points.iter()).fold(
-                Rect::from_points(first, first),
-                |bounds, p| bounds.union_pt(*p),
-            );
+        let first = self.series[0].samples.points()[0];
+        let data = self
+            .series
+            .iter()
+            .flat_map(|s| s.samples.points().iter())
+            .fold(Rect::from_points(first, first), |bounds, p| {
+                bounds.union_pt(*p)
+            });
         let full = expanded(data.x0, data.x1);
         let x = self
             .x_domain
@@ -511,10 +530,10 @@ fn upper_envelope(
     baseline: f64,
 ) -> Arc<[Point]> {
     if series.len() == 1 && baseline == 0.0 {
-        return series[0].points.clone();
+        return series[0].samples.clone().into();
     }
     let data: Vec<_> =
-        series.iter().map(|s| Series::new(&s.points)).collect();
+        series.iter().map(|s| s.samples.as_series()).collect();
     let mut points = scenery_chart::upper_envelope(&data);
     for point in &mut points {
         point.y -= baseline;

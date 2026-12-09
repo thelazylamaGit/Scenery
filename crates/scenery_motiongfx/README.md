@@ -63,7 +63,7 @@ cannot also be animated; the existing binding checks report competing writers.
 
 `zoom_to(..)` uses contextual zoom interpolation from the view at the action's
 timeline start. Without fitting it animates only x, so y can animate independently.
-`.fit_y_from(baseline, headroom)` opts into fitted vertical framing of positive
+`.fit_y(baseline, headroom)` opts into fitted vertical framing of positive
 heights above that baseline. It prepares the existing price-ceiling curve once
 during baking and samples it by progress, without chasing current-window maxima.
 Multiple series use their shared upper envelope. This fits linear observations;
@@ -77,6 +77,31 @@ coordinate (for example, a positive baseline on a logarithmic scale).
 The `time` feature adds `scale::time()`, `date("2007-01-01")` and
 `dates("2007-01-01", "2008-01-01")`. Calendar values are UTC Unix milliseconds;
 numeric and calendar domains use the same view properties and animations.
+
+`chart.follow().to(end).over(duration).ease(curve)` reveals and follows a
+series in one eased traversal, using the x domain at the action's start as
+its window. The view stays still until the endpoint reaches either edge.
+An optional `.anchor(0.5)` keeps it centred; `.anchor(0.8)` leaves space
+ahead. Explicit anchors require the starting reveal and view to be aligned,
+otherwise `try_compile` reports `ChartFollowError` instead of jumping.
+Anchors are fractions of the plot width, including on nonlinear x scales.
+
+Following holds y fixed unless `.fit_y(baseline, headroom)` is set on the
+follow control. Its prepared running high covers all revealed series, holds
+through dips and retracts when following backwards. A differing initial y
+domain blends into that fit over the traversal. This is separate from the
+chart builder's `fit_y`, which configures contextual zooms. Both fit linear
+observations; decorative spline overshoot may need additional headroom.
+Follow writes the ordinary reveal and whole-view properties through two
+timeline actions, supports `.interrupt()` and `.back()`, and leaves subsequent
+domain/zoom actions in control. Permanent bindings on those properties remain
+competing writers. There is no group-clock change or per-observation clip list.
+
+Markers and readouts remain ordinary objects. For example,
+`chart.series[0].point_at(chart.reveal())` is a retained computed data point
+that can drive a `Circle` position through `chart.plot()` and a quote's text.
+It samples observations linearly and clamps to the data ends. It shares the
+validated data and does not rescan or copy the series each frame.
 
 `.legend(Legend::new())` generates rows from named series, binding sample colour
 and width to their line handles. Explicit `Legend::entries(..)` replaces those

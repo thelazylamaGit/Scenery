@@ -44,23 +44,16 @@ cargo run -p vello_winit_example --example sorting
 ```
 
 `nvidia_stock_follow` uses the same bundled data, palette, typography and
-gradient as `nvidia_stock`. A point signal advances through the observations
-over 32 seconds, driving the reveal cutoff, price/date readout and tip marker.
-The tip crosses an initially stationary four-year window; once it reaches the
-right edge, ordinary view-domain animations pan to follow it without leading
-space. The zero-based y domain expands with each new record high and holds
-through declines, keeping early detail visible without magnifying every dip.
-The price values and y-axis labels remain in dollars. The final overview puts
-earlier bumps in proportion before a fitted contextual zoom into 2007 and a
-return to the full history. Text and strokes stay in canvas units.
-
-The example schedules the observed points during construction;
-following adds no per-frame scan of past prices. View domains are animated
-directly, so later `chart.zoom_to(..)` actions can take over without competing
-with a permanent domain binding. The overview uses ordinary domain interpolation
-to keep the latest date pinned to the right edge, avoiding the contextual path's
-intermediate expansion into future dates. Adjust the window and duration
-in the example. No extra chart utility or animation API is needed.
+styling. One `chart.follow().fit_y(0.0, HEADROOM).to(end)` animation traverses
+all observations in twelve seconds with cubic ease-in/out. The view stays
+still until the revealed endpoint reaches its right edge, then follows
+without lookahead. Y expands with the revealed record high and holds through
+declines. The marker and quote sample the same reveal cutoff through
+`series.point_at(chart.reveal())`, with tabular digits in changing readouts.
+Ordinary domain animations expand to the full view, followed by a fitted
+contextual zoom into 2007 and a return to the overview. The example uses the
+standard font; it loads no system fonts. Running highs are prepared once,
+and follow lowers to two timeline actions rather than one action per sample.
 
 With the `zgui` feature, the examples that open `Window` run in the
 [zgui editor](../../crates/zgui_editor/README.md) instead of the winit preview

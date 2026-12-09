@@ -48,7 +48,7 @@ fn build_animation() -> CompiledScene {
         .opacity(0.0)
         .x_scale(scale::time())
         .y_scale(scale::linear())
-        .fit_y_from(0.0, 0.13)
+        .fit_y(0.0, 0.13)
         .grid(GRID)
         .labels(&labels)
         .x_axis(|axis| axis.spacing(190.0).label_gap(22.0))

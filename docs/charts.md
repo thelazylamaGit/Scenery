@@ -457,7 +457,7 @@ Done (2026-12-08): public `LineChart`, `LineSeries`, `ChartView`,
 reactive domain inputs share the builder API. `reveal()` is a data-x
 property, `view()` exposes both domains, and `zoom_to` composes with
 existing timing, easing, overlap checks and backward seeks. The optional
-`fit_y_from(baseline, headroom)` reuses the existing price fit; multiple
+`fit_y(baseline, headroom)` reuses the existing price fit; multiple
 series share a mathematical upper envelope. Fitting covers linear data;
 spline overshoot needs extra allowance, and fitted transitions require
 positive data coverage. Planned axis styles have fixed layout inputs.
@@ -553,3 +553,37 @@ needed. The existing nvidia_stock example is unchanged. Offline CPU frames
 were inspected and a backward seek reproduced identical pixels. The temporary
 capture program was removed. Example-only compile, Clippy and formatting checks
 were used; no workspace checks, live window or audio playback were performed.
+
+
+Done (2026-12-09): added `LineChartHandle::follow()` and renamed
+`fit_y_from` to `fit_y`. Follow lowers to reveal and whole-view actions with
+one shared timing: no group-clock change, permanent domain binding or
+per-observation clip schedule. It captures the current reveal/view during
+baking, uses the view as its window, and defaults to staying still until an
+edge is reached. An explicit anchor fixes the endpoint's visual fraction
+of the plot; an initially mismatched anchor is a collected compilation error.
+Optional follow fitting queries prepared prefix maxima across all series;
+it holds through dips, retracts with a backwards reveal, and blends from a
+differing initial y domain. Zoom fitting remains independently configured
+on the chart. Both transitions share the existing view interpolation hook.
+
+`SeriesSampler` owns shared validated observations, exposes borrowed Series
+queries and builds a `PrefixMaximum` table only when requested. The series
+handle's `point_at` computed source drives ordinary markers/readouts.
+`Scale::invert` delegates to the existing scale inverses so anchoring works
+in visual coordinates on linear, time, power and logarithmic x scales.
+The NVDA following example now uses one cubic-eased follow and samples its
+tip/quote from reveal. Library regressions cover partial starts, reverse
+following, returns, interruption, multi-series running highs, anchors and
+shuffled seeks through a later contextual zoom and direct domain return.
+
+Focused verification passed for scenery_chart and scenery_motiongfx:
+default/all-feature Clippy, all-target/all-feature tests, all-feature doctests,
+no-default-feature authoring tests, formatting and warning-free rustdoc.
+Both NVDA examples passed Clippy. Five offline CPU frames spanning the new
+follow and later contextual zoom matched byte for byte after backward seeks;
+the follow and focus captures were visually inspected. No live window or
+audio playback was checked. No workspace-wide checks or permanent example
+tests were added. Windows x64 sizes: ChartView 48 bytes, Follow 48,
+SeriesSampler 16, PrefixMaximum 32 and LineSeries 248. The temporary capture
+program was removed. This change makes no measured performance claim.

@@ -3,13 +3,13 @@ use crate::canvas::{
     AnimatedPlot, Color, Gradient, Group, Handle, LegendEntry,
     Model2d, Path, Point, scale::PlotScale,
 };
-use scenery_chart::{Curve, Series};
+use scenery_chart::{Curve, SeriesSampler};
 use std::sync::Arc;
 /// One ordered line and its optional filled area, sharing immutable point data.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct LineSeries {
-    pub(super) points: Arc<[Point]>,
+    pub(super) samples: SeriesSampler,
     name: Arc<str>,
     stroke: Color,
     width: f64,
@@ -30,13 +30,9 @@ impl LineSeries {
             !points.is_empty(),
             "a line series needs observations"
         );
-        assert!(
-            points.iter().all(|p| p.x.is_finite() && p.y.is_finite()),
-            "line series coordinates must be finite"
-        );
-        let _ = Series::new(&points);
+        let samples = SeriesSampler::new(points);
         Self {
-            points,
+            samples,
             name: "".into(),
             stroke: Color::WHITE,
             width: 2.0,
@@ -112,7 +108,7 @@ impl LineSeries {
     }
     /// The underlying shared data, for custom marks and calculations.
     pub fn points(&self) -> &[Point] {
-        &self.points
+        self.samples.points()
     }
 }
 impl From<Arc<[Point]>> for LineSeries {
@@ -140,6 +136,29 @@ pub struct LineSeriesHandle {
     pub area: Option<Handle<Path>>,
     /// Metadata for generated or custom legends.
     pub legend: LegendEntry,
+    pub(super) samples: SeriesSampler,
+}
+
+impl LineSeriesHandle {
+    /// A retained source of the piecewise-linear data point at `x`.
+    ///
+    /// Shares the validated observations and clamps queries to their ends.
+    /// This samples the data linearly, independently of decorative spline
+    /// interpolation used to draw the series.
+    ///
+    /// # Panics
+    /// When sampled, if `x` produces a nonfinite value.
+    pub fn point_at<M: Model2d>(
+        &self,
+        x: impl Into<crate::Input<M, f64>>,
+    ) -> crate::Computed<crate::World<M>, Point> {
+        let samples = self.samples.clone();
+        crate::computed(x.into(), move |x| {
+            samples
+                .point_at(x)
+                .expect("series point queries must be finite")
+        })
+    }
 }
 
 impl LineSeries {
@@ -161,7 +180,7 @@ impl LineSeries {
                 "area baseline is outside the y scale"
             );
             let mut area = marks
-                .area(self.points.clone(), self.baseline, self.curve)
+                .area(self.samples.clone(), self.baseline, self.curve)
                 .stroke(Color::TRANSPARENT, 0.0);
             if let Some(fill) = self.fill {
                 area = area.fill(fill);
@@ -173,15 +192,17 @@ impl LineSeries {
         } else {
             None
         };
+        let samples = self.samples.clone();
         let line = scene.add_to(
             layer,
             marks
-                .line(self.points, self.curve)
+                .line(self.samples, self.curve)
                 .stroke(self.stroke, self.width),
         );
         LineSeriesHandle {
             line,
             area,
+            samples,
             legend: LegendEntry::line(
                 self.name,
                 self.stroke,
