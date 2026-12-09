@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use motiongfx::prelude::{ease, ms};
+use motiongfx::prelude::{ease, ms, s};
 use scenery_chart::{NumberFormat, TimeFormat};
 use scenery_motiongfx::canvas::{
     LineChart, LineSeries, Side, date, dates, prelude::*, scale,
@@ -158,7 +158,7 @@ fn build_animation() -> CompiledScene {
         let current = pair[1];
         peak = peak.max(current.y);
         let start = (current.x - window).max(full.start);
-        let duration = ms(32_000).mul_f64(
+        let duration = s(12).mul_f64(
             (current.x - previous.x) / (full.end - full.start),
         );
         all([
