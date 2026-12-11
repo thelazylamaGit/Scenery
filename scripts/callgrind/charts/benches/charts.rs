@@ -2,7 +2,7 @@
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use motiongfx::prelude::{ease, s};
 use scenery_chart::Linear;
-use scenery_motiongfx::canvas::{Axis, Side, prelude::*};
+use scenery_motiongfx::canvas::{Axis, ChartAxis, Side, prelude::*};
 use std::{hint::black_box, time::Duration};
 
 #[derive(Clone, Copy)]
@@ -129,19 +129,22 @@ fn line_chart() -> CompiledScene {
             LineSeries::new(series(0.0)),
             LineSeries::new(series(1.0)),
         ])
-        .x_domain(0.0..100.0)
+        .x(ChartAxis::linear().domain(0.0..100.0))
+        .y(ChartAxis::linear().include(0.0).padding(0.1))
         .reveal(0.0)
-        .fit_y(0.0, 0.1),
+        .fit_y(),
     );
     scene.compile([
         chart
             .follow()
-            .fit_y(0.0, 0.1)
+            .fit_y()
             .to(499.0)
             .over(s(2))
             .ease(ease::linear),
         chart
             .zoom()
+            .smooth()
+            .fit_y()
             .to(chart.full_range())
             .over(s(1))
             .ease(ease::linear),

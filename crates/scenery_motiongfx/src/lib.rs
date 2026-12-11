@@ -163,6 +163,20 @@ impl<I: Copy, S, T> Property<I, S, T> {
         }
     }
 
+    /// The field at `path` of object `id`, interpolated by `interp`
+    /// instead of its type's interpolation.
+    pub(crate) fn with_interp(
+        id: I,
+        path: Path<S, T>,
+        interp: InterpFn<T>,
+    ) -> Self {
+        Self {
+            id,
+            path,
+            interp: Interp::Smooth(interp),
+        }
+    }
+
     /// The field at `path` of object `id`, which jumps to its new value at
     /// the end of a change; for text and other values that can't blend.
     /// Discrete properties can't spring.

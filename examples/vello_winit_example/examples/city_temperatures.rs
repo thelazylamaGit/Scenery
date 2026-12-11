@@ -6,7 +6,7 @@ use std::sync::Arc;
 use motiongfx::prelude::{ease, ms};
 use scenery_chart::{Curve, NumberFormat, TimeFormat};
 use scenery_motiongfx::canvas::{
-    LineChart, LineSeries, date, dates, prelude::*, scale,
+    ChartAxis, LineChart, LineSeries, date, dates, prelude::*,
 };
 use scenery_motiongfx::{all, computed, marker, wait};
 use vello_winit_example::Window;
@@ -84,16 +84,15 @@ fn build_animation() -> CompiledScene {
             .size((WIDTH, HEIGHT))
             .position((-60.0, -60.0))
             .opacity(0.0)
-            .x_scale(scale::time())
-            .fit_y(-5.0, 0.1)
             .grid(GRID)
             .labels(&labels)
-            .x_axis(|axis| axis.spacing(120.0).label_gap(18.0))
-            .y_axis(|axis| {
-                axis.spacing(80.0)
-                    .label_gap(18.0)
-                    .format(NumberFormat::fixed().trim())
-            })
+            .x(ChartAxis::time().spacing(120.0).label_gap(18.0))
+            .y(ChartAxis::linear()
+                .include(-5.0)
+                .padding(0.1)
+                .spacing(80.0)
+                .label_gap(18.0)
+                .format(NumberFormat::fixed().trim()))
             .legend(
                 Legend::new()
                     .labels(
@@ -174,6 +173,7 @@ fn build_animation() -> CompiledScene {
         all([
             chart
                 .zoom()
+                .fit_y()
                 .to(winter)
                 .over(ms(2500))
                 .ease(ease::sine::ease_in_out),
@@ -185,6 +185,7 @@ fn build_animation() -> CompiledScene {
         marker("year"),
         chart
             .zoom()
+            .fit_y()
             .to(full)
             .over(ms(2500))
             .ease(ease::sine::ease_in_out),

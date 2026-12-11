@@ -44,7 +44,7 @@ cargo run -p vello_winit_example --example sorting
 ```
 
 `nvidia_stock_follow` uses the same bundled data, palette, typography and
-styling. One `chart.follow().fit_y(0.0, HEADROOM).to(end)` animation traverses
+styling. One `chart.follow().fit_y().to(end)` animation traverses
 all observations in twelve seconds with cubic ease-in/out. The view stays
 still until the revealed endpoint reaches its right edge, then follows
 without lookahead. Y expands with the revealed record high and holds through

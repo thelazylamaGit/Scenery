@@ -594,6 +594,10 @@ program was removed. This change makes no measured performance claim.
 
 ## Contextual zoom as a value (2026-12-11)
 
+Superseded in part by [the chart API pass](#chart-api-pass-2026-12-12):
+zooms are direct by default, refit y only with `.fit_y()`, and no longer
+read or bind as the x domain.
+
 `chart.zoom()` replaces `zoom_to(range)`. It returns a `Zoom`: the x domain
 as a value, like the other accessors, so it animates with every `Animate`
 method, reads as a source and binds as the x domain. Its path settings come
@@ -679,4 +683,74 @@ Removed: `ChartView.transition`, `ViewTransition`, `ZoomTransition`,
 `FollowStarts`, `FollowStep`'s two variants and `reveal_at`.
 `LineChartHandle::reveal()` now returns a property of the view rather than
 of a separate signal; it animates, reads and binds as before.
+
+## Chart API pass (2026-12-12)
+
+Zooming 0..100 into 0..20 exposed that the chart API had grown implicit
+rules in several places: the zoom curve by default, y refitted whenever the
+chart had `fit_y`, and a chart-wide `fit_y(baseline, headroom)` that also
+set how follows fit. The pass makes each behaviour one named option and
+groups settings by what they describe.
+
+**Axes own their settings.** `ChartAxis` is a value holding an axis's
+scale, range, ticks, labels and grid (Plotly's `xaxis`, Vega-Lite's
+`scale` and `axis`, Highcharts' `xAxis`): `.x(ChartAxis::time()…)` replaces
+`x_scale`, `x_domain` and the `x_axis(|axis| ..)` closure. A value rather
+than the closure because the closure set the scale separately, and changing
+the scale after configuring the axis dropped its format; a value can also
+be shared between charts. Styling set on the chart (`grid`, `labels`)
+applies to both axes unless an axis sets its own; range settings live only
+on the axis, since x and y usually want different ones.
+
+**Automatic ranges.** An axis's range is set (`.domain(..)`) or automatic:
+the extent of all the data, widened to `.include(..)` values (Vega-Lite's
+`zero`, Plotly's `tozero`), with `.padding(..)` beyond the data at each end
+the data sets, and `.end_on_ticks()` (D3's `nice`) to widen it to ticks.
+`baseline` and `headroom` were the y axis's include and padding under other
+names. Y covers all the data by default, as in Plotly, Vega-Lite and
+matplotlib: then no data is drawn off the plot unless something asks for
+fitting. Fitting the first view (`LineChart::fit_y()`) is opt-in: by
+default, a follow that starts on a narrow window, fitted, and later keeps y
+would run its line off the top. Ending on ticks rounds ranges fitted at one
+moment (the first view, a zoom's end) and never a follow's continuous fit,
+which would step.
+
+**`fit_y()` is one switch with one meaning:** fit y to the data in view,
+here. On the chart it applies to the first view, on a zoom or a follow
+during that move; the y axis says how. A fitted range starts where the y
+axis's automatic range over all the data would and pads above the highest
+value in view, so fitting moves only the top (as before). Charting
+libraries agree on a single yes/no for refitting y (ECharts' `filterMode`,
+Highcharts' default), not a menu of modes; several modes were weighed here
+and dropped.
+
+**Zooms are direct by default.** A zoom within the current view has no
+reason to detour, and a direct zoom can't leave the two views' span, so
+it needs no automatic bounds. `.smooth()` opts into the van Wijk–Nuij
+path for jumps to distant data, kept over the data unless `.unbounded()`.
+The view's domains animate as direct zooms too: the same views a straight
+edge interpolation visits, paced so the scale changes at a steady rate
+instead of rushing at the end of a large zoom. Their `.smooth()` returns a
+`SmoothZoom` for one domain. `Zoom` no longer reads or binds as the x
+domain, which `x_domain()` already does; `ChartViewHandle::zoom()` is gone.
+
+**A zoom's y refit lets go of data on its way out.** Fitting to whatever
+was in view made y wait for data to leave before following a zoom in: into
+January–March, Madrid's July peak held y up for half the zoom, and the
+ceiling first rose from 35.7 to 37.3. Moving y in step with x instead
+clips peaks coming into view on a zoom out (back to the full year, by
+about 4.5° as July arrives). The refit takes both: its ceiling
+(`PriceCeiling::between`, the existing fit with its height function
+passed in) covers the data in view except what the start shows and the
+end doesn't. Zooming in, y comes down with x and the leaving peak is cut
+by up to about 2.5° on its way out; zooming out, nothing in view is
+clipped; in a long pan, data met on the way counts. Where the views' own
+heights differ from the data's fit (y set by hand), the difference blends
+away along the zoom as before, rather than jumping on the first frame.
+
+**Follow** takes the same `.fit_y()` with the y axis's settings in place
+of `fit_y(baseline, headroom)`, and still never fits data not yet drawn.
+
+Data fitting stays lazy: the series' upper envelope is built the first
+time anything fits, not for every chart.
 

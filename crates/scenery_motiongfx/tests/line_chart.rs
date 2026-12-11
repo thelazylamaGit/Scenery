@@ -1,8 +1,14 @@
 use motiongfx::prelude::{ease, ms};
 use scenery_chart::Series;
 use scenery_motiongfx::canvas::{
-    Legend, LegendEntry, LineChart, LineSeries, prelude::*, scale,
+    ChartAxis, ChartView, Legend, LegendEntry, LineChart, LineSeries,
+    prelude::*,
 };
+
+/// A y axis that starts at zero and pads `padding` above the data.
+fn from_zero(padding: f64) -> ChartAxis<scenery_chart::Linear> {
+    ChartAxis::linear().include(0.0).padding(padding)
+}
 
 fn observations() -> [Point; 5] {
     [
@@ -26,8 +32,8 @@ fn reveal_and_view_are_independent_and_share_one_clipped_data_layer()
                 .baseline(0.0),
         )
         .size((800.0, 400.0))
-        .x_domain(0.0..100.0)
-        .y_domain(0.0..60.0),
+        .x(ChartAxis::linear().domain(0.0..100.0))
+        .y(ChartAxis::linear().domain(0.0..60.0)),
     );
     let line = chart.series[0].line;
     let area = chart.series[0].area.unwrap();
@@ -105,35 +111,46 @@ fn zoom_bakes_after_direct_view_animation_and_reproduces_backward_seeks()
 }
 
 #[test]
-fn fitted_zoom_keeps_intermediate_peaks_and_does_not_jump_after_manual_y_changes()
- {
+fn a_fitted_zoom_covers_data_that_stays_or_arrives_and_never_jumps() {
     let points = observations();
     let mut scene = Scene::new();
-    let chart = scene.add(LineChart::new(points).fit_y(0.0, 0.13));
+    let chart =
+        scene.add(LineChart::new(points).y(from_zero(0.13)).fit_y());
     let mut compiled = scene.compile([
-        chart.zoom().to(0.0..25.0).over(ms(1000)).ease(ease::linear),
         chart
             .zoom()
+            .fit_y()
+            .to(0.0..25.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+        // A pan past the peak at 50; the data at 0..25 is leaving.
+        chart
+            .zoom()
+            .fit_y()
             .to(75.0..100.0)
             .over(ms(1000))
             .ease(ease::linear),
         chart.view().y_domain().to(0.0..100.0).over(ms(1000)),
         chart
             .zoom()
+            .fit_y()
             .to(25.0..50.0)
             .over(ms(1000))
             .ease(ease::linear),
     ]);
-    for tick in 0..=200 {
+    for tick in 100..=200 {
         compiled.sample(ms(tick * 10));
         let x = compiled[chart.view().x_domain()].clone();
         let y = compiled[chart.view().y_domain()].clone();
-        let maximum =
-            Series::new(&points).extent((x.start, x.end)).unwrap().1;
-        assert!(
-            y.end + 1e-8 >= maximum,
-            "data escaped the fitted viewport at {tick}"
-        );
+        let staying = x.start.max(25.0);
+        if let Some((_, maximum)) =
+            Series::new(&points).extent((staying, x.end))
+        {
+            assert!(
+                y.end + 1e-8 >= maximum,
+                "data escaped the fitted view at {tick}"
+            );
+        }
     }
     compiled.sample(ms(3000));
     assert_eq!(compiled[chart.view().y_domain()], (0.0..100.0));
@@ -141,6 +158,59 @@ fn fitted_zoom_keeps_intermediate_peaks_and_does_not_jump_after_manual_y_changes
     assert!(
         (compiled[chart.view().y_domain()].end - 100.0).abs() < 1.0
     );
+}
+
+#[test]
+fn a_fitted_zoom_in_brings_y_down_with_x() {
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(observations()).y(from_zero(0.1)).fit_y(),
+    );
+    let mut compiled = scene.compile([chart
+        .zoom()
+        .fit_y()
+        .to(0.0..25.0)
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    compiled.sample(ms(0));
+    let top = compiled[chart.view().y_domain()].end;
+    let mut previous = top;
+    // The peak at 50 is on its way out, so it doesn't hold y up until
+    // it has gone: y falls from the start, every frame.
+    for time in (50..=1000).step_by(50) {
+        compiled.sample(ms(time));
+        let end = compiled[chart.view().y_domain()].end;
+        assert!(end < previous, "y rose or stalled at {time} ms");
+        previous = end;
+    }
+    compiled.sample(ms(500));
+    assert!(compiled[chart.view().y_domain()].end < top * 0.7);
+}
+
+#[test]
+fn a_fitted_zoom_out_never_clips_data_coming_into_view() {
+    let points = observations();
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(points)
+            .x(ChartAxis::linear().domain(0.0..25.0))
+            .y(from_zero(0.1))
+            .fit_y(),
+    );
+    let mut compiled = scene.compile([chart
+        .zoom()
+        .fit_y()
+        .to(0.0..100.0)
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    for time in 0..=100 {
+        compiled.sample(ms(time * 10));
+        let x = compiled[chart.view().x_domain()].clone();
+        let y = compiled[chart.view().y_domain()].clone();
+        let (_, maximum) =
+            Series::new(&points).extent((x.start, x.end)).unwrap();
+        assert!(y.end + 1e-8 >= maximum, "clipped at {time}0 ms");
+    }
 }
 
 #[test]
@@ -157,7 +227,8 @@ fn multi_series_fitting_and_legends_share_names_but_not_identity() {
                 .name("Same name")
                 .stroke(Color::BLACK, 2.0),
         ])
-        .fit_y(0.0, 0.1)
+        .y(from_zero(0.1))
+        .fit_y()
         .legend(
             Legend::new().labels(&TextStyle::new().font_size(23.0)),
         ),
@@ -174,8 +245,11 @@ fn multi_series_fitting_and_legends_share_names_but_not_identity() {
         scene.model()[legend.entries[1].sample.id()].stroke,
         Color::BLACK
     );
-    let mut compiled =
-        scene.compile([chart.zoom().to(5.0..15.0).over(ms(1000))]);
+    let mut compiled = scene.compile([chart
+        .zoom()
+        .fit_y()
+        .to(5.0..15.0)
+        .over(ms(1000))]);
     compiled.sample(ms(1000));
     assert!(compiled[chart.view().y_domain()].end >= 8.0);
 }
@@ -211,8 +285,10 @@ fn custom_component_and_manual_legend_use_only_public_api() {
 fn source_driven_domains_reject_competing_timeline_writers() {
     let domain = signal(0.0..100.0);
     let mut scene = Scene::new();
-    let chart =
-        scene.add(LineChart::new(observations()).x_domain(&domain));
+    let chart = scene.add(
+        LineChart::new(observations())
+            .x(ChartAxis::linear().domain(&domain)),
+    );
     assert!(
         scene.try_compile([chart.zoom().to(20.0..40.0)]).is_err()
     );
@@ -240,8 +316,8 @@ fn log_and_power_scales_work_without_a_chart_specific_registry() {
             Point::new(1.0, 1.0),
             Point::new(100.0, 100.0),
         ])
-        .x_scale(scale::log())
-        .y_scale(scale::pow(2.0)),
+        .x(ChartAxis::log())
+        .y(ChartAxis::pow(2.0)),
     );
     let mut compiled =
         scene.compile([chart.view().y_domain().to(1.0..400.0)]);
@@ -265,7 +341,7 @@ fn calendar_ranges_are_plain_domains_used_by_the_same_view_controls()
             Point::new(date("2006-01-01"), 2.0),
             Point::new(date("2010-01-01"), 20.0),
         ])
-        .x_scale(scale::time()),
+        .x(ChartAxis::time()),
     );
     let mut compiled = scene.compile([
         chart.reveal().set(date("2007-01-01")),
@@ -302,13 +378,17 @@ fn shared_range_source_links_views_and_a_scalar_drives_reveal() {
     let cursor = signal(0.0);
     let visible = cursor.map(|x| x..(x + 50.0));
     let mut scene = Scene::new();
-    let first =
-        scene.add(LineChart::new(observations()).x_domain(&domain));
-    let second =
-        scene.add(LineChart::new(observations()).x_domain(&domain));
+    let first = scene.add(
+        LineChart::new(observations())
+            .x(ChartAxis::linear().domain(&domain)),
+    );
+    let second = scene.add(
+        LineChart::new(observations())
+            .x(ChartAxis::linear().domain(&domain)),
+    );
     let tracking = scene.add(
         LineChart::new(observations())
-            .x_domain(&visible)
+            .x(ChartAxis::linear().domain(&visible))
             .reveal(&cursor),
     );
     let mut compiled = scene.compile([all([
@@ -367,13 +447,17 @@ fn fitted_and_unfitted_zooms_return_with_the_existing_back_action() {
         let mut scene = Scene::new();
         let description = LineChart::new(observations());
         let description = if fitted {
-            description.fit_y(0.0, 0.13)
+            description.y(from_zero(0.13)).fit_y()
         } else {
             description
         };
         let chart = scene.add(description);
-        let mut compiled = scene.compile([chart
-            .zoom()
+        let zoom = if fitted {
+            chart.zoom().fit_y()
+        } else {
+            chart.zoom()
+        };
+        let mut compiled = scene.compile([zoom
             .to(30.0..50.0)
             .over(ms(1000))
             .back()
@@ -398,7 +482,7 @@ fn fine_time_axes_keep_distinct_intraday_labels() {
     use scenery_chart::Scale;
     use scenery_motiongfx::canvas::{date, scale::PlotScale};
     let start = date("2007-01-01");
-    let scale = scale::time()
+    let scale = scenery_motiongfx::canvas::scale::time()
         .configure(start..(start + 3_600_000.0), (0.0, 800.0));
     let mut ticks = Vec::new();
     scale.ticks(5.0, &mut ticks);
@@ -437,19 +521,19 @@ fn logarithmic_area_rejects_its_zero_baseline_before_generating_geometry()
         LineChart::new(
             LineSeries::new(observations()).fill(Color::WHITE),
         )
-        .y_scale(scale::log())
-        .y_domain(1.0..100.0),
+        .y(ChartAxis::log().domain(1.0..100.0)),
     );
 }
 
 #[test]
 fn fitted_zoom_without_coverage_returns_a_compile_error() {
     let mut scene = Scene::new();
-    let chart =
-        scene.add(LineChart::new(observations()).fit_y(0.0, 0.13));
+    let chart = scene.add(
+        LineChart::new(observations()).y(from_zero(0.13)).fit_y(),
+    );
     let result = scene.try_compile([
-        chart.zoom().to(200.0..300.0),
-        chart.zoom().to(400.0..500.0),
+        chart.zoom().fit_y().to(200.0..300.0),
+        chart.zoom().fit_y().to(400.0..500.0),
     ]);
     let Err(scenery_motiongfx::CompileError::Animation(errors)) =
         result
@@ -481,15 +565,16 @@ fn fitted_zoom_without_coverage_returns_a_compile_error() {
 #[test]
 fn settled_fitted_zoom_survives_backward_domain_seeks() {
     let mut scene = Scene::new();
-    let chart =
-        scene.add(LineChart::new(observations()).fit_y(0.0, 0.13));
+    let chart = scene.add(
+        LineChart::new(observations()).y(from_zero(0.13)).fit_y(),
+    );
     let mut compiled = scene.compile([
         all([
             chart.view().x_domain().to(0.0..75.0),
             chart.view().y_domain().to(0.0..60.0),
         ])
         .over(ms(1000)),
-        chart.zoom().to(25.0..50.0).over(ms(1000)),
+        chart.zoom().fit_y().to(25.0..50.0).over(ms(1000)),
         wait(ms(1000)),
         all([
             chart.view().x_domain().to(chart.full_range()),
@@ -526,8 +611,10 @@ fn leftmost_while_zooming_out(
     ) -> scenery_motiongfx::canvas::Zoom,
 ) -> f64 {
     let mut scene = Scene::new();
-    let chart =
-        scene.add(LineChart::new(observations()).x_domain(0.0..20.0));
+    let chart = scene.add(
+        LineChart::new(observations())
+            .x(ChartAxis::linear().domain(0.0..20.0)),
+    );
     let mut compiled = scene.compile([zoom(chart.zoom())
         .to(chart.full_range())
         .over(ms(1000))
@@ -541,21 +628,26 @@ fn leftmost_while_zooming_out(
 }
 
 #[test]
-fn a_chart_zoom_stays_over_its_data_unless_unbounded() {
+fn a_smooth_chart_zoom_stays_over_its_data_unless_unbounded() {
     assert!(leftmost_while_zooming_out(|zoom| zoom) >= -1e-9);
     assert!(
-        leftmost_while_zooming_out(|zoom| zoom.unbounded()) < -1.0
+        leftmost_while_zooming_out(|zoom| zoom.smooth()) >= -1e-9
+    );
+    assert!(
+        leftmost_while_zooming_out(|zoom| zoom.smooth().unbounded())
+            < -1.0
     );
 }
 
 #[test]
-fn a_zoom_without_curvature_pans_directly() {
+fn a_zoom_is_direct_unless_smooth() {
     let mut scene = Scene::new();
-    let chart =
-        scene.add(LineChart::new(observations()).x_domain(0.0..20.0));
+    let chart = scene.add(
+        LineChart::new(observations())
+            .x(ChartAxis::linear().domain(0.0..20.0)),
+    );
     let mut compiled = scene.compile([chart
         .zoom()
-        .curvature(0.0)
         .to(80.0..100.0)
         .over(ms(1000))
         .ease(ease::linear)]);
@@ -608,23 +700,62 @@ fn a_zoom_returns_along_its_own_path() {
 }
 
 #[test]
-fn a_zoom_reads_and_binds_as_the_x_domain() {
+fn a_domain_animates_as_a_direct_zoom_or_a_smooth_one() {
     let mut scene = Scene::new();
-    let chart = scene.add(LineChart::new(observations()));
-    let width = scene.add(Circle::new(computed(
-        chart.zoom(),
-        |x: std::ops::Range<f64>| x.end - x.start,
-    )));
-    let mut compiled =
-        scene.compile([chart.zoom().to(40.0..60.0).over(ms(1000))]);
-    compiled.sample(ms(1000));
-    assert_eq!(compiled[width.radius()], 20.0);
+    let view =
+        ChartView::new(0.0..100.0, 0.0..1.0).register(&mut scene);
+    let mut compiled = scene.compile([
+        view.x_domain()
+            .to(0.0..20.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+        view.x_domain()
+            .smooth()
+            .to(80.0..100.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+    ]);
+    // Direct: the shared left edge stays, and the width changes at a
+    // steady rate, so it's the geometric mean halfway.
+    compiled.sample(ms(500));
+    let x = compiled[view.x_domain()].clone();
+    assert_eq!(x.start, 0.0);
+    assert!((x.end - 2000f64.sqrt()).abs() < 1e-9, "{x:?}");
+    // Smooth: the pan pulls back to show more than either end.
+    compiled.sample(ms(1500));
+    let x = compiled[view.x_domain()].clone();
+    assert!(x.end - x.start > 20.0, "{x:?}");
+    compiled.sample(ms(2000));
+    assert_eq!(compiled[view.x_domain()], (80.0..100.0));
+}
 
-    let mut scene = Scene::new();
-    let chart = scene.add(LineChart::new(observations()));
-    let start = signal(10.0);
-    scene.bind(chart.zoom(), &start, |start| start..(start + 30.0));
-    let mut compiled = scene.compile([start.to(20.0).over(ms(1000))]);
-    compiled.sample(ms(1000));
-    assert_eq!(compiled[chart.view().x_domain()], (20.0..50.0));
+#[test]
+fn automatic_ranges_cover_the_data_with_includes_padding_and_ticks() {
+    let range = |y: ChartAxis<scenery_chart::Linear>| {
+        let mut scene = Scene::new();
+        let chart = scene.add(LineChart::new(observations()).y(y));
+        scene.compile([])[chart.view().y_domain()].clone()
+    };
+    assert_eq!(range(ChartAxis::linear()), (2.0..50.0));
+    // Padding goes beyond the data, not beyond an included value.
+    assert_eq!(range(from_zero(0.1)), (0.0..55.0));
+    let padded = range(ChartAxis::linear().padding(0.5));
+    assert_eq!(padded, (2.0 - 24.0)..(50.0 + 24.0));
+    // 55 ends on the next tick, 60.
+    assert_eq!(range(from_zero(0.1).end_on_ticks()), (0.0..60.0));
+}
+
+#[test]
+fn a_chart_fits_y_to_its_first_view_only_if_asked() {
+    let y = |fit: bool| {
+        let mut scene = Scene::new();
+        let chart = LineChart::new(observations())
+            .x(ChartAxis::linear().domain(0.0..25.0))
+            .y(from_zero(0.0));
+        let chart =
+            scene.add(if fit { chart.fit_y() } else { chart });
+        scene.compile([])[chart.view().y_domain()].clone()
+    };
+    assert_eq!(y(false), (0.0..50.0));
+    assert_eq!(y(true), (0.0..12.0));
 }

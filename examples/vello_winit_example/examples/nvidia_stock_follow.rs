@@ -5,7 +5,7 @@ use std::sync::Arc;
 use motiongfx::prelude::{ease, ms, s};
 use scenery_chart::{NumberFormat, TimeFormat};
 use scenery_motiongfx::canvas::{
-    LineChart, LineSeries, Side, date, dates, prelude::*, scale,
+    ChartAxis, LineChart, LineSeries, Side, date, dates, prelude::*,
 };
 use scenery_motiongfx::{all, computed, marker, wait};
 use vello_winit_example::Window;
@@ -50,20 +50,21 @@ fn build_animation() -> CompiledScene {
         .size((WIDTH, HEIGHT))
         .position((-45.0, -81.0))
         .opacity(0.0)
-        .x_scale(scale::time())
-        .y_scale(scale::linear())
-        .x_domain(first.x..(first.x + window))
         .reveal(first.x)
-        .fit_y(0.0, HEADROOM)
+        .fit_y()
         .grid(GRID)
         .labels(&labels)
-        .x_axis(|axis| axis.spacing(190.0).label_gap(22.0))
-        .y_axis(|axis| {
-            axis.side(Side::Right)
-                .spacing(110.0)
-                .label_gap(22.0)
-                .format(NumberFormat::fixed().currency("$").trim())
-        }),
+        .x(ChartAxis::time()
+            .domain(first.x..(first.x + window))
+            .spacing(190.0)
+            .label_gap(22.0))
+        .y(ChartAxis::linear()
+            .include(0.0)
+            .padding(HEADROOM)
+            .side(Side::Right)
+            .spacing(110.0)
+            .label_gap(22.0)
+            .format(NumberFormat::fixed().currency("$").trim())),
     );
     let head = chart.series[0].point_at(chart.reveal());
     let full = chart.full_range();
@@ -161,7 +162,7 @@ fn build_animation() -> CompiledScene {
         marker("follow"),
         chart
             .follow()
-            .fit_y(0.0, HEADROOM)
+            .fit_y()
             .to(full.end)
             .over(s(12))
             .ease(ease::quad::ease_in_out),
@@ -183,6 +184,8 @@ fn build_animation() -> CompiledScene {
         chapter.content().set("CONTEXTUAL ZOOM / 2007"),
         chart
             .zoom()
+            .smooth()
+            .fit_y()
             .to(focus)
             .over(ms(3750))
             .ease(ease::sine::ease_in_out),
@@ -191,6 +194,8 @@ fn build_animation() -> CompiledScene {
         chapter.content().set("FULL HISTORY"),
         chart
             .zoom()
+            .smooth()
+            .fit_y()
             .to(full)
             .over(ms(3750))
             .ease(ease::sine::ease_in_out),

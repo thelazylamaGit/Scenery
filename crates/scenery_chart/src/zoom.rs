@@ -121,24 +121,7 @@ impl ZoomPath {
     #[must_use]
     #[track_caller]
     pub fn view(from: ZoomView, to: ZoomView) -> Self {
-        let delta = to.center - from.center;
-        assert!(
-            [
-                from.center.x,
-                from.center.y,
-                to.center.x,
-                to.center.y,
-                from.width,
-                to.width,
-                delta.x,
-                delta.y
-            ]
-            .into_iter()
-            .all(f64::is_finite)
-                && from.width > 0.0
-                && to.width > 0.0,
-            "zoom views need finite centres, displacement and positive widths, got {from:?} to {to:?}"
-        );
+        check(from, to);
         let domain = |view: ZoomView| {
             (
                 view.center.x - view.width / 2.0,
@@ -151,6 +134,32 @@ impl ZoomPath {
             Self::DEFAULT_CURVATURE,
             [domain(from), domain(to)],
         )
+    }
+
+    /// Zooms from one increasing x domain to another without curvature:
+    /// about the point both domains show at the same place, with the
+    /// scale changing at a steady rate. The same path as
+    /// [`new`](Self::new) with [`curvature`](Self::curvature) zero,
+    /// without solving the curved one first.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scenery_chart::ZoomPath;
+    /// // Zooming into the start keeps the left edge still.
+    /// let path = ZoomPath::direct((0.0, 100.0), (0.0, 20.0));
+    /// assert_eq!(path.at(0.5).0, 0.0);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// As [`new`](Self::new).
+    #[must_use]
+    #[track_caller]
+    pub fn direct(from: (f64, f64), to: (f64, f64)) -> Self {
+        let views = (domain_view(from), domain_view(to));
+        check(views.0, views.1);
+        Self::solve(views.0, views.1, 0.0, [from, to])
     }
 
     /// The same zoom with curvature `rho`, D3's `interpolateZoom.rho`:
@@ -389,6 +398,34 @@ impl ZoomPath {
     }
 }
 
+/// Checks two views a zoom can travel between.
+///
+/// # Panics
+///
+/// If a centre, displacement or width is not finite, or a width is not
+/// positive.
+#[track_caller]
+fn check(from: ZoomView, to: ZoomView) {
+    let delta = to.center - from.center;
+    assert!(
+        [
+            from.center.x,
+            from.center.y,
+            to.center.x,
+            to.center.y,
+            from.width,
+            to.width,
+            delta.x,
+            delta.y
+        ]
+        .into_iter()
+        .all(f64::is_finite)
+            && from.width > 0.0
+            && to.width > 0.0,
+        "zoom views need finite centres, displacement and positive widths, got {from:?} to {to:?}"
+    );
+}
+
 /// How far along its distance a direct zoom's centre is at `progress`:
 /// the fraction of its change in width it has made, so both edges, and
 /// the point the views share, move together. expm1 keeps the ratio
@@ -455,6 +492,83 @@ pub struct PriceCeiling {
 }
 
 impl PriceCeiling {
+    /// Fits a ceiling from `start` to `end`, positive heights above the
+    /// baseline, that stays at least 2.5% above `needed(progress)`, the
+    /// height the data needs at each progress, sampled 999 times. `needed`
+    /// returns `None` if the fit should fail; 0 or less constrains
+    /// nothing. [`fit_price_ceiling`] fits one to the data visible along
+    /// a zoom; another caller can leave data out.
+    ///
+    /// Returns `None` if an end isn't positive and finite, or the fit
+    /// isn't finite.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scenery_chart::PriceCeiling;
+    /// // A peak of 30 halfway between ends of 20 and 10.
+    /// let ceiling = PriceCeiling::between(20.0, 10.0, |p| {
+    ///     Some(if (p - 0.5).abs() < 0.1 { 30.0 } else { 0.0 })
+    /// })
+    /// .unwrap();
+    /// assert!(ceiling.at(0.5) >= 30.0);
+    /// assert_eq!((ceiling.at(0.0), ceiling.at(1.0)), (20.0, 10.0));
+    /// ```
+    pub fn between(
+        start: f64,
+        end: f64,
+        needed: impl Fn(f64) -> Option<f64>,
+    ) -> Option<Self> {
+        if !start.is_finite()
+            || !end.is_finite()
+            || start <= 0.0
+            || end <= 0.0
+        {
+            return None;
+        }
+        let (coarse, fine) = (start.max(end), start.min(end));
+        let reverse = end > start;
+        let mut fit = PriceCeiling {
+            start,
+            end,
+            exponent: 1.0,
+            extra: 0.0,
+            envelope: false,
+        };
+        for index in 1..1000 {
+            let progress = f64::from(index) / 1000.0;
+            let needed = needed(progress)? * 1.025;
+            if !needed.is_finite() {
+                return None;
+            }
+            if needed <= 0.0 {
+                continue;
+            }
+            fit.extra = fit.extra.max(
+                (needed / fit.geometric(progress)).ln()
+                    / (4.0 * progress * (1.0 - progress)),
+            );
+            let cap = (1.0 / needed - 1.0 / coarse)
+                / (1.0 / fine - 1.0 / coarse);
+            fit.envelope |= needed > coarse;
+            if cap > 0.0 && cap < 1.0 {
+                fit.exponent = fit.exponent.max(
+                    cap.ln()
+                        / if reverse {
+                            (1.0 - progress).ln()
+                        } else {
+                            progress.ln()
+                        },
+                );
+            }
+        }
+        if fit.extra > 0.0 {
+            fit.extra += 0.015;
+        }
+        fit.exponent *= 1.015;
+        (fit.exponent.is_finite() && fit.extra.is_finite())
+            .then_some(fit)
+    }
     /// The positive upper price bound at `progress`, holding endpoints outside 0–1.
     #[must_use]
     pub fn at(&self, progress: f64) -> f64 {
@@ -524,56 +638,11 @@ pub fn fit_price_ceiling(
         headroom.is_finite() && headroom >= 0.0,
         "headroom must be finite and nonnegative, got {headroom}"
     );
-    let start = series.extent(path.at(0.0))?.1 * (1.0 + headroom);
-    let end = series.extent(path.at(1.0))?.1 * (1.0 + headroom);
-    if !start.is_finite()
-        || !end.is_finite()
-        || start <= 0.0
-        || end <= 0.0
-    {
-        return None;
-    }
-    let (coarse, fine) = (start.max(end), start.min(end));
-    let reverse = end > start;
-    let mut fit = PriceCeiling {
-        start,
-        end,
-        exponent: 1.0,
-        extra: 0.0,
-        envelope: false,
-    };
-    for index in 1..1000 {
-        let progress = f64::from(index) / 1000.0;
-        let needed = series.extent(path.at(progress))?.1 * 1.025;
-        if !needed.is_finite() {
-            return None;
-        }
-        if needed <= 0.0 {
-            continue;
-        }
-        fit.extra = fit.extra.max(
-            (needed / fit.geometric(progress)).ln()
-                / (4.0 * progress * (1.0 - progress)),
-        );
-        let cap = (1.0 / needed - 1.0 / coarse)
-            / (1.0 / fine - 1.0 / coarse);
-        fit.envelope |= needed > coarse;
-        if cap > 0.0 && cap < 1.0 {
-            fit.exponent = fit.exponent.max(
-                cap.ln()
-                    / if reverse {
-                        (1.0 - progress).ln()
-                    } else {
-                        progress.ln()
-                    },
-            );
-        }
-    }
-    if fit.extra > 0.0 {
-        fit.extra += 0.015;
-    }
-    fit.exponent *= 1.015;
-    (fit.exponent.is_finite() && fit.extra.is_finite()).then_some(fit)
+    let high =
+        |progress| series.extent(path.at(progress)).map(|e| e.1);
+    let start = high(0.0)? * (1.0 + headroom);
+    let end = high(1.0)? * (1.0 + headroom);
+    PriceCeiling::between(start, end, high)
 }
 
 /// A ceiling fitted over an entire zoom, sampled solely by progress.

@@ -4,39 +4,43 @@ mod follow;
 pub use follow::{ChartFollowError, Follow};
 mod series;
 use super::chart_view::{
-    ChartView, ChartViewHandle, Domains, FitData, Zoom, validate_fit,
-    validate_range,
+    ChartView, ChartViewHandle, Domains, FitData, TickRounding, Zoom,
 };
 use super::{
     AnimatedPlot, Color, Component, Group, Handle, Legend,
     LegendHandle, Model2d, NodeId, Object, Plot, Point, Rect, Side,
-    Size, TextStyle,
-    scale::{self, PlotScale},
+    Size, TextStyle, scale::PlotScale,
 };
 use crate::{Input, Property, SignalId, computed};
 use axis::AxisContext;
 pub use axis::ChartAxis;
 use scenery_2d::Insert;
-use scenery_chart::{Linear, Series};
+use scenery_chart::Linear;
 pub use series::{IntoLineSeries, LineSeries, LineSeriesHandle};
 use std::{ops::Range, sync::Arc};
 /// A multi-series Cartesian line chart, assembled from public plot and axis tools.
 ///
-/// Fixed or reactive domains use the same builders. A reactive domain is bound;
-/// animating that domain as well is rejected by the normal binding checks.
+/// Each axis is a [`ChartAxis`]: its scale, its range (set, or automatic
+/// over the data) and its ticks, labels and grid. Styling set on the
+/// chart, [`grid`](Self::grid) and [`labels`](Self::labels), applies to
+/// both axes unless an axis sets its own.
 ///
 /// # Examples
 /// ```
-/// use scenery_motiongfx::canvas::{LineChart, Point, prelude::*};
+/// use scenery_motiongfx::canvas::{ChartAxis, LineChart, Point, prelude::*};
 /// use motiongfx::prelude::ms;
 /// let data = [Point::new(0.0, 2.0), Point::new(10.0, 5.0)];
 /// let mut scene = Scene::new();
-/// let chart = scene.add(LineChart::new(data).size((600.0, 300.0)));
+/// let chart = scene.add(
+///     LineChart::new(data)
+///         .size((600.0, 300.0))
+///         .y(ChartAxis::linear().include(0.0).end_on_ticks()),
+/// );
 /// let full = chart.full_range();
 /// scene.compile([
 ///     chart.reveal().set(full.start),
 ///     chart.reveal().to(full.end).over(ms(500)),
-///     chart.zoom().to(2.0..6.0).over(ms(500)),
+///     chart.zoom().fit_y().to(2.0..6.0).over(ms(500)),
 /// ]);
 /// ```
 #[derive(Debug)]
@@ -47,10 +51,8 @@ pub struct LineChart<
     M: Model2d = scenery_2d::World,
 > {
     config: Config<M>,
-    x: X,
-    y: Y,
-    x_axis: ChartAxis<X>,
-    y_axis: ChartAxis<Y>,
+    x: ChartAxis<X, M>,
+    y: ChartAxis<Y, M>,
 }
 
 #[derive(Debug)]
@@ -58,12 +60,10 @@ struct Config<M: Model2d> {
     root: Object<Group, M>,
     series: Vec<LineSeries>,
     size: Size,
-    x_domain: Option<Input<M, Range<f64>>>,
-    y_domain: Option<Input<M, Range<f64>>>,
     reveal: Option<Input<M, f64>>,
-    fit: Option<(f64, f64)>,
+    fit_y: bool,
     labels: TextStyle<M>,
-    grid: Color,
+    grid: Option<Color>,
     legend: Option<Legend<M>>,
 }
 impl<M: Model2d> LineChart<Linear, Linear, M> {
@@ -84,18 +84,14 @@ impl<M: Model2d> LineChart<Linear, Linear, M> {
                 root: Group::new(),
                 series,
                 size: Size::new(800.0, 400.0),
-                x_domain: None,
-                y_domain: None,
                 reveal: None,
-                fit: None,
+                fit_y: false,
                 labels: TextStyle::new().font_size(16.0),
-                grid: Color::TRANSPARENT,
+                grid: None,
                 legend: None,
             },
-            x: scale::linear(),
-            y: scale::linear(),
-            x_axis: ChartAxis::new(Side::Bottom),
-            y_axis: ChartAxis::new(Side::Left),
+            x: ChartAxis::linear(),
+            y: ChartAxis::linear(),
         }
     }
 }
@@ -117,57 +113,27 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> LineChart<X, Y, M> {
         self.config.size = size;
         self
     }
-    /// Select the horizontal scale; configure its axis format afterwards.
-    pub fn x_scale<T: PlotScale>(self, x: T) -> LineChart<T, Y, M> {
+    /// The horizontal axis; a linear one over all the data by default.
+    pub fn x<T: PlotScale>(
+        self,
+        x: ChartAxis<T, M>,
+    ) -> LineChart<T, Y, M> {
         LineChart {
             config: self.config,
             x,
             y: self.y,
-            x_axis: self.x_axis.rescale(),
-            y_axis: self.y_axis,
         }
     }
-    /// Select the vertical scale; configure its axis format afterwards.
-    pub fn y_scale<T: PlotScale>(self, y: T) -> LineChart<X, T, M> {
+    /// The vertical axis; a linear one over all the data by default.
+    pub fn y<T: PlotScale>(
+        self,
+        y: ChartAxis<T, M>,
+    ) -> LineChart<X, T, M> {
         LineChart {
             config: self.config,
             x: self.x,
             y,
-            x_axis: self.x_axis,
-            y_axis: self.y_axis.rescale(),
         }
-    }
-    /// Use a fixed domain or follow a domain source instead of the data extent.
-    ///
-    /// # Panics
-    /// If fixed bounds are not finite and strictly increasing.
-    #[track_caller]
-    pub fn x_domain(
-        mut self,
-        domain: impl Into<Input<M, Range<f64>>>,
-    ) -> Self {
-        let domain = domain.into();
-        if let Some(range) = domain.as_fixed() {
-            validate_range(range);
-        }
-        self.config.x_domain = Some(domain);
-        self
-    }
-    /// Use a fixed vertical domain or follow a domain source.
-    ///
-    /// # Panics
-    /// If fixed bounds are not finite and strictly increasing.
-    #[track_caller]
-    pub fn y_domain(
-        mut self,
-        domain: impl Into<Input<M, Range<f64>>>,
-    ) -> Self {
-        let domain = domain.into();
-        if let Some(range) = domain.as_fixed() {
-            validate_range(range);
-        }
-        self.config.y_domain = Some(domain);
-        self
     }
     /// Initially draw observations up to this x coordinate, fixed or reactive.
     pub fn reveal(
@@ -177,42 +143,23 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> LineChart<X, Y, M> {
         self.config.reveal = Some(cutoff.into());
         self
     }
-    /// Fit positive data above `baseline` along each contextual zoom.
+    /// Fit y to the data in the first view, with the y axis's settings,
+    /// instead of covering all the data.
     ///
-    /// `headroom` is proportional data-height allowance, not canvas padding.
-    /// Direct domain animations remain independent of this optional zoom policy.
-    ///
-    /// # Panics
-    /// If baseline is nonfinite, headroom is negative/nonfinite, or observations
-    /// are not above baseline. Explicit y domains and fitting are alternatives.
-    #[track_caller]
-    pub fn fit_y(mut self, baseline: f64, headroom: f64) -> Self {
-        validate_fit(baseline, headroom);
-        self.config.fit = Some((baseline, headroom));
+    /// Zooms and follows refit y only if they ask, with their own
+    /// [`Zoom::fit_y`] and [`Follow::fit_y`].
+    pub fn fit_y(mut self) -> Self {
+        self.config.fit_y = true;
         self
     }
-    /// Configure the horizontal guide from its inherited defaults.
-    pub fn x_axis(
-        mut self,
-        configure: impl FnOnce(ChartAxis<X>) -> ChartAxis<X>,
-    ) -> Self {
-        self.x_axis = configure(self.x_axis);
+    /// Grid lines at both axes' ticks in `color`, or none with `None`,
+    /// the default. An axis's own [`grid`](ChartAxis::grid) overrides it.
+    pub fn grid(mut self, color: impl Into<Option<Color>>) -> Self {
+        self.config.grid = color.into();
         self
     }
-    /// Configure the vertical guide from its inherited defaults.
-    pub fn y_axis(
-        mut self,
-        configure: impl FnOnce(ChartAxis<Y>) -> ChartAxis<Y>,
-    ) -> Self {
-        self.y_axis = configure(self.y_axis);
-        self
-    }
-    /// Shared colour of grid lines at the guides' selected ticks.
-    pub fn grid(mut self, color: Color) -> Self {
-        self.config.grid = color;
-        self
-    }
-    /// Fixed shared label styling; axis placement controls alignment.
+    /// Both axes' tick label style; an axis's own
+    /// [`labels`](ChartAxis::labels) overrides it.
     ///
     /// # Panics
     /// If the style contains reactive inputs, since tick labels are planned.
@@ -261,7 +208,7 @@ pub struct LineChartHandle<
     pub legend: Option<super::LegendHandle>,
     view: ChartViewHandle,
     full: Range<f64>,
-    fit: Option<FitData>,
+    fit: FitData,
     x: X,
     plot: crate::Computed<crate::World<M>, Plot<X, Y>>,
 }
@@ -297,7 +244,8 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d>
     ///
     /// The initial view and reveal are read at the action's start. Without
     /// an anchor, the view stays still until the endpoint reaches an edge.
-    /// Y stays fixed unless the returned control opts into fitting.
+    /// Y stays where it is unless the follow asks to
+    /// [`fit_y`](Follow::fit_y).
     ///
     /// # Examples
     /// ```
@@ -305,20 +253,19 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d>
     /// use motiongfx::prelude::{ms, ease};
     /// let mut scene = Scene::new();
     /// let chart = scene.add(LineChart::new([(0.0, 2.0), (100.0, 8.0)].map(Point::from))
-    ///     .x_domain(0.0..25.0).reveal(0.0));
-    /// scene.compile([chart.follow().fit_y(0.0, 0.13).to(100.0)
+    ///     .x(ChartAxis::linear().domain(0.0..25.0))
+    ///     .y(ChartAxis::linear().include(0.0).padding(0.13))
+    ///     .reveal(0.0));
+    /// scene.compile([chart.follow().fit_y().to(100.0)
     ///     .over(ms(1200)).ease(ease::cubic::ease_in_out)]);
     /// ```
     pub fn follow(&self) -> Follow<'_, X, Y, M> {
         Follow::new(self)
     }
 
-    /// The x domain, to animate along a contextual zoom; see [`Zoom`].
-    ///
-    /// The zoom stays over the chart's data, using less curvature where
-    /// a pan would otherwise pull back past it, and fits y if the chart
-    /// was built with [`fit_y`](LineChart::fit_y). The camera and text
-    /// stay fixed.
+    /// The x domain, to animate as a zoom: direct by default, or
+    /// [`smooth`](Zoom::smooth), with y kept or [refitted](Zoom::fit_y).
+    /// The camera and text stay fixed.
     ///
     /// # Examples
     ///
@@ -327,15 +274,11 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d>
     /// use scenery_motiongfx::canvas::prelude::*;
     /// let data = [(0.0, 2.0), (50.0, 9.0), (100.0, 5.0)].map(Point::from);
     /// let mut scene = Scene::new();
-    /// let chart = scene.add(LineChart::new(data).fit_y(0.0, 0.1));
-    /// scene.compile([chart.zoom().to(40.0..60.0).over(ms(800))]);
+    /// let chart = scene.add(LineChart::new(data));
+    /// scene.compile([chart.zoom().fit_y().to(40.0..60.0).over(ms(800))]);
     /// ```
     pub fn zoom(&self) -> Zoom {
-        Zoom::new(
-            self.view,
-            Some(self.full.clone()),
-            self.fit.clone(),
-        )
+        Zoom::new(self.view, &self.full, self.fit.clone())
     }
 }
 
@@ -351,16 +294,20 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
     ) -> Self::Output {
         let Self {
             mut config,
-            x,
-            y,
-            x_axis,
-            y_axis,
+            x: mut x_axis,
+            y: mut y_axis,
         } = self;
-        x_axis.validate_side(true);
-        y_axis.validate_side(false);
-        let (initial, full, fit) = config.prepare_view();
+        x_axis.resolve_side(Side::Bottom);
+        y_axis.resolve_side(Side::Left);
+        let (initial, full, fit) =
+            config.prepare_view(&x_axis, &y_axis);
         let view = initial.clone().register(scene);
-        config.register_controls(scene, view);
+        config.register_controls(
+            scene,
+            view,
+            [x_axis.domain.take(), y_axis.domain.take()],
+        );
+        let (x, y) = (x_axis.scale.clone(), y_axis.scale.clone());
         let reveal = view.reveal();
         let xr = (-config.size.width / 2.0, config.size.width / 2.0);
         let yr =
@@ -434,13 +381,23 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
 }
 
 impl<M: Model2d> Config<M> {
+    /// The first view, the data's x range, and how y fits.
+    ///
+    /// # Panics
+    ///
+    /// If the chart fits y and its y axis has a set domain, or the first
+    /// view shows no data above the y axis's automatic start.
     #[track_caller]
-    fn prepare_view(
+    fn prepare_view<X: PlotScale, Y: PlotScale>(
         &self,
-    ) -> (ChartView, Range<f64>, Option<FitData>) {
+        x_axis: &ChartAxis<X, M>,
+        y_axis: &ChartAxis<Y, M>,
+    ) -> (ChartView, Range<f64>, FitData) {
+        let fixed_y =
+            y_axis.domain.as_ref().and_then(Input::as_fixed);
         assert!(
-            self.fit.is_none() || self.y_domain.is_none(),
-            "choose fitted y or an explicit y domain"
+            !self.fit_y || y_axis.domain.is_none(),
+            "choose fitted y or a set y domain"
         );
         let first = self.series[0].samples.points()[0];
         let data = self
@@ -450,48 +407,42 @@ impl<M: Model2d> Config<M> {
             .fold(Rect::from_points(first, first), |bounds, p| {
                 bounds.union_pt(*p)
             });
+        // Filled areas reach their baselines.
+        let data = self.series.iter().filter(|s| s.has_area()).fold(
+            data,
+            |bounds, s| {
+                bounds.union_pt(Point::new(data.x0, s.baseline))
+            },
+        );
         let full = expanded(data.x0, data.x1);
-        let x = self
-            .x_domain
+        let (width, height) = (self.size.width, self.size.height);
+        let x = x_axis
+            .domain
             .as_ref()
             .and_then(Input::as_fixed)
             .cloned()
-            .unwrap_or_else(|| full.clone());
-        let fit = self.fit.map(|(baseline, headroom)| {
-            assert!(
-                data.y0 > baseline,
-                "fitted observations must be above the fixed baseline"
-            );
-            FitData {
-                baseline,
-                headroom,
-                points: upper_envelope(&self.series, baseline),
-            }
+            .unwrap_or_else(|| {
+                x_axis.automatic(data.x0, data.x1, width)
+            });
+        let round = y_axis.end_on_ticks.then(|| {
+            let (scale, count) =
+                (y_axis.scale.clone(), y_axis.tick_count(height));
+            TickRounding(Arc::new(move |range| {
+                scale.end_on_ticks(range, count)
+            }))
         });
-        let y = match self.y_domain.as_ref().and_then(Input::as_fixed)
-        {
+        let fit = FitData::new(
+            y_axis.unrounded(data.y0, data.y1).start,
+            y_axis.padding,
+            round,
+            self.series.iter().map(|s| s.samples.clone()).collect(),
+        );
+        let y = match fixed_y {
             Some(domain) => domain.clone(),
-            None => {
-                if let Some(fit) = &fit {
-                    let high = Series::new(&fit.points)
-                        .extent((x.start, x.end))
-                        .expect("initial fitted view must overlap the data")
-                        .1;
-                    fit.baseline
-                        ..(fit.baseline + high * (1.0 + fit.headroom))
-                } else {
-                    let bounds = self
-                        .series
-                        .iter()
-                        .filter(|s| s.has_area())
-                        .fold(data, |bounds, s| {
-                            bounds.union_pt(Point::new(
-                                data.x0, s.baseline,
-                            ))
-                        });
-                    expanded(bounds.y0, bounds.y1)
-                }
-            }
+            None if self.fit_y => fit.y(&x).expect(
+                "the first view must show data above the y axis's start",
+            ),
+            None => y_axis.automatic(data.y0, data.y1, height),
         };
         let mut view = ChartView::new(x, y);
         view.reveal = self
@@ -509,11 +460,12 @@ impl<M: Model2d> Config<M> {
         &mut self,
         scene: &mut crate::Scene<M>,
         view: ChartViewHandle,
+        domains: [Option<Input<M, Range<f64>>>; 2],
     ) {
-        for (property, input) in [
-            (view.x_domain(), self.x_domain.take()),
-            (view.y_domain(), self.y_domain.take()),
-        ] {
+        let [x, y] = domains;
+        for (property, input) in
+            [(view.x_domain(), x), (view.y_domain(), y)]
+        {
             if let Some(input) = input
                 && input.as_fixed().is_none()
             {
@@ -535,22 +487,6 @@ fn expanded(start: f64, end: f64) -> Range<f64> {
         let pad = (start.abs() * 0.01).max(0.5);
         (start - pad)..(end + pad)
     }
-}
-
-fn upper_envelope(
-    series: &[LineSeries],
-    baseline: f64,
-) -> Arc<[Point]> {
-    if series.len() == 1 && baseline == 0.0 {
-        return series[0].samples.clone().into();
-    }
-    let data: Vec<_> =
-        series.iter().map(|s| s.samples.as_series()).collect();
-    let mut points = scenery_chart::upper_envelope(&data);
-    for point in &mut points {
-        point.y -= baseline;
-    }
-    points.into()
 }
 
 fn insert_legend<M: Model2d>(

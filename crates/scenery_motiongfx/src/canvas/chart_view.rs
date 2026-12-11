@@ -1,17 +1,16 @@
-//! View domains and contextual transitions driven by the existing timeline.
+//! View domains and the zooms that change them along the timeline.
 
 use super::{Model2d, Point};
 use crate::animate::sealed::Build;
 use crate::animation::Change;
 use crate::{
-    Animation, BindingPlan, CompileContext, Property, ReturnKey,
-    SignalId, Source, Step, Timing, lower_prepared_return,
+    Animation, CompileContext, Property, ReturnKey, SignalId, Step,
+    Timing, lower_prepared_return,
 };
-use motiongfx::prelude::{
-    Interpolation, SubjectSource, ThreadSafe, TrackFragment,
-};
-use scenery_chart::{Series, ZoomPath, fit_price_ceiling};
-use std::{error::Error, fmt, ops::Range, sync::Arc};
+use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
+use scenery_chart::{PriceCeiling, Series, SeriesSampler, ZoomPath};
+use std::sync::{Arc, OnceLock};
+use std::{error::Error, fmt, ops::Range};
 
 /// Interpolation marker for numeric domain-range sources.
 #[doc(hidden)]
@@ -43,6 +42,19 @@ fn is_valid(range: &Range<f64>) -> bool {
         && range.start < range.end
 }
 
+/// A domain moving as a direct zoom: about the point both ends show at
+/// the same place, with the scale changing at a steady rate, so a shared
+/// edge stays still. Between domains of one width it is a straight pan.
+/// Ends that aren't domains move in straight lines.
+fn zoom_range(a: &Range<f64>, b: &Range<f64>, t: f32) -> Range<f64> {
+    if !is_valid(a) || !is_valid(b) {
+        return Range::interp(a, b, t);
+    }
+    let (start, end) =
+        ZoomPath::direct(bounds(a), bounds(b)).at(f64::from(t));
+    start..end
+}
+
 /// The visible data bounds of a plot, independent of its scene transform,
 /// and how far along x its data is revealed.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,11 +72,12 @@ pub(crate) struct Domains {
     pub(crate) y: Range<f64>,
 }
 
+/// Each domain moves as a direct zoom.
 impl Interpolation<RangeInterp> for Domains {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         Self {
-            x: Range::interp(&a.x, &b.x, t),
-            y: Range::interp(&a.y, &b.y, t),
+            x: zoom_range(&a.x, &b.x, t),
+            y: zoom_range(&a.y, &b.y, t),
         }
     }
 }
@@ -100,7 +113,7 @@ impl ChartView {
     /// use scenery_motiongfx::canvas::{ChartView, prelude::*};
     /// let mut scene = Scene::new();
     /// let view = ChartView::new(0.0..100.0, 0.0..10.0).register(&mut scene);
-    /// scene.compile([view.zoom().to(20.0..40.0)]);
+    /// scene.compile([view.x_domain().to(20.0..40.0)]);
     /// ```
     pub fn register<M: Model2d>(
         self,
@@ -116,7 +129,8 @@ impl ChartView {
     }
 }
 
-/// Views blend linearly; zooms and follows give their own paths.
+/// Domains move as direct zooms and the reveal linearly; zooms and
+/// follows give their own paths.
 fn interpolate_view(
     a: &ChartView,
     b: &ChartView,
@@ -128,38 +142,37 @@ fn interpolate_view(
     }
 }
 
-#[track_caller]
-pub(super) fn validate_fit(baseline: f64, headroom: f64) {
-    assert!(
-        baseline.is_finite()
-            && headroom.is_finite()
-            && headroom >= 0.0,
-        "fitting needs a finite baseline and nonnegative headroom"
-    );
-}
-
-/// Animatable domains of one chart; changing these does not scale its labels.
+/// A chart's view: its x and y domains, which act as its camera, and how
+/// far its data is revealed. Changing them doesn't scale labels or
+/// strokes.
 #[derive(Clone, Copy, Debug)]
 pub struct ChartViewHandle {
     pub(crate) property: Property<SignalId, ChartView, ChartView>,
 }
 impl ChartViewHandle {
-    /// The horizontal domain as an ordinary numeric range.
+    /// The horizontal domain: read it, bind it, or animate it. An
+    /// animation moves it as a direct zoom: about the point both domains
+    /// show at the same place, with the scale changing at a steady rate,
+    /// so an edge they share stays still; between domains of one width it
+    /// pans at a steady speed. For a path that pulls back to show context,
+    /// use [`smooth`](Property::smooth).
     pub fn x_domain(
         self,
     ) -> Property<SignalId, ChartView, Range<f64>> {
-        Property::new(
-            self.property.id,
+        Property::with_interp(
+            self.property.id(),
             motiongfx::path!(ChartView.domains.x),
+            zoom_range,
         )
     }
-    /// The vertical domain as an ordinary numeric range.
+    /// The vertical domain, animated as [`x_domain`](Self::x_domain) is.
     pub fn y_domain(
         self,
     ) -> Property<SignalId, ChartView, Range<f64>> {
-        Property::new(
-            self.property.id,
+        Property::with_interp(
+            self.property.id(),
             motiongfx::path!(ChartView.domains.y),
+            zoom_range,
         )
     }
     /// A source of both domains, for custom plot parts or linked views.
@@ -169,59 +182,284 @@ impl ChartViewHandle {
     /// Both domains, without the reveal: what fitted zooms change.
     pub(crate) fn xy(self) -> Property<SignalId, ChartView, Domains> {
         Property::new(
-            self.property.id,
+            self.property.id(),
             motiongfx::path!(ChartView.domains),
         )
     }
     /// The last revealed data x.
     pub(crate) fn reveal(self) -> Property<SignalId, ChartView, f64> {
         Property::new(
-            self.property.id,
+            self.property.id(),
             motiongfx::path!(ChartView.reveal),
         )
     }
+}
 
-    /// The x domain, to animate along a contextual zoom that keeps the y
-    /// domain; see [`Zoom`]. Not bounded to any data: a pan can pull
-    /// back as far as its curvature takes it.
-    pub fn zoom(self) -> Zoom {
-        Zoom::new(self, None, None)
+/// A chart view's domain, from [`ChartViewHandle::x_domain`] or
+/// [`ChartViewHandle::y_domain`].
+impl Property<SignalId, ChartView, Range<f64>> {
+    /// This domain, to animate along a smooth zoom: a van Wijk–Nuij path,
+    /// as D3's `interpolateZoom`, which pulls back mid-way to show where
+    /// it's going. Suits a jump to a distant part of the data; for a zoom
+    /// within the current view, animate the domain directly.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::ms;
+    /// use scenery_motiongfx::canvas::{ChartView, prelude::*};
+    /// let mut scene = Scene::new();
+    /// let view = ChartView::new(0.0..10.0, 0.0..1.0).register(&mut scene);
+    /// scene.compile([view.x_domain().smooth().to(90.0..100.0).over(ms(800))]);
+    /// ```
+    pub fn smooth(self) -> SmoothZoom {
+        SmoothZoom {
+            domain: self,
+            curvature: ZoomPath::DEFAULT_CURVATURE,
+        }
     }
 }
 
+/// One domain of a chart view, animated along a smooth zoom; see
+/// [`smooth`](Property::smooth). Animate it like any value: `.to(..)`,
+/// `.to_with(..)`, `.from(..)` or `.set(..)`, timed with `.over(..)`,
+/// `.ease(..)` or a spring. Its path is worked out once while compiling,
+/// from the domain at its start in the timeline.
+#[derive(Clone, Copy, Debug)]
+#[must_use = "a zoom does nothing until it is animated"]
+pub struct SmoothZoom {
+    domain: Property<SignalId, ChartView, Range<f64>>,
+    curvature: f64,
+}
+
+impl SmoothZoom {
+    /// How far the path pulls back: D3's `rho`, √2 by default. Zero is a
+    /// direct zoom.
+    ///
+    /// # Panics
+    ///
+    /// If `rho` is negative or not finite.
+    #[track_caller]
+    pub fn curvature(mut self, rho: f64) -> Self {
+        self.curvature = validate_curvature(rho);
+        self
+    }
+
+    /// The domain along the zoom from `start` to `end`.
+    fn path(
+        &self,
+        start: &Range<f64>,
+        end: &Range<f64>,
+    ) -> Result<impl Fn(f32) -> Range<f64> + use<>, InvalidZoom> {
+        let path = zoom_path(start, end, Some(self.curvature), None)?;
+        Ok(move |progress: f32| {
+            let (start, end) = path.at(f64::from(progress));
+            start..end
+        })
+    }
+}
+
+impl<M: Model2d> Build<M> for SmoothZoom {
+    type Value = Range<f64>;
+
+    #[track_caller]
+    fn build<A>(self, change: Change<Range<f64>, A>) -> Animation<M>
+    where
+        A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
+    {
+        if let Change::To(domain) | Change::From(domain) = &change {
+            validate_range(domain);
+        }
+        Animation::from_step(SmoothStep { zoom: self, change })
+    }
+}
+
+/// One smooth zoom of one domain.
+struct SmoothStep<A> {
+    zoom: SmoothZoom,
+    change: Change<Range<f64>, A>,
+}
+
+impl<M, A> Step<M> for SmoothStep<A>
+where
+    M: Model2d,
+    A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
+{
+    fn lower(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        let zoom = self.zoom;
+        self.change.lower_prepared(
+            context,
+            zoom.domain,
+            move |start: &Range<f64>, end: &Range<f64>| {
+                zoom.path(start, end)
+            },
+            timing,
+        )
+    }
+
+    fn back_key(
+        &self,
+        _: &mut CompileContext<'_, M>,
+    ) -> Option<ReturnKey> {
+        Some(ReturnKey::of(self.zoom.domain))
+    }
+
+    /// A return zooms back along its own path.
+    fn lower_back(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        let zoom = self.zoom;
+        lower_prepared_return(
+            context,
+            zoom.domain,
+            move |start: &Range<f64>, end: &Range<f64>| {
+                zoom.path(start, end)
+            },
+            timing,
+        )
+    }
+}
+
+#[track_caller]
+fn validate_curvature(rho: f64) -> f64 {
+    assert!(
+        rho.is_finite() && rho >= 0.0,
+        "zoom curvature must be finite and nonnegative, got {rho}"
+    );
+    rho
+}
+
+/// The zoom from `start` to `end`: direct without a curvature, otherwise
+/// smooth with it, kept within `data` if given.
+fn zoom_path(
+    start: &Range<f64>,
+    end: &Range<f64>,
+    curvature: Option<f64>,
+    data: Option<(f64, f64)>,
+) -> Result<ZoomPath, InvalidZoom> {
+    if !is_valid(start) || !is_valid(end) {
+        return Err(InvalidZoom {
+            start: start.clone(),
+            end: end.clone(),
+        });
+    }
+    let (start, end) = (bounds(start), bounds(end));
+    Ok(match (curvature, data) {
+        (None, _) => ZoomPath::direct(start, end),
+        (Some(rho), None) => ZoomPath::new(start, end).curvature(rho),
+        (Some(rho), Some(data)) => {
+            ZoomPath::new(start, end).curvature(rho).within(data)
+        }
+    })
+}
+
+/// How a chart fits y to its data: the rule its y axis's `include` and
+/// `padding` set, and the data, shared by the chart's zooms and follows.
 #[derive(Clone, Debug)]
 pub(crate) struct FitData {
+    /// The bottom of a fitted y domain: the y axis's automatic range over
+    /// all the data starts here. Fitting moves only the top.
     pub(crate) baseline: f64,
+    /// Room above the highest value, as a fraction of its height above
+    /// the baseline.
     pub(crate) headroom: f64,
-    // Shift once at construction, not during baking or sampling.
-    pub(crate) points: Arc<[Point]>,
+    /// Widens a fitted domain to end on ticks, if the y axis asks.
+    pub(crate) round: Option<TickRounding>,
+    envelope: Arc<Envelope>,
 }
 
 impl FitData {
-    /// The y domain fitted to the data visible over `x`, if any.
-    fn y(&self, x: &Range<f64>) -> Option<Range<f64>> {
+    pub(crate) fn new(
+        baseline: f64,
+        headroom: f64,
+        round: Option<TickRounding>,
+        series: Vec<SeriesSampler>,
+    ) -> Self {
+        Self {
+            baseline,
+            headroom,
+            round,
+            envelope: Arc::new(Envelope {
+                series,
+                points: OnceLock::new(),
+            }),
+        }
+    }
+
+    /// The highest value at each x over all series, as heights above the
+    /// baseline: worked out the first time anything fits.
+    pub(crate) fn points(&self) -> &[Point] {
+        self.envelope.points.get_or_init(|| {
+            let series = &self.envelope.series;
+            if series.len() == 1 && self.baseline == 0.0 {
+                return series[0].clone().into();
+            }
+            let data: Vec<_> =
+                series.iter().map(SeriesSampler::as_series).collect();
+            let mut points = scenery_chart::upper_envelope(&data);
+            for point in &mut points {
+                point.y -= self.baseline;
+            }
+            points.into()
+        })
+    }
+
+    /// The y domain fitted to the data visible over `x`, ending on ticks
+    /// if the y axis asks; `None` if no data there is above the baseline.
+    pub(crate) fn y(&self, x: &Range<f64>) -> Option<Range<f64>> {
         let (_, high) =
-            Series::new(&self.points).extent(bounds(x))?;
-        let height = (high - self.baseline) * (1.0 + self.headroom);
-        (height.is_finite() && height > 0.0)
-            .then_some(self.baseline..(self.baseline + height))
+            Series::new(self.points()).extent(bounds(x))?;
+        let height = high * (1.0 + self.headroom);
+        if !height.is_finite() || height <= 0.0 {
+            return None;
+        }
+        let fitted = self.baseline..(self.baseline + height);
+        Some(match &self.round {
+            Some(round) => (round.0)(fitted),
+            None => fitted,
+        })
     }
 }
 
-/// A chart's x domain, animated along a contextual zoom: a pan pulls back
-/// to show context, then closes in on its target, like D3's `zoom`.
+/// Each series' samples, and their upper envelope once fitted.
+#[derive(Debug)]
+struct Envelope {
+    series: Vec<SeriesSampler>,
+    points: OnceLock<Arc<[Point]>>,
+}
+
+/// Widens a domain to end on its axis's ticks.
+#[derive(Clone)]
+pub(crate) struct TickRounding(
+    pub(crate) Arc<dyn Fn(Range<f64>) -> Range<f64> + Send + Sync>,
+);
+impl fmt::Debug for TickRounding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TickRounding")
+    }
+}
+
+/// A line chart's x domain, animated as a zoom.
 ///
-/// Get one from [`LineChartHandle::zoom`](super::LineChartHandle::zoom)
-/// or [`ChartViewHandle::zoom`], adjust its path with
-/// [`curvature`](Self::curvature) or [`unbounded`](Self::unbounded), then
-/// animate it like any value: `.to(..)`, `.to_with(..)`, `.from(..)` or
-/// `.set(..)`, timed with `.over(..)`, `.ease(..)` or a spring. Each zoom
-/// starts from the view at its start in the timeline; its path is worked
-/// out once while compiling. It is also a source of the x domain, and
-/// `scene.bind(..)` takes it as the x domain.
+/// Get one from [`LineChartHandle::zoom`](super::LineChartHandle::zoom),
+/// choose its path and whether y refits, then animate it like any value:
+/// `.to(..)`, `.to_with(..)`, `.from(..)` or `.set(..)`, timed with
+/// `.over(..)`, `.ease(..)` or a spring. Each zoom starts from the view at
+/// its start in the timeline; its path is worked out once while
+/// compiling.
 ///
-/// A chart's zoom stays over its data and fits y if the chart was built
-/// with `fit_y`; a view's zoom keeps y and has no bounds.
+/// By default the zoom is direct and y stays where it is:
+///
+/// - [`smooth`](Self::smooth) pulls back mid-way to show context, as
+///   D3's zoom does, staying over the data unless
+///   [`unbounded`](Self::unbounded);
+/// - [`fit_y`](Self::fit_y) refits y to the data as x moves.
 ///
 /// # Examples
 ///
@@ -232,77 +470,83 @@ impl FitData {
 /// let mut scene = Scene::new();
 /// let chart = scene.add(LineChart::new(data));
 /// scene.compile([
-///     chart.zoom().to(40.0..60.0).over(ms(800)),
-///     chart.zoom().curvature(0.0).to(0.0..100.0).over(ms(800)),
+///     chart.zoom().fit_y().to(40.0..60.0).over(ms(800)),
+///     chart.zoom().smooth().to(0.0..100.0).over(ms(800)),
 /// ]);
 /// ```
 #[derive(Clone, Debug)]
 #[must_use = "a zoom does nothing until it is animated"]
 pub struct Zoom {
     view: ChartViewHandle,
-    curvature: f64,
-    /// The data's x range, which the path stays over.
+    /// `None` for a direct zoom.
+    curvature: Option<f64>,
+    /// The data's x range, which a smooth path stays over.
     bounds: Option<(f64, f64)>,
-    fit: Option<FitData>,
+    fit: FitData,
+    fit_y: bool,
 }
 
 impl Zoom {
     pub(crate) fn new(
         view: ChartViewHandle,
-        bounds: Option<Range<f64>>,
-        fit: Option<FitData>,
+        bounds: &Range<f64>,
+        fit: FitData,
     ) -> Self {
         Self {
             view,
-            curvature: ZoomPath::DEFAULT_CURVATURE,
-            bounds: bounds.as_ref().map(self::bounds),
+            curvature: None,
+            bounds: Some(self::bounds(bounds)),
             fit,
+            fit_y: false,
         }
     }
 
-    /// How far a pan pulls back to show context: D3's `rho`, √2 by
-    /// default. Zero zooms about the point both views share, so a zoom
-    /// into the start of the data keeps its left edge still.
-    /// A bounded zoom uses less if that keeps it over the data.
+    /// Zoom along a smooth path that pulls back mid-way to show where it's
+    /// going, as D3's `interpolateZoom` does, with curvature √2. Suits a
+    /// jump to a distant part of the data. The path stays over the data,
+    /// with less curvature if a pan would pull back past it; see
+    /// [`unbounded`](Self::unbounded).
+    pub fn smooth(self) -> Self {
+        self.curvature(ZoomPath::DEFAULT_CURVATURE)
+    }
+
+    /// Zoom along a smooth path with curvature `rho`, D3's `rho`: how far
+    /// it pulls back. Zero is the direct zoom.
     ///
     /// # Panics
     ///
     /// If `rho` is negative or not finite.
     #[track_caller]
     pub fn curvature(mut self, rho: f64) -> Self {
-        assert!(
-            rho.is_finite() && rho >= 0.0,
-            "zoom curvature must be finite and nonnegative, got {rho}"
-        );
-        self.curvature = rho;
+        self.curvature = Some(validate_curvature(rho));
         self
     }
 
-    /// Let the path pull back past the chart's data, keeping its full
-    /// curvature.
+    /// Let a smooth path pull back past the chart's data, keeping its
+    /// full curvature.
     pub fn unbounded(mut self) -> Self {
         self.bounds = None;
         self
     }
 
-    /// The zoom from `start` to `end`.
+    /// Refit y to the data as x moves, with the chart's y axis settings.
+    ///
+    /// Y heads for the range fitted to the data at the zoom's end,
+    /// alongside x, and makes room for data on its way into view, so the
+    /// line never leaves the plot. Data on its way out, shown at the start
+    /// but not at the end, is let go: zooming in, y comes down with x
+    /// rather than after the data has gone.
+    pub fn fit_y(mut self) -> Self {
+        self.fit_y = true;
+        self
+    }
+
     fn path(
         &self,
         start: &Range<f64>,
         end: &Range<f64>,
     ) -> Result<ZoomPath, InvalidZoom> {
-        if !is_valid(start) || !is_valid(end) {
-            return Err(InvalidZoom {
-                start: start.clone(),
-                end: end.clone(),
-            });
-        }
-        let path = ZoomPath::new(bounds(start), bounds(end))
-            .curvature(self.curvature);
-        Ok(match self.bounds {
-            Some(data) => path.within(data),
-            None => path,
-        })
+        zoom_path(start, end, self.curvature, self.bounds)
     }
 
     /// The x domain along the zoom from `start` to `end`.
@@ -318,12 +562,12 @@ impl Zoom {
         })
     }
 
-    /// The domains along the zoom from `start` to `end`, with y fitted to
-    /// the data visible along the way. The fit's ends scale smoothly to
-    /// the views' own y domains, so neither end jumps.
+    /// The domains along the zoom from `start` to `end`, with y refitted
+    /// as [`fit_y`](Self::fit_y) describes. The top follows a ceiling from
+    /// the start's to the end's that stays above the data in view, except
+    /// the data on its way out; the bottom moves straight between them.
     fn fitted_path(
         &self,
-        fit: &FitData,
         start: &Domains,
         end: &Domains,
     ) -> Result<
@@ -331,30 +575,91 @@ impl Zoom {
         Box<dyn Error + Send + Sync>,
     > {
         let path = self.path(&start.x, &end.x)?;
-        let ceiling = fit_price_ceiling(
-            &Series::new(&fit.points),
-            &path,
-            fit.headroom,
-        )
-        .ok_or_else(|| ChartFitError {
+        let fit = &self.fit;
+        let error = || ChartFitError {
             range: end.x.clone(),
-        })?;
-        let height = |y: &Range<f64>| y.end - y.start;
-        let from = height(&start.y) / ceiling.at(0.0);
-        let to = height(&end.y) / ceiling.at(1.0);
-        let bottoms = (start.y.start, end.y.start);
+        };
+        // A target without data to fit has no y to head for.
+        fit.y(&end.x).ok_or_else(error)?;
+        let series = Series::new(fit.points());
+        let leaving = leaving(&start.x, &end.x);
+        // The highest data in view at `progress` that isn't leaving, as a
+        // height above the baseline; 0 if there's none.
+        let high = |progress: f64| {
+            let (left, right) = path.at(progress);
+            staying(left, right, &leaving)
+                .filter_map(|window| series.extent(window))
+                .map(|(_, high)| high)
+                .fold(0.0, f64::max)
+        };
+        // The ceiling fits the data at both ends; where the views' own
+        // heights differ (y set by hand, or covering more data), the
+        // difference blends away along the zoom rather than jumping.
+        let fitted = |progress: f64, actual: f64| {
+            let height = high(progress) * (1.0 + fit.headroom);
+            if height > 0.0 { height } else { actual }
+        };
+        let (start_height, end_height) =
+            (start.y.end - fit.baseline, end.y.end - fit.baseline);
+        let (from, to) =
+            (fitted(0.0, start_height), fitted(1.0, end_height));
+        let ceiling = PriceCeiling::between(from, to, |progress| {
+            Some(high(progress))
+        })
+        .ok_or_else(error)?;
+        let corrections = (start_height / from, end_height / to);
+        if ![corrections.0, corrections.1]
+            .iter()
+            .all(|c| c.is_finite() && *c > 0.0)
+        {
+            return Err(error().into());
+        }
+        let height = move |p: f64| {
+            ceiling.at(p)
+                * corrections.0.powf(1.0 - p)
+                * corrections.1.powf(p)
+        };
+        let (baseline, bottoms) =
+            (fit.baseline, (start.y.start, end.y.start));
         Ok(move |progress: f32| {
             let p = f64::from(progress);
             let (left, right) = path.at(p);
             let bottom = bottoms.0 + (bottoms.1 - bottoms.0) * p;
-            let height =
-                ceiling.at(p) * from.powf(1.0 - p) * to.powf(p);
             Domains {
                 x: left..right,
-                y: bottom..(bottom + height),
+                y: bottom..(baseline + height(p)),
             }
         })
     }
+}
+
+/// The parts of `start` that `end` doesn't show: what a zoom from one to
+/// the other moves out of view.
+fn leaving(start: &Range<f64>, end: &Range<f64>) -> [(f64, f64); 2] {
+    [
+        (start.start, start.end.min(end.start)),
+        (start.start.max(end.end), start.end),
+    ]
+}
+
+/// The window from `left` to `right` without the `leaving` parts. They
+/// sit at the two ends of the start domain, in order; an empty part
+/// (whose end is before its start) leaves out nothing, since the pieces
+/// around it then overlap.
+fn staying(
+    left: f64,
+    right: f64,
+    leaving: &[(f64, f64); 2],
+) -> impl Iterator<Item = (f64, f64)> {
+    let [(before_start, before_end), (after_start, after_end)] =
+        *leaving;
+    [
+        (left, right.min(before_start)),
+        (left.max(before_end), right.min(after_start)),
+        (left.max(after_end), right),
+    ]
+    .into_iter()
+    .filter(|(low, high)| low < high)
 }
 
 impl<M: Model2d> Build<M> for Zoom {
@@ -369,33 +674,6 @@ impl<M: Model2d> Build<M> for Zoom {
             validate_range(domain);
         }
         Animation::from_step(ZoomStep { zoom: self, change })
-    }
-}
-
-/// Reads the x domain.
-impl<W> Source<W> for Zoom
-where
-    W: SubjectSource<SignalId, ChartView>,
-{
-    type Value = Range<f64>;
-    type Prepared = Property<SignalId, ChartView, Range<f64>>;
-    type Owned = Property<SignalId, ChartView, Range<f64>>;
-    fn owned(&self) -> Self::Owned {
-        self.view.x_domain()
-    }
-    fn register(
-        &self,
-        _: &mut W,
-        _: &mut BindingPlan<W>,
-    ) -> Self::Prepared {
-        self.view.x_domain()
-    }
-}
-
-/// The x domain, so `scene.bind(..)` can drive it.
-impl From<Zoom> for Property<SignalId, ChartView, Range<f64>> {
-    fn from(zoom: Zoom) -> Self {
-        zoom.view.x_domain()
     }
 }
 
@@ -416,8 +694,7 @@ impl fmt::Display for InvalidZoom {
 }
 impl Error for InvalidZoom {}
 
-/// One zoom: a change of the x domain, or of both domains when y is
-/// fitted.
+/// One zoom: a change of the x domain, or of both domains when y refits.
 struct ZoomStep<A> {
     zoom: Zoom,
     change: Change<Range<f64>, A>,
@@ -427,11 +704,10 @@ impl<A> ZoomStep<A>
 where
     A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
 {
-    /// The change of both domains this zoom makes when y is fitted: to
-    /// the target x, with y fitted to the data there.
+    /// The change of both domains a refitting zoom makes: to the target
+    /// x, with y fitted to the data there.
     fn fitted_change(
         &self,
-        fit: &FitData,
     ) -> Change<
         Domains,
         impl Fn(&Domains) -> Domains + Clone + ThreadSafe + use<A>,
@@ -443,6 +719,7 @@ where
                 y: fit.y(&x).unwrap_or_else(|| y.clone()),
                 x,
             };
+        let fit = &self.zoom.fit;
         let target = {
             let (fit, change) = (fit.clone(), self.change.clone());
             move |start: &Domains| {
@@ -475,26 +752,24 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         let zoom = self.zoom.clone();
-        match &self.zoom.fit {
-            None => self.change.lower_prepared(
+        if self.zoom.fit_y {
+            self.fitted_change().lower_prepared(
+                context,
+                self.zoom.view.xy(),
+                move |start: &Domains, end: &Domains| {
+                    zoom.fitted_path(start, end)
+                },
+                timing,
+            )
+        } else {
+            self.change.lower_prepared(
                 context,
                 self.zoom.view.x_domain(),
                 move |start: &Range<f64>, end: &Range<f64>| {
                     zoom.domain_path(start, end)
                 },
                 timing,
-            ),
-            Some(fit) => {
-                let path_fit = fit.clone();
-                self.fitted_change(fit).lower_prepared(
-                    context,
-                    self.zoom.view.xy(),
-                    move |start: &Domains, end: &Domains| {
-                        zoom.fitted_path(&path_fit, start, end)
-                    },
-                    timing,
-                )
-            }
+            )
         }
     }
 
@@ -502,9 +777,10 @@ where
         &self,
         _: &mut CompileContext<'_, M>,
     ) -> Option<ReturnKey> {
-        Some(match self.zoom.fit {
-            None => ReturnKey::of(self.zoom.view.x_domain()),
-            Some(_) => ReturnKey::of(self.zoom.view.xy()),
+        Some(if self.zoom.fit_y {
+            ReturnKey::of(self.zoom.view.xy())
+        } else {
+            ReturnKey::of(self.zoom.view.x_domain())
         })
     }
 
@@ -515,26 +791,24 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         let zoom = self.zoom.clone();
-        match &self.zoom.fit {
-            None => lower_prepared_return(
+        if self.zoom.fit_y {
+            lower_prepared_return(
+                context,
+                self.zoom.view.xy(),
+                move |start: &Domains, end: &Domains| {
+                    zoom.fitted_path(start, end)
+                },
+                timing,
+            )
+        } else {
+            lower_prepared_return(
                 context,
                 self.zoom.view.x_domain(),
                 move |start: &Range<f64>, end: &Range<f64>| {
                     zoom.domain_path(start, end)
                 },
                 timing,
-            ),
-            Some(fit) => {
-                let fit = fit.clone();
-                lower_prepared_return(
-                    context,
-                    self.zoom.view.xy(),
-                    move |start: &Domains, end: &Domains| {
-                        zoom.fitted_path(&fit, start, end)
-                    },
-                    timing,
-                )
-            }
+            )
         }
     }
 }

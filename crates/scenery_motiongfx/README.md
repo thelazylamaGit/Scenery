@@ -34,57 +34,71 @@ Fixed `Plot` and
 `canvas::LineChart` composes these tools into a multi-series component. Pass
 points directly for one line, a `LineSeries` with a name, stroke and optional
 fill/gradient, or an array or `Vec` of series sharing its scales and view. `.size(..)`
-sets the inner plot rectangle; labels extend outside it. Axes inherit the
-dimensions and scale sources and accept preferred canvas-unit tick spacing.
-Chart label styles are fixed because their text is planned; legends accept
-ordinary reactive text styles.
+sets the inner plot rectangle; labels extend outside it.
+
+Each axis is a `ChartAxis`, holding everything about that axis: its scale
+(`ChartAxis::linear()`, `log()`, `pow(..)`, `time()`), its range, and its ticks,
+labels and grid. A range is either set with `.domain(..)`, fixed or bound to a
+source, or automatic: the extent of all the data, widened to `.include(..)`
+values, with `.padding(..)` beyond the data, and `.end_on_ticks()` to widen it
+until both ends land on ticks (D3's `nice`). Styling set on the chart,
+`.grid(color)` and `.labels(&style)`, applies to both axes unless an axis sets
+its own; `.grid(None)` on an axis turns its lines off. Chart label styles are
+fixed because their text is planned; legends accept ordinary reactive text
+styles.
 
 ```rust
 use motiongfx::prelude::ms;
-use scenery_motiongfx::canvas::{scale, prelude::*};
+use scenery_motiongfx::canvas::{ChartAxis, prelude::*};
 let mut scene = Scene::new();
-let chart = scene.add(LineChart::new([
-    Point::new(0.0, 2.0), Point::new(100.0, 20.0),
-]).size((800.0, 400.0)).x_scale(scale::linear()));
+let chart = scene.add(
+    LineChart::new([Point::new(0.0, 2.0), Point::new(100.0, 20.0)])
+        .size((800.0, 400.0))
+        .grid(Color::from_rgb8(40, 44, 56))
+        .y(ChartAxis::linear().include(0.0).padding(0.1).end_on_ticks()),
+);
 let full = chart.full_range();
 scene.compile([
     chart.reveal().set(full.start),
     chart.reveal().to(full.end).over(ms(1000)),
-    chart.zoom().to(40.0..60.0).over(ms(1000)),
+    chart.zoom().fit_y().to(40.0..60.0).over(ms(1000)),
 ]);
 ```
 
 `reveal()` is the last drawn **data x coordinate**, not a percentage or a
-scheduled action. `view().x_domain()` and `view().y_domain()` are ordinary
-animation properties. They also work as sources for custom marks and linked
+scheduled action. `view().x_domain()` and `view().y_domain()` are the chart's
+camera: read them, bind them, or animate them. An animation moves a domain as
+a direct zoom, about the point both ends show at the same place with the scale
+changing at a steady rate, so an edge they share stays still;
+`.smooth()` animates one along a path that pulls back to show context (D3's
+`interpolateZoom`). They also work as sources for custom marks and linked
 views. `ChartView::new(..).register(&mut scene)` exposes the same view controls
 without requiring a `LineChart` or creating nodes. Source-bound chart domains
 cannot also be animated; the existing binding checks report competing writers.
 
-`zoom()` is the x domain as a value to animate along a contextual zoom, as
-D3's `zoom` does: `chart.zoom().to(..)`, with `.to_with(..)`, `.from(..)`,
-`.set(..)`, timing, springs and `.back()` as for any value. A pan pulls back to
-show context before closing in; `.curvature(rho)` sets how far (D3's `rho`,
-√2 by default; 0 pans directly). A chart's zoom stays over its data, using less
-curvature where it would pull back past it; `.unbounded()` lifts that.
-`view().zoom()` has no data, so it is unbounded. Each zoom starts from the view
-at its start in the timeline and works out its path once while compiling.
-Without fitting it animates only x, so y can animate independently. `zoom()`
-also reads as the x domain in `computed(..)` and `scene.bind(..)`.
-`.fit_y(baseline, headroom)` opts into fitted vertical framing of positive
-heights above that baseline. It prepares the existing price-ceiling curve once
-during baking and samples it by progress, without chasing current-window maxima.
-Multiple series use their shared upper envelope. This fits linear observations;
-curves that overshoot may need extra room. Explicit initial y domains and fitted
-y are alternatives. Fitted zooms require data coverage along their path;
-missing coverage returns a target-preparation error from `try_compile`. Domain
-properties use ordinary `Range<f64>` values and clamp spring overshoot to keep
-bounds increasing. Filled series require a baseline that maps to a finite y
+`chart.zoom()` animates the x domain with the chart's data in mind. It is
+direct by default; `.smooth()` pulls back mid-way, as D3's zoom does (curvature
+√2, or `.curvature(rho)`), staying over the data unless `.unbounded()`. Y stays
+where it is unless `.fit_y()`: then y heads for the range fitted to the data at
+the zoom's end, alongside x, makes room for data on its way into view, and
+lets go of data on its way out, so zooming in brings y down with x. A fitted
+zoom to x with no data returns a target-preparation error from `try_compile`.
+Each zoom starts from the view at its start in the timeline and works out its
+path once while compiling, with `.to_with(..)`, `.from(..)`, `.set(..)`,
+timing, springs and `.back()` as for any value.
+
+Y covers all the data by default; `LineChart::fit_y()` fits the first view to
+the data in it instead. Fitting uses the y axis's settings: a fitted range
+starts where its automatic range over all the data would, and pads above the
+highest value in view, so it moves only its top. Multiple series use their
+shared upper envelope. This fits linear observations; curves that overshoot
+may need extra room. Filled series require a baseline that maps to a finite y
 coordinate (for example, a positive baseline on a logarithmic scale).
 
-The `time` feature adds `scale::time()`, `date("2007-01-01")` and
-`dates("2007-01-01", "2008-01-01")`. Calendar values are UTC Unix milliseconds;
-numeric and calendar domains use the same view properties and animations.
+The `time` feature adds `ChartAxis::time()`, `scale::time()`,
+`date("2007-01-01")` and `dates("2007-01-01", "2008-01-01")`. Calendar values
+are UTC Unix milliseconds; numeric and calendar domains use the same view
+properties and animations.
 
 `chart.follow().to(end).over(duration).ease(curve)` reveals and follows a
 series in one eased traversal, using the x domain at the action's start as
@@ -94,12 +108,12 @@ ahead. Explicit anchors require the starting reveal and view to be aligned,
 otherwise `try_compile` reports `ChartFollowError` instead of jumping.
 Anchors are fractions of the plot width, including on nonlinear x scales.
 
-Following holds y fixed unless `.fit_y(baseline, headroom)` is set on the
-follow control. Its prepared running high covers all revealed series, holds
-through dips and retracts when following backwards. A differing initial y
-domain blends into that fit over the traversal. This is separate from the
-chart builder's `fit_y`, which configures contextual zooms. Both fit linear
-observations; decorative spline overshoot may need additional headroom.
+Following holds y fixed unless the follow asks to `.fit_y()`, with the y
+axis's settings. Its prepared running high covers all revealed series, holds
+through dips and retracts when following backwards; it never rises for data
+not yet drawn. A differing initial y domain blends into that fit over the
+traversal. It fits linear observations; decorative spline overshoot may need
+additional headroom.
 Follow writes the ordinary reveal and whole-view properties through two
 timeline actions, supports `.interrupt()` and `.back()`, and leaves subsequent
 domain/zoom actions in control. Permanent bindings on those properties remain

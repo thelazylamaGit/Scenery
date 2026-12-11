@@ -1,5 +1,16 @@
 use motiongfx::prelude::{ease, ms};
-use scenery_motiongfx::canvas::{prelude::*, scale};
+use scenery_motiongfx::canvas::{ChartAxis, prelude::*};
+
+fn x(
+    domain: std::ops::Range<f64>,
+) -> ChartAxis<scenery_chart::Linear> {
+    ChartAxis::linear().domain(domain)
+}
+
+/// A y axis that starts at zero and pads a tenth above the data.
+fn from_zero() -> ChartAxis<scenery_chart::Linear> {
+    ChartAxis::linear().include(0.0).padding(0.1)
+}
 
 fn data() -> [Point; 5] {
     [
@@ -24,8 +35,8 @@ fn easing_drives_the_complete_traversal_and_the_sampled_tip() {
     let mut scene = Scene::new();
     let chart = scene.add(
         LineChart::new(data())
-            .x_domain(0.0..25.0)
-            .y_domain(0.0..60.0)
+            .x(x(0.0..25.0))
+            .y(ChartAxis::linear().domain(0.0..60.0))
             .reveal(0.0),
     );
     let head = chart.series[0].point_at(chart.reveal());
@@ -61,27 +72,29 @@ fn partial_starts_resume_then_handoff_to_zoom_and_reproduce_shuffled_seeks()
     let mut scene = Scene::new();
     let chart = scene.add(
         LineChart::new(data())
-            .x_domain(0.0..25.0)
+            .x(x(0.0..25.0))
+            .y(from_zero())
             .reveal(10.0)
-            .fit_y(0.0, 0.1),
+            .fit_y(),
     );
     let mut compiled = scene.compile([
         chart
             .follow()
-            .fit_y(0.0, 0.1)
+            .fit_y()
             .to(50.0)
             .over(ms(1000))
             .ease(ease::linear),
         wait(ms(200)),
         chart
             .follow()
-            .fit_y(0.0, 0.1)
+            .fit_y()
             .to(100.0)
             .over(ms(1000))
             .ease(ease::linear),
         wait(ms(200)),
         chart
             .zoom()
+            .fit_y()
             .to(20.0..40.0)
             .over(ms(1000))
             .ease(ease::linear),
@@ -121,9 +134,8 @@ fn partial_starts_resume_then_handoff_to_zoom_and_reproduce_shuffled_seeks()
 fn explicit_reverse_follows_the_left_edge_and_back_retraces_the_original_path()
  {
     let mut scene = Scene::new();
-    let chart = scene.add(
-        LineChart::new(data()).x_domain(75.0..100.0).reveal(100.0),
-    );
+    let chart = scene
+        .add(LineChart::new(data()).x(x(75.0..100.0)).reveal(100.0));
     let mut compiled = scene.compile([chart
         .follow()
         .to(0.0)
@@ -152,8 +164,7 @@ fn anchors_are_visual_positions_on_nonlinear_scales_too() {
         LineChart::new(
             [(1.0, 2.0), (10.0, 8.0), (100.0, 4.0)].map(Point::from),
         )
-        .x_scale(scale::log())
-        .x_domain(1.0..100.0)
+        .x(ChartAxis::log().domain(1.0..100.0))
         .reveal(10.0),
     );
     let tip = scene.add(Circle::new(1.0).position(
@@ -183,13 +194,13 @@ fn fitting_uses_all_series_and_does_not_anticipate_unrevealed_peaks()
                 [(0.0, 3.0), (100.0, 40.0)].map(Point::from),
             ),
         ])
-        .x_domain(0.0..25.0)
-        .y_domain(0.0..3.3)
+        .x(x(0.0..25.0))
+        .y(from_zero().domain(0.0..3.3))
         .reveal(0.0),
     );
     let mut compiled = scene.compile([chart
         .follow()
-        .fit_y(0.0, 0.1)
+        .fit_y()
         .to(100.0)
         .over(ms(1000))
         .ease(ease::linear)]);
@@ -210,8 +221,8 @@ fn fitting_uses_all_series_and_does_not_anticipate_unrevealed_peaks()
 #[test]
 fn interruption_captures_the_actual_reveal_and_view() {
     let mut scene = Scene::new();
-    let chart = scene
-        .add(LineChart::new(data()).x_domain(0.0..25.0).reveal(0.0));
+    let chart =
+        scene.add(LineChart::new(data()).x(x(0.0..25.0)).reveal(0.0));
     let mut compiled = scene.compile([all([
         chart.follow().to(100.0).over(ms(1000)).ease(ease::linear),
         chart
@@ -237,8 +248,8 @@ fn interruption_captures_the_actual_reveal_and_view() {
 #[test]
 fn mismatched_anchor_is_a_compile_error_instead_of_a_jump() {
     let mut scene = Scene::new();
-    let chart = scene
-        .add(LineChart::new(data()).x_domain(0.0..25.0).reveal(0.0));
+    let chart =
+        scene.add(LineChart::new(data()).x(x(0.0..25.0)).reveal(0.0));
     let action = chart.follow().anchor(0.5).to(100.0);
     let error = scene.try_compile([action]).unwrap_err();
     assert!(
@@ -251,13 +262,13 @@ fn fitting_starts_continuously_from_a_different_y_domain() {
     let mut scene = Scene::new();
     let chart = scene.add(
         LineChart::new(data())
-            .x_domain(0.0..25.0)
-            .y_domain(1.0..100.0)
+            .x(x(0.0..25.0))
+            .y(from_zero().domain(1.0..100.0))
             .reveal(0.0),
     );
     let mut compiled = scene.compile([chart
         .follow()
-        .fit_y(0.0, 0.1)
+        .fit_y()
         .to(100.0)
         .over(ms(1000))
         .ease(ease::linear)]);
@@ -276,16 +287,14 @@ fn follow_reports_competing_reveal_bindings_and_invalid_scale_coordinates()
  {
     let mut scene = Scene::new();
     let cursor = signal(0.0);
-    let chart = scene.add(
-        LineChart::new(data()).x_domain(0.0..25.0).reveal(&cursor),
-    );
+    let chart = scene
+        .add(LineChart::new(data()).x(x(0.0..25.0)).reveal(&cursor));
     assert!(scene.try_compile([chart.follow().to(100.0)]).is_err());
 
     let mut scene = Scene::new();
     let chart = scene.add(
         LineChart::new([(1.0, 2.0), (10.0, 8.0)].map(Point::from))
-            .x_scale(scale::log())
-            .x_domain(1.0..10.0)
+            .x(ChartAxis::log().domain(1.0..10.0))
             .reveal(1.0),
     );
     let error =
@@ -296,12 +305,14 @@ fn follow_reports_competing_reveal_bindings_and_invalid_scale_coordinates()
 #[test]
 fn views_stay_continuous_across_zooms_direct_changes_and_returns() {
     let mut scene = Scene::new();
-    let chart = scene.add(LineChart::new(data()).fit_y(0.0, 0.1));
+    let chart =
+        scene.add(LineChart::new(data()).y(from_zero()).fit_y());
     let mut compiled = scene.compile([chain([
-        chart.zoom().to(20.0..40.0).over(ms(500)),
+        chart.zoom().fit_y().to(20.0..40.0).over(ms(500)),
         chart.view().x_domain().to(30.0..50.0).over(ms(500)),
         chart
             .zoom()
+            .fit_y()
             .to(0.0..100.0)
             .over(ms(500))
             .back()
@@ -332,11 +343,12 @@ fn views_stay_continuous_across_zooms_direct_changes_and_returns() {
 #[test]
 fn the_reveal_can_move_while_a_fitted_zoom_runs() {
     let mut scene = Scene::new();
-    let chart =
-        scene.add(LineChart::new(data()).fit_y(0.0, 0.1).reveal(0.0));
+    let chart = scene.add(
+        LineChart::new(data()).y(from_zero()).fit_y().reveal(0.0),
+    );
     let mut compiled = scene.compile([all([
         chart.reveal().to(100.0),
-        chart.zoom().to(20.0..40.0),
+        chart.zoom().fit_y().to(20.0..40.0),
     ])
     .over(ms(1000))
     .ease(ease::linear)]);
@@ -349,13 +361,17 @@ fn the_reveal_can_move_while_a_fitted_zoom_runs() {
 #[test]
 fn a_sprung_follow_settles_without_overshooting_its_data() {
     let mut scene = Scene::new();
-    let chart = scene
-        .add(LineChart::new(data()).x_domain(0.0..25.0).reveal(0.0));
+    let chart = scene.add(
+        LineChart::new(data())
+            .x(x(0.0..25.0))
+            .y(from_zero())
+            .reveal(0.0),
+    );
     let spring: scenery_motiongfx::Spring =
         scenery_motiongfx::Spring::timed(ms(800)).bounce(0.5).into();
     let mut compiled = scene.compile([chart
         .follow()
-        .fit_y(0.0, 0.1)
+        .fit_y()
         .to(100.0)
         .spring(spring)]);
     for time in (0..=800).step_by(10) {

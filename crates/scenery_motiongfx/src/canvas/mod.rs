@@ -138,7 +138,7 @@ pub use chart::{Axis, Plot, Side};
 #[doc(hidden)]
 pub use chart_view::RangeInterp;
 pub use chart_view::{
-    ChartFitError, ChartView, ChartViewHandle, Zoom,
+    ChartFitError, ChartView, ChartViewHandle, SmoothZoom, Zoom,
 };
 #[cfg(feature = "time")]
 pub use chart_view::{date, dates};
@@ -172,8 +172,8 @@ pub use triangle::Triangle;
 /// The types most 2D scenes use: `use scenery_motiongfx::canvas::prelude::*;`.
 pub mod prelude {
     pub use super::{
-        Animation, BezPath, Camera, Cap, Chevron, Circle, Color,
-        CompiledScene, Component, Fillable, Filled, FontStyle,
+        Animation, BezPath, Camera, Cap, ChartAxis, Chevron, Circle,
+        Color, CompiledScene, Component, Fillable, Filled, FontStyle,
         FontWeight, Gradient, Group, Handle, Join, Legend, Line,
         LineChart, LineSeries, LineTip, Model2d, Node2d, Path, Point,
         Rect, Rectangle, Scene, Size, Strokable, Text, TextAlign,

@@ -1,7 +1,7 @@
 //! One eased traversal of a chart's reveal, with the view following it.
 use super::{LineChartHandle, Model2d, PlotScale};
 use crate::canvas::chart_view::{
-    ChartView, ChartViewHandle, Domains, validate_fit,
+    ChartView, ChartViewHandle, Domains,
 };
 use crate::{
     Animation, CompileContext, ReturnKey, Step, Timing,
@@ -13,14 +13,14 @@ use std::{fmt, ops::Range, sync::Arc};
 
 /// Configure one traversal of a chart's reveal and view, then animate it with `to`.
 ///
-/// The current x domain supplies the window. Fitting is opt-in and separate
-/// from the chart's contextual-zoom fitting configuration.
+/// The current x domain supplies the window. Y stays where it is unless
+/// the follow asks to [`fit_y`](Self::fit_y).
 #[derive(Debug)]
 #[must_use]
 pub struct Follow<'chart, X: PlotScale, Y: PlotScale, M: Model2d> {
     chart: &'chart LineChartHandle<X, Y, M>,
     anchor: Option<f64>,
-    fit: Option<(f64, f64)>,
+    fit_y: bool,
 }
 
 impl<'chart, X: PlotScale, Y: PlotScale, M: Model2d>
@@ -32,7 +32,7 @@ impl<'chart, X: PlotScale, Y: PlotScale, M: Model2d>
         Self {
             chart,
             anchor: None,
-            fit: None,
+            fit_y: false,
         }
     }
 
@@ -55,27 +55,16 @@ impl<'chart, X: PlotScale, Y: PlotScale, M: Model2d>
         self
     }
 
-    /// Fit y above `baseline` to the highest revealed value, with proportional headroom.
+    /// Fit y to the highest value revealed so far, with the chart's y
+    /// axis settings: from the start of its automatic range, with its
+    /// padding above.
     ///
-    /// All series contribute. The ceiling holds through dips and can shrink
-    /// when retracting the reveal. Any difference from the initial y domain
-    /// blends away over this traversal so it starts without a jump.
-    ///
-    /// # Panics
-    /// If the baseline or headroom is nonfinite, headroom is negative, or
-    /// any observation is at or below the baseline.
-    #[track_caller]
-    pub fn fit_y(mut self, baseline: f64, headroom: f64) -> Self {
-        validate_fit(baseline, headroom);
-        assert!(
-            self.chart.series.iter().all(|s| s
-                .samples
-                .points()
-                .iter()
-                .all(|p| p.y > baseline)),
-            "fitted observations must be above the fixed baseline"
-        );
-        self.fit = Some((baseline, headroom));
+    /// All series contribute. The ceiling holds through dips and can
+    /// shrink when retracting the reveal; it never rises for data not yet
+    /// drawn. Any difference from the initial y domain blends away over
+    /// this traversal so it starts without a jump.
+    pub fn fit_y(mut self) -> Self {
+        self.fit_y = true;
         self
     }
 
@@ -92,10 +81,10 @@ impl<'chart, X: PlotScale, Y: PlotScale, M: Model2d>
     #[track_caller]
     pub fn to(self, x: f64) -> Animation<M> {
         assert!(x.is_finite(), "follow destination must be finite");
-        let fit = self.fit.map(|(baseline, headroom)| {
+        let fit = self.fit_y.then(|| {
             Arc::new(FollowFit {
-                baseline,
-                headroom,
+                baseline: self.chart.fit.baseline,
+                headroom: self.chart.fit.headroom,
                 highs: self
                     .chart
                     .series
@@ -319,8 +308,8 @@ impl<X: PlotScale> FollowPath<X> {
             ));
         }
         let height_correction = if let Some(fit) = &fit {
-            let first = fit.height(from).ok_or_else(|| error("fitting needs positive revealed data at the start"))?;
-            fit.height(to).ok_or_else(|| error("fitting needs positive revealed data at the destination"))?;
+            let first = fit.height(from).ok_or_else(|| error("fitting needs revealed data above the y axis's start at the start"))?;
+            fit.height(to).ok_or_else(|| error("fitting needs revealed data above the y axis's start at the destination"))?;
             (start.y.end - start.y.start) / first
         } else {
             1.0

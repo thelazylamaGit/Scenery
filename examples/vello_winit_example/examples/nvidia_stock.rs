@@ -5,7 +5,7 @@ use std::sync::Arc;
 use motiongfx::prelude::{ease, ms};
 use scenery_chart::{NumberFormat, TimeFormat};
 use scenery_motiongfx::canvas::{
-    LineChart, LineSeries, Side, dates, prelude::*, scale,
+    ChartAxis, LineChart, LineSeries, Side, dates, prelude::*,
 };
 use scenery_motiongfx::{all, computed, marker, wait};
 use vello_winit_example::Window;
@@ -46,18 +46,16 @@ fn build_animation() -> CompiledScene {
         .size((WIDTH, HEIGHT))
         .position((-45.0, -81.0))
         .opacity(0.0)
-        .x_scale(scale::time())
-        .y_scale(scale::linear())
-        .fit_y(0.0, 0.13)
         .grid(GRID)
         .labels(&labels)
-        .x_axis(|axis| axis.spacing(190.0).label_gap(22.0))
-        .y_axis(|axis| {
-            axis.side(Side::Right)
-                .spacing(110.0)
-                .label_gap(22.0)
-                .format(NumberFormat::fixed().currency("$").trim())
-        }),
+        .x(ChartAxis::time().spacing(190.0).label_gap(22.0))
+        .y(ChartAxis::linear()
+            .include(0.0)
+            .padding(0.13)
+            .side(Side::Right)
+            .spacing(110.0)
+            .label_gap(22.0)
+            .format(NumberFormat::fixed().currency("$").trim())),
     );
     let full = chart.full_range();
     let focus = dates("2007-01-01", "2007-12-30");
@@ -148,6 +146,8 @@ fn build_animation() -> CompiledScene {
         marker("zoom"),
         chart
             .zoom()
+            .smooth()
+            .fit_y()
             .to(focus)
             .over(ms(3750))
             .ease(ease::sine::ease_in_out),
@@ -156,6 +156,8 @@ fn build_animation() -> CompiledScene {
         marker("return"),
         chart
             .zoom()
+            .smooth()
+            .fit_y()
             .to(full)
             .over(ms(4500))
             .ease(ease::sine::ease_in_out),
