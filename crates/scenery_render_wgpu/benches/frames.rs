@@ -7,8 +7,9 @@
 //!   by their number: the cost per frame of whichever of the CPU and GPU is
 //!   slower, which is what decides the frame rate.
 //!
-//! Run pinned to the performance cores:
-//!   ./scripts/bench.ps1 -p scenery_render_wgpu --bench frames
+//! Run pinned to the performance cores, optionally only the scenes whose
+//! names contain a filter:
+//!   ./scripts/bench.ps1 -p scenery_render_wgpu --bench frames [-- filter]
 //!
 //! The Vello side records the list into a `vello::Scene` and renders it,
 //! which is what a host drawing with Vello does each frame; painting the
@@ -20,8 +21,11 @@ use std::time::{Duration, Instant};
 use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
 };
-use peniko::{Color, Gradient};
-use scenery_render::{DisplayList, Fill, Paint, Sink, StrokePaint};
+use peniko::{Blob, Color, FontData, Gradient};
+use scenery_render::{
+    DisplayList, Feather, Fill, Glyph, GlyphRun, GlyphStyle, Mask,
+    Paint, Sink, StrokePaint,
+};
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
 
@@ -81,6 +85,8 @@ struct Cost {
     cpu: Duration,
     /// The time per frame when frames are drawn back to back.
     frame: Duration,
+    /// How the wgpu backend split the frame.
+    stats: scenery_render_wgpu::Stats,
 }
 
 fn median(mut values: Vec<Duration>) -> Duration {
@@ -205,6 +211,7 @@ fn measure(
     Cost {
         cpu: median(cpu),
         frame: start.elapsed() / FRAMES as u32,
+        stats: drawer.renderer.stats(),
     }
 }
 
@@ -478,7 +485,112 @@ fn turned_clip_bars(count: usize, radius: f64) -> DisplayList {
     list
 }
 
+/// How an axis strip's ticks and labels leave the plot at its ends.
+#[derive(Clone, Copy)]
+enum StripEdge {
+    /// They don't: nothing cuts them.
+    Open,
+    /// A hard clip.
+    Clip,
+    /// A mask feathered over 48 units at the left and right.
+    Mask,
+    /// A gradient from the background colour to transparent over 48 units
+    /// at each end, drawn over them.
+    Overlay,
+}
+
+/// An x axis along the bottom of the frame: 24 tick marks and 24 labels
+/// of four glyphs, across a 1720-unit plot, reaching a tick past each
+/// end, with the ends treated as `edge` says.
+fn axis_strip(edge: StripEdge) -> DisplayList {
+    let font = FontData::new(
+        Blob::new(Arc::new(
+            include_bytes!(
+                "../../scenery_text/fonts/FiraSans-Regular.ttf"
+            )
+            .to_vec(),
+        )),
+        0,
+    );
+    let plot = Rect::new(100.0, 990.0, 1820.0, 1070.0);
+    let step = plot.width() / 22.0;
+    let mark = Stroke::new(1.0);
+    let label = Color::from_rgb8(200, 200, 210);
+    let mut list = DisplayList::new();
+    match edge {
+        StripEdge::Clip => {
+            list.push_clip(Affine::IDENTITY, plot.into())
+        }
+        StripEdge::Mask => list.push_mask(
+            Affine::IDENTITY,
+            Mask::rect(plot).feather(Feather::xy(48.0, 0.0)),
+        ),
+        StripEdge::Open | StripEdge::Overlay => {}
+    }
+    for tick in 0..24 {
+        let x = plot.x0 + (f64::from(tick) - 0.5) * step;
+        list.segment(
+            Affine::IDENTITY,
+            Line::new((x, 1000.0), (x, 1008.0)),
+            StrokePaint {
+                style: &mark,
+                color: label,
+            },
+        );
+        list.glyphs(
+            GlyphRun {
+                transform: Affine::translate((x - 16.0, 1030.0)),
+                font: &font,
+                font_size: 16.0,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+            },
+            (0..4).map(|glyph| {
+                Glyph::new(
+                    36 + (tick + glyph) % 26,
+                    8.0 * glyph as f32,
+                    0.0,
+                    label,
+                )
+            }),
+        );
+    }
+    match edge {
+        StripEdge::Clip => list.pop_clip(),
+        StripEdge::Mask => list.pop_mask(),
+        StripEdge::Overlay => {
+            let fade = 48.0 / plot.width();
+            let ends =
+                Gradient::new_linear((plot.x0, 0.0), (plot.x1, 0.0))
+                    .with_stops([
+                        (0.0, BACKGROUND),
+                        (fade as f32, BACKGROUND.with_alpha(0.0)),
+                        (
+                            1.0 - fade as f32,
+                            BACKGROUND.with_alpha(0.0),
+                        ),
+                        (1.0, BACKGROUND),
+                    ]);
+            list.rect(
+                Affine::IDENTITY,
+                plot.to_rounded_rect(0.0),
+                Paint {
+                    fill: Some(Fill::Gradient {
+                        gradient: &ends,
+                        transform: Affine::IDENTITY,
+                    }),
+                    stroke: None,
+                },
+            );
+        }
+        StripEdge::Open => {}
+    }
+    list
+}
+
 fn main() {
+    let filter =
+        std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
     let Some(mut gpu) = gpu() else {
         eprintln!("no GPU adapter; nothing measured");
         return;
@@ -503,6 +615,13 @@ fn main() {
         ("50k simple shapes", shapes(50_000)),
         ("500 curves, nothing instanced", curves(500)),
         ("50 layers of shapes and dashes", alternating(50)),
+        ("axis strip, open", axis_strip(StripEdge::Open)),
+        ("axis strip, clipped", axis_strip(StripEdge::Clip)),
+        ("axis strip, feathered mask", axis_strip(StripEdge::Mask)),
+        (
+            "axis strip, gradient overlay",
+            axis_strip(StripEdge::Overlay),
+        ),
     ];
     println!(
         "{:<34} {:>11} {:>11} {:>11} {:>11}",
@@ -513,6 +632,12 @@ fn main() {
         "wgpu frame"
     );
     for (name, list) in &scenes {
+        if filter
+            .as_ref()
+            .is_some_and(|filter| !name.contains(filter.as_str()))
+        {
+            continue;
+        }
         let vello = measure(&mut gpu, list, Backend::Vello);
         let wgpu = measure(&mut gpu, list, Backend::Wgpu);
         let ms =
@@ -524,5 +649,6 @@ fn main() {
             ms(vello.frame),
             ms(wgpu.frame)
         );
+        eprintln!("  {:?}", wgpu.stats);
     }
 }

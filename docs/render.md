@@ -488,6 +488,33 @@ stacked shapes in a soft-edged window goes to Vello, correct. Against
 Vello CPU, `against_vello.rs`'s masked frame differs by a mean of 0.64 of
 255 (at most 28, four pixels visibly), within the plain shapes' bounds.
 
+**Text and paths: Vello's layers, not the composite.** Drawing a masked
+Vello run into the scratch texture and multiplying in `composite.wgsl`
+doesn't hold in general: a run holds every Vello item of one overlap layer,
+from any chains (different masks, or none), the first run draws straight
+into the target with no scratch texture, and splitting runs per mask would
+add a Vello render (about 0.25 ms of CPU) each, where Vello's own layers
+inside the run add none. So Vello items keep the mask layers they get when
+their run is replayed.
+
+**Cost** (`benches/frames.rs`, RTX 3080, Vulkan, 1920×1080, one run): an
+x-axis strip of 24 tick marks and 24 four-glyph labels.
+
+| Strip | Vello CPU | wgpu CPU | Vello frame | wgpu frame |
+| --- | --- | --- | --- | --- |
+| open | 0.208 ms | 0.197 ms | 0.323 ms | 0.304 ms |
+| hard clip | 0.202 ms | 0.223 ms | 0.371 ms | 0.357 ms |
+| mask, 48-unit side feather | 0.221 ms | 0.201 ms | 0.380 ms | 0.360 ms |
+| background gradient overlay | 0.200 ms | 0.195 ms | 0.346 ms | 0.340 ms |
+
+The mask costs about what an overlay does (0.02 ms more per frame). In
+the masked strip the wgpu backend drew everything with Vello (no
+instances): glyph runs' screen boxes are conservative (origins plus two
+ems), so the look-ahead finds labels overlapping tick marks in the soft
+band. Tighter glyph bounds would keep the marks instanced; at 24 marks it
+doesn't matter. The other strips are drawn by Vello alone too, since 24
+instances don't pay for a scratch run.
+
 ## Later
 
 - **More shape kinds** as descriptors: capsules, rings, arcs, regular
