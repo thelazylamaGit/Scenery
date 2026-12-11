@@ -453,13 +453,44 @@ fn curvature_matches_d3_rho() {
 }
 
 #[test]
-fn without_curvature_the_centre_moves_directly() {
+fn without_curvature_the_view_zooms_about_the_point_both_views_share()
+{
+    // 0..10 to 90..110: the width doubles, and x = -90 sits nine widths
+    // left of the view at both ends.
     let path =
         ZoomPath::new((0.0, 10.0), (90.0, 110.0)).curvature(0.0);
     for t in [0.25, 0.5, 0.75] {
         let (left, right) = path.at(t);
-        close((left + right) / 2.0, 5.0 + 95.0 * t);
-        close(right - left, 10.0 * 2f64.powf(t));
+        let width = right - left;
+        close(width, 10.0 * 2f64.powf(t));
+        close((-90.0 - left) / width, -9.0);
+    }
+}
+
+#[test]
+fn a_direct_zoom_into_the_start_keeps_its_left_edge_still() {
+    let path =
+        ZoomPath::new((0.0, 100.0), (0.0, 20.0)).curvature(0.0);
+    let mut previous = 100.0;
+    for index in 1..100 {
+        let (left, right) = path.at(f64::from(index) / 100.0);
+        assert!(left.abs() < 1e-9, "left edge moved to {left}");
+        assert!(
+            right < previous,
+            "right edge turned back at {right}"
+        );
+        previous = right;
+    }
+}
+
+#[test]
+fn a_bounded_zoom_into_the_start_keeps_its_left_edge_still() {
+    // Every curved path from 0..100 to 0..20 pulls back past 0.
+    let path =
+        ZoomPath::new((0.0, 100.0), (0.0, 20.0)).within((0.0, 100.0));
+    for index in 1..100 {
+        let (left, _) = path.at(f64::from(index) / 100.0);
+        assert!(left.abs() < 1e-9, "left edge moved to {left}");
     }
 }
 

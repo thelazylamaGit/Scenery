@@ -63,8 +63,10 @@ pub struct ZoomPath {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Travel {
-    /// The centre moves linearly and the width geometrically: a zoom
-    /// without a pan, or a path without curvature.
+    /// A zoom about the point both views show at the same place, which
+    /// stays still while the scale changes at a steady rate: a path
+    /// without curvature, or one without a pan. An edge the views share
+    /// stays put, and every edge moves monotonically between its ends.
     Direct { log_ratio: f64 },
     /// An arc that widens while it pans. `log_scale` is the logarithm of
     /// the factor relating the arc to the fraction of the pan travelled.
@@ -134,8 +136,10 @@ impl ZoomPath {
     }
 
     /// The same zoom with curvature `rho`, D3's `interpolateZoom.rho`:
-    /// how far a pan pulls back to show more context. Zero moves the
-    /// centre directly while the width changes geometrically.
+    /// how far a pan pulls back to show more context. Zero zooms about the
+    /// point both views show at the same place, so zooming into the start
+    /// of a domain keeps its left edge still; between views of one width
+    /// it pans at a steady speed.
     ///
     /// # Examples
     ///
@@ -275,10 +279,23 @@ impl ZoomPath {
         }
         let delta = self.to.center - self.from.center;
         let (along, width) = match self.travel {
-            Travel::Direct { log_ratio } => (
-                progress,
-                (self.from.width.ln() + progress * log_ratio).exp(),
-            ),
+            Travel::Direct { log_ratio } => {
+                // The centre covers the fraction of its distance that the
+                // width covers of its change, so both edges, and the point
+                // the views share, move together. expm1 keeps the ratio
+                // accurate for nearly equal widths.
+                let along = if log_ratio == 0.0 {
+                    progress
+                } else {
+                    (progress * log_ratio).exp_m1()
+                        / log_ratio.exp_m1()
+                };
+                (
+                    along,
+                    (self.from.width.ln() + progress * log_ratio)
+                        .exp(),
+                )
+            }
             Travel::Arc { log_scale, r0, dr } => {
                 let r = r0 + progress * dr;
                 // Logarithms avoid overflowing sinh/cosh during a long pan,

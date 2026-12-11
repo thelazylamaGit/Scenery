@@ -567,6 +567,22 @@ fn a_zoom_without_curvature_pans_directly() {
 }
 
 #[test]
+fn a_zoom_into_the_start_of_the_data_keeps_its_left_edge_still() {
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(observations()));
+    let mut compiled = scene.compile([chart
+        .zoom()
+        .to(0.0..20.0)
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    for time in (0..=1000).step_by(50) {
+        compiled.sample(ms(time));
+        let start = compiled[chart.view().x_domain()].start;
+        assert!(start.abs() < 1e-9, "at {time} ms: {start}");
+    }
+}
+
+#[test]
 fn a_zoom_returns_along_its_own_path() {
     let mut scene = Scene::new();
     let chart = scene.add(LineChart::new(observations()));

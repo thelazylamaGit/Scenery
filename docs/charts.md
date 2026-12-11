@@ -607,9 +607,19 @@ chart.zoom().unbounded().to(detail)      // let a pan pull back past the data
 
 - **Curvature** is D3's `interpolateZoom.rho`, √2 by default. `ZoomPath`
   solves the van Wijk–Nuij arc for any `rho` (checked against
-  d3-interpolate 3.0.2 at 1 and 0.5); 0 moves the centre linearly and the
-  width geometrically. D3 has no direct mode, and the arc does not tend to
-  it as `rho` shrinks.
+  d3-interpolate 3.0.2 at 1 and 0.5); 0 zooms about the point both views
+  show at the same place, with the scale changing at a steady rate. D3 has
+  no direct mode, and the arc does not tend to it as `rho` shrinks.
+- **Direct zooms keep shared edges still (2026-12-12).** The first direct
+  mode moved the centre linearly and the width geometrically. Zooming
+  0..100 into 0..20 then pushed the left edge right by 7.6 and back, and a
+  chart's bounded zoom took that path whenever the arc left the data (every
+  curvature does here, down to 0.1). Now the centre covers the fraction of
+  its distance that the width covers of its change,
+  `expm1(t·ln r) / expm1(ln r)`: every edge moves monotonically between its
+  ends, a shared edge stays put, and views of one width still pan linearly.
+  D3's tiny-displacement case (under 1e-6) differs from its linear centre
+  by less than that displacement.
 - **Bounds.** A chart's zoom stays over the data's x range (and its own two
   ends). `ZoomPath::within` keeps the requested curvature if the path fits,
   otherwise bisects (20 steps) for the largest that does; each check samples

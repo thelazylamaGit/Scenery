@@ -261,7 +261,8 @@ impl Zoom {
     }
 
     /// How far a pan pulls back to show context: D3's `rho`, √2 by
-    /// default. Zero pans directly, changing the width geometrically.
+    /// default. Zero zooms about the point both views share, so a zoom
+    /// into the start of the data keeps its left edge still.
     /// A bounded zoom uses less if that keeps it over the data.
     ///
     /// # Panics
