@@ -32,8 +32,8 @@ Fixed `Plot` and
 `Axis` parts retain their existing construction path.
 
 `canvas::LineChart` composes these tools into a multi-series component. Pass
-points directly for one line, or a `LineSeries` with a name, stroke and optional
-fill/gradient. Additional `.series(..)` share its scales and view. `.size(..)`
+points directly for one line, a `LineSeries` with a name, stroke and optional
+fill/gradient, or an array or `Vec` of series sharing its scales and view. `.size(..)`
 sets the inner plot rectangle; labels extend outside it. Axes inherit the
 dimensions and scale sources and accept preferred canvas-unit tick spacing.
 Chart label styles are fixed because their text is planned; legends accept

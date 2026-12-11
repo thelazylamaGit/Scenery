@@ -127,6 +127,49 @@ impl<const N: usize> From<[Point; N]> for LineSeries {
     }
 }
 
+/// One series or several, accepted by [`LineChart::new`](super::LineChart::new).
+///
+/// Implemented for a [`LineSeries`], arrays and vectors of them, and raw
+/// point data, which becomes one series with default styling. Collect an
+/// iterator of series into a `Vec` to pass it.
+pub trait IntoLineSeries {
+    /// The series in drawing and legend order.
+    fn into_line_series(self) -> Vec<LineSeries>;
+}
+impl IntoLineSeries for LineSeries {
+    fn into_line_series(self) -> Vec<LineSeries> {
+        vec![self]
+    }
+}
+impl<const N: usize> IntoLineSeries for [LineSeries; N] {
+    fn into_line_series(self) -> Vec<LineSeries> {
+        self.into()
+    }
+}
+impl IntoLineSeries for Vec<LineSeries> {
+    fn into_line_series(self) -> Vec<LineSeries> {
+        self
+    }
+}
+impl IntoLineSeries for Arc<[Point]> {
+    #[track_caller]
+    fn into_line_series(self) -> Vec<LineSeries> {
+        vec![LineSeries::new(self)]
+    }
+}
+impl IntoLineSeries for Vec<Point> {
+    #[track_caller]
+    fn into_line_series(self) -> Vec<LineSeries> {
+        vec![LineSeries::new(self)]
+    }
+}
+impl<const N: usize> IntoLineSeries for [Point; N] {
+    #[track_caller]
+    fn into_line_series(self) -> Vec<LineSeries> {
+        vec![LineSeries::new(Arc::<[Point]>::from(self))]
+    }
+}
+
 /// The ordinary scene objects representing one series; identity is its handles.
 #[derive(Clone, Debug)]
 pub struct LineSeriesHandle {

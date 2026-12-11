@@ -136,16 +136,14 @@ fn multi_series_fitting_and_legends_share_names_but_not_identity() {
     let second = [Point::new(2.0, 8.0), Point::new(20.0, 6.0)];
     let mut scene = Scene::new();
     let chart = scene.add(
-        LineChart::new(
+        LineChart::new([
             LineSeries::new(first)
                 .name("Same name")
                 .stroke(Color::WHITE, 3.0),
-        )
-        .series(
             LineSeries::new(second)
                 .name("Same name")
                 .stroke(Color::BLACK, 2.0),
-        )
+        ])
         .fit_y(0.0, 0.1)
         .legend(
             Legend::new().labels(&TextStyle::new().font_size(23.0)),

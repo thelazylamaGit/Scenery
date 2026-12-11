@@ -77,11 +77,10 @@ fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     scene.set_background(BACKGROUND);
     let labels = TextStyle::new().font_size(20.0).fill(MUTED);
-    let [madrid, london, oslo] = CITIES;
+    let cities =
+        CITIES.map(|(name, color, highs)| series(name, color, highs));
     let chart = scene.add(
-        LineChart::new(series(madrid.0, madrid.1, madrid.2))
-            .series(series(london.0, london.1, london.2))
-            .series(series(oslo.0, oslo.1, oslo.2))
+        LineChart::new(cities)
             .size((WIDTH, HEIGHT))
             .position((-60.0, -60.0))
             .opacity(0.0)

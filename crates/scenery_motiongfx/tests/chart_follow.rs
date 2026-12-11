@@ -173,11 +173,15 @@ fn fitting_uses_all_series_and_does_not_anticipate_unrevealed_peaks()
 {
     let mut scene = Scene::new();
     let chart = scene.add(
-        LineChart::new(data())
-            .series([(0.0, 3.0), (100.0, 40.0)].map(Point::from))
-            .x_domain(0.0..25.0)
-            .y_domain(0.0..3.3)
-            .reveal(0.0),
+        LineChart::new([
+            LineSeries::new(data()),
+            LineSeries::from(
+                [(0.0, 3.0), (100.0, 40.0)].map(Point::from),
+            ),
+        ])
+        .x_domain(0.0..25.0)
+        .y_domain(0.0..3.3)
+        .reveal(0.0),
     );
     let mut compiled = scene.compile([chart
         .follow()

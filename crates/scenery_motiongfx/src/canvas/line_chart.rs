@@ -18,7 +18,7 @@ use axis::AxisContext;
 pub use axis::ChartAxis;
 use scenery_2d::Insert;
 use scenery_chart::{Linear, Series};
-pub use series::{LineSeries, LineSeriesHandle};
+pub use series::{IntoLineSeries, LineSeries, LineSeriesHandle};
 use std::{ops::Range, sync::Arc};
 /// A multi-series Cartesian line chart, assembled from public plot and axis tools.
 ///
@@ -67,15 +67,22 @@ struct Config<M: Model2d> {
     legend: Option<Legend<M>>,
 }
 impl<M: Model2d> LineChart<Linear, Linear, M> {
-    /// Create a chart with one series and linear scales.
+    /// Create a chart with linear scales from one series or several.
+    ///
+    /// All series share the view, reveal and guides, regardless of sample
+    /// dates, and are drawn and listed in the legend in the given order.
     ///
     /// # Panics
-    /// If raw data violates [`LineSeries::new`]'s requirements.
-    pub fn new(series: impl Into<LineSeries>) -> Self {
+    /// If there are no series, or raw data violates [`LineSeries::new`]'s
+    /// requirements.
+    #[track_caller]
+    pub fn new(series: impl IntoLineSeries) -> Self {
+        let series = series.into_line_series();
+        assert!(!series.is_empty(), "a line chart needs a series");
         Self {
             config: Config {
                 root: Group::new(),
-                series: vec![series.into()],
+                series,
                 size: Size::new(800.0, 400.0),
                 x_domain: None,
                 y_domain: None,
@@ -93,14 +100,6 @@ impl<M: Model2d> LineChart<Linear, Linear, M> {
     }
 }
 impl<X: PlotScale, Y: PlotScale, M: Model2d> LineChart<X, Y, M> {
-    /// Add another series sharing the view and guides, regardless of sample dates.
-    ///
-    /// # Panics
-    /// If raw data violates [`LineSeries::new`]'s requirements.
-    pub fn series(mut self, series: impl Into<LineSeries>) -> Self {
-        self.config.series.push(series.into());
-        self
-    }
     /// Set the inner data rectangle's dimensions; labels extend outside it.
     ///
     /// # Panics
