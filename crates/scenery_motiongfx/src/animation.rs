@@ -955,29 +955,107 @@ where
     lower_change(
         context,
         property,
-        move |start: &T| match prepare(start) {
-            Ok(target) => target,
-            Err(error) => {
-                errors
-                    .0
-                    .lock()
-                    .expect("bake errors mutex is not poisoned")
-                    .push(AnimationError {
-                        location,
-                        kind: AnimationErrorKind::Target(Arc::new(
-                            error,
-                        )),
-                    });
+        move |start: &T| {
+            prepare(start).unwrap_or_else(|error| {
+                errors.push(location, error);
                 start.clone()
-            }
+            })
         },
         timing,
+    )
+}
+
+/// Register one change along a path worked out from its start and end
+/// when it bakes, timed like [`lower_change`].
+///
+/// Use this when the path depends on both ends and is costly to work out
+/// per sample, such as a zoom's arc. `prepare` runs once per bake, after
+/// `target` resolves the end; its path is then called with the eased or
+/// sprung progress, and should pass through the start at 0 and the end
+/// at 1. Return `Ok` for a path that cannot fail.
+///
+/// # Errors
+///
+/// A failed `prepare` becomes an [`AnimationErrorKind::Target`] error
+/// returned by [`Scene::try_compile`](crate::Scene::try_compile), with
+/// the change's location. The change then follows the property's own
+/// interpolation while the remaining actions are checked.
+pub fn lower_prepared_change<M, I, S, T, P, F, E>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    target: impl Action<T>,
+    prepare: P,
+    timing: &Timing,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+    P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
+    F: Fn(f32) -> T + ThreadSafe,
+    E: std::error::Error + ThreadSafe,
+{
+    lower_prepared(
+        context,
+        property,
+        prepare,
+        timing,
+        |b, id, path| b.act_builder(id, path, target),
+    )
+}
+
+/// Register a return of `property` to its settled value along a path
+/// prepared like [`lower_prepared_change`]'s. For [`Step::lower_back`]:
+/// the return prepares from its own start and end.
+///
+/// # Errors
+///
+/// As for [`lower_prepared_change`].
+pub fn lower_prepared_return<M, I, S, T, P, F, E>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    prepare: P,
+    timing: &Timing,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+    P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
+    F: Fn(f32) -> T + ThreadSafe,
+    E: std::error::Error + ThreadSafe,
+{
+    lower_prepared(
+        context,
+        property,
+        prepare,
+        timing,
+        |b, id, path| b.back_builder(id, path),
     )
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct BakingErrors(Arc<Mutex<Vec<AnimationError>>>);
 impl BakingErrors {
+    /// Record `error`, found while baking the change written at
+    /// `location`.
+    fn push(
+        &self,
+        location: &'static Location<'static>,
+        error: impl std::error::Error + ThreadSafe,
+    ) {
+        self.0
+            .lock()
+            .expect("bake errors mutex is not poisoned")
+            .push(AnimationError {
+                location,
+                kind: AnimationErrorKind::Target(Arc::new(error)),
+            });
+    }
     pub(crate) fn take(&self) -> Vec<AnimationError> {
         std::mem::take(
             &mut *self
@@ -1036,10 +1114,104 @@ where
             AnimationErrorKind::DiscreteSpring,
         );
     }
+    let interp = property.interp.function();
+    lower_interpolated(context, property, timing, |b, id, path| {
+        build(b, id, path).with_interp(interp)
+    })
+}
+
+/// Register the action `build` makes for `property` along a path
+/// `prepare` works out from its start and end, timed like
+/// [`lower_change`]. A failure is reported with the change's location,
+/// and the action falls back to the property's own interpolation.
+fn lower_prepared<M, I, S, T, B, P, F, E>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    prepare: P,
+    timing: &Timing,
+    build: B,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+    B: for<'b, 'w> FnOnce(
+        &'b mut TimelineBuilder<'w, World<M>>,
+        I,
+        Path<S, T>,
+    ) -> ActionBuilder<'b, T>,
+    P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
+    F: Fn(f32) -> T + ThreadSafe,
+    E: std::error::Error + ThreadSafe,
+{
+    let errors = context.cache::<BakingErrors>().clone();
+    let location = timing.location;
+    let interp = property.interp.function();
+    let prepare = move |start: &T, end: &T| {
+        let path = match prepare(start, end) {
+            Ok(path) => PreparedPath::Prepared(path),
+            Err(error) => {
+                errors.push(location, error);
+                PreparedPath::Fallback {
+                    interp,
+                    start: start.clone(),
+                    end: end.clone(),
+                }
+            }
+        };
+        move |progress: f32| path.at(progress)
+    };
+    lower_interpolated(context, property, timing, |b, id, path| {
+        build(b, id, path).with_prepared_interp(prepare)
+    })
+}
+
+/// A prepared path, or the property's interpolation if preparing failed.
+enum PreparedPath<F, T> {
+    Prepared(F),
+    Fallback {
+        interp: InterpFn<T>,
+        start: T,
+        end: T,
+    },
+}
+
+impl<F: Fn(f32) -> T, T> PreparedPath<F, T> {
+    fn at(&self, progress: f32) -> T {
+        match self {
+            Self::Prepared(path) => path(progress),
+            Self::Fallback { interp, start, end } => {
+                interp(start, end, progress)
+            }
+        }
+    }
+}
+
+/// Register the interpolated action `build` makes for `property` with
+/// the core builder, timed like [`lower_change`].
+fn lower_interpolated<M, I, S, T, B>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    timing: &Timing,
+    build: B,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+    B: for<'b, 'w> FnOnce(
+        &'b mut TimelineBuilder<'w, World<M>>,
+        I,
+        Path<S, T>,
+    ) -> InterpActionBuilder<'b, T>,
+{
     let defaults = context.defaults;
     let action =
-        build(&mut context.builder, property.id, property.path)
-            .with_interp(property.interp.function());
+        build(&mut context.builder, property.id, property.path);
     let played = play(action, timing, defaults, &mut context.springs);
     finish(context, timing, played)
 }

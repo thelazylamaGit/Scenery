@@ -802,3 +802,107 @@ fn back_returns_a_whole_once_not_its_parts() {
         assert_eq!(item(&mut compiled, 1000, 0), Item::default());
     }
 }
+
+/// A geometric change of `x` along a path prepared from its start and
+/// end, which needs a positive start; its return prepares likewise.
+struct Grow {
+    id: usize,
+    to: f64,
+}
+
+#[derive(Debug)]
+struct NonPositiveStart;
+impl std::fmt::Display for NonPositiveStart {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.write_str("a geometric path needs a positive start")
+    }
+}
+impl std::error::Error for NonPositiveStart {}
+
+fn geometric(
+    &start: &f64,
+    &end: &f64,
+) -> Result<impl Fn(f32) -> f64 + use<>, NonPositiveStart> {
+    if start <= 0.0 {
+        return Err(NonPositiveStart);
+    }
+    let ratio = end / start;
+    Ok(move |t: f32| start * ratio.powf(f64::from(t)))
+}
+
+impl scenery_motiongfx::Step<Items> for Grow {
+    fn lower(
+        &self,
+        context: &mut scenery_motiongfx::CompileContext<'_, Items>,
+        timing: &scenery_motiongfx::Timing,
+    ) -> TrackFragment {
+        let to = self.to;
+        scenery_motiongfx::lower_prepared_change(
+            context,
+            x(self.id),
+            move |_: &f64| to,
+            geometric,
+            timing,
+        )
+    }
+
+    fn back_key(
+        &self,
+        _: &mut scenery_motiongfx::CompileContext<'_, Items>,
+    ) -> Option<scenery_motiongfx::ReturnKey> {
+        Some(scenery_motiongfx::ReturnKey::of(x(self.id)))
+    }
+
+    fn lower_back(
+        &self,
+        context: &mut scenery_motiongfx::CompileContext<'_, Items>,
+        timing: &scenery_motiongfx::Timing,
+    ) -> TrackFragment {
+        scenery_motiongfx::lower_prepared_return(
+            context,
+            x(self.id),
+            geometric,
+            timing,
+        )
+    }
+}
+
+#[test]
+fn prepared_changes_and_their_returns_follow_their_own_paths() {
+    let grow = Animation::from_step(Grow { id: 0, to: 100.0 });
+    let mut animation =
+        scene().compile([chain([x(0).to(1.0), grow.back()])]);
+
+    // Out from 1 to 100 over [100, 200], back over [200, 300].
+    close(item(&mut animation, 150, 0).x, 10.0);
+    close(item(&mut animation, 250, 0).x, 10.0);
+    close(item(&mut animation, 300, 0).x, 1.0);
+    close(item(&mut animation, 125, 0).x, 10f64.sqrt());
+}
+
+#[test]
+fn a_failed_preparation_is_reported_where_the_change_was_written() {
+    let line = line!() + 1;
+    let grow = Animation::from_step(Grow { id: 0, to: 100.0 });
+    let result = scene().try_compile([grow]);
+    let Err(CompileError::Animation(errors)) = result else {
+        panic!("expected a preparation error");
+    };
+    let [
+        AnimationError {
+            location,
+            kind: AnimationErrorKind::Target(error),
+        },
+    ] = &errors[..]
+    else {
+        panic!("{errors:?}");
+    };
+    assert_eq!(location.line(), line);
+    assert_eq!(
+        error.to_string(),
+        "a geometric path needs a positive start"
+    );
+}
