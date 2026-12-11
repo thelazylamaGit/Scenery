@@ -43,28 +43,35 @@ fn is_valid(range: &Range<f64>) -> bool {
         && range.start < range.end
 }
 
-/// The visible data bounds of a plot, independent of its scene transform.
-#[derive(Clone, Debug)]
+/// The visible data bounds of a plot, independent of its scene transform,
+/// and how far along x its data is revealed.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChartView {
-    pub(crate) x: Range<f64>,
-    pub(crate) y: Range<f64>,
-    pub(super) transition: Option<Arc<dyn ViewTransition>>,
+    pub(crate) domains: Domains,
+    /// The last revealed data x: a line chart draws its data up to here.
+    /// Kept with the domains so a follow changes both as one value.
+    pub(crate) reveal: f64,
 }
 
-impl PartialEq for ChartView {
-    fn eq(&self, other: &Self) -> bool {
-        self.x == other.x
-            && self.y == other.y
-            && match (&self.transition, &other.transition) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                (None, None) => true,
-                _ => false,
-            }
+/// A view's x and y domains, which a fitted zoom changes together.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Domains {
+    pub(crate) x: Range<f64>,
+    pub(crate) y: Range<f64>,
+}
+
+impl Interpolation<RangeInterp> for Domains {
+    fn interp(a: &Self, b: &Self, t: f32) -> Self {
+        Self {
+            x: Range::interp(&a.x, &b.x, t),
+            y: Range::interp(&a.y, &b.y, t),
+        }
     }
 }
 
 impl ChartView {
-    /// A view over the supplied horizontal and vertical domains.
+    /// A view over the supplied horizontal and vertical domains, with its
+    /// data revealed to the end of `x`.
     ///
     /// # Panics
     /// If numeric ranges are not finite and strictly increasing.
@@ -72,18 +79,17 @@ impl ChartView {
         validate_range(&x);
         validate_range(&y);
         Self {
-            x,
-            y,
-            transition: None,
+            reveal: x.end,
+            domains: Domains { x, y },
         }
     }
     /// The visible horizontal domain.
     pub fn x_domain(&self) -> Range<f64> {
-        self.x.clone()
+        self.domains.x.clone()
     }
     /// The visible vertical domain.
     pub fn y_domain(&self) -> Range<f64> {
-        self.y.clone()
+        self.domains.y.clone()
     }
 
     /// Register view domains for a custom chart component, without creating nodes.
@@ -110,36 +116,16 @@ impl ChartView {
     }
 }
 
-pub(crate) fn interpolate_view(
+/// Views blend linearly; zooms and follows give their own paths.
+fn interpolate_view(
     a: &ChartView,
     b: &ChartView,
     t: f32,
 ) -> ChartView {
-    let p = f64::from(t).clamp(0.0, 1.0);
-    if let Some(plan) = &b.transition
-        && plan.start().x == a.x
-        && plan.start().y == a.y
-    {
-        return plan.at(p);
+    ChartView {
+        domains: Domains::interp(&a.domains, &b.domains, t),
+        reveal: f64::interp(&a.reveal, &b.reveal, t),
     }
-    if let Some(plan) = &a.transition
-        && plan.start().x == b.x
-        && plan.start().y == b.y
-    {
-        return plan.at(1.0 - p);
-    }
-    ChartView::new(
-        Range::interp(&a.x, &b.x, t),
-        Range::interp(&a.y, &b.y, t),
-    )
-}
-
-/// One prepared transition; its immutable plan also reproduces backward samples.
-pub(super) trait ViewTransition:
-    std::fmt::Debug + Send + Sync
-{
-    fn start(&self) -> &ChartView;
-    fn at(&self, progress: f64) -> ChartView;
 }
 
 #[track_caller]
@@ -162,17 +148,37 @@ impl ChartViewHandle {
     pub fn x_domain(
         self,
     ) -> Property<SignalId, ChartView, Range<f64>> {
-        Property::new(self.property.id, motiongfx::path!(ChartView.x))
+        Property::new(
+            self.property.id,
+            motiongfx::path!(ChartView.domains.x),
+        )
     }
     /// The vertical domain as an ordinary numeric range.
     pub fn y_domain(
         self,
     ) -> Property<SignalId, ChartView, Range<f64>> {
-        Property::new(self.property.id, motiongfx::path!(ChartView.y))
+        Property::new(
+            self.property.id,
+            motiongfx::path!(ChartView.domains.y),
+        )
     }
     /// A source of both domains, for custom plot parts or linked views.
     pub fn domains(self) -> Property<SignalId, ChartView, ChartView> {
         self.property
+    }
+    /// Both domains, without the reveal: what fitted zooms change.
+    pub(crate) fn xy(self) -> Property<SignalId, ChartView, Domains> {
+        Property::new(
+            self.property.id,
+            motiongfx::path!(ChartView.domains),
+        )
+    }
+    /// The last revealed data x.
+    pub(crate) fn reveal(self) -> Property<SignalId, ChartView, f64> {
+        Property::new(
+            self.property.id,
+            motiongfx::path!(ChartView.reveal),
+        )
     }
 
     /// The x domain, to animate along a contextual zoom that keeps the y
@@ -311,16 +317,16 @@ impl Zoom {
         })
     }
 
-    /// The view along the zoom from `start` to `end`, with y fitted to
+    /// The domains along the zoom from `start` to `end`, with y fitted to
     /// the data visible along the way. The fit's ends scale smoothly to
     /// the views' own y domains, so neither end jumps.
     fn fitted_path(
         &self,
         fit: &FitData,
-        start: &ChartView,
-        end: &ChartView,
+        start: &Domains,
+        end: &Domains,
     ) -> Result<
-        impl Fn(f32) -> ChartView + use<>,
+        impl Fn(f32) -> Domains + use<>,
         Box<dyn Error + Send + Sync>,
     > {
         let path = self.path(&start.x, &end.x)?;
@@ -342,10 +348,9 @@ impl Zoom {
             let bottom = bottoms.0 + (bottoms.1 - bottoms.0) * p;
             let height =
                 ceiling.at(p) * from.powf(1.0 - p) * to.powf(p);
-            ChartView {
+            Domains {
                 x: left..right,
                 y: bottom..(bottom + height),
-                transition: None,
             }
         })
     }
@@ -410,7 +415,7 @@ impl fmt::Display for InvalidZoom {
 }
 impl Error for InvalidZoom {}
 
-/// One zoom: a change of the x domain, or of the whole view when y is
+/// One zoom: a change of the x domain, or of both domains when y is
 /// fitted.
 struct ZoomStep<A> {
     zoom: Zoom,
@@ -421,36 +426,34 @@ impl<A> ZoomStep<A>
 where
     A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
 {
-    /// The change of the whole view this zoom makes when y is fitted:
-    /// to the target x, with y fitted to the data there.
+    /// The change of both domains this zoom makes when y is fitted: to
+    /// the target x, with y fitted to the data there.
     fn fitted_change(
         &self,
         fit: &FitData,
     ) -> Change<
-        ChartView,
-        impl Fn(&ChartView) -> ChartView + Clone + ThreadSafe + use<A>,
+        Domains,
+        impl Fn(&Domains) -> Domains + Clone + ThreadSafe + use<A>,
     > {
         // A target with no data to fit keeps y; preparing the path
         // reports it.
-        let view = |fit: &FitData, x: Range<f64>, y: &Range<f64>| {
-            ChartView {
+        let domains =
+            |fit: &FitData, x: Range<f64>, y: &Range<f64>| Domains {
                 y: fit.y(&x).unwrap_or_else(|| y.clone()),
                 x,
-                transition: None,
-            }
-        };
+            };
         let target = {
             let (fit, change) = (fit.clone(), self.change.clone());
-            move |start: &ChartView| {
+            move |start: &Domains| {
                 let x = match &change {
                     Change::With(calculate) => calculate(&start.x),
                     Change::To(x) | Change::From(x) => x.clone(),
                 };
-                view(&fit, x, &start.y)
+                domains(&fit, x, &start.y)
             }
         };
         match &self.change {
-            Change::From(x) => Change::From(view(
+            Change::From(x) => Change::From(domains(
                 fit,
                 x.clone(),
                 &(fit.baseline..fit.baseline + 1.0),
@@ -480,16 +483,17 @@ where
                 },
                 timing,
             ),
-            Some(fit) => self.fitted_change(fit).lower_prepared(
-                context,
-                self.zoom.view.property,
-                move |start: &ChartView, end: &ChartView| {
-                    let fit =
-                        zoom.fit.as_ref().expect("a fitted zoom");
-                    zoom.fitted_path(fit, start, end)
-                },
-                timing,
-            ),
+            Some(fit) => {
+                let path_fit = fit.clone();
+                self.fitted_change(fit).lower_prepared(
+                    context,
+                    self.zoom.view.xy(),
+                    move |start: &Domains, end: &Domains| {
+                        zoom.fitted_path(&path_fit, start, end)
+                    },
+                    timing,
+                )
+            }
         }
     }
 
@@ -499,7 +503,7 @@ where
     ) -> Option<ReturnKey> {
         Some(match self.zoom.fit {
             None => ReturnKey::of(self.zoom.view.x_domain()),
-            Some(_) => ReturnKey::of(self.zoom.view.property),
+            Some(_) => ReturnKey::of(self.zoom.view.xy()),
         })
     }
 
@@ -519,16 +523,17 @@ where
                 },
                 timing,
             ),
-            Some(_) => lower_prepared_return(
-                context,
-                self.zoom.view.property,
-                move |start: &ChartView, end: &ChartView| {
-                    let fit =
-                        zoom.fit.as_ref().expect("a fitted zoom");
-                    zoom.fitted_path(fit, start, end)
-                },
-                timing,
-            ),
+            Some(fit) => {
+                let fit = fit.clone();
+                lower_prepared_return(
+                    context,
+                    self.zoom.view.xy(),
+                    move |start: &Domains, end: &Domains| {
+                        zoom.fitted_path(&fit, start, end)
+                    },
+                    timing,
+                )
+            }
         }
     }
 }

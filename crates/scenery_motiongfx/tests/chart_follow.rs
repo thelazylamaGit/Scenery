@@ -292,3 +292,75 @@ fn follow_reports_competing_reveal_bindings_and_invalid_scale_coordinates()
         scene.try_compile([chart.follow().to(0.0)]).unwrap_err();
     assert!(error.to_string().contains("valid on the x scale"));
 }
+
+#[test]
+fn views_stay_continuous_across_zooms_direct_changes_and_returns() {
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(data()).fit_y(0.0, 0.1));
+    let mut compiled = scene.compile([chain([
+        chart.zoom().to(20.0..40.0).over(ms(500)),
+        chart.view().x_domain().to(30.0..50.0).over(ms(500)),
+        chart
+            .zoom()
+            .to(0.0..100.0)
+            .over(ms(500))
+            .back()
+            .over(ms(500)),
+    ])]);
+    let mut previous: Option<(
+        std::ops::Range<f64>,
+        std::ops::Range<f64>,
+    )> = None;
+    for time in 0..=2000 {
+        compiled.sample(ms(time));
+        let x = compiled[chart.view().x_domain()].clone();
+        let y = compiled[chart.view().y_domain()].clone();
+        if let Some((px, py)) = &previous {
+            let jump = [x.start - px.start, x.end - px.end]
+                .into_iter()
+                .chain([y.start - py.start, y.end - py.end])
+                .fold(0.0_f64, |most, step| most.max(step.abs()));
+            assert!(
+                jump < 2.0,
+                "at {time} ms: {px:?} {py:?} -> {x:?} {y:?}"
+            );
+        }
+        previous = Some((x, y));
+    }
+}
+
+#[test]
+fn the_reveal_can_move_while_a_fitted_zoom_runs() {
+    let mut scene = Scene::new();
+    let chart =
+        scene.add(LineChart::new(data()).fit_y(0.0, 0.1).reveal(0.0));
+    let mut compiled = scene.compile([all([
+        chart.reveal().to(100.0),
+        chart.zoom().to(20.0..40.0),
+    ])
+    .over(ms(1000))
+    .ease(ease::linear)]);
+    compiled.sample(ms(500));
+    close(compiled[chart.reveal()], 50.0);
+    compiled.sample(ms(1000));
+    assert_eq!(compiled[chart.view().x_domain()], 20.0..40.0);
+}
+
+#[test]
+fn a_sprung_follow_settles_without_overshooting_its_data() {
+    let mut scene = Scene::new();
+    let chart = scene
+        .add(LineChart::new(data()).x_domain(0.0..25.0).reveal(0.0));
+    let spring: scenery_motiongfx::Spring =
+        scenery_motiongfx::Spring::timed(ms(800)).bounce(0.5).into();
+    let mut compiled = scene.compile([chart
+        .follow()
+        .fit_y(0.0, 0.1)
+        .to(100.0)
+        .spring(spring)]);
+    for time in (0..=800).step_by(10) {
+        compiled.sample(ms(time));
+        assert!(compiled[chart.reveal()] <= 100.0);
+    }
+    assert_eq!(compiled[chart.view().x_domain()], 75.0..100.0);
+}

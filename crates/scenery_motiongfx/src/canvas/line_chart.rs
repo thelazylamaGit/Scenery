@@ -4,7 +4,7 @@ mod follow;
 pub use follow::{ChartFollowError, Follow};
 mod series;
 use super::chart_view::{
-    ChartView, ChartViewHandle, FitData, Zoom, validate_fit,
+    ChartView, ChartViewHandle, Domains, FitData, Zoom, validate_fit,
     validate_range,
 };
 use super::{
@@ -13,7 +13,7 @@ use super::{
     Size, TextStyle,
     scale::{self, PlotScale},
 };
-use crate::{Input, Property, SignalId, computed, signal};
+use crate::{Input, Property, SignalId, computed};
 use axis::AxisContext;
 pub use axis::ChartAxis;
 use scenery_2d::Insert;
@@ -260,7 +260,6 @@ pub struct LineChartHandle<
     /// The generated legend, when requested.
     pub legend: Option<super::LegendHandle>,
     view: ChartViewHandle,
-    reveal: Property<SignalId, f64, f64>,
     full: Range<f64>,
     fit: Option<FitData>,
     x: X,
@@ -278,8 +277,8 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d>
         self.view
     }
     /// The last revealed data x coordinate; full data is visible by default.
-    pub fn reveal(&self) -> Property<SignalId, f64, f64> {
-        self.reveal
+    pub fn reveal(&self) -> Property<SignalId, ChartView, f64> {
+        self.view.reveal()
     }
     /// The shared plot source for custom parts, annotations and components.
     pub fn plot(
@@ -361,15 +360,21 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
         y_axis.validate_side(false);
         let (initial, full, fit) = config.prepare_view();
         let view = initial.clone().register(scene);
-        let reveal = config.register_controls(scene, view, full.end);
+        config.register_controls(scene, view);
+        let reveal = view.reveal();
         let xr = (-config.size.width / 2.0, config.size.width / 2.0);
         let yr =
             (-config.size.height / 2.0, config.size.height / 2.0);
-        let initial_x = x.configure(initial.x.clone(), xr);
-        let initial_y = y.configure(initial.y.clone(), yr);
+        let initial_x = x.configure(initial.x_domain(), xr);
+        let initial_y = y.configure(initial.y_domain(), yr);
         let follow_x = x.clone();
-        let plot = computed(view.domains(), move |v| {
-            Plot::new(x.configure(v.x, xr), y.configure(v.y, yr))
+        // The domains alone: a frame that only moves the reveal keeps
+        // the plot.
+        let plot = computed(view.xy(), move |domains: Domains| {
+            Plot::new(
+                x.configure(domains.x, xr),
+                y.configure(domains.y, yr),
+            )
         });
         let marks = Plot::follow(&plot);
         let root = config.root.insert(scene, parent);
@@ -420,7 +425,6 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
             series,
             legend,
             view,
-            reveal,
             full,
             fit,
             x: follow_x,
@@ -489,15 +493,23 @@ impl<M: Model2d> Config<M> {
                 }
             }
         };
-        (ChartView::new(x, y), full, fit)
+        let mut view = ChartView::new(x, y);
+        view.reveal = self
+            .reveal
+            .as_ref()
+            .and_then(Input::as_fixed)
+            .copied()
+            .unwrap_or(full.end);
+        (view, full, fit)
     }
 
+    /// Bind the domains and reveal that follow sources rather than
+    /// starting at a fixed value.
     fn register_controls(
         &mut self,
         scene: &mut crate::Scene<M>,
         view: ChartViewHandle,
-        end: f64,
-    ) -> Property<SignalId, f64, f64> {
+    ) {
         for (property, input) in [
             (view.x_domain(), self.x_domain.take()),
             (view.y_domain(), self.y_domain.take()),
@@ -508,20 +520,11 @@ impl<M: Model2d> Config<M> {
                 scene.bind(property, input, std::convert::identity);
             }
         }
-        let cutoff = signal(
-            self.reveal
-                .as_ref()
-                .and_then(Input::as_fixed)
-                .copied()
-                .unwrap_or(end),
-        );
-        let reveal = scene.register_signal(&cutoff);
         if let Some(input) = self.reveal.take()
             && input.as_fixed().is_none()
         {
-            scene.bind(reveal, input, std::convert::identity);
+            scene.bind(view.reveal(), input, std::convert::identity);
         }
-        reveal
     }
 }
 

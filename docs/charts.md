@@ -497,6 +497,8 @@ try_compile, including the requested range and caller location. Preparation
 uses the existing compilation cache and timeline baking; it adds no evaluator.
 The contextual transition payload remains private in ChartView because core's
 interpolator is a function pointer; sampling needs access to the baked path.
+(Superseded 2026-12-11: zooms and follows prepare their paths through core's
+`with_prepared_interp`; `ChartView` no longer carries a payload.)
 
 Scene::register_signal remains public for component construction; the
 CompileContext counterpart is crate-private for animation lowering. Both use
@@ -566,6 +568,8 @@ Optional follow fitting queries prepared prefix maxima across all series;
 it holds through dips, retracts with a backwards reveal, and blends from a
 differing initial y domain. Zoom fitting remains independently configured
 on the chart. Both transitions share the existing view interpolation hook.
+(Superseded 2026-12-11: a follow is one prepared change of the whole view,
+reveal included; see "Prepared view paths".)
 
 `SeriesSampler` owns shared validated observations, exposes borrowed Series
 queries and builds a `PrefixMaximum` table only when requested. The series
@@ -623,4 +627,37 @@ chart.zoom().unbounded().to(detail)      // let a pan pull back past the data
 - `ChartViewHandle::zoom()` has no data, so it is unbounded and unfitted.
   `ZoomPath` grew by its curvature to 88 bytes; its unused `duration()`
   was removed.
+
+## Prepared view paths (2026-12-11)
+
+Fitted zooms and follows no longer hide a plan in the view value. Before,
+`ChartView` carried an `Arc<dyn ViewTransition>` and `interpolate_view`
+guessed which plan to play by comparing views exactly, which needed a
+hand-written `PartialEq` and could pick up a stale plan when a later
+change started where a plan did (review finding 10). Follow also split
+into reveal and view steps that passed the reveal's start through a
+`Mutex` cache keyed by `SourceId`, relying on the reveal baking first
+(finding 5).
+
+Now each prepares its path from its own clip's start and end while
+baking (`lower_prepared_change`/`_return`), so:
+
+- `ChartView` is `{ domains: { x, y }, reveal }` with derived equality,
+  and views blend linearly when nothing else gives a path.
+- The reveal lives in the view, so a follow is one change of one value:
+  its path reads the reveal's start from the view it starts at. Its
+  return retraces the follow from where the return ends; if an
+  interruption left the view elsewhere, the difference fades out over the
+  return. Follow progress is clamped, so a sprung follow settles without
+  sampling past its data.
+- Fitted zooms change `domains` only, so the reveal can still animate
+  alongside them; unfitted zooms change x only, as before.
+- The plot depends on `domains`, not the whole view, so frames that only
+  move the reveal don't rebuild it.
+
+Removed: `ChartView.transition`, `ViewTransition`, `ZoomTransition`,
+`FollowTransition`'s trait impl, plan matching in `interpolate_view`,
+`FollowStarts`, `FollowStep`'s two variants and `reveal_at`.
+`LineChartHandle::reveal()` now returns a property of the view rather than
+of a separate signal; it animates, reads and binds as before.
 

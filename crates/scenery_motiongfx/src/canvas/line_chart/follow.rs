@@ -1,20 +1,15 @@
-//! One eased traversal, lowered to the existing reveal and view actions.
+//! One eased traversal of a chart's reveal, with the view following it.
 use super::{LineChartHandle, Model2d, PlotScale};
 use crate::canvas::chart_view::{
-    ChartView, ViewTransition, validate_fit,
+    ChartView, ChartViewHandle, Domains, validate_fit,
 };
-use crate::source::SourceId;
 use crate::{
-    Animation, CompileContext, Property, ReturnKey, SignalId, Step,
-    Timing,
+    Animation, CompileContext, ReturnKey, Step, Timing,
+    lower_prepared_change, lower_prepared_return,
 };
 use motiongfx::prelude::TrackFragment;
 use scenery_chart::PrefixMaximum;
-use std::{
-    collections::HashMap,
-    fmt,
-    sync::{Arc, Mutex},
-};
+use std::{fmt, ops::Range, sync::Arc};
 
 /// Configure one traversal of a chart's reveal and view, then animate it with `to`.
 ///
@@ -109,22 +104,13 @@ impl<'chart, X: PlotScale, Y: PlotScale, M: Model2d>
                     .collect(),
             })
         });
-        let key = SourceId::new();
-        crate::all([
-            Animation::from_step(FollowStep::<X>::Reveal {
-                key,
-                property: self.chart.reveal,
-                end: x,
-            }),
-            Animation::from_step(FollowStep::View {
-                key,
-                property: self.chart.view.property,
-                end: x,
-                scale: self.chart.x.clone(),
-                anchor: self.anchor,
-                fit,
-            }),
-        ])
+        Animation::from_step(FollowStep {
+            view: self.chart.view,
+            to: x,
+            scale: self.chart.x.clone(),
+            anchor: self.anchor,
+            fit,
+        })
     }
 }
 
@@ -147,26 +133,32 @@ impl fmt::Display for ChartFollowError {
 }
 impl std::error::Error for ChartFollowError {}
 
-// Each compilation owns its captures, even if the same animation is cloned
-// into multiple scenes. Reveal is authored first, so its target bakes before
-// the view at the same instant. This cell is never read during playback.
-#[derive(Default)]
-struct FollowStarts(HashMap<SourceId, Arc<Mutex<f64>>>);
+/// One follow: a change of the whole view, so the reveal and the
+/// domains that follow it move together.
+#[derive(Clone)]
+struct FollowStep<X> {
+    view: ChartViewHandle,
+    to: f64,
+    scale: X,
+    anchor: Option<f64>,
+    fit: Option<Arc<FollowFit>>,
+}
 
-enum FollowStep<X> {
-    Reveal {
-        key: SourceId,
-        property: Property<SignalId, f64, f64>,
-        end: f64,
-    },
-    View {
-        key: SourceId,
-        property: Property<SignalId, ChartView, ChartView>,
-        end: f64,
-        scale: X,
-        anchor: Option<f64>,
-        fit: Option<Arc<FollowFit>>,
-    },
+impl<X: PlotScale> FollowStep<X> {
+    /// The follow from `start` to a reveal of `to`.
+    fn path(
+        &self,
+        start: &ChartView,
+        to: f64,
+    ) -> Result<FollowPath<X>, ChartFollowError> {
+        FollowPath::new(
+            start,
+            to,
+            &self.scale,
+            self.anchor,
+            self.fit.clone(),
+        )
+    }
 }
 
 impl<X: PlotScale, M: Model2d> Step<M> for FollowStep<X> {
@@ -175,98 +167,85 @@ impl<X: PlotScale, M: Model2d> Step<M> for FollowStep<X> {
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        let key = match self {
-            Self::Reveal { key, .. } | Self::View { key, .. } => *key,
-        };
-        let capture = context
-            .cache::<FollowStarts>()
-            .0
-            .entry(key)
-            .or_default()
-            .clone();
-        match self {
-            Self::Reveal { property, end, .. } => {
-                let mut property = *property;
-                property.interp = crate::Interp::Smooth(reveal_at);
-                let end = *end;
-                crate::lower_change(
-                    context,
-                    property,
-                    move |start: &f64| {
-                        *capture.lock().expect(
-                            "follow capture mutex is not poisoned",
-                        ) = *start;
-                        end
-                    },
-                    timing,
-                )
-            }
-            Self::View {
-                property,
-                end,
-                scale,
-                anchor,
-                fit,
-                ..
-            } => {
-                let (end, scale, anchor, fit) =
-                    (*end, scale.clone(), *anchor, fit.clone());
-                crate::lower_fallible_change(
-                    context,
-                    *property,
-                    move |start: &ChartView| {
-                        let from = *capture.lock().expect(
-                            "follow capture mutex is not poisoned",
-                        );
-                        let plan = FollowTransition::new(
-                            start,
-                            from,
-                            end,
-                            &scale,
-                            anchor,
-                            fit.clone(),
-                        )?;
-                        let mut target = plan.at(1.0);
-                        target.transition = Some(Arc::new(plan));
-                        Ok::<_, ChartFollowError>(target)
-                    },
-                    timing,
-                )
-            }
-        }
+        let (step, path) = (self.clone(), self.clone());
+        lower_prepared_change(
+            context,
+            self.view.property,
+            // A follow that cannot start holds the view; preparing its
+            // path reports why.
+            move |start: &ChartView| match step.path(start, step.to) {
+                Ok(path) => path.at(1.0),
+                Err(_) => start.clone(),
+            },
+            move |start: &ChartView, _: &ChartView| {
+                let path = path.path(start, path.to)?;
+                Ok::<_, ChartFollowError>(move |progress: f32| {
+                    path.at(f64::from(progress).clamp(0.0, 1.0))
+                })
+            },
+            timing,
+        )
     }
 
     fn back_key(
         &self,
         _: &mut CompileContext<'_, M>,
     ) -> Option<ReturnKey> {
-        Some(match self {
-            Self::Reveal { property, .. } => ReturnKey::of(*property),
-            Self::View { property, .. } => ReturnKey::of(*property),
-        })
+        Some(ReturnKey::of(self.view.property))
     }
 
+    /// A return retraces the follow that would lead from where it ends
+    /// to where it starts. If an interruption left the view elsewhere,
+    /// the difference fades out as the return begins, so it never jumps.
     fn lower_back(
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        match self {
-            Self::Reveal { property, .. } => {
-                let mut property = *property;
-                property.interp = crate::Interp::Smooth(reveal_at);
-                crate::lower_return(context, property, timing)
-            }
-            Self::View { property, .. } => {
-                crate::lower_return(context, *property, timing)
-            }
-        }
+        let step = self.clone();
+        lower_prepared_return(
+            context,
+            self.view.property,
+            move |start: &ChartView, end: &ChartView| {
+                let path = step.path(end, start.reveal)?;
+                let reached = path.at(1.0);
+                let start = start.clone();
+                Ok::<_, ChartFollowError>(move |progress: f32| {
+                    let remaining =
+                        1.0 - f64::from(progress).clamp(0.0, 1.0);
+                    offset(
+                        path.at(remaining),
+                        &reached,
+                        &start,
+                        remaining,
+                    )
+                })
+            },
+            timing,
+        )
     }
 }
 
-fn reveal_at(a: &f64, b: &f64, progress: f32) -> f64 {
-    let p = f64::from(progress.clamp(0.0, 1.0));
-    a * (1.0 - p) + b * p
+/// `view` moved by `weight` of the difference from `from` to `to`.
+fn offset(
+    view: ChartView,
+    from: &ChartView,
+    to: &ChartView,
+    weight: f64,
+) -> ChartView {
+    let shift = |value: f64, a: f64, b: f64| value + (b - a) * weight;
+    let range =
+        |range: Range<f64>, a: &Range<f64>, b: &Range<f64>| {
+            shift(range.start, a.start, b.start)
+                ..shift(range.end, a.end, b.end)
+        };
+    ChartView {
+        domains: Domains {
+            x: range(view.domains.x, &from.domains.x, &to.domains.x),
+            y: range(view.domains.y, &from.domains.y, &to.domains.y),
+        },
+        reveal: shift(view.reveal, from.reveal, to.reveal),
+    }
 }
 
 #[derive(Debug)]
@@ -287,8 +266,10 @@ impl FollowFit {
     }
 }
 
-struct FollowTransition<X> {
-    start: ChartView,
+/// A follow's path: the reveal moves from the view's own to `to`, and the
+/// x domain keeps it at the anchor, or inside the view without one.
+struct FollowPath<X> {
+    start: Domains,
     from: f64,
     to: f64,
     scale: X,
@@ -296,9 +277,9 @@ struct FollowTransition<X> {
     fit: Option<Arc<FollowFit>>,
     height_correction: f64,
 }
-impl<X> fmt::Debug for FollowTransition<X> {
+impl<X> fmt::Debug for FollowPath<X> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FollowTransition")
+        f.debug_struct("FollowPath")
             .field("start", &self.start)
             .field("from", &self.from)
             .field("to", &self.to)
@@ -306,16 +287,16 @@ impl<X> fmt::Debug for FollowTransition<X> {
             .finish_non_exhaustive()
     }
 }
-impl<X: PlotScale> FollowTransition<X> {
+impl<X: PlotScale> FollowPath<X> {
     fn new(
         start: &ChartView,
-        from: f64,
         to: f64,
         scale: &X,
         anchor: Option<f64>,
         fit: Option<Arc<FollowFit>>,
     ) -> Result<Self, ChartFollowError> {
         let error = |reason| ChartFollowError { target: to, reason };
+        let (from, start) = (start.reveal, start.domains.clone());
         let scale = scale.configure(start.x.clone(), (0.0, 1.0));
         let position = scale.map(from);
         if !from.is_finite()
@@ -350,8 +331,8 @@ impl<X: PlotScale> FollowTransition<X> {
                 "the initial y height cannot be fitted finitely",
             ));
         }
-        let plan = Self {
-            start: ChartView::new(start.x.clone(), start.y.clone()),
+        let path = Self {
+            start,
             from,
             to,
             scale,
@@ -359,7 +340,7 @@ impl<X: PlotScale> FollowTransition<X> {
             fit,
             height_correction,
         };
-        let end = plan.x_at(to);
+        let end = path.x_at(to);
         if !end.start.is_finite()
             || !end.end.is_finite()
             || end.start >= end.end
@@ -368,10 +349,10 @@ impl<X: PlotScale> FollowTransition<X> {
                 "following exceeds the finite x scale domain",
             ));
         }
-        Ok(plan)
+        Ok(path)
     }
 
-    fn x_at(&self, x: f64) -> std::ops::Range<f64> {
+    fn x_at(&self, x: f64) -> Range<f64> {
         let position = self.scale.map(x);
         let offset = position
             - self.anchor.unwrap_or_else(|| position.clamp(0.0, 1.0));
@@ -380,14 +361,14 @@ impl<X: PlotScale> FollowTransition<X> {
         }
         self.scale.invert(offset)..self.scale.invert(1.0 + offset)
     }
-}
-impl<X: PlotScale> ViewTransition for FollowTransition<X> {
-    fn start(&self) -> &ChartView {
-        &self.start
-    }
+
+    /// The view `p` of the way along, for `p` in 0–1.
     fn at(&self, p: f64) -> ChartView {
         if p == 0.0 {
-            return self.start.clone();
+            return ChartView {
+                domains: self.start.clone(),
+                reveal: self.from,
+            };
         }
         let x = self.from * (1.0 - p) + self.to * p;
         let y = if let Some(fit) = &self.fit {
@@ -398,14 +379,18 @@ impl<X: PlotScale> ViewTransition for FollowTransition<X> {
             } else {
                 self.height_correction.powf(1.0 - p)
             };
+            // Revealed data between two covered ends is covered too.
             let height = fit
                 .height(x)
-                .expect("fit coverage checked during baking")
+                .expect("fit coverage checked while preparing")
                 * correction;
             bottom..(bottom + height)
         } else {
             self.start.y.clone()
         };
-        ChartView::new(self.x_at(x), y)
+        ChartView {
+            domains: Domains { x: self.x_at(x), y },
+            reveal: x,
+        }
     }
 }
