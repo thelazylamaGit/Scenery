@@ -151,16 +151,6 @@ fn build_animation() -> CompiledScene {
             .position((830.0, -478.0)),
     ));
 
-    let follow = chart
-        .follow()
-        .fit_y(0.0, HEADROOM)
-        .to(full.end)
-        .over(s(12))
-        .ease(ease::cubic::ease_in_out);
-    let ceiling =
-        points.iter().map(|point| point.y).fold(first.y, f64::max)
-            * (1.0 + HEADROOM);
-
     scene.compile([
         chart
             .view()
@@ -169,7 +159,12 @@ fn build_animation() -> CompiledScene {
         chart.root.opacity().to(1.0).over(ms(900)),
         wait(ms(300)),
         marker("follow"),
-        follow,
+        chart
+            .follow()
+            .fit_y(0.0, HEADROOM)
+            .to(full.end)
+            .over(s(12))
+            .ease(ease::quad::ease_in_out),
         marker("history-complete"),
         wait(ms(1200)),
         chapter.content().set("FULL HISTORY"),
@@ -193,12 +188,10 @@ fn build_animation() -> CompiledScene {
         marker("focus"),
         wait(ms(2700)),
         chapter.content().set("FULL HISTORY"),
-        all([
-            chart.view().x_domain().to(full),
-            chart.view().y_domain().to(0.0..ceiling),
-        ])
-        .over(ms(4500))
-        .ease(ease::sine::ease_in_out),
+        chart
+            .zoom_to(full)
+            .over(ms(3750))
+            .ease(ease::sine::ease_in_out),
         marker("returned"),
         wait(ms(1800)),
     ])
