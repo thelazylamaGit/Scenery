@@ -463,6 +463,31 @@ mean difference of 2 of 255 over `against_vello.rs`'s masked frame, at
 most 40 on a steep edge); the wgpu backend's tests allow for it as they
 do for gradients.
 
+**The wgpu backend masks shapes in the shader**, with no layer or extra
+pass. A mask takes the clip-table entry's one box (its bounds, which cut a
+hard axis, or its rounded edge when nothing is soft), and the entry gains
+the blurred rectangle, the stretch between axes, inversion and opacity:
+112 bytes instead of 64. The shader ports Vello's closed form, with every
+term that doesn't depend on the pixel computed once per entry on the CPU,
+so a masked pixel costs two error-function approximations and a
+superellipse distance. Clips aligned with the screen still narrow the
+entry's rectangle inside a mask. A chain whose box is taken (a turned
+clip, or a second mask) goes to Vello as before, as do text and paths:
+Vello items get the chain's mask layers when their run is replayed.
+
+Masking each shape on its own equals masking the group except where items
+overlap and the mask fades them: there the lower shows through the upper
+(by up to a quarter for opaque items at mid-fade), which is how the
+engine's group opacity behaves today. So when the plan meets a mask the
+shader could draw, it looks ahead at the mask's items and sends the chain
+to Vello's layers if any two screen boxes overlap where the mask changes
+them: outside its fully shown middle, or anywhere when it's faded or for
+an inverted mask inside its bounds. Tick marks, wipes over separate
+shapes and soft windows over one backing stay instanced; a card of
+stacked shapes in a soft-edged window goes to Vello, correct. Against
+Vello CPU, `against_vello.rs`'s masked frame differs by a mean of 0.64 of
+255 (at most 28, four pixels visibly), within the plain shapes' bounds.
+
 ## Later
 
 - **More shape kinds** as descriptors: capsules, rings, arcs, regular

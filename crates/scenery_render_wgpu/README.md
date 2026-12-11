@@ -21,7 +21,9 @@ order. Since that reorders items, each carries the clips open around it:
 clips aligned with the screen become one rectangle per chain, which the
 shape pipeline tests each pixel against with antialiased edges, and
 Vello items get the chain's clip layers. A turned clip sends the shapes
-inside it to Vello, and so does a mask, whose layers Vello draws. Items off the frame or outside their clip are
+inside it to Vello. A mask's soft edge is computed in the shader too
+(Vello's blurred rounded rectangle, ported), unless its items overlap
+where it fades them, which only Vello's layers fade as one group. Items off the frame or outside their clip are
 skipped, and a frame can carry a Vello overlay drawn last (a host's
 controls).
 

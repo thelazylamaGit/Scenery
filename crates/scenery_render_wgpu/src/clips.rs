@@ -4,16 +4,21 @@
 //! items, but layering reorders items, so each item instead carries the
 //! chain of clips open around it. The shape pipeline clips to an entry in
 //! a table: a screen rectangle, which every clip aligned with the screen
-//! narrows, and at most one box at any angle, with round corners or not.
-//! Any other chain (a path clip, a box with uneven corners, or a second
-//! turned box) can only be drawn by Vello, so its items go to Vello, which
-//! pushes the chain's clips around them.
+//! narrows, and at most one box at any angle, with round corners or not,
+//! which may be a mask's: softened by its blurred rectangle, inverted and
+//! faded. Any other chain (a path clip, a box with uneven corners, or a
+//! second turned box or mask) can only be drawn by Vello, so its items go
+//! to Vello, which pushes the chain's clips and masks around them.
+//!
+//! The shader masks each shape on its own, not the group, which looks the
+//! same unless items overlap where the mask fades them; the plan sends
+//! such a mask to Vello's layers (`plan::faded_overlap`).
 
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
 use kurbo::{Affine, Rect, RoundedRect, Shape as _, Vec2};
-use scenery_render::{ClipShape, Mask};
+use scenery_render::{ClipShape, Mask, SoftEdge};
 
 /// A chain no clip is open in: chain 0, table entry 0.
 pub(crate) const UNCLIPPED: u32 = 0;
@@ -49,6 +54,18 @@ pub(crate) struct Entry {
     /// The box's half width and height and its corner radius, then 1 if
     /// there is a box.
     pub shape: [f32; 4],
+    /// A mask's blurred rectangle, centred on the box, in its own space:
+    /// its half size less the corner's reach, the corner's reach, and the
+    /// exponent of the corner's curve (see [`soft_edge`]).
+    pub blur: [f32; 4],
+    /// The stretch from the box's space into the blur's along x and y, one
+    /// over the blur's standard deviation, and its rectangle's shorter
+    /// side.
+    pub soft: [f32; 4],
+    /// The blur's peak, whether the mask is inverted (1) or not (0), its
+    /// opacity, and whether it's blurred (1) or not (0). A clip is `[0, 0,
+    /// 1, 0]`.
+    pub paint: [f32; 4],
 }
 
 impl Entry {
@@ -58,12 +75,18 @@ impl Entry {
         rect: [-1e9, -1e9, 1e9, 1e9],
         to_box: [0.0; 8],
         shape: [0.0; 4],
+        blur: [0.0; 4],
+        soft: [0.0; 4],
+        paint: CLIP_PAINT,
     };
 
     fn has_box(&self) -> bool {
         self.shape[3] != 0.0
     }
 }
+
+/// How a box that's only a clip paints: opaque, not inverted, unblurred.
+const CLIP_PAINT: [f32; 4] = [0.0, 0.0, 1.0, 0.0];
 
 /// The clip chains of one frame and the shape pipeline's table of them.
 /// Rebuilt every frame; it keeps its allocations.
@@ -165,22 +188,21 @@ impl Clips {
                     _ => None,
                 }
             })
-            .and_then(|entry| {
-                let index = u16::try_from(self.table.len()).ok()?;
-                self.table.push(entry);
-                Some(index)
-            });
+            .and_then(|entry| self.add(entry));
         self.open(position, bounds, exact, entry);
     }
 
     /// Opens the mask at display-list position `position`, drawn through
     /// `transform`, inside the current chain. One that's only a clip is
-    /// opened as that clip; any other is Vello's, as are its items.
+    /// opened as that clip. The shader draws any other when it can and
+    /// `per_item` allows: masking each item on its own looks like masking
+    /// them as a group.
     pub fn push_mask(
         &mut self,
         position: u32,
         transform: Affine,
         mask: &Mask,
+        per_item: bool,
     ) {
         if mask.is_clip() {
             self.push(
@@ -200,7 +222,21 @@ impl Clips {
                 transform.transform_rect_bbox(mask.bounds()),
             )
         };
-        self.open(position, bounds, false, None);
+        let entry = outer
+            .entry
+            .map(|entry| self.table[usize::from(entry)])
+            .filter(|outer| per_item && !outer.has_box())
+            .and_then(|outer| masked(outer, transform, mask))
+            .and_then(|entry| self.add(entry));
+        self.open(position, bounds, false, entry);
+    }
+
+    /// Adds `entry` to the table, returning its index, or `None` if the
+    /// table is full.
+    fn add(&mut self, entry: Entry) -> Option<u16> {
+        let index = u16::try_from(self.table.len()).ok()?;
+        self.table.push(entry);
+        Some(index)
     }
 
     /// Opens a chain inside the current one, adding the clip or mask at
@@ -274,8 +310,96 @@ fn boxed(
     Some(Entry {
         to_box: [a, b, c, d, e, f, 0.0, 0.0],
         shape: [half.x as f32, half.y as f32, radius as f32, 1.0],
+        paint: CLIP_PAINT,
         ..outer
     })
+}
+
+/// `outer` faded by `mask` drawn through `transform`, or `None` if it has
+/// no inverse. The box is the mask's bounds, which cut a hard axis, or its
+/// rounded edge when nothing is soft.
+fn masked(
+    outer: Entry,
+    transform: Affine,
+    mask: &Mask,
+) -> Option<Entry> {
+    let soft = mask.soft_edge();
+    let shape = match soft {
+        Some(_) => mask.bounds().to_rounded_rect(0.0),
+        None => mask.edge(),
+    };
+    let boxed = boxed(outer, transform, shape)?;
+    let opacity = mask.opacity.clamp(0.0, 1.0) as f32;
+    let inverted = f32::from(u8::from(mask.inverted));
+    let Some(soft) = soft else {
+        return Some(Entry {
+            paint: [0.0, inverted, opacity, 0.0],
+            ..boxed
+        });
+    };
+    let (blur, terms, peak) = soft_edge(soft);
+    Some(Entry {
+        blur,
+        soft: terms,
+        paint: [peak, inverted, opacity, 1.0],
+        ..boxed
+    })
+}
+
+/// The terms of Vello's blurred rounded rectangle that don't depend on
+/// the pixel, for the shader's `soft_edge`: [`Entry::blur`],
+/// [`Entry::soft`] and the peak. Ported from Vello's `fine.wgsl`
+/// (Apache-2.0 OR MIT), after
+/// <https://raphlinus.github.io/graphics/2020/04/21/blurred-rounded-rects.html>,
+/// so both backends draw the same edge.
+fn soft_edge(soft: SoftEdge) -> ([f32; 4], [f32; 4], f32) {
+    let (width, height) = (soft.rect.width(), soft.rect.height());
+    let std_dev = soft.std_dev.max(1e-5);
+    let inverse = 1.0 / std_dev;
+    let min_edge = width.min(height);
+    let radius_max = 0.5 * min_edge;
+    let r0 = soft.radius.hypot(std_dev * 1.15).min(radius_max);
+    let r1 = soft.radius.hypot(std_dev * 2.0).min(radius_max);
+    // An empty rectangle covers nothing; Vello's terms would divide by
+    // zero.
+    if r0 <= 0.0 {
+        return ([0.0; 4], [1.0, 1.0, 0.0, 0.0], 0.0);
+    }
+    let exponent = 2.0 * r1 / r0;
+    // Pull in the long end, making the shape less eccentric.
+    let gauss = |side: f64| (-(0.5 * inverse * side).powi(2)).exp();
+    let delta = 1.25 * std_dev * (gauss(width) - gauss(height));
+    let width = width + delta.min(0.0);
+    let height = height - delta.max(0.0);
+    let peak = 0.5
+        * erf7(
+            inverse * 0.5 * (width.max(height) - 0.5 * soft.radius),
+        );
+    let [a, _, _, d, ..] = soft.transform.as_coeffs();
+    (
+        [
+            (width * 0.5 - r1) as f32,
+            (height * 0.5 - r1) as f32,
+            r1 as f32,
+            exponent as f32,
+        ],
+        [
+            (1.0 / a) as f32,
+            (1.0 / d) as f32,
+            inverse as f32,
+            min_edge as f32,
+        ],
+        peak as f32,
+    )
+}
+
+/// Vello's approximation of the error function.
+fn erf7(x: f64) -> f64 {
+    let y =
+        (x * std::f64::consts::FRAC_2_SQRT_PI).clamp(-100.0, 100.0);
+    let yy = y * y;
+    let z = y + (0.24295 + (0.03395 + 0.0104 * yy) * yy) * (y * yy);
+    z / (1.0 + z * z).sqrt()
 }
 
 fn index(len: usize) -> u32 {

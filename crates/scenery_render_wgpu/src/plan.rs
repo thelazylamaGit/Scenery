@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use kurbo::Rect;
-use scenery_render::{DisplayList, Item};
+use scenery_render::{DisplayList, Item, Mask};
 
 use crate::bounds::screen_bounds;
 use crate::clips::{Clips, UNCLIPPED};
@@ -65,6 +65,9 @@ pub(crate) struct Plan {
     clips: Clips,
     /// The instances' gradient fills.
     gradients: Gradients,
+    /// The screen boxes of a mask's items, while checking them for
+    /// overlaps.
+    masked: Vec<Rect>,
 }
 
 fn index(len: usize) -> u32 {
@@ -102,10 +105,22 @@ impl Plan {
                     continue;
                 }
                 Item::PushMask { transform, mask } => {
+                    // Only a mask the shader could draw is worth looking
+                    // ahead for.
+                    let per_item = mask.is_clip()
+                        || self.clips.current().1.entry.is_none()
+                        || !faded_overlap(
+                            list,
+                            position,
+                            mask,
+                            transform,
+                            &mut self.masked,
+                        );
                     self.clips.push_mask(
                         index(position),
                         transform,
                         mask,
+                        per_item,
                     );
                     continue;
                 }
@@ -252,6 +267,87 @@ impl Plan {
     }
 }
 
+/// Whether any two of the items under the mask pushed at `start` overlap
+/// where it fades them, so that masking each on its own would show the
+/// lower through the upper. Their screen boxes stand for them,
+/// conservatively; `boxes` is scratch space.
+fn faded_overlap(
+    list: &DisplayList,
+    start: usize,
+    mask: &Mask,
+    transform: kurbo::Affine,
+    boxes: &mut Vec<Rect>,
+) -> bool {
+    boxes.clear();
+    let mut depth = 0_u32;
+    for item in list.items_in(start + 1..list.len()) {
+        match item {
+            Item::PushClip { .. } | Item::PushMask { .. } => {
+                depth += 1
+            }
+            Item::PopClip | Item::PopMask => {
+                let Some(outer) = depth.checked_sub(1) else {
+                    break;
+                };
+                depth = outer;
+            }
+            _ => {
+                boxes.push(screen_bounds(&item).unwrap_or(Rect::new(
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::INFINITY,
+                )))
+            }
+        }
+    }
+    if boxes.len() < 2 {
+        return false;
+    }
+    // Where the mask leaves items unchanged, in its own space: inside its
+    // edge, short of the soft band and round corners; for an inverted
+    // mask, outside its bounds. A faded mask changes them everywhere.
+    let to_mask = transform.inverse();
+    let edge = mask.edge();
+    let bounds = mask.bounds();
+    let inset = edge.radii().top_left;
+    let core = Rect::new(
+        2.0 * edge.rect().x0 - bounds.x0 + inset,
+        2.0 * edge.rect().y0 - bounds.y0 + inset,
+        2.0 * edge.rect().x1 - bounds.x1 - inset,
+        2.0 * edge.rect().y1 - bounds.y1 - inset,
+    );
+    let unchanged = |overlap: Rect| {
+        if mask.opacity < 1.0 || !to_mask.is_finite() {
+            return false;
+        }
+        let local = to_mask.transform_rect_bbox(overlap);
+        if mask.inverted {
+            let shared = local.intersect(bounds);
+            shared.width() <= 0.0 || shared.height() <= 0.0
+        } else {
+            core.contains_rect(local)
+        }
+    };
+    // Sweep along x: each box meets only those starting before it ends.
+    boxes.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            if b.x0 >= a.x1 {
+                break;
+            }
+            let overlap = a.intersect(*b);
+            if overlap.width() > 0.0
+                && overlap.height() > 0.0
+                && !unchanged(overlap)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -259,7 +355,7 @@ mod tests {
     use kurbo::{Affine, BezPath, Circle, Line, Point, Stroke};
     use peniko::{Blob, Color, FontData};
     use scenery_render::test_util::{Glyphs, frame};
-    use scenery_render::{ClipShape, Paint, Sink, StrokePaint};
+    use scenery_render::{ClipShape, Mask, Paint, Sink, StrokePaint};
 
     use super::*;
 
@@ -383,6 +479,82 @@ mod tests {
         assert_eq!(plan.clips().table()[1].shape[3], 1.0);
     }
 
+    /// A backing rectangle and a dot on it, under a mask 100 wide with a
+    /// feather of 20 at (100, 100).
+    fn masked_pair(list: &mut DisplayList, mask: Mask, dot: f64) {
+        let at = Affine::translate((100.0, 100.0));
+        list.push_mask(at, mask);
+        list.rect(
+            at,
+            Rect::new(-60.0, -30.0, 60.0, 30.0).to_rounded_rect(0.0),
+            filled(Color::WHITE),
+        );
+        list.circle(
+            at * Affine::translate((dot, 0.0)),
+            Circle::new(Point::ZERO, 5.0),
+            filled(Color::BLACK),
+        );
+        list.pop_mask();
+    }
+
+    fn window() -> Mask {
+        Mask::rect(Rect::new(-50.0, -25.0, 50.0, 25.0)).feather(20.0)
+    }
+
+    #[test]
+    fn shapes_in_a_mask_stay_instanced_and_carry_it() {
+        let mut list = DisplayList::new();
+        // The dot overlaps the backing only where the mask is opaque.
+        masked_pair(&mut list, window(), 0.0);
+        let plan = plan(&list);
+        assert_eq!(plan.runs(), [Run::Shapes(0..2)]);
+        let entries: Vec<u32> = plan
+            .instances()
+            .iter()
+            .map(|instance| instance.shape >> 16)
+            .collect();
+        assert_eq!(entries, [1, 1]);
+        let entry = plan.clips().table()[1];
+        // The box is the mask's bounds, blurred, opaque, not inverted.
+        assert_eq!(entry.shape, [60.0, 35.0, 0.0, 1.0]);
+        assert_eq!(entry.paint[1..], [0.0, 1.0, 1.0]);
+        // Half the error function, which the shader's difference of two
+        // doubles: a wide rectangle peaks at one.
+        assert!(entry.paint[0] > 0.499, "peak {}", entry.paint[0]);
+    }
+
+    #[test]
+    fn shapes_overlapping_where_a_mask_fades_go_to_vello() {
+        for (mask, dot) in [
+            // The dot sits in the soft band.
+            (window(), 45.0),
+            // A faded mask fades the overlap wherever it is.
+            (window().opacity(0.5), 0.0),
+        ] {
+            let mut list = DisplayList::new();
+            masked_pair(&mut list, mask, dot);
+            let plan = plan(&list);
+            assert_eq!(plan.runs(), [Run::Vector(0..2)], "{mask:?}");
+            let item = plan.vector_items(0..1)[0];
+            assert_eq!(plan.clips().layers(item.clip), [0]);
+        }
+    }
+
+    #[test]
+    fn a_mask_in_a_turned_clip_goes_to_vello() {
+        let mut list = DisplayList::new();
+        list.push_clip(
+            Affine::rotate(0.2),
+            Rect::new(0.0, 0.0, 300.0, 300.0).into(),
+        );
+        masked_pair(&mut list, window(), 0.0);
+        list.pop_clip();
+        let plan = plan(&list);
+        assert_eq!(plan.runs(), [Run::Vector(0..2)]);
+        let item = plan.vector_items(0..1)[0];
+        assert_eq!(plan.clips().layers(item.clip), [0, 1]);
+    }
+
     #[test]
     fn shapes_in_a_path_clip_go_to_vello_with_it() {
         let mut list = DisplayList::new();
@@ -484,10 +656,16 @@ mod tests {
                 Run::Shapes(range) => {
                     for at in range.clone() {
                         let instance = plan.instances()[at as usize];
+                        // Planned instances carry their clip entry in the
+                        // shape word's high half.
+                        let unclipped = Instance {
+                            shape: instance.shape & 0xffff,
+                            ..instance
+                        };
                         let owner = instance_owner
                             .iter()
                             .position(|(_, candidate)| {
-                                *candidate == instance
+                                *candidate == unclipped
                             })
                             .expect("every instance has an owner");
                         let (item, _) = instance_owner.remove(owner);

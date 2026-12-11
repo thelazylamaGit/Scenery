@@ -20,6 +20,15 @@ struct Clip {
     translation: vec4<f32>,
     // The box's half size and corner radius, then 1 if there is a box.
     shape: vec4<f32>,
+    // A mask's blurred rectangle (see `soft_edge`): its half size less the
+    // corner's reach, the corner's reach and the corner curve's exponent.
+    blur: vec4<f32>,
+    // The stretch from the box's space into the blur's, one over the
+    // blur's standard deviation, and the rectangle's shorter side.
+    soft: vec4<f32>,
+    // The blur's peak, 1 if inverted, the opacity, and 1 if blurred. A
+    // clip is `(0, 0, 1, 0)`.
+    paint: vec4<f32>,
 }
 
 // Entry 0 clips nothing.
@@ -297,10 +306,35 @@ fn gradient_color(index: u32, point: vec2<f32>) -> vec4<f32> {
     return stop_color(g.info.y, g.info.z, extended(t, extend), straight);
 }
 
+// Vello's approximation of the error function (`fine.wgsl`).
+fn erf7(x: f32) -> f32 {
+    let y = clamp(x * 1.1283791671, -100.0, 100.0);
+    let yy = y * y;
+    let z = y + (0.24295 + (0.03395 + 0.0104 * yy) * yy) * (y * yy);
+    return z / sqrt(1.0 + z * z);
+}
+
+// The coverage of a mask's blurred rounded rectangle at `p`, in the box's
+// space: Vello's closed form (`fine.wgsl`, Apache-2.0 OR MIT, after
+// https://raphlinus.github.io/graphics/2020/04/21/blurred-rounded-rects.html),
+// with what doesn't depend on the pixel computed once per clip on the CPU
+// (`clips::soft_edge`).
+fn soft_edge(p: vec2<f32>, clip: Clip) -> f32 {
+    let q = abs(p * clip.soft.xy) - clip.blur.xy;
+    let outside = max(q, vec2(0.0));
+    let exponent = clip.blur.w;
+    let d_pos = pow(pow(outside.x, exponent) + pow(outside.y, exponent), 1.0 / exponent);
+    let d_neg = min(max(q.x, q.y), 0.0);
+    let d = d_pos + d_neg - clip.blur.z;
+    let inverse = clip.soft.z;
+    return clip.paint.x * (erf7(inverse * (clip.soft.w + d)) - erf7(inverse * d));
+}
+
 // How much of the pixel centred at `at` lies inside `clip`. Against its
 // rectangle exact per axis, so a clip on pixel edges cuts sharply and one
 // between them, such as a wipe in motion, fades its edge; against its box
-// antialiased like a shape's edge.
+// antialiased like a shape's edge, then softened, inverted and faded if
+// it's a mask's.
 fn clip_coverage(at: vec2<f32>, clip: Clip) -> f32 {
     let inside = clamp(min(at + 0.5, clip.rect.zw) - max(at - 0.5, clip.rect.xy), vec2(0.0), vec2(1.0));
     var coverage = inside.x * inside.y;
@@ -309,7 +343,16 @@ fn clip_coverage(at: vec2<f32>, clip: Clip) -> f32 {
         let outline = rounded_box(p, clip.shape.xy, clip.shape.z);
         // The map is affine: a pixel's step is its columns.
         let footprint = Footprint(clip.linear.xy, clip.linear.zw);
-        coverage *= edge(outline.distance, outline.normal, footprint);
+        // A mask's box is its bounds, which cut a hard axis; its blurred
+        // rectangle softens the others.
+        var shown = edge(outline.distance, outline.normal, footprint);
+        if clip.paint.w != 0.0 {
+            shown *= soft_edge(p, clip);
+        }
+        if clip.paint.y != 0.0 {
+            shown = 1.0 - shown;
+        }
+        coverage *= shown * clip.paint.z;
     }
     return coverage;
 }
