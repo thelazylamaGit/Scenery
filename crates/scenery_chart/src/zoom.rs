@@ -57,6 +57,10 @@ impl Default for ZoomView {
 pub struct ZoomPath {
     from: ZoomView,
     to: ZoomView,
+    /// The x domains at the two ends, kept exactly: worked out again from
+    /// a centre and width, an edge can land a rounding error outside the
+    /// domain it came from, which moves a tick or a label across it.
+    domains: [(f64, f64); 2],
     curvature: f64,
     travel: Travel,
 }
@@ -87,7 +91,10 @@ impl ZoomPath {
     #[must_use]
     #[track_caller]
     pub fn new(from: (f64, f64), to: (f64, f64)) -> Self {
-        Self::view(domain_view(from), domain_view(to))
+        Self {
+            domains: [from, to],
+            ..Self::view(domain_view(from), domain_view(to))
+        }
     }
 
     /// Zooms between views with a centre and visible width in scene units,
@@ -132,7 +139,18 @@ impl ZoomPath {
                 && to.width > 0.0,
             "zoom views need finite centres, displacement and positive widths, got {from:?} to {to:?}"
         );
-        Self::solve(from, to, Self::DEFAULT_CURVATURE)
+        let domain = |view: ZoomView| {
+            (
+                view.center.x - view.width / 2.0,
+                view.center.x + view.width / 2.0,
+            )
+        };
+        Self::solve(
+            from,
+            to,
+            Self::DEFAULT_CURVATURE,
+            [domain(from), domain(to)],
+        )
     }
 
     /// The same zoom with curvature `rho`, D3's `interpolateZoom.rho`:
@@ -163,7 +181,7 @@ impl ZoomPath {
             rho.is_finite() && rho >= 0.0,
             "zoom curvature must be finite and nonnegative, got {rho}"
         );
-        Self::solve(self.from, self.to, rho)
+        Self::solve(self.from, self.to, rho, self.domains)
     }
 
     /// The same zoom with its curvature lowered, if needed, so its x
@@ -200,18 +218,29 @@ impl ZoomPath {
         let (mut fitting, mut overshooting) = (0.0, self.curvature);
         for _ in 0..20 {
             let rho = (fitting + overshooting) / 2.0;
-            if fits(&Self::solve(self.from, self.to, rho)) {
+            if fits(&Self::solve(
+                self.from,
+                self.to,
+                rho,
+                self.domains,
+            )) {
                 fitting = rho;
             } else {
                 overshooting = rho;
             }
         }
-        Self::solve(self.from, self.to, fitting)
+        Self::solve(self.from, self.to, fitting, self.domains)
     }
 
-    /// The path between checked views with curvature `rho`.
+    /// The path between checked views with curvature `rho`, whose x
+    /// domains are `domains`.
     #[track_caller]
-    fn solve(from: ZoomView, to: ZoomView, rho: f64) -> Self {
+    fn solve(
+        from: ZoomView,
+        to: ZoomView,
+        rho: f64,
+        domains: [(f64, f64); 2],
+    ) -> Self {
         let delta = to.center - from.center;
         let distance = delta.x.hypot(delta.y);
         // D3 treats displacements below 1e-6 as a centred zoom.
@@ -251,6 +280,7 @@ impl ZoomPath {
         Self {
             from,
             to,
+            domains,
             curvature: rho,
             travel,
         }
@@ -261,6 +291,22 @@ impl ZoomPath {
     /// Progress outside that range extrapolates the path, as D3 does.
     #[must_use]
     pub fn at(&self, progress: f64) -> (f64, f64) {
+        let [(left0, right0), (left1, right1)] = self.domains;
+        if progress == 0.0 {
+            return (left0, right0);
+        }
+        if progress == 1.0 {
+            return (left1, right1);
+        }
+        if let Travel::Direct { log_ratio } = self.travel {
+            // Each edge moves straight between its ends, so an edge the
+            // domains share stays exactly where it is.
+            let along = direct_progress(progress, log_ratio);
+            return (
+                left0 + (left1 - left0) * along,
+                right0 + (right1 - right0) * along,
+            );
+        }
         let view = self.view_at(progress);
         (
             view.center.x - view.width / 2.0,
@@ -279,23 +325,10 @@ impl ZoomPath {
         }
         let delta = self.to.center - self.from.center;
         let (along, width) = match self.travel {
-            Travel::Direct { log_ratio } => {
-                // The centre covers the fraction of its distance that the
-                // width covers of its change, so both edges, and the point
-                // the views share, move together. expm1 keeps the ratio
-                // accurate for nearly equal widths.
-                let along = if log_ratio == 0.0 {
-                    progress
-                } else {
-                    (progress * log_ratio).exp_m1()
-                        / log_ratio.exp_m1()
-                };
-                (
-                    along,
-                    (self.from.width.ln() + progress * log_ratio)
-                        .exp(),
-                )
-            }
+            Travel::Direct { log_ratio } => (
+                direct_progress(progress, log_ratio),
+                (self.from.width.ln() + progress * log_ratio).exp(),
+            ),
             Travel::Arc { log_scale, r0, dr } => {
                 let r = r0 + progress * dr;
                 // Logarithms avoid overflowing sinh/cosh during a long pan,
@@ -353,6 +386,18 @@ impl ZoomPath {
             a.center.x.min(b.center.x) - width / 2.0,
             a.center.x.max(b.center.x) + width / 2.0,
         )
+    }
+}
+
+/// How far along its distance a direct zoom's centre is at `progress`:
+/// the fraction of its change in width it has made, so both edges, and
+/// the point the views share, move together. expm1 keeps the ratio
+/// accurate for nearly equal widths.
+fn direct_progress(progress: f64, log_ratio: f64) -> f64 {
+    if log_ratio == 0.0 {
+        progress
+    } else {
+        (progress * log_ratio).exp_m1() / log_ratio.exp_m1()
     }
 }
 

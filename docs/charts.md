@@ -620,6 +620,15 @@ chart.zoom().unbounded().to(detail)      // let a pan pull back past the data
   ends, a shared edge stays put, and views of one width still pan linearly.
   D3's tiny-displacement case (under 1e-6) differs from its linear centre
   by less than that displacement.
+- **Exact ends (2026-12-12).** Worked out from a centre and width, a
+  millisecond domain's edge lands a rounding error either side of where
+  it started, so a tick on the edge was planned out and back in (fading
+  each time) and a label formatting Jan 1 read Dec 31 for a frame.
+  `ZoomPath` keeps both x domains (120 bytes, from 88) and returns them
+  exactly at 0 and 1, and a direct zoom moves each edge straight between
+  its ends, so a shared edge doesn't move at all. Tick planning also
+  counts a tick within 1e-6 canvas units of an edge as inside, for
+  domains animated onto an edge by other means.
 - **Bounds.** A chart's zoom stays over the data's x range (and its own two
   ends). `ZoomPath::within` keeps the requested curvature if the path fits,
   otherwise bisects (20 steps) for the largest that does; each check samples
@@ -635,7 +644,7 @@ chart.zoom().unbounded().to(detail)      // let a pan pull back past the data
   invalid `to_with` result or missing fit coverage is a compile error at
   the change.
 - `ChartViewHandle::zoom()` has no data, so it is unbounded and unfitted.
-  `ZoomPath` grew by its curvature to 88 bytes; its unused `duration()`
+  `ZoomPath` grew by its curvature to 88 bytes (120 since its exact ends); its unused `duration()`
   was removed.
 
 ## Prepared view paths (2026-12-11)

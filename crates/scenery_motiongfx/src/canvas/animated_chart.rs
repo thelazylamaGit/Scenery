@@ -940,9 +940,14 @@ fn within_bounds(
     value: f64,
     margin: f64,
 ) -> bool {
+    // A tick on an edge counts as inside: a domain animated onto it can
+    // land a rounding error either side, which would plan the tick out and
+    // back in, fading each time.
+    const ON_EDGE: f64 = 1e-6;
     let (a, b) = scale.range();
     let position = scale.map(value);
-    position >= a.min(b) + margin && position <= a.max(b) - margin
+    position >= a.min(b) + margin - ON_EDGE
+        && position <= a.max(b) - margin + ON_EDGE
 }
 
 fn smooth(value: f64) -> f64 {

@@ -57,7 +57,7 @@ type View = ((f64, f64), f64);
 
 #[test]
 fn zoom_descriptions_keep_their_storage_small() {
-    assert!(std::mem::size_of::<ZoomPath>() <= 88);
+    assert!(std::mem::size_of::<ZoomPath>() <= 120);
     assert_eq!(
         std::mem::size_of::<scenery_chart::Ceiling>(),
         std::mem::size_of::<usize>()
@@ -480,6 +480,29 @@ fn a_direct_zoom_into_the_start_keeps_its_left_edge_still() {
             "right edge turned back at {right}"
         );
         previous = right;
+    }
+}
+
+#[test]
+fn a_zoom_keeps_its_ends_and_a_shared_edge_exactly() {
+    // Millisecond timestamps, where a centre and width lose the edge's
+    // last bits: 2025-01-01 to 2025-12-01, into the first quarter.
+    let (start, end, april) = (
+        1_735_689_600_000.0,
+        1_764_547_200_000.0,
+        1_743_465_600_000.0,
+    );
+    for path in [
+        ZoomPath::new((start, end), (start, april)),
+        ZoomPath::new((start, end), (start, april)).curvature(0.0),
+    ] {
+        assert_eq!(path.at(0.0), (start, end));
+        assert_eq!(path.at(1.0), (start, april));
+    }
+    let direct =
+        ZoomPath::new((start, end), (start, april)).curvature(0.0);
+    for index in 1..100 {
+        assert_eq!(direct.at(f64::from(index) / 100.0).0, start);
     }
 }
 
