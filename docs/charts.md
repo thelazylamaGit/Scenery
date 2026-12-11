@@ -734,19 +734,35 @@ instead of rushing at the end of a large zoom. Their `.smooth()` returns a
 `SmoothZoom` for one domain. `Zoom` no longer reads or binds as the x
 domain, which `x_domain()` already does; `ChartViewHandle::zoom()` is gone.
 
-**A zoom's y refit lets go of data on its way out.** Fitting to whatever
-was in view made y wait for data to leave before following a zoom in: into
+**How a zoom refits y is a choice, `FitY`.** Fitting to whatever is in
+view makes y wait for data to leave before following a zoom in: into
 January–March, Madrid's July peak held y up for half the zoom, and the
 ceiling first rose from 35.7 to 37.3. Moving y in step with x instead
 clips peaks coming into view on a zoom out (back to the full year, by
-about 4.5° as July arrives). The refit takes both: its ceiling
-(`PriceCeiling::between`, the existing fit with its height function
-passed in) covers the data in view except what the start shows and the
-end doesn't. Zooming in, y comes down with x and the leaving peak is cut
-by up to about 2.5° on its way out; zooming out, nothing in view is
-clipped; in a long pan, data met on the way counts. Where the views' own
-heights differ from the data's fit (y set by hand), the difference blends
-away along the zoom as before, rather than jumping on the first frame.
+about 4.5° as July arrives). Neither suits every chart, and no rule can
+make a zoom out mirror a zoom in while never holding y up for leaving
+data, since playing that zoom in backwards clips the arriving data. Making
+the fix for the city chart the only rule changed the NVIDIA zooms, which
+looked right fitting everything in view. So `fit_y()` keeps all the data
+in view (`FitY::InView`, as before this pass; the NVIDIA frames
+fingerprint the same as before it), and `fit_y_to(..)` picks another:
+
+- `Arriving` covers the data in view except what the start shows and the
+  end doesn't: zooming in, y comes down with x and the leaving peak is cut
+  by up to about 2.5° on its way out; zooming out, it's `InView`. The
+  city chart's winter zoom uses it.
+- `Target` zooms y with x like a camera, regardless of the data: the
+  height blends geometrically between the ends, which keeps pace with a
+  direct zoom's width exactly, times the factor a smooth path pulls x
+  back by.
+
+`InView` and `Arriving` fit a ceiling (`PriceCeiling::between`, the
+existing fit with its height function passed in) over the data they keep.
+Where the views' own heights differ from the data's fit (y set by hand),
+the difference blends away along the zoom rather than jumping on the
+first frame. A method for the default and one taking the enum follow the
+standard library's `sort`/`sort_by`: Rust has no default arguments, and
+new modes become variants rather than methods.
 
 **Follow** takes the same `.fit_y()` with the y axis's settings in place
 of `fit_y(baseline, headroom)`, and still never fits data not yet drawn.

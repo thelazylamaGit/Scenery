@@ -138,7 +138,7 @@ pub use chart::{Axis, Plot, Side};
 #[doc(hidden)]
 pub use chart_view::RangeInterp;
 pub use chart_view::{
-    ChartFitError, ChartView, ChartViewHandle, SmoothZoom, Zoom,
+    ChartFitError, ChartView, ChartViewHandle, FitY, SmoothZoom, Zoom,
 };
 #[cfg(feature = "time")]
 pub use chart_view::{date, dates};

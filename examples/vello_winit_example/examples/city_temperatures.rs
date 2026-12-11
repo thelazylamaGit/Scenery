@@ -6,7 +6,7 @@ use std::sync::Arc;
 use motiongfx::prelude::{ease, ms};
 use scenery_chart::{Curve, NumberFormat, TimeFormat};
 use scenery_motiongfx::canvas::{
-    ChartAxis, LineChart, LineSeries, date, dates, prelude::*,
+    ChartAxis, FitY, LineChart, LineSeries, date, dates, prelude::*,
 };
 use scenery_motiongfx::{all, computed, marker, wait};
 use vello_winit_example::Window;
@@ -173,7 +173,8 @@ fn build_animation() -> CompiledScene {
         all([
             chart
                 .zoom()
-                .fit_y()
+                // Bring y down with x rather than after summer leaves.
+                .fit_y_to(FitY::Arriving)
                 .to(winter)
                 .over(ms(2500))
                 .ease(ease::sine::ease_in_out),

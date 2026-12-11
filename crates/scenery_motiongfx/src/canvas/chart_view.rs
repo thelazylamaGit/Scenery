@@ -459,18 +459,21 @@ impl fmt::Debug for TickRounding {
 /// - [`smooth`](Self::smooth) pulls back mid-way to show context, as
 ///   D3's zoom does, staying over the data unless
 ///   [`unbounded`](Self::unbounded);
-/// - [`fit_y`](Self::fit_y) refits y to the data as x moves.
+/// - [`fit_y`](Self::fit_y) refits y to the data as x moves, keeping
+///   everything in view in the plot, or [`fit_y_to`](Self::fit_y_to)
+///   another [`FitY`].
 ///
 /// # Examples
 ///
 /// ```
 /// use motiongfx::prelude::ms;
-/// use scenery_motiongfx::canvas::prelude::*;
+/// use scenery_motiongfx::canvas::{FitY, prelude::*};
 /// let data = [(0.0, 2.0), (50.0, 9.0), (100.0, 5.0)].map(Point::from);
 /// let mut scene = Scene::new();
 /// let chart = scene.add(LineChart::new(data));
 /// scene.compile([
 ///     chart.zoom().fit_y().to(40.0..60.0).over(ms(800)),
+///     chart.zoom().fit_y_to(FitY::Arriving).to(0.0..20.0).over(ms(800)),
 ///     chart.zoom().smooth().to(0.0..100.0).over(ms(800)),
 /// ]);
 /// ```
@@ -483,7 +486,47 @@ pub struct Zoom {
     /// The data's x range, which a smooth path stays over.
     bounds: Option<(f64, f64)>,
     fit: FitData,
-    fit_y: bool,
+    /// `None` to keep y.
+    fit_y: Option<FitY>,
+}
+
+/// How a [`Zoom`] refits y as x moves, given to
+/// [`fit_y_to`](Zoom::fit_y_to).
+///
+/// Each ends on the range fitted to the data at the zoom's end, with the
+/// chart's y axis settings, and blends in where the start's y differs
+/// from a fit (y set by hand) rather than jumping. They differ in which
+/// data they keep in the plot on the way. Zooming in, the higher data
+/// usually leaves the view; zooming out, it arrives.
+///
+/// | Variant | Never cuts off | Zooming in, y comes down |
+/// |---|---|---|
+/// | [`InView`](Self::InView) | any data | as the higher data leaves |
+/// | [`Arriving`](Self::Arriving) | data staying or arriving | with x |
+/// | [`Target`](Self::Target) | nothing on the way | with x |
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FitY {
+    /// Keep all the data in view in the plot, as
+    /// [`fit_y`](Zoom::fit_y) does: the line never leaves it. Zooming
+    /// in, y waits for the higher data to leave, so it trails x; zooming
+    /// out, it rises as higher data arrives, and retraces the zoom in.
+    /// Suits data whose peaks should stay whole, such as prices.
+    #[default]
+    InView,
+    /// Keep the data staying in view or arriving in the plot, and let go
+    /// of what's leaving: shown at the start but not at the end. Zooming
+    /// in, y comes down with x instead of trailing it, cutting off the
+    /// top of the leaving data for a moment; zooming out, it's the same
+    /// as [`InView`](Self::InView), so the two no longer mirror each
+    /// other. Suits zooming into a quieter part of the data.
+    Arriving,
+    /// Zoom y with x, like a camera zooming into a box: y's height
+    /// changes in proportion to x's width, pulling back with a
+    /// [smooth](Zoom::smooth) path, without regard to the data on the way.
+    /// Data leaving or arriving can be cut off for a moment, peaks most.
+    /// Suits a zoom that should read as one move rather than a refit.
+    Target,
 }
 
 impl Zoom {
@@ -497,7 +540,7 @@ impl Zoom {
             curvature: None,
             bounds: Some(self::bounds(bounds)),
             fit,
-            fit_y: false,
+            fit_y: None,
         }
     }
 
@@ -529,15 +572,16 @@ impl Zoom {
         self
     }
 
-    /// Refit y to the data as x moves, with the chart's y axis settings.
-    ///
-    /// Y heads for the range fitted to the data at the zoom's end,
-    /// alongside x, and makes room for data on its way into view, so the
-    /// line never leaves the plot. Data on its way out, shown at the start
-    /// but not at the end, is let go: zooming in, y comes down with x
-    /// rather than after the data has gone.
-    pub fn fit_y(mut self) -> Self {
-        self.fit_y = true;
+    /// Refit y to the data as x moves, keeping all the data in view in
+    /// the plot: [`FitY::InView`]. Y heads for the range fitted to the
+    /// data at the zoom's end, with the chart's y axis settings.
+    pub fn fit_y(self) -> Self {
+        self.fit_y_to(FitY::default())
+    }
+
+    /// Refit y to the data as x moves, as `fit` describes.
+    pub fn fit_y_to(mut self, fit: FitY) -> Self {
+        self.fit_y = Some(fit);
         self
     }
 
@@ -563,17 +607,14 @@ impl Zoom {
     }
 
     /// The domains along the zoom from `start` to `end`, with y refitted
-    /// as [`fit_y`](Self::fit_y) describes. The top follows a ceiling from
-    /// the start's to the end's that stays above the data in view, except
-    /// the data on its way out; the bottom moves straight between them.
+    /// as its [`FitY`] describes: the top follows a ceiling from the
+    /// start's to the end's that stays above the data it keeps, or zooms
+    /// with x; the bottom moves straight between them.
     fn fitted_path(
         &self,
         start: &Domains,
         end: &Domains,
-    ) -> Result<
-        impl Fn(f32) -> Domains + use<>,
-        Box<dyn Error + Send + Sync>,
-    > {
+    ) -> Result<DomainsPath, Box<dyn Error + Send + Sync>> {
         let path = self.path(&start.x, &end.x)?;
         let fit = &self.fit;
         let error = || ChartFitError {
@@ -581,16 +622,59 @@ impl Zoom {
         };
         // A target without data to fit has no y to head for.
         fit.y(&end.x).ok_or_else(error)?;
+        let (baseline, bottoms) =
+            (fit.baseline, (start.y.start, end.y.start));
+        let (start_height, end_height) =
+            (start.y.end - baseline, end.y.end - baseline);
+        let domains =
+            move |p: f64, (left, right): (f64, f64), height| {
+                let bottom = bottoms.0 + (bottoms.1 - bottoms.0) * p;
+                Domains {
+                    x: left..right,
+                    y: bottom..(baseline + height),
+                }
+            };
+        if self.fit_y == Some(FitY::Target) {
+            let heights = (start_height, end_height);
+            let widths = (
+                start.x.end - start.x.start,
+                end.x.end - end.x.start,
+            );
+            if ![heights.0, heights.1]
+                .iter()
+                .all(|h| h.is_finite() && *h > 0.0)
+            {
+                return Err(error().into());
+            }
+            return Ok(Box::new(move |progress: f32| {
+                let p = f64::from(progress);
+                let (left, right) = path.at(p);
+                // Y's height blends as x's width would on a direct zoom,
+                // and pulls back as far as x's does on a smooth one.
+                let geometric =
+                    |(a, b): (f64, f64)| a.powf(1.0 - p) * b.powf(p);
+                let pull_back = (right - left) / geometric(widths);
+                domains(
+                    p,
+                    (left, right),
+                    geometric(heights) * pull_back,
+                )
+            }) as DomainsPath);
+        }
         let series = Series::new(fit.points());
-        let leaving = leaving(&start.x, &end.x);
-        // The highest data in view at `progress` that isn't leaving, as a
+        let leaving = (self.fit_y == Some(FitY::Arriving))
+            .then(|| leaving(&start.x, &end.x));
+        // The highest data in view at `progress` that it keeps, as a
         // height above the baseline; 0 if there's none.
         let high = |progress: f64| {
             let (left, right) = path.at(progress);
-            staying(left, right, &leaving)
-                .filter_map(|window| series.extent(window))
-                .map(|(_, high)| high)
-                .fold(0.0, f64::max)
+            let highest = |window| series.extent(window).map(|e| e.1);
+            match &leaving {
+                Some(leaving) => staying(left, right, leaving)
+                    .filter_map(highest)
+                    .fold(0.0, f64::max),
+                None => highest((left, right)).unwrap_or(0.0),
+            }
         };
         // The ceiling fits the data at both ends; where the views' own
         // heights differ (y set by hand, or covering more data), the
@@ -599,8 +683,6 @@ impl Zoom {
             let height = high(progress) * (1.0 + fit.headroom);
             if height > 0.0 { height } else { actual }
         };
-        let (start_height, end_height) =
-            (start.y.end - fit.baseline, end.y.end - fit.baseline);
         let (from, to) =
             (fitted(0.0, start_height), fitted(1.0, end_height));
         let ceiling = PriceCeiling::between(from, to, |progress| {
@@ -619,19 +701,15 @@ impl Zoom {
                 * corrections.0.powf(1.0 - p)
                 * corrections.1.powf(p)
         };
-        let (baseline, bottoms) =
-            (fit.baseline, (start.y.start, end.y.start));
-        Ok(move |progress: f32| {
+        Ok(Box::new(move |progress: f32| {
             let p = f64::from(progress);
-            let (left, right) = path.at(p);
-            let bottom = bottoms.0 + (bottoms.1 - bottoms.0) * p;
-            Domains {
-                x: left..right,
-                y: bottom..(baseline + height(p)),
-            }
-        })
+            domains(p, path.at(p), height(p))
+        }))
     }
 }
+
+/// The domains along a fitted zoom, by progress.
+type DomainsPath = Box<dyn Fn(f32) -> Domains + Send + Sync>;
 
 /// The parts of `start` that `end` doesn't show: what a zoom from one to
 /// the other moves out of view.
@@ -752,7 +830,7 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         let zoom = self.zoom.clone();
-        if self.zoom.fit_y {
+        if self.zoom.fit_y.is_some() {
             self.fitted_change().lower_prepared(
                 context,
                 self.zoom.view.xy(),
@@ -777,7 +855,7 @@ where
         &self,
         _: &mut CompileContext<'_, M>,
     ) -> Option<ReturnKey> {
-        Some(if self.zoom.fit_y {
+        Some(if self.zoom.fit_y.is_some() {
             ReturnKey::of(self.zoom.view.xy())
         } else {
             ReturnKey::of(self.zoom.view.x_domain())
@@ -791,7 +869,7 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         let zoom = self.zoom.clone();
-        if self.zoom.fit_y {
+        if self.zoom.fit_y.is_some() {
             lower_prepared_return(
                 context,
                 self.zoom.view.xy(),

@@ -1,8 +1,8 @@
 use motiongfx::prelude::{ease, ms};
 use scenery_chart::Series;
 use scenery_motiongfx::canvas::{
-    ChartAxis, ChartView, Legend, LegendEntry, LineChart, LineSeries,
-    prelude::*,
+    ChartAxis, ChartView, FitY, Legend, LegendEntry, LineChart,
+    LineSeries, prelude::*,
 };
 
 /// A y axis that starts at zero and pads `padding` above the data.
@@ -111,7 +111,8 @@ fn zoom_bakes_after_direct_view_animation_and_reproduces_backward_seeks()
 }
 
 #[test]
-fn a_fitted_zoom_covers_data_that_stays_or_arrives_and_never_jumps() {
+fn an_arriving_fit_covers_data_that_stays_or_arrives_and_never_jumps()
+{
     let points = observations();
     let mut scene = Scene::new();
     let chart =
@@ -119,21 +120,21 @@ fn a_fitted_zoom_covers_data_that_stays_or_arrives_and_never_jumps() {
     let mut compiled = scene.compile([
         chart
             .zoom()
-            .fit_y()
+            .fit_y_to(FitY::Arriving)
             .to(0.0..25.0)
             .over(ms(1000))
             .ease(ease::linear),
         // A pan past the peak at 50; the data at 0..25 is leaving.
         chart
             .zoom()
-            .fit_y()
+            .fit_y_to(FitY::Arriving)
             .to(75.0..100.0)
             .over(ms(1000))
             .ease(ease::linear),
         chart.view().y_domain().to(0.0..100.0).over(ms(1000)),
         chart
             .zoom()
-            .fit_y()
+            .fit_y_to(FitY::Arriving)
             .to(25.0..50.0)
             .over(ms(1000))
             .ease(ease::linear),
@@ -161,14 +162,14 @@ fn a_fitted_zoom_covers_data_that_stays_or_arrives_and_never_jumps() {
 }
 
 #[test]
-fn a_fitted_zoom_in_brings_y_down_with_x() {
+fn an_arriving_fit_brings_y_down_with_x() {
     let mut scene = Scene::new();
     let chart = scene.add(
         LineChart::new(observations()).y(from_zero(0.1)).fit_y(),
     );
     let mut compiled = scene.compile([chart
         .zoom()
-        .fit_y()
+        .fit_y_to(FitY::Arriving)
         .to(0.0..25.0)
         .over(ms(1000))
         .ease(ease::linear)]);
@@ -188,29 +189,119 @@ fn a_fitted_zoom_in_brings_y_down_with_x() {
 }
 
 #[test]
+fn a_fit_in_view_keeps_all_data_in_view_and_arriving_comes_down_sooner()
+ {
+    let points = observations();
+    let tops = [FitY::InView, FitY::Arriving].map(|mode| {
+        let mut scene = Scene::new();
+        let chart = scene
+            .add(LineChart::new(points).y(from_zero(0.1)).fit_y());
+        let mut compiled = scene.compile([chart
+            .zoom()
+            .fit_y_to(mode)
+            .to(0.0..25.0)
+            .over(ms(1000))
+            .ease(ease::linear)]);
+        for time in 0..=100 {
+            compiled.sample(ms(time * 10));
+            let x = compiled[chart.view().x_domain()].clone();
+            let y = compiled[chart.view().y_domain()].clone();
+            let (_, maximum) = Series::new(&points)
+                .extent((x.start, x.end))
+                .unwrap();
+            if mode == FitY::InView {
+                assert!(
+                    y.end + 1e-8 >= maximum,
+                    "clipped at {time}0 ms"
+                );
+            }
+        }
+        compiled.sample(ms(500));
+        compiled[chart.view().y_domain()].end
+    });
+    assert!(
+        tops[1] < tops[0],
+        "letting leaving data go brings y down sooner"
+    );
+}
+
+#[test]
 fn a_fitted_zoom_out_never_clips_data_coming_into_view() {
     let points = observations();
+    for mode in [FitY::InView, FitY::Arriving] {
+        let mut scene = Scene::new();
+        let chart = scene.add(
+            LineChart::new(points)
+                .x(ChartAxis::linear().domain(0.0..25.0))
+                .y(from_zero(0.1))
+                .fit_y(),
+        );
+        let mut compiled = scene.compile([chart
+            .zoom()
+            .fit_y_to(mode)
+            .to(0.0..100.0)
+            .over(ms(1000))
+            .ease(ease::linear)]);
+        for time in 0..=100 {
+            compiled.sample(ms(time * 10));
+            let x = compiled[chart.view().x_domain()].clone();
+            let y = compiled[chart.view().y_domain()].clone();
+            let (_, maximum) = Series::new(&points)
+                .extent((x.start, x.end))
+                .unwrap();
+            assert!(y.end + 1e-8 >= maximum, "clipped at {time}0 ms");
+        }
+    }
+}
+
+#[test]
+fn a_target_fit_zooms_y_in_step_with_x() {
     let mut scene = Scene::new();
     let chart = scene.add(
-        LineChart::new(points)
-            .x(ChartAxis::linear().domain(0.0..25.0))
-            .y(from_zero(0.1))
-            .fit_y(),
+        LineChart::new(observations()).y(from_zero(0.1)).fit_y(),
     );
-    let mut compiled = scene.compile([chart
-        .zoom()
-        .fit_y()
-        .to(0.0..100.0)
-        .over(ms(1000))
-        .ease(ease::linear)]);
-    for time in 0..=100 {
-        compiled.sample(ms(time * 10));
-        let x = compiled[chart.view().x_domain()].clone();
-        let y = compiled[chart.view().y_domain()].clone();
-        let (_, maximum) =
-            Series::new(&points).extent((x.start, x.end)).unwrap();
-        assert!(y.end + 1e-8 >= maximum, "clipped at {time}0 ms");
+    let mut compiled = scene.compile([
+        chart
+            .zoom()
+            .fit_y_to(FitY::Target)
+            .to(0.0..25.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+        chart
+            .zoom()
+            .smooth()
+            .fit_y_to(FitY::Target)
+            .to(75.0..100.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+    ]);
+    let width =
+        |range: &std::ops::Range<f64>| range.end - range.start;
+    let mut view = |time| {
+        compiled.sample(ms(time));
+        (
+            compiled[chart.view().x_domain()].clone(),
+            compiled[chart.view().y_domain()].clone(),
+        )
+    };
+    let (x0, y0) = view(0);
+    let (x1, y1) = view(1000);
+    // Direct: y's height changes by a fixed power of x's width throughout.
+    let power = (width(&y1) / width(&y0)).ln()
+        / (width(&x1) / width(&x0)).ln();
+    for time in (100..1000).step_by(100) {
+        let (x, y) = view(time);
+        let expected =
+            width(&y0) * (width(&x) / width(&x0)).powf(power);
+        assert!(
+            (width(&y) - expected).abs() < 1e-6 * expected,
+            "y fell out of step with x at {time} ms"
+        );
     }
+    // Smooth: a pan between views of the same width pulls y back with x.
+    let (x, y) = view(1500);
+    assert!(width(&x) > width(&x1) && width(&y) > width(&y1));
+    assert_eq!(view(2000).0, 75.0..100.0);
 }
 
 #[test]

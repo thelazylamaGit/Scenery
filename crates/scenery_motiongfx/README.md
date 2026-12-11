@@ -80,8 +80,11 @@ cannot also be animated; the existing binding checks report competing writers.
 direct by default; `.smooth()` pulls back mid-way, as D3's zoom does (curvature
 √2, or `.curvature(rho)`), staying over the data unless `.unbounded()`. Y stays
 where it is unless `.fit_y()`: then y heads for the range fitted to the data at
-the zoom's end, alongside x, makes room for data on its way into view, and
-lets go of data on its way out, so zooming in brings y down with x. A fitted
+the zoom's end and stays above all the data in view on the way, so a zoom out
+retraces the zoom in. `.fit_y_to(FitY::Arriving)` lets go of data on its way
+out of view instead, so zooming in brings y down with x, cutting off the top
+of that data as it leaves; `.fit_y_to(FitY::Target)` zooms y with x like a
+camera, regardless of the data. A fitted
 zoom to x with no data returns a target-preparation error from `try_compile`.
 Each zoom starts from the view at its start in the timeline and works out its
 path once while compiling, with `.to_with(..)`, `.from(..)`, `.set(..)`,
