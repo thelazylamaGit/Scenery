@@ -109,5 +109,66 @@ fn seek(mut scene: CompiledScene) -> CompiledScene {
     }
     scene
 }
-library_benchmark_group!(name = charts; benchmarks = compile_axis, forward, hold, seek);
+/// A two-series line chart that follows its reveal with fitted y, then
+/// zooms out to its data with fitted y: the chart's own view controls.
+fn line_chart() -> CompiledScene {
+    let series = |phase: f64| {
+        (0..500)
+            .map(|i| {
+                let x = f64::from(i);
+                Point::new(
+                    x,
+                    10.0 + (x / 20.0 + phase).sin() * 5.0 + x / 50.0,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new([
+            LineSeries::new(series(0.0)),
+            LineSeries::new(series(1.0)),
+        ])
+        .x_domain(0.0..100.0)
+        .reveal(0.0)
+        .fit_y(0.0, 0.1),
+    );
+    scene.compile([
+        chart
+            .follow()
+            .fit_y(0.0, 0.1)
+            .to(499.0)
+            .over(s(2))
+            .ease(ease::linear),
+        chart
+            .zoom()
+            .to(chart.full_range())
+            .over(s(1))
+            .ease(ease::linear),
+    ])
+}
+
+#[library_benchmark]
+#[bench::follow_then_zoom(setup = line_chart)]
+fn line_chart_forward(mut scene: CompiledScene) -> CompiledScene {
+    for frame in 0..180 {
+        scene.sample(black_box(Duration::from_secs_f64(
+            f64::from(frame) / 60.0,
+        )));
+    }
+    scene
+}
+
+#[library_benchmark]
+#[bench::follow_then_zoom(setup = line_chart)]
+fn line_chart_seek(mut scene: CompiledScene) -> CompiledScene {
+    for frame in 0..180 {
+        scene.sample(black_box(Duration::from_secs_f64(
+            f64::from((frame * 37) % 180) / 60.0,
+        )));
+    }
+    scene
+}
+
+library_benchmark_group!(name = charts; benchmarks = compile_axis, forward, hold, seek, line_chart_forward, line_chart_seek);
 main!(library_benchmark_groups = charts);
