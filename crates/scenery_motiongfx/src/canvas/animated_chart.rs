@@ -44,7 +44,10 @@ where
     Y: Scale + Clone + PartialEq + Send + Sync + 'static,
     M: Model2d,
 {
-    /// A line through the visible window of ordered samples, with fixed stroke width.
+    /// A line through the visible part of ordered samples, with fixed stroke width.
+    ///
+    /// It reaches a sample or two past the visible x domain, so a smooth
+    /// curve keeps its shape as the domain moves; clip it to the plot.
     ///
     /// # Panics
     /// If sample x coordinates are not in increasing order.
@@ -58,6 +61,8 @@ where
     }
 
     /// An area from ordered samples down to `baseline`, clipped by the caller's group.
+    ///
+    /// Like [`line`](Self::line), it reaches past the visible x domain.
     ///
     /// # Panics
     /// If sample x coordinates are not in increasing order.
@@ -97,8 +102,9 @@ where
                     move |world, plot| {
                         let data = Series::new(&points);
                         let (a, b) = plot.x().domain();
-                        let window =
-                            data.window((a.min(b), a.max(b)));
+                        let window = data
+                            .curve_window((a.min(b), a.max(b)), curve)
+                            .iter();
                         let path = Arc::make_mut(
                             &mut world
                                 .model_mut()
@@ -1316,10 +1322,16 @@ mod tests {
             )
         });
         let plot = Plot::follow(&plot);
-        let points: Arc<[Point]> =
-            [(0.0, 0.0), (1.0, 10.0), (2.0, 5.0)]
-                .map(Point::from)
-                .into();
+        let points: Arc<[Point]> = [
+            (0.0, 0.0),
+            (1.0, 10.0),
+            (2.0, 5.0),
+            (3.0, 0.0),
+            (4.0, 10.0),
+            (5.0, 5.0),
+        ]
+        .map(Point::from)
+        .into();
         let mut scene = CanvasScene::new();
         let line = scene.add(
             plot.line(points.clone(), Curve::Linear)
@@ -1330,14 +1342,17 @@ mod tests {
             .compile([start.to(1.0).over(s(1)).ease(ease::linear)]);
         compiled.sample(Duration::from_millis(500));
         assert_eq!(compiled[line].stroke_width, 3.0);
+        // Showing x 0.5 to 1.5: real samples reach past both edges, for
+        // the caller's clip to cut; the last two are culled.
         let elements = compiled[line].geometry.elements();
+        assert_eq!(elements.len(), 4);
         assert_eq!(
             elements.first(),
-            Some(&kurbo::PathEl::MoveTo(Point::new(0.0, 100.0)))
+            Some(&kurbo::PathEl::MoveTo(Point::new(-50.0, 0.0)))
         );
         assert_eq!(
             elements.last(),
-            Some(&kurbo::PathEl::LineTo(Point::new(100.0, 150.0)))
+            Some(&kurbo::PathEl::LineTo(Point::new(250.0, 0.0)))
         );
         assert_eq!(
             compiled[area].geometry.elements().last(),

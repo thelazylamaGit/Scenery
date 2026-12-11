@@ -288,6 +288,9 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d>
         &self.plot
     }
     /// Plot paths built from the same scales, without joining the chart's reveal.
+    ///
+    /// They reach a little past the plot's edges; add them under a group
+    /// clipped to the plot.
     pub fn marks(&self) -> AnimatedPlot<X, Y, M> {
         Plot::follow(&self.plot)
     }

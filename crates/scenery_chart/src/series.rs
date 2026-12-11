@@ -1,5 +1,6 @@
 //! [`Series`]: samples in order of x, and the parts of them a plot shows.
 
+use crate::Curve;
 use kurbo::Point;
 use std::sync::Arc;
 
@@ -201,8 +202,12 @@ pub fn upper_envelope(series: &[Series<'_>]) -> Vec<Point> {
 /// assert_eq!(shown, [(0.5, 12.0), (1.0, 14.0), (2.0, 12.0), (2.5, 16.0)].map(Point::from));
 /// assert_eq!(series.extent((0.5, 2.5)), Some((12.0, 16.0)));
 ///
+/// // Drawing it: real samples reaching past the window, clipped by the
+/// // caller, so a smooth curve keeps its shape as the window moves.
 /// let mut path = BezPath::new();
-/// Lines::new(Curve::Linear).line(series.window((0.5, 2.5)), &mut path);
+/// let drawn = series.curve_window((0.5, 2.5), Curve::MonotoneX);
+/// assert_eq!(drawn, &prices[..]);
+/// Lines::new(Curve::MonotoneX).line(drawn.iter().copied(), &mut path);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Series<'a> {
@@ -276,6 +281,38 @@ impl<'a> Series<'a> {
             .into_iter()
             .chain(inside.iter().copied())
             .chain(ends.map(|(_, stop)| end(stop)))
+    }
+
+    /// The samples `curve` needs to draw `range` exactly as it draws the
+    /// whole series: those inside it, and enough neighbours beyond each
+    /// end that every visible piece of the curve keeps its shape. Clip
+    /// the drawing to `range`, since it reaches past it.
+    ///
+    /// Unlike [`window`](Self::window), it adds no interpolated samples:
+    /// those bend a smooth curve towards the straight line between
+    /// samples, and its shape near the edges would change as `range`
+    /// moves. A [`Curve::Natural`] spline depends on every sample, so it
+    /// gets all of them. Empty if `range` misses the samples' span.
+    #[must_use]
+    pub fn curve_window(
+        &self,
+        range: (f64, f64),
+        curve: Curve,
+    ) -> &'a [Point] {
+        let Some((start, end)) = self.ends(range) else {
+            return &[];
+        };
+        if curve == Curve::Natural {
+            return self.points;
+        }
+        // The piece crossing each end runs between the last sample at or
+        // before it and the first at or after it. A monotone curve's
+        // slope at each of those depends on its other neighbour, so two
+        // samples beyond the inside on each side keep the pieces exact.
+        let first = self.points.partition_point(|p| p.x <= start);
+        let last = self.points.partition_point(|p| p.x < end);
+        &self.points[first.saturating_sub(2)
+            ..(last + 2).min(self.points.len())]
     }
 
     /// The window's ends: `range` limited to the span, or `None` if
@@ -431,6 +468,73 @@ mod tests {
         assert_eq!(window((5.0, 9.0)), []);
         assert_eq!(window((3.0, 1.0)), []);
         assert_eq!(Series::new(&[]).window((0.0, 1.0)).count(), 0);
+    }
+
+    /// Every piece of a curve drawn through a window that can be seen in
+    /// it is the same piece the whole series draws, so the shape can't
+    /// change as the window moves, including when an edge reaches a
+    /// sample.
+    #[test]
+    fn a_curve_window_draws_the_visible_curve_exactly() {
+        use crate::Lines;
+        use kurbo::{BezPath, ParamCurveExtrema};
+        let data = points(&[
+            (0.0, 10.0),
+            (1.0, 12.0),
+            (2.0, 16.0),
+            (3.0, 18.0),
+            (4.0, 22.0),
+            (5.0, 28.0),
+            (6.0, 32.0),
+            (7.0, 31.0),
+            (8.0, 26.0),
+            (9.0, 19.0),
+        ]);
+        let series = Series::new(&data);
+        for curve in [
+            Curve::Linear,
+            Curve::MonotoneX,
+            Curve::Natural,
+            Curve::Step,
+            Curve::StepBefore,
+            Curve::StepAfter,
+        ] {
+            let mut lines = Lines::new(curve);
+            let mut whole = BezPath::new();
+            lines.line(data.iter().copied(), &mut whole);
+            let whole: Vec<_> = whole.segments().collect();
+            for range in [
+                (2.5, 6.5),
+                (3.0, 6.0),
+                (2.999, 6.001),
+                (0.0, 9.0),
+                (-3.0, 1.5),
+                (7.5, 20.0),
+            ] {
+                let mut part = BezPath::new();
+                lines.line(
+                    series.curve_window(range, curve).iter().copied(),
+                    &mut part,
+                );
+                for piece in part.segments() {
+                    let bounds = piece.bounding_box();
+                    if bounds.x1 > range.0 && bounds.x0 < range.1 {
+                        assert!(
+                            whole.contains(&piece),
+                            "{curve:?} over {range:?} drew {piece:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            series.curve_window((20.0, 30.0), Curve::Linear),
+            []
+        );
+        assert_eq!(
+            series.curve_window((20.0, 30.0), Curve::Natural),
+            []
+        );
     }
 
     #[test]
