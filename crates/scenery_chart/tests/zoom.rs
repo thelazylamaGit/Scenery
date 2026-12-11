@@ -57,7 +57,7 @@ type View = ((f64, f64), f64);
 
 #[test]
 fn zoom_descriptions_keep_their_storage_small() {
-    assert!(std::mem::size_of::<ZoomPath>() <= 80);
+    assert!(std::mem::size_of::<ZoomPath>() <= 88);
     assert_eq!(
         std::mem::size_of::<scenery_chart::Ceiling>(),
         std::mem::size_of::<usize>()
@@ -92,7 +92,7 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
-fn check(from: View, to: View, expected: &[View], duration: f64) {
+fn check(from: View, to: View, expected: &[View]) {
     let from = ZoomView::new(from.0, from.1);
     let to = ZoomView::new(to.0, to.1);
     let path = ZoomPath::view(from, to);
@@ -114,7 +114,6 @@ fn check(from: View, to: View, expected: &[View], duration: f64) {
         close(domain.0, centre.0 - width / 2.0);
         close(domain.1, centre.0 + width / 2.0);
     }
-    close(path.duration().as_secs_f64() * 1000.0, duration);
     assert_eq!(path.view_at(0.0), from);
     assert_eq!(path.view_at(1.0), to);
 }
@@ -246,7 +245,7 @@ fn negative_headroom_is_refused() {
     );
 }
 
-// i = d3.interpolateZoom(from, to); i(t), i.duration.
+// i = d3.interpolateZoom(from, to); i(t).
 #[test]
 fn zoom_matches_d3() {
     check(
@@ -261,7 +260,6 @@ fn zoom_matches_d3() {
             ((50.0, 0.0), 20.0),
             ((50.0, 0.0), 17.026798450415694),
         ],
-        1138.0444617808732,
     );
     check(
         ((50.0, 0.0), 100.0),
@@ -275,7 +273,6 @@ fn zoom_matches_d3() {
             ((205.00000000000006, 0.0), 10.000000000000005),
             ((205.088602273411, 0.0), 6.275035943077633),
         ],
-        3298.819609989124,
     );
     check(
         ((5.0, 0.0), 10.0),
@@ -289,7 +286,6 @@ fn zoom_matches_d3() {
             ((24.999999999999993, 0.0), 9.999999999999996),
             ((25.502079080597543, 0.0), 7.669767919533231),
         ],
-        2041.6088681208007,
     );
     check(
         ((0.0, 0.0), 1.0),
@@ -303,7 +299,6 @@ fn zoom_matches_d3() {
             ((0.0, 0.0), 1.0),
             ((0.0, 0.0), 1.0),
         ],
-        0.0,
     );
     check(
         ((0.0, 0.0), 1.0),
@@ -317,7 +312,6 @@ fn zoom_matches_d3() {
             ((1e-8, 0.0), 2.0),
             ((1.1000000000000001e-8, 0.0), 2.1435469250725867),
         ],
-        490.12907173427357,
     );
     check(
         ((1050000000000.0, 0.0), 100000000000.0),
@@ -331,7 +325,6 @@ fn zoom_matches_d3() {
             ((1050499999999.9999, 0.0), 999999999.9999998),
             ((1050500030095.0393, 0.0), 630951038.4205614),
         ],
-        3256.4177812434746,
     );
     check(
         ((0.0, 0.0), 800.0),
@@ -345,7 +338,6 @@ fn zoom_matches_d3() {
             ((0.0, 300.0), 200.00000000000006),
             ((0.0, 303.76313510868744), 167.03689086191474),
         ],
-        1306.200233728561,
     );
     check(
         ((-400.0, 50.0), 400.0),
@@ -377,6 +369,150 @@ fn zoom_matches_d3() {
                 38.70350452465768,
             ),
         ],
-        3107.0914433827197,
     );
+}
+
+// i = d3.interpolateZoom.rho(rho)(from, to); i(t), from d3-interpolate 3.0.2.
+#[test]
+fn curvature_matches_d3_rho() {
+    let cases = [
+        (
+            1.0,
+            ((50.0, 0.0), 100.0),
+            ((205.0, 0.0), 10.0),
+            [
+                ((141.1206852178761, 0.0), 100.0038028677985),
+                ((190.90909090909088, 0.0), 54.64006945532412),
+                ((202.82009685174484, 0.0), 23.924162135935244),
+            ],
+        ),
+        (
+            1.0,
+            ((0.0, 0.0), 10.0),
+            ((100.0, 30.0), 40.0),
+            [
+                (
+                    (3.552186654712423, 1.0656559964137269),
+                    22.95032663061099,
+                ),
+                (
+                    (20.000000000000036, 6.000000000000011),
+                    46.3033476111611,
+                ),
+                (
+                    (62.92148464023034, 18.8764453920691),
+                    59.890155079262435,
+                ),
+            ],
+        ),
+        (
+            0.5,
+            ((50.0, 0.0), 100.0),
+            ((205.0, 0.0), 10.0),
+            [
+                ((155.528109609382, 0.0), 59.88413568930006),
+                ((190.90909090909082, 0.0), 33.527542027118024),
+                ((201.7627602123431, 0.0), 18.370395093821205),
+            ],
+        ),
+        (
+            0.5,
+            ((0.0, 0.0), 10.0),
+            ((100.0, 30.0), 40.0),
+            [
+                (
+                    (6.142312149318783, 1.8426936447956348),
+                    15.21213212723652,
+                ),
+                (
+                    (20.000000000000004, 6.000000000000001),
+                    22.56102834535697,
+                ),
+                (
+                    (48.84994565090958, 14.654983695272875),
+                    31.669726568682595,
+                ),
+            ],
+        ),
+    ];
+    for (rho, from, to, expected) in cases {
+        let path = ZoomPath::view(
+            ZoomView::new(from.0, from.1),
+            ZoomView::new(to.0, to.1),
+        )
+        .curvature(rho);
+        for (t, (centre, width)) in
+            [0.25, 0.5, 0.75].into_iter().zip(expected)
+        {
+            let view = path.view_at(t);
+            close(view.center.x, centre.0);
+            close(view.center.y, centre.1);
+            close(view.width, width);
+        }
+    }
+}
+
+#[test]
+fn without_curvature_the_centre_moves_directly() {
+    let path =
+        ZoomPath::new((0.0, 10.0), (90.0, 110.0)).curvature(0.0);
+    for t in [0.25, 0.5, 0.75] {
+        let (left, right) = path.at(t);
+        close((left + right) / 2.0, 5.0 + 95.0 * t);
+        close(right - left, 10.0 * 2f64.powf(t));
+    }
+}
+
+/// The smallest left and largest right edge of `path`, sampled.
+fn sampled_extent(path: &ZoomPath) -> (f64, f64) {
+    (0..=1000)
+        .map(|index| path.at(f64::from(index) / 1000.0))
+        .fold(
+            (f64::INFINITY, f64::NEG_INFINITY),
+            |(left, right), (l, r)| (left.min(l), right.max(r)),
+        )
+}
+
+#[test]
+fn a_bounded_pan_keeps_as_much_curvature_as_fits() {
+    // Any curvature above about 0.9 pulls back past 0..100.
+    let free = ZoomPath::new((0.0, 10.0), (90.0, 100.0));
+    let bounded = free.within((0.0, 100.0));
+    let (left, right) = sampled_extent(&free);
+    assert!(left < -10.0 && right > 110.0);
+    let (left, right) = sampled_extent(&bounded);
+    assert!(
+        left >= -1e-6 && right <= 100.0 + 1e-6,
+        "{left}..{right}"
+    );
+    let width = |path: ZoomPath| {
+        let (left, right) = path.at(0.5);
+        right - left
+    };
+    assert!(width(bounded) > width(free.curvature(0.8)));
+    assert!(width(bounded) < width(free.curvature(1.0)));
+}
+
+#[test]
+fn a_zoom_out_from_the_edge_of_its_bounds_moves_directly() {
+    // Every arc out of a detail that shares an edge with the data
+    // pulls back past that edge, however little it curves.
+    let data = (0.0, 365.0);
+    let free = ZoomPath::new((0.0, 90.0), data);
+    assert!(sampled_extent(&free).0 < -1.0);
+    assert_eq!(free.within(data), free.curvature(0.0));
+}
+
+#[test]
+fn a_zoom_inside_its_bounds_keeps_its_curvature() {
+    let path = ZoomPath::new((40.0, 60.0), (45.0, 55.0));
+    assert_eq!(path.within((0.0, 100.0)), path);
+}
+
+#[test]
+#[should_panic(
+    expected = "zoom curvature must be finite and nonnegative"
+)]
+fn a_negative_curvature_is_refused() {
+    let _ = ZoomPath::new((0.0, 1.0), (0.0, 2.0)).curvature(-1.0);
 }

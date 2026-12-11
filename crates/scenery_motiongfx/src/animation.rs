@@ -906,6 +906,49 @@ where
             ),
         }
     }
+
+    /// Register this change of `property` along a path `prepare` works
+    /// out from its start and end; see [`lower_prepared_change`].
+    pub(crate) fn lower_prepared<M, I, S, P, G, E>(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        property: Property<I, S, T>,
+        prepare: P,
+        timing: &Timing,
+    ) -> TrackFragment
+    where
+        M: 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        World<M>: SubjectSource<I, S>,
+        P: Fn(&T, &T) -> Result<G, E> + ThreadSafe,
+        G: Fn(f32) -> T + ThreadSafe,
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        match self {
+            Self::To(value) => lower_prepared(
+                context,
+                property,
+                prepare,
+                timing,
+                |b, id, path| b.to_builder(id, path, value.clone()),
+            ),
+            Self::With(calculate) => lower_prepared_change(
+                context,
+                property,
+                calculate.clone(),
+                prepare,
+                timing,
+            ),
+            Self::From(start) => lower_prepared(
+                context,
+                property,
+                prepare,
+                timing,
+                |b, id, path| b.from_builder(id, path, start.clone()),
+            ),
+        }
+    }
 }
 
 /// Register one change with the core builder: a spring if set (refused
@@ -957,7 +1000,7 @@ where
         property,
         move |start: &T| {
             prepare(start).unwrap_or_else(|error| {
-                errors.push(location, error);
+                errors.push(location, error.into());
                 start.clone()
             })
         },
@@ -972,7 +1015,8 @@ where
 /// per sample, such as a zoom's arc. `prepare` runs once per bake, after
 /// `target` resolves the end; its path is then called with the eased or
 /// sprung progress, and should pass through the start at 0 and the end
-/// at 1. Return `Ok` for a path that cannot fail.
+/// at 1. Return `Ok` for a path that cannot fail; the error can be any
+/// error type, or a boxed one when a path can fail in several ways.
 ///
 /// # Errors
 ///
@@ -995,7 +1039,7 @@ where
     World<M>: SubjectSource<I, S>,
     P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
     F: Fn(f32) -> T + ThreadSafe,
-    E: std::error::Error + ThreadSafe,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     lower_prepared(
         context,
@@ -1027,7 +1071,7 @@ where
     World<M>: SubjectSource<I, S>,
     P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
     F: Fn(f32) -> T + ThreadSafe,
-    E: std::error::Error + ThreadSafe,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     lower_prepared(
         context,
@@ -1046,14 +1090,14 @@ impl BakingErrors {
     fn push(
         &self,
         location: &'static Location<'static>,
-        error: impl std::error::Error + ThreadSafe,
+        error: Box<dyn std::error::Error + Send + Sync>,
     ) {
         self.0
             .lock()
             .expect("bake errors mutex is not poisoned")
             .push(AnimationError {
                 location,
-                kind: AnimationErrorKind::Target(Arc::new(error)),
+                kind: AnimationErrorKind::Target(Arc::from(error)),
             });
     }
     pub(crate) fn take(&self) -> Vec<AnimationError> {
@@ -1144,7 +1188,7 @@ where
     ) -> ActionBuilder<'b, T>,
     P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
     F: Fn(f32) -> T + ThreadSafe,
-    E: std::error::Error + ThreadSafe,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     let errors = context.cache::<BakingErrors>().clone();
     let location = timing.location;
@@ -1153,7 +1197,7 @@ where
         let path = match prepare(start, end) {
             Ok(path) => PreparedPath::Prepared(path),
             Err(error) => {
-                errors.push(location, error);
+                errors.push(location, error.into());
                 PreparedPath::Fallback {
                     interp,
                     start: start.clone(),

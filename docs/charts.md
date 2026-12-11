@@ -32,9 +32,9 @@ last step and the test of the whole plan.
   visible and can be eased, sprung or chained like any other.
 - **Public chart components and direct controls (2026-12-08).**
   `LineChart` composes the lower-level plot and axis tools. Its reveal
-  cutoff and x/y domains use the ordinary animation API. `zoom_to` is
-  now a useful helper: it resolves the starting view through core baking
-  and prepares optional positive-height fitting for the whole transition.
+  cutoff and x/y domains use the ordinary animation API. `zoom()` (was
+  `zoom_to`) resolves the starting view through core baking and prepares
+  the zoom path and optional positive-height fitting once per bake.
   It adds no competing clock or evaluator. Without fitting it writes x
   alone; fitted transitions write both domains. Direct view animations and
   source-driven domains remain available, with normal conflict checking.
@@ -455,7 +455,7 @@ For whoever continues this plan, person or agent:
 Done (2026-12-08): public `LineChart`, `LineSeries`, `ChartView`,
 `ChartAxis`, scale adapters and ordinary legend components. Fixed and
 reactive domain inputs share the builder API. `reveal()` is a data-x
-property, `view()` exposes both domains, and `zoom_to` composes with
+property, `view()` exposes both domains, and `zoom_to` (now `zoom().to`) composes with
 existing timing, easing, overlap checks and backward seeks. The optional
 `fit_y(baseline, headroom)` reuses the existing price fit; multiple
 series share a mathematical upper envelope. Fitting covers linear data;
@@ -547,7 +547,7 @@ roughly four-year window: the tip starts at the left and the window stays still
 until it reaches the right. The zero-based y domain expands with the revealed
 record high and holds through declines, keeping early prices legible. Ordinary
 domain animations expand to the full view
-without exposing future dates; fitted zoom_to then provides the 2007 focus,
+without exposing future dates; fitted zoom_to (now `zoom().to`) then provides the 2007 focus,
 followed by ordinary domain animations back to the overview. No authoring-library changes or permanent example tests were
 needed. The existing nvidia_stock example is unchanged. Offline CPU frames
 were inspected and a backward seek reproduced identical pixels. The temporary
@@ -587,3 +587,40 @@ audio playback was checked. No workspace-wide checks or permanent example
 tests were added. Windows x64 sizes: ChartView 48 bytes, Follow 48,
 SeriesSampler 16, PrefixMaximum 32 and LineSeries 248. The temporary capture
 program was removed. This change makes no measured performance claim.
+
+## Contextual zoom as a value (2026-12-11)
+
+`chart.zoom()` replaces `zoom_to(range)`. It returns a `Zoom`: the x domain
+as a value, like the other accessors, so it animates with every `Animate`
+method, reads as a source and binds as the x domain. Its path settings come
+before the change, since they describe the zoom rather than its timing:
+
+```rust
+chart.zoom().to(winter).over(ms(1500))
+chart.zoom().curvature(0.0).to(full)     // pan directly
+chart.zoom().unbounded().to(detail)      // let a pan pull back past the data
+```
+
+- **Curvature** is D3's `interpolateZoom.rho`, √2 by default. `ZoomPath`
+  solves the van Wijk–Nuij arc for any `rho` (checked against
+  d3-interpolate 3.0.2 at 1 and 0.5); 0 moves the centre linearly and the
+  width geometrically. D3 has no direct mode, and the arc does not tend to
+  it as `rho` shrinks.
+- **Bounds.** A chart's zoom stays over the data's x range (and its own two
+  ends). `ZoomPath::within` keeps the requested curvature if the path fits,
+  otherwise bisects (20 steps) for the largest that does; each check samples
+  the path's edges 64 times and refines each extreme by golden-section
+  search. A direct path always fits, since a geometric width never exceeds
+  the linear one. This runs once per bake. Zooming out from a detail that
+  shares an edge with the data (Jan–Mar of a year) has no fitting arc, so
+  it pans directly.
+- **Prepared, not planned in the value.** Zooms use core's
+  `with_prepared_interp` through `lower_prepared_change`/`_return`: the
+  path (and fitted ceiling) is built from each clip's own start and end
+  while baking, so returns and backward seeks need no plan matching. An
+  invalid `to_with` result or missing fit coverage is a compile error at
+  the change.
+- `ChartViewHandle::zoom()` has no data, so it is unbounded and unfitted.
+  `ZoomPath` grew by its curvature to 88 bytes; its unused `duration()`
+  was removed.
+

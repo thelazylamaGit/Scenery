@@ -137,7 +137,9 @@ pub use camera::Camera;
 pub use chart::{Axis, Plot, Side};
 #[doc(hidden)]
 pub use chart_view::RangeInterp;
-pub use chart_view::{ChartFitError, ChartView, ChartViewHandle};
+pub use chart_view::{
+    ChartFitError, ChartView, ChartViewHandle, Zoom,
+};
 #[cfg(feature = "time")]
 pub use chart_view::{date, dates};
 pub use chevron::Chevron;

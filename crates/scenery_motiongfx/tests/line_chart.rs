@@ -66,9 +66,14 @@ fn zoom_bakes_after_direct_view_animation_and_reproduces_backward_seeks()
         ])
         .over(ms(1000))
         .ease(ease::linear),
-        chart.zoom_to(40.0..60.0).over(ms(1000)).ease(ease::linear),
         chart
-            .zoom_to(chart.full_range())
+            .zoom()
+            .to(40.0..60.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+        chart
+            .zoom()
+            .to(chart.full_range())
             .over(ms(1000))
             .ease(ease::linear),
     ]);
@@ -106,10 +111,18 @@ fn fitted_zoom_keeps_intermediate_peaks_and_does_not_jump_after_manual_y_changes
     let mut scene = Scene::new();
     let chart = scene.add(LineChart::new(points).fit_y(0.0, 0.13));
     let mut compiled = scene.compile([
-        chart.zoom_to(0.0..25.0).over(ms(1000)).ease(ease::linear),
-        chart.zoom_to(75.0..100.0).over(ms(1000)).ease(ease::linear),
+        chart.zoom().to(0.0..25.0).over(ms(1000)).ease(ease::linear),
+        chart
+            .zoom()
+            .to(75.0..100.0)
+            .over(ms(1000))
+            .ease(ease::linear),
         chart.view().y_domain().to(0.0..100.0).over(ms(1000)),
-        chart.zoom_to(25.0..50.0).over(ms(1000)).ease(ease::linear),
+        chart
+            .zoom()
+            .to(25.0..50.0)
+            .over(ms(1000))
+            .ease(ease::linear),
     ]);
     for tick in 0..=200 {
         compiled.sample(ms(tick * 10));
@@ -162,7 +175,7 @@ fn multi_series_fitting_and_legends_share_names_but_not_identity() {
         Color::BLACK
     );
     let mut compiled =
-        scene.compile([chart.zoom_to(5.0..15.0).over(ms(1000))]);
+        scene.compile([chart.zoom().to(5.0..15.0).over(ms(1000))]);
     compiled.sample(ms(1000));
     assert!(compiled[chart.view().y_domain()].end >= 8.0);
 }
@@ -200,7 +213,9 @@ fn source_driven_domains_reject_competing_timeline_writers() {
     let mut scene = Scene::new();
     let chart =
         scene.add(LineChart::new(observations()).x_domain(&domain));
-    assert!(scene.try_compile([chart.zoom_to(20.0..40.0)]).is_err());
+    assert!(
+        scene.try_compile([chart.zoom().to(20.0..40.0)]).is_err()
+    );
 }
 
 #[test]
@@ -210,7 +225,7 @@ fn zoom_and_direct_domain_animation_report_overlap() {
     assert!(
         scene
             .try_compile([all([
-                chart.zoom_to(20.0..40.0),
+                chart.zoom().to(20.0..40.0),
                 chart.view().x_domain().to(30.0..60.0),
             ])])
             .is_err()
@@ -255,7 +270,8 @@ fn calendar_ranges_are_plain_domains_used_by_the_same_view_controls()
     let mut compiled = scene.compile([
         chart.reveal().set(date("2007-01-01")),
         chart
-            .zoom_to(dates("2007-01-01", "2009-01-01"))
+            .zoom()
+            .to(dates("2007-01-01", "2009-01-01"))
             .over(ms(1000)),
     ]);
     compiled.sample(ms(1000));
@@ -271,7 +287,7 @@ fn unfitted_zoom_can_run_alongside_an_independent_y_animation() {
     let mut scene = Scene::new();
     let chart = scene.add(LineChart::new(observations()));
     let mut compiled = scene.compile([all([
-        chart.zoom_to(20.0..40.0),
+        chart.zoom().to(20.0..40.0),
         chart.view().y_domain().to(0.0..100.0),
     ])
     .over(ms(1000))]);
@@ -357,7 +373,8 @@ fn fitted_and_unfitted_zooms_return_with_the_existing_back_action() {
         };
         let chart = scene.add(description);
         let mut compiled = scene.compile([chart
-            .zoom_to(30.0..50.0)
+            .zoom()
+            .to(30.0..50.0)
             .over(ms(1000))
             .back()
             .over(ms(1000))]);
@@ -431,8 +448,8 @@ fn fitted_zoom_without_coverage_returns_a_compile_error() {
     let chart =
         scene.add(LineChart::new(observations()).fit_y(0.0, 0.13));
     let result = scene.try_compile([
-        chart.zoom_to(200.0..300.0),
-        chart.zoom_to(400.0..500.0),
+        chart.zoom().to(200.0..300.0),
+        chart.zoom().to(400.0..500.0),
     ]);
     let Err(scenery_motiongfx::CompileError::Animation(errors)) =
         result
@@ -472,7 +489,7 @@ fn settled_fitted_zoom_survives_backward_domain_seeks() {
             chart.view().y_domain().to(0.0..60.0),
         ])
         .over(ms(1000)),
-        chart.zoom_to(25.0..50.0).over(ms(1000)),
+        chart.zoom().to(25.0..50.0).over(ms(1000)),
         wait(ms(1000)),
         all([
             chart.view().x_domain().to(chart.full_range()),
@@ -499,4 +516,99 @@ fn settled_fitted_zoom_survives_backward_domain_seeks() {
         compiled.model()[chart.series[0].line.id()].geometry,
         geometry
     );
+}
+
+/// The leftmost x the view reaches while `zoom` takes a chart showing
+/// 0..20 out to all of its data.
+fn leftmost_while_zooming_out(
+    zoom: impl Fn(
+        scenery_motiongfx::canvas::Zoom,
+    ) -> scenery_motiongfx::canvas::Zoom,
+) -> f64 {
+    let mut scene = Scene::new();
+    let chart =
+        scene.add(LineChart::new(observations()).x_domain(0.0..20.0));
+    let mut compiled = scene.compile([zoom(chart.zoom())
+        .to(chart.full_range())
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    (0..=100)
+        .map(|step| {
+            compiled.sample(ms(step * 10));
+            compiled[chart.view().x_domain()].start
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn a_chart_zoom_stays_over_its_data_unless_unbounded() {
+    assert!(leftmost_while_zooming_out(|zoom| zoom) >= -1e-9);
+    assert!(
+        leftmost_while_zooming_out(|zoom| zoom.unbounded()) < -1.0
+    );
+}
+
+#[test]
+fn a_zoom_without_curvature_pans_directly() {
+    let mut scene = Scene::new();
+    let chart =
+        scene.add(LineChart::new(observations()).x_domain(0.0..20.0));
+    let mut compiled = scene.compile([chart
+        .zoom()
+        .curvature(0.0)
+        .to(80.0..100.0)
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    compiled.sample(ms(500));
+    let x = compiled[chart.view().x_domain()].clone();
+    assert!(
+        (x.start - 40.0).abs() < 1e-9 && (x.end - 60.0).abs() < 1e-9
+    );
+}
+
+#[test]
+fn a_zoom_returns_along_its_own_path() {
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(observations()));
+    let mut compiled = scene.compile([chart
+        .zoom()
+        .to(40.0..60.0)
+        .over(ms(1000))
+        .ease(ease::linear)
+        .back()
+        .over(ms(1000))
+        .ease(ease::linear)]);
+    compiled.sample(ms(500));
+    let out = compiled[chart.view().x_domain()].clone();
+    compiled.sample(ms(1500));
+    let back = compiled[chart.view().x_domain()].clone();
+    assert!(
+        (out.start - back.start).abs() < 1e-6,
+        "{out:?} {back:?}"
+    );
+    assert!((out.end - back.end).abs() < 1e-6, "{out:?} {back:?}");
+    compiled.sample(ms(2000));
+    assert_eq!(compiled[chart.view().x_domain()], chart.full_range());
+}
+
+#[test]
+fn a_zoom_reads_and_binds_as_the_x_domain() {
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(observations()));
+    let width = scene.add(Circle::new(computed(
+        chart.zoom(),
+        |x: std::ops::Range<f64>| x.end - x.start,
+    )));
+    let mut compiled =
+        scene.compile([chart.zoom().to(40.0..60.0).over(ms(1000))]);
+    compiled.sample(ms(1000));
+    assert_eq!(compiled[width.radius()], 20.0);
+
+    let mut scene = Scene::new();
+    let chart = scene.add(LineChart::new(observations()));
+    let start = signal(10.0);
+    scene.bind(chart.zoom(), &start, |start| start..(start + 30.0));
+    let mut compiled = scene.compile([start.to(20.0).over(ms(1000))]);
+    compiled.sample(ms(1000));
+    assert_eq!(compiled[chart.view().x_domain()], (20.0..50.0));
 }

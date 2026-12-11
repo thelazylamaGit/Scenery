@@ -173,7 +173,8 @@ fn build_animation() -> CompiledScene {
         marker("winter"),
         all([
             chart
-                .zoom_to(winter)
+                .zoom()
+                .to(winter)
                 .over(ms(2500))
                 .ease(ease::sine::ease_in_out),
             all(tips
@@ -183,7 +184,8 @@ fn build_animation() -> CompiledScene {
         wait(ms(1500)),
         marker("year"),
         chart
-            .zoom_to(full)
+            .zoom()
+            .to(full)
             .over(ms(2500))
             .ease(ease::sine::ease_in_out),
         all(tips
@@ -191,6 +193,15 @@ fn build_animation() -> CompiledScene {
             .map(|tip| tip.opacity().to(1.0).over(ms(300)))),
         wait(ms(1500)),
     ])
+}
+
+#[cfg(test)]
+#[path = "support/headless.rs"]
+mod headless;
+
+#[test]
+fn builds_and_samples_headlessly() {
+    headless::check(build_animation());
 }
 
 fn main() -> Result<(), vello_winit_example::RunError> {

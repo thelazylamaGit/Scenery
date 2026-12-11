@@ -182,19 +182,30 @@ fn build_animation() -> CompiledScene {
         wait(ms(1500)),
         chapter.content().set("CONTEXTUAL ZOOM / 2007"),
         chart
-            .zoom_to(focus)
+            .zoom()
+            .to(focus)
             .over(ms(3750))
             .ease(ease::sine::ease_in_out),
         marker("focus"),
         wait(ms(2700)),
         chapter.content().set("FULL HISTORY"),
         chart
-            .zoom_to(full)
+            .zoom()
+            .to(full)
             .over(ms(3750))
             .ease(ease::sine::ease_in_out),
         marker("returned"),
         wait(ms(1800)),
     ])
+}
+
+#[cfg(test)]
+#[path = "support/headless.rs"]
+mod headless;
+
+#[test]
+fn builds_and_samples_headlessly() {
+    headless::check(build_animation());
 }
 
 fn main() -> Result<(), vello_winit_example::RunError> {

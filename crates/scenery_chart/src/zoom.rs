@@ -1,6 +1,6 @@
 //! Smooth zoom paths and ceilings fitted over their whole visible range.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use kurbo::Point;
 
@@ -36,10 +36,12 @@ impl Default for ZoomView {
 /// A van Wijk–Nuij zoom between domains or two-dimensional views.
 ///
 /// Like D3's `interpolateZoom`, a pan can pull back before approaching its
-/// target. Progress determines the view without playback history. For charts,
-/// [`new`](Self::new) takes increasing x domains and [`at`](Self::at) returns
-/// the moving domain. Cameras use [`view`](Self::view) and [`view_at`](Self::view_at)
-/// with a centre and the width visible at that centre.
+/// target, by an amount its [`curvature`](Self::curvature) sets. Progress
+/// determines the view without playback history. For charts,
+/// [`new`](Self::new) takes increasing x domains and [`at`](Self::at)
+/// returns the moving domain. Cameras use [`view`](Self::view) and
+/// [`view_at`](Self::view_at) with a centre and the width visible at that
+/// centre.
 ///
 /// # Examples
 ///
@@ -55,17 +57,26 @@ impl Default for ZoomView {
 pub struct ZoomPath {
     from: ZoomView,
     to: ZoomView,
+    curvature: f64,
     travel: Travel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Travel {
-    Centred { log_ratio: f64 },
-    Pan { distance: f64, r0: f64, dr: f64 },
+    /// The centre moves linearly and the width geometrically: a zoom
+    /// without a pan, or a path without curvature.
+    Direct { log_ratio: f64 },
+    /// An arc that widens while it pans. `log_scale` is the logarithm of
+    /// the factor relating the arc to the fraction of the pan travelled.
+    Arc { log_scale: f64, r0: f64, dr: f64 },
 }
 
 impl ZoomPath {
-    /// Zooms from one increasing x domain to another.
+    /// The curvature D3 uses by default, √2: how far a pan pulls back.
+    pub const DEFAULT_CURVATURE: f64 = std::f64::consts::SQRT_2;
+
+    /// Zooms from one increasing x domain to another, with the
+    /// [default curvature](Self::DEFAULT_CURVATURE).
     ///
     /// # Panics
     ///
@@ -74,13 +85,11 @@ impl ZoomPath {
     #[must_use]
     #[track_caller]
     pub fn new(from: (f64, f64), to: (f64, f64)) -> Self {
-        let view = |(a, b): (f64, f64)| {
-            ZoomView::new((a / 2.0 + b / 2.0, 0.0), b - a)
-        };
-        Self::view(view(from), view(to))
+        Self::view(domain_view(from), domain_view(to))
     }
 
-    /// Zooms between views with a centre and visible width in scene units.
+    /// Zooms between views with a centre and visible width in scene units,
+    /// with the [default curvature](Self::DEFAULT_CURVATURE).
     ///
     /// # Examples
     ///
@@ -121,10 +130,89 @@ impl ZoomPath {
                 && to.width > 0.0,
             "zoom views need finite centres, displacement and positive widths, got {from:?} to {to:?}"
         );
+        Self::solve(from, to, Self::DEFAULT_CURVATURE)
+    }
+
+    /// The same zoom with curvature `rho`, D3's `interpolateZoom.rho`:
+    /// how far a pan pulls back to show more context. Zero moves the
+    /// centre directly while the width changes geometrically.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scenery_chart::ZoomPath;
+    /// let pan = ZoomPath::new((0.0, 10.0), (90.0, 100.0));
+    /// let wide = pan.at(0.5);
+    /// let direct = pan.curvature(0.0).at(0.5);
+    /// assert_eq!(direct, (45.0, 55.0));
+    /// assert!(wide.1 - wide.0 > 10.0);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `rho` is negative or not finite, or the zoom's parameters
+    /// cannot be represented finitely with it.
+    #[must_use]
+    #[track_caller]
+    pub fn curvature(self, rho: f64) -> Self {
+        assert!(
+            rho.is_finite() && rho >= 0.0,
+            "zoom curvature must be finite and nonnegative, got {rho}"
+        );
+        Self::solve(self.from, self.to, rho)
+    }
+
+    /// The same zoom with its curvature lowered, if needed, so its x
+    /// domain stays within `bounds` and its two ends: a zoom out of a
+    /// detail near the edge of the data then stays over the data instead
+    /// of pulling back past it. The curvature is the largest found by
+    /// bisection that fits, within a millionth of the requested one; a
+    /// path without curvature always fits.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scenery_chart::ZoomPath;
+    /// let pan = ZoomPath::new((0.0, 10.0), (90.0, 100.0)).within((0.0, 100.0));
+    /// for t in [0.25, 0.5, 0.75] {
+    ///     let (left, right) = pan.at(t);
+    ///     assert!(left >= -1e-9 && right <= 100.0 + 1e-9);
+    /// }
+    /// ```
+    #[must_use]
+    pub fn within(self, bounds: (f64, f64)) -> Self {
+        let (from, to) = (self.at(0.0), self.at(1.0));
+        let lower = bounds.0.min(from.0).min(to.0);
+        let upper = bounds.1.max(from.1).max(to.1);
+        let slack = (upper - lower) * 1e-9;
+        let fits = |path: &Self| {
+            let (left, right) = path.extent();
+            left >= lower - slack && right <= upper + slack
+        };
+        if matches!(self.travel, Travel::Direct { .. }) || fits(&self)
+        {
+            return self;
+        }
+        let (mut fitting, mut overshooting) = (0.0, self.curvature);
+        for _ in 0..20 {
+            let rho = (fitting + overshooting) / 2.0;
+            if fits(&Self::solve(self.from, self.to, rho)) {
+                fitting = rho;
+            } else {
+                overshooting = rho;
+            }
+        }
+        Self::solve(self.from, self.to, fitting)
+    }
+
+    /// The path between checked views with curvature `rho`.
+    #[track_caller]
+    fn solve(from: ZoomView, to: ZoomView, rho: f64) -> Self {
+        let delta = to.center - from.center;
         let distance = delta.x.hypot(delta.y);
         // D3 treats displacements below 1e-6 as a centred zoom.
-        let travel = if distance < 1e-6 {
-            Travel::Centred {
+        let travel = if distance < 1e-6 || rho == 0.0 {
+            Travel::Direct {
                 log_ratio: to.width.ln() - from.width.ln(),
             }
         } else {
@@ -133,24 +221,35 @@ impl ZoomPath {
             let unit = from.width.max(to.width).max(distance);
             let (w0, w1, d) =
                 (from.width / unit, to.width / unit, distance / unit);
+            let (rho2, rho4) = (rho * rho, rho.powi(4));
             let difference = (w1 - w0) * (w1 + w0);
-            let r0 = -((difference + 4.0 * d * d) / (4.0 * w0 * d))
+            let r0 = -((difference + rho4 * d * d)
+                / (2.0 * w0 * rho2 * d))
                 .asinh();
-            let r1 = -((difference - 4.0 * d * d) / (4.0 * w1 * d))
+            let r1 = -((difference - rho4 * d * d)
+                / (2.0 * w1 * rho2 * d))
                 .asinh();
+            let log_scale =
+                from.width.ln() - distance.ln() - rho2.ln();
             assert!(
                 distance.is_finite()
                     && r0.is_finite()
-                    && r1.is_finite(),
-                "zoom views are too far apart in magnitude: {from:?} to {to:?}"
+                    && r1.is_finite()
+                    && log_scale.is_finite(),
+                "zoom views are too far apart in magnitude for curvature {rho}: {from:?} to {to:?}"
             );
-            Travel::Pan {
-                distance,
+            Travel::Arc {
+                log_scale,
                 r0,
                 dr: r1 - r0,
             }
         };
-        Self { from, to, travel }
+        Self {
+            from,
+            to,
+            curvature: rho,
+            travel,
+        }
     }
 
     /// The x domain at `progress`, 0 at the start and 1 at the end.
@@ -176,19 +275,16 @@ impl ZoomPath {
         }
         let delta = self.to.center - self.from.center;
         let (along, width) = match self.travel {
-            Travel::Centred { log_ratio } => (
+            Travel::Direct { log_ratio } => (
                 progress,
                 (self.from.width.ln() + progress * log_ratio).exp(),
             ),
-            Travel::Pan { distance, r0, dr } => {
+            Travel::Arc { log_scale, r0, dr } => {
                 let r = r0 + progress * dr;
                 // Logarithms avoid overflowing sinh/cosh during a long pan,
                 // even when the resulting centre and width are representable.
                 let shift = progress * dr;
-                let along = (self.from.width.ln()
-                    - distance.ln()
-                    - std::f64::consts::LN_2
-                    + log_sinh(shift.abs())
+                let along = (log_scale + log_sinh(shift.abs())
                     - log_cosh(r))
                 .exp()
                 .copysign(shift);
@@ -201,16 +297,27 @@ impl ZoomPath {
         ZoomView::new(self.from.center + delta * along, width)
     }
 
-    /// D3's suggested duration at its default zoom speed; the scene chooses its timing.
-    #[must_use]
-    pub fn duration(&self) -> Duration {
-        let distance = match self.travel {
-            Travel::Centred { log_ratio } => log_ratio,
-            Travel::Pan { dr, .. } => dr,
-        };
-        Duration::from_secs_f64(
-            distance.abs() / std::f64::consts::SQRT_2,
-        )
+    /// The smallest left and largest right edge of the x domain over the
+    /// whole path, from samples refined around each extreme.
+    fn extent(&self) -> (f64, f64) {
+        const SAMPLES: u32 = 64;
+        let step = 1.0 / f64::from(SAMPLES);
+        let (mut leftmost, mut rightmost) = (0.0, 0.0);
+        let (mut left, mut right) = self.at(0.0);
+        for index in 1..=SAMPLES {
+            let progress = f64::from(index) * step;
+            let (l, r) = self.at(progress);
+            if l < left {
+                (left, leftmost) = (l, progress);
+            }
+            if r > right {
+                (right, rightmost) = (r, progress);
+            }
+        }
+        let left = refine(leftmost, step, |p| self.at(p).0).min(left);
+        let right =
+            -refine(rightmost, step, |p| -self.at(p).1).min(-right);
+        (left, right)
     }
 
     /// Contains every x window between these progress values, including a pullback.
@@ -218,7 +325,7 @@ impl ZoomPath {
         let a = self.view_at(start);
         let b = self.view_at(stop);
         let mut width = a.width.max(b.width);
-        if let Travel::Pan { r0, dr, .. } = self.travel {
+        if let Travel::Arc { r0, dr, .. } = self.travel {
             let widest = -r0 / dr;
             if (start..=stop).contains(&widest) {
                 width = width.max(self.view_at(widest).width);
@@ -230,6 +337,34 @@ impl ZoomPath {
             a.center.x.max(b.center.x) + width / 2.0,
         )
     }
+}
+
+/// The view of an x domain: its centre on the x axis and its width.
+fn domain_view((start, end): (f64, f64)) -> ZoomView {
+    ZoomView::new((start / 2.0 + end / 2.0, 0.0), end - start)
+}
+
+/// The smallest value of `f` within `step` of `around`, inside 0–1, by
+/// golden-section search: the sampled minimum, refined.
+fn refine(around: f64, step: f64, f: impl Fn(f64) -> f64) -> f64 {
+    const INVERSE_PHI: f64 = 0.618_033_988_749_895;
+    let (mut a, mut b) =
+        ((around - step).max(0.0), (around + step).min(1.0));
+    let mut c = b - (b - a) * INVERSE_PHI;
+    let mut d = a + (b - a) * INVERSE_PHI;
+    let (mut fc, mut fd) = (f(c), f(d));
+    for _ in 0..32 {
+        if fc < fd {
+            (b, d, fd) = (d, c, fc);
+            c = b - (b - a) * INVERSE_PHI;
+            fc = f(c);
+        } else {
+            (a, c, fc) = (c, d, fd);
+            d = a + (b - a) * INVERSE_PHI;
+            fd = f(d);
+        }
+    }
+    fc.min(fd)
 }
 
 fn log_cosh(value: f64) -> f64 {

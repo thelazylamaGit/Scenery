@@ -36,7 +36,7 @@ use std::{ops::Range, sync::Arc};
 /// scene.compile([
 ///     chart.reveal().set(full.start),
 ///     chart.reveal().to(full.end).over(ms(500)),
-///     chart.zoom_to(2.0..6.0).over(ms(500)),
+///     chart.zoom().to(2.0..6.0).over(ms(500)),
 /// ]);
 /// ```
 #[derive(Debug)]
@@ -314,22 +314,29 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d>
         Follow::new(self)
     }
 
-    /// A contextual zoom from the view at this action's timeline start.
+    /// The x domain, to animate along a contextual zoom; see [`Zoom`].
     ///
-    /// Fits y only if `fit_y` was configured. The camera and text stay fixed.
-    /// Fitting is prepared during baking; sampling only evaluates the curve.
+    /// The zoom stays over the chart's data, using less curvature where
+    /// a pan would otherwise pull back past it, and fits y if the chart
+    /// was built with [`fit_y`](LineChart::fit_y). The camera and text
+    /// stay fixed.
     ///
-    /// # Panics
-    /// If target bounds are invalid. Unavailable fits are reported by
-    /// `Scene::try_compile` as `ChartFitError` animation target errors.
-    #[track_caller]
-    pub fn zoom_to(&self, domain: Range<f64>) -> crate::Animation<M> {
-        validate_range(&domain);
-        crate::Animation::from_step(Zoom {
-            view: self.view,
-            target: domain,
-            fit: self.fit.clone(),
-        })
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::ms;
+    /// use scenery_motiongfx::canvas::prelude::*;
+    /// let data = [(0.0, 2.0), (50.0, 9.0), (100.0, 5.0)].map(Point::from);
+    /// let mut scene = Scene::new();
+    /// let chart = scene.add(LineChart::new(data).fit_y(0.0, 0.1));
+    /// scene.compile([chart.zoom().to(40.0..60.0).over(ms(800))]);
+    /// ```
+    pub fn zoom(&self) -> Zoom {
+        Zoom::new(
+            self.view,
+            Some(self.full.clone()),
+            self.fit.clone(),
+        )
     }
 }
 

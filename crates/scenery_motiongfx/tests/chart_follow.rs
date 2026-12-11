@@ -80,7 +80,11 @@ fn partial_starts_resume_then_handoff_to_zoom_and_reproduce_shuffled_seeks()
             .over(ms(1000))
             .ease(ease::linear),
         wait(ms(200)),
-        chart.zoom_to(20.0..40.0).over(ms(1000)).ease(ease::linear),
+        chart
+            .zoom()
+            .to(20.0..40.0)
+            .over(ms(1000))
+            .ease(ease::linear),
         wait(ms(200)),
         all([
             chart.view().x_domain().to(0.0..100.0),

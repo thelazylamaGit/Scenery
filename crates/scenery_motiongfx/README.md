@@ -50,7 +50,7 @@ let full = chart.full_range();
 scene.compile([
     chart.reveal().set(full.start),
     chart.reveal().to(full.end).over(ms(1000)),
-    chart.zoom_to(40.0..60.0).over(ms(1000)),
+    chart.zoom().to(40.0..60.0).over(ms(1000)),
 ]);
 ```
 
@@ -61,8 +61,16 @@ views. `ChartView::new(..).register(&mut scene)` exposes the same view controls
 without requiring a `LineChart` or creating nodes. Source-bound chart domains
 cannot also be animated; the existing binding checks report competing writers.
 
-`zoom_to(..)` uses contextual zoom interpolation from the view at the action's
-timeline start. Without fitting it animates only x, so y can animate independently.
+`zoom()` is the x domain as a value to animate along a contextual zoom, as
+D3's `zoom` does: `chart.zoom().to(..)`, with `.to_with(..)`, `.from(..)`,
+`.set(..)`, timing, springs and `.back()` as for any value. A pan pulls back to
+show context before closing in; `.curvature(rho)` sets how far (D3's `rho`,
+√2 by default; 0 pans directly). A chart's zoom stays over its data, using less
+curvature where it would pull back past it; `.unbounded()` lifts that.
+`view().zoom()` has no data, so it is unbounded. Each zoom starts from the view
+at its start in the timeline and works out its path once while compiling.
+Without fitting it animates only x, so y can animate independently. `zoom()`
+also reads as the x domain in `computed(..)` and `scene.bind(..)`.
 `.fit_y(baseline, headroom)` opts into fitted vertical framing of positive
 heights above that baseline. It prepares the existing price-ceiling curve once
 during baking and samples it by progress, without chasing current-window maxima.
