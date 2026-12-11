@@ -208,6 +208,10 @@ impl TimeFormat {
 impl Scale for Time {
     type Format = TimeFormat;
 
+    fn with_domain(self, domain: (f64, f64)) -> Self {
+        Self::with_domain(self, domain)
+    }
+
     fn domain(&self) -> (f64, f64) {
         Self::domain(self)
     }

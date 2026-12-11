@@ -55,16 +55,7 @@ impl ActiveTicks {
                 });
             };
             for span in &item.spans {
-                let start = if span.start.is_infinite() {
-                    span.start
-                } else {
-                    (span.start - fade).max(0.0)
-                };
-                let end = if span.end.is_infinite() {
-                    span.end
-                } else {
-                    (span.end + fade).min(duration)
-                };
+                let (start, end) = span.shown(fade, duration);
                 if start >= end {
                     continue;
                 }
@@ -173,7 +164,12 @@ mod tests {
                 level: 1.0,
                 spans: spans
                     .into_iter()
-                    .map(|(start, end)| Span { start, end })
+                    .map(|(start, end)| Span {
+                        start,
+                        end,
+                        fade_in: true,
+                        fade_out: true,
+                    })
                     .collect(),
                 grid: None,
                 mark: None,

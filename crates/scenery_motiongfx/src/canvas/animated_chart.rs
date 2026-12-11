@@ -226,6 +226,82 @@ type Formatter<S> =
     Arc<dyn Fn(&S, &[f64]) -> <S as Scale>::Format + Send + Sync>;
 type Look = Arc<dyn for<'a> Fn(Tick<'a>) -> TickLook + Send + Sync>;
 
+/// How marks anchored to an axis position, such as tick labels, leave
+/// the plot as their position moves past its edge, for a
+/// [`LineChart`](super::LineChart) or an [`AnimatedAxis`].
+///
+/// Either way, a mark is fully shown while its position is inside the
+/// plot, including on its edge, and how it looks depends only on where it
+/// is, not on how the view got there. Grid lines are clipped to the plot
+/// itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum PlotEdge {
+    /// Fade out over this many canvas units past the edge; 0 hides a
+    /// mark as soon as its position leaves the plot. Nothing is cut.
+    Fade(f64),
+    /// Clip to the plot widened by this many canvas units along the
+    /// axis, so marks slide out of view like a window onto the data. A
+    /// mark just past the edge can show cut off; enough padding keeps a
+    /// label on the edge whole.
+    Clip(f64),
+}
+
+impl Default for PlotEdge {
+    /// [`Fade`](Self::Fade) over 24 canvas units.
+    fn default() -> Self {
+        Self::Fade(24.0)
+    }
+}
+
+impl PlotEdge {
+    /// The edge, checked.
+    ///
+    /// # Panics
+    ///
+    /// If its width or padding is negative or not finite.
+    #[track_caller]
+    pub(super) fn validated(self) -> Self {
+        let (Self::Fade(width) | Self::Clip(width)) = self;
+        assert!(
+            width.is_finite() && width >= 0.0,
+            "a plot edge's width must be finite and nonnegative, got {width}"
+        );
+        self
+    }
+
+    /// A mark's presence at `along`, given the plot's `edges` along the
+    /// axis: how far it is past them decides.
+    fn presence(self, (low, high): (f64, f64), along: f64) -> f64 {
+        match self {
+            Self::Fade(width) => {
+                let past = (low - along).max(along - high);
+                if past <= ON_EDGE {
+                    1.0
+                } else if width <= 0.0 {
+                    0.0
+                } else {
+                    1.0 - smooth(past / width)
+                }
+            }
+            Self::Clip(_) => 1.0,
+        }
+    }
+
+    /// How far past the plot's edge a mark can still show, given the
+    /// axis's tick spacing: a clipped label reaches out from its tick.
+    fn reach(self, spacing: f64) -> f64 {
+        match self {
+            Self::Fade(width) => width,
+            Self::Clip(padding) => padding + spacing,
+        }
+    }
+}
+
+/// A tick within this many canvas units past an edge counts as on it: a
+/// domain animated onto the edge can land a rounding error either side.
+const ON_EDGE: f64 = 1e-6;
+
 /// An animated axis whose tick objects are created during scene compilation.
 ///
 /// Add it like an object. It returns a group handle for moving or fading the
@@ -241,6 +317,7 @@ pub struct AnimatedAxis<S: Scale, M: Model2d = scenery_2d::World> {
     density: Option<(f64, f64)>,
     grid_clip: Option<Rect>,
     labels_clip: Option<Rect>,
+    edge: PlotEdge,
     family: Arc<str>,
     label_style: Option<TextStyle<M>>,
     label_opacity: f64,
@@ -297,6 +374,7 @@ where
             density: None,
             grid_clip: None,
             labels_clip: None,
+            edge: PlotEdge::default(),
             family: "Fira Sans".into(),
             label_style: None,
             label_opacity: 1.0,
@@ -357,7 +435,9 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
-    /// Half-duration of a fade around entry/exit, 220 milliseconds by default.
+    /// Half-duration of the fade for ticks added or dropped as their
+    /// spacing changes, 220 milliseconds by default. Ticks moving past the
+    /// plot's edge follow its [`plot_edge`](Self::plot_edge) instead.
     #[must_use]
     pub fn fade(self, fade: Duration) -> Self {
         Self { fade, ..self }
@@ -397,6 +477,20 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
+    /// How ticks leave as they move past the edge of the axis's range:
+    /// [`PlotEdge::Fade`] over 24 canvas units by default.
+    ///
+    /// # Panics
+    ///
+    /// If its width or padding is negative or not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn plot_edge(self, edge: PlotEdge) -> Self {
+        Self {
+            edge: edge.validated(),
+            ..self
+        }
+    }
     /// Font family used for the pre-laid-out labels.
     #[must_use]
     pub fn font_family(self, family: impl Into<Arc<str>>) -> Self {
@@ -428,10 +522,58 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
     }
 }
 
+/// One stretch of time a tick is planned in.
 #[derive(Debug)]
 struct Span {
     start: f64,
     end: f64,
+    /// Whether it fades in around `start`, as a tick added by a spacing
+    /// change does, rather than starting there: a tick reaching the
+    /// plot's edge shows by its position instead.
+    fade_in: bool,
+    /// Whether it fades out around `end`, likewise.
+    fade_out: bool,
+}
+
+impl Span {
+    /// When it shows, fades included, within `0..=duration`.
+    fn shown(&self, fade: f64, duration: f64) -> (f64, f64) {
+        let start = if self.start.is_infinite() || !self.fade_in {
+            self.start
+        } else {
+            (self.start - fade).max(0.0)
+        };
+        let end = if self.end.is_infinite() || !self.fade_out {
+            self.end
+        } else {
+            (self.end + fade).min(duration)
+        };
+        (start, end)
+    }
+
+    /// Its presence at `time`: 1 inside it, easing in and out over its
+    /// fades.
+    fn presence(&self, time: f64, fade: f64, duration: f64) -> f64 {
+        let (start, end) = self.shown(fade, duration);
+        let enter = if self.start.is_infinite() || !self.fade_in {
+            f64::from(time >= start)
+        } else {
+            smooth(
+                (time - start)
+                    / ((self.start + fade).min(duration) - start)
+                        .max(1e-9),
+            )
+        };
+        let exit = if self.end.is_infinite() || !self.fade_out {
+            f64::from(time < end)
+        } else {
+            let exit_start = (self.end - fade).max(0.0);
+            1.0 - smooth(
+                (time - exit_start) / (end - exit_start).max(1e-9),
+            )
+        };
+        enter * exit
+    }
 }
 
 #[derive(Debug)]
@@ -466,8 +608,13 @@ fn fade_windows(
     let fade = fade.min(duration / 4.0);
     let mut windows = Vec::new();
     for span in tracks.iter().flat_map(|track| &track.spans) {
-        for edge in [span.start, span.end] {
+        for (edge, fades) in
+            [(span.start, span.fade_in), (span.end, span.fade_out)]
+        {
             if edge.is_finite() {
+                // A step is a window of no length, so the clock reads a
+                // time on the right side of it.
+                let fade = if fades { fade } else { 0.0 };
                 let start = (edge - fade).max(0.0);
                 let end = (edge + fade).min(duration);
                 if start <= end {
@@ -511,29 +658,7 @@ fn timed_presence(
     let fade = fade.min(duration / 4.0);
     spans
         .iter()
-        .map(|span| {
-            let enter_start = (span.start - fade).max(0.0);
-            let enter_end = (span.start + fade).min(duration);
-            let exit_start = (span.end - fade).max(0.0);
-            let exit_end = (span.end + fade).min(duration);
-            let enter = if span.start.is_infinite() {
-                1.0
-            } else {
-                smooth(
-                    (time - enter_start)
-                        / (enter_end - enter_start).max(1e-9),
-                )
-            };
-            let exit = if span.end.is_infinite() {
-                1.0
-            } else {
-                1.0 - smooth(
-                    (time - exit_start)
-                        / (exit_end - exit_start).max(1e-9),
-                )
-            };
-            enter * exit
-        })
+        .map(|span| span.presence(time, fade, duration))
         .fold(0.0, f64::max)
 }
 #[derive(Debug)]
@@ -580,17 +705,33 @@ where
         let grid = scene.add_to(root, Group::new());
         let labels = scene
             .add_to(root, Group::new().opacity(self.label_opacity));
-        if let Some(rect) = self.grid_clip {
-            scene
-                .model_mut()
-                .canvas_mut()
-                .set_clip(grid, Some(scenery_2d::Clip::new(rect)));
-        }
-        if let Some(rect) = self.labels_clip {
-            scene
-                .model_mut()
-                .canvas_mut()
-                .set_clip(labels, Some(scenery_2d::Clip::new(rect)));
+        // Clipping at the edge, tick marks get a group to clip as labels
+        // are; otherwise they sit in the root.
+        let window = match self.edge {
+            PlotEdge::Clip(padding) => Some(self.axis.window(
+                edges(&self.axis.scale, self.margin),
+                padding,
+            )),
+            PlotEdge::Fade(_) => None,
+        };
+        let marks = if window.is_some() && self.axis.tick_size != 0.0
+        {
+            scene.add_to(root, Group::new())
+        } else {
+            root
+        };
+        let canvas = scene.model_mut().canvas_mut();
+        for (group, rect) in [
+            (grid, self.grid_clip),
+            (labels, self.labels_clip.or(window)),
+            (marks, window.filter(|_| marks != root)),
+        ] {
+            if let Some(rect) = rect {
+                canvas.set_clip(
+                    group,
+                    Some(scenery_2d::Clip::new(rect)),
+                );
+            }
         }
         let planned: Arc<OnceLock<PlannedTicks>> =
             Arc::new(OnceLock::new());
@@ -607,6 +748,7 @@ where
         let fade = self.fade.as_secs_f64();
         let density = self.density;
         let look = self.look;
+        let (edge, margin) = (self.edge, self.margin);
         let mut visible = Vec::new();
         let mut active = None;
         scene.bind_world(
@@ -631,6 +773,7 @@ where
                         visible[index] = false;
                     }
                 });
+                let plot = edges(&scale, margin);
                 for &index in active.indices() {
                     let track = &plan.tracks[index];
                     let was_visible = &mut visible[index];
@@ -648,6 +791,7 @@ where
                         continue;
                     }
                     let along = scale.map(track.value);
+                    presence *= edge.presence(plot, along);
                     let spacing = (scale
                         .map(track.value + track.level)
                         - along)
@@ -747,6 +891,7 @@ where
         let margin = self.margin;
         let family = self.family;
         let label_style = self.label_style;
+        let edge = self.edge;
         scene.plan_source(source, move |compiled, samples| {
             let duration = samples
                 .last()
@@ -756,9 +901,17 @@ where
             let mut ticks = Vec::new();
             let mut texts = Vec::new();
             let fade = fade.min(duration / 4.0);
-            let mut previous_scale = None;
+            let mut previous_scale: Option<&S> = None;
+            let reach = |scale: &S| {
+                let (a, b) = scale.range();
+                edge.reach((b - a).abs() / axis.count)
+            };
             for (time, scale) in &samples {
-                scale.ticks(axis.count, &mut ticks);
+                // Ticks reaching past the edges, at the step the plot's
+                // own span takes, so marks can show there.
+                let (wide, count) =
+                    widened(scale, axis.count, reach(scale));
+                wide.ticks(count, &mut ticks);
                 let level = ticks
                     .windows(2)
                     .map(|p| (p[1] - p[0]).abs())
@@ -769,15 +922,18 @@ where
                     });
                 let format = formatter.as_ref().map_or_else(
                     || axis.format.clone(),
-                    |f| f(scale, &ticks),
+                    |f| f(&wide, &ticks),
                 );
-                scale.tick_labels(
-                    axis.count, &format, &ticks, &mut texts,
-                );
+                wide.tick_labels(count, &format, &ticks, &mut texts);
                 let mut current = Vec::new();
                 for (&value, text) in ticks.iter().zip(&texts) {
                     if text.is_empty()
-                        || !within_bounds(scale, value, margin)
+                        || !in_reach(
+                            scale,
+                            value,
+                            margin,
+                            reach(scale),
+                        )
                         || filter.as_ref().is_some_and(|f| !f(value))
                     {
                         continue;
@@ -803,21 +959,28 @@ where
                     tracks[index].level =
                         tracks[index].level.max(level);
                     if !previous.contains(&index) {
-                        let entering =
-                            previous_scale.is_some_and(|previous| {
-                                !within_bounds(
-                                    previous, value, margin,
+                        // Reaching the plot shows by position; a tick
+                        // added by a spacing change fades in.
+                        let entering = previous_scale.is_some_and(
+                            |previous: &S| {
+                                !in_reach(
+                                    previous,
+                                    value,
+                                    margin,
+                                    reach(previous),
                                 )
-                            });
+                            },
+                        );
                         let start = if time.is_zero() {
                             f64::NEG_INFINITY
                         } else {
                             time.as_secs_f64()
-                                + if entering { fade } else { 0.0 }
                         };
                         tracks[index].spans.push(Span {
                             start,
                             end: f64::INFINITY,
+                            fade_in: !entering,
+                            fade_out: true,
                         });
                     }
                     current.push(index);
@@ -825,20 +988,21 @@ where
                 for &index in &previous {
                     if !current.contains(&index) {
                         let track = &mut tracks[index];
-                        track
+                        // Leaving past the edge has already hidden it by
+                        // position; a tick dropped by a spacing change
+                        // fades out.
+                        let leaving = !in_reach(
+                            scale,
+                            track.value,
+                            margin,
+                            reach(scale),
+                        );
+                        let span = track
                             .spans
                             .last_mut()
-                            .expect("selected tick has a span")
-                            .end = time.as_secs_f64();
-                    }
-                }
-                // A bounds exit must also finish an already-running density fade.
-                for track in &mut tracks {
-                    if !within_bounds(scale, track.value, margin)
-                        && let Some(span) = track.spans.last_mut()
-                    {
-                        span.end =
-                            span.end.min(time.as_secs_f64() - fade);
+                            .expect("selected tick has a span");
+                        span.end = time.as_secs_f64();
+                        span.fade_out = !leaving;
                     }
                 }
                 previous = current;
@@ -860,23 +1024,29 @@ where
                     track.spans.clear();
                     let mut inside = false;
                     for (time, scale) in &samples {
-                        let visible =
-                            within_bounds(scale, track.value, margin);
+                        let visible = in_reach(
+                            scale,
+                            track.value,
+                            margin,
+                            reach(scale),
+                        );
                         if visible && !inside {
                             track.spans.push(Span {
                                 start: if time.is_zero() {
                                     f64::NEG_INFINITY
                                 } else {
-                                    time.as_secs_f64() + fade
+                                    time.as_secs_f64()
                                 },
                                 end: f64::INFINITY,
+                                fade_in: false,
+                                fade_out: false,
                             });
                         } else if inside && !visible {
                             track
                                 .spans
                                 .last_mut()
                                 .expect("visible tick has a span")
-                                .end = time.as_secs_f64() - fade;
+                                .end = time.as_secs_f64();
                         }
                         inside = visible;
                     }
@@ -899,7 +1069,7 @@ where
                             + axis.outwards() * axis.tick_size,
                     ));
                     track.mark = Some(world.add_to(
-                        root,
+                        marks,
                         scenery_2d::Path::new(path).active(false),
                     ));
                 }
@@ -935,19 +1105,50 @@ where
     }
 }
 
-fn within_bounds(
+/// The plot's edges along the axis of `scale`, `margin` inside its
+/// range, low to high.
+fn edges(scale: &impl Scale, margin: f64) -> (f64, f64) {
+    let (a, b) = scale.range();
+    (a.min(b) + margin, a.max(b) - margin)
+}
+
+/// Whether a tick at `value` is within `reach` past the edges, so planned.
+fn in_reach(
     scale: &impl Scale,
     value: f64,
     margin: f64,
+    reach: f64,
 ) -> bool {
-    // A tick on an edge counts as inside: a domain animated onto it can
-    // land a rounding error either side, which would plan the tick out and
-    // back in, fading each time.
-    const ON_EDGE: f64 = 1e-6;
-    let (a, b) = scale.range();
+    let (low, high) = edges(scale, margin);
     let position = scale.map(value);
-    position >= a.min(b) + margin - ON_EDGE
-        && position <= a.max(b) - margin + ON_EDGE
+    position >= low - reach - ON_EDGE
+        && position <= high + reach + ON_EDGE
+}
+
+/// `scale` widened by `reach` canvas units past each end of its range,
+/// with the tick count that keeps the step it takes for `count` ticks
+/// over the range itself. Its own range stays the same, so it maps
+/// differently: it only chooses ticks and their labels.
+fn widened<S: Scale + Clone>(
+    scale: &S,
+    count: f64,
+    reach: f64,
+) -> (S, f64) {
+    let (a, b) = scale.range();
+    let length = (b - a).abs();
+    if reach <= 0.0 || length <= 0.0 {
+        return (scale.clone(), count);
+    }
+    let outwards = reach * (b - a).signum();
+    let domain =
+        (scale.invert(a - outwards), scale.invert(b + outwards));
+    if !(domain.0.is_finite() && domain.1.is_finite()) {
+        return (scale.clone(), count);
+    }
+    (
+        scale.clone().with_domain(domain),
+        count * (length + 2.0 * reach) / length,
+    )
 }
 
 fn smooth(value: f64) -> f64 {
@@ -1053,7 +1254,8 @@ mod tests {
     }
 
     #[test]
-    fn ticks_finish_fading_at_bounds_and_reappear_when_seeking() {
+    fn ticks_fade_by_position_past_the_edge_and_reappear_when_seeking()
+     {
         for density in [false, true] {
             let left = signal(0.0);
             let scale = left.map(|left| {
@@ -1095,36 +1297,149 @@ mod tests {
                     .find(|(tick, _)| *tick == value)
                     .map_or(0.0, |(_, presence)| *presence)
             };
-            let early = observe(0.5, 20.0);
-            let fading = observe(0.7, 20.0);
-            let departing = observe(0.8, 20.0);
+            // 4 canvas units a unit, the view moving 100 a second: tick
+            // 20 reaches the left edge at 0.8 s, and tick 120 the right.
+            assert_eq!(
+                observe(0.8, 20.0),
+                1.0,
+                "density={density}: a tick on the edge is fully shown"
+            );
+            let leaving = observe(0.9, 20.0);
             assert!(
-                early > fading
-                    && fading > departing
-                    && departing < 0.001,
-                "density={density}: expected a completed exit fade, got {early}, {fading}, {departing}"
+                leaving > 0.0 && leaving < 1.0,
+                "density={density}: 10 units past the edge, it fades, got {leaving}"
+            );
+            assert_eq!(
+                observe(1.1, 20.0),
+                0.0,
+                "density={density}: past the band it's gone"
+            );
+            assert_eq!(
+                observe(0.5, 120.0),
+                0.0,
+                "incoming tick starts out"
+            );
+            let arriving = observe(0.7, 120.0);
+            assert!(
+                (arriving - leaving).abs() < 1e-5,
+                "density={density}: the same distance past either edge \
+                 looks the same, got {arriving} and {leaving}"
+            );
+            assert_eq!(
+                observe(0.8, 120.0),
+                1.0,
+                "on the edge, it's in"
             );
             assert_eq!(
                 observe(0.9, 20.0),
-                0.0,
-                "density={density}: offscreen tick stays inactive"
-            );
-            assert_eq!(
-                observe(0.7, 120.0),
-                0.0,
-                "incoming tick starts outside"
-            );
-            let entering = observe(0.9, 120.0);
-            assert!(
-                entering > 0.0 && entering < observe(1.1, 120.0),
-                "incoming tick fades after entry"
-            );
-            assert_eq!(
-                observe(0.7, 20.0),
-                fading,
+                leaving,
                 "seeking must reproduce the fade"
             );
         }
+    }
+
+    /// The presence of each tick a moving axis styles at `time`, by
+    /// value, for an axis sliding 0..100 to 50..150 between 1 and 2 s
+    /// and back between 3 and 4 s.
+    fn sliding_axis(
+        edge: PlotEdge,
+    ) -> impl FnMut(f64) -> Vec<(f64, f64)> {
+        let left = signal(0.0);
+        let scale = left.map(|left| {
+            Linear::new((left, left + 100.0), (0.0, 400.0))
+        });
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let output = seen.clone();
+        let mut scene = CanvasScene::new();
+        scene.add(
+            Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Bottom,
+            )
+            .ticks(5.0)
+            .follow(&scale)
+            .plot_edge(edge)
+            .look(move |tick| {
+                output
+                    .lock()
+                    .expect("observer")
+                    .push((tick.value, tick.presence));
+                TickLook::new().opacity(tick.presence)
+            }),
+        );
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            left.to(50.0).over(s(1)).ease(ease::linear),
+            wait(s(1)),
+            left.to(0.0).over(s(1)).ease(ease::linear),
+        ]);
+        move |time| {
+            seen.lock().expect("observer").clear();
+            compiled.sample(Duration::from_secs_f64(time));
+            let mut ticks = seen.lock().expect("observer").clone();
+            ticks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            ticks
+        }
+    }
+
+    #[test]
+    fn edge_ticks_stay_until_the_view_moves_and_views_look_the_same_however_reached()
+     {
+        let mut observe = sliding_axis(PlotEdge::default());
+        // At rest, the ticks on both edges are fully shown right up to
+        // the move. (Seeking there from mid-move, since a still axis does
+        // no tick work.)
+        observe(1.5);
+        let resting = observe(0.99);
+        for edge in [0.0, 100.0] {
+            assert!(
+                resting.contains(&(edge, 1.0)),
+                "tick {edge} on the edge at rest, got {resting:?}"
+            );
+        }
+        // Halfway, going there, coming back, and seeking back to it.
+        let going = observe(1.5);
+        let coming_back = observe(3.5);
+        let seeking = observe(1.5);
+        assert!(going.iter().any(|&(_, presence)| presence < 1.0));
+        for other in [&coming_back, &seeking] {
+            assert_eq!(going.len(), other.len());
+            for (a, b) in going.iter().zip(other) {
+                assert!(
+                    a.0 == b.0 && (a.1 - b.1).abs() < 1e-9,
+                    "{going:?} != {other:?}"
+                );
+            }
+        }
+        // Once the view stops, so do the ticks.
+        observe(2.0);
+        assert_eq!(observe(2.9), []);
+    }
+
+    #[test]
+    fn clipped_edges_show_ticks_fully_until_clipped_away() {
+        let mut observe = sliding_axis(PlotEdge::Clip(10.0));
+        // Halfway, tick 20 is 20 canvas units past the left edge: clipped
+        // there, not faded.
+        let ticks = observe(1.5);
+        assert!(
+            ticks.contains(&(20.0, 1.0)),
+            "a clipped tick keeps its presence, got {ticks:?}"
+        );
+        assert!(ticks.iter().all(|&(_, presence)| presence == 1.0));
+        let axis = Axis::new(
+            Linear::new((0.0, 100.0), (0.0, 400.0)),
+            Side::Bottom,
+        );
+        let window = axis.window((0.0, 400.0), 10.0);
+        assert_eq!((window.x0, window.x1), (-10.0, 410.0));
+        assert!(window.y0 < -1e6 && window.y1 > 1e6);
+        let side = Axis::new(
+            Linear::new((0.0, 100.0), (0.0, 400.0)),
+            Side::Left,
+        )
+        .window((0.0, 400.0), 10.0);
+        assert_eq!((side.y0, side.y1), (-10.0, 410.0));
     }
 
     #[test]
@@ -1254,9 +1569,10 @@ mod tests {
         compiled.sample(s(1));
         calls.store(0, Ordering::Relaxed);
         compiled.sample(Duration::from_secs_f64(1.1));
-        assert!(
-            calls.load(Ordering::Relaxed) > 0,
-            "fades keep running after the scale stops"
+        assert_eq!(
+            calls.load(Ordering::Relaxed),
+            0,
+            "ticks show by position, so nothing changes once the scale stops"
         );
         compiled.sample(s(2));
         calls.store(0, Ordering::Relaxed);
@@ -1299,9 +1615,11 @@ mod tests {
         );
         let mut compiled = scene
             .compile([left.to(50.0).over(s(2)).ease(ease::linear)]);
+        // Tick 120 is past the edge's fade band at 0.5 s and tick 20 at
+        // 1.1 s.
         for (time, exiting, entering) in [
             (0.5, true, false),
-            (0.9, false, true),
+            (1.1, false, true),
             (0.5, true, false),
         ] {
             seen.lock().expect("observer").clear();

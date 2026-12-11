@@ -8,8 +8,8 @@ use super::chart_view::{
 };
 use super::{
     AnimatedPlot, Color, Component, Group, Handle, Legend,
-    LegendHandle, Model2d, NodeId, Object, Plot, Point, Rect, Side,
-    Size, TextStyle, scale::PlotScale,
+    LegendHandle, Model2d, NodeId, Object, Plot, PlotEdge, Point,
+    Rect, Side, Size, TextStyle, scale::PlotScale,
 };
 use crate::{Input, Property, SignalId, computed};
 use axis::AxisContext;
@@ -64,6 +64,7 @@ struct Config<M: Model2d> {
     fit_y: bool,
     labels: TextStyle<M>,
     grid: Option<Color>,
+    plot_edge: PlotEdge,
     legend: Option<Legend<M>>,
 }
 impl<M: Model2d> LineChart<Linear, Linear, M> {
@@ -88,6 +89,7 @@ impl<M: Model2d> LineChart<Linear, Linear, M> {
                 fit_y: false,
                 labels: TextStyle::new().font_size(16.0),
                 grid: None,
+                plot_edge: PlotEdge::default(),
                 legend: None,
             },
             x: ChartAxis::linear(),
@@ -156,6 +158,18 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> LineChart<X, Y, M> {
     /// the default. An axis's own [`grid`](ChartAxis::grid) overrides it.
     pub fn grid(mut self, color: impl Into<Option<Color>>) -> Self {
         self.config.grid = color.into();
+        self
+    }
+    /// How tick labels and marks leave as the view moves them past the
+    /// plot's edge: [`PlotEdge::Fade`] over 24 canvas units by default,
+    /// or [`PlotEdge::Clip`].
+    ///
+    /// # Panics
+    ///
+    /// If its width or padding is negative or not finite.
+    #[track_caller]
+    pub fn plot_edge(mut self, edge: PlotEdge) -> Self {
+        self.config.plot_edge = edge.validated();
         self
     }
     /// Both axes' tick label style; an axis's own
@@ -331,6 +345,7 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
             bounds,
             labels: &config.labels,
             grid: config.grid,
+            plot_edge: config.plot_edge,
         };
         x_axis.insert(
             scene,

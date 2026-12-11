@@ -305,6 +305,23 @@ impl<S: Scale> Axis<S> {
         if self.side.far() { 1.0 } else { -1.0 }
     }
 
+    /// The plot's `edges` along the axis widened by `padding` each way,
+    /// and unbounded across it: where marks along the axis can show.
+    pub(super) fn window(
+        &self,
+        (low, high): (f64, f64),
+        padding: f64,
+    ) -> Rect {
+        // Far enough across to never cut a label.
+        const ACROSS: f64 = 1e9;
+        let (start, end) = (low - padding, high + padding);
+        if self.side.horizontal() {
+            Rect::new(start, -ACROSS, end, ACROSS)
+        } else {
+            Rect::new(-ACROSS, start, ACROSS, end)
+        }
+    }
+
     /// The point `along` the axis and `across` it.
     pub(super) fn point(&self, along: f64, across: f64) -> Point {
         if self.side.horizontal() {

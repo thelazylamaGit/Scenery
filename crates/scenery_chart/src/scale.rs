@@ -564,6 +564,17 @@ pub trait Scale {
     /// The positions it maps onto.
     fn range(&self) -> (f64, f64);
 
+    /// This scale from `domain` instead, onto the same range.
+    ///
+    /// # Panics
+    ///
+    /// If the scale can't map `domain`, as a log scale can't one that
+    /// includes zero.
+    #[must_use]
+    fn with_domain(self, domain: (f64, f64)) -> Self
+    where
+        Self: Sized;
+
     /// About `count` round values to tick, into `out` (cleared first).
     fn ticks(&self, count: f64, out: &mut Vec<f64>);
 
@@ -612,6 +623,10 @@ macro_rules! linear_like {
                 self.range
             }
 
+            fn with_domain(self, domain: (f64, f64)) -> Self {
+                Self::with_domain(self, domain)
+            }
+
             fn ticks(&self, count: f64, out: &mut Vec<f64>) {
                 Self::ticks(self, count, out);
             }
@@ -637,6 +652,10 @@ linear_like!(Linear, Pow);
 
 impl Scale for Log {
     type Format = NumberFormat;
+
+    fn with_domain(self, domain: (f64, f64)) -> Self {
+        Self::with_domain(self, domain)
+    }
 
     fn domain(&self) -> (f64, f64) {
         Self::domain(self)

@@ -24,9 +24,12 @@ deactivates departing ticks once, without scanning every retained tick.
 The index reserves playback storage during compilation.
 Labels keep their font size and strokes keep their width. `.look(..)` uses
 a tick's presence, level and spacing to style it with `TickLook`; `.density`
-can select spacing-based presence instead of timed density fades. Bounds exits
-finish their planned fade before departure; bounds entries fade in after arrival.
-Ticks become inactive at zero presence, without a separate position cutoff.
+can select spacing-based presence instead of timed density fades. Ticks
+moving past the plot's edge show by position, not time: `.plot_edge(..)`
+fades them over a band past the edge (`PlotEdge::Fade`, 24 canvas units by
+default) or clips them to the plot widened along the axis (`PlotEdge::Clip`),
+so a view looks the same however it was reached. Ticks become inactive at
+zero presence.
 See [retained chart measurements](../../docs/chart-retained-performance.md).
 Fixed `Plot` and
 `Axis` parts retain their existing construction path.

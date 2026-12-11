@@ -515,6 +515,8 @@ new offline frames or live windows were checked for this cleanup.
 
 ### Tick bounds fades
 
+Superseded by [plot edges by position](#plot-edges-by-position-2026-12-12).
+
 Done (2026-12-08): bounds now contribute to planned tick lifetimes rather than
 switching visibility off at the mapped anchor. Exit fades finish at the sampled
 boundary crossing, including when a density fade is already running; entry
@@ -770,3 +772,55 @@ of `fit_y(baseline, headroom)`, and still never fits data not yet drawn.
 Data fitting stays lazy: the series' upper envelope is built the first
 time anything fits, not for every chart.
 
+## Plot edges by position (2026-12-12)
+
+Ticks used to enter and leave the plot by time: an exit fade was planned to
+finish as the tick crossed the edge, an entry fade to start once it was in.
+In the city chart that put two beats in each zoom. Zooming out to the full
+year, the Dec tick lands on the right edge only on the zoom's last frame, so
+its 440 ms fade ran after the chart had stopped. Zooming in, the same tick
+crosses on the first moving frame, so it faded out before the view moved,
+and Nov and 35 began fading at rest too. Timing around the crossing makes a
+view look different depending on how it was reached, which is not how
+moving a camera looks.
+
+Now a mark anchored to an axis position shows by where it is. It's fully
+shown inside the plot, on the edge included, and past the edge the chart's
+`PlotEdge` decides: `Fade(width)` (the default, 24 canvas units) fades it
+over a band, and `Clip(padding)` clips labels and tick marks to the plot
+widened along the axis, like a window. Grid lines stay clipped to the plot
+itself. The terms follow the usual split: the plot area holds the data and
+always clips it, and the marks in the margins anchored to data positions
+(tick labels and marks now, series tips later) are what the setting covers,
+so it's one setting on the chart rather than an inner and outer overflow.
+
+The axis still plans which ticks exist over the timeline, now within the
+band (or the clip padding plus one tick spacing, so a clipped label is out
+of the window before its node goes) past the edges. Ticks there come from
+the scale widened by that reach, with the tick count scaled to keep the
+plot's step; `Scale::with_domain` makes the widened scale. Crossing the
+reach is a step in a tick's planned span; only ticks added or dropped as
+spacing changes still fade over time. With the edge fade computed from the
+tick's position each frame, a stopped view does no tick work at once,
+rather than after its fades.
+
+Measured with `scripts/callgrind/ab.sh plot-edge HEAD scripts/callgrind/charts …`
+against the commit before (instructions, after vs before):
+
+| Case | Change |
+|---|---|
+| compile: zoom, density | −1.9%, −1.2% |
+| compile: many retained | −28.6% |
+| forward, hold, seek: zoom and density axes | +3.4% to +5.1% |
+| forward: many retained | +86.1% |
+| line chart: forward, seek | −0.5%, +1.5% |
+
+Compiling no longer walks every track at every sample to cut exit fades
+short. The many-retained case pans 10,000 units a second through a
+100-unit view, so each tick is in view for about 10 ms, far shorter than a
+fade: under the old rule its exit fade finished before its entry fade
+began, and the axis drew nothing while it moved. Its profile shows the
+added cost is ticks now positioned and styled where they are (`Scale::map`
+runs about four times as often), about 5,400 instructions a frame for ten
+or so ticks, rather than overhead on the same work. The few percent
+elsewhere is the edge fade and the ticks in the band past each edge.

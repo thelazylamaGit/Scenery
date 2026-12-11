@@ -2,8 +2,8 @@
 use crate::Input;
 use crate::canvas::chart_view::validate_range;
 use crate::canvas::{
-    Axis, Color, Group, Handle, Model2d, Object, Rect, Side, Text,
-    TextStyle, TickLook, scale::PlotScale,
+    Axis, Color, Group, Handle, Model2d, Object, PlotEdge, Rect,
+    Side, Text, TextStyle, TickLook, scale::PlotScale,
 };
 use scenery_chart::{Linear, Log, Pow};
 use std::{ops::Range, time::Duration};
@@ -216,7 +216,9 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
         self
     }
 
-    /// Tick entry/exit fade half-duration, using planned timeline presence.
+    /// Half-duration of the fade for ticks added or dropped as their
+    /// spacing changes. Ticks moving past the plot's edge follow the
+    /// chart's [`plot_edge`](super::LineChart::plot_edge) instead.
     pub fn fade(mut self, duration: Duration) -> Self {
         self.fade = duration;
         self
@@ -326,6 +328,7 @@ pub(super) struct AxisContext<'a, M: Model2d> {
     pub(super) bounds: Rect,
     pub(super) labels: &'a TextStyle<M>,
     pub(super) grid: Option<Color>,
+    pub(super) plot_edge: PlotEdge,
 }
 
 impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
@@ -362,6 +365,7 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
             .label_style(labels)
             .fade(self.fade)
             .grid_clip(b)
+            .plot_edge(context.plot_edge)
             .format_with(move |scale, ticks| {
                 format
                     .clone()
