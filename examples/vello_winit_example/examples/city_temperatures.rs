@@ -176,7 +176,7 @@ fn build_animation() -> CompiledScene {
                 // Bring y down with x rather than after summer leaves.
                 .fit_y_to(FitY::Arriving)
                 .to(winter)
-                .over(ms(2500))
+                .over(ms(1500))
                 .ease(ease::sine::ease_in_out),
             all(tips
                 .iter()
@@ -188,7 +188,7 @@ fn build_animation() -> CompiledScene {
             .zoom()
             .fit_y()
             .to(full)
-            .over(ms(2500))
+            .over(ms(1500))
             .ease(ease::sine::ease_in_out),
         all(tips
             .iter()
