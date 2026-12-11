@@ -9,12 +9,12 @@ use kurbo::{
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
-    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, Paint, Sink,
+    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, Mask, Paint, Sink,
     StrokePaint,
 };
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
-/// data whose size varies (stroke styles, gradients, clips, outline path
+/// data whose size varies (stroke styles, gradients, clips, masks, outline path
 /// elements, shared path geometry, fonts, glyphs). Clear and refill it
 /// each frame; it keeps its allocations.
 ///
@@ -53,6 +53,7 @@ pub struct DisplayList {
     strokes: Vec<(Stroke, Color)>,
     gradients: Vec<(Gradient, Affine)>,
     clips: Vec<(Affine, StoredClip)>,
+    masks: Vec<(Affine, Mask)>,
     glyph_strokes: Vec<Stroke>,
     elements: Vec<PathEl>,
     geometries: Vec<Arc<BezPath>>,
@@ -127,6 +128,16 @@ pub enum Item<'a> {
     },
     /// The end of the clip pushed last.
     PopClip,
+    /// The start of a mask: the items up to the matching
+    /// [`PopMask`](Self::PopMask) are faded by `mask`, as one group.
+    PushMask {
+        /// From the mask's space to the target's pixels.
+        transform: Affine,
+        /// The mask.
+        mask: &'a Mask,
+    },
+    /// The end of the mask pushed last.
+    PopMask,
 }
 
 impl Item<'_> {
@@ -165,6 +176,10 @@ impl Item<'_> {
                 sink.push_clip(transform, shape);
             }
             Item::PopClip => sink.pop_clip(),
+            Item::PushMask { transform, mask } => {
+                sink.push_mask(transform, *mask);
+            }
+            Item::PopMask => sink.pop_mask(),
         }
     }
 }
@@ -188,6 +203,8 @@ enum Entry {
     Glyphs(u32),
     PushClip(u32),
     PopClip,
+    PushMask(u32),
+    PopMask,
 }
 
 /// A [`Paint`] with its gradient and stroke stored in the list's tables.
@@ -309,6 +326,7 @@ impl DisplayList {
             strokes,
             gradients,
             clips,
+            masks,
             glyph_strokes,
             elements,
             geometries,
@@ -326,6 +344,7 @@ impl DisplayList {
         strokes.clear();
         gradients.clear();
         clips.clear();
+        masks.clear();
         glyph_strokes.clear();
         elements.clear();
         geometries.clear();
@@ -445,6 +464,14 @@ impl DisplayList {
                 }
             }
             Entry::PopClip => Item::PopClip,
+            Entry::PushMask(i) => {
+                let (transform, mask) = &self.masks[i as usize];
+                Item::PushMask {
+                    transform: *transform,
+                    mask,
+                }
+            }
+            Entry::PopMask => Item::PopMask,
         }
     }
 
@@ -638,6 +665,15 @@ impl Sink for DisplayList {
     fn pop_clip(&mut self) {
         self.order.push(Entry::PopClip);
     }
+
+    fn push_mask(&mut self, transform: Affine, mask: Mask) {
+        self.order.push(Entry::PushMask(next_index(&self.masks)));
+        self.masks.push((transform, mask));
+    }
+
+    fn pop_mask(&mut self) {
+        self.order.push(Entry::PopMask);
+    }
 }
 
 #[cfg(test)]
@@ -691,6 +727,12 @@ mod tests {
         }
         fn pop_clip(&mut self) {
             self.0.push("pop_clip".to_owned());
+        }
+        fn push_mask(&mut self, t: Affine, m: Mask) {
+            self.0.push(format!("push_mask {t:?} {m:?}"));
+        }
+        fn pop_mask(&mut self) {
+            self.0.push("pop_mask".to_owned());
         }
     }
 

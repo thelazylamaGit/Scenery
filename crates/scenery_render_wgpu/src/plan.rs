@@ -101,7 +101,15 @@ impl Plan {
                     );
                     continue;
                 }
-                Item::PopClip => {
+                Item::PushMask { transform, mask } => {
+                    self.clips.push_mask(
+                        index(position),
+                        transform,
+                        mask,
+                    );
+                    continue;
+                }
+                Item::PopClip | Item::PopMask => {
                     self.clips.pop();
                     continue;
                 }

@@ -10,7 +10,10 @@ A painter calls the sink once per item, in paint order: rectangles
 glyph runs. Shapes arrive as kurbo's own types with an optional fill (a
 colour or a borrowed gradient) and an optional borrowed stroke, so each
 backend gets exactly what the painter
-knows and copies only what it must. Painters are generic over the sink, so
+knows and copies only what it must. Clips (`push_clip`, a rounded
+rectangle or a path) and masks (`push_mask`, a `Mask`: a rectangle whose
+edges soften over a `Feather`, with an expansion, an opacity, and inverted
+or not) bracket the items they cut or fade, and nest. Painters are generic over the sink, so
 calls are statically dispatched; the trait isn't meant for `dyn Sink`.
 
 `DisplayList` records a whole frame, one vector per primitive kind plus side

@@ -14,7 +14,8 @@ use kurbo::{
 };
 use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
 use scenery_render::{
-    ClipShape, DisplayList, Fill, Paint, Sink, StrokePaint,
+    ClipShape, DisplayList, Feather, Fill, Mask, Paint, Sink,
+    StrokePaint,
 };
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
@@ -459,6 +460,118 @@ fn clipped(list: &mut DisplayList) {
     list.pop_clip();
 }
 
+/// Feathered masks over groups of shapes: even, along one axis, uneven,
+/// rounded, turned, inverted and faded, inside a clip, one inside
+/// another, and over Vello content.
+fn masked(list: &mut DisplayList) {
+    let orange = Color::from_rgb8(255, 134, 47);
+    let blue = Color::from_rgba8(80, 160, 255, 200);
+    let green = Color::from_rgb8(120, 220, 160);
+    // Overlapping shapes, so a mask applied to each instead of the group
+    // would show.
+    let group = |list: &mut DisplayList, at: Affine| {
+        list.rect(
+            at,
+            Rect::new(-34.0, -20.0, 34.0, 20.0).to_rounded_rect(0.0),
+            fill(orange),
+        );
+        list.circle(at, Circle::new(Point::ZERO, 16.0), fill(blue));
+    };
+    let at = |x: f64, y: f64| Affine::translate((x, y));
+    let window = Rect::new(-28.0, -16.0, 28.0, 16.0);
+    for (x, y, mask) in [
+        (40.0, 30.0, Mask::rect(window).feather(16.0)),
+        (
+            120.0,
+            30.0,
+            Mask::rect(window).feather(Feather::xy(20.0, 0.0)),
+        ),
+        (
+            200.0,
+            30.0,
+            Mask::rect(window).feather(Feather::xy(24.0, 8.0)),
+        ),
+        (280.0, 30.0, Mask::rounded_rect(window, 10.0).feather(12.0)),
+        (
+            40.0,
+            90.0,
+            Mask::rect(window).feather(14.0).inverted().opacity(0.7),
+        ),
+        (
+            120.0,
+            90.0,
+            Mask::rect(window)
+                .feather(Feather::xy(0.0, 0.0))
+                .opacity(0.6),
+        ),
+        (
+            200.0,
+            90.0,
+            Mask::rect(window).feather(10.0).expansion(-6.0),
+        ),
+    ] {
+        list.push_mask(at(x, y), mask);
+        group(list, at(x, y));
+        list.pop_mask();
+    }
+    // Turned and scaled.
+    let turned =
+        at(280.0, 90.0) * Affine::rotate(0.5) * Affine::scale(0.8);
+    list.push_mask(
+        turned,
+        Mask::rect(window).feather(Feather::xy(18.0, 6.0)),
+    );
+    group(list, turned);
+    list.pop_mask();
+    // Inside a clip that cuts its left half.
+    list.push_clip(
+        at(40.0, 150.0),
+        Rect::new(0.0, -40.0, 40.0, 40.0).into(),
+    );
+    list.push_mask(at(40.0, 150.0), Mask::rect(window).feather(16.0));
+    group(list, at(40.0, 150.0));
+    list.pop_mask();
+    list.pop_clip();
+    // One mask inside another.
+    list.push_mask(
+        at(120.0, 150.0),
+        Mask::rect(window).feather(Feather::xy(24.0, 0.0)),
+    );
+    list.push_mask(
+        at(120.0, 150.0),
+        Mask::rect(window).feather(Feather::xy(0.0, 16.0)),
+    );
+    group(list, at(120.0, 150.0));
+    list.pop_mask();
+    list.pop_mask();
+    // Over Vello content: a dashed ring and a path.
+    let dashes = Stroke::new(4.0).with_dashes(0.0, [6.0, 3.0]);
+    let mut wedge = BezPath::new();
+    wedge.move_to((-30.0, 18.0));
+    wedge.line_to((30.0, 18.0));
+    wedge.line_to((0.0, -24.0));
+    wedge.close_path();
+    let wedge = Arc::new(wedge);
+    list.push_mask(
+        at(220.0, 150.0),
+        Mask::rect(window).feather(20.0),
+    );
+    list.path(at(220.0, 150.0), &wedge, fill(green));
+    list.circle(
+        at(220.0, 150.0),
+        Circle::new(Point::ZERO, 14.0),
+        Paint {
+            fill: None,
+            stroke: Some(StrokePaint {
+                style: &dashes,
+                color: Color::WHITE,
+            }),
+        },
+    );
+    group(list, at(220.0, 150.0) * Affine::scale(0.5));
+    list.pop_mask();
+}
+
 /// Gradient fills: linear, radial and sweep, each extend mode, straight
 /// interpolation through transparency, in turned and scaled shapes and
 /// under an outline; and a radial gradient between two centres, which goes
@@ -578,6 +691,11 @@ const MEAN: f64 = 1.0;
 /// checks our placement exactly.
 const GRADIENT_MEAN: f64 = 2.5;
 
+/// Masked frames may differ as much, for the same reason: Vello evaluates
+/// a mask's blurred edge at each pixel's top-left corner, Vello CPU and we
+/// at its centre, so a soft edge is half a pixel apart.
+const MASK_MEAN: f64 = 2.5;
+
 fn check(name: &str, paint: fn(&mut DisplayList), mean: f64) {
     let Some(mut gpu) = gpu() else {
         eprintln!("{name}: skipped, no GPU adapter");
@@ -632,6 +750,37 @@ fn shapes_under_and_over_vello_content_match_vello() {
 #[test]
 fn clips_match_vello() {
     check("clipped", clipped, MEAN);
+}
+
+#[test]
+fn masks_match_vello() {
+    check("masked", masked, MASK_MEAN);
+}
+
+/// Vello's masks, made of layers it composes, against Vello CPU's, the
+/// reference whose masks are checked pixel by pixel in its own crate.
+#[test]
+fn vellos_masks_match_vello_cpus() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!("vello masks: skipped, no GPU adapter");
+        return;
+    };
+    let mut list = DisplayList::new();
+    masked(&mut list);
+    ballast(&mut list);
+    let (_, gpu_pixels) = both(&mut gpu, &list);
+    let mut cpu = scenery_render_vello_cpu::Renderer::new(
+        WIDTH as u16,
+        HEIGHT as u16,
+    );
+    list.replay(&mut cpu);
+    let cpu_pixels =
+        cpu.render_to_pixmap(BACKGROUND).data_as_u8_slice().to_vec();
+    capture("masked-cpu", &gpu_pixels, &cpu_pixels);
+    let difference = compare(&gpu_pixels, &cpu_pixels);
+    eprintln!("vello against vello cpu: {difference:?}");
+    assert_eq!(difference.wrong, 0, "{difference:?}");
+    assert!(difference.mean < MASK_MEAN, "{difference:?}");
 }
 
 #[test]

@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
 use kurbo::{Affine, Rect, RoundedRect, Shape as _, Vec2};
-use scenery_render::ClipShape;
+use scenery_render::{ClipShape, Mask};
 
 /// A chain no clip is open in: chain 0, table entry 0.
 pub(crate) const UNCLIPPED: u32 = 0;
@@ -170,8 +170,51 @@ impl Clips {
                 self.table.push(entry);
                 Some(index)
             });
+        self.open(position, bounds, exact, entry);
+    }
+
+    /// Opens the mask at display-list position `position`, drawn through
+    /// `transform`, inside the current chain. One that's only a clip is
+    /// opened as that clip; any other is Vello's, as are its items.
+    pub fn push_mask(
+        &mut self,
+        position: u32,
+        transform: Affine,
+        mask: &Mask,
+    ) {
+        if mask.is_clip() {
+            self.push(
+                position,
+                transform,
+                ClipShape::RoundedRect(mask.edge()),
+            );
+            return;
+        }
+        let parent = self.current;
+        let outer = &self.chains[parent as usize];
+        // An inverted mask shows its content past its bounds.
+        let bounds = if mask.inverted {
+            outer.bounds
+        } else {
+            outer.bounds.intersect(
+                transform.transform_rect_bbox(mask.bounds()),
+            )
+        };
+        self.open(position, bounds, false, None);
+    }
+
+    /// Opens a chain inside the current one, adding the clip or mask at
+    /// display-list position `position`.
+    fn open(
+        &mut self,
+        position: u32,
+        bounds: Rect,
+        exact: bool,
+        entry: Option<u16>,
+    ) {
+        let parent = self.current;
         let start = self.layers.len();
-        let outer = outer.layers.clone();
+        let outer = self.chains[parent as usize].layers.clone();
         self.layers.extend_from_within(
             outer.start as usize..outer.end as usize,
         );
@@ -186,7 +229,7 @@ impl Clips {
         self.current = index(self.chains.len() - 1);
     }
 
-    /// Closes the innermost clip. A pop with none open is ignored.
+    /// Closes the innermost clip or mask. A pop with none open is ignored.
     pub fn pop(&mut self) {
         self.current = self.chains[self.current as usize].parent;
     }
@@ -196,8 +239,8 @@ impl Clips {
         (self.current, &self.chains[self.current as usize])
     }
 
-    /// The display-list positions of chain `chain`'s clips, outermost
-    /// first.
+    /// The display-list positions of chain `chain`'s clips and masks,
+    /// outermost first.
     pub fn layers(&self, chain: u32) -> &[u32] {
         let range = &self.chains[chain as usize].layers;
         &self.layers[range.start as usize..range.end as usize]

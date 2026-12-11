@@ -55,6 +55,7 @@ borrowed stroke:
 | `path` | shared `Arc<BezPath>` | the path |
 | `glyphs` | font, size, coordinates, glyphs | a glyph run |
 | `push_clip`, `pop_clip` | `ClipShape` (a rounded rectangle or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance unless it's a path |
+| `push_mask`, `pop_mask` | `Mask` (a rounded rectangle softened by a `Feather`), fading the items between them as one group | two layers, the second composing a blurred rectangle with `DestIn` (see "Masks") |
 
 Vello flattens curved shapes and dashes with tolerances that depend on the
 shape's type, so the recorder passes each shape on as the type it arrived
@@ -417,6 +418,50 @@ Order, after the clip shapes: the charts ([charts.md](charts.md)), glyph
 runs in the shape pipeline, corner radii and box shadows, opacity layers,
 our own path rasteriser; tiny-skia whenever it's wanted. The conformance
 suite grows with each.
+
+## Masks (2026-12-12)
+
+A `Mask` fades a group of items by a rectangle with soft edges: fully
+shown inside, hidden outside, fading across a `Feather` centred on the
+edge. The feather is the soft band's full width, per axis, as After
+Effects measures it; `Feather::xy(48.0, 0.0)` softens the left and right
+edges and keeps the top and bottom hard. A mask also has an expansion
+(moving its edge out or in), an opacity, and can be inverted. It's a
+general operation for wipes, vignettes and soft windows; the charts use
+it for tick labels leaving the plot ([charts.md](charts.md)).
+
+**The soft edge is Vello's blurred rounded rectangle**, a closed-form
+Gaussian edge drawn as one primitive with no blur pass
+(`draw_blurred_rounded_rect` on the GPU, `fill_blurred_rounded_rect` on
+Vello CPU). Its standard deviation is a fifth of the feather's width: it
+paints about two and a half deviations either side of the edge, so the
+fade spans the feather. Unequal feathers blur one rectangle in a space
+stretched along the narrower axis; a hard axis extends the blurred
+rectangle three deviations past the mask's bounds (its edge grown by half
+the feather), whose hard edge then cuts it. `Mask::soft_edge` and
+`Mask::bounds` give every backend the same geometry. Corners blur as
+rounded, approximately under unequal feathers and squared on a hard axis.
+
+**Vello and Vello CPU compose layers.** `push_mask` opens a layer clipped
+to the mask's bounds (unbounded when inverted), with the mask's opacity;
+the content draws into it; `pop_mask` opens a second layer that composes
+with `DestIn` (`DestOut` when inverted) and draws the blurred rectangle
+in white, then closes both. The first layer isolates the content, so the
+mask doesn't also erase what's under it. Since the mask comes after the
+content, each recorder keeps a stack of open masks and draws one when
+it's popped. The second layer reaches two pixels past the bounds
+(`Mask::layer_bounds`): its own antialiased edge would otherwise let a
+faint line of content through at a soft edge. A hard, opaque mask is a
+plain clip. Luminance-mask layers were not used: Vello's GPU one also
+masks what was drawn before it in the current layer and only affects
+alpha, and Vello CPU's `Mask` is a full-canvas pixmap, too costly to
+rebuild every frame. `DestIn` works the same on both.
+
+Vello evaluates the blurred rectangle at each pixel's top-left corner,
+Vello CPU at its centre, so their soft edges are half a pixel apart (a
+mean difference of 2 of 255 over `against_vello.rs`'s masked frame, at
+most 40 on a steep edge); the wgpu backend's tests allow for it as they
+do for gradients.
 
 ## Later
 

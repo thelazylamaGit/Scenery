@@ -10,8 +10,8 @@ use kurbo::{
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
-    Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
-    StrokePaint,
+    Feather, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Mask,
+    Paint, Sink, StrokePaint,
 };
 
 /// Whether [`frame`] paints a glyph run. Some backends parse the font
@@ -25,7 +25,7 @@ pub enum Glyphs {
 }
 
 /// Paints one of every kind of item, with colour and gradient fills, plain
-/// and dashed strokes, rotation, scale and a clip.
+/// and dashed strokes, rotation, scale, a clip and a feathered mask.
 pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     let outline = Stroke::new(2.0);
     let dashed = Stroke::new(1.5).with_dashes(0.5, [4.0, 2.0]);
@@ -101,6 +101,24 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
         },
     );
     sink.pop_clip();
+    // A circle and a rectangle faded as one by a turned mask, soft along
+    // its width.
+    sink.push_mask(
+        spin,
+        Mask::rect(Rect::new(-12.0, -6.0, 12.0, 6.0))
+            .feather(Feather::xy(8.0, 0.0))
+            .opacity(0.8),
+    );
+    sink.circle(spin, Circle::new(Point::ZERO, 9.0), both);
+    sink.rect(
+        spin,
+        Rect::new(-14.0, -2.0, 14.0, 2.0).to_rounded_rect(0.0),
+        Paint {
+            fill: Some(Color::WHITE.into()),
+            stroke: None,
+        },
+    );
+    sink.pop_mask();
     if let Glyphs::With = glyphs {
         let run = GlyphRun {
             transform: spin,

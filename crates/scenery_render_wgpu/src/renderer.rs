@@ -4,7 +4,7 @@ use std::error::Error as StdError;
 use std::fmt;
 
 use peniko::Color;
-use scenery_render::{DisplayList, Sink};
+use scenery_render::{DisplayList, Item, Sink};
 use scenery_render_vello::Recorder;
 use vello::wgpu;
 
@@ -393,8 +393,8 @@ impl Tables {
 }
 
 /// Replays the items of `plan`'s Vello run `range` from `list` into
-/// `recorder`, inside the clips open around each: a chain's layers are
-/// pushed where it starts and popped where it ends.
+/// `recorder`, inside the clips and masks open around each: a chain's
+/// layers are pushed where it starts and popped where it ends.
 fn replay(
     plan: &Plan,
     list: &DisplayList,
@@ -405,9 +405,7 @@ fn replay(
     let mut open = UNCLIPPED;
     for item in plan.vector_items(range) {
         if item.clip != open {
-            for _ in clips.layers(open) {
-                recorder.pop_clip();
-            }
+            close(clips.layers(open), list, recorder);
             for &position in clips.layers(item.clip) {
                 list.get(position as usize)
                     .expect("the plan was made from this list")
@@ -419,8 +417,21 @@ fn replay(
             .expect("the plan was made from this list")
             .replay(recorder);
     }
-    for _ in clips.layers(open) {
-        recorder.pop_clip();
+    close(clips.layers(open), list, recorder);
+}
+
+/// Pops the clips and masks at display-list `positions`, innermost first:
+/// a mask is drawn as it's popped, over what it fades.
+fn close(
+    positions: &[u32],
+    list: &DisplayList,
+    recorder: &mut Recorder<'_>,
+) {
+    for &position in positions.iter().rev() {
+        match list.get(position as usize) {
+            Some(Item::PushMask { .. }) => recorder.pop_mask(),
+            _ => recorder.pop_clip(),
+        }
     }
 }
 

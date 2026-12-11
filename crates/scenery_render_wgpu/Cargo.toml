@@ -16,6 +16,8 @@ bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 scenery_render = { workspace = true, features = ["test-util"] }
+# The reference renderer, for comparing Vello's masks with its own.
+scenery_render_vello_cpu = { workspace = true }
 pollster = { workspace = true }
 # Writes the comparison frames when MGFX_CAPTURE is set.
 png = "0.18"

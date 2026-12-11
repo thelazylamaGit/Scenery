@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
+    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
 };
-use peniko::Color;
+use peniko::{BlendMode, Color, Compose, Mix};
 use vello_cpu::{
     Pixmap, PixmapMut, RasterizerSettings, RenderContext, Resources,
     TargetInit,
@@ -16,7 +16,7 @@ use vello_cpu::{
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Paint, Sink, StrokePaint,
+    Mask, Paint, Sink, StrokePaint,
 };
 
 /// Vello's tolerance for flattening curved shapes into path segments, used
@@ -58,6 +58,9 @@ pub struct Renderer {
     /// Shapes that `vello_cpu` only takes as paths are built here, reusing
     /// its allocation frame after frame.
     path: BezPath,
+    /// The masks pushed and not yet popped, innermost last: a mask is
+    /// drawn after its content, when it's popped.
+    masks: Vec<(Affine, Mask)>,
 }
 
 impl Renderer {
@@ -68,6 +71,7 @@ impl Renderer {
             context: RenderContext::new(width, height),
             resources: Resources::new(),
             path: BezPath::new(),
+            masks: Vec::new(),
         }
     }
 
@@ -86,11 +90,13 @@ impl Renderer {
     /// Forgets the painted frame, to paint the next one.
     pub fn reset(&mut self) {
         self.context.reset();
+        self.masks.clear();
     }
 
     /// Forgets the painted frame and changes the frame size.
     pub fn resize(&mut self, width: u16, height: u16) {
         self.context.reset_and_resize(width, height);
+        self.masks.clear();
     }
 
     /// Draws the painted frame over `background` into `rgba`: premultiplied
@@ -143,6 +149,11 @@ impl Renderer {
     fn set_stroke(&mut self, stroke: StrokePaint<'_>) {
         self.context.set_paint(stroke.color);
         self.context.set_stroke(stroke.style.clone());
+    }
+
+    /// Puts `rect`'s outline in `self.path`, replacing what it held.
+    fn build_rect(&mut self, rect: Rect) {
+        self.build_path(rect.path_elements(SHAPE_TOLERANCE));
     }
 
     /// Puts `elements` in `self.path`, replacing what it held.
@@ -340,6 +351,88 @@ impl Sink for Renderer {
     fn pop_clip(&mut self) {
         self.context.pop_clip();
     }
+
+    fn push_mask(&mut self, transform: Affine, mask: Mask) {
+        if mask.is_clip() {
+            self.push_clip(
+                transform,
+                ClipShape::RoundedRect(mask.edge()),
+            );
+        } else {
+            // A layer of its own, so the mask fades only its content and
+            // not what's under it. An inverted mask shows its content
+            // everywhere outside its bounds, so its layer is unbounded.
+            self.context.set_transform(transform);
+            let clip = if mask.inverted {
+                None
+            } else {
+                self.build_rect(mask.bounds());
+                Some(&self.path)
+            };
+            self.context.push_layer(
+                clip,
+                None,
+                Some(mask.opacity as f32),
+                None,
+                None,
+            );
+        }
+        self.masks.push((transform, mask));
+    }
+
+    fn pop_mask(&mut self) {
+        let Some((transform, mask)) = self.masks.pop() else {
+            return;
+        };
+        if mask.is_clip() {
+            self.context.pop_clip();
+            return;
+        }
+        // Multiplies the content by the mask's coverage, or by what it
+        // leaves when inverted.
+        let compose = if mask.inverted {
+            Compose::DestOut
+        } else {
+            Compose::DestIn
+        };
+        let reach = mask.layer_bounds(transform);
+        self.context.set_transform(transform);
+        self.build_rect(reach);
+        self.context.push_layer(
+            Some(&self.path),
+            Some(BlendMode::new(Mix::Normal, compose)),
+            None,
+            None,
+            None,
+        );
+        self.context.set_paint(Color::WHITE);
+        match mask.soft_edge() {
+            Some(soft) => {
+                self.context
+                    .set_transform(transform * soft.transform);
+                self.build_rect(
+                    soft.transform
+                        .inverse()
+                        .transform_rect_bbox(reach),
+                );
+                self.context.fill_blurred_rounded_rect_in(
+                    &self.path,
+                    &soft.rect,
+                    soft.radius as f32,
+                    soft.std_dev as f32,
+                    false,
+                );
+            }
+            None => {
+                self.build_path(
+                    mask.edge().path_elements(SHAPE_TOLERANCE),
+                );
+                self.context.fill_path(&self.path);
+            }
+        }
+        self.context.pop_layer();
+        self.context.pop_layer();
+    }
 }
 
 #[cfg(test)]
@@ -347,6 +440,7 @@ mod tests {
     use peniko::{Blob, FontData};
 
     use super::*;
+    use scenery_render::Feather;
     use scenery_render::test_util::{Glyphs, frame};
 
     const BACKGROUND: [u8; 4] = [10, 20, 30, 255];
@@ -466,6 +560,137 @@ mod tests {
             (255, 0),
             "the triangle"
         );
+    }
+
+    /// A renderer `width` × 40 with a white rectangle over all of it,
+    /// faded by `mask` pushed through `transform`, drawn over black.
+    fn masked(width: u16, transform: Affine, mask: Mask) -> Vec<u8> {
+        let mut renderer = Renderer::new(width, 40);
+        renderer.push_mask(transform, mask);
+        renderer.rect(
+            Affine::IDENTITY,
+            RoundedRect::new(0.0, 0.0, f64::from(width), 40.0, 0.0),
+            Paint {
+                fill: Some(Color::WHITE.into()),
+                stroke: None,
+            },
+        );
+        renderer.pop_mask();
+        renderer
+            .render_to_pixmap(Color::BLACK)
+            .data_as_u8_slice()
+            .to_vec()
+    }
+
+    #[test]
+    fn a_feathered_edge_fades_across_its_width_centred_on_the_edge() {
+        let pixels = masked(
+            100,
+            Affine::IDENTITY,
+            Mask::rect(kurbo::Rect::new(30.0, 0.0, 70.0, 40.0))
+                .feather(20.0),
+        );
+        let red = |x| pixel(&pixels, 100, x, 20)[0];
+        // Half shown on the edge at x = 30 (between the pixels either side
+        // of it), gone half the feather out, whole half the feather in,
+        // rising all the way.
+        let edge = (u16::from(red(29)) + u16::from(red(30))) / 2;
+        assert!((120..136).contains(&edge), "edge: {edge}");
+        assert!(red(19) < 3, "outside: {}", red(19));
+        assert!(red(40) > 252, "inside: {}", red(40));
+        let ramp: Vec<u8> = (18..42).map(red).collect();
+        assert!(ramp.windows(2).all(|w| w[0] <= w[1]), "{ramp:?}");
+        // The right edge mirrors the left.
+        assert!(red(29).abs_diff(red(70)) < 3);
+    }
+
+    #[test]
+    fn an_unfeathered_mask_has_a_hard_edge() {
+        // Faded, so it's drawn by layers rather than as a clip.
+        let pixels = masked(
+            100,
+            Affine::IDENTITY,
+            Mask::rect(kurbo::Rect::new(30.0, 0.0, 70.0, 40.0))
+                .expansion(5.0)
+                .opacity(0.5),
+        );
+        let red = |x| pixel(&pixels, 100, x, 20)[0];
+        assert_eq!((red(24), red(25)), (0, 128), "the expanded edge");
+        assert_eq!((red(74), red(75)), (128, 0));
+    }
+
+    #[test]
+    fn an_inverted_mask_shows_what_is_outside_it() {
+        let pixels = masked(
+            100,
+            Affine::IDENTITY,
+            Mask::rect(kurbo::Rect::new(30.0, 0.0, 70.0, 40.0))
+                .feather(20.0)
+                .inverted(),
+        );
+        let red = |x| pixel(&pixels, 100, x, 20)[0];
+        assert!(red(10) > 252, "outside: {}", red(10));
+        assert!(red(50) < 3, "inside: {}", red(50));
+        let edge = (u16::from(red(29)) + u16::from(red(30))) / 2;
+        assert!((120..136).contains(&edge), "edge: {edge}");
+    }
+
+    #[test]
+    fn a_feather_along_one_axis_leaves_the_other_hard() {
+        // Soft left and right, hard top and bottom, through a transform.
+        let pixels = masked(
+            100,
+            Affine::translate((50.0, 20.0)),
+            Mask::rect(kurbo::Rect::new(-20.0, -10.0, 20.0, 10.0))
+                .feather(Feather::xy(20.0, 0.0)),
+        );
+        let red = |x, y| pixel(&pixels, 100, x, y)[0];
+        assert_eq!((red(50, 9), red(50, 10)), (0, 255), "top");
+        assert_eq!((red(50, 29), red(50, 30)), (255, 0), "bottom");
+        let left =
+            (u16::from(red(29, 20)) + u16::from(red(30, 20))) / 2;
+        assert!((120..136).contains(&left), "left: {left}");
+        // The soft edge's fade holds right up to the hard edge.
+        assert!(red(29, 10).abs_diff(red(29, 20)) < 3);
+    }
+
+    #[test]
+    fn masks_fade_only_their_content_and_nest_with_clips() {
+        let mut renderer = Renderer::new(100, 40);
+        let fill = |color: Color| Paint {
+            fill: Some(color.into()),
+            stroke: None,
+        };
+        let all = RoundedRect::new(0.0, 0.0, 100.0, 40.0, 0.0);
+        renderer.rect(
+            Affine::IDENTITY,
+            all,
+            fill(Color::from_rgb8(0, 0, 255)),
+        );
+        renderer.push_clip(
+            Affine::IDENTITY,
+            kurbo::Rect::new(0.0, 0.0, 100.0, 20.0).into(),
+        );
+        renderer.push_mask(
+            Affine::IDENTITY,
+            Mask::rect(kurbo::Rect::new(30.0, 0.0, 70.0, 40.0))
+                .opacity(0.5),
+        );
+        renderer.rect(
+            Affine::IDENTITY,
+            all,
+            fill(Color::from_rgb8(255, 0, 0)),
+        );
+        renderer.pop_mask();
+        renderer.pop_clip();
+        let pixmap = renderer.render_to_pixmap(Color::BLACK);
+        let at = |x, y| pixel(pixmap.data_as_u8_slice(), 100, x, y);
+        // Outside the mask, what's under it still shows.
+        assert_eq!(at(10, 10), [0, 0, 255, 255]);
+        // Inside it and the clip, half the red over the blue.
+        assert_eq!(at(50, 10), [128, 0, 127, 255]);
+        // Inside the mask but outside the clip, only the blue.
+        assert_eq!(at(50, 30), [0, 0, 255, 255]);
     }
 
     #[test]

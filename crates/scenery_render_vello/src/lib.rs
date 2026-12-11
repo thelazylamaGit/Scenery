@@ -5,13 +5,16 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
+    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
 };
-use peniko::{BrushRef, Fill as FillRule, StyleRef};
+use peniko::{
+    BlendMode, BrushRef, Color, Compose, Fill as FillRule, Mix,
+    StyleRef,
+};
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Paint, Sink, StrokePaint,
+    Mask, Paint, Sink, StrokePaint,
 };
 
 /// A [`Sink`] that records each item into a `vello::Scene` as it arrives,
@@ -42,12 +45,18 @@ use scenery_render::{
 /// ```
 pub struct Recorder<'scene> {
     scene: &'scene mut vello::Scene,
+    /// The masks pushed and not yet popped, innermost last: a mask is
+    /// drawn after its content, when it's popped.
+    masks: Vec<(Affine, Mask)>,
 }
 
 impl<'scene> Recorder<'scene> {
     /// A recorder appending to `scene`.
     pub fn new(scene: &'scene mut vello::Scene) -> Self {
-        Self { scene }
+        Self {
+            scene,
+            masks: Vec::new(),
+        }
     }
 
     /// Fills, then strokes, `shape`.
@@ -222,7 +231,83 @@ impl Sink for Recorder<'_> {
     fn pop_clip(&mut self) {
         self.scene.pop_layer();
     }
+
+    fn push_mask(&mut self, transform: Affine, mask: Mask) {
+        if mask.is_clip() {
+            self.push_clip(
+                transform,
+                ClipShape::RoundedRect(mask.edge()),
+            );
+        } else {
+            // A layer of its own, so the mask fades only its content and
+            // not what's under it. An inverted mask shows its content
+            // everywhere outside its bounds, so its layer is unbounded.
+            let (clip, clip_transform) = if mask.inverted {
+                (EVERYWHERE, Affine::IDENTITY)
+            } else {
+                (mask.bounds(), transform)
+            };
+            self.scene.push_layer(
+                FillRule::NonZero,
+                Mix::Normal,
+                mask.opacity as f32,
+                clip_transform,
+                &clip,
+            );
+        }
+        self.masks.push((transform, mask));
+    }
+
+    fn pop_mask(&mut self) {
+        let Some((transform, mask)) = self.masks.pop() else {
+            return;
+        };
+        if !mask.is_clip() {
+            // Multiplies the content by the mask's coverage, or by what it
+            // leaves when inverted.
+            let compose = if mask.inverted {
+                Compose::DestOut
+            } else {
+                Compose::DestIn
+            };
+            let reach = mask.layer_bounds(transform);
+            self.scene.push_layer(
+                FillRule::NonZero,
+                BlendMode::new(Mix::Normal, compose),
+                1.0,
+                transform,
+                &reach,
+            );
+            match mask.soft_edge() {
+                Some(soft) => {
+                    self.scene.draw_blurred_rounded_rect_in(
+                        &soft
+                            .transform
+                            .inverse()
+                            .transform_rect_bbox(reach),
+                        transform * soft.transform,
+                        soft.rect,
+                        Color::WHITE,
+                        soft.radius,
+                        soft.std_dev,
+                    )
+                }
+                None => self.scene.fill(
+                    FillRule::NonZero,
+                    transform,
+                    Color::WHITE,
+                    None,
+                    &mask.edge(),
+                ),
+            }
+            self.scene.pop_layer();
+        }
+        self.scene.pop_layer();
+    }
 }
+
+/// A rectangle past any target, for a layer that bounds nothing.
+const EVERYWHERE: Rect = Rect::new(-1e9, -1e9, 1e9, 1e9);
 
 /// `transform` as Vello applies it: to the outline in the font's own
 /// space, y up, before flipping it into the run's.

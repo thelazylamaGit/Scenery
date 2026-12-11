@@ -7,6 +7,8 @@ use kurbo::{
 };
 use peniko::{Color, FontData, Gradient};
 
+use crate::Mask;
+
 /// Receives a frame's items in paint order. Each backend implements it in
 /// its own form: [`DisplayList`](crate::DisplayList) records the frame,
 /// `scenery_render_vello::Recorder` writes straight into a
@@ -70,6 +72,14 @@ pub trait Sink {
 
     /// Ends the clip pushed last.
     fn pop_clip(&mut self);
+
+    /// Fades the items that follow, as one group, by `mask` drawn through
+    /// `transform`, within any clip or mask already pushed, until the
+    /// matching [`pop_mask`](Self::pop_mask).
+    fn push_mask(&mut self, transform: Affine, mask: Mask);
+
+    /// Ends the mask pushed last.
+    fn pop_mask(&mut self);
 }
 
 /// The shape a clip keeps drawing within, in its own space.
