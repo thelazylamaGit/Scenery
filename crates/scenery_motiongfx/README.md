@@ -25,11 +25,13 @@ The index reserves playback storage during compilation.
 Labels keep their font size and strokes keep their width. `.look(..)` uses
 a tick's presence, level and spacing to style it with `TickLook`; `.density`
 can select spacing-based presence instead of timed density fades. Ticks
-moving past the plot's edge show by position, not time: their labels and
-marks are masked to the plot widened by half a tick spacing, feathered along
-the axis by `.edge_feather(..)` (48 canvas units by default, or a hard clip
-at 0), so a view looks the same however it was reached. Ticks become
-inactive at zero presence or once past the mask's reach.
+moving past the plot's edge show by position, not time: `.plot_edge(..)`
+fades them over a band past the edge (`PlotEdge::Fade`, 16 canvas units by
+default) or shows them through a window, the plot widened by half a tick
+spacing and feathered along the axis (`PlotEdge::Window`), as a scrolling
+price chart does,
+so a view looks the same however it was reached. Ticks become inactive at
+zero presence.
 See [retained chart measurements](../../docs/chart-retained-performance.md).
 Fixed `Plot` and
 `Axis` parts retain their existing construction path.

@@ -3,16 +3,13 @@ mod axis;
 mod follow;
 pub use follow::{ChartFollowError, Follow};
 mod series;
-use super::animated_chart::{
-    DEFAULT_EDGE_FEATHER, validated_feather,
-};
 use super::chart_view::{
     ChartView, ChartViewHandle, Domains, FitData, TickRounding, Zoom,
 };
 use super::{
     AnimatedPlot, Color, Component, Group, Handle, Legend,
-    LegendHandle, Model2d, NodeId, Object, Plot, Point, Rect, Side,
-    Size, TextStyle, scale::PlotScale,
+    LegendHandle, Model2d, NodeId, Object, Plot, PlotEdge, Point,
+    Rect, Side, Size, TextStyle, scale::PlotScale,
 };
 use crate::{Input, Property, SignalId, computed};
 use axis::AxisContext;
@@ -67,7 +64,7 @@ struct Config<M: Model2d> {
     fit_y: bool,
     labels: TextStyle<M>,
     grid: Option<Color>,
-    edge_feather: f64,
+    plot_edge: PlotEdge,
     legend: Option<Legend<M>>,
 }
 impl<M: Model2d> LineChart<Linear, Linear, M> {
@@ -92,7 +89,7 @@ impl<M: Model2d> LineChart<Linear, Linear, M> {
                 fit_y: false,
                 labels: TextStyle::new().font_size(16.0),
                 grid: None,
-                edge_feather: DEFAULT_EDGE_FEATHER,
+                plot_edge: PlotEdge::default(),
                 legend: None,
             },
             x: ChartAxis::linear(),
@@ -163,18 +160,17 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> LineChart<X, Y, M> {
         self.config.grid = color.into();
         self
     }
-    /// How far both axes' tick labels and marks fade as the view moves
-    /// them past the plot's edge, in canvas units: the width of a soft
-    /// band along the axis, [`DEFAULT_EDGE_FEATHER`] by default, or a hard
-    /// cut with 0. An axis's own
-    /// [`edge_feather`](ChartAxis::edge_feather) overrides it.
+    /// How both axes' tick labels and marks leave as the view moves them
+    /// past the plot's edge: [`PlotEdge::Fade`] over 16 canvas units by
+    /// default, or [`PlotEdge::Window`]. An axis's own
+    /// [`plot_edge`](ChartAxis::plot_edge) overrides it.
     ///
     /// # Panics
     ///
-    /// If `width` is negative or not finite.
+    /// If its width is negative or not finite.
     #[track_caller]
-    pub fn edge_feather(mut self, width: f64) -> Self {
-        self.config.edge_feather = validated_feather(width);
+    pub fn plot_edge(mut self, edge: PlotEdge) -> Self {
+        self.config.plot_edge = edge.validated();
         self
     }
     /// Both axes' tick label style; an axis's own
@@ -350,7 +346,7 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
             bounds,
             labels: &config.labels,
             grid: config.grid,
-            edge_feather: config.edge_feather,
+            plot_edge: config.plot_edge,
         };
         x_axis.insert(
             scene,

@@ -85,8 +85,6 @@ fn build_animation() -> CompiledScene {
             .position((-60.0, -60.0))
             .opacity(0.0)
             .grid(GRID)
-            // Tick labels fade out over this many units past the plot.
-            .edge_feather(48.0)
             .labels(&labels)
             .x(ChartAxis::time().spacing(120.0).label_gap(18.0))
             .y(ChartAxis::linear()

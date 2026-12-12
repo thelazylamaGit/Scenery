@@ -774,8 +774,9 @@ time anything fits, not for every chart.
 
 ## Plot edges by position (2026-12-12)
 
-Superseded by [Plot edges by mask](#plot-edges-by-mask-2026-12-12):
-the position fade below became a feathered mask.
+Revised by [Plot edges by mask](#plot-edges-by-mask-2026-12-12): the
+position fade stays the default, over 16 units, and `Clip` became a
+feathered `Window`.
 
 Ticks used to enter and leave the plot by time: an exit fade was planned to
 finish as the tick crossed the edge, an entry fade to start once it was in.
@@ -830,64 +831,40 @@ elsewhere is the edge fade and the ticks in the band past each edge.
 
 ## Plot edges by mask (2026-12-12)
 
-Supersedes the position fade above. Ticks still show by where they are, but
-the fade past the edge is now a render operation, not a per-tick opacity.
-An axis's labels group, and its tick marks in a group of their own, carry a
-feathered [mask](render.md#masks-2026-12-12): `Axis::window`, the plot
-widened along the axis by half a tick spacing and unbounded across it,
-softened along the axis only (x feathers left and right, y top and bottom)
-by `edge_feather`. A label whose tick is on the edge is whole at rest, and a
-label part-way out fades across its width instead of all at once, which a
-per-tick opacity couldn't do. `edge_feather(0.0)` is the plain clip path
-with no layers. Grid lines stay hard-clipped to the plot.
+With feathered masks in the renderer ([render.md](render.md#masks-2026-12-12)),
+the chart briefly replaced the position fade with a mask on the labels and
+marks: the plot widened by half a tick spacing, feathered along the axis.
+That was reverted as the default, for two reasons seen on the city chart:
 
-The setting is `LineChart::edge_feather`, a default both axes take, and
-`ChartAxis::edge_feather` overrides it for one axis, resolved in
-`ChartAxis::insert` like `grid`. `AnimatedAxis::edge_feather` takes the
-resolved value. `PlotEdge`, `AnimatedAxis::plot_edge` and
-`LineChart::plot_edge` are gone, and so is `PlotEdge::presence` in the
-per-frame update: presence is the timed spacing fade alone, 1 at the edge.
+- A view at rest showed parts of labels for ticks outside the domain (29 Dec
+  and 06 Apr around a Jan–Apr view). A pixel window can't keep a label on
+  the edge whole and hide one just past it, since both straddle the edge;
+  only the tick's position can tell them apart.
+- Ticks are planned as far out as a label can show through the window, a
+  spacing and half the feather, against the fade's 16 units: axis sampling
+  cost 14–18% more instructions, the line chart 3–4% (callgrind, against
+  b26a9ab's chart code).
 
-Ticks are planned within one spacing and half the feather past each edge:
-the window's half spacing, the outer half of the soft band, and a label's
-half-width, which is under half a spacing or neighbouring labels would
-overlap. So a label is out of the mask before its node goes. The brief
-asked for half a spacing, the whole feather and a spacing; that counts the
-feather twice and a spacing more than a label needs, and measured 23–27%
-more axis sampling against 14–18% for this reach. Crossing the reach is a
-step in a tick's span, which sets its nodes inactive (tested by painting:
-past the reach, a tick's mark and grid line aren't drawn). Ticks added or
-dropped as spacing changes keep their timed fade. The widened scale still
-chooses the ticks.
+That matches common practice: D3, Vega and Highcharts show ticks for the
+visible domain only and let edge labels overhang the plot, and cross-fade
+ticks that come and go. Clipping the axis to a window is the scrolling
+price chart's look, where the axis is a viewport onto a longer series.
 
-The default feather, 48 canvas units, was picked by eye on the city chart,
-rendered full size on the CPU mid-zoom. At 0 a label crossing the edge is
-sliced; at 32 the cut still reads as a cut on its 55-unit date labels; at 48
-it reads as a fade. Wider dims a resting edge label: a label centred on an
-edge tick ends about 20 units inside the window there, which keeps 98% at
-48 but 94% at 64.
+So `PlotEdge` keeps both. `Fade(width)` stays the default, narrowed from
+24 to 16 units so a tick just past the edge at rest is faint or gone.
+`Window(feather)` replaces `Clip(padding)`: labels and marks show through
+the plot widened by half a tick spacing (enough for a label on the edge),
+feathered along the axis only, and `Window(0.0)` is the hard clip, painted
+without layers. Its reach is a spacing and half the feather: the window's
+half spacing, the band's outer half, and a label's half-width, which is
+under half a spacing or labels would overlap. `ChartAxis::plot_edge`
+overrides the chart's for one axis, resolved like `grid`. Grid lines stay
+clipped to the plot either way. The window's extent across the axis came
+down from 1e9 to 1e5 units, since the wgpu backend evaluates a soft edge in
+f32.
 
-The window's extent across the axis came down from 1e9 to 1e5 units: the
-wgpu backend evaluates the mask's soft edge in f32, and the far edges still
-clear any label.
-
-Measured with `scripts/callgrind/ab.sh edge-feather-tight HEAD scripts/callgrind/charts …`
-against the commit before, whose chart code is b26a9ab's (instructions,
-after vs before; the brief's wider reach in brackets):
-
-| Case | Change |
-|---|---|
-| compile: static, zoom, density | +3.0%, +17.7%, +18.2% (+6.2%, +22.8%, +23.5%) |
-| compile: many retained | +11.5% (+22.2%) |
-| forward: zoom, density, many retained | +14.8%, +17.8%, +14.0% (+26.2%, +27.2%, +26.5%) |
-| hold: zoom, density, many retained | +3.4%, +3.2%, +0.9% |
-| seek: zoom, density | +16.2%, +16.7% (+23.0%, +23.0%) |
-| line chart: forward, seek | +3.2%, +4.0% (+7.4%, +8.2%) |
-
-The cost is ticks: the old fade had gone by 24 units past the edge, and a
-masked label shows until it's half a spacing and half the feather out, so
-about one more tick per edge is created, positioned and styled. The
-per-frame position fade itself is gone. Painting is unchanged in the frame
-harness (circles, no axes; −0.0005%). What the masks cost to draw is in
-[render.md](render.md#masks-2026-12-12): about as much as a gradient
-overlay over the same strip.
+Against the chart code before the masks (`scripts/callgrind/ab.sh
+edge-window HEAD~1 scripts/callgrind/charts …`), the narrower default fade
+plans fewer ticks past the edge: 0.2–0.75% fewer instructions compiling,
+sampling and seeking the zoom and density axes and the line chart, and no
+change elsewhere.
