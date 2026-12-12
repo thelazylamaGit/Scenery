@@ -50,6 +50,7 @@ fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     scene.set_background(BACKGROUND);
     let points = data();
+    let data_x = points[0].x..points[points.len() - 1].x;
 
     // The camera: animating its domains moves every part below.
     let initial = ChartView::new(0.0..60.0, 0.0..110.0);
@@ -150,10 +151,12 @@ fn build_animation() -> CompiledScene {
                 .ease(ease::cubic::ease_in_out),
         ]),
         wait(ms(500)),
-        // A smooth zoom pulls back mid-way to show where it's going.
+        // A smooth zoom pulls back mid-way to show where it's going,
+        // kept over the data as a LineChart's zoom keeps itself.
         view.x_domain()
             .smooth()
-            .to(peak.x - 30.0..240.0)
+            .within(data_x.clone())
+            .to(peak.x - 30.0..data_x.end)
             .over(ms(2200))
             .ease(ease::sine::ease_in_out),
         wait(ms(500)),
