@@ -1,6 +1,6 @@
 //! What every object has, whatever its kind: a transform, an opacity and
-//! whether it is active; and what any object may have: a clip or a
-//! gradient.
+//! whether it is active; and what any object may have: a clip, a mask or
+//! a gradient.
 
 use core::mem;
 
@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use kurbo::Affine;
 use peniko::Gradient;
+use scenery_render::Mask;
 
 use super::{NodeId, World};
 use crate::{Clip, ClipPath, Transform};
@@ -191,6 +192,62 @@ impl World {
         match clip {
             Some(clip) => self.clip_paths.insert(id.index, clip),
             None => self.clip_paths.remove(id.index),
+        }
+    }
+
+    /// `id`'s mask, if it has one, in its own space: y up, with its
+    /// position at the origin.
+    pub fn mask(&self, id: impl Into<NodeId>) -> Option<&Mask> {
+        let id = id.into();
+        self.row(id)?;
+        self.masks.get(id.index)
+    }
+
+    /// `id`'s mask, mutably, if it has one. Marks it changed.
+    #[inline]
+    pub fn mask_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut Mask> {
+        let id = id.into();
+        self.row(id)?;
+        self.masks.get_mut(id.index)
+    }
+
+    /// Fades what `id` and everything under it draw, as one group, by
+    /// `mask` in `id`'s own space (y up, with its position at the origin),
+    /// or lifts it with `None`. Returns the mask it replaces. The mask
+    /// moves, turns and scales with the node, and applies within the
+    /// node's clips.
+    ///
+    /// # Panics
+    ///
+    /// If `id` has been removed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use kurbo::Rect;
+    /// use scenery_2d::{Feather, Group, Mask, World};
+    ///
+    /// let mut world = World::new();
+    /// let window = world.add(Group);
+    /// let mask = Mask::rect(Rect::new(0.0, 0.0, 400.0, 100.0))
+    ///     .feather(Feather::xy(48.0, 0.0));
+    /// world.set_mask(window, Some(mask));
+    /// assert_eq!(world.mask(window), Some(&mask));
+    /// ```
+    #[track_caller]
+    pub fn set_mask(
+        &mut self,
+        id: impl Into<NodeId>,
+        mask: Option<Mask>,
+    ) -> Option<Mask> {
+        let id = id.into();
+        self.existing_row(id, "masking");
+        match mask {
+            Some(mask) => self.masks.insert(id.index, mask),
+            None => self.masks.remove(id.index),
         }
     }
 

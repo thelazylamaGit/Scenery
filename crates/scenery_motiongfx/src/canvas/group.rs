@@ -2,11 +2,11 @@
 use std::sync::Arc;
 
 use motiongfx::field_path::field::UntypedField;
-use motiongfx::prelude::{SubjectSource, ThreadSafe};
+use motiongfx::prelude::{Interpolation, SubjectSource, ThreadSafe};
 
 use super::{BezPath, Handle, Model2d, Node2d, Object, Rect, Spawn};
 use crate::{Field, Input, Scene, Target, World, WorldObject};
-use scenery_2d::{Clip, ClipPath, NodeId};
+use scenery_2d::{Clip, ClipPath, Feather, Mask, NodeId};
 
 /// The 2D world a scene's model holds.
 type Canvas = scenery_2d::World;
@@ -176,6 +176,60 @@ impl<M: Model2d> Object<Group, M> {
     }
 }
 
+impl<M: Model2d> Object<Group, M> {
+    /// Fade the group's children, as one group, by `mask` in the group's
+    /// own space (y up, its position at the origin): fully shown inside
+    /// its rectangle, hidden outside, fading across its feather. It moves,
+    /// turns and scales with the group, and applies within the group's
+    /// clip. Animate its rectangle, feather, expansion and opacity with
+    /// [`mask_rect`](Handle::mask_rect),
+    /// [`mask_feather`](Handle::mask_feather),
+    /// [`mask_expansion`](Handle::mask_expansion) and
+    /// [`mask_opacity`](Handle::mask_opacity), for a soft wipe or window.
+    ///
+    /// ```
+    /// use motiongfx::prelude::s;
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// let mut scene = Scene::new();
+    /// // A wipe whose edge softens over 32 units, left to right.
+    /// let wipe = scene.add(Group::new().mask(
+    ///     Mask::rect(Rect::new(-200.0, -100.0, -200.0, 100.0))
+    ///         .feather(Feather::xy(32.0, 0.0)),
+    /// ));
+    /// let mut compiled = scene.compile([wipe
+    ///     .mask_rect()
+    ///     .to(Rect::new(-200.0, -100.0, 200.0, 100.0))
+    ///     .over(s(1))]);
+    /// compiled.sample(s(1));
+    /// assert_eq!(compiled[wipe.mask_rect()].width(), 400.0);
+    /// ```
+    pub fn mask(mut self, mask: Mask) -> Self {
+        self.on_insert(
+            motiongfx::path!(Mask.rect).field.untyped(),
+            move |scene: &mut Scene<M>, group| {
+                scene
+                    .model_mut()
+                    .canvas_mut()
+                    .set_mask(group.id, Some(mask));
+            },
+        );
+        self
+    }
+}
+
+/// The interpolation marker for `scenery_render`'s mask types, which the
+/// orphan rule requires since neither the trait nor the types are this
+/// crate's.
+enum MaskInterp {}
+
+impl Interpolation<MaskInterp> for Feather {
+    fn interp(a: &Self, b: &Self, t: f32) -> Self {
+        let t = f64::from(t);
+        Feather::xy(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+    }
+}
+
 /// `id`'s clip, made if it has none yet: a clip's fields may be set in
 /// any order.
 fn clip_of(canvas: &mut Canvas, id: NodeId) -> &mut Clip {
@@ -199,6 +253,41 @@ impl Handle<Group> {
     pub fn clip_radius(
         self,
     ) -> Target<NodeId, Clip, f64, fields::clip_radius::Marker> {
+        Target::new(self.id.into())
+    }
+
+    /// The mask's rectangle, in the group's own space. Only a group built
+    /// with [`mask`](Object::mask) has one to animate.
+    pub fn mask_rect(
+        self,
+    ) -> Target<NodeId, Mask, Rect, fields::mask_rect::Marker> {
+        Target::new(self.id.into())
+    }
+
+    /// How far the mask's edges soften. Only a group built with
+    /// [`mask`](Object::mask) has one to animate.
+    pub fn mask_feather(
+        self,
+    ) -> Target<NodeId, Mask, Feather, fields::mask_feather::Marker>
+    {
+        Target::new(self.id.into())
+    }
+
+    /// How far the mask's edges move out from its rectangle (in, if
+    /// negative). Only a group built with [`mask`](Object::mask) has one
+    /// to animate.
+    pub fn mask_expansion(
+        self,
+    ) -> Target<NodeId, Mask, f64, fields::mask_expansion::Marker>
+    {
+        Target::new(self.id.into())
+    }
+
+    /// How much of the group shows inside the mask, 0 to 1. Only a group
+    /// built with [`mask`](Object::mask) has one to animate.
+    pub fn mask_opacity(
+        self,
+    ) -> Target<NodeId, Mask, f64, fields::mask_opacity::Marker> {
         Target::new(self.id.into())
     }
 
@@ -231,6 +320,21 @@ impl<M: Model2d> WorldObject<NodeId, M> for Clip {
     }
 }
 
+/// A node's mask, which only some nodes have.
+impl<M: Model2d> WorldObject<NodeId, M> for Mask {
+    #[inline]
+    fn get(world: &World<M>, id: NodeId) -> Option<&Self> {
+        world.model().canvas().mask(id)
+    }
+    #[inline]
+    fn get_mut(
+        world: &mut World<M>,
+        id: NodeId,
+    ) -> Option<&mut Self> {
+        world.model_mut().canvas_mut().mask_mut(id)
+    }
+}
+
 /// A node's clip path, which only some nodes have.
 impl<M: Model2d> WorldObject<NodeId, M> for ClipPath {
     #[inline]
@@ -247,14 +351,56 @@ impl<M: Model2d> WorldObject<NodeId, M> for ClipPath {
 }
 
 /// The animatable fields of [`Group`]s beyond every node's: a group's
-/// kind holds no data, and its clips are stored apart.
+/// kind holds no data, and its clips and mask are stored apart.
 pub mod fields {
-    use super::{Arc, BezPath, Clip, ClipPath, Rect};
+    use super::{Arc, BezPath, Clip, ClipPath, Feather, Mask, Rect};
     crate::canvas::node::markers!(Clip;
         clip: Rect => new(Clip.rect);
         clip_radius: f64 => new(Clip.radius);
     );
+    crate::canvas::node::markers!(Mask;
+        mask_rect: Rect => new(Mask.rect);
+        mask_feather: Feather => new(Mask.feather);
+        mask_expansion: f64 => new(Mask.expansion);
+        mask_opacity: f64 => new(Mask.opacity);
+    );
     crate::canvas::node::markers!(ClipPath;
         clip_path: Arc<BezPath> => discrete(ClipPath.path);
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use motiongfx::prelude::s;
+
+    use crate::canvas::prelude::*;
+
+    #[test]
+    fn a_masks_feather_and_opacity_animate() {
+        let mut scene = Scene::new();
+        let group = scene.add(
+            Group::new()
+                .mask(Mask::rect(Rect::new(0.0, 0.0, 100.0, 50.0))),
+        );
+        let mut compiled = scene.compile([all([
+            group
+                .mask_feather()
+                .to(Feather::xy(40.0, 20.0))
+                .over(s(1)),
+            group.mask_opacity().to(0.0).over(s(1)),
+        ])]);
+        compiled.sample(s(1));
+        assert_eq!(
+            compiled[group.mask_feather()],
+            Feather::xy(40.0, 20.0)
+        );
+        assert_eq!(compiled[group.mask_opacity()], 0.0);
+        let mask = compiled
+            .model()
+            .canvas()
+            .mask(group)
+            .copied()
+            .expect("the group has a mask");
+        assert_eq!(mask.rect, Rect::new(0.0, 0.0, 100.0, 50.0));
+    }
 }

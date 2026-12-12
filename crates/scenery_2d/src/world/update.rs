@@ -57,6 +57,7 @@ impl World {
             || self.kinds.any_changed()
             || self.clips.is_changed()
             || self.clip_paths.is_changed()
+            || self.masks.is_changed()
             || self.gradients.is_changed()
     }
 
@@ -68,6 +69,7 @@ impl World {
         self.kinds.clear_changes();
         self.clips.clear_changes();
         self.clip_paths.clear_changes();
+        self.masks.clear_changes();
         self.gradients.clear_changes();
     }
 

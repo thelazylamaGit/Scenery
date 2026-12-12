@@ -1,5 +1,5 @@
-//! [`Clips`]: the clips around each object, opened and closed as painting
-//! walks the drawing order.
+//! [`Clips`]: the clips and masks around each object, opened and closed
+//! as painting walks the drawing order.
 
 use kurbo::Affine;
 use scenery_render::{ClipShape, Sink};
@@ -9,16 +9,17 @@ use crate::World;
 use crate::clip::Area;
 use crate::world::ClipSpan;
 
-/// The world's clips for one frame, and those open around the object
-/// being painted. Kept by the painter for its allocations.
+/// The world's clips and masks for one frame, and those open around the
+/// object being painted. Kept by the painter for its allocations.
 #[derive(Debug, Default)]
 pub(super) struct Clips {
     /// Every clip, ordered by where it starts.
     spans: Vec<ClipSpan>,
     /// The next of `spans` to reach.
     next: usize,
-    /// Where each open clip ends, innermost last.
-    open: Vec<usize>,
+    /// Where each open clip or mask ends, and whether it's a mask,
+    /// innermost last.
+    open: Vec<(usize, bool)>,
 }
 
 impl Clips {
@@ -39,12 +40,26 @@ impl Clips {
         screen: Affine,
         sink: &mut impl Sink,
     ) {
-        if self.spans.is_empty() {
-            return;
+        if !self.spans.is_empty() {
+            self.walk(position, screen, sink);
         }
-        while self.open.last().is_some_and(|&end| end <= position) {
+    }
+
+    /// [`reach`](Self::reach) once the world has clips or masks: out of
+    /// line, so painting a world with none keeps the per-object loop as
+    /// small as it was without them.
+    #[inline(never)]
+    fn walk(
+        &mut self,
+        position: usize,
+        screen: Affine,
+        sink: &mut impl Sink,
+    ) {
+        while let Some(&(end, mask)) = self.open.last()
+            && end <= position
+        {
             self.open.pop();
-            sink.pop_clip();
+            close(mask, sink);
         }
         while let Some(span) = self.spans.get(self.next)
             && span.positions.start <= position
@@ -65,16 +80,29 @@ impl Clips {
                             ClipShape::Path(path),
                         );
                     }
+                    Area::Mask(mask) => sink.push_mask(world, *mask),
                 }
-                self.open.push(span.positions.end);
+                self.open.push((
+                    span.positions.end,
+                    matches!(span.area, Area::Mask(_)),
+                ));
             }
         }
     }
 
-    /// Closes every clip still open, at the end of a frame.
+    /// Closes every clip and mask still open, at the end of a frame.
     pub fn finish(&mut self, sink: &mut impl Sink) {
-        for _ in self.open.drain(..) {
-            sink.pop_clip();
+        while let Some((_, mask)) = self.open.pop() {
+            close(mask, sink);
         }
+    }
+}
+
+/// Closes a mask if `mask`, otherwise a clip.
+fn close(mask: bool, sink: &mut impl Sink) {
+    if mask {
+        sink.pop_mask();
+    } else {
+        sink.pop_clip();
     }
 }

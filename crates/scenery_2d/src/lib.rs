@@ -44,6 +44,8 @@ pub use kinds::{
     Rectangle, Selection, Text, TipShape, Triangle, Trim, anchor,
 };
 pub use paint::Painter;
+/// The mask type [`World::set_mask`] takes, from `scenery_render`.
+pub use scenery_render::{Feather, Mask};
 /// Text shaping and layout, whose types [`Text`] uses.
 pub use scenery_text;
 pub use storage::Id;

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use kurbo::{BezPath, Rect, RoundedRect};
+use scenery_render::Mask;
 
 /// Limits what a node and everything under it draw to a rectangle, with
 /// round corners if `radius` isn't zero, in the node's own space: y up,
@@ -61,11 +62,23 @@ impl ClipPath {
     }
 }
 
-/// A node's clip as painting pushes it.
+/// A node's clip or mask as painting pushes it.
 #[derive(Clone, Debug)]
 pub(crate) enum Area {
     /// In the y-down space the node's world transform maps from.
     RoundedRect(RoundedRect),
     /// In the node's own y-up space.
     Path(Arc<BezPath>),
+    /// In the y-down space the node's world transform maps from.
+    Mask(Mask),
+}
+
+/// `mask`, given in a node's own y-up space, in the y-down space the
+/// node's world transform maps from, for painting.
+pub(crate) fn mask_y_down(mask: &Mask) -> Mask {
+    let Rect { x0, y0, x1, y1 } = mask.rect;
+    Mask {
+        rect: Rect::new(x0, -y1, x1, -y0),
+        ..*mask
+    }
 }

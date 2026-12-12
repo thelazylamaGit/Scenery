@@ -240,8 +240,18 @@ circle 48, triangle 72, path 72 bytes). A clip's corners can be rounded
 (`Clip::radius`), and clip paths (`World::set_clip_path`) are a third
 set: CSS keeps `clip-path` apart from `overflow` and `border-radius`, and
 a node with both is drawn within their intersection, the painter
-opening a span for each. Shadows, blur and layout are to follow
-([charts.md](charts.md)).
+opening a span for each. Masks (`World::set_mask`, 2026-12-12) are a
+fourth set, of `scenery_render::Mask` in the node's own space: the painter
+opens a mask's span after the node's clips, through `push_mask`/
+`pop_mask`, and its open stack records which kind each span is so it
+closes the right one. Like clips, a world with no mask does no per-node
+lookup: spans come from iterating the sets. The walk that opens and closes
+spans is out of line, behind an emptiness check, so painting a world with
+neither keeps the per-object loop as compact as before: painting 1,000
+circles for 60 frames (`scripts/callgrind/frame`) measured 0.26% more
+instructions with it inlined and 1.06% fewer out of line, both from how
+the loop compiles rather than from work done. Shadows, blur and layout are
+to follow ([charts.md](charts.md)).
 
 ### Custom kinds
 

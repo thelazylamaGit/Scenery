@@ -8,8 +8,8 @@ use scenery_render::{ClipShape, DisplayList, Fill, Item};
 
 use super::*;
 use crate::{
-    Camera, Circle, Clip, ClipPath, Group, Line, LineTip, NodeId,
-    Path, Rectangle, Transform, Triangle, World,
+    Camera, Circle, Clip, ClipPath, Feather, Group, Line, LineTip,
+    Mask, NodeId, Path, Rectangle, Transform, Triangle, World,
 };
 
 const VIEW: View = View {
@@ -33,6 +33,8 @@ fn kinds(world: &World) -> Vec<&'static str> {
             Item::Path { .. } => "path",
             Item::PushClip { .. } => "push_clip",
             Item::PopClip => "pop_clip",
+            Item::PushMask { .. } => "push_mask",
+            Item::PopMask => "pop_mask",
             _ => "other",
         })
         .collect()
@@ -345,6 +347,89 @@ fn a_clip_opens_around_its_subtree_and_nests() {
     );
     world.update();
     assert_eq!(kinds(&world), ["circle", "circle", "circle"]);
+}
+
+#[test]
+fn a_mask_brackets_its_subtree_inside_its_nodes_clip() {
+    let mut world = World::new();
+    let outer = world.add(Group);
+    world.set_mask(
+        outer,
+        Some(
+            Mask::rect(kurbo::Rect::new(0.0, 0.0, 50.0, 50.0))
+                .feather(8.0),
+        ),
+    );
+    world.set_clip(
+        outer,
+        Some(Clip::new(kurbo::Rect::new(0.0, 0.0, 40.0, 40.0))),
+    );
+    world.add_to(outer, Circle::new(1.0));
+    let inner = world.add_to(outer, Group);
+    world.set_mask(
+        inner,
+        Some(
+            Mask::rect(kurbo::Rect::new(0.0, 0.0, 5.0, 5.0))
+                .inverted(),
+        ),
+    );
+    world.add_to(inner, Circle::new(1.0));
+    let after = world.add(Circle::new(1.0));
+    world.update();
+    assert_eq!(
+        kinds(&world),
+        [
+            "push_clip",
+            "push_mask",
+            "circle",
+            "push_mask",
+            "circle",
+            "pop_mask",
+            "pop_mask",
+            "pop_clip",
+            "circle",
+        ]
+    );
+    // One left open at the end of the frame is closed as a mask.
+    world.set_clip(outer, None);
+    world.set_mask(inner, None);
+    world.remove(after);
+    world.update();
+    assert_eq!(
+        kinds(&world),
+        ["push_mask", "circle", "circle", "pop_mask"]
+    );
+}
+
+#[test]
+fn a_mask_is_placed_in_its_nodes_own_space() {
+    let mut world = World::new();
+    let group = world.add(Group.position((10.0, 20.0)).scale(2.0));
+    // 5 units right and 3 up of the group, scaled by 2, soft along x.
+    let mask = Mask::rect(kurbo::Rect::new(0.0, 0.0, 5.0, 3.0))
+        .feather(Feather::xy(2.0, 0.0));
+    world.set_mask(group, Some(mask));
+    world.add_to(group, Circle::new(1.0));
+    world.update();
+    let list = paint(&world);
+    let Some(Item::PushMask {
+        transform,
+        mask: painted,
+    }) = list.items().next()
+    else {
+        panic!("a mask first");
+    };
+    assert_eq!(painted.feather, mask.feather);
+    let on_screen = transform.transform_rect_bbox(painted.rect);
+    assert_eq!(
+        on_screen,
+        kurbo::Rect::new(
+            ORIGIN.x + 10.0,
+            ORIGIN.y - 20.0 - 6.0,
+            ORIGIN.x + 20.0,
+            ORIGIN.y - 20.0
+        )
+    );
 }
 
 #[test]
