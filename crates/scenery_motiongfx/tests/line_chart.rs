@@ -153,6 +153,76 @@ fn a_tip_leaving_the_plot_shrinks_out_with_its_line() {
 }
 
 #[test]
+fn an_animated_tip_keeps_its_place_on_the_line_and_its_room_in_the_clip()
+ {
+    let mut scene = Scene::new();
+    // x = 50 lands 2 units past the right edge, as above.
+    let chart = scene.add(
+        LineChart::new(
+            LineSeries::new(observations())
+                .stroke(Color::WHITE, 2.0)
+                .end_tip(Tip::circle(4.0)),
+        )
+        .size((800.0, 400.0))
+        .x(ChartAxis::linear().domain(0.0..49.875))
+        .y(ChartAxis::linear().domain(0.0..60.0))
+        .reveal(50.0),
+    );
+    let tip = chart.series[0].tips[1].unwrap();
+    let group = scene.model().parent(tip).unwrap();
+    // A ring under the tip, for a ripple.
+    let ring = scene.add_to(
+        tip,
+        Circle::new(4.0)
+            .stroke(Color::WHITE, 1.0)
+            .position((3.0, 0.0)),
+    );
+    let mut compiled = scene.compile([
+        all([tip.scale().to(2.0), tip.opacity().to(0.5)])
+            .over(ms(1000))
+            .ease(ease::linear),
+        all([ring.scale().to(3.0), ring.opacity().to(0.0)])
+            .over(ms(1000))
+            .ease(ease::linear),
+    ]);
+    let past = -400.0 + 50.0 / 49.875 * 800.0 - 400.0;
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    for (time, scale) in [(1000, 2.0), (500, 1.5), (0, 1.0)] {
+        compiled.sample(ms(time));
+        // The chart still places the tip; the timeline sizes and fades it.
+        let transform = *compiled.model().transform(tip).unwrap();
+        assert!(near(transform.position.x, 400.0 + past));
+        assert!(near(transform.scale, scale), "at {time} ms");
+        // Its room past the edge grows with it: five units of reach at
+        // scale 1, less the two its centre is past the edge.
+        let rect = compiled.model().clip(group).unwrap().rect;
+        assert!(
+            near(rect.x1, 400.0 + 5.0 * scale - past),
+            "at {time} ms: {rect:?}"
+        );
+    }
+    compiled.sample(ms(1000));
+    assert_eq!(compiled.model().opacity(tip), Some(&0.5));
+    // The ring is the tip's child, so it moves, turns and scales with it,
+    // and animates on its own.
+    assert_eq!(compiled.model().parent(ring), Some(tip.id()));
+    let on_canvas =
+        |id| compiled.model().world_transform(id).unwrap();
+    let expected = on_canvas(tip.id())
+        * kurbo::Affine::translate((3.0, 0.0))
+        * kurbo::Affine::scale(compiled[ring.scale()]);
+    let actual = on_canvas(ring.id().into());
+    for (a, b) in
+        actual.as_coeffs().into_iter().zip(expected.as_coeffs())
+    {
+        assert!(near(a, b), "{actual:?} vs {expected:?}");
+    }
+    compiled.sample(ms(2000));
+    assert_eq!(compiled[ring.scale()], 3.0);
+    assert_eq!(compiled[ring.opacity()], 0.0);
+}
+
+#[test]
 fn zoom_bakes_after_direct_view_animation_and_reproduces_backward_seeks()
  {
     let mut scene = Scene::new();

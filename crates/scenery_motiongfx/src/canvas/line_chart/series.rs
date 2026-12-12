@@ -4,7 +4,8 @@ use crate::canvas::{
     LegendEntry, Model2d, NodeId, Path, Point, Rect, Spawn, Tip,
     Triangle, animated_chart::SeriesTips, scale::PlotScale,
 };
-use crate::{Computed, World};
+use crate::canvas::{Transform, node::fields};
+use crate::{Computed, Target, World};
 use kurbo::BezPath;
 use scenery_2d::TipShape;
 use scenery_chart::{Curve, SeriesSampler};
@@ -199,9 +200,9 @@ pub struct LineSeriesHandle {
     pub line: Handle<Path>,
     /// The filled area, only allocated when configured.
     pub area: Option<Handle<Path>>,
-    /// The tip objects at the line's start and end, only allocated when
-    /// configured: a circle, triangle or chevron, which the chart moves.
-    pub tips: [Option<NodeId>; 2],
+    /// The tips at the line's start and end, only allocated when
+    /// configured.
+    pub tips: [Option<SeriesTip>; 2],
     /// Metadata for generated or custom legends.
     pub legend: LegendEntry,
     pub(super) samples: SeriesSampler,
@@ -226,6 +227,73 @@ impl LineSeriesHandle {
                 .point_at(x)
                 .expect("series point queries must be finite")
         })
+    }
+}
+
+/// A series' tip: a circle, triangle or chevron that the chart keeps on
+/// the line's end, turned along it. Animate how it looks; where it is and
+/// which way it faces are the chart's.
+///
+/// Objects added under it, such as a ring for a ripple, move and turn
+/// with it.
+///
+/// # Examples
+///
+/// ```
+/// use motiongfx::prelude::ms;
+/// use scenery_motiongfx::canvas::prelude::*;
+///
+/// let data = [(0.0, 2.0), (10.0, 5.0)].map(Point::from);
+/// let mut scene = Scene::new();
+/// let chart = scene.add(LineChart::new(
+///     LineSeries::new(data).end_tip(Tip::circle(4.0)),
+/// ));
+/// let tip = chart.series[0].tips[1].expect("the series has an end tip");
+/// // A ring on the tip that grows and fades: a ripple.
+/// let ring = scene.add_to(
+///     tip,
+///     Circle::new(4.0).fill(Color::TRANSPARENT).stroke(Color::WHITE, 1.5),
+/// );
+/// scene.compile([all([
+///     tip.scale().to(1.5).over(ms(200)),
+///     ring.scale().to(3.0).over(ms(600)),
+///     ring.opacity().to(0.0).over(ms(600)),
+/// ])]);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SeriesTip {
+    id: NodeId,
+}
+
+impl SeriesTip {
+    /// The tip's ID in the world.
+    #[must_use]
+    pub fn id(self) -> NodeId {
+        self.id
+    }
+    /// Its uniform scale; 1 is the size it was built with.
+    pub fn scale(
+        self,
+    ) -> Target<NodeId, Transform, f64, fields::scale::Marker> {
+        Target::new(self.id)
+    }
+    /// 0 (invisible) to 1 (opaque); objects under it are multiplied by it.
+    pub fn opacity(
+        self,
+    ) -> Target<NodeId, f64, f64, fields::opacity::Marker> {
+        Target::new(self.id)
+    }
+    /// Whether the tip, and everything under it, is in the scene.
+    pub fn active(
+        self,
+    ) -> Target<NodeId, bool, bool, fields::active::Marker> {
+        Target::new(self.id)
+    }
+}
+
+impl From<SeriesTip> for NodeId {
+    fn from(tip: SeriesTip) -> Self {
+        tip.id
     }
 }
 
@@ -357,6 +425,7 @@ impl LineSeries {
                         group: group.id().into(),
                         bounds,
                         ends: [0, 1].map(|i| ends[i].zip(reaches[i])),
+                        half_width: self.width / 2.0,
                     },
                 );
                 line
@@ -371,7 +440,7 @@ impl LineSeries {
         LineSeriesHandle {
             line,
             area,
-            tips: ends,
+            tips: ends.map(|end| end.map(|id| SeriesTip { id })),
             samples,
             legend: LegendEntry::line(
                 self.name,

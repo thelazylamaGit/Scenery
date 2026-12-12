@@ -157,7 +157,7 @@ pub use legend::{
 pub use line::Line;
 pub use line_chart::{
     ChartAxis, ChartFollowError, Follow, IntoLineSeries, LineChart,
-    LineChartHandle, LineSeries, LineSeriesHandle,
+    LineChartHandle, LineSeries, LineSeriesHandle, SeriesTip,
 };
 pub use node::{Fillable, Filled, Strokable, Transformable};
 pub use object::{Object, Spawn};

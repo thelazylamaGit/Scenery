@@ -923,3 +923,18 @@ segment, rather than halving, cost 31 points, and checking the data's
 order every frame (`Series::new`) another 14, so a tip now checks the data
 only when it is past the window. Copying the prefix through a reused
 buffer or into a fresh `Arc` each frame cost more, not less.
+
+**Animating tips.** `LineSeriesHandle::tips` are `SeriesTip` handles
+offering only what the chart leaves alone: scale, opacity and whether the
+tip is active. Position and rotation are the binding's, so a handle that
+animated them would be overwritten every frame. The binding owns each
+tip's whole transform, so a timeline animating its scale makes the binding
+run again after it, keeping the scale and replacing the position: while a
+tip's scale animates with the view still, that costs one binding run a
+frame. The clip's room for a tip is its reach at its current scale, but
+never less than half the line's width, the line's end under it; that's one
+multiply in a binding that already holds the transform. An effect around a
+tip, such as a ripple, is an object added under it (`scene.add_to(tip,
+..)`), which moves and turns with it and animates on its own; the clip
+makes no room for it, so near the plot's edge it is cut there, as anything
+leaving the plot is.

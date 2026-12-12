@@ -119,9 +119,10 @@ where
     /// off the plot.
     ///
     /// The line and its tips belong in `tips.group`, whose clip this keeps
-    /// as the plot grown by each tip's reach less how far its centre is
-    /// from that edge: a tip on the edge is whole, and one leaving shrinks
-    /// out with the line, which only shows past the edge under it.
+    /// as the plot grown by each tip's reach, at its current scale, less
+    /// how far its centre is from that edge: a tip on the edge is whole,
+    /// and one leaving shrinks out with the line, which only shows past
+    /// the edge under it.
     #[track_caller]
     pub(crate) fn bind_tipped_line(
         &self,
@@ -138,6 +139,7 @@ where
             group,
             bounds,
             ends,
+            half_width,
         } = tips;
         let mut lines = Lines::new(curve);
         let mut targets = vec![
@@ -205,6 +207,10 @@ where
                         .expect("chart tip exists");
                     transform.position = position;
                     transform.rotation = facing.y.atan2(facing.x);
+                    // An animated scale resizes the tip, but not the
+                    // line's end under it.
+                    let reach = (reach * transform.scale.abs())
+                        .max(half_width);
                     clip = grown(clip, bounds, position, reach);
                 }
                 canvas
@@ -216,13 +222,15 @@ where
     }
 }
 
-/// A tipped series' group, the plot it is clipped to, and its tips:
-/// each object and how far it reaches from its centre.
+/// A tipped series' group, the plot it is clipped to, its tips (each
+/// object and how far it reaches from its centre at scale 1), and half
+/// its line's width.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SeriesTips {
     pub group: NodeId,
     pub bounds: Rect,
     pub ends: [Option<(NodeId, f64)>; 2],
+    pub half_width: f64,
 }
 
 /// `clip` grown so a tip centred at `centre`, reaching `reach`, shows

@@ -16,7 +16,9 @@ use axis::AxisContext;
 pub use axis::ChartAxis;
 use scenery_2d::Insert;
 use scenery_chart::Linear;
-pub use series::{IntoLineSeries, LineSeries, LineSeriesHandle};
+pub use series::{
+    IntoLineSeries, LineSeries, LineSeriesHandle, SeriesTip,
+};
 use std::{ops::Range, sync::Arc};
 /// A multi-series Cartesian line chart, assembled from public plot and axis tools.
 ///
