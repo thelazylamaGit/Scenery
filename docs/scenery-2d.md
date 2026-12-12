@@ -405,12 +405,20 @@ Decided by them:
   when the order is rebuilt (seeking across 1k of 10k lifetimes +13% on a
   flat scene with no groups) and saves building a frame for every group on
   every painted frame (painting 10k nested −28%).
-- **Line tips are a style of the line**, as Figma's line ends, Motion
+- **Tips are a style of the line or path**, as Figma's line ends, Motion
   Canvas arrows and SVG markers are: `Line::new(a, b).end_tip(
-  LineTip::triangle(12.0, 0.8))` stores `start_tip` and `end_tip:
-  Option<LineTip>`, a shape (circle, triangle, chevron) and a size. A tip
-  is drawn in the line's stroke colour and opacity; a chevron is stroked
-  with the line's width, caps and joins. So animating the line's colour
+  Tip::triangle(12.0, 0.8))` stores `start_tip` and `end_tip:
+  Option<Box<Tip>>`, a shape (circle, triangle, chevron) and a size. A tip
+  is drawn in the stroke's colour and opacity; a chevron is stroked
+  with the stroke's width, caps and joins. A path's tips sit on its drawn
+  part's ends, facing along the chord from each tip's back edge to its
+  point, and its stroke (not its fill) stops at their back edges; both
+  are worked out when the path is retrimmed, so a still path costs
+  nothing more. Tips are boxed because most lines have none: inline, two
+  `Option<Tip>`s were 64 of a line's 176 bytes; boxed, a line is 128 and
+  a path 88 (from 72). A sparse node set, as clips use, was considered:
+  tips belong to two kinds, not to every node, and boxing keeps them in
+  the kind, where builders and field paths reach them. So animating the line's colour
   animates its arrowheads. Tips have no colour, transform, opacity or
   outline of their own: a colour override was tried, but `None` meaning
   "the line's colour" made animating it from unset need resolving

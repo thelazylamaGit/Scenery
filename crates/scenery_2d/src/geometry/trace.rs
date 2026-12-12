@@ -4,7 +4,7 @@
 
 use kurbo::{
     self, BezPath, Line, ParamCurve, ParamCurveArclen, PathEl,
-    PathSeg, Shape,
+    PathSeg, Point, Shape,
 };
 
 use crate::Trim;
@@ -75,6 +75,76 @@ pub(crate) fn trace_range(
         result.push(sub.as_path_el());
     }
     result
+}
+
+/// A path's segments with their lengths, for finding points at a
+/// distance along it.
+pub(crate) struct Measured {
+    segments: Vec<PathSeg>,
+    lengths: Vec<f64>,
+    total: f64,
+}
+
+impl Measured {
+    /// `path` measured, or `None` if it has no segments.
+    pub fn new(path: &BezPath) -> Option<Self> {
+        let segments: Vec<PathSeg> = path.segments().collect();
+        if segments.is_empty() {
+            return None;
+        }
+        let lengths: Vec<f64> = segments
+            .iter()
+            .map(|seg| seg.arclen(ARC_ACCURACY))
+            .collect();
+        let total = lengths.iter().sum();
+        Some(Self {
+            segments,
+            lengths,
+            total,
+        })
+    }
+
+    /// The path's length.
+    pub fn total(&self) -> f64 {
+        self.total
+    }
+
+    /// The path's first point.
+    pub fn start(&self) -> Point {
+        self.segments[0].start()
+    }
+
+    /// The path's last point.
+    pub fn end(&self) -> Point {
+        self.segments[self.segments.len() - 1].end()
+    }
+
+    /// The direction the path leaves its start in, and the one it
+    /// arrives at its end in: each first segment's chord, enough for a
+    /// tip with no length to face.
+    pub fn end_chords(&self) -> (kurbo::Vec2, kurbo::Vec2) {
+        let first = self.segments[0];
+        let last = self.segments[self.segments.len() - 1];
+        (first.end() - first.start(), last.end() - last.start())
+    }
+
+    /// The point `distance` along the path, clamped to its ends.
+    pub fn point_at(&self, distance: f64) -> Point {
+        let mut remaining = distance.max(0.0);
+        for (seg, &length) in self.segments.iter().zip(&self.lengths)
+        {
+            if remaining <= length {
+                let t = if length > 0.0 {
+                    seg.inv_arclen(remaining, ARC_ACCURACY)
+                } else {
+                    0.0
+                };
+                return seg.eval(t);
+            }
+            remaining -= length;
+        }
+        self.end()
+    }
 }
 
 /// A point on a path: a segment's index, and how far along it (0 to 1).

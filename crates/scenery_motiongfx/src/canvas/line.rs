@@ -1,5 +1,5 @@
 //! [`Line`]: straight lines, optionally dashed, trimmed or with tips.
-use super::{LineTip, Model2d, Node2d, Object, Point, Spawn};
+use super::{Model2d, Node2d, Object, Point, Spawn, Tip};
 use crate::Input;
 use std::sync::Arc;
 
@@ -32,13 +32,13 @@ impl Line {
 impl<M: Model2d> Object<Line, M> {
     /// Draw `tip` at the start, in the line's colour, pointing away from
     /// the line; the line stops where the tip begins.
-    pub fn start_tip(mut self, tip: LineTip) -> Self {
-        self.state_mut().kind.start_tip = Some(tip);
+    pub fn start_tip(mut self, tip: Tip) -> Self {
+        self.state_mut().kind.start_tip = Some(Box::new(tip));
         self
     }
     /// Draw `tip` at the end; see [`start_tip`](Self::start_tip).
-    pub fn end_tip(mut self, tip: LineTip) -> Self {
-        self.state_mut().kind.end_tip = Some(tip);
+    pub fn end_tip(mut self, tip: Tip) -> Self {
+        self.state_mut().kind.end_tip = Some(Box::new(tip));
         self
     }
 }

@@ -8,6 +8,7 @@ mod line;
 mod path;
 mod rectangle;
 mod text;
+mod tip;
 mod triangle;
 
 pub use camera::Camera;
@@ -15,10 +16,11 @@ pub(crate) use camera::view_transform;
 pub use chevron::Chevron;
 pub use circle::Circle;
 pub use group::Group;
-pub use line::{Line, LineTip, TipShape};
+pub use line::Line;
 pub use path::{Path, Trim};
 pub use rectangle::{Rectangle, anchor};
 pub use text::{Selection, Text};
+pub use tip::{Tip, TipShape};
 pub use triangle::Triangle;
 
 use crate::storage::Table;
@@ -174,15 +176,17 @@ mod tests {
     #[test]
     fn rows_stay_small() {
         // Paint only some shapes have, such as gradients, lives in the
-        // world's node sets rather than here.
+        // world's node sets rather than here; tips, which only lines and
+        // paths have, are boxed.
         assert_eq!(
             [
                 size_of::<Rectangle>(),
                 size_of::<Circle>(),
                 size_of::<Triangle>(),
                 size_of::<Path>(),
+                size_of::<Line>(),
             ],
-            [88, 48, 72, 72]
+            [88, 48, 72, 88, 128]
         );
     }
 }

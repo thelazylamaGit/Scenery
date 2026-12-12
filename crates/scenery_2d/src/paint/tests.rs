@@ -8,8 +8,8 @@ use scenery_render::{ClipShape, DisplayList, Fill, Item};
 
 use super::*;
 use crate::{
-    Camera, Circle, Clip, ClipPath, Feather, Group, Line, LineTip,
-    Mask, NodeId, Path, Rectangle, Transform, Triangle, World,
+    Camera, Circle, Clip, ClipPath, Feather, Group, Line, Mask,
+    NodeId, Path, Rectangle, Tip, Transform, Triangle, World,
 };
 
 const VIEW: View = View {
@@ -58,7 +58,7 @@ fn a_line_stops_at_its_tips_back_edges() {
     let mut world = World::new();
     let line = world.add(
         Line::new((0.0, 0.0), (60.0, 0.0))
-            .end_tip(LineTip::triangle(10.0, 1.0)),
+            .end_tip(Tip::triangle(10.0, 1.0)),
     );
     world.update();
     assert_eq!(kinds(&world), ["segment", "outline"]);
@@ -66,8 +66,8 @@ fn a_line_stops_at_its_tips_back_edges() {
 
     // A dot covers its radius; an open chevron covers nothing, so the
     // line runs to its point.
-    world[line].end_tip = Some(LineTip::circle(4.0));
-    world[line].start_tip = Some(LineTip::chevron(8.0, 1.0));
+    world[line].end_tip = Some(Box::new(Tip::circle(4.0)));
+    world[line].start_tip = Some(Box::new(Tip::chevron(8.0, 1.0)));
     world.update();
     assert_eq!(kinds(&world), ["segment", "outline", "circle"]);
     assert_eq!(shaft(&world), (ORIGIN, ORIGIN + (56.0, 0.0)));
@@ -79,13 +79,124 @@ fn a_line_stops_at_its_tips_back_edges() {
     assert_eq!(shaft(&world).1, ORIGIN + (60.0, 0.0));
 }
 
+/// The pixel bounds of each path and outline painted, in order.
+fn bounds(world: &World) -> Vec<(&'static str, kurbo::Rect)> {
+    paint(world)
+        .items()
+        .filter_map(|item| match item {
+            Item::Path {
+                transform,
+                geometry,
+                ..
+            } => Some((
+                "path",
+                (transform * &**geometry).bounding_box(),
+            )),
+            Item::Outline {
+                transform,
+                elements,
+                ..
+            } => {
+                let path =
+                    kurbo::BezPath::from_vec(elements.to_vec());
+                Some(("outline", (transform * path).bounding_box()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `a` and `b` within a millionth of a pixel on every edge.
+fn near(a: kurbo::Rect, b: kurbo::Rect) -> bool {
+    [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1]
+        .iter()
+        .all(|d| d.abs() < 1e-6)
+}
+
+#[test]
+fn a_paths_tips_follow_its_drawn_end() {
+    let mut world = World::new();
+    let path = world.add(
+        Path::new(kurbo::BezPath::from_vec(vec![
+            kurbo::PathEl::MoveTo((0.0, 0.0).into()),
+            kurbo::PathEl::LineTo((60.0, 0.0).into()),
+        ]))
+        .end_tip(Tip::triangle(10.0, 1.0)),
+    );
+    world.update();
+    let drawn = bounds(&world);
+    assert_eq!(drawn.len(), 2);
+    // The stroke stops at the arrowhead's back edge, which ends the line.
+    assert!(near(
+        drawn[0].1,
+        kurbo::Rect::new(100.0, 50.0, 150.0, 50.0)
+    ));
+    assert!((drawn[1].1.x1 - 160.0).abs() < 1e-9);
+    assert!((drawn[1].1.x0 - 150.0).abs() < 1e-9);
+
+    // Drawn halfway on, the tip moves with the end.
+    world[path].end = 0.5;
+    world.update();
+    let drawn = bounds(&world);
+    assert!(near(
+        drawn[0].1,
+        kurbo::Rect::new(100.0, 50.0, 120.0, 50.0)
+    ));
+    assert!((drawn[1].1.x1 - 130.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_paths_tips_face_along_it() {
+    let mut world = World::new();
+    // Straight up (y up), so the head points up the screen.
+    world.add(
+        Path::new(kurbo::BezPath::from_vec(vec![
+            kurbo::PathEl::MoveTo((0.0, 0.0).into()),
+            kurbo::PathEl::LineTo((0.0, 40.0).into()),
+        ]))
+        .start_tip(Tip::triangle(10.0, 1.0))
+        .end_tip(Tip::triangle(10.0, 1.0)),
+    );
+    world.update();
+    let drawn = bounds(&world);
+    assert_eq!(drawn.len(), 3);
+    let (start, end) = (drawn[1].1, drawn[2].1);
+    assert!(
+        (start.y1 - 50.0).abs() < 1e-9
+            && (start.y0 - 40.0).abs() < 1e-9
+    );
+    assert!(
+        (end.y0 - 10.0).abs() < 1e-9 && (end.y1 - 20.0).abs() < 1e-9
+    );
+    assert!(near(
+        drawn[0].1,
+        kurbo::Rect::new(100.0, 20.0, 100.0, 40.0)
+    ));
+}
+
+#[test]
+fn a_filled_paths_fill_covers_what_its_tips_cut_from_the_stroke() {
+    let mut world = World::new();
+    world.add(
+        Path::new(kurbo::BezPath::from_vec(vec![
+            kurbo::PathEl::MoveTo((0.0, 0.0).into()),
+            kurbo::PathEl::LineTo((60.0, 0.0).into()),
+            kurbo::PathEl::LineTo((60.0, 20.0).into()),
+        ]))
+        .fill(Color::WHITE)
+        .end_tip(Tip::circle(4.0)),
+    );
+    world.update();
+    assert_eq!(kinds(&world), ["path", "path", "circle"]);
+}
+
 #[test]
 fn tips_that_do_not_fit_shrink_together() {
     let mut world = World::new();
     world.add(
         Line::new((0.0, 0.0), (10.0, 0.0))
-            .start_tip(LineTip::triangle(10.0, 1.0))
-            .end_tip(LineTip::triangle(10.0, 1.0)),
+            .start_tip(Tip::triangle(10.0, 1.0))
+            .end_tip(Tip::triangle(10.0, 1.0)),
     );
     world.update();
     // 20 units of tips on a 10-unit line: each drawn at half size, meeting
@@ -98,7 +209,7 @@ fn a_reused_painter_rebuilds_a_reshaped_tip() {
     let mut world = World::new();
     let line = world.add(
         Line::new((0.0, 0.0), (60.0, 0.0))
-            .end_tip(LineTip::rounded_triangle(10.0, 1.0, 1.0)),
+            .end_tip(Tip::rounded_triangle(10.0, 1.0, 1.0)),
     );
     world.update();
     let mut painter = Painter::default();
@@ -142,8 +253,8 @@ fn tips_are_styled_by_their_line() {
     let line = world.add(
         Line::new((0.0, 0.0), (60.0, 0.0))
             .stroke(blue, 3.0)
-            .start_tip(LineTip::circle(4.0))
-            .end_tip(LineTip::chevron(8.0, 1.0)),
+            .start_tip(Tip::circle(4.0))
+            .end_tip(Tip::chevron(8.0, 1.0)),
     );
     *world.opacity_mut(line).unwrap() = 0.5;
     world.update();

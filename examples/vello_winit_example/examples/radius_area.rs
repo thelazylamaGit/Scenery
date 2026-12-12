@@ -7,8 +7,8 @@ use std::f64::consts::{FRAC_PI_3, PI};
 
 use motiongfx::prelude::{ease, ms, s};
 use scenery_motiongfx::canvas::{
-    Circle, Color, CompiledScene, Line, LineTip, Scene, Text,
-    TextAlign, TextStyle,
+    Circle, Color, CompiledScene, Line, Scene, Text, TextAlign,
+    TextStyle, Tip,
 };
 use scenery_motiongfx::{signal, wait};
 use vello_winit_example::Window;
@@ -34,10 +34,8 @@ fn build_animation() -> CompiledScene {
         Line::new((0.0, 0.0), radius.map(|r| (r * SCALE, 0.0)))
             .line_dash([20.0, 20.0])
             // Tips are drawn in the line's colour.
-            .start_tip(LineTip::rounded_triangle(
-                24.0, FRAC_PI_3, 2.0,
-            ))
-            .end_tip(LineTip::rounded_triangle(24.0, FRAC_PI_3, 2.0))
+            .start_tip(Tip::rounded_triangle(24.0, FRAC_PI_3, 2.0))
+            .end_tip(Tip::rounded_triangle(24.0, FRAC_PI_3, 2.0))
             .end_offset(8.0)
             .stroke(INK, 8.0),
     );

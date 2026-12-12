@@ -5,7 +5,7 @@ type TriangleKind = scenery_2d::Triangle;
 
 /// A filled arrowhead facing +x, with its apex at its position. Create one
 /// with [`Triangle::new`]. In the world it is a [`scenery_2d::Triangle`];
-/// a line's tips are [`LineTip`](super::LineTip)s instead.
+/// a line's tips are [`Tip`](super::Tip)s instead.
 #[derive(Debug)]
 pub enum Triangle {}
 

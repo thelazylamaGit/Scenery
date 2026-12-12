@@ -5,7 +5,7 @@ use peniko::Color;
 
 /// An open arrowhead, two strokes meeting at a tip that points along its
 /// node's +x axis. Scale also scales its stroke. A line's own arrowheads
-/// are a [`LineTip`](crate::LineTip).
+/// are a [`Tip`](crate::Tip).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chevron {
     /// Distance from the tip to the open ends, in canvas units.

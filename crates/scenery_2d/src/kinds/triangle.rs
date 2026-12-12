@@ -5,7 +5,7 @@ use peniko::Color;
 
 /// A filled triangle pointing along its node's +x axis, its tip at the
 /// node's position: an arrowhead, or any pointed shape. Scale also scales
-/// its stroke. A line's own arrowheads are a [`LineTip`](crate::LineTip).
+/// its stroke. A line's own arrowheads are a [`Tip`](crate::Tip).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Triangle {
     /// Distance from the tip to the back edge, in canvas units.

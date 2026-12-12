@@ -5,6 +5,8 @@ use std::sync::Arc;
 use kurbo::{BezPath, Cap, Join};
 use peniko::Color;
 
+use super::Tip;
+
 /// A curve in its node's space (y up), stroked, filled or both, drawn
 /// from `start` to `end` of its length, measured as
 /// [`trim_by`](Self::trim_by) says: animate `end` from 0 to 1 to draw it
@@ -12,7 +14,10 @@ use peniko::Color;
 /// straight line back to its start. The geometry
 /// is shared, so cloning a path or replacing it with the same `Arc` is
 /// cheap, and the painter reuses its trimmed copy until either changes.
-/// Scale also scales its stroke.
+/// Scale also scales its stroke and tips.
+///
+/// Its [`Tip`]s sit on the drawn part's ends, facing along the curve, so
+/// they follow `start` and `end` as the path is drawn on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Path {
     /// The curve.
@@ -33,6 +38,11 @@ pub struct Path {
     pub line_cap: Cap,
     /// How corners are drawn.
     pub line_join: Join,
+    /// The shape drawn at the drawn part's start, pointing back past it.
+    /// Boxed, since most paths have none.
+    pub start_tip: Option<Box<Tip>>,
+    /// The shape drawn at the drawn part's end, pointing on past it.
+    pub end_tip: Option<Box<Tip>>,
 }
 
 impl Path {
@@ -49,6 +59,8 @@ impl Path {
             stroke_width: 1.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
+            start_tip: None,
+            end_tip: None,
         }
     }
 
@@ -64,6 +76,24 @@ impl Path {
         Self {
             stroke: color,
             stroke_width: width,
+            ..self
+        }
+    }
+
+    /// With `tip` drawn at the start.
+    #[must_use]
+    pub fn start_tip(self, tip: Tip) -> Self {
+        Self {
+            start_tip: Some(Box::new(tip)),
+            ..self
+        }
+    }
+
+    /// With `tip` drawn at the end.
+    #[must_use]
+    pub fn end_tip(self, tip: Tip) -> Self {
+        Self {
+            end_tip: Some(Box::new(tip)),
             ..self
         }
     }

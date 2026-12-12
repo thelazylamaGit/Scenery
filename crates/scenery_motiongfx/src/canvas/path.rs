@@ -2,7 +2,7 @@
 //! gradually.
 use super::{
     BezPath, Handle, Model2d, Node2d, Object, Point, Size, Spawn,
-    Trim, Vec2,
+    Tip, Trim, Vec2,
 };
 use crate::{Input, Scene};
 use std::sync::Arc;
@@ -100,6 +100,22 @@ impl Path {
             },
         );
         object
+    }
+}
+
+impl<M: Model2d> Object<Path, M> {
+    /// Draw `tip` at the drawn part's start, in the path's stroke colour,
+    /// pointing back along the curve; the stroke stops where the tip
+    /// begins. It follows the start as the path is drawn on.
+    pub fn start_tip(mut self, tip: Tip) -> Self {
+        self.state_mut().kind.start_tip = Some(Box::new(tip));
+        self
+    }
+    /// Draw `tip` at the drawn part's end; see
+    /// [`start_tip`](Self::start_tip).
+    pub fn end_tip(mut self, tip: Tip) -> Self {
+        self.state_mut().kind.end_tip = Some(Box::new(tip));
+        self
     }
 }
 

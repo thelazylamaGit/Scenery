@@ -40,8 +40,8 @@ mod world;
 pub use clip::{Clip, ClipPath};
 pub use insert::{Insert, Placed};
 pub use kinds::{
-    Camera, Chevron, Circle, Group, Kind, Line, LineTip, Path,
-    Rectangle, Selection, Text, TipShape, Triangle, Trim, anchor,
+    Camera, Chevron, Circle, Group, Kind, Line, Path, Rectangle,
+    Selection, Text, Tip, TipShape, Triangle, Trim, anchor,
 };
 pub use paint::Painter;
 /// The mask type [`World::set_mask`] takes, from `scenery_render`.

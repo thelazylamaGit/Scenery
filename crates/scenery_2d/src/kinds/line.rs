@@ -5,6 +5,8 @@ use std::sync::Arc;
 use kurbo::{Cap, Join, Point};
 use peniko::Color;
 
+use super::Tip;
+
 /// A straight stroke between two points of its node's space (y up). Its
 /// node's transform moves the points; the stroke width and tips keep
 /// their size.
@@ -12,13 +14,13 @@ use peniko::Color;
 /// # Examples
 ///
 /// ```
-/// use scenery_2d::{Line, LineTip, World};
+/// use scenery_2d::{Line, Tip, World};
 ///
 /// let mut world = World::new();
 /// let arrow = world.add(
 ///     Line::new((0.0, 0.0), (100.0, 0.0))
 ///         .stroke(peniko::Color::WHITE, 2.0)
-///         .end_tip(LineTip::triangle(12.0, 0.8)),
+///         .end_tip(Tip::triangle(12.0, 0.8)),
 /// );
 /// // Tips are part of the line, so they animate through it.
 /// if let Some(head) = &mut world[arrow].end_tip {
@@ -49,84 +51,11 @@ pub struct Line {
     pub start_offset: f64,
     /// Distance trimmed from the end, in canvas units.
     pub end_offset: f64,
-    /// The shape drawn at `start`, pointing back past it.
-    pub start_tip: Option<LineTip>,
+    /// The shape drawn at `start`, pointing back past it. Boxed, since
+    /// most lines have none.
+    pub start_tip: Option<Box<Tip>>,
     /// The shape drawn at `end`, pointing on past it.
-    pub end_tip: Option<LineTip>,
-}
-
-/// A shape drawn at one end of a [`Line`], pointing outwards along it.
-/// Drawn as part of the line: in its stroke colour and opacity, and a
-/// chevron with its stroke width, caps and joins. The line stops at the
-/// tip's back edge (at a chevron's point, since a chevron is open); when
-/// the tips don't fit on a short line, both shrink together.
-///
-/// For a head styled apart from its line, add a
-/// [`Triangle`](crate::Triangle) as a child of the line, and an
-/// [`end_offset`](Line::end_offset) to stop the line at it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LineTip {
-    /// What is drawn.
-    pub shape: TipShape,
-    /// How far the tip reaches back from the line's end: a triangle's or
-    /// chevron's length, a circle's radius. Canvas units.
-    pub size: f64,
-}
-
-/// What a [`LineTip`] draws.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum TipShape {
-    /// A dot centred on the end.
-    Circle,
-    /// A filled arrowhead with its point on the end.
-    Triangle {
-        /// The angle between its sides at the point, in radians: between
-        /// zero and pi.
-        angle: f64,
-        /// How round its corners are, in canvas units; 0 for sharp.
-        radius: f64,
-    },
-    /// An open arrowhead, two strokes meeting at its point on the end.
-    Chevron {
-        /// The angle between its strokes, in radians: between zero and
-        /// pi.
-        angle: f64,
-    },
-}
-
-impl LineTip {
-    /// A dot of `radius`.
-    #[must_use]
-    pub fn circle(radius: f64) -> Self {
-        Self::new(TipShape::Circle, radius)
-    }
-
-    /// A filled arrowhead `size` long, opening at `angle` radians.
-    #[must_use]
-    pub fn triangle(size: f64, angle: f64) -> Self {
-        Self::new(TipShape::Triangle { angle, radius: 0.0 }, size)
-    }
-
-    /// A filled arrowhead `size` long, opening at `angle` radians, with
-    /// corners rounded by `radius`.
-    #[must_use]
-    pub fn rounded_triangle(
-        size: f64,
-        angle: f64,
-        radius: f64,
-    ) -> Self {
-        Self::new(TipShape::Triangle { angle, radius }, size)
-    }
-
-    /// An open arrowhead `size` long, opening at `angle` radians.
-    #[must_use]
-    pub fn chevron(size: f64, angle: f64) -> Self {
-        Self::new(TipShape::Chevron { angle }, size)
-    }
-
-    fn new(shape: TipShape, size: f64) -> Self {
-        Self { shape, size }
-    }
+    pub end_tip: Option<Box<Tip>>,
 }
 
 impl Line {
@@ -165,18 +94,18 @@ impl Line {
 
     /// With `tip` drawn at the start.
     #[must_use]
-    pub fn start_tip(self, tip: LineTip) -> Self {
+    pub fn start_tip(self, tip: Tip) -> Self {
         Self {
-            start_tip: Some(tip),
+            start_tip: Some(Box::new(tip)),
             ..self
         }
     }
 
     /// With `tip` drawn at the end.
     #[must_use]
-    pub fn end_tip(self, tip: LineTip) -> Self {
+    pub fn end_tip(self, tip: Tip) -> Self {
         Self {
-            end_tip: Some(tip),
+            end_tip: Some(Box::new(tip)),
             ..self
         }
     }

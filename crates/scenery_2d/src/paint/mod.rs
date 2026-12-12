@@ -9,6 +9,7 @@ mod line;
 mod path;
 mod shapes;
 mod text;
+mod tip;
 
 use scenery_render::{Sink, View};
 

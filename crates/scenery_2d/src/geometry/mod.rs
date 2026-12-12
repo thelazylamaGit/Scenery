@@ -4,5 +4,5 @@
 mod trace;
 mod wedge;
 
-pub(crate) use trace::trace_range;
+pub(crate) use trace::{Measured, trace_range};
 pub(crate) use wedge::{Geometry, rounded, vertices};
