@@ -4,6 +4,7 @@ mod active_ticks;
 use active_ticks::ActiveTicks;
 
 use std::{
+    collections::HashMap,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -1171,18 +1172,37 @@ where
                 .last()
                 .map_or(0.0, |(time, _)| time.as_secs_f64());
             let mut tracks: Vec<Track> = Vec::new();
-            let mut previous = Vec::new();
+            // The tracks for each value, and the sample each was last
+            // selected in: one lookup a tick rather than a scan.
+            let mut by_value: HashMap<u64, Vec<usize>> =
+                HashMap::new();
+            let mut selected_in: Vec<usize> = Vec::new();
+            let mut previous: Vec<usize> = Vec::new();
+            let mut current = Vec::new();
             let mut ticks = Vec::new();
             let mut texts = Vec::new();
             let fade = fade.min(duration / 4.0);
             let mut previous_scale: Option<&S> = None;
-            let reach =
-                |scale: &S| edge.reach(spacing(scale, axis.count));
-            for (time, scale) in &samples {
+            let reaches = |scale: &S, value: f64| {
+                let reach = edge.reach(spacing(scale, axis.count));
+                in_reach(scale, value, margin, reach)
+            };
+            let start_at = |time: &Duration| {
+                if time.is_zero() {
+                    f64::NEG_INFINITY
+                } else {
+                    time.as_secs_f64()
+                }
+            };
+            for (sample, (time, scale)) in samples.iter().enumerate()
+            {
                 // Ticks reaching past the edges, at the step the plot's
                 // own span takes, so marks can show there.
-                let (wide, count) =
-                    widened(scale, axis.count, reach(scale));
+                let (wide, count) = widened(
+                    scale,
+                    axis.count,
+                    edge.reach(spacing(scale, axis.count)),
+                );
                 wide.ticks(count, &mut ticks);
                 let level = ticks
                     .windows(2)
@@ -1197,78 +1217,64 @@ where
                     |f| f(&wide, &ticks),
                 );
                 wide.tick_labels(count, &format, &ticks, &mut texts);
-                let mut current = Vec::new();
+                current.clear();
                 for (&value, text) in ticks.iter().zip(&texts) {
                     if text.is_empty()
-                        || !in_reach(
-                            scale,
-                            value,
-                            margin,
-                            reach(scale),
-                        )
+                        || !reaches(scale, value)
                         || filter.as_ref().is_some_and(|f| !f(value))
                     {
                         continue;
                     }
-                    let index = tracks
+                    // `+ 0.0` keys -0 with 0, which compare equal.
+                    let same = by_value
+                        .entry((value + 0.0).to_bits())
+                        .or_default();
+                    let index = if let Some(&index) = same
                         .iter()
-                        .position(|t| {
-                            t.value == value
-                                && t.label.as_ref() == text
-                        })
-                        .unwrap_or_else(|| {
-                            tracks.push(Track {
-                                value,
-                                label: text.as_str().into(),
-                                level,
-                                spans: Vec::new(),
-                                grid: None,
-                                mark: None,
-                                text: None,
-                            });
-                            tracks.len() - 1
+                        .find(|&&i| tracks[i].label.as_ref() == text)
+                    {
+                        index
+                    } else {
+                        tracks.push(Track {
+                            value,
+                            label: text.as_str().into(),
+                            level,
+                            spans: Vec::new(),
+                            grid: None,
+                            mark: None,
+                            text: None,
                         });
-                    tracks[index].level =
-                        tracks[index].level.max(level);
-                    if !previous.contains(&index) {
+                        selected_in.push(usize::MAX);
+                        same.push(tracks.len() - 1);
+                        tracks.len() - 1
+                    };
+                    let track = &mut tracks[index];
+                    track.level = track.level.max(level);
+                    if sample == 0 || selected_in[index] != sample - 1
+                    {
                         // Reaching the plot shows by position; a tick
                         // added by a spacing change fades in.
-                        let entering = previous_scale.is_some_and(
-                            |previous: &S| {
-                                !in_reach(
-                                    previous,
-                                    value,
-                                    margin,
-                                    reach(previous),
-                                )
-                            },
-                        );
-                        let start = if time.is_zero() {
-                            f64::NEG_INFINITY
-                        } else {
-                            time.as_secs_f64()
-                        };
-                        tracks[index].spans.push(Span {
-                            start,
+                        let entering =
+                            previous_scale.is_some_and(|previous| {
+                                !reaches(previous, value)
+                            });
+                        track.spans.push(Span {
+                            start: start_at(time),
                             end: f64::INFINITY,
                             fade_in: !entering,
                             fade_out: true,
                         });
                     }
+                    selected_in[index] = sample;
                     current.push(index);
                 }
                 for &index in &previous {
-                    if !current.contains(&index) {
+                    if selected_in[index] != sample {
                         let track = &mut tracks[index];
                         // Leaving past the edge has already hidden it by
                         // position; a tick dropped by a spacing change
                         // fades out.
-                        let leaving = !in_reach(
-                            scale,
-                            track.value,
-                            margin,
-                            reach(scale),
-                        );
+                        let leaving = !reaches(scale, track.value);
                         let span = track
                             .spans
                             .last_mut()
@@ -1277,7 +1283,7 @@ where
                         span.fade_out = !leaving;
                     }
                 }
-                previous = current;
+                std::mem::swap(&mut previous, &mut current);
                 previous_scale = Some(scale);
             }
             let world = compiled.model_mut().canvas_mut();
@@ -1296,19 +1302,10 @@ where
                     track.spans.clear();
                     let mut inside = false;
                     for (time, scale) in &samples {
-                        let visible = in_reach(
-                            scale,
-                            track.value,
-                            margin,
-                            reach(scale),
-                        );
+                        let visible = reaches(scale, track.value);
                         if visible && !inside {
                             track.spans.push(Span {
-                                start: if time.is_zero() {
-                                    f64::NEG_INFINITY
-                                } else {
-                                    time.as_secs_f64()
-                                },
+                                start: start_at(time),
                                 end: f64::INFINITY,
                                 fade_in: false,
                                 fade_out: false,
