@@ -18,6 +18,8 @@ const AXIS: Color = Color::from_rgb8(120, 128, 144);
 const LABEL: Color = Color::from_rgb8(150, 158, 174);
 const LINE: Color = Color::from_rgb8(92, 176, 255);
 const PEAK: Color = Color::from_rgb8(255, 176, 59);
+/// How far past the plot's edge, in canvas units, the peak's label fades.
+const FADE: f64 = 16.0;
 
 /// The plot's size, centred on the chart group's origin.
 const X_RANGE: (f64, f64) = (-500.0, 500.0);
@@ -108,8 +110,8 @@ fn build_animation() -> CompiledScene {
         ),
     );
 
-    // A custom mark: the highest sample, placed by the same plot, so it
-    // moves with the view and leaves under the clip.
+    // A custom mark: the highest sample, placed by the same plot. The
+    // dot is data, so it moves with the view and leaves under the clip.
     let peak = points
         .iter()
         .copied()
@@ -117,20 +119,32 @@ fn build_animation() -> CompiledScene {
         .expect("the data isn't empty");
     scene.add_to(
         data,
-        (
-            Circle::new(6.0)
-                .fill(PEAK)
-                .position(computed(&source, move |plot| {
-                    plot.point(peak.x, peak.y)
-                })),
-            Text::new(format!("peak {:.1}", peak.y))
-                .style(&labels)
-                .fill(PEAK)
-                .align(TextAlign::Center)
-                .position(computed(&source, move |plot| {
-                    plot.point(peak.x, peak.y) + Vec2::new(0.0, 22.0)
-                })),
-        ),
+        Circle::new(6.0)
+            .fill(PEAK)
+            .position(computed(&source, move |plot| {
+                plot.point(peak.x, peak.y)
+            })),
+    );
+    // Its label isn't data, so the clip doesn't cut it: like a tick's,
+    // it fades as the point it marks leaves the plot.
+    let bounds = start.bounds();
+    scene.add_to(
+        chart,
+        Text::new(format!("peak {:.1}", peak.y))
+            .style(&labels)
+            .fill(PEAK)
+            .align(TextAlign::Center)
+            .position(computed(&source, move |plot| {
+                plot.point(peak.x, peak.y) + Vec2::new(0.0, 22.0)
+            }))
+            .opacity(computed(&source, move |plot| {
+                let point = plot.point(peak.x, peak.y);
+                let past = (bounds.x0 - point.x)
+                    .max(point.x - bounds.x1)
+                    .max(bounds.y0 - point.y)
+                    .max(point.y - bounds.y1);
+                1.0 - (past / FADE).clamp(0.0, 1.0)
+            })),
     );
 
     scene.compile([
