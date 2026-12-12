@@ -312,8 +312,9 @@ impl<S: Scale> Axis<S> {
         (low, high): (f64, f64),
         padding: f64,
     ) -> Rect {
-        // Far enough across to never cut a label.
-        const ACROSS: f64 = 1e9;
+        // Far enough across to never cut a label, and near enough that a
+        // mask's soft edge along the axis keeps f32 precision.
+        const ACROSS: f64 = 1e5;
         let (start, end) = (low - padding, high + padding);
         if self.side.horizontal() {
             Rect::new(start, -ACROSS, end, ACROSS)

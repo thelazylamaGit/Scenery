@@ -1,9 +1,10 @@
 //! One axis of a line chart: its scale, range, ticks, labels and grid.
 use crate::Input;
+use crate::canvas::animated_chart::validated_feather;
 use crate::canvas::chart_view::validate_range;
 use crate::canvas::{
-    Axis, Color, Group, Handle, Model2d, Object, PlotEdge, Rect,
-    Side, Text, TextStyle, TickLook, scale::PlotScale,
+    Axis, Color, Group, Handle, Model2d, Object, Rect, Side, Text,
+    TextStyle, TickLook, scale::PlotScale,
 };
 use scenery_chart::{Linear, Log, Pow};
 use std::{ops::Range, time::Duration};
@@ -49,6 +50,8 @@ pub struct ChartAxis<S: PlotScale, M: Model2d = scenery_2d::World> {
     pub(super) end_on_ticks: bool,
     /// `None` to use the chart's grid; `Some(None)` for none.
     grid: Option<Option<Color>>,
+    /// `None` to use the chart's edge feather.
+    edge_feather: Option<f64>,
     labels: Option<TextStyle<M>>,
 }
 
@@ -98,6 +101,7 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
             padding: 0.0,
             end_on_ticks: false,
             grid: None,
+            edge_feather: None,
             labels: None,
         }
     }
@@ -217,8 +221,8 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
     }
 
     /// Half-duration of the fade for ticks added or dropped as their
-    /// spacing changes. Ticks moving past the plot's edge follow the
-    /// chart's [`plot_edge`](super::LineChart::plot_edge) instead.
+    /// spacing changes. Ticks moving past the plot's edge fade by
+    /// position instead, over the [`edge_feather`](Self::edge_feather).
     pub fn fade(mut self, duration: Duration) -> Self {
         self.fade = duration;
         self
@@ -228,6 +232,19 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
     /// instead of the chart's grid.
     pub fn grid(mut self, color: impl Into<Option<Color>>) -> Self {
         self.grid = Some(color.into());
+        self
+    }
+
+    /// How far this axis's tick labels and marks fade along it past the
+    /// plot's edge, in canvas units, instead of the chart's
+    /// [`edge_feather`](super::LineChart::edge_feather); 0 cuts them.
+    ///
+    /// # Panics
+    ///
+    /// If `width` is negative or not finite.
+    #[track_caller]
+    pub fn edge_feather(mut self, width: f64) -> Self {
+        self.edge_feather = Some(validated_feather(width));
         self
     }
 
@@ -328,7 +345,7 @@ pub(super) struct AxisContext<'a, M: Model2d> {
     pub(super) bounds: Rect,
     pub(super) labels: &'a TextStyle<M>,
     pub(super) grid: Option<Color>,
-    pub(super) plot_edge: PlotEdge,
+    pub(super) edge_feather: f64,
 }
 
 impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
@@ -365,7 +382,9 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
             .label_style(labels)
             .fade(self.fade)
             .grid_clip(b)
-            .plot_edge(context.plot_edge)
+            .edge_feather(
+                self.edge_feather.unwrap_or(context.edge_feather),
+            )
             .format_with(move |scale, ticks| {
                 format
                     .clone()

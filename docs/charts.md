@@ -774,6 +774,9 @@ time anything fits, not for every chart.
 
 ## Plot edges by position (2026-12-12)
 
+Superseded by [Plot edges by mask](#plot-edges-by-mask-2026-12-12):
+the position fade below became a feathered mask.
+
 Ticks used to enter and leave the plot by time: an exit fade was planned to
 finish as the tick crossed the edge, an entry fade to start once it was in.
 In the city chart that put two beats in each zoom. Zooming out to the full
@@ -824,3 +827,67 @@ added cost is ticks now positioned and styled where they are (`Scale::map`
 runs about four times as often), about 5,400 instructions a frame for ten
 or so ticks, rather than overhead on the same work. The few percent
 elsewhere is the edge fade and the ticks in the band past each edge.
+
+## Plot edges by mask (2026-12-12)
+
+Supersedes the position fade above. Ticks still show by where they are, but
+the fade past the edge is now a render operation, not a per-tick opacity.
+An axis's labels group, and its tick marks in a group of their own, carry a
+feathered [mask](render.md#masks-2026-12-12): `Axis::window`, the plot
+widened along the axis by half a tick spacing and unbounded across it,
+softened along the axis only (x feathers left and right, y top and bottom)
+by `edge_feather`. A label whose tick is on the edge is whole at rest, and a
+label part-way out fades across its width instead of all at once, which a
+per-tick opacity couldn't do. `edge_feather(0.0)` is the plain clip path
+with no layers. Grid lines stay hard-clipped to the plot.
+
+The setting is `LineChart::edge_feather`, a default both axes take, and
+`ChartAxis::edge_feather` overrides it for one axis, resolved in
+`ChartAxis::insert` like `grid`. `AnimatedAxis::edge_feather` takes the
+resolved value. `PlotEdge`, `AnimatedAxis::plot_edge` and
+`LineChart::plot_edge` are gone, and so is `PlotEdge::presence` in the
+per-frame update: presence is the timed spacing fade alone, 1 at the edge.
+
+Ticks are planned within one spacing and half the feather past each edge:
+the window's half spacing, the outer half of the soft band, and a label's
+half-width, which is under half a spacing or neighbouring labels would
+overlap. So a label is out of the mask before its node goes. The brief
+asked for half a spacing, the whole feather and a spacing; that counts the
+feather twice and a spacing more than a label needs, and measured 23–27%
+more axis sampling against 14–18% for this reach. Crossing the reach is a
+step in a tick's span, which sets its nodes inactive (tested by painting:
+past the reach, a tick's mark and grid line aren't drawn). Ticks added or
+dropped as spacing changes keep their timed fade. The widened scale still
+chooses the ticks.
+
+The default feather, 48 canvas units, was picked by eye on the city chart,
+rendered full size on the CPU mid-zoom. At 0 a label crossing the edge is
+sliced; at 32 the cut still reads as a cut on its 55-unit date labels; at 48
+it reads as a fade. Wider dims a resting edge label: a label centred on an
+edge tick ends about 20 units inside the window there, which keeps 98% at
+48 but 94% at 64.
+
+The window's extent across the axis came down from 1e9 to 1e5 units: the
+wgpu backend evaluates the mask's soft edge in f32, and the far edges still
+clear any label.
+
+Measured with `scripts/callgrind/ab.sh edge-feather-tight HEAD scripts/callgrind/charts …`
+against the commit before, whose chart code is b26a9ab's (instructions,
+after vs before; the brief's wider reach in brackets):
+
+| Case | Change |
+|---|---|
+| compile: static, zoom, density | +3.0%, +17.7%, +18.2% (+6.2%, +22.8%, +23.5%) |
+| compile: many retained | +11.5% (+22.2%) |
+| forward: zoom, density, many retained | +14.8%, +17.8%, +14.0% (+26.2%, +27.2%, +26.5%) |
+| hold: zoom, density, many retained | +3.4%, +3.2%, +0.9% |
+| seek: zoom, density | +16.2%, +16.7% (+23.0%, +23.0%) |
+| line chart: forward, seek | +3.2%, +4.0% (+7.4%, +8.2%) |
+
+The cost is ticks: the old fade had gone by 24 units past the edge, and a
+masked label shows until it's half a spacing and half the feather out, so
+about one more tick per edge is created, positioned and styled. The
+per-frame position fade itself is gone. Painting is unchanged in the frame
+harness (circles, no axes; −0.0005%). What the masks cost to draw is in
+[render.md](render.md#masks-2026-12-12): about as much as a gradient
+overlay over the same strip.
