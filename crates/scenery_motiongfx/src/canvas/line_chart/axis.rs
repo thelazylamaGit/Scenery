@@ -271,9 +271,9 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
     #[track_caller]
     pub(super) fn resolve_side(&mut self, default: Side) {
         let side = *self.side.get_or_insert(default);
-        let horizontal = matches!(default, Side::Bottom | Side::Top);
+        let horizontal = default.horizontal();
         assert!(
-            horizontal == matches!(side, Side::Bottom | Side::Top),
+            horizontal == side.horizontal(),
             "axis side must match its coordinate direction"
         );
     }
@@ -355,7 +355,7 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
         context: &AxisContext<'_, M>,
     ) {
         let side = self.side.expect("the chart resolves each side");
-        let horizontal = matches!(side, Side::Bottom | Side::Top);
+        let horizontal = side.horizontal();
         let b = context.bounds;
         let length = if horizontal { b.width() } else { b.height() };
         let across = if horizontal {
@@ -370,9 +370,10 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
             .grid
             .unwrap_or(context.grid)
             .unwrap_or(Color::TRANSPARENT);
+        let count = self.tick_count(length);
         let format = self.format;
         let axis = Axis::new(initial, side)
-            .ticks((length / self.spacing).max(2.0))
+            .ticks(count)
             .across(across)
             .padding(self.gap)
             .tick_size(self.tick_size)
