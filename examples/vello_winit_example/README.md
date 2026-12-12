@@ -13,6 +13,7 @@ scrubbing controls from `scenery_player`:
 | --- | --- | --- |
 | `nvidia_stock` | Supplied Canvas Commons NVDA scene | `LineChart`, calendar axes, data-coordinate reveal, gradient area, fitted contextual zoom and ordinary view properties |
 | `nvidia_stock_follow` | Same supplied NVDA data | Follow a revealed price tip with view-domain animations, then mix full-history and contextual zooms |
+| `chart_low_level` | A chart from its parts | A registered `ChartView` as the camera, a plot computed from its domains, `Axis::follow` ticks, `Plot::follow` line and area under the plot's clip, and a custom peak mark on the same plot; pans, zooms both axes and smooth-zooms the bare view |
 | `zoom_path` | D3's van Wijk–Nuij zoom | A shared computed `ZoomView` drives camera position and scale from one progress signal |
 | `lissajous` | Lissajous table | Procedural path construction, reactive reference dots, nested timing, one-time grid intro and a looping curve chapter |
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
@@ -36,6 +37,7 @@ cargo run -p vello_winit_example --example camera_zoom
 cargo run -p vello_winit_example --example zoom_path
 cargo run -p vello_winit_example --example nvidia_stock
 cargo run -p vello_winit_example --example nvidia_stock_follow
+cargo run -p vello_winit_example --example chart_low_level
 cargo run -p vello_winit_example --example sine_unit_circle
 cargo run -p vello_winit_example --example bezier_explainer
 cargo run -p vello_winit_example --example radius_area
