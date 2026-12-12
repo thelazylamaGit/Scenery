@@ -1056,30 +1056,27 @@ where
                 for &index in active.indices() {
                     let track = &plan.tracks[index];
                     let was_visible = &mut visible[index];
-                    let mut presence = timed_presence(
+                    let timed = timed_presence(
                         &track.spans,
                         time,
                         plan.duration,
                         fade,
                     );
-                    if presence == 0.0 {
-                        if *was_visible {
-                            track.hide(world);
-                            *was_visible = false;
-                        }
-                        continue;
-                    }
                     let along = scale.map(track.value);
-                    presence *= edge.presence(plot, along);
                     let spacing = (scale
                         .map(track.value + track.level)
                         - along)
                         .abs();
-                    if let Some((hidden, visible)) = density {
-                        presence *= smooth(
-                            (spacing - hidden) / (visible - hidden),
-                        );
-                    }
+                    let density_factor =
+                        density.map_or(1.0, |(hidden, visible)| {
+                            smooth(
+                                (spacing - hidden)
+                                    / (visible - hidden),
+                            )
+                        });
+                    let presence = timed
+                        * edge.presence(plot, along)
+                        * density_factor;
                     if presence == 0.0 {
                         if *was_visible {
                             track.hide(world);
@@ -1095,18 +1092,22 @@ where
                         level: track.level,
                         spacing,
                     });
-                    for (id, opacity) in [
+                    let on_axis = axis.point(along, 0.0);
+                    for (id, opacity, position) in [
                         (
                             track.grid.map(NodeId::from),
                             style.grid_opacity,
+                            on_axis,
                         ),
                         (
                             track.mark.map(NodeId::from),
                             style.grid_opacity,
+                            on_axis,
                         ),
                         (
                             track.text.map(NodeId::from),
                             style.label_opacity,
+                            axis.label_position(along).0,
                         ),
                     ] {
                         if let Some(id) = id {
@@ -1120,13 +1121,6 @@ where
                             *world
                                 .opacity_mut(id)
                                 .expect("tick exists") = opacity;
-                            let position = if Some(id)
-                                == track.text.map(NodeId::from)
-                            {
-                                axis.label_position(along).0
-                            } else {
-                                axis.point(along, 0.0)
-                            };
                             world
                                 .transform_mut(id)
                                 .expect("tick exists")
