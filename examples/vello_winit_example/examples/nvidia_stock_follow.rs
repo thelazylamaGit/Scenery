@@ -68,6 +68,8 @@ fn build_animation() -> CompiledScene {
             .format(NumberFormat::fixed().currency("$").trim())),
     );
     let head = chart.series[0].point_at(chart.reveal());
+    let tip =
+        chart.series[0].tips[1].expect("the series has an end tip");
     let full = chart.full_range();
     let focus = dates("2007-01-01", "2007-12-30");
     let date_label = TimeFormat::new("%d %b %Y")
@@ -167,6 +169,7 @@ fn build_animation() -> CompiledScene {
                 .to(full.clone())
                 .over(ms(3200))
                 .ease(ease::sine::ease_in_out),
+            tip.opacity().to(0.0).over(ms(300)),
             quote.opacity().to(0.0).over(ms(300)),
         ]),
         marker("overview"),
