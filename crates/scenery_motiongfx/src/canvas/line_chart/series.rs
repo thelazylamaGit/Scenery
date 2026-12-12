@@ -1,10 +1,11 @@
 //! Series data and appearance, materialised as ordinary paths.
 use crate::canvas::{
     AnimatedPlot, Chevron, Circle, Color, Gradient, Group, Handle,
-    LegendEntry, Model2d, NodeId, Path, Point, Spawn, Tip, Triangle,
-    scale::PlotScale,
+    LegendEntry, Model2d, NodeId, Path, Point, Rect, Spawn, Tip,
+    Triangle, animated_chart::SeriesTips, scale::PlotScale,
 };
 use crate::{Computed, World};
+use kurbo::BezPath;
 use scenery_2d::TipShape;
 use scenery_chart::{Curve, SeriesSampler};
 use std::sync::Arc;
@@ -114,9 +115,9 @@ impl LineSeries {
     /// Draw `tip` at the data's start, in the line's colour, pointing back
     /// along it.
     ///
-    /// Tips stay on the line as the view moves: clipped with it as they
-    /// leave the plot, though, unlike the line, whole while their point
-    /// is still inside it. They are drawn above every series' line.
+    /// Tips stay joined to the line as the view moves. A tip is whole
+    /// while its point is inside the plot, even on the edge, and shrinks
+    /// out with the line as it leaves. It is drawn over its own line.
     pub fn start_tip(mut self, tip: Tip) -> Self {
         self.tips[0] = Some(tip);
         self
@@ -228,9 +229,11 @@ impl LineSeriesHandle {
     }
 }
 
-/// The chart's layer for series tips, and the reveal its end tips follow.
+/// Where a tipped series goes: under `parent`, clipped around the plot
+/// `bounds`, its line drawn up to `reveal`.
 pub(super) struct TipLayer<'a, M: Model2d> {
-    pub layer: Handle<Group>,
+    pub parent: Handle<Group>,
+    pub bounds: Rect,
     pub reveal: &'a Computed<World<M>, f64>,
 }
 
@@ -239,14 +242,8 @@ impl LineSeries {
         self.fill.is_some() || self.gradient.is_some()
     }
 
-    /// How far this series' tips reach past their points, stroke
-    /// included; 0 without tips.
-    pub(super) fn tip_reach(&self) -> f64 {
-        self.tips
-            .iter()
-            .flatten()
-            .map(|tip| tip.reach() + self.width / 2.0)
-            .fold(0.0, f64::max)
+    pub(super) fn has_tips(&self) -> bool {
+        self.tips.iter().any(Option::is_some)
     }
 
     /// `tip`'s object, in `color` (a chevron `width` wide), added to
@@ -322,32 +319,55 @@ impl LineSeries {
         let samples = self.samples.clone();
         let mut ends = [None, None];
         let line = match tips {
+            // The line and its tips share one clip, so they leave the plot
+            // together; the tips draw over the line.
             Some(TipLayer {
-                layer: tip_layer,
+                parent,
+                bounds,
                 reveal,
             }) if self.tips.iter().any(Option::is_some) => {
+                let group =
+                    scene.add_to(parent, Group::new().clip(bounds));
+                let line = scene.add_to(
+                    group,
+                    Path::from_bez_path(BezPath::new())
+                        .stroke(self.stroke, self.width),
+                );
                 ends = self.tips.map(|tip| {
                     tip.map(|tip| {
                         Self::add_tip(
                             scene,
-                            tip_layer,
+                            group,
                             tip,
                             self.stroke,
                             self.width,
                         )
                     })
                 });
-                marks.tipped_line(
+                let reaches = self.tips.map(|tip| {
+                    tip.map(|tip| tip.reach() + self.width / 2.0)
+                });
+                marks.bind_tipped_line(
+                    scene,
+                    line,
                     self.samples.clone().into(),
                     self.curve,
                     reveal.clone(),
-                    ends,
-                )
+                    SeriesTips {
+                        group: group.id().into(),
+                        bounds,
+                        ends: [0, 1].map(|i| ends[i].zip(reaches[i])),
+                    },
+                );
+                line
             }
-            _ => marks.line(self.samples.clone(), self.curve),
+            _ => scene.add_to(
+                layer,
+                marks
+                    .line(self.samples.clone(), self.curve)
+                    .stroke(self.stroke, self.width),
+            ),
         };
-        let line =
-            scene.add_to(layer, line.stroke(self.stroke, self.width));
         LineSeriesHandle {
             line,
             area,

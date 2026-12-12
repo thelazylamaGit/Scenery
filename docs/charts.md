@@ -877,37 +877,49 @@ them: zooming into winter left them floating, faded, right of the plot.
 Tips should behave as the line does when the view moves, staying on it and
 leaving the plot with it.
 
-`LineSeries::start_tip` and `end_tip` take the `Tip` lines and paths use.
-The line can't draw them itself: a node has one clip, and the line is
-clipped to the plot, which would cut a dot on the edge in half, while a
-clip padded for the dot would let the line poke past the plot when zoomed.
-So the chart adds a tip layer above every series, its clip the reveal's
-rectangle grown by the largest tip's reach (`Tip::reach`, plus half the
-line's width), and each tip is a plain `Circle`, `Triangle` or `Chevron`
-in it, styled from the series. A tip is whole while its point is inside
-the plot and leaves through the grown edge, as Highcharts clips markers to
-the plot grown by the largest marker's radius.
+`LineSeries::start_tip` and `end_tip` take the `Tip` lines and paths use,
+and each tip is a plain `Circle`, `Triangle` or `Chevron` styled from the
+series. A tip should sit on its value, so a dot on the last tick is
+centred on the plot's edge and overhangs it. Three designs were tried:
 
-The reveal stays a clip rather than `Trim::X`: the tips need their own
-node either way, areas can't be trimmed by x, and trimming would cut the
-line again every frame. The binding that rebuilds a line's geometry also
-places its tips, rebuilding the curve only when the plot changes, so a
-frame that only moves the reveal moves the tips. A tip sits where the drawn
-curve reaches its x, found by halving each segment's x span, since
-`point_at` interpolates the data linearly and drifts off a smoothed curve.
-Past the drawn window (a sample beyond each edge), it sits where the data
-puts it, which is off the plot, rather than on the window's last sample,
-which can be inside the grown clip.
+- Lines clipped to the plot, tips in a layer above clipped to the plot
+  grown by the largest tip. As a tip's point left the plot, the line was
+  cut at the edge and the dot drawn at its point a few units past it, with
+  a gap between them.
+- One clip for both, with the x range inset by the tip's reach so a
+  resting dot fits inside the plot. Correct, but the dot no longer sits on
+  its tick, and the plot gains an empty margin past the data.
+- One clip for both, grown past each edge by each tip's reach less how
+  far its centre is from that edge. Kept: a tip centred on the edge is
+  whole, one leaving shrinks out at the rate it moves, and the line only
+  shows past the edge under it, so the two stay joined and reach nothing
+  together. A tip far from an edge leaves no room there, so the line never
+  runs past the plot elsewhere.
 
-The tips are drawn in the series' colour without an outline of their own;
-the city example's old circles had a ring in the background colour.
+So each tipped series is a group holding its line, then its tips, with
+that clip. The line can't also take the reveal's clip, so it ends at the
+reveal by its geometry: the binding keeps the visible curve, rebuilt only
+when the plot changes, and writes the line as its prefix up to the reveal.
+The same binding places the tips and sets the group's clip. Areas stay in
+the plot's reveal-clipped layer. A tip sits where the drawn curve reaches
+its x, found by halving over the segments (chart lines run one way in x)
+and then within the segment, since `point_at` interpolates the data
+linearly and drifts off a smoothed curve. Past the drawn window it sits
+where the data puts it, off the plot.
+
+The binding is made after the line and its tips are added, so insertion
+order puts the tips over the line. The tips are drawn in the series'
+colour without an outline; the city example's old circles had a ring in
+the background colour.
 
 Measured with `scripts/callgrind/ab.sh` on the charts harness, whose line
 chart (two 500-sample series) follows its reveal and zooms out over 180
-frames: against the commit before tips, a chart without them is unchanged
-(+0.1%); with an end dot on each series it costs 3.5% more forward and
-3.2% more seeking, about 1,800 instructions a frame. The first version
-cost 48% more: scanning the window for the tip's segment, rather than
-halving (chart lines run one way in x), cost 31 points, and checking the
-data's order every frame (`Series::new`) another 14, so a tip now checks
-the data only when it is past the window.
+frames, so the plot and reveal change every frame: a chart without tips is
+unchanged, and with an end dot on each series it costs 11.6% more
+instructions forward and 10.6% seeking, about 5,900 a frame. Copying the
+line's prefix is a third of that; separately clipped tips cost 3.5%. The
+first version of the tips cost 48% more: scanning the window for the tip's
+segment, rather than halving, cost 31 points, and checking the data's
+order every frame (`Series::new`) another 14, so a tip now checks the data
+only when it is past the window. Copying the prefix through a reused
+buffer or into a fresh `Arc` each frame cost more, not less.

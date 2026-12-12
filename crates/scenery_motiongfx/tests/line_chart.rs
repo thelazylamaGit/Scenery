@@ -67,6 +67,7 @@ fn tips_follow_the_reveal_and_leave_with_the_line_as_the_view_moves()
     let chart = scene.add(
         LineChart::new(
             LineSeries::new(observations())
+                .stroke(Color::WHITE, 2.0)
                 .start_tip(Tip::circle(4.0))
                 .end_tip(Tip::circle(4.0)),
         )
@@ -75,8 +76,11 @@ fn tips_follow_the_reveal_and_leave_with_the_line_as_the_view_moves()
         .y(ChartAxis::linear().domain(0.0..60.0)),
     );
     let [start, end] = chart.series[0].tips.map(|tip| tip.unwrap());
-    let tip_layer = scene.model().parent(end).unwrap();
-    assert_eq!(scene.model().parent(start), Some(tip_layer));
+    let line = chart.series[0].line;
+    // The line and its tips share one group, so one clip.
+    let group = scene.model().parent(end).unwrap();
+    assert_eq!(scene.model().parent(start), Some(group));
+    assert_eq!(scene.model().parent(line), Some(group));
     let mut compiled = scene.compile([
         chart.reveal().set(0.0),
         chart.reveal().to(50.0).over(ms(1000)).ease(ease::linear),
@@ -90,27 +94,62 @@ fn tips_follow_the_reveal_and_leave_with_the_line_as_the_view_moves()
     let position = |compiled: &CompiledScene, id| {
         compiled.model().transform(id).unwrap().position
     };
-    // Halfway through the reveal, on the line at x = 25 (y = 12).
+    let clip = |compiled: &CompiledScene| {
+        compiled.model().clip(group).unwrap().rect
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    // Halfway through the reveal, the end tip is on the line at x = 25
+    // (y = 12), and the line stops there.
     compiled.sample(ms(500));
+    let tip = position(&compiled, end);
+    assert!(near(tip.x, -200.0) && near(tip.y, -120.0));
+    let tip = position(&compiled, start);
     assert!(
-        position(&compiled, end).distance(Point::new(-200.0, -120.0))
-            < 1e-6
+        near(tip.x, -400.0)
+            && near(tip.y, -200.0 + 2.0 / 60.0 * 400.0)
     );
-    assert!(
-        position(&compiled, start)
-            .distance(Point::new(-400.0, -186.6666666666667))
-            < 1e-6
+    let drawn = kurbo::Shape::bounding_box(
+        &*compiled.model()[line.id()].geometry,
     );
-    // The tips' clip is the reveal's, grown by a tip and half the line.
-    let clip = compiled.model().clip(tip_layer).unwrap().rect;
-    assert!((clip.x1 - (-200.0 + 5.0)).abs() < 1e-9);
-    assert!((clip.x0 - (-405.0)).abs() < 1e-9);
+    assert!(near(drawn.x1, -200.0));
+    // The start tip is centred on the left edge, so the clip leaves room
+    // for all of it: its radius and half the line. The end tip is well
+    // inside, so the right edge is the plot's.
+    let rect = clip(&compiled);
+    assert!(near(rect.x0, -405.0) && near(rect.x1, 400.0));
+    assert!(near(rect.y0, -200.0) && near(rect.y1, 200.0));
     // Zoomed in on 0..25, the end (x = 50) is a plot width past the
-    // right edge, outside the clip, and stays on the data.
+    // right edge, so no room is left for it there.
     compiled.sample(ms(2000));
-    let at = position(&compiled, end);
-    assert!(at.x > clip.x1 + 400.0);
-    assert!((at.x - 1200.0).abs() < 1e-6);
+    assert!(near(position(&compiled, end).x, 1200.0));
+    assert!(near(clip(&compiled).x1, 400.0));
+}
+
+#[test]
+fn a_tip_leaving_the_plot_shrinks_out_with_its_line() {
+    let mut scene = Scene::new();
+    // x = 50 lands 2 units past the right edge.
+    let chart = scene.add(
+        LineChart::new(
+            LineSeries::new(observations())
+                .stroke(Color::WHITE, 2.0)
+                .end_tip(Tip::circle(4.0)),
+        )
+        .size((800.0, 400.0))
+        .x(ChartAxis::linear().domain(0.0..49.875))
+        .y(ChartAxis::linear().domain(0.0..60.0))
+        .reveal(50.0),
+    );
+    let end = chart.series[0].tips[1].unwrap();
+    let group = scene.model().parent(end).unwrap();
+    let mut compiled = scene.compile([]);
+    compiled.sample(ms(0));
+    let tip = compiled.model().transform(end).unwrap().position;
+    let past = -400.0 + 50.0 / 49.875 * 800.0 - 400.0;
+    assert!((tip.x - (400.0 + past)).abs() < 1e-6);
+    // Five units of reach, less the two its centre is past the edge.
+    let rect = compiled.model().clip(group).unwrap().rect;
+    assert!((rect.x1 - (400.0 + 5.0 - past)).abs() < 1e-6);
 }
 
 #[test]
