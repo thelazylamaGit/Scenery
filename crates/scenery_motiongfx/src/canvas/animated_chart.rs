@@ -594,7 +594,6 @@ pub struct AnimatedAxis<S: Scale, M: Model2d = scenery_2d::World> {
     fade: Duration,
     density: Option<(f64, f64)>,
     grid_clip: Option<Rect>,
-    labels_clip: Option<Rect>,
     edge: PlotEdge,
     family: Arc<str>,
     label_style: Option<TextStyle<M>>,
@@ -651,7 +650,6 @@ where
             fade: Duration::from_millis(220),
             density: None,
             grid_clip: None,
-            labels_clip: None,
             edge: PlotEdge::default(),
             family: "Fira Sans".into(),
             label_style: None,
@@ -744,14 +742,6 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
     pub fn grid_clip(self, grid_clip: Rect) -> Self {
         Self {
             grid_clip: Some(grid_clip),
-            ..self
-        }
-    }
-    /// Clips labels separately, for a date or price strip beside the plot.
-    #[must_use]
-    pub fn labels_clip(self, labels_clip: Rect) -> Self {
-        Self {
-            labels_clip: Some(labels_clip),
             ..self
         }
     }
@@ -1011,9 +1001,7 @@ where
         if let Some(rect) = self.grid_clip {
             canvas.set_clip(grid, clip(rect));
         }
-        if let Some(rect) = self.labels_clip {
-            canvas.set_clip(labels, clip(rect));
-        } else if let Some(window) = window {
+        if let Some(window) = window {
             canvas.set_mask(labels, Some(window));
         }
         if let Some(window) = window.filter(|_| marks != root) {
