@@ -1,8 +1,11 @@
 //! Series data and appearance, materialised as ordinary paths.
 use crate::canvas::{
-    AnimatedPlot, Color, Gradient, Group, Handle, LegendEntry,
-    Model2d, Path, Point, scale::PlotScale,
+    AnimatedPlot, Chevron, Circle, Color, Gradient, Group, Handle,
+    LegendEntry, Model2d, NodeId, Path, Point, Spawn, Tip, Triangle,
+    scale::PlotScale,
 };
+use crate::{Computed, World};
+use scenery_2d::TipShape;
 use scenery_chart::{Curve, SeriesSampler};
 use std::sync::Arc;
 /// One ordered line and its optional filled area, sharing immutable point data.
@@ -17,6 +20,7 @@ pub struct LineSeries {
     gradient: Option<Gradient>,
     pub(super) baseline: f64,
     curve: Curve,
+    tips: [Option<Tip>; 2],
 }
 impl LineSeries {
     /// Describe a line through finite samples in nondecreasing x order.
@@ -40,6 +44,7 @@ impl LineSeries {
             gradient: None,
             baseline: 0.0,
             curve: Curve::Linear,
+            tips: [None, None],
         }
     }
     /// Convert application records into shared points once, during construction.
@@ -104,6 +109,22 @@ impl LineSeries {
     /// The curve through observations; linear by default.
     pub fn curve(mut self, curve: Curve) -> Self {
         self.curve = curve;
+        self
+    }
+    /// Draw `tip` at the data's start, in the line's colour, pointing back
+    /// along it.
+    ///
+    /// Tips stay on the line as the view moves: clipped with it as they
+    /// leave the plot, though, unlike the line, whole while their point
+    /// is still inside it. They are drawn above every series' line.
+    pub fn start_tip(mut self, tip: Tip) -> Self {
+        self.tips[0] = Some(tip);
+        self
+    }
+    /// Draw `tip` at the line's revealed end, which it follows as the
+    /// chart reveals; see [`start_tip`](Self::start_tip).
+    pub fn end_tip(mut self, tip: Tip) -> Self {
+        self.tips[1] = Some(tip);
         self
     }
     /// The underlying shared data, for custom marks and calculations.
@@ -177,6 +198,9 @@ pub struct LineSeriesHandle {
     pub line: Handle<Path>,
     /// The filled area, only allocated when configured.
     pub area: Option<Handle<Path>>,
+    /// The tip objects at the line's start and end, only allocated when
+    /// configured: a circle, triangle or chevron, which the chart moves.
+    pub tips: [Option<NodeId>; 2],
     /// Metadata for generated or custom legends.
     pub legend: LegendEntry,
     pub(super) samples: SeriesSampler,
@@ -204,9 +228,68 @@ impl LineSeriesHandle {
     }
 }
 
+/// The chart's layer for series tips, and the reveal its end tips follow.
+pub(super) struct TipLayer<'a, M: Model2d> {
+    pub layer: Handle<Group>,
+    pub reveal: &'a Computed<World<M>, f64>,
+}
+
 impl LineSeries {
     pub(super) fn has_area(&self) -> bool {
         self.fill.is_some() || self.gradient.is_some()
+    }
+
+    /// How far this series' tips reach past their points, stroke
+    /// included; 0 without tips.
+    pub(super) fn tip_reach(&self) -> f64 {
+        self.tips
+            .iter()
+            .flatten()
+            .map(|tip| tip.reach() + self.width / 2.0)
+            .fold(0.0, f64::max)
+    }
+
+    /// `tip`'s object, in `color` (a chevron `width` wide), added to
+    /// `layer`.
+    fn add_tip<M: Model2d>(
+        scene: &mut crate::Scene<M>,
+        layer: Handle<Group>,
+        tip: Tip,
+        color: Color,
+        width: f64,
+    ) -> NodeId {
+        match tip.shape {
+            TipShape::Circle => scene
+                .add_to(
+                    layer,
+                    Spawn::<Circle>::object(
+                        scenery_2d::Circle::new(tip.size).fill(color),
+                    ),
+                )
+                .id()
+                .into(),
+            TipShape::Triangle { angle, radius } => scene
+                .add_to(
+                    layer,
+                    Spawn::<Triangle>::object(
+                        scenery_2d::Triangle::new(tip.size, angle)
+                            .radius(radius)
+                            .fill(color),
+                    ),
+                )
+                .id()
+                .into(),
+            TipShape::Chevron { angle } => scene
+                .add_to(
+                    layer,
+                    Spawn::<Chevron>::object(
+                        scenery_2d::Chevron::new(tip.size, angle)
+                            .stroke(color, width),
+                    ),
+                )
+                .id()
+                .into(),
+        }
     }
 
     #[track_caller]
@@ -214,6 +297,7 @@ impl LineSeries {
         self,
         scene: &mut crate::Scene<M>,
         layer: Handle<Group>,
+        tips: Option<TipLayer<'_, M>>,
         marks: &AnimatedPlot<X, Y, M>,
         y: &Y,
     ) -> LineSeriesHandle {
@@ -236,15 +320,38 @@ impl LineSeries {
             None
         };
         let samples = self.samples.clone();
-        let line = scene.add_to(
-            layer,
-            marks
-                .line(self.samples, self.curve)
-                .stroke(self.stroke, self.width),
-        );
+        let mut ends = [None, None];
+        let line = match tips {
+            Some(TipLayer {
+                layer: tip_layer,
+                reveal,
+            }) if self.tips.iter().any(Option::is_some) => {
+                ends = self.tips.map(|tip| {
+                    tip.map(|tip| {
+                        Self::add_tip(
+                            scene,
+                            tip_layer,
+                            tip,
+                            self.stroke,
+                            self.width,
+                        )
+                    })
+                });
+                marks.tipped_line(
+                    self.samples.clone().into(),
+                    self.curve,
+                    reveal.clone(),
+                    ends,
+                )
+            }
+            _ => marks.line(self.samples.clone(), self.curve),
+        };
+        let line =
+            scene.add_to(layer, line.stroke(self.stroke, self.width));
         LineSeriesHandle {
             line,
             area,
+            tips: ends,
             samples,
             legend: LegendEntry::line(
                 self.name,

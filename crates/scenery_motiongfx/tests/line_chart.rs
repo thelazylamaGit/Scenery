@@ -61,6 +61,59 @@ fn reveal_and_view_are_independent_and_share_one_clipped_data_layer()
 }
 
 #[test]
+fn tips_follow_the_reveal_and_leave_with_the_line_as_the_view_moves()
+{
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new(
+            LineSeries::new(observations())
+                .start_tip(Tip::circle(4.0))
+                .end_tip(Tip::circle(4.0)),
+        )
+        .size((800.0, 400.0))
+        .x(ChartAxis::linear().domain(0.0..100.0))
+        .y(ChartAxis::linear().domain(0.0..60.0)),
+    );
+    let [start, end] = chart.series[0].tips.map(|tip| tip.unwrap());
+    let tip_layer = scene.model().parent(end).unwrap();
+    assert_eq!(scene.model().parent(start), Some(tip_layer));
+    let mut compiled = scene.compile([
+        chart.reveal().set(0.0),
+        chart.reveal().to(50.0).over(ms(1000)).ease(ease::linear),
+        chart
+            .view()
+            .x_domain()
+            .to(0.0..25.0)
+            .over(ms(1000))
+            .ease(ease::linear),
+    ]);
+    let position = |compiled: &CompiledScene, id| {
+        compiled.model().transform(id).unwrap().position
+    };
+    // Halfway through the reveal, on the line at x = 25 (y = 12).
+    compiled.sample(ms(500));
+    assert!(
+        position(&compiled, end).distance(Point::new(-200.0, -120.0))
+            < 1e-6
+    );
+    assert!(
+        position(&compiled, start)
+            .distance(Point::new(-400.0, -186.6666666666667))
+            < 1e-6
+    );
+    // The tips' clip is the reveal's, grown by a tip and half the line.
+    let clip = compiled.model().clip(tip_layer).unwrap().rect;
+    assert!((clip.x1 - (-200.0 + 5.0)).abs() < 1e-9);
+    assert!((clip.x0 - (-405.0)).abs() < 1e-9);
+    // Zoomed in on 0..25, the end (x = 50) is a plot width past the
+    // right edge, outside the clip, and stays on the data.
+    compiled.sample(ms(2000));
+    let at = position(&compiled, end);
+    assert!(at.x > clip.x1 + 400.0);
+    assert!((at.x - 1200.0).abs() < 1e-6);
+}
+
+#[test]
 fn zoom_bakes_after_direct_view_animation_and_reproduces_backward_seeks()
  {
     let mut scene = Scene::new();

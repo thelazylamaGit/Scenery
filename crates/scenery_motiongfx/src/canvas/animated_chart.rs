@@ -13,7 +13,7 @@ use scenery_chart::{AreaPoint, Curve, Lines, Scale, Series};
 
 use super::{
     Axis, BezPath, Color, Group, Handle, Model2d, Object, Path, Plot,
-    Point, Rect, Text, TextStyle,
+    Point, Rect, Text, TextStyle, Vec2,
 };
 use crate::{BindingDependency, Computed, Scene, Source, World};
 
@@ -100,36 +100,99 @@ where
                     >(handle.id())],
                     &source,
                     move |world, plot| {
-                        let data = Series::new(&points);
-                        let (a, b) = plot.x().domain();
-                        let window = data
-                            .curve_window((a.min(b), a.max(b)), curve)
-                            .iter();
-                        let path = Arc::make_mut(
-                            &mut world
-                                .model_mut()
-                                .canvas_mut()
-                                .get_mut(handle.id())
-                                .expect("chart path exists")
-                                .geometry,
+                        draw(
+                            world, handle, &points, &mut lines,
+                            baseline, &plot,
                         );
-                        if let Some(baseline) = baseline {
-                            let base = plot.y().map(baseline);
-                            lines.area(
-                                window.map(|p| {
-                                    AreaPoint::vertical(
-                                        plot.x().map(p.x),
-                                        plot.y().map(p.y),
-                                        base,
-                                    )
-                                }),
-                                path,
+                    },
+                );
+            },
+        );
+        object
+    }
+
+    /// A [`line`](Self::line) whose tips, the objects `ends` (start and
+    /// end), follow its drawn curve: the start tip at the data's start,
+    /// the end tip at the `reveal`ed x. Each faces along the curve; one
+    /// past the drawn window sits where the data puts it, off the plot.
+    #[track_caller]
+    pub(crate) fn tipped_line(
+        &self,
+        points: Arc<[Point]>,
+        curve: Curve,
+        reveal: Computed<World<M>, f64>,
+        ends: [Option<NodeId>; 2],
+    ) -> Object<Path, M> {
+        let _ = Series::new(&points);
+        let source = self.source.clone();
+        let mut object = Path::from_bez_path(BezPath::new());
+        object.on_insert(
+            motiongfx::path!(scenery_2d::Path.geometry)
+                .field
+                .untyped(),
+            move |scene, handle| {
+                let points = points.clone();
+                let reveal = reveal.clone();
+                let mut lines = Lines::new(curve);
+                let mut targets = vec![BindingDependency::object::<
+                    _,
+                    scenery_2d::Path,
+                >(handle.id())];
+                targets.extend(ends.iter().flatten().map(|&id| {
+                    BindingDependency::object::<
+                        _,
+                        scenery_2d::Transform,
+                    >(id)
+                }));
+                // The geometry follows the plot alone: a frame that only
+                // moves the reveal moves the tips and keeps the curve.
+                let mut drawn: Option<Plot<X, Y>> = None;
+                scene.bind_world(
+                    targets,
+                    (&source, &reveal),
+                    move |world, (plot, reveal)| {
+                        if drawn.as_ref() != Some(&plot) {
+                            draw(
+                                world, handle, &points, &mut lines,
+                                None, &plot,
                             );
-                        } else {
-                            lines.line(
-                                window.map(|p| plot.point(p.x, p.y)),
-                                path,
-                            );
+                            drawn = Some(plot.clone());
+                        }
+                        let canvas = world.model_mut().canvas_mut();
+                        let geometry = canvas
+                            .get(handle.id())
+                            .expect("chart path exists")
+                            .geometry
+                            .clone();
+                        let (first, last) =
+                            (points[0].x, points[points.len() - 1].x);
+                        let at = [first, reveal.clamp(first, last)];
+                        for ((id, x), backwards) in ends
+                            .into_iter()
+                            .zip(at)
+                            .zip([true, false])
+                        {
+                            let Some(id) = id else { continue };
+                            let (position, facing) =
+                                on_curve(&geometry, plot.x().map(x))
+                                    .unwrap_or_else(|| {
+                                        off_window(
+                                            &Series::new(&points),
+                                            &plot,
+                                            x,
+                                        )
+                                    });
+                            let facing = if backwards {
+                                -facing
+                            } else {
+                                facing
+                            };
+                            let transform = canvas
+                                .transform_mut(id)
+                                .expect("chart tip exists");
+                            transform.position = position;
+                            transform.rotation =
+                                facing.y.atan2(facing.x);
                         }
                     },
                 );
@@ -137,6 +200,124 @@ where
         );
         object
     }
+}
+
+/// Rebuilds chart path `handle`'s geometry for `plot`: the samples of
+/// `points` its curve needs over the visible domain, as a line, or as an
+/// area down to `baseline`.
+fn draw<X: Scale, Y: Scale, M: Model2d>(
+    world: &mut World<M>,
+    handle: Handle<Path>,
+    points: &[Point],
+    lines: &mut Lines,
+    baseline: Option<f64>,
+    plot: &Plot<X, Y>,
+) {
+    let data = Series::new(points);
+    let (a, b) = plot.x().domain();
+    let window = data
+        .curve_window((a.min(b), a.max(b)), lines.curve())
+        .iter();
+    let path = Arc::make_mut(
+        &mut world
+            .model_mut()
+            .canvas_mut()
+            .get_mut(handle.id())
+            .expect("chart path exists")
+            .geometry,
+    );
+    if let Some(baseline) = baseline {
+        let base = plot.y().map(baseline);
+        lines.area(
+            window.map(|p| {
+                AreaPoint::vertical(
+                    plot.x().map(p.x),
+                    plot.y().map(p.y),
+                    base,
+                )
+            }),
+            path,
+        );
+    } else {
+        lines.line(window.map(|p| plot.point(p.x, p.y)), path);
+    }
+}
+
+/// Where `path`, a chart line running one way in x, reaches canvas x
+/// `x`, and the direction it runs there; `None` if it never does.
+fn on_curve(path: &BezPath, x: f64) -> Option<(Point, Vec2)> {
+    use kurbo::{ParamCurve, PathEl, PathSeg};
+    let elements = path.elements();
+    let end_x =
+        |el: &PathEl| el.end_point().map_or(f64::NAN, |p| p.x);
+    let (first, last) = (elements.first()?, elements.last()?);
+    let (a, b) = (end_x(first), end_x(last));
+    if !(a.min(b) <= x && x <= a.max(b)) {
+        return None;
+    }
+    // A chart line is one subpath with x in order, so the segment holding
+    // `x` is found by halving: one per sample would scan the window.
+    let rising = b >= a;
+    let index = 1 + elements[1..].partition_point(|el| {
+        if rising { end_x(el) < x } else { end_x(el) > x }
+    });
+    let seg = path.get_seg(index.min(elements.len() - 1))?;
+    let (a, b) = (seg.start().x, seg.end().x);
+    let t = match seg {
+        PathSeg::Line(_) if a != b => (x - a) / (b - a),
+        PathSeg::Line(_) => 0.0,
+        // Monotone in x between samples, so halving finds the crossing.
+        _ => {
+            let (mut lo, mut hi) = (0.0, 1.0);
+            for _ in 0..40 {
+                let mid = 0.5 * (lo + hi);
+                if (seg.eval(mid).x < x) == rising {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            0.5 * (lo + hi)
+        }
+    };
+    let t = t.clamp(0.0, 1.0);
+    let facing = match seg {
+        PathSeg::Line(line) => line.p1 - line.p0,
+        _ => {
+            let step = 1e-4;
+            seg.eval((t + step).min(1.0))
+                - seg.eval((t - step).max(0.0))
+        }
+    };
+    let facing = if facing.hypot2() > 1e-18 {
+        facing
+    } else {
+        seg.end() - seg.start()
+    };
+    Some((seg.eval(t), facing))
+}
+
+/// Where data x `x` is on the canvas, and the direction the data runs
+/// there, for a tip beyond the drawn window: off the plot, so the data's
+/// straight segments place it closely enough.
+fn off_window<X: Scale, Y: Scale>(
+    data: &Series<'_>,
+    plot: &Plot<X, Y>,
+    x: f64,
+) -> (Point, Vec2) {
+    let at = |x: f64| {
+        let y = data.y_at(x).expect("tips are within the data");
+        plot.point(x, y)
+    };
+    let points = data.points();
+    let span = points[points.len() - 1].x - points[0].x;
+    let step = span.max(f64::MIN_POSITIVE) * 1e-6;
+    let (from, to) = (
+        x.max(points[0].x + step) - step,
+        x.min(points[points.len() - 1].x - step) + step,
+    );
+    let facing = at(to) - at(from);
+    (at(x), facing)
 }
 
 /// A planned tick's current position-independent styling inputs.

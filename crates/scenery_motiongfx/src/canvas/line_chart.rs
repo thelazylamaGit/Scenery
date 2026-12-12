@@ -374,11 +374,45 @@ impl<X: PlotScale, Y: PlotScale, M: Model2d> Insert<crate::Scene<M>>
                 },
             )),
         );
+        // Tips sit above every line, clipped to the same rectangle grown
+        // by how far they reach: whole while their point is inside it,
+        // gone once it is that far outside.
+        let reach = config
+            .series
+            .iter()
+            .map(LineSeries::tip_reach)
+            .fold(0.0, f64::max);
+        let tips = (reach > 0.0).then(|| {
+            let layer = scene.add_to(
+                root,
+                Group::new().clip(computed(
+                    (&plot, view.reveal()),
+                    move |(p, end)| {
+                        Rect::new(
+                            xr.0 - reach,
+                            yr.0 - reach,
+                            p.x().map(end).clamp(xr.0, xr.1) + reach,
+                            yr.1 + reach,
+                        )
+                    },
+                )),
+            );
+            (layer, computed(view.reveal(), std::convert::identity))
+        });
         let mut series = Vec::with_capacity(config.series.len());
         for description in config.series {
-            series.push(
-                description.insert(scene, layer, &marks, &initial_y),
-            );
+            series.push(description.insert(
+                scene,
+                layer,
+                tips.as_ref().map(|(layer, reveal)| {
+                    series::TipLayer {
+                        layer: *layer,
+                        reveal,
+                    }
+                }),
+                &marks,
+                &initial_y,
+            ));
         }
         let legend = config.legend.map(|legend| {
             insert_legend(scene, root, legend, &series)

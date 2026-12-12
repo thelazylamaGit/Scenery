@@ -112,6 +112,17 @@ fn seek(mut scene: CompiledScene) -> CompiledScene {
 /// A two-series line chart that follows its reveal with fitted y, then
 /// zooms out to its data with fitted y: the chart's own view controls.
 fn line_chart() -> CompiledScene {
+    line_chart_with(|series| series)
+}
+
+/// [`line_chart`] with a dot at each series' revealed end.
+fn tipped_line_chart() -> CompiledScene {
+    line_chart_with(|series| series.end_tip(Tip::circle(4.0)))
+}
+
+fn line_chart_with(
+    style: fn(LineSeries) -> LineSeries,
+) -> CompiledScene {
     let series = |phase: f64| {
         (0..500)
             .map(|i| {
@@ -126,8 +137,8 @@ fn line_chart() -> CompiledScene {
     let mut scene = Scene::new();
     let chart = scene.add(
         LineChart::new([
-            LineSeries::new(series(0.0)),
-            LineSeries::new(series(1.0)),
+            style(LineSeries::new(series(0.0))),
+            style(LineSeries::new(series(1.0))),
         ])
         .x(ChartAxis::linear().domain(0.0..100.0))
         .y(ChartAxis::linear().include(0.0).padding(0.1))
@@ -153,6 +164,7 @@ fn line_chart() -> CompiledScene {
 
 #[library_benchmark]
 #[bench::follow_then_zoom(setup = line_chart)]
+#[bench::tipped(setup = tipped_line_chart)]
 fn line_chart_forward(mut scene: CompiledScene) -> CompiledScene {
     for frame in 0..180 {
         scene.sample(black_box(Duration::from_secs_f64(
@@ -164,6 +176,7 @@ fn line_chart_forward(mut scene: CompiledScene) -> CompiledScene {
 
 #[library_benchmark]
 #[bench::follow_then_zoom(setup = line_chart)]
+#[bench::tipped(setup = tipped_line_chart)]
 fn line_chart_seek(mut scene: CompiledScene) -> CompiledScene {
     for frame in 0..180 {
         scene.sample(black_box(Duration::from_secs_f64(
