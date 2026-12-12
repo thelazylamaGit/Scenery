@@ -166,11 +166,19 @@ impl<M: Model2d> Insert<crate::Scene<M>> for Legend<M> {
                 ])
                 .stroke(entry.color, entry.width),
             );
+            // A text's position marks the top of its block; centring the
+            // first line's box on the sample centres its capitals, as
+            // the line's spacing is split above and below the glyphs.
+            let label: Object<Text, M> =
+                Text::new(entry.name).style(&self.labels);
+            let layout = &label.state().kind.layout;
+            let half_line = layout.size * layout.line_height / 2.0;
             let label = scene.add_to(
                 row,
-                Text::new(entry.name)
-                    .style(&self.labels)
-                    .position((self.sample.width + self.gap, 0.0)),
+                label.position((
+                    self.sample.width + self.gap,
+                    -self.sample.height / 2.0 + half_line,
+                )),
             );
             entries.push(LegendEntryHandle {
                 root: row,
