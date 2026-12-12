@@ -244,19 +244,6 @@ impl SmoothZoom {
         self.curvature = validate_curvature(rho);
         self
     }
-
-    /// The domain along the zoom from `start` to `end`.
-    fn path(
-        &self,
-        start: &Range<f64>,
-        end: &Range<f64>,
-    ) -> Result<impl Fn(f32) -> Range<f64> + use<>, InvalidZoom> {
-        let path = zoom_path(start, end, Some(self.curvature), None)?;
-        Ok(move |progress: f32| {
-            let (start, end) = path.at(f64::from(progress));
-            start..end
-        })
-    }
 }
 
 impl<M: Model2d> Build<M> for SmoothZoom {
@@ -267,20 +254,55 @@ impl<M: Model2d> Build<M> for SmoothZoom {
     where
         A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
     {
-        if let Change::To(domain) | Change::From(domain) = &change {
-            validate_range(domain);
+        DomainStep {
+            domain: self.domain,
+            curvature: Some(self.curvature),
+            bounds: None,
+            change,
         }
-        Animation::from_step(SmoothStep { zoom: self, change })
+        .build()
     }
 }
 
-/// One smooth zoom of one domain.
-struct SmoothStep<A> {
-    zoom: SmoothZoom,
+/// One domain's zoom, along its [`domain_path`].
+struct DomainStep<A> {
+    domain: Property<SignalId, ChartView, Range<f64>>,
+    curvature: Option<f64>,
+    bounds: Option<(f64, f64)>,
     change: Change<Range<f64>, A>,
 }
 
-impl<M, A> Step<M> for SmoothStep<A>
+impl<A> DomainStep<A>
+where
+    A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
+{
+    #[track_caller]
+    fn build<M: Model2d>(self) -> Animation<M> {
+        if let Change::To(domain) | Change::From(domain) =
+            &self.change
+        {
+            validate_range(domain);
+        }
+        Animation::from_step(self)
+    }
+}
+
+/// The domain along a zoom from `start` to `end`: direct without a
+/// curvature, otherwise smooth, kept over `bounds` if given.
+fn domain_path(
+    start: &Range<f64>,
+    end: &Range<f64>,
+    curvature: Option<f64>,
+    bounds: Option<(f64, f64)>,
+) -> Result<impl Fn(f32) -> Range<f64> + use<>, InvalidZoom> {
+    let path = zoom_path(start, end, curvature, bounds)?;
+    Ok(move |progress: f32| {
+        let (start, end) = path.at(f64::from(progress));
+        start..end
+    })
+}
+
+impl<M, A> Step<M> for DomainStep<A>
 where
     M: Model2d,
     A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
@@ -290,12 +312,12 @@ where
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        let zoom = self.zoom;
+        let (curvature, bounds) = (self.curvature, self.bounds);
         self.change.lower_prepared(
             context,
-            zoom.domain,
+            self.domain,
             move |start: &Range<f64>, end: &Range<f64>| {
-                zoom.path(start, end)
+                domain_path(start, end, curvature, bounds)
             },
             timing,
         )
@@ -305,7 +327,7 @@ where
         &self,
         _: &mut CompileContext<'_, M>,
     ) -> Option<ReturnKey> {
-        Some(ReturnKey::of(self.zoom.domain))
+        Some(ReturnKey::of(self.domain))
     }
 
     /// A return zooms back along its own path.
@@ -314,12 +336,12 @@ where
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        let zoom = self.zoom;
+        let (curvature, bounds) = (self.curvature, self.bounds);
         lower_prepared_return(
             context,
-            zoom.domain,
+            self.domain,
             move |start: &Range<f64>, end: &Range<f64>| {
-                zoom.path(start, end)
+                domain_path(start, end, curvature, bounds)
             },
             timing,
         )
@@ -593,19 +615,6 @@ impl Zoom {
         zoom_path(start, end, self.curvature, self.bounds)
     }
 
-    /// The x domain along the zoom from `start` to `end`.
-    fn domain_path(
-        &self,
-        start: &Range<f64>,
-        end: &Range<f64>,
-    ) -> Result<impl Fn(f32) -> Range<f64> + use<>, InvalidZoom> {
-        let path = self.path(start, end)?;
-        Ok(move |progress: f32| {
-            let (start, end) = path.at(f64::from(progress));
-            start..end
-        })
-    }
-
     /// The domains along the zoom from `start` to `end`, with y refitted
     /// as its [`FitY`] describes: the top follows a ceiling from the
     /// start's to the end's that stays above the data it keeps, or zooms
@@ -748,6 +757,15 @@ impl<M: Model2d> Build<M> for Zoom {
     where
         A: Fn(&Range<f64>) -> Range<f64> + Clone + ThreadSafe,
     {
+        if self.fit_y.is_none() {
+            return DomainStep {
+                domain: self.view.x_domain(),
+                curvature: self.curvature,
+                bounds: self.bounds,
+                change,
+            }
+            .build();
+        }
         if let Change::To(domain) | Change::From(domain) = &change {
             validate_range(domain);
         }
@@ -772,7 +790,7 @@ impl fmt::Display for InvalidZoom {
 }
 impl Error for InvalidZoom {}
 
-/// One zoom: a change of the x domain, or of both domains when y refits.
+/// One zoom refitting y: a change of both domains.
 struct ZoomStep<A> {
     zoom: Zoom,
     change: Change<Range<f64>, A>,
@@ -830,36 +848,21 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         let zoom = self.zoom.clone();
-        if self.zoom.fit_y.is_some() {
-            self.fitted_change().lower_prepared(
-                context,
-                self.zoom.view.xy(),
-                move |start: &Domains, end: &Domains| {
-                    zoom.fitted_path(start, end)
-                },
-                timing,
-            )
-        } else {
-            self.change.lower_prepared(
-                context,
-                self.zoom.view.x_domain(),
-                move |start: &Range<f64>, end: &Range<f64>| {
-                    zoom.domain_path(start, end)
-                },
-                timing,
-            )
-        }
+        self.fitted_change().lower_prepared(
+            context,
+            self.zoom.view.xy(),
+            move |start: &Domains, end: &Domains| {
+                zoom.fitted_path(start, end)
+            },
+            timing,
+        )
     }
 
     fn back_key(
         &self,
         _: &mut CompileContext<'_, M>,
     ) -> Option<ReturnKey> {
-        Some(if self.zoom.fit_y.is_some() {
-            ReturnKey::of(self.zoom.view.xy())
-        } else {
-            ReturnKey::of(self.zoom.view.x_domain())
-        })
+        Some(ReturnKey::of(self.zoom.view.xy()))
     }
 
     /// A return zooms back along its own path.
@@ -869,25 +872,14 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         let zoom = self.zoom.clone();
-        if self.zoom.fit_y.is_some() {
-            lower_prepared_return(
-                context,
-                self.zoom.view.xy(),
-                move |start: &Domains, end: &Domains| {
-                    zoom.fitted_path(start, end)
-                },
-                timing,
-            )
-        } else {
-            lower_prepared_return(
-                context,
-                self.zoom.view.x_domain(),
-                move |start: &Range<f64>, end: &Range<f64>| {
-                    zoom.domain_path(start, end)
-                },
-                timing,
-            )
-        }
+        lower_prepared_return(
+            context,
+            self.zoom.view.xy(),
+            move |start: &Domains, end: &Domains| {
+                zoom.fitted_path(start, end)
+            },
+            timing,
+        )
     }
 }
 
