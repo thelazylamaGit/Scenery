@@ -44,6 +44,7 @@ fn build_animation() -> CompiledScene {
             LineSeries::new(points.clone())
                 .name("NVDA")
                 .stroke(GREEN, 1.0)
+                .end_tip(Tip::circle(4.0))
                 .gradient(gradient)
                 .baseline(0.0),
         )
@@ -72,16 +73,6 @@ fn build_animation() -> CompiledScene {
     let date_label = TimeFormat::new("%d %b %Y")
         .expect("authored format is valid");
 
-    let tip = scene.add_to(
-        chart.root,
-        Circle::new(4.0)
-            .fill(GREEN)
-            .stroke(BACKGROUND, 2.0)
-            .position(computed(
-                (&head, chart.plot()),
-                |(point, plot)| plot.point(point.x, point.y),
-            )),
-    );
     let quote_date = date_label.clone();
     let quote = scene.add(
         Text::new(head.map(move |point| {
@@ -176,7 +167,6 @@ fn build_animation() -> CompiledScene {
                 .to(full.clone())
                 .over(ms(3200))
                 .ease(ease::sine::ease_in_out),
-            tip.opacity().to(0.0).over(ms(300)),
             quote.opacity().to(0.0).over(ms(300)),
         ]),
         marker("overview"),
