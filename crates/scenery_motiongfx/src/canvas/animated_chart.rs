@@ -158,11 +158,8 @@ where
             (&source, &reveal),
             move |world, (plot, reveal)| {
                 if drawn.as_ref() != Some(&plot) {
-                    let data = Series::new(&points);
-                    let (a, b) = plot.x().domain();
-                    let window = data
-                        .curve_window((a.min(b), a.max(b)), curve)
-                        .iter();
+                    let window =
+                        visible(&points, &plot, curve).iter();
                     lines.line(
                         window.map(|p| plot.point(p.x, p.y)),
                         &mut full,
@@ -250,7 +247,7 @@ fn grown(
 /// Sets `out` to `full` up to where it reaches canvas x `x`: all of it
 /// if it never gets there, none if it starts past it.
 fn prefix(full: &BezPath, x: f64, out: &mut BezPath) {
-    use kurbo::ParamCurve;
+    use kurbo::{ParamCurve, PathEl};
     out.truncate(0);
     let elements = full.elements();
     match on_curve(full, x) {
@@ -264,8 +261,8 @@ fn prefix(full: &BezPath, x: f64, out: &mut BezPath) {
         }
         None => {
             if let (Some(first), Some(last)) = (
-                elements.first().and_then(|el| el.end_point()),
-                elements.last().and_then(|el| el.end_point()),
+                elements.first().and_then(PathEl::end_point),
+                elements.last().and_then(PathEl::end_point),
             ) && (last.x >= first.x) == (x >= last.x)
             {
                 // Past the far end: everything; before the start: nothing.
@@ -286,11 +283,7 @@ fn draw<X: Scale, Y: Scale, M: Model2d>(
     baseline: Option<f64>,
     plot: &Plot<X, Y>,
 ) {
-    let data = Series::new(points);
-    let (a, b) = plot.x().domain();
-    let window = data
-        .curve_window((a.min(b), a.max(b)), lines.curve())
-        .iter();
+    let window = visible(points, plot, lines.curve()).iter();
     let path = Arc::make_mut(
         &mut world
             .model_mut()
@@ -314,6 +307,17 @@ fn draw<X: Scale, Y: Scale, M: Model2d>(
     } else {
         lines.line(window.map(|p| plot.point(p.x, p.y)), path);
     }
+}
+
+/// The samples of `points` drawing `curve` over `plot`'s visible domain
+/// needs.
+fn visible<'a, X: Scale, Y: Scale>(
+    points: &'a [Point],
+    plot: &Plot<X, Y>,
+    curve: Curve,
+) -> &'a [Point] {
+    let (a, b) = plot.x().domain();
+    Series::new(points).curve_window((a.min(b), a.max(b)), curve)
 }
 
 /// Where `path`, a chart line running one way in x, reaches canvas x

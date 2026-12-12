@@ -56,9 +56,8 @@ impl TrimmedPath {
         path: &Path,
     ) -> &'a mut Self {
         let range = (path.start, path.end, path.trim_by);
-        let tips =
-            [path.start_tip.as_deref(), path.end_tip.as_deref()]
-                .map(|tip| tip.copied());
+        let tips = [&path.start_tip, &path.end_tip]
+            .map(|tip| tip.as_deref().copied());
         if entry.as_ref().is_none_or(|cached| {
             !Arc::ptr_eq(&cached.source, &path.geometry)
                 || cached.range != range
