@@ -8,7 +8,7 @@ use std::sync::Arc;
 use motiongfx::prelude::{ease, ms};
 use scenery_chart::{Curve, Linear};
 use scenery_motiongfx::canvas::{
-    ChartView, Plot, Side, TickLook, prelude::*,
+    ChartView, Plot, Side, Tick, TickLook, prelude::*,
 };
 use vello_winit_example::Window;
 
@@ -62,7 +62,7 @@ fn build_animation() -> CompiledScene {
 
     let chart = scene.add(Group::new().position((40.0, -20.0)));
     let labels = TextStyle::new().font_size(18.0).fill(LABEL);
-    let look = |tick: scenery_motiongfx::canvas::Tick<'_>| {
+    let look = |tick: Tick<'_>| {
         TickLook::new().grid(GRID).opacity(tick.presence)
     };
 
