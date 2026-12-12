@@ -953,6 +953,46 @@ fn a_zoom_returns_along_its_own_path() {
 }
 
 #[test]
+fn a_smooth_domain_zoom_kept_within_the_data_stays_over_it() {
+    // From all of 0..100 to its last fifth: the pull-back is centred
+    // between the two, so freely it shows past 100.
+    let widest_right = |within: bool| {
+        let mut scene = Scene::new();
+        let view =
+            ChartView::new(0.0..100.0, 0.0..1.0).register(&mut scene);
+        let zoom = view.x_domain().smooth().curvature(2.0);
+        let zoom = if within {
+            zoom.within(0.0..100.0)
+        } else {
+            zoom
+        };
+        let mut compiled = scene.compile([zoom
+            .to(80.0..100.0)
+            .over(ms(1000))
+            .ease(ease::linear)]);
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for time in 0..=100 {
+            compiled.sample(ms(time * 10));
+            let x = compiled[view.x_domain()].clone();
+            low = low.min(x.start);
+            high = high.max(x.end);
+        }
+        assert_eq!(compiled[view.x_domain()], (80.0..100.0));
+        (low, high)
+    };
+    let (_, free) = widest_right(false);
+    assert!(
+        free > 100.5,
+        "the free path shows past the data: {free}"
+    );
+    let (low, high) = widest_right(true);
+    assert!(
+        low >= -1e-9 && high <= 100.0 + 1e-9,
+        "kept within 0..100, it showed {low}..{high}"
+    );
+}
+
+#[test]
 fn a_domain_animates_as_a_direct_zoom_or_a_smooth_one() {
     let mut scene = Scene::new();
     let view =

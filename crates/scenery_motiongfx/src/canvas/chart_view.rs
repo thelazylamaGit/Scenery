@@ -216,6 +216,7 @@ impl Property<SignalId, ChartView, Range<f64>> {
         SmoothZoom {
             domain: self,
             curvature: ZoomPath::DEFAULT_CURVATURE,
+            within: None,
         }
     }
 }
@@ -225,11 +226,16 @@ impl Property<SignalId, ChartView, Range<f64>> {
 /// `.to_with(..)`, `.from(..)` or `.set(..)`, timed with `.over(..)`,
 /// `.ease(..)` or a spring. Its path is worked out once while compiling,
 /// from the domain at its start in the timeline.
+///
+/// It pulls back freely unless kept [`within`](Self::within) the data, as
+/// a [`LineChart`](super::LineChart)'s zoom keeps itself.
 #[derive(Clone, Copy, Debug)]
 #[must_use = "a zoom does nothing until it is animated"]
 pub struct SmoothZoom {
     domain: Property<SignalId, ChartView, Range<f64>>,
     curvature: f64,
+    /// The range the path stays over, if any.
+    within: Option<(f64, f64)>,
 }
 
 impl SmoothZoom {
@@ -242,6 +248,20 @@ impl SmoothZoom {
     #[track_caller]
     pub fn curvature(mut self, rho: f64) -> Self {
         self.curvature = validate_curvature(rho);
+        self
+    }
+
+    /// Keep the path over `range`, such as the data's x range, with less
+    /// curvature where pulling back would show past it, as a
+    /// [`LineChart`](super::LineChart)'s zoom does over its data.
+    ///
+    /// # Panics
+    ///
+    /// If `range` is not finite and increasing.
+    #[track_caller]
+    pub fn within(mut self, range: Range<f64>) -> Self {
+        validate_range(&range);
+        self.within = Some(bounds(&range));
         self
     }
 }
@@ -257,7 +277,7 @@ impl<M: Model2d> Build<M> for SmoothZoom {
         DomainStep {
             domain: self.domain,
             curvature: Some(self.curvature),
-            bounds: None,
+            bounds: self.within,
             change,
         }
         .build()
