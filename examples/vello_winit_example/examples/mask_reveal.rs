@@ -50,7 +50,7 @@ fn build_animation() -> CompiledScene {
     let (left, right) = (-420.0, 420.0);
     let wipe = scene.add(
         Group::new().mask(
-            Mask::rect(Rect::new(left, 60.0, left, 240.0))
+            Mask::rect(Rect::new(left, 0.0, left, 300.0))
                 .feather(Feather::xy(120.0, 0.0)),
         ),
     );
@@ -65,7 +65,7 @@ fn build_animation() -> CompiledScene {
 
     scene.compile([
         wipe.mask_rect()
-            .to(Rect::new(left - 120.0, 60.0, right + 120.0, 240.0))
+            .to(Rect::new(left - 120.0, 0.0, right + 120.0, 300.0))
             .over(ms(1400))
             .ease(ease::cubic::ease_in_out),
         all([
