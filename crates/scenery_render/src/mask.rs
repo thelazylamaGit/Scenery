@@ -278,6 +278,15 @@ pub struct SoftEdge {
     pub std_dev: f64,
 }
 
+impl SoftEdge {
+    /// The box in the blur's space covering `rect`, a box in the mask's
+    /// space, such as the layer it softens: where to draw the blur.
+    #[must_use]
+    pub fn covering(&self, rect: Rect) -> Rect {
+        self.transform.inverse().transform_rect_bbox(rect)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

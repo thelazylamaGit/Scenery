@@ -410,11 +410,7 @@ impl Sink for Renderer {
             Some(soft) => {
                 self.context
                     .set_transform(transform * soft.transform);
-                self.build_rect(
-                    soft.transform
-                        .inverse()
-                        .transform_rect_bbox(reach),
-                );
+                self.build_rect(soft.covering(reach));
                 self.context.fill_blurred_rounded_rect_in(
                     &self.path,
                     &soft.rect,

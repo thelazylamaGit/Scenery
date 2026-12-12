@@ -281,10 +281,7 @@ impl Sink for Recorder<'_> {
             match mask.soft_edge() {
                 Some(soft) => {
                     self.scene.draw_blurred_rounded_rect_in(
-                        &soft
-                            .transform
-                            .inverse()
-                            .transform_rect_bbox(reach),
+                        &soft.covering(reach),
                         transform * soft.transform,
                         soft.rect,
                         Color::WHITE,
