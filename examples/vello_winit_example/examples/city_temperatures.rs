@@ -8,7 +8,7 @@ use scenery_chart::{Curve, NumberFormat, TimeFormat};
 use scenery_motiongfx::canvas::{
     ChartAxis, FitY, LineChart, LineSeries, date, dates, prelude::*,
 };
-use scenery_motiongfx::{all, computed, marker, wait};
+use scenery_motiongfx::{computed, marker, wait};
 use vello_winit_example::Window;
 
 const WIDTH: f64 = 1400.0;
@@ -71,6 +71,7 @@ fn series(name: &str, color: Color, highs: [f64; 12]) -> LineSeries {
     .name(name)
     .stroke(color, 3.0)
     .curve(Curve::MonotoneX)
+    .end_tip(Tip::circle(6.0))
 }
 
 fn build_animation() -> CompiledScene {
@@ -108,26 +109,6 @@ fn build_animation() -> CompiledScene {
     );
     let full = chart.full_range();
     let winter = dates("2025-01-01", "2025-04-01");
-
-    // One tip per series, sitting on its line at the shared reveal cutoff.
-    let tips: Vec<_> = chart
-        .series
-        .iter()
-        .zip(CITIES)
-        .map(|(series, (_, color, _))| {
-            let head = series.point_at(chart.reveal());
-            scene.add_to(
-                chart.root,
-                Circle::new(6.0)
-                    .fill(color)
-                    .stroke(BACKGROUND, 2.0)
-                    .position(computed(
-                        (&head, chart.plot()),
-                        |(point, plot)| plot.point(point.x, point.y),
-                    )),
-            )
-        })
-        .collect();
 
     let range_label =
         TimeFormat::new("%b").expect("authored format is valid");
@@ -170,18 +151,13 @@ fn build_animation() -> CompiledScene {
             .ease(ease::cubic::ease_in_out),
         wait(ms(600)),
         marker("winter"),
-        all([
-            chart
-                .zoom()
-                // Bring y down with x rather than after summer leaves.
-                .fit_y_to(FitY::Arriving)
-                .to(winter)
-                .over(ms(1500))
-                .ease(ease::sine::ease_in_out),
-            all(tips
-                .iter()
-                .map(|tip| tip.opacity().to(0.0).over(ms(300)))),
-        ]),
+        chart
+            .zoom()
+            // Bring y down with x rather than after summer leaves.
+            .fit_y_to(FitY::Arriving)
+            .to(winter)
+            .over(ms(1500))
+            .ease(ease::sine::ease_in_out),
         wait(ms(1500)),
         marker("year"),
         chart
@@ -190,9 +166,6 @@ fn build_animation() -> CompiledScene {
             .to(full)
             .over(ms(1500))
             .ease(ease::sine::ease_in_out),
-        all(tips
-            .iter()
-            .map(|tip| tip.opacity().to(1.0).over(ms(300)))),
         wait(ms(1500)),
     ])
 }
