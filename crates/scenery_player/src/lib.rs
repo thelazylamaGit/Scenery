@@ -668,6 +668,11 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         );
         dev.queue.submit([enc.finish()]);
         dev.queue.present(texture);
+        // Release what finished frames held. Without a poll, the bind
+        // groups and texture views Vello makes each frame are never freed
+        // and memory grows for as long as the movie plays. A `Poll`
+        // doesn't wait, so it can't time out or miss a submission.
+        let _ = dev.device.poll(wgpu::PollType::Poll);
         Ok(())
     }
 
