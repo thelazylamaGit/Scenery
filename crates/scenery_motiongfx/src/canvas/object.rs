@@ -123,6 +123,9 @@ pub struct Spawn<T: Node2d> {
     pub opacity: f64,
     /// Whether it, and everything under it, starts in the scene.
     pub active: bool,
+    /// Whether its and everything under it's stroke widths are in canvas
+    /// units, whatever scales them.
+    pub fixed_strokes: bool,
 }
 
 // By hand: deriving would require the marker `T` to be `Clone` and
@@ -134,6 +137,7 @@ impl<T: Node2d> Clone for Spawn<T> {
             transform: self.transform,
             opacity: self.opacity,
             active: self.active,
+            fixed_strokes: self.fixed_strokes,
         }
     }
 }
@@ -151,6 +155,7 @@ where
             .field("transform", &self.transform)
             .field("opacity", &self.opacity)
             .field("active", &self.active)
+            .field("fixed_strokes", &self.fixed_strokes)
             .finish()
     }
 }
@@ -163,6 +168,7 @@ impl<T: Node2d> Spawn<T> {
             transform: Transform::IDENTITY,
             opacity: 1.0,
             active: true,
+            fixed_strokes: false,
         })
     }
 }
@@ -183,6 +189,7 @@ impl<T: Node2d, M: Model2d> Insert<Scene<M>> for Spawn<T> {
             transform: self.transform,
             opacity: self.opacity,
             active: self.active,
+            fixed_strokes: self.fixed_strokes,
         };
         Handle::new(
             placed.insert(scene.model_mut().canvas_mut(), parent),
@@ -239,5 +246,25 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
             motiongfx::path!(Spawn::<T>.active),
             |handle| handle.active().into(),
         )
+    }
+    /// Keep its and everything under it's stroke widths in canvas units,
+    /// however it, its parents or the camera scale them: a 2-unit outline
+    /// stays as wide as an unscaled one, as SVG's `non-scaling-stroke`.
+    /// Dashes keep their lengths too; shapes, fills and text still scale.
+    /// For lines over content that zooms, such as a grid's.
+    ///
+    /// ```
+    /// use motiongfx::prelude::s;
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// let mut scene = Scene::new();
+    /// let map = scene.add(Group::new().fixed_strokes());
+    /// scene.add_to(map, Circle::new(10.0).stroke(Color::WHITE, 2.0));
+    /// // The circle grows eight times; its outline stays 2 units wide.
+    /// scene.compile([map.scale().to(8.0).over(s(1))]);
+    /// ```
+    pub fn fixed_strokes(mut self) -> Self {
+        self.state_mut().fixed_strokes = true;
+        self
     }
 }

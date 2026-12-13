@@ -311,6 +311,77 @@ fn a_line_transform_moves_its_points_but_not_its_width() {
 }
 
 #[test]
+fn fixed_strokes_stay_as_wide_as_unscaled_under_their_object_and_camera()
+ {
+    let red = Color::from_rgb8(255, 0, 0);
+    // Two pixels per canvas unit, a camera showing twice as much, and a
+    // group four times as large: its strokes draw twice as wide unfixed.
+    let view = View {
+        scale_factor: 2.0,
+        ..VIEW
+    };
+    let mut world = World::new();
+    world.add(Camera.scale(2.0));
+    let group = world.add(Group.scale(4.0));
+    world.add_to(group, Circle::new(5.0).stroke(red, 2.0));
+    let mut line =
+        Line::new((0.0, 0.0), (10.0, 0.0)).stroke(red, 2.0);
+    line.line_dash = Arc::from([3.0, 1.0]);
+    line.dash_offset = 1.0;
+    world.add_to(group, line);
+    world.add(Circle::new(5.0).stroke(red, 2.0));
+    // Pixels across each stroke, its dashes and its dash offset.
+    let widths = |world: &mut World| {
+        world.update();
+        let mut list = DisplayList::new();
+        Painter::default().paint(world, view, &mut list);
+        list.items()
+            .filter_map(|item| match item {
+                Item::Circle {
+                    transform, paint, ..
+                } => Some((transform, paint.stroke?.style.clone())),
+                Item::Segment {
+                    transform, stroke, ..
+                } => Some((transform, stroke.style.clone())),
+                _ => None,
+            })
+            .map(|(transform, style)| {
+                let scale = transform.determinant().sqrt();
+                (
+                    style.width * scale,
+                    style
+                        .dash_pattern
+                        .iter()
+                        .map(|l| l * scale)
+                        .collect(),
+                    style.dash_offset * scale,
+                )
+            })
+            .collect::<Vec<(f64, Vec<f64>, f64)>>()
+    };
+    let unfixed = (2.0, vec![], 0.0);
+    assert_eq!(
+        widths(&mut world),
+        [
+            (8.0, vec![], 0.0),
+            (8.0, vec![12.0, 4.0], 4.0),
+            unfixed.clone()
+        ]
+    );
+    world.set_fixed_strokes(group, true);
+    assert_eq!(
+        widths(&mut world),
+        [(4.0, vec![], 0.0), (4.0, vec![6.0, 2.0], 2.0), unfixed]
+    );
+    // A child added later inherits it too.
+    world.add_to(group, Circle::new(5.0).stroke(red, 2.0));
+    assert_eq!(widths(&mut world)[2].0, 4.0);
+    world.set_fixed_strokes(group, false);
+    assert_eq!(widths(&mut world)[0].0, 8.0);
+    assert_eq!(widths(&mut world)[2].0, 8.0);
+}
+
+#[test]
 fn a_path_paints_its_fill_and_stroke_and_skips_when_neither_shows() {
     let geometry = || {
         let mut geometry = kurbo::BezPath::new();

@@ -698,3 +698,34 @@ but `bezier_explainer`'s (see [scenery-integration.md](scenery-integration.md)).
 Circles, triangles and chevrons now paint from the world transform `update`
 composed rather than recomposing the parent's with the local one, which
 changes the last bits of their transforms but no fingerprinted pixel.
+
+## Fixed strokes (2026-12-13)
+
+`World::set_fixed_strokes` keeps a node's and its subtree's stroke widths in
+canvas units however they are scaled, camera included, as SVG's
+`non-scaling-stroke`; dashes keep their lengths too. A grid places objects
+in cell units under one scaled group, where a 3-unit route would otherwise
+be 3 cells wide. SVG's property isn't inherited; it is here, so the grid sets
+it once on that group rather than on each object a scene adds there.
+
+The painter applies it, so every backend gets it: objects in a fixed
+stretch go through `FixedStrokes`, a sink adapter dividing each stroke's
+width and dashes by its transform's scale (the geometric mean, for
+non-uniform ones), then multiplying by the view's pixels per canvas unit.
+
+Which nodes are fixed is a sparse `NodeSet`, as clips are; the painter
+turns it into stretches of the drawing order each frame and walks them
+alongside the objects. Measured with `scripts/callgrind/ab.sh` on the
+`scenery_2d` harness against no feature:
+
+| Design | Paint | Add and remove | Update, propagate |
+|---|---|---|---|
+| Inherited column computed with transforms | +0.9% | +2.6% | +4.5 to +7.8% |
+| Columns recomputed on hierarchy changes | +0.9% | +2.2% | 0 |
+| The same packed in one byte column | +1.4 to +2.1% | +1.7% | up to +0.4% |
+| Sparse set and spans (kept) | +0.2 to +1.5% | +0.5% | 0 |
+
+The paint cost is one comparison per object. Splitting the loop so a world
+without fixed strokes skips it, or moving the fixed path out of line, made
+painting 4 to 8% slower by changing how the shape functions inline.
+

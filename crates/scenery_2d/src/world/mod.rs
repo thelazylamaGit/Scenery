@@ -11,7 +11,7 @@ mod properties;
 mod update;
 mod view;
 
-use core::ops::{Index, IndexMut};
+use core::ops::{Index, IndexMut, Range};
 use std::sync::Arc;
 
 use kurbo::Affine;
@@ -87,6 +87,9 @@ pub struct World {
     /// The gradients of the nodes that have been given one; `None` once
     /// cleared.
     gradients: NodeSet<Option<Arc<Gradient>>>,
+    /// The nodes whose and whose subtree's strokes keep their widths in
+    /// canvas units: sparse, as clips are, since few nodes set it.
+    fixed_strokes: NodeSet<()>,
     /// The camera painting looks through, if any.
     camera: Option<Id<Camera>>,
     background: Color,
@@ -109,6 +112,7 @@ impl Default for World {
             clip_paths: NodeSet::default(),
             masks: NodeSet::default(),
             gradients: NodeSet::default(),
+            fixed_strokes: NodeSet::default(),
             camera: None,
             background: Self::DEFAULT_BACKGROUND,
             view_changed: false,
@@ -222,6 +226,7 @@ impl World {
             transform,
             opacity,
             active,
+            fixed_strokes,
         } = placed;
         let parent = parent.map(|parent| {
             assert!(
@@ -234,6 +239,9 @@ impl World {
         let draws = K::store(&mut self.kinds, index, object);
         self.texts_stale |= K::SHAPED;
         self.nodes.push(draws, transform, opacity, active);
+        if fixed_strokes {
+            self.fixed_strokes.insert(index, ());
+        }
         let id = Id::new(index, generation);
         // The first camera is the view until another is chosen.
         if draws == Draws::Camera && self.camera().is_none() {
@@ -269,6 +277,9 @@ impl World {
         self.clip_paths.remove(slot);
         self.masks.remove(slot);
         self.gradients.remove(slot);
+        if !self.fixed_strokes.is_empty() {
+            self.fixed_strokes.remove(slot);
+        }
         if let Some((node, draws)) =
             self.kinds.remove(self.nodes.draws[row as usize])
         {
@@ -383,6 +394,19 @@ impl World {
         }));
         // Stable, so one node's spans keep the order above.
         out.sort_by_key(|span| span.positions.start);
+    }
+
+    /// The stretches of the drawing order whose strokes keep their widths
+    /// in canvas units, into `out`, ordered by where they start: each
+    /// node that sets it, with its subtree.
+    pub(crate) fn fixed_spans(&self, out: &mut Vec<Range<usize>>) {
+        out.clear();
+        out.extend(self.fixed_strokes.iter().map(|(slot, ())| {
+            let row = self.tree.row_of(slot);
+            let start = self.tree.position(row);
+            start..start + self.tree.subtree_len(row)
+        }));
+        out.sort_by_key(|span| span.start);
     }
 
     /// Every kind's table, for painting what [`drawn`](Self::drawn)

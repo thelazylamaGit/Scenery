@@ -59,6 +59,7 @@ impl World {
             || self.clip_paths.is_changed()
             || self.masks.is_changed()
             || self.gradients.is_changed()
+            || self.fixed_strokes.is_changed()
     }
 
     /// Forgets which objects changed, once a painter or renderer has
@@ -71,6 +72,7 @@ impl World {
         self.clip_paths.clear_changes();
         self.masks.clear_changes();
         self.gradients.clear_changes();
+        self.fixed_strokes.clear_changes();
     }
 
     /// Whether [`update`](Self::update) has run since the last change.

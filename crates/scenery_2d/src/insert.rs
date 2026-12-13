@@ -143,6 +143,9 @@ pub struct Placed<K> {
     pub opacity: f64,
     /// Whether it starts active; see [`World::set_active`].
     pub active: bool,
+    /// Whether its and its subtree's stroke widths are in canvas units;
+    /// see [`World::set_fixed_strokes`].
+    pub fixed_strokes: bool,
 }
 
 impl<K> Placed<K> {
@@ -153,6 +156,7 @@ impl<K> Placed<K> {
             transform: Transform::IDENTITY,
             opacity: 1.0,
             active: true,
+            fixed_strokes: false,
         }
     }
 
@@ -183,6 +187,13 @@ impl<K> Placed<K> {
     /// Whether it starts in the scene; see [`World::set_active`].
     pub const fn active(mut self, active: bool) -> Self {
         self.active = active;
+        self
+    }
+
+    /// With its and its subtree's stroke widths in canvas units; see
+    /// [`World::set_fixed_strokes`].
+    pub const fn fixed_strokes(mut self) -> Self {
+        self.fixed_strokes = true;
         self
     }
 }
@@ -255,6 +266,12 @@ macro_rules! placement {
                 active: bool,
             ) -> $crate::Placed<Self> {
                 $crate::Placed::new(self).active(active)
+            }
+
+            /// With its and its subtree's stroke widths in canvas units;
+            /// see `World::set_fixed_strokes`.
+            pub const fn fixed_strokes(self) -> $crate::Placed<Self> {
+                $crate::Placed::new(self).fixed_strokes()
             }
         }
     };

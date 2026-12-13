@@ -5,6 +5,7 @@
 //! tips) and `path`, and how clips open and close around them in `clips`.
 
 mod clips;
+mod fixed;
 mod line;
 mod path;
 mod shapes;
@@ -14,8 +15,11 @@ mod tip;
 use scenery_render::{Sink, View};
 
 use crate::World;
-use crate::kinds::Draws;
+use crate::kinds::{Draws, Kinds};
+use crate::world::Drawn;
 use clips::Clips;
+use fixed::{FixedScratch, FixedStrokes};
+use kurbo::Affine;
 use path::TrimmedPath;
 use shapes::Outline;
 
@@ -52,6 +56,9 @@ pub struct Painter {
     /// Per path row: its trimmed geometry, checked the same way.
     paths: Vec<Option<TrimmedPath>>,
     clips: Clips,
+    fixed: FixedScratch,
+    /// Scratch for the stretches of the drawing order with fixed strokes.
+    fixed_spans: Vec<core::ops::Range<usize>>,
 }
 
 impl Painter {
@@ -76,6 +83,10 @@ impl Painter {
             "call World::update after changing the world and before painting it"
         );
         let screen = view.screen_transform(world.view_transform());
+        // Canvas units to pixels, without the camera: fixed strokes are
+        // as wide as an unscaled object's.
+        let units =
+            view.screen_transform(Affine::IDENTITY).as_coeffs()[0];
         let kinds = world.kinds();
         self.triangles.resize_with(kinds.triangles.len(), || None);
         self.chevrons.resize_with(kinds.chevrons.len(), || None);
@@ -83,76 +94,113 @@ impl Painter {
             .resize_with(kinds.lines.len(), Default::default);
         self.paths.resize_with(kinds.paths.len(), || None);
         self.clips.start(world);
+        let mut spans = std::mem::take(&mut self.fixed_spans);
+        world.fixed_spans(&mut spans);
+        // Where the fixed stretch the walk is in ends, and where the next
+        // starts: spans nest or don't meet, so the furthest end covers.
+        let (mut fixed_until, mut next) = (0, 0);
+        let mut next_start =
+            spans.first().map_or(usize::MAX, |s| s.start);
         for object in world.drawn() {
             self.clips.reach(object.position, screen, sink);
-            // `screen * parent` only below a parent: a root keeps `screen`
-            // itself, so its frame matches one painted without a hierarchy
-            // to the last bit.
-            let base = object
-                .parent
-                .map_or(screen, |parent| screen * *parent);
-            let local = object.local;
-            let opacity = object.opacity;
-            match object.draws {
-                // Groups and cameras aren't in `drawn`.
-                Draws::Nothing | Draws::Camera => {}
-                Draws::Rectangle(at) => shapes::rectangle(
-                    sink,
-                    kinds.rectangles.get(at),
-                    base,
-                    local,
-                    opacity,
-                    object.gradient,
-                ),
-                // `update` composed these objects' transforms already.
-                Draws::Circle(at) => shapes::circle(
-                    sink,
-                    kinds.circles.get(at),
-                    screen * *object.world,
-                    opacity,
-                    object.gradient,
-                ),
-                Draws::Triangle(at) => shapes::triangle(
-                    sink,
-                    &mut self.triangles[at as usize],
-                    kinds.triangles.get(at),
-                    screen * *object.world,
-                    opacity,
-                    object.gradient,
-                ),
-                Draws::Chevron(at) => shapes::chevron(
-                    sink,
-                    &mut self.chevrons[at as usize],
-                    kinds.chevrons.get(at),
-                    screen * *object.world,
-                    opacity,
-                ),
-                Draws::Path(at) => path::path(
-                    sink,
-                    &mut self.paths[at as usize],
-                    kinds.paths.get(at),
-                    path::frame(base, local),
-                    opacity,
-                    object.gradient,
-                ),
-                Draws::Line(at) => line::line(
-                    sink,
-                    &mut self.line_tips[at as usize],
-                    kinds.lines.get(at),
-                    base,
-                    local,
-                    opacity,
-                ),
-                Draws::Text(at) => text::text(
-                    sink,
-                    kinds.texts.get(at),
-                    base,
-                    local,
-                    opacity,
-                ),
+            if object.position >= next_start {
+                while let Some(span) = spans.get(next)
+                    && span.start <= object.position
+                {
+                    fixed_until = fixed_until.max(span.end);
+                    next += 1;
+                }
+                next_start =
+                    spans.get(next).map_or(usize::MAX, |s| s.start);
+            }
+            if object.position < fixed_until {
+                let mut scratch = std::mem::take(&mut self.fixed);
+                let mut fixed =
+                    FixedStrokes::new(sink, &mut scratch, units);
+                self.draw(kinds, &object, screen, &mut fixed);
+                self.fixed = scratch;
+            } else {
+                self.draw(kinds, &object, screen, sink);
             }
         }
+        self.fixed_spans = spans;
         self.clips.finish(sink);
+    }
+
+    /// Sends one object to `sink`.
+    #[inline(always)]
+    fn draw(
+        &mut self,
+        kinds: &Kinds,
+        object: &Drawn<'_>,
+        screen: Affine,
+        sink: &mut impl Sink,
+    ) {
+        // `screen * parent` only below a parent: a root keeps `screen`
+        // itself, so its frame matches one painted without a hierarchy
+        // to the last bit.
+        let base =
+            object.parent.map_or(screen, |parent| screen * *parent);
+        let local = object.local;
+        let opacity = object.opacity;
+        match object.draws {
+            // Groups and cameras aren't in `drawn`.
+            Draws::Nothing | Draws::Camera => {}
+            Draws::Rectangle(at) => shapes::rectangle(
+                sink,
+                kinds.rectangles.get(at),
+                base,
+                local,
+                opacity,
+                object.gradient,
+            ),
+            // `update` composed these objects' transforms already.
+            Draws::Circle(at) => shapes::circle(
+                sink,
+                kinds.circles.get(at),
+                screen * *object.world,
+                opacity,
+                object.gradient,
+            ),
+            Draws::Triangle(at) => shapes::triangle(
+                sink,
+                &mut self.triangles[at as usize],
+                kinds.triangles.get(at),
+                screen * *object.world,
+                opacity,
+                object.gradient,
+            ),
+            Draws::Chevron(at) => shapes::chevron(
+                sink,
+                &mut self.chevrons[at as usize],
+                kinds.chevrons.get(at),
+                screen * *object.world,
+                opacity,
+            ),
+            Draws::Path(at) => path::path(
+                sink,
+                &mut self.paths[at as usize],
+                kinds.paths.get(at),
+                path::frame(base, local),
+                opacity,
+                object.gradient,
+            ),
+            Draws::Line(at) => line::line(
+                sink,
+                &mut self.line_tips[at as usize],
+                kinds.lines.get(at),
+                base,
+                local,
+                opacity,
+            ),
+            Draws::Text(at) => text::text(
+                sink,
+                kinds.texts.get(at),
+                base,
+                local,
+                opacity,
+            ),
+        }
     }
 }
 

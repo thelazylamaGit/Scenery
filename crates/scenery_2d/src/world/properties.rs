@@ -115,6 +115,42 @@ impl World {
         }
     }
 
+    /// Whether `id` keeps its own and its subtree's stroke widths in
+    /// canvas units; see [`set_fixed_strokes`](Self::set_fixed_strokes).
+    pub fn fixed_strokes(
+        &self,
+        id: impl Into<NodeId>,
+    ) -> Option<bool> {
+        let id = id.into();
+        self.row(id)?;
+        Some(self.fixed_strokes.get(id.index).is_some())
+    }
+
+    /// Keeps the stroke widths of `id` and everything under it in canvas
+    /// units, however it and its ancestors are scaled or a camera zooms:
+    /// a 2-unit line stays as wide as an unscaled 2-unit line, as SVG's
+    /// `non-scaling-stroke`. Dashes keep their lengths the same way;
+    /// shapes, fills and tips still scale. Turning it off doesn't undo
+    /// an ancestor's. Takes effect at the next [`update`](Self::update).
+    ///
+    /// # Panics
+    ///
+    /// If `id` has been removed.
+    #[track_caller]
+    pub fn set_fixed_strokes(
+        &mut self,
+        id: impl Into<NodeId>,
+        fixed: bool,
+    ) {
+        let id = id.into();
+        self.existing_row(id, "fixing stroke widths");
+        if fixed {
+            self.fixed_strokes.insert(id.index, ());
+        } else {
+            self.fixed_strokes.remove(id.index);
+        }
+    }
+
     /// `id`'s clip, if it has one.
     pub fn clip(&self, id: impl Into<NodeId>) -> Option<&Clip> {
         let id = id.into();
