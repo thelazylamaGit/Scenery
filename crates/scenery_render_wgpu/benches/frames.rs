@@ -24,7 +24,7 @@ use kurbo::{
 use peniko::{Blob, Color, FontData, Gradient};
 use scenery_render::{
     DisplayList, Feather, Fill, Glyph, GlyphRun, GlyphStyle, Mask,
-    Paint, Sink, StrokePaint,
+    Paint, Shadow, Sink, StrokePaint,
 };
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
@@ -406,6 +406,36 @@ fn gradient_cards(count: usize, instanced: bool) -> DisplayList {
     list
 }
 
+/// `count` rounded cards in a grid, each with a blurred shadow: outside
+/// it, under the card, or inset, over its fill.
+fn shadowed_cards(count: usize, inset: bool) -> DisplayList {
+    let mut list = DisplayList::new();
+    let columns = 40;
+    let shadow = if inset {
+        Shadow::new((0.0, 3.0), 8.0, Color::BLACK.with_alpha(0.35))
+    } else {
+        Shadow::new((0.0, 4.0), 16.0, Color::BLACK.with_alpha(0.3))
+            .spread(1.0)
+    };
+    for card in 0..count {
+        let (x, y) = (
+            (card % columns) as f64 * 48.0 + 6.0,
+            (card / columns) as f64 * 43.0 + 6.0,
+        );
+        let at = Affine::translate((x, y));
+        let shape =
+            Rect::new(0.0, 0.0, 36.0, 30.0).to_rounded_rect(6.0);
+        if !inset {
+            list.box_shadow(at, shape, shadow, false);
+        }
+        list.rect(at, shape, fill(hue(card)));
+        if inset {
+            list.box_shadow(at, shape, shadow, true);
+        }
+    }
+    list
+}
+
 /// Only curves: nothing the shape pipeline draws.
 fn curves(count: usize) -> DisplayList {
     let line = Stroke::new(2.0);
@@ -613,6 +643,8 @@ fn main() {
             gradient_cards(10_000, false),
         ),
         ("50k simple shapes", shapes(50_000)),
+        ("1k cards, outer shadows", shadowed_cards(1_000, false)),
+        ("1k cards, inset shadows", shadowed_cards(1_000, true)),
         ("500 curves, nothing instanced", curves(500)),
         ("50 layers of shapes and dashes", alternating(50)),
         ("axis strip, open", axis_strip(StripEdge::Open)),

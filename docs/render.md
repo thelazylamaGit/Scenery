@@ -518,8 +518,8 @@ instances don't pay for a scratch run.
 
 ## Box shadows (2026-12-13)
 
-Status: steps 1 to 4 done (the sink, the backends, `scenery_2d` and
-authoring); costs to measure. A box shadow is CSS's `box-shadow`: a rounded
+Status: done (2026-12-13): the sink, the backends, `scenery_2d`,
+authoring and costs. A box shadow is CSS's `box-shadow`: a rounded
 rectangle's own shape, offset, grown by a spread and blurred, painted
 outside the box that casts it, or inside it when inset. It lifts cards
 and buttons, glows, and (inset) highlights and pressed states, and is
@@ -639,6 +639,21 @@ The `box_shadows` example lifts cards, presses a button and lights a
 ball. Several outer shadows per object (CSS
 lists them) would need lists in field paths; the sink already takes any
 number, which is what the UI crate needs.
+
+### Costs
+
+`benches/frames.rs` draws 1,000 rounded cards in a grid (RTX 3080,
+1920x1080, frame times): with a 16-unit blurred outer shadow each, Vello
+0.63 ms and wgpu 0.40 ms; with an 8-unit inset shadow, Vello 1.01 ms and
+wgpu 0.16 ms. Plain shapes cost Vello about 0.31 ms per thousand, so an
+outer shadow costs Vello about as much as its card, and an inset one,
+with its two layers, twice that. Vello CPU's inverted brush would make
+that one draw, but Vello's GPU brush has no invert. wgpu draws either
+shadow as one instance; its outer shadows are bound by the fragments in
+their 3σ margin (the pixels under the card stop before the blur), its
+inset ones by the CPU. Painting a world with no shadows measured −1.44%
+to +0.35% instructions against the commit before (see
+[scenery-2d.md](scenery-2d.md#optional-sets)).
 
 ### Steps
 
