@@ -46,9 +46,11 @@ fn build_animation() -> CompiledScene {
         )
     });
 
-    // A pill button, raised by an outer shadow with a highlight inside
-    // its bottom edge. Pressing it drops the raise and darkens the inside
-    // of its top edge: an inset shadow kept transparent until then.
+    // A pill button lit from above: raised by an outer shadow, with a
+    // highlight inside its top edge (an inset shadow falls away from its
+    // offset, so a downward one lights the top). Pressing it drops the
+    // raise and the highlight, and darkens the inside of its top edge: an
+    // inset shadow kept transparent until then.
     let button = scene.add(
         Rectangle::new(200.0, 64.0)
             .radius(32.0)
@@ -59,7 +61,7 @@ fn build_animation() -> CompiledScene {
                     .offset((0.0, -6.0))
                     .blur(14.0),
                 Shadow::new(Color::WHITE.with_alpha(0.7))
-                    .offset((0.0, 2.0))
+                    .offset((0.0, -2.0))
                     .blur(2.0)
                     .inset(),
                 Shadow::NONE.inset(),
@@ -109,6 +111,11 @@ fn build_animation() -> CompiledScene {
                 .shadow(0)
                 .color()
                 .to(Color::TRANSPARENT)
+                .over(ms(250)),
+            button
+                .shadow(1)
+                .color()
+                .to(Color::WHITE.with_alpha(0.0))
                 .over(ms(250)),
             button
                 .shadow(2)
