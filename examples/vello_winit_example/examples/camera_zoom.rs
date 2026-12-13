@@ -26,12 +26,12 @@ fn build_animation() -> CompiledScene {
     scene.compile([
         all([
             camera.scale().to(0.25).over(s(2)),
-            camera.position().to_xy(0.0, 300.0).over(s(2)),
+            camera.position().to((0.0, 300.0)).over(s(2)),
         ]),
         wait(s(1)),
         all([
             camera.scale().to(1.0).over(s(2)),
-            camera.position().to_xy(0.0, 0.0).over(s(2)),
+            camera.position().to((0.0, 0.0)).over(s(2)),
         ]),
     ])
 }
