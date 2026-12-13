@@ -228,22 +228,6 @@ where
         let property = self.property(context);
         self.target.lower(context, property, timing)
     }
-
-    fn back_key(
-        &self,
-        context: &mut crate::CompileContext<'_, M>,
-    ) -> Option<crate::ReturnKey> {
-        Some(crate::ReturnKey::of(self.property(context)))
-    }
-
-    fn lower_back(
-        &self,
-        context: &mut crate::CompileContext<'_, M>,
-        timing: &crate::Timing,
-    ) -> TrackFragment {
-        let property = self.property(context);
-        crate::lower_return(context, property, timing)
-    }
 }
 impl<T: Clone + ThreadSafe, F> SignalStep<T, F> {
     /// The signal's slot in the scene being compiled, as a property.

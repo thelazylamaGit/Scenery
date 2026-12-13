@@ -171,6 +171,9 @@ pub struct CompileContext<'a, M> {
     /// Spring curves prepared so far, shared by actions with the same
     /// settings.
     pub(crate) springs: crate::spring::SpringCurves,
+    /// The returns recorded for the [`Animation::back`](crate::Animation::back)
+    /// being lowered, or `None` outside one.
+    pub(crate) returns: Option<Vec<crate::animation::Return<M>>>,
 }
 impl<M> std::fmt::Debug for CompileContext<'_, M> {
     fn fmt(
@@ -726,6 +729,7 @@ impl<M: 'static> Scene<M> {
             cued: Vec::new(),
             caches: Default::default(),
             springs: Default::default(),
+            returns: None,
         };
         // Lower each step as it is read; the list is never copied.
         let fragment = steps

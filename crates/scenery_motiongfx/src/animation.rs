@@ -194,8 +194,10 @@ impl Timing {
 
 /// How one change adds itself to the core timeline during `compile`.
 /// Implemented for object properties and signals here, and for text
-/// selections in [`canvas`](crate::canvas). Most implementations resolve their
-/// target, then call [`lower_change`].
+/// selections in [`canvas`](crate::canvas). Implementations resolve their
+/// target, then call [`lower_change`] or [`lower_prepared_change`], which
+/// also record how to return it for [`Animation::back`]: a step that
+/// changes a property needs nothing else to return.
 pub trait Step<M>: Send + Sync + 'static {
     /// Add this change to the timeline with `timing`, returning its
     /// fragment. Report problems with `context.report(..)` and return an
@@ -205,42 +207,27 @@ pub trait Step<M>: Send + Sync + 'static {
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment;
-
-    /// The property [`Animation::back`] returns for this change, or
-    /// `None` (the default) for a step that changes no property, such as
-    /// a sound.
-    fn back_key(
-        &self,
-        context: &mut CompileContext<'_, M>,
-    ) -> Option<ReturnKey> {
-        let _ = context;
-        None
-    }
-
-    /// Add a return of this change's property with `timing`, usually
-    /// through [`lower_return`]. Only called for a step whose
-    /// [`back_key`](Self::back_key) is `Some`.
-    fn lower_back(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        let _ = (context, timing);
-        TrackFragment::new()
-    }
 }
 
-/// The property a change returns with [`Animation::back`], so a property
-/// changed several times inside one animation returns once.
-#[derive(Debug)]
-pub struct ReturnKey(PropertyKey);
+/// How to return one property a [`Animation::back`] covers, recorded by
+/// the lowering helpers as its change lowers, so a return takes the
+/// change's own path.
+pub(crate) struct Return<M> {
+    key: PropertyKey,
+    lower: Arc<LowerReturn<M>>,
+}
 
-impl ReturnKey {
-    /// The key of `property`.
-    pub fn of<I: SubjectId, S: 'static, T>(
-        property: Property<I, S, T>,
-    ) -> Self {
-        Self(PropertyKey::of(property))
+/// Lowers a [`Return`] with the `.back()`'s timing.
+type LowerReturn<M> = dyn Fn(&mut CompileContext<'_, M>, &Timing) -> TrackFragment
+    + Send
+    + Sync;
+
+impl<M> Clone for Return<M> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            lower: self.lower.clone(),
+        }
     }
 }
 
@@ -485,33 +472,6 @@ impl<M: 'static> Animation<M> {
         chain([self, wait(duration)])
     }
 
-    /// Adds the property each change in this animation returns to
-    /// `returns`, in order; see [`Self::widest_returns`].
-    fn collect_returns<'a>(
-        &'a self,
-        context: &mut CompileContext<'_, M>,
-        returns: &mut Vec<(ReturnKey, &'a dyn Step<M>)>,
-    ) {
-        match &self.0 {
-            Node::Step(step, _) => {
-                if let Some(key) = step.back_key(context) {
-                    returns.push((key, &**step));
-                }
-            }
-            Node::Group(_, children) => {
-                for child in children {
-                    child.collect_returns(context, returns);
-                }
-            }
-            Node::Interrupt(inner)
-            | Node::Back(inner, _)
-            | Node::Defaults(inner, _) => {
-                inner.collect_returns(context, returns);
-            }
-            Node::Wait(_) | Node::Marker(..) | Node::Event(..) => {}
-        }
-    }
-
     /// Lower this tree into one core fragment, in source order. Child
     /// fragments stream straight into core's combinators.
     pub(crate) fn lower(
@@ -559,11 +519,18 @@ impl<M: 'static> Animation<M> {
                 fragment
             }
             Node::Back(inner, timing) => {
+                // The changes inside record their returns as they lower.
+                let outer = context.returns.replace(Vec::new());
                 let fragment = inner.lower(context);
-                let mut returns = Vec::new();
-                inner.collect_returns(context, &mut returns);
+                let returns =
+                    std::mem::replace(&mut context.returns, outer)
+                        .unwrap_or_default();
+                // A `.back()` around this one returns them too.
+                if let Some(outer) = &mut context.returns {
+                    outer.extend(returns.iter().cloned());
+                }
                 let returns = widest_returns(returns)
-                    .map(|step| step.lower_back(context, timing))
+                    .map(|back| (back.lower)(context, timing))
                     .collect::<Vec<_>>();
                 fragment.with_back(returns.ord_all())
             }
@@ -571,22 +538,22 @@ impl<M: 'static> Animation<M> {
     }
 }
 
-/// The steps to return, one per property: the first change of each, and
+/// The returns to lower, one per property: the first change of each, and
 /// none for a part (`position.x`) whose whole (`position`) also returns.
 /// Linear in the number of changes: each is a set lookup, plus one per
 /// wider path it has.
 fn widest_returns<M>(
-    returns: Vec<(ReturnKey, &dyn Step<M>)>,
-) -> impl Iterator<Item = &dyn Step<M>> {
+    returns: Vec<Return<M>>,
+) -> impl Iterator<Item = Return<M>> {
     let all = returns
         .iter()
-        .map(|(key, _)| key.0.clone())
+        .map(|back| back.key.clone())
         .collect::<HashSet<_>>();
     let mut kept = HashSet::new();
-    returns.into_iter().filter_map(move |(key, step)| {
+    returns.into_iter().filter_map(move |back| {
         let covered =
-            key.0.wholes().any(|whole| all.contains(&whole));
-        (!covered && kept.insert(key.0)).then_some(step)
+            back.key.wholes().any(|whole| all.contains(&whole));
+        (!covered && kept.insert(back.key.clone())).then_some(back)
     })
 }
 
@@ -833,21 +800,6 @@ where
     ) -> TrackFragment {
         self.target.lower(context, self.source.property(), timing)
     }
-
-    fn back_key(
-        &self,
-        _: &mut CompileContext<'_, M>,
-    ) -> Option<ReturnKey> {
-        Some(ReturnKey::of(self.source.property()))
-    }
-
-    fn lower_back(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        lower_return(context, self.source.property(), timing)
-    }
 }
 
 /// A change of `source` to `target`. Shared by [`Property`] and
@@ -886,24 +838,22 @@ where
         World<M>: SubjectSource<I, S>,
     {
         match self {
-            Self::To(value) => lower_action(
-                context,
-                property,
-                timing,
-                |b, id, path| b.to_builder(id, path, value.clone()),
-            ),
+            Self::To(value) => {
+                lower_to(context, property, timing, |b, id, path| {
+                    b.to_builder(id, path, value.clone())
+                })
+            }
             Self::With(calculate) => lower_change(
                 context,
                 property,
                 calculate.clone(),
                 timing,
             ),
-            Self::From(start) => lower_action(
-                context,
-                property,
-                timing,
-                |b, id, path| b.from_builder(id, path, start.clone()),
-            ),
+            Self::From(start) => {
+                lower_to(context, property, timing, |b, id, path| {
+                    b.from_builder(id, path, start.clone())
+                })
+            }
         }
     }
 
@@ -968,7 +918,7 @@ where
     T: Clone + ThreadSafe,
     World<M>: SubjectSource<I, S>,
 {
-    lower_action(context, property, timing, |b, id, path| {
+    lower_to(context, property, timing, |b, id, path| {
         b.act_builder(id, path, target)
     })
 }
@@ -1050,17 +1000,31 @@ where
     )
 }
 
-/// Register a return of `property` to its settled value along a path
-/// prepared like [`lower_prepared_change`]'s. For [`Step::lower_back`]:
-/// the return prepares from its own start and end.
+/// Register a change like [`lower_prepared_change`], whose return for
+/// [`Animation::back`] follows `back`'s path instead of `prepare`'s:
+/// `back` is called with the return's start (where the change left the
+/// property) and end (its settled value).
 ///
 /// # Errors
 ///
-/// As for [`lower_prepared_change`].
-pub fn lower_prepared_return<M, I, S, T, P, F, E>(
+/// As for [`lower_prepared_change`], for either path.
+pub fn lower_prepared_change_with_return<
+    M,
+    I,
+    S,
+    T,
+    P,
+    F,
+    E,
+    R,
+    G,
+    D,
+>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
+    target: impl Action<T>,
     prepare: P,
+    back: R,
     timing: &Timing,
 ) -> TrackFragment
 where
@@ -1072,13 +1036,17 @@ where
     P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
     F: Fn(f32) -> T + ThreadSafe,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    R: Fn(&T, &T) -> Result<G, D> + ThreadSafe,
+    G: Fn(f32) -> T + ThreadSafe,
+    D: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    lower_prepared(
+    lower_prepared_returning(
         context,
         property,
-        prepare,
+        Arc::new(prepare),
+        Arc::new(back),
         timing,
-        |b, id, path| b.back_builder(id, path),
+        |b, id, path| b.act_builder(id, path, target),
     )
 }
 
@@ -1110,12 +1078,14 @@ impl BakingErrors {
     }
 }
 
-/// Register a return of `property` to its settled value with the core
-/// builder, timed like [`lower_change`]. For [`Step::lower_back`].
-pub fn lower_return<M, I, S, T>(
+/// Register the change `build` makes for `property`, like
+/// [`lower_action`], and record a return to its settled value for a
+/// [`Animation::back`] around it.
+fn lower_to<M, I, S, T, B>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
     timing: &Timing,
+    build: B,
 ) -> TrackFragment
 where
     M: 'static,
@@ -1123,10 +1093,51 @@ where
     S: Clone + ThreadSafe,
     T: Clone + ThreadSafe,
     World<M>: SubjectSource<I, S>,
+    B: for<'b, 'w> FnOnce(
+        &'b mut TimelineBuilder<'w, World<M>>,
+        I,
+        Path<S, T>,
+    ) -> ActionBuilder<'b, T>,
 {
-    lower_action(context, property, timing, |b, id, path| {
-        b.back_builder(id, path)
-    })
+    remember_return(
+        context,
+        property,
+        |context, property, timing| {
+            lower_action(context, property, timing, |b, id, path| {
+                b.back_builder(id, path)
+            })
+        },
+    );
+    lower_action(context, property, timing, build)
+}
+
+/// Record `lower` as how to return `property`, if a [`Animation::back`]
+/// is being lowered; otherwise nothing, so changes outside one pay only
+/// the check.
+fn remember_return<M, I, S, T, L>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    lower: L,
+) where
+    M: 'static,
+    I: SubjectId,
+    S: 'static,
+    T: 'static,
+    L: Fn(
+            &mut CompileContext<'_, M>,
+            Property<I, S, T>,
+            &Timing,
+        ) -> TrackFragment
+        + ThreadSafe,
+{
+    if let Some(returns) = &mut context.returns {
+        returns.push(Return {
+            key: PropertyKey::of(property),
+            lower: Arc::new(move |context, timing| {
+                lower(context, property, timing)
+            }),
+        });
+    }
 }
 
 /// Register the action `build` makes for `property` with the core
@@ -1164,14 +1175,95 @@ where
     })
 }
 
-/// Register the action `build` makes for `property` along a path
-/// `prepare` works out from its start and end, timed like
-/// [`lower_change`]. A failure is reported with the change's location,
-/// and the action falls back to the property's own interpolation.
+/// Register the change `build` makes for `property` along a path
+/// `prepare` works out from its start and end, like [`lower_along`], and
+/// record a return along the same kind of path for a [`Animation::back`]
+/// around it.
 fn lower_prepared<M, I, S, T, B, P, F, E>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
     prepare: P,
+    timing: &Timing,
+    build: B,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+    B: for<'b, 'w> FnOnce(
+        &'b mut TimelineBuilder<'w, World<M>>,
+        I,
+        Path<S, T>,
+    ) -> ActionBuilder<'b, T>,
+    P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
+    F: Fn(f32) -> T + ThreadSafe,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let prepare = Arc::new(prepare);
+    lower_prepared_returning(
+        context,
+        property,
+        prepare.clone(),
+        prepare,
+        timing,
+        build,
+    )
+}
+
+/// Register the change `build` makes for `property` along `prepare`'s
+/// path, recording a return along `back`'s.
+fn lower_prepared_returning<M, I, S, T, B, P, F, E, R, G, D>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    prepare: Arc<P>,
+    back: Arc<R>,
+    timing: &Timing,
+    build: B,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+    B: for<'b, 'w> FnOnce(
+        &'b mut TimelineBuilder<'w, World<M>>,
+        I,
+        Path<S, T>,
+    ) -> ActionBuilder<'b, T>,
+    P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
+    F: Fn(f32) -> T + ThreadSafe,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    R: Fn(&T, &T) -> Result<G, D> + ThreadSafe,
+    G: Fn(f32) -> T + ThreadSafe,
+    D: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    remember_return(
+        context,
+        property,
+        move |context, property, timing| {
+            lower_along(
+                context,
+                property,
+                back.clone(),
+                timing,
+                |b, id, path| b.back_builder(id, path),
+            )
+        },
+    );
+    lower_along(context, property, prepare, timing, build)
+}
+
+/// Register the action `build` makes for `property` along a path
+/// `prepare` works out from its start and end, timed like
+/// [`lower_change`]. A failure is reported with the change's location,
+/// and the action falls back to the property's own interpolation.
+fn lower_along<M, I, S, T, B, P, F, E>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    prepare: Arc<P>,
     timing: &Timing,
     build: B,
 ) -> TrackFragment

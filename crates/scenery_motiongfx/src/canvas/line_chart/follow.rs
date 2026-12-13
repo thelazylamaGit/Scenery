@@ -4,8 +4,8 @@ use crate::canvas::chart_view::{
     ChartView, ChartViewHandle, Domains,
 };
 use crate::{
-    Animation, CompileContext, ReturnKey, Step, Timing,
-    lower_prepared_change, lower_prepared_return,
+    Animation, CompileContext, Step, Timing,
+    lower_prepared_change_with_return,
 };
 use motiongfx::prelude::TrackFragment;
 use scenery_chart::PrefixMaximum;
@@ -151,13 +151,17 @@ impl<X: PlotScale> FollowStep<X> {
 }
 
 impl<X: PlotScale, M: Model2d> Step<M> for FollowStep<X> {
+    /// A return retraces the follow that would lead from where it ends
+    /// to where it starts. If an interruption left the view elsewhere,
+    /// the difference fades out as the return begins, so it never jumps.
     fn lower(
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        let (step, path) = (self.clone(), self.clone());
-        lower_prepared_change(
+        let (step, path, back) =
+            (self.clone(), self.clone(), self.clone());
+        lower_prepared_change_with_return(
             context,
             self.view.property,
             // A follow that cannot start holds the view; preparing its
@@ -172,31 +176,8 @@ impl<X: PlotScale, M: Model2d> Step<M> for FollowStep<X> {
                     path.at(f64::from(progress).clamp(0.0, 1.0))
                 })
             },
-            timing,
-        )
-    }
-
-    fn back_key(
-        &self,
-        _: &mut CompileContext<'_, M>,
-    ) -> Option<ReturnKey> {
-        Some(ReturnKey::of(self.view.property))
-    }
-
-    /// A return retraces the follow that would lead from where it ends
-    /// to where it starts. If an interruption left the view elsewhere,
-    /// the difference fades out as the return begins, so it never jumps.
-    fn lower_back(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        let step = self.clone();
-        lower_prepared_return(
-            context,
-            self.view.property,
             move |start: &ChartView, end: &ChartView| {
-                let path = step.path(end, start.reveal)?;
+                let path = back.path(end, start.reveal)?;
                 let reached = path.at(1.0);
                 let start = start.clone();
                 Ok::<_, ChartFollowError>(move |progress: f32| {

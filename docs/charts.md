@@ -644,7 +644,8 @@ chart.zoom().unbounded().to(detail)      // let a pan pull back past the data
   shares an edge with the data (Jan–Mar of a year) has no fitting arc, so
   it pans directly.
 - **Prepared, not planned in the value.** Zooms use core's
-  `with_prepared_interp` through `lower_prepared_change`/`_return`: the
+  `with_prepared_interp` through `lower_prepared_change`, which records the
+  return along the same kind of path: the
   path (and fitted ceiling) is built from each clip's own start and end
   while baking, so returns and backward seeks need no plan matching. An
   invalid `to_with` result or missing fit coverage is a compile error at
@@ -665,7 +666,7 @@ into reveal and view steps that passed the reveal's start through a
 (finding 5).
 
 Now each prepares its path from its own clip's start and end while
-baking (`lower_prepared_change`/`_return`), so:
+baking (`lower_prepared_change`), so:
 
 - `ChartView` is `{ domains: { x, y }, reveal }` with derived equality,
   and views blend linearly when nothing else gives a path.

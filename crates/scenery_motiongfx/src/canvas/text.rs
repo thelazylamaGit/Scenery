@@ -6,8 +6,8 @@ use super::{
 };
 use crate::{
     Animate, Animation, AnimationError, AnimationErrorKind,
-    CompileContext, Field, Input, Property, ReturnKey, Step, Timing,
-    World, WorldObject, animation::Change, lower_return,
+    CompileContext, Field, Input, Property, Step, Timing, World,
+    WorldObject, animation::Change,
 };
 use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
 use std::{
@@ -504,25 +504,6 @@ where
                 });
                 TrackFragment::silent(Duration::ZERO)
             }
-        }
-    }
-
-    // `lower` already reported a selection that doesn't resolve.
-    fn back_key(
-        &self,
-        context: &mut CompileContext<'_, M>,
-    ) -> Option<ReturnKey> {
-        self.property.resolve(context).ok().map(ReturnKey::of)
-    }
-
-    fn lower_back(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        match self.property.resolve(context) {
-            Ok(property) => lower_return(context, property, timing),
-            Err(_) => TrackFragment::new(),
         }
     }
 }

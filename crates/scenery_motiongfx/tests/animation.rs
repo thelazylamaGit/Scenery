@@ -731,6 +731,23 @@ fn a_property_changed_twice_returns_once() {
 }
 
 #[test]
+fn a_back_inside_another_returns_before_the_outer_one() {
+    let mut compiled = scene().compile([chain([
+        x(0).to(10.0).back(),
+        y(0).to(4.0),
+    ])
+    .back()]);
+    // The inner return brings x back by 200 ms, before y moves.
+    assert_eq!(item(&mut compiled, 150, 0).x, 5.0);
+    assert_eq!(item(&mut compiled, 300, 0).y, 4.0);
+    // The outer return takes y back, and leaves x where it settled.
+    let halfway = item(&mut compiled, 350, 0);
+    assert_eq!((halfway.x, halfway.y), (0.0, 2.0));
+    let returned = item(&mut compiled, 400, 0);
+    assert_eq!((returned.x, returned.y), (0.0, 0.0));
+}
+
+#[test]
 fn interrupt_works_before_or_after_back() {
     // A second flash retriggers halfway through the first's change
     // (x = 5), heads for 10 again, then returns to 0, not to 5.
@@ -844,26 +861,6 @@ impl scenery_motiongfx::Step<Items> for Grow {
             context,
             x(self.id),
             move |_: &f64| to,
-            geometric,
-            timing,
-        )
-    }
-
-    fn back_key(
-        &self,
-        _: &mut scenery_motiongfx::CompileContext<'_, Items>,
-    ) -> Option<scenery_motiongfx::ReturnKey> {
-        Some(scenery_motiongfx::ReturnKey::of(x(self.id)))
-    }
-
-    fn lower_back(
-        &self,
-        context: &mut scenery_motiongfx::CompileContext<'_, Items>,
-        timing: &scenery_motiongfx::Timing,
-    ) -> TrackFragment {
-        scenery_motiongfx::lower_prepared_return(
-            context,
-            x(self.id),
             geometric,
             timing,
         )

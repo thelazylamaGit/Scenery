@@ -26,10 +26,10 @@ pub use background::{Background, BackgroundId, BackgroundProperty};
 pub mod bindings;
 mod input;
 pub use animation::{
-    Animation, AnimationError, AnimationErrorKind, MarkerName,
-    ReturnKey, Step, Timing, all, any, chain, event, flow,
-    lower_change, lower_fallible_change, lower_prepared_change,
-    lower_prepared_return, lower_return, marker, wait,
+    Animation, AnimationError, AnimationErrorKind, MarkerName, Step,
+    Timing, all, any, chain, event, flow, lower_change,
+    lower_fallible_change, lower_prepared_change,
+    lower_prepared_change_with_return, marker, wait,
 };
 mod macros;
 mod object;

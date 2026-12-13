@@ -281,8 +281,10 @@ is cheap; compiling costs one allocation per change. See the
 A model can add its own kinds of change by implementing `Step<M>` and
 wrapping it with `Animation::from_step`. During `compile`, `Step::lower`
 receives a `CompileContext<M>`, which gives model access, construction-only
-caches and `report(error)`; most steps resolve their target, then call
-`lower_change`. Text selections in `canvas` work this way.
+caches and `report(error)`; steps resolve their target, then call
+`lower_change` or `lower_prepared_change`, which also record how to return
+it, so `.back()` works on custom steps with nothing more. Text selections in
+`canvas` work this way.
 
 ## Fields and targets
 

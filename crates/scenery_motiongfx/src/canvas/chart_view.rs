@@ -4,8 +4,7 @@ use super::{Model2d, Point};
 use crate::animate::sealed::Build;
 use crate::animation::Change;
 use crate::{
-    Animation, CompileContext, Property, ReturnKey, SignalId, Step,
-    Timing, lower_prepared_return,
+    Animation, CompileContext, Property, SignalId, Step, Timing,
 };
 use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
 use scenery_chart::{PriceCeiling, Series, SeriesSampler, ZoomPath};
@@ -342,30 +341,6 @@ where
             timing,
         )
     }
-
-    fn back_key(
-        &self,
-        _: &mut CompileContext<'_, M>,
-    ) -> Option<ReturnKey> {
-        Some(ReturnKey::of(self.domain))
-    }
-
-    /// A return zooms back along its own path.
-    fn lower_back(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        let (curvature, bounds) = (self.curvature, self.bounds);
-        lower_prepared_return(
-            context,
-            self.domain,
-            move |start: &Range<f64>, end: &Range<f64>| {
-                domain_path(start, end, curvature, bounds)
-            },
-            timing,
-        )
-    }
 }
 
 /// Both domains of a view zooming together, each along its own
@@ -423,27 +398,6 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         self.change.lower_prepared(
-            context,
-            self.view.xy(),
-            Self::path(self.curvature, self.bounds),
-            timing,
-        )
-    }
-
-    fn back_key(
-        &self,
-        _: &mut CompileContext<'_, M>,
-    ) -> Option<ReturnKey> {
-        Some(ReturnKey::of(self.view.xy()))
-    }
-
-    /// A return zooms back along its own path.
-    fn lower_back(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        lower_prepared_return(
             context,
             self.view.xy(),
             Self::path(self.curvature, self.bounds),
@@ -953,30 +907,6 @@ where
     ) -> TrackFragment {
         let zoom = self.zoom.clone();
         self.fitted_change().lower_prepared(
-            context,
-            self.zoom.view.xy(),
-            move |start: &Domains, end: &Domains| {
-                zoom.fitted_path(start, end)
-            },
-            timing,
-        )
-    }
-
-    fn back_key(
-        &self,
-        _: &mut CompileContext<'_, M>,
-    ) -> Option<ReturnKey> {
-        Some(ReturnKey::of(self.zoom.view.xy()))
-    }
-
-    /// A return zooms back along its own path.
-    fn lower_back(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        let zoom = self.zoom.clone();
-        lower_prepared_return(
             context,
             self.zoom.view.xy(),
             move |start: &Domains, end: &Domains| {
