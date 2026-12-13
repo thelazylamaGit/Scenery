@@ -129,6 +129,9 @@ impl<T: Shadowed> Handle<T> {
 /// The values of one shadow, from [`Handle::shadow`].
 impl ShadowTarget {
     /// How far the shadow falls from the object, in canvas units, y up.
+    /// An inset shadow shows along the inner edges it moves away from, so
+    /// one moved down (negative y) lies along the top edge, as light from
+    /// above catches it.
     pub fn offset(self) -> ShadowField<Vec2, fields::offset::Marker> {
         Target::new(self.id())
     }

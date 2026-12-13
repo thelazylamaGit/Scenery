@@ -45,7 +45,10 @@ use peniko::Color;
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
-    /// How far the shadow is moved from the box, in the box's space.
+    /// How far the shadow is moved from the box, in the box's space. An
+    /// outer shadow shows on the side it moves towards; an inset one
+    /// shows along the inner edges it moves away from, so an inset shadow
+    /// moved down (positive y here) lies along the top edge.
     pub offset: Vec2,
     /// CSS's blur radius: the shadow is blurred by a Gaussian of standard
     /// deviation half of it. Zero (or negative) leaves its edge hard.
@@ -108,7 +111,9 @@ impl Shadow {
         Self { spread, ..self }
     }
 
-    /// This shadow drawn inside the box rather than outside it.
+    /// This shadow drawn inside the box rather than outside it. Inside, it
+    /// shows along the edges its offset moves away from: to light or
+    /// shade a box's top edge, move it down.
     #[must_use]
     pub const fn inset(self) -> Self {
         Self {
