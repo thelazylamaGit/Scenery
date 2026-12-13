@@ -13,9 +13,10 @@ use kurbo::{
 };
 use peniko::Color;
 
-use scenery_render::{Fill, Item, Paint, StrokePaint};
+use scenery_render::{Fill, Item, Paint, Shadow, StrokePaint};
 
 use crate::gradients::Gradients;
+use crate::shadows::Shadows;
 
 /// One shape, uploaded as-is to the shape pipeline's instance buffer.
 ///
@@ -56,6 +57,8 @@ const _: () = assert!(size_of::<Instance>() == 60);
 #[repr(u8)]
 pub(crate) enum Kind {
     Box = 0,
+    /// A box shadow (`shaders/shadow.wgsl`).
+    Shadow = 1,
 }
 
 /// How a sharp box's stroke meets at its corners.
@@ -81,12 +84,13 @@ impl Instance {
         }
     }
 
-    /// `item` as an instance, its gradient fill added to `gradients`, or
-    /// `None` if the shape pipeline can't draw it exactly, so it goes to
-    /// Vello.
+    /// `item` as an instance, its gradient fill added to `gradients` and
+    /// a shadow's record to `shadows`, or `None` if the shape pipeline
+    /// can't draw it exactly, so it goes to Vello.
     pub fn of(
         item: &Item<'_>,
         gradients: &mut Gradients,
+        shadows: &mut Shadows,
     ) -> Option<Self> {
         match *item {
             Item::Rect {
@@ -104,6 +108,14 @@ impl Instance {
                 shape,
                 stroke,
             } => Self::segment(transform, shape, stroke),
+            Item::BoxShadow {
+                transform,
+                shape,
+                shadow,
+                inset,
+            } => {
+                Self::shadow(transform, shape, shadow, inset, shadows)
+            }
             // Outlines, paths, glyphs and any later kind.
             _ => None,
         }
@@ -208,6 +220,36 @@ impl Instance {
             // A solid fill adds no gradient.
             &mut Gradients::default(),
         )
+    }
+
+    /// `shadow` cast by `shape`, its record added to `shadows`, or `None`
+    /// for a transform the pipeline can't invert. Its instance holds the
+    /// blurred shape, the blur's standard deviation in the radius, the
+    /// colour, its side in the corner bits and its record in the stroke
+    /// word.
+    pub fn shadow(
+        transform: Affine,
+        shape: &RoundedRect,
+        shadow: &Shadow,
+        inset: bool,
+        shadows: &mut Shadows,
+    ) -> Option<Self> {
+        if !transform.is_finite() || transform.determinant() == 0.0 {
+            return None;
+        }
+        let cast = shadow.cast(*shape, inset);
+        let rect = cast.shape.rect();
+        Some(Self {
+            transform: transform.as_coeffs().map(|c| c as f32),
+            geometry: [rect.x0, rect.y0, rect.x1, rect.y1]
+                .map(|g| g as f32),
+            radius: cast.std_dev as f32,
+            stroke_width: 0.0,
+            fill: packed(cast.color),
+            stroke: shadows.push(&cast),
+            shape: u32::from(Kind::Shadow as u8)
+                | u32::from(inset) << 8,
+        })
     }
 
     /// A box, or `None` for a gradient it can't draw, a dashed outline or

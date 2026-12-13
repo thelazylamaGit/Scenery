@@ -61,6 +61,13 @@ impl ShapePipeline {
                     ),
                     // Gradient stops.
                     table(3, wgpu::ShaderStages::FRAGMENT),
+                    // Shadow records: a shadow's reach per vertex, its
+                    // corners and caster per pixel.
+                    table(
+                        4,
+                        wgpu::ShaderStages::VERTEX
+                            | wgpu::ShaderStages::FRAGMENT,
+                    ),
                 ],
             },
         );
@@ -134,14 +141,14 @@ impl ShapePipeline {
     }
 
     /// The bind group for the target-size uniform and the frame's tables:
-    /// clips, gradient records and gradient stops.
+    /// clips, gradient records, gradient stops and shadow records.
     pub fn group(
         &self,
         device: &wgpu::Device,
-        [clips, gradients, stops]: [&wgpu::Buffer; 3],
+        [clips, gradients, stops, shadows]: [&wgpu::Buffer; 4],
     ) -> wgpu::BindGroup {
-        let buffers = [&self.frame, clips, gradients, stops];
-        let entries: [_; 4] =
+        let buffers = [&self.frame, clips, gradients, stops, shadows];
+        let entries: [_; 5] =
             std::array::from_fn(|binding| wgpu::BindGroupEntry {
                 binding: binding as u32,
                 resource: buffers[binding].as_entire_binding(),

@@ -11,6 +11,7 @@ use crate::clips::{Clips, UNCLIPPED};
 use crate::gradients::Gradients;
 use crate::instance::Instance;
 use crate::layers::{Layers, Pipeline};
+use crate::shadows::Shadows;
 
 /// A stretch of the frame drawn one way.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +66,8 @@ pub(crate) struct Plan {
     clips: Clips,
     /// The instances' gradient fills.
     gradients: Gradients,
+    /// The shadow instances' records.
+    shadows: Shadows,
     /// The screen boxes of a mask's items, while checking them for
     /// overlaps.
     masked: Vec<Rect>,
@@ -92,6 +95,7 @@ impl Plan {
         self.layers.reset(width, height);
         self.clips.reset();
         self.gradients.reset();
+        self.shadows.reset();
         let frame = Rect::new(0.0, 0.0, width.into(), height.into());
 
         for (position, item) in list.items().enumerate() {
@@ -151,8 +155,12 @@ impl Plan {
             }
             // A chain only Vello can clip takes its items to Vello.
             let instance = entry.and_then(|entry| {
-                Instance::of(&item, &mut self.gradients)
-                    .map(|shape| shape.clipped(entry))
+                Instance::of(
+                    &item,
+                    &mut self.gradients,
+                    &mut self.shadows,
+                )
+                .map(|shape| shape.clipped(entry))
             });
             let pipeline = match instance {
                 Some(_) => Pipeline::Shapes,
@@ -249,6 +257,11 @@ impl Plan {
     /// The gradient fills the plan's instances refer to.
     pub fn gradients(&self) -> &Gradients {
         &self.gradients
+    }
+
+    /// The records of the plan's shadow instances.
+    pub fn shadows(&self) -> &Shadows {
+        &self.shadows
     }
 
     /// The clip chains the plan's items refer to.
@@ -636,18 +649,22 @@ mod tests {
         // When each paint-order position is drawn: (run, place in run).
         let mut drawn = vec![None; list.len()];
         let mut instance_owner = Vec::new();
+        // Shadows' records are numbered as the plan numbers them: in paint
+        // order, visible ones only.
+        let mut shadows = Shadows::default();
         for item in 0..list.len() {
-            if let Some(instance) = Instance::of(
-                &list.get(item).expect("in the list"),
-                &mut Gradients::default(),
-            ) && screen_bounds(
-                &list.get(item).expect("in the list"),
-            )
-            .is_some_and(|bounds| {
-                let visible = bounds
-                    .intersect(Rect::new(0.0, 0.0, 400.0, 300.0));
-                visible.width() > 0.0 && visible.height() > 0.0
-            }) {
+            if screen_bounds(&list.get(item).expect("in the list"))
+                .is_some_and(|bounds| {
+                    let visible = bounds
+                        .intersect(Rect::new(0.0, 0.0, 400.0, 300.0));
+                    visible.width() > 0.0 && visible.height() > 0.0
+                })
+                && let Some(instance) = Instance::of(
+                    &list.get(item).expect("in the list"),
+                    &mut Gradients::default(),
+                    &mut shadows,
+                )
+            {
                 instance_owner.push((item, instance));
             }
         }

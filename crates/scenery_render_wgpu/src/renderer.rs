@@ -333,8 +333,9 @@ impl Renderer {
 /// them, which is remade when one grows.
 #[derive(Debug, Default)]
 struct Tables {
-    /// Clips, gradient records and gradient stops, in binding order.
-    buffers: [Option<wgpu::Buffer>; 3],
+    /// Clips, gradient records, gradient stops and shadow records, in
+    /// binding order.
+    buffers: [Option<wgpu::Buffer>; 4],
     group: Option<wgpu::BindGroup>,
 }
 
@@ -347,7 +348,7 @@ impl Tables {
         plan: &Plan,
     ) {
         let gradients = plan.gradients();
-        let tables: [(&str, &[u8]); 3] = [
+        let tables: [(&str, &[u8]); 4] = [
             (
                 "scenery clips",
                 bytemuck::cast_slice(plan.clips().table()),
@@ -359,6 +360,10 @@ impl Tables {
             (
                 "scenery gradient stops",
                 bytemuck::cast_slice(gradients.stops()),
+            ),
+            (
+                "scenery shadows",
+                bytemuck::cast_slice(plan.shadows().records()),
             ),
         ];
         let mut grown = false;

@@ -518,7 +518,8 @@ instances don't pay for a scratch run.
 
 ## Box shadows (2026-12-13)
 
-Status: planned. A box shadow is CSS's `box-shadow`: a rounded
+Status: steps 1 and 2 done (the sink, Vello, Vello CPU and the wgpu
+kind). A box shadow is CSS's `box-shadow`: a rounded
 rectangle's own shape, offset, grown by a spread and blurred, painted
 outside the box that casts it, or inside it when inset. It lifts cards
 and buttons, glows, and (inset) highlights and pressed states, and is
@@ -605,8 +606,14 @@ made for inset shadows), so an inset shadow is one draw in the box, with
 no layer.
 
 The two evaluate the blur differently, so wgpu and Vello shadows differ
-slightly, mostly at corners under a large blur; the target is that they
-look the same, not that they match pixel for pixel. A shadow drawn by Vello inside the
+slightly, mostly where the blur is large next to the box; the target is
+that they look the same, not that they match pixel for pixel. Against
+Vello CPU, `against_vello.rs`'s shadow frame differs by a mean of 0.75 of
+255 for Vello (the half-pixel shift masks have) and 1.6 for wgpu, at most
+62, no pixel wrong. The largest gaps are Vello's: on a 12-unit chip with
+a blur of 30, the Gaussian's true peak is about 0.097 of the colour,
+which wgpu draws (48 of 255 over the background) and Vello's closed form
+overshoots (59). A shadow drawn by Vello inside the
 wgpu backend (under a path clip, say) looks like a Vello shadow.
 
 ### In the world and the authoring layer

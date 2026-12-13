@@ -81,6 +81,8 @@ struct Shape {
     stroke_width: f32,
     kind: u32,
     corner: u32,
+    // The instance's stroke word: a box's stroke colour, a shadow's record.
+    data: u32,
 }
 
 // A parallelogram covering a shape in its own space: a corner and two edges.
@@ -191,8 +193,8 @@ struct Varyings {
     @location(6) gradient: vec2<f32>,
 }
 
-fn unpack_shape(geometry: vec4<f32>, widths: vec2<f32>, shape: u32) -> Shape {
-    return Shape(geometry, widths.x, widths.y, shape & 0xffu, (shape >> 8u) & 0x7fu);
+fn unpack_shape(geometry: vec4<f32>, widths: vec2<f32>, shape: u32, data: u32) -> Shape {
+    return Shape(geometry, widths.x, widths.y, shape & 0xffu, (shape >> 8u) & 0x7fu, data);
 }
 
 fn direction(edge: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
@@ -206,6 +208,7 @@ fn vs_main(instance: Instance) -> Varyings {
         instance.geometry,
         vec2(instance.radius, instance.stroke_width),
         instance.shape,
+        instance.stroke,
     );
     let column_x = instance.linear.xy;
     let column_y = instance.linear.zw;
@@ -359,7 +362,7 @@ fn clip_coverage(at: vec2<f32>, clip: Clip) -> f32 {
 
 @fragment
 fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
-    let s = unpack_shape(in.geometry, in.widths, in.shape);
+    let s = unpack_shape(in.geometry, in.widths, in.shape, in.stroke);
     // Derivatives are taken here, outside the per-kind branches, where
     // control flow is uniform.
     let footprint = Footprint(dpdx(in.local), dpdy(in.local));

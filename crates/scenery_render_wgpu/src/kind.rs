@@ -25,10 +25,16 @@ const RECT: ShapeKind = ShapeKind {
     wgsl: include_str!("shaders/rect.wgsl"),
 };
 
+const SHADOW: ShapeKind = ShapeKind {
+    name: "shadow",
+    wgsl: include_str!("shaders/shadow.wgsl"),
+};
+
 /// The built-in kinds, indexed by their [`Kind`] tag.
-pub(crate) const BUILT_IN: [&ShapeKind; 1] = [&RECT];
+pub(crate) const BUILT_IN: [&ShapeKind; 2] = [&RECT, &SHADOW];
 
 const _: () = assert!(Kind::Box as usize == 0);
+const _: () = assert!(Kind::Shadow as usize == 1);
 
 /// The shared prelude.
 const PRELUDE: &str = include_str!("shaders/shape.wgsl");
@@ -102,12 +108,12 @@ mod tests {
     #[test]
     fn dispatch_falls_back_to_the_last_kind() {
         let source = shader(&BUILT_IN);
-        assert!(source.contains("default: { return quad_rect(s); }"));
         assert!(
-            source.contains(
-                "default: { return coverage_rect(p, s, f); }"
-            )
+            source.contains("default: { return quad_shadow(s); }")
         );
+        assert!(source.contains(
+            "default: { return coverage_shadow(p, s, f); }"
+        ));
     }
 
     #[test]

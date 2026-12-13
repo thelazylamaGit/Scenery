@@ -960,8 +960,19 @@ fn masks_match_vello_cpu() {
     }
 }
 
+#[test]
+fn shadows_match_vello() {
+    check_within(
+        "shadowed",
+        shadowed,
+        MASK_MEAN,
+        MASK_VISIBLE_PERCENT,
+    );
+}
+
 /// Vello's shadows (a brush, or layers for inset ones) and ours against
-/// Vello CPU's, which inverts its brush for inset shadows.
+/// Vello CPU's, which inverts its brush for inset shadows and evaluates the
+/// blur at pixel centres, as we do.
 #[test]
 fn shadows_match_vello_cpu() {
     let Some(mut gpu) = gpu() else {
@@ -972,7 +983,8 @@ fn shadows_match_vello_cpu() {
     };
     let mut list = DisplayList::new();
     shadowed(&mut list);
-    let theirs = vello_alone(&mut gpu, &list);
+    ballast(&mut list);
+    let (ours, theirs) = both(&mut gpu, &list);
     let mut cpu = scenery_render_vello_cpu::Renderer::new(
         WIDTH as u16,
         HEIGHT as u16,
@@ -980,11 +992,16 @@ fn shadows_match_vello_cpu() {
     list.replay(&mut cpu);
     let reference =
         cpu.render_to_pixmap(BACKGROUND).data_as_u8_slice().to_vec();
-    capture("shadowed-vello-cpu", &theirs, &reference);
-    let difference = compare(&theirs, &reference);
-    eprintln!("vello against vello cpu: {difference:?}");
-    assert_eq!(difference.wrong, 0, "{difference:?}");
-    assert!(difference.mean < MASK_MEAN, "{difference:?}");
+    for (name, pixels) in [("vello", &theirs), ("wgpu", &ours)] {
+        capture(&format!("shadowed-{name}-cpu"), pixels, &reference);
+        let difference = compare(pixels, &reference);
+        eprintln!("{name} against vello cpu: {difference:?}");
+        assert_eq!(difference.wrong, 0, "{name}: {difference:?}");
+        assert!(
+            difference.mean < MASK_MEAN,
+            "{name}: {difference:?}"
+        );
+    }
 }
 
 #[test]
