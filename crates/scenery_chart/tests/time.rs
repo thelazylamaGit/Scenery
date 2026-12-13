@@ -1,6 +1,6 @@
 //! Expectations from d3-scale 4.0.3 and d3-time 3.1, run in Node.
 #![cfg(feature = "time")]
-use scenery_chart::{Scale, Time, TimeFormat};
+use scenery_chart::{Interval, Scale, Time, TimeFormat};
 
 #[test]
 fn a_tiny_tick_count_can_leave_no_calendar_boundary_in_the_domain() {
@@ -38,6 +38,12 @@ fn check(
             ticks, expected,
             "domain {domain:?}, count {count}"
         );
+        // Ticking at the interval that count takes gives the same ticks.
+        let interval =
+            scale.tick_step(count).expect("the domain has ticks");
+        let mut every = Vec::new();
+        scale.ticks_every(&interval, &mut every);
+        assert_eq!(every, ticks, "{interval:?} over {domain:?}");
         let mut actual = vec!["stale".to_owned()];
         scale.tick_labels(
             count,
@@ -246,4 +252,28 @@ fn utc_ticks_labels_and_nice_match_d3() {
         &["1970", ".001"],
         (0.0, 1.0),
     );
+}
+
+#[test]
+fn intervals_step_by_calendar_units_over_any_domain() {
+    // 2024-01-01 to 2025-01-01, a leap year.
+    let year =
+        Time::new((1704067200000.0, 1735689600000.0), (0.0, 1.0));
+    let count = |interval: Interval| {
+        let mut ticks = Vec::new();
+        year.ticks_every(&interval, &mut ticks);
+        ticks.len()
+    };
+    assert_eq!(count(Interval::months(1)), 13);
+    assert_eq!(count(Interval::months(3)), 5);
+    assert_eq!(count(Interval::years(1)), 2);
+    assert_eq!(count(Interval::days(1)), 367);
+    // 2024 began on a Monday: its first Sunday was the 7th, its last the
+    // 29th of December.
+    assert_eq!(count(Interval::weeks(1)), 52);
+    let mut ticks = Vec::new();
+    year.ticks_every(&Interval::weeks(1), &mut ticks);
+    assert_eq!(ticks[0], 1704585600000.0);
+    // Too fine for the domain: nothing, rather than millions of ticks.
+    assert_eq!(count(Interval::seconds(1)), 0);
 }

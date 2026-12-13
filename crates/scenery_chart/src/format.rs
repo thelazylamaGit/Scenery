@@ -202,7 +202,17 @@ impl NumberFormat {
         stop: f64,
         count: f64,
     ) -> Self {
-        let step = tick_step(start, stop, count);
+        self.for_step(tick_step(start, stop, count), start, stop)
+    }
+
+    /// This format for ticks `step` apart from `start` to `stop`: as
+    /// [`for_ticks`](Self::for_ticks), with the step given.
+    pub(crate) fn for_step(
+        self,
+        step: f64,
+        start: f64,
+        stop: f64,
+    ) -> Self {
         let fixed = |offset: i32| {
             exponent(step).map(|exponent| (-exponent).max(0) - offset)
         };

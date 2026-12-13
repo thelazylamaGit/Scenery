@@ -439,40 +439,9 @@ impl Log {
         } else {
             (start, stop)
         };
-        let (mut i, mut j) = (self.log(low), self.log(high));
-        let base = self.base;
-        if base.fract() == 0.0 && j - i < count {
-            i = i.floor();
-            j = j.ceil();
-            // Multiples of each power, in increasing order.
-            let mut push = |k: f64, i: f64, inverse: bool| {
-                let t = if inverse {
-                    k / self.pow(-i)
-                } else {
-                    k * self.pow(i)
-                };
-                if t >= low && t <= high {
-                    out.push(t);
-                }
-                t > high
-            };
-            let multiples = 1..base as u32;
-            'powers: while i <= j {
-                if low > 0.0 {
-                    for k in multiples.clone() {
-                        if push(f64::from(k), i, i < 0.0) {
-                            break 'powers;
-                        }
-                    }
-                } else {
-                    for k in multiples.clone().rev() {
-                        if push(f64::from(k), i, i > 0.0) {
-                            break 'powers;
-                        }
-                    }
-                }
-                i += 1.0;
-            }
+        let (i, j) = (self.log(low), self.log(high));
+        if self.base.fract() == 0.0 && j - i < count {
+            self.multiples(low, high, out);
             if (out.len() as f64) * 2.0 < count {
                 ticks::ticks(low, high, count, out);
             }
@@ -485,6 +454,106 @@ impl Log {
         if reverse {
             out.reverse();
         }
+    }
+
+    /// Every multiple of each power of an integer base from `low` to
+    /// `high` (1, 2, … 9 × 10ⁿ), in increasing order, into `out`.
+    fn multiples(&self, low: f64, high: f64, out: &mut Vec<f64>) {
+        let (mut i, j) =
+            (self.log(low).floor(), self.log(high).ceil());
+        let mut push = |k: f64, i: f64, inverse: bool| {
+            let t = if inverse {
+                k / self.pow(-i)
+            } else {
+                k * self.pow(i)
+            };
+            if t >= low && t <= high {
+                out.push(t);
+            }
+            t > high
+        };
+        let multiples = 1..self.base as u32;
+        'powers: while i <= j {
+            if low > 0.0 {
+                for k in multiples.clone() {
+                    if push(f64::from(k), i, i < 0.0) {
+                        break 'powers;
+                    }
+                }
+            } else {
+                for k in multiples.clone().rev() {
+                    if push(f64::from(k), i, i > 0.0) {
+                        break 'powers;
+                    }
+                }
+            }
+            i += 1.0;
+        }
+    }
+
+    /// The step [`ticks`](Self::ticks)`(count)` takes; `None` if the
+    /// domain or count give no ticks.
+    #[must_use]
+    pub fn tick_step(&self, count: f64) -> Option<LogStep> {
+        let (low, high) = self.sorted();
+        let (i, j) = (self.log(low), self.log(high));
+        let positive = |step: f64| {
+            let step = step.abs();
+            (step.is_finite() && step > 0.0).then_some(step)
+        };
+        if count.is_nan()
+            || count <= 0.0
+            || !i.is_finite()
+            || !j.is_finite()
+        {
+            return None;
+        }
+        if self.base.fract() == 0.0 && j - i < count {
+            let mut multiples = Vec::new();
+            self.multiples(low, high, &mut multiples);
+            Some(if (multiples.len() as f64) * 2.0 < count {
+                LogStep::Linear(positive(ticks::tick_step(
+                    low, high, count,
+                ))?)
+            } else {
+                LogStep::Multiples {
+                    most: self.labels(count).most,
+                }
+            })
+        } else {
+            positive(ticks::tick_step(i, j, (j - i).min(count)))
+                .map(LogStep::Powers)
+        }
+    }
+
+    /// Every tick `step` apart in the domain, into `out` (cleared first),
+    /// in domain order.
+    pub fn ticks_every(&self, step: &LogStep, out: &mut Vec<f64>) {
+        out.clear();
+        let (low, high) = self.sorted();
+        match *step {
+            LogStep::Multiples { .. } => {
+                self.multiples(low, high, out)
+            }
+            LogStep::Linear(step) => {
+                ticks::every(low, high, step, out)
+            }
+            LogStep::Powers(n) => {
+                ticks::every(self.log(low), self.log(high), n, out);
+                for tick in out.iter_mut() {
+                    *tick = self.pow(*tick);
+                }
+            }
+        }
+        if self.domain.1 < self.domain.0 {
+            out.reverse();
+        }
+    }
+
+    /// The domain, low end first.
+    fn sorted(&self) -> (f64, f64) {
+        let (a, b) = self.domain;
+        (a.min(b), a.max(b))
     }
 
     /// `format` for the ticks: trimmed of trailing zeros for an integer
@@ -512,6 +581,25 @@ impl Log {
             most: (self.base * count / ticks.len() as f64).max(1.0),
         }
     }
+}
+
+/// How far apart a [`Log`] scale's ticks are, as
+/// [`Log::tick_step`] chooses for a count: what
+/// [`ticks`](Log::ticks) picks at that count, kept for another domain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum LogStep {
+    /// Every multiple of each power (1, 2, … 9 × 10ⁿ), labelling those
+    /// whose leading digit is at most `most`: see [`Log::labels`].
+    Multiples {
+        /// The largest leading digit labelled.
+        most: f64,
+    },
+    /// Every `n`th power: 1, 10, 100 in base ten for 1.
+    Powers(f64),
+    /// Every multiple of this step, as a linear scale's, for a domain
+    /// within about a power.
+    Linear(f64),
 }
 
 /// Which of a [`Log`] scale's ticks get a label: see [`Log::labels`].
@@ -552,6 +640,16 @@ pub trait Scale {
     /// How its labels are written: [`NumberFormat`] for numbers.
     type Format;
 
+    /// How far apart its ticks are: data units for [`Linear`] and
+    /// [`Pow`], a [`LogStep`] for [`Log`], and a calendar `Interval` for
+    /// `Time`.
+    type Step: Clone
+        + std::fmt::Debug
+        + PartialEq
+        + Send
+        + Sync
+        + 'static;
+
     /// The data values mapped from, in domain order.
     fn domain(&self) -> (f64, f64);
 
@@ -578,6 +676,14 @@ pub trait Scale {
     /// About `count` round values to tick, into `out` (cleared first).
     fn ticks(&self, count: f64, out: &mut Vec<f64>);
 
+    /// The step [`ticks`](Self::ticks)`(count)` takes; `None` if the
+    /// domain or count give no ticks.
+    fn tick_step(&self, count: f64) -> Option<Self::Step>;
+
+    /// Every tick `step` apart in the domain, into `out` (cleared first),
+    /// in domain order: the same ticks however wide the domain is.
+    fn ticks_every(&self, step: &Self::Step, out: &mut Vec<f64>);
+
     /// The format labels take unless one is given.
     fn default_format(&self) -> Self::Format;
 
@@ -587,6 +693,18 @@ pub trait Scale {
     fn tick_labels(
         &self,
         count: f64,
+        format: &Self::Format,
+        ticks: &[f64],
+        out: &mut Vec<String>,
+    );
+
+    /// Each of `ticks`' labels in `format`, for ticks `step` apart, as
+    /// [`tick_labels`](Self::tick_labels) labels them: the precision comes
+    /// from the step, so a tick's label doesn't change with the domain's
+    /// width.
+    fn step_labels(
+        &self,
+        step: &Self::Step,
         format: &Self::Format,
         ticks: &[f64],
         out: &mut Vec<String>,
@@ -610,6 +728,7 @@ macro_rules! linear_like {
     ($($scale:ty),+) => {$(
         impl Scale for $scale {
             type Format = NumberFormat;
+            type Step = f64;
 
             fn domain(&self) -> (f64, f64) { Self::domain(self) }
 
@@ -631,8 +750,33 @@ macro_rules! linear_like {
                 Self::ticks(self, count, out);
             }
 
+            fn tick_step(&self, count: f64) -> Option<f64> {
+                let (start, stop) = self.domain;
+                let step = ticks::tick_step(start, stop, count).abs();
+                (count > 0.0 && step.is_finite() && step > 0.0)
+                    .then_some(step)
+            }
+
+            fn ticks_every(&self, step: &f64, out: &mut Vec<f64>) {
+                let (start, stop) = self.domain;
+                ticks::every(start, stop, *step, out);
+            }
+
             fn default_format(&self) -> NumberFormat {
                 NumberFormat::fixed().grouped()
+            }
+
+            fn step_labels(
+                &self,
+                step: &f64,
+                format: &NumberFormat,
+                ticks: &[f64],
+                out: &mut Vec<String>,
+            ) {
+                let (start, stop) = self.domain;
+                let format = format.clone().for_step(*step, start, stop);
+                out.clear();
+                out.extend(ticks.iter().map(|&tick| format.format(tick)));
             }
 
             fn tick_labels(
@@ -652,6 +796,7 @@ linear_like!(Linear, Pow);
 
 impl Scale for Log {
     type Format = NumberFormat;
+    type Step = LogStep;
 
     fn with_domain(self, domain: (f64, f64)) -> Self {
         Self::with_domain(self, domain)
@@ -677,6 +822,14 @@ impl Scale for Log {
         Self::ticks(self, count, out);
     }
 
+    fn tick_step(&self, count: f64) -> Option<LogStep> {
+        Self::tick_step(self, count)
+    }
+
+    fn ticks_every(&self, step: &LogStep, out: &mut Vec<f64>) {
+        Self::ticks_every(self, step, out);
+    }
+
     /// SI prefixes, as D3 labels log scales.
     fn default_format(&self) -> NumberFormat {
         NumberFormat::si()
@@ -700,11 +853,119 @@ impl Scale for Log {
             }
         }));
     }
+
+    fn step_labels(
+        &self,
+        step: &LogStep,
+        format: &NumberFormat,
+        ticks: &[f64],
+        out: &mut Vec<String>,
+    ) {
+        let format = self.tick_format(format.clone());
+        let shown = match *step {
+            LogStep::Multiples { most } => {
+                Some(LogLabels { scale: *self, most })
+            }
+            LogStep::Powers(_) | LogStep::Linear(_) => None,
+        };
+        out.clear();
+        out.extend(ticks.iter().map(|&tick| {
+            if shown.is_none_or(|shown| shown.shows(tick)) {
+                format.format(tick)
+            } else {
+                String::new()
+            }
+        }));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `scale`'s ticks for `count`, then the ticks at the step it took.
+    fn both<S: Scale>(scale: &S, count: f64) -> (Vec<f64>, Vec<f64>) {
+        let (mut ticks, mut every) = (Vec::new(), Vec::new());
+        scale.ticks(count, &mut ticks);
+        let step =
+            scale.tick_step(count).expect("the domain has ticks");
+        scale.ticks_every(&step, &mut every);
+        (ticks, every)
+    }
+
+    #[test]
+    fn ticks_at_the_step_a_count_takes_are_the_ticks_for_that_count()
+    {
+        for count in [2.0, 3.5, 5.0, 10.0, 17.0] {
+            for domain in
+                [(0.0, 1.0), (-3.7, 12.2), (1e6, 3.4e6), (5.0, -5.0)]
+            {
+                let linear = Linear::new(domain, (0.0, 1.0));
+                let (ticks, every) = both(&linear, count);
+                assert_eq!(ticks, every, "linear {domain:?} {count}");
+                let pow = Pow::new(domain, (0.0, 1.0), 0.5);
+                let (ticks, every) = both(&pow, count);
+                assert_eq!(ticks, every, "pow {domain:?} {count}");
+            }
+            // Multiples, linear and spread powers, and a negative domain.
+            for domain in
+                [(1.0, 100.0), (2.0, 5.0), (1.0, 1e12), (-1e3, -1.0)]
+            {
+                let log = Log::new(domain, (0.0, 1.0));
+                let (ticks, every) = both(&log, count);
+                assert_eq!(ticks, every, "log {domain:?} {count}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_keeps_its_ticks_and_labels_over_a_wider_domain() {
+        let start = Linear::new((0.0, 10.0), (0.0, 400.0));
+        let step = start.tick_step(5.0).unwrap();
+        assert_eq!(step, 2.0);
+        let wide = start.with_domain((-15.0, 33.0));
+        let mut ticks = Vec::new();
+        wide.ticks_every(&step, &mut ticks);
+        assert_eq!(ticks.first(), Some(&-14.0));
+        assert_eq!(ticks.last(), Some(&32.0));
+        assert_eq!(ticks.len(), 24);
+        // Precision follows the step, not the domain: 0.1 apart is one
+        // decimal however few ticks the domain holds, and 0.3 is exact.
+        let fine = Linear::new((0.0, 100.0), (0.0, 1.0));
+        fine.ticks_every(&0.1, &mut ticks);
+        assert_eq!(ticks[3], 0.3);
+        let mut labels = Vec::new();
+        Linear::new((0.0, 0.25), (0.0, 1.0)).step_labels(
+            &0.1,
+            &NumberFormat::fixed(),
+            &[0.1, 0.2],
+            &mut labels,
+        );
+        assert_eq!(labels, ["0.1", "0.2"]);
+        // A log step labels the same multiples over a wider domain.
+        let log = Log::new((1.0, 100.0), (0.0, 1.0));
+        let step = log.tick_step(10.0).unwrap();
+        assert!(matches!(step, LogStep::Multiples { .. }));
+        let format = NumberFormat::si();
+        let mut start = (Vec::new(), Vec::new());
+        log.ticks(10.0, &mut start.0);
+        log.tick_labels(10.0, &format, &start.0, &mut start.1);
+        let wide = log.with_domain((1.0, 10_000.0));
+        wide.ticks_every(&step, &mut ticks);
+        assert_eq!(ticks.len(), 37);
+        wide.step_labels(&step, &format, &ticks, &mut labels);
+        let shown = |ticks: &[f64], labels: &[String]| -> Vec<f64> {
+            ticks
+                .iter()
+                .zip(labels)
+                .filter(|(tick, label)| {
+                    **tick <= 100.0 && !label.is_empty()
+                })
+                .map(|(tick, _)| *tick)
+                .collect()
+        };
+        assert_eq!(shown(&ticks, &labels), shown(&start.0, &start.1));
+    }
 
     #[test]
     fn scales_supply_ticks_and_default_labels_generically() {

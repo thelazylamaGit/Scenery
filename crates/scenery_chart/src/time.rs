@@ -98,14 +98,52 @@ impl Time {
             return;
         }
         let (start, stop) = (a.min(b), a.max(b));
-        let Some(interval) = Interval::select(start, stop, count)
+        let Some(interval) = Calendar::select(start, stop, count)
         else {
             return;
         };
+        self.every(interval, out);
+    }
+
+    /// The interval [`ticks`](Self::ticks)`(count)` takes; `None` if the
+    /// domain or count give no ticks.
+    #[must_use]
+    pub fn tick_step(&self, count: f64) -> Option<Interval> {
+        let (a, b) = self.domain();
+        if !a.is_finite() || !b.is_finite() {
+            return None;
+        }
+        Calendar::select(a.min(b), a.max(b), count).map(Interval)
+    }
+
+    /// Every tick `interval` apart in the domain, into `out` (cleared
+    /// first), in domain order.
+    pub fn ticks_every(
+        &self,
+        interval: &Interval,
+        out: &mut Vec<f64>,
+    ) {
+        out.clear();
+        let (a, b) = self.domain();
+        if a.is_finite() && b.is_finite() {
+            self.every(interval.0, out);
+        }
+    }
+
+    /// Every tick `interval` apart in the finite domain, into `out`.
+    fn every(&self, interval: Calendar, out: &mut Vec<f64>) {
+        let (a, b) = self.domain();
+        let (start, stop) = (a.min(b), a.max(b));
         let Some(mut at) = interval.ceil(start) else {
             return;
         };
         while at <= stop {
+            // An interval too fine for the domain gives nothing rather
+            // than millions of ticks.
+            if out.len() > 100_000 {
+                out.clear();
+                return;
+            }
             out.push(at);
             let Some(next) = interval.next(at) else { break };
             if next <= at {
@@ -129,7 +167,7 @@ impl Time {
             return self;
         }
         let Some(interval) =
-            Interval::select(a.min(b), a.max(b), count)
+            Calendar::select(a.min(b), a.max(b), count)
         else {
             return self;
         };
@@ -207,6 +245,7 @@ impl TimeFormat {
 
 impl Scale for Time {
     type Format = TimeFormat;
+    type Step = Interval;
 
     fn with_domain(self, domain: (f64, f64)) -> Self {
         Self::with_domain(self, domain)
@@ -229,6 +268,12 @@ impl Scale for Time {
     fn ticks(&self, count: f64, out: &mut Vec<f64>) {
         Self::ticks(self, count, out);
     }
+    fn tick_step(&self, count: f64) -> Option<Interval> {
+        Self::tick_step(self, count)
+    }
+    fn ticks_every(&self, step: &Interval, out: &mut Vec<f64>) {
+        Self::ticks_every(self, step, out);
+    }
     fn default_format(&self) -> TimeFormat {
         TimeFormat::default()
     }
@@ -241,6 +286,15 @@ impl Scale for Time {
     ) {
         out.clear();
         out.extend(ticks.iter().map(|&value| format.format(value)));
+    }
+    fn step_labels(
+        &self,
+        _step: &Interval,
+        format: &TimeFormat,
+        ticks: &[f64],
+        out: &mut Vec<String>,
+    ) {
+        self.tick_labels(0.0, format, ticks, out);
     }
 }
 
@@ -255,14 +309,127 @@ fn millis(dt: DateTime) -> Option<f64> {
     Some(Offset::UTC.to_timestamp(dt).ok()?.as_millisecond() as f64)
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Interval {
+/// How far apart a [`Time`] scale's ticks are: a number of calendar
+/// units, in UTC. Months count from January and years from year 0;
+/// shorter units count from the Unix epoch, except weeks, which start on
+/// Sunday, as the time scale's own ticks do.
+///
+/// ```
+/// use scenery_chart::{Interval, Scale, Time, jiff::Timestamp};
+/// let start: Timestamp = "2024-01-01T00:00:00Z".parse()?;
+/// let end: Timestamp = "2025-01-01T00:00:00Z".parse()?;
+/// let x = Time::new((start.as_millisecond() as f64, end.as_millisecond() as f64), (0.0, 800.0));
+/// let mut ticks = Vec::new();
+/// x.ticks_every(&Interval::months(3), &mut ticks);
+/// assert_eq!(ticks.len(), 5); // January, April, July, October, January.
+/// # Ok::<(), scenery_chart::jiff::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Interval(Calendar);
+
+impl Interval {
+    /// Every `n` seconds.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is zero.
+    #[must_use]
+    #[track_caller]
+    pub fn seconds(n: u32) -> Self {
+        Self::fixed(n, SECOND, 0.0)
+    }
+
+    /// Every `n` minutes.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is zero.
+    #[must_use]
+    #[track_caller]
+    pub fn minutes(n: u32) -> Self {
+        Self::fixed(n, MINUTE, 0.0)
+    }
+
+    /// Every `n` hours.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is zero.
+    #[must_use]
+    #[track_caller]
+    pub fn hours(n: u32) -> Self {
+        Self::fixed(n, HOUR, 0.0)
+    }
+
+    /// Every `n` days, at midnight.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is zero.
+    #[must_use]
+    #[track_caller]
+    pub fn days(n: u32) -> Self {
+        Self::fixed(n, DAY, 0.0)
+    }
+
+    /// Every `n` weeks, on Sunday at midnight.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is zero.
+    #[must_use]
+    #[track_caller]
+    pub fn weeks(n: u32) -> Self {
+        // The Unix epoch was a Thursday; Sundays are three days later.
+        Self::fixed(n, 7.0 * DAY, 3.0 * DAY)
+    }
+
+    /// Every `n` months, on the first at midnight.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is zero or above `i32::MAX`.
+    #[must_use]
+    #[track_caller]
+    pub fn months(n: u32) -> Self {
+        Self(Calendar::Months(Self::count(n)))
+    }
+
+    /// Every `n` years, on 1 January at midnight.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is zero or above `i32::MAX`.
+    #[must_use]
+    #[track_caller]
+    pub fn years(n: u32) -> Self {
+        Self(Calendar::Years(Self::count(n)))
+    }
+
+    #[track_caller]
+    fn fixed(n: u32, unit: f64, offset: f64) -> Self {
+        Self::count(n);
+        Self(Calendar::Fixed {
+            step: f64::from(n) * unit,
+            offset,
+        })
+    }
+
+    #[track_caller]
+    fn count(n: u32) -> i32 {
+        assert!(n > 0, "an interval needs at least one unit");
+        i32::try_from(n).expect("an interval's count fits an i32")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Calendar {
     Fixed { step: f64, offset: f64 },
     Months(i32),
     Years(i32),
 }
 
-impl Interval {
+impl Calendar {
     fn select(start: f64, stop: f64, count: f64) -> Option<Self> {
         timestamp(start)?;
         timestamp(stop)?;

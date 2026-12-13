@@ -52,6 +52,53 @@ pub fn ticks(start: f64, stop: f64, count: f64, out: &mut Vec<f64>) {
     }));
 }
 
+/// Every multiple of `step` from `start` to `stop`, both included if
+/// multiples, into `out` (cleared first), in the interval's direction.
+/// A step dividing 1 (0.1, 0.25) is stepped by its inverse, so 0.3 comes
+/// out as 3 / 10 rather than 3 × 0.1. Nothing for a step that isn't finite
+/// and positive.
+pub(crate) fn every(
+    start: f64,
+    stop: f64,
+    step: f64,
+    out: &mut Vec<f64>,
+) {
+    out.clear();
+    if !(step.is_finite()
+        && step > 0.0
+        && start.is_finite()
+        && stop.is_finite())
+    {
+        return;
+    }
+    let (low, high) = (start.min(stop), start.max(stop));
+    let inverse = (1.0 / step).round();
+    let exact =
+        step < 1.0 && (1.0 / inverse - step).abs() <= step * 1e-9;
+    let (first, last) = if exact {
+        ((low * inverse).ceil(), (high * inverse).floor())
+    } else {
+        ((low / step).ceil(), (high / step).floor())
+    };
+    // A step too fine for the interval gives nothing rather than
+    // millions of ticks.
+    if last.is_nan()
+        || first.is_nan()
+        || last < first
+        || last - first > 1e5
+    {
+        return;
+    }
+    let n = (last - first) as usize + 1;
+    out.extend((0..n).map(|i| {
+        let k = first + i as f64;
+        if exact { k / inverse } else { k * step }
+    }));
+    if stop < start {
+        out.reverse();
+    }
+}
+
 /// The distance between the ticks [`ticks`] picks from `start` to `stop`
 /// (`start <= stop`) as an increment: positive for a step of 1 or more, and
 /// for a fraction the negated number of steps in 1 (-10 for 0.1), which

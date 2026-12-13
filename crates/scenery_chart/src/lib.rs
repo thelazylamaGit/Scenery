@@ -36,10 +36,10 @@ mod zoom;
 #[cfg(feature = "time")]
 pub use jiff;
 #[cfg(feature = "time")]
-pub use time::{Time, TimeFormat};
+pub use time::{Interval, Time, TimeFormat};
 
 pub use format::NumberFormat;
-pub use scale::{Linear, Log, LogLabels, Pow, Scale};
+pub use scale::{Linear, Log, LogLabels, LogStep, Pow, Scale};
 pub use series::{
     PrefixMaximum, Series, SeriesSampler, upper_envelope,
 };
