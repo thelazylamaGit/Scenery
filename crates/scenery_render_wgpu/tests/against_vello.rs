@@ -7,7 +7,8 @@
 //! both renderings and their difference, amplified.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Line, Point, Rect,
@@ -29,9 +30,17 @@ struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     vello: vello::Renderer,
+    /// This test's turn on the GPU, held until it drops.
+    _turn: MutexGuard<'static, ()>,
 }
 
+/// A device of its own for one test, which has the GPU to itself until the
+/// device drops: many devices made and waited on at once, as parallel tests
+/// do, sometimes stall the driver indefinitely.
 fn gpu() -> Option<Gpu> {
+    static TURN: Mutex<()> = Mutex::new(());
+    // A test that panicked still released the GPU.
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let instance = wgpu::Instance::new(
         wgpu::InstanceDescriptor::new_without_display_handle(),
     );
@@ -58,6 +67,7 @@ fn gpu() -> Option<Gpu> {
         device,
         queue,
         vello,
+        _turn: turn,
     })
 }
 
@@ -114,9 +124,10 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
     gpu.device
         .poll(wgpu::PollType::Wait {
             submission_index: None,
-            timeout: None,
+            // A stall fails the test rather than hanging the run.
+            timeout: Some(Duration::from_secs(30)),
         })
-        .expect("the GPU finishes");
+        .expect("the GPU finishes within 30 seconds");
     let mapped = buffer
         .slice(..)
         .get_mapped_range()
