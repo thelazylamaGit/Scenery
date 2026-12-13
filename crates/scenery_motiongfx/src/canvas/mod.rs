@@ -115,6 +115,7 @@ mod circle;
 pub mod colors;
 mod component;
 pub mod fields;
+mod grid;
 mod group;
 mod handle;
 mod input;
@@ -149,6 +150,7 @@ pub use circle::Circle;
 pub use component::{
     Component, ComponentDefinition, ComponentScene, component,
 };
+pub use grid::{Grid, GridHandle};
 pub use group::Group;
 pub use handle::{Handle, Node2d};
 pub use legend::{

@@ -962,3 +962,35 @@ weighed and dropped as an option nothing else needs. `end_on_ticks` with
 kept ticks ends on the nearest kept tick past each end, looked for over
 three times the range, and leaves an end with none past it.
 
+## Grids (2026-12-13)
+
+`Grid` is a coordinate space more than a chart: a frame fixed on the canvas,
+a view of the cells inside it, lines, and a group holding what a scene places
+in cell units. It shares the chart's parts where they fit: the view is a
+`ChartView`, so zooms, smooth zooms and `within` work unchanged, and its lines
+take a `Ticks` choice. It plans nothing, unlike an axis: lines are a function
+of the view, rebuilt as one or two paths when it changes, so a grid needs no
+tick tracks.
+
+There is no cell size to set. A cell's size on screen follows from the frame
+and the view, which fits into the frame without stretching cells, so
+animating anything that changes it is a zoom of the view, and everything on
+the cells follows: they sit under one group whose transform is the view's
+mapping. Placed in cell units, strokes would scale with it, a 3-unit route
+becoming 3 cells wide, so the group sets fixed strokes, which its children
+inherit (see [scenery-2d.md](scenery-2d.md)).
+
+Cell units count rows down from the top, as grids and boards do; canvas y
+points up, so `GridHandle::center` and `point` convert. Spaced lines nest at
+powers of two cells, so every level splits the one above it exactly and lines
+stay aligned to cells at any zoom; the finer level fades in between half the
+spacing and the spacing. Moving or scaling the whole grid, frame included, is
+its `frame()` group, or a camera.
+
+Not done yet: warping. Manim's `ApplyPointwiseFunction` and `Homotopy` bend
+grids by cutting lines into short pieces and moving every point through a
+function. Here it would be a path setting taking a point function and a
+progress, the path's geometry rebuilt when the progress changes, as
+`Path::quadratic` rebuilds from its points; bending a grid and what is on it
+together would take a render operation over a subtree, as masks are.
+

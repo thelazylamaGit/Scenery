@@ -153,6 +153,18 @@ timeline. Custom components can reuse the plot source, scales, axes, metadata an
 view handles without private hooks or a separate chart registry. See
 [`nvidia_stock`](../../examples/vello_winit_example/examples/nvidia_stock.rs).
 
+`Grid::new(columns, rows)` draws a grid in a fixed `.frame(size)`, seen through
+a view of its cells that zooms and pans as a chart's does:
+`grid.view().domains().to(ChartView::new(0.0..64.0, 0.0..64.0))` focuses on the
+top-left 64 by 64 cells without moving the frame. Objects added under the grid
+(`scene.add_to(grid, ..)`) are placed in cell units, `grid.center(column, row)`
+being a cell's centre, so they follow the view, and their strokes keep their
+widths (`Object::fixed_strokes`). `.lines(Ticks::every(1.0))` (the default)
+draws a line at every cell edge; `Ticks::spacing(px)` keeps lines about that far
+apart at powers of two cells, fading in halves and quarters of cells as the view
+zooms in. See
+[`grid_zoom`](../../examples/vello_winit_example/examples/grid_zoom.rs).
+
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
 whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)`,
 which collects them for offline rendering or for `scenery_audio`'s clock-driven `Player`. `fundsp`, `rustysynth`,

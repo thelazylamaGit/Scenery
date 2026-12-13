@@ -624,7 +624,7 @@ const ON_EDGE: f64 = 1e-6;
 pub struct Ticks<S: Scale>(Choice<S>);
 
 #[derive(Clone, Debug)]
-enum Choice<S: Scale> {
+pub(super) enum Choice<S: Scale> {
     Spacing(f64),
     Fixed(f64),
     Every(S::Step),
@@ -632,6 +632,11 @@ enum Choice<S: Scale> {
 }
 
 impl<S: Scale> Ticks<S> {
+    /// Which choice this is, for the parts that resolve it.
+    pub(super) fn choice(&self) -> &Choice<S> {
+        &self.0
+    }
+
     /// Ticks about `spacing` canvas units apart, re-chosen as the view
     /// moves, at round values: finer as it zooms in, coarser as it zooms
     /// out.
