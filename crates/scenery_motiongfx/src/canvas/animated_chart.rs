@@ -659,7 +659,7 @@ impl<S: Scale> Ticks<S> {
 
     /// A tick every `step`: data units on a linear or power axis, a
     /// [`LogStep`](scenery_chart::LogStep) on a log axis, an
-    /// [`Interval`](scenery_chart::Interval) on a time axis.
+    /// `scenery_chart::Interval` on a time axis (the `time` feature).
     #[must_use]
     pub fn every(step: S::Step) -> Self {
         Self(Choice::Every(step))
