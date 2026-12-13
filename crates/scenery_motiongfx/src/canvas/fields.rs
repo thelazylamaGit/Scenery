@@ -11,6 +11,7 @@ pub use super::line::fields as line;
 pub use super::node::fields as node;
 pub use super::path::fields as path;
 pub use super::rectangle::fields as rectangle;
+pub use super::shadow::fields as shadow;
 pub use super::text::fields as text;
 pub use super::text::selection_fields as text_selection;
 pub use super::triangle::fields as triangle;
@@ -29,7 +30,8 @@ pub use super::triangle::fields as triangle;
 // The optional `[..]` lists the fields the kind shares with others, which
 // generic code reaches through traits: `fill` (`Fillable`), `gradient`,
 // `stroke` (`Strokable`, and the setter `.stroke(color, width)`) and
-// `stroke_options` (`line_cap` and `line_join`). Each adds its fields,
+// `stroke_options` (`line_cap` and `line_join`) and `shadow`
+// (`Shadowed`). Each adds its fields,
 // setters and trait impl, so a kind can't have one without the others.
 //
 // It also gives the kind's handle a getter for each field of its own.
@@ -95,6 +97,11 @@ macro_rules! shared {
                 $crate::Target::new(self.id.into())
             }
         }
+    };
+    // Stored per node, with every shadowed kind's markers.
+    (@markers shadow $kind:ident) => {};
+    (@impls shadow $marker:ident $kind:ident) => {
+        impl $crate::canvas::Shadowed for $marker {}
     };
     (@markers stroke $kind:ident) => {
         $crate::canvas::node::markers!($kind;

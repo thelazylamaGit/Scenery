@@ -1,0 +1,129 @@
+//! Box shadows: cards that lift as their shadows soften and fall
+//! further, a button pressed in from an outer shadow to an inner one, and
+//! a ball lit by an inner highlight under a growing glow.
+
+use motiongfx::prelude::{ease, ms};
+use scenery_motiongfx::canvas::prelude::*;
+use vello_winit_example::Window;
+
+const BACKGROUND: Color = Color::from_rgb8(226, 230, 237);
+const CARD: Color = Color::from_rgb8(250, 251, 253);
+const BUTTON: Color = Color::from_rgb8(214, 219, 228);
+const INK: Color = Color::from_rgb8(40, 46, 58);
+const ACCENT: Color = Color::from_rgb8(255, 140, 66);
+
+fn build_animation() -> CompiledScene {
+    let mut scene = Scene::new();
+    scene.set_background(BACKGROUND);
+    let shade = |alpha: f32| Color::BLACK.with_alpha(alpha);
+
+    scene.add(
+        Text::new("Box shadows")
+            .font_size(56.0)
+            .font_weight(FontWeight::BOLD)
+            .fill(INK)
+            .align(TextAlign::Center)
+            .position((0.0, 230.0)),
+    );
+
+    // Three cards resting close to the page.
+    let resting = Shadow::new((0.0, -2.0), 6.0, shade(0.18));
+    let lifted =
+        Shadow::new((0.0, -18.0), 36.0, shade(0.22)).spread(-4.0);
+    let cards = [-300.0, 0.0, 300.0].map(|x| {
+        scene.add(
+            Rectangle::new(240.0, 150.0)
+                .radius(18.0)
+                .fill(CARD)
+                .position((x, 50.0))
+                .shadow(resting),
+        )
+    });
+
+    // A pill button, raised by an outer shadow; pressing it swaps that
+    // for an inner one along its top edge, and a highlight along its
+    // bottom.
+    let button = scene.add(
+        Rectangle::new(200.0, 64.0)
+            .radius(32.0)
+            .fill(BUTTON)
+            .position((-180.0, -170.0))
+            .shadow(Shadow::new((0.0, -6.0), 14.0, shade(0.22)))
+            .inner_shadow(Shadow::new(
+                (0.0, 2.0),
+                2.0,
+                Color::WHITE.with_alpha(0.7),
+            )),
+    );
+
+    // A ball lit from above: a pale inner shadow falls on its upper rim.
+    // Later it glows, as its outer shadow grows in its own colour.
+    let ball = scene.add(
+        Circle::new(56.0)
+            .fill(ACCENT)
+            .position((200.0, -170.0))
+            .inner_shadow(Shadow::new(
+                (0.0, -10.0),
+                18.0,
+                Color::WHITE.with_alpha(0.55),
+            )),
+    );
+
+    let lift = |card: Handle<Rectangle>| {
+        chain([
+            all([
+                card.shadow().to(lifted).over(ms(500)),
+                card.position_y().to(62.0).over(ms(500)),
+            ])
+            .ease(ease::cubic::ease_out),
+            wait(ms(300)),
+            all([
+                card.shadow().to(resting).over(ms(400)),
+                card.position_y().to(50.0).over(ms(400)),
+            ])
+            .ease(ease::cubic::ease_in_out),
+        ])
+    };
+
+    scene.compile([
+        chain(cards.map(lift)),
+        all([
+            button
+                .shadow_color()
+                .to(Color::TRANSPARENT)
+                .over(ms(250)),
+            button
+                .inner_shadow()
+                .to(Shadow::new((0.0, -5.0), 10.0, shade(0.3)))
+                .over(ms(250)),
+        ])
+        .ease(ease::cubic::ease_out),
+        wait(ms(400)),
+        all([
+            ball.shadow()
+                .to(Shadow::new(
+                    (0.0, 0.0),
+                    48.0,
+                    ACCENT.with_alpha(0.8),
+                )
+                .spread(6.0))
+                .over(ms(900)),
+            ball.inner_shadow_blur().to(30.0).over(ms(900)),
+        ])
+        .ease(ease::cubic::ease_in_out),
+    ])
+}
+
+fn main() -> Result<(), vello_winit_example::RunError> {
+    Window::new("Scenery | Box shadows", (1100.0, 620.0))
+        .run(build_animation())
+}
+
+#[cfg(test)]
+#[path = "support/headless.rs"]
+mod headless;
+
+#[test]
+fn builds_and_samples_headlessly() {
+    headless::check(build_animation());
+}

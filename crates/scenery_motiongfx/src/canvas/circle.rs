@@ -24,6 +24,6 @@ impl Circle {
 }
 
 // Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Circle, CircleKind [fill, gradient, stroke];
+super::fields::object!(Circle, CircleKind [fill, gradient, shadow, stroke];
     set radius: f64 => new(radius);
 );

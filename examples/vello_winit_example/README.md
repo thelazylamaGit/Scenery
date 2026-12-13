@@ -29,6 +29,7 @@ scrubbing controls from `scenery_player`:
 | `simulations` | Manim `RotationUpdater` and a bouncing ball | Fixed-step simulations run at compile: one reads a timeline-switched rate, one is free-running physics; both scrub exactly |
 | `radius_area` | Motion Canvas radius/area signals | One animated radius drives circle size, a dashed line with inline triangle tips, label positions and computed area text; labels share a typed `TextStyle` |
 | `mask_reveal` | Feathered masks | A title wiped in through a soft-edged mask, and a hole opened through a cover by an inverted rounded mask's expansion and feather |
+| `box_shadows` | CSS box shadows | Cards lifted by animating whole shadows, a button pressed from an outer to an inner shadow, and a ball's inset highlight under a growing glow |
 
 ```sh
 cargo run -p vello_winit_example --example commit_graph
@@ -42,6 +43,7 @@ cargo run -p vello_winit_example --example sine_unit_circle
 cargo run -p vello_winit_example --example bezier_explainer
 cargo run -p vello_winit_example --example radius_area
 cargo run -p vello_winit_example --example mask_reveal
+cargo run -p vello_winit_example --example box_shadows
 cargo run -p vello_winit_example --example text_animation
 cargo run -p vello_winit_example --example simulations
 cargo run -p vello_winit_example --example sorting

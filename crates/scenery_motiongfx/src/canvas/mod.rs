@@ -51,7 +51,8 @@ pub use scenery_2d::scenery_text::{
     FontStyle, FontWeight, SelectionError, TextAlign, TextRange,
 };
 pub use scenery_2d::{
-    Feather, Mask, NodeId, Tip, Transform, Trim, anchor,
+    Feather, Mask, NodeId, Shadow, Shadows, Tip, Transform, Trim,
+    anchor,
 };
 
 /// A 2D scene being built: add objects, then `compile` it with its
@@ -128,6 +129,7 @@ mod paint;
 mod path;
 mod rectangle;
 pub mod scale;
+mod shadow;
 mod style;
 mod text;
 mod triangle;
@@ -166,6 +168,7 @@ pub use object::{Object, Spawn};
 pub use paint::{PaintedScene, Painter};
 pub use path::Path;
 pub use rectangle::Rectangle;
+pub use shadow::Shadowed;
 pub use style::ApplyStyle;
 pub use text::{
     SelectionId, SelectionProperty, SelectionTargetError, Text,
@@ -180,9 +183,9 @@ pub mod prelude {
         Color, CompiledScene, Component, Feather, Fillable, Filled,
         FontStyle, FontWeight, Gradient, Group, Handle, Join, Legend,
         Line, LineChart, LineSeries, Mask, Model2d, Node2d, Path,
-        Point, Rect, Rectangle, Scene, Size, Strokable, Text,
-        TextAlign, TextStyle, Tip, Transformable, Triangle, Trim,
-        Vec2, component,
+        Point, Rect, Rectangle, Scene, Shadow, Shadowed, Size,
+        Strokable, Text, TextAlign, TextStyle, Tip, Transformable,
+        Triangle, Trim, Vec2, component,
     };
     pub use crate::{
         Animate, Input, Signal, Spring, all, any, chain, computed,

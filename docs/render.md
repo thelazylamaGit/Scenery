@@ -518,8 +518,8 @@ instances don't pay for a scratch run.
 
 ## Box shadows (2026-12-13)
 
-Status: steps 1 and 2 done (the sink, Vello, Vello CPU and the wgpu
-kind). A box shadow is CSS's `box-shadow`: a rounded
+Status: steps 1 to 4 done (the sink, the backends, `scenery_2d` and
+authoring); costs to measure. A box shadow is CSS's `box-shadow`: a rounded
 rectangle's own shape, offset, grown by a spread and blurred, painted
 outside the box that casts it, or inside it when inset. It lifts cards
 and buttons, glows, and (inset) highlights and pressed states, and is
@@ -629,10 +629,14 @@ background, under the border), splitting the item in two only then. The
 offset is in canvas units, y up, like positions, and turns and scales
 with the object, as CSS's does under transforms.
 
-`scenery_motiongfx` gives filled boxes `.shadow(..)` and
-`.inner_shadow(..)` and interpolated fields for each value
+`scenery_motiongfx` gives rectangles and circles (the `Shadowed` trait)
+`.shadow(..)` and `.inner_shadow(..)`, each a fixed value or a source to
+follow, and handle targets for each shadow whole (`shadow()`, every value
+interpolating, as CSS transitions `box-shadow`) and for each value
 (`shadow_offset`, `shadow_blur`, `shadow_spread`, `shadow_color`, and the
-`inner_` ones), as masks have. Several outer shadows per object (CSS
+`inner_` ones), so two animations can change different values at once.
+The `box_shadows` example lifts cards, presses a button and lights a
+ball. Several outer shadows per object (CSS
 lists them) would need lists in field paths; the sink already takes any
 number, which is what the UI crate needs.
 
