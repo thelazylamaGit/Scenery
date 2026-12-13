@@ -966,11 +966,35 @@ three times the range, and leaves an end with none past it.
 
 `Grid` is a coordinate space more than a chart: a frame fixed on the canvas,
 a view of the cells inside it, lines, and a group holding what a scene places
-in cell units. It shares the chart's parts where they fit: the view is a
-`ChartView`, so zooms, smooth zooms and `within` work unchanged, and its lines
-take a `Ticks` choice. It plans nothing, unlike an axis: lines are a function
-of the view, rebuilt as one or two paths when it changes, so a grid needs no
-tick tracks.
+in cell units. It shares the chart's view: a `ChartView`, so per-axis zooms,
+smooth zooms and `within` work unchanged, and `grid.zoom()` moves both axes as
+one `(columns, rows)` value, each along its own path, bounded to the grid by
+default so a smooth zoom's pull-back never shows past its edges
+(`.unbounded()` lifts it). It plans nothing, unlike an axis: lines are a
+function of the view, rebuilt as a path per level when it changes, so a grid
+needs no tick tracks.
+
+Lines are a `GridLines`, not the chart's `Ticks`. Grids shared only the name:
+they resolve every choice themselves at powers of two cells, have no labels,
+and need modes axes don't. Each mode is its own constructor, so no combination
+of settings is invalid:
+
+| Mode | Levels | Opacity of finer levels |
+|---|---|---|
+| `every(cells)` | 1, kept | - |
+| `divided(cells, parts)` | 2, kept (manim's number plane) | constant 0.35 |
+| `adaptive(spacing)` | 2, re-stepped | 0 at half the spacing apart, 1 at the spacing |
+| `layered(spacing)` | 3, re-stepped (Desmos, Blender) | 0 at a quarter, 0.5 at half, 1 at the spacing |
+
+Opacity follows the logarithm of a level's spacing on screen,
+`clamp(log2(apart * 2^depth / spacing) / depth, 0, 1)`, since zooming is
+multiplicative: a linear ramp spends most of its change near the far end.
+Layered lines at zooms a power of two apart look the same.
+
+`border(color, width)` outlines the grid's own edge, which moves with the
+view. A frame outline, or a rounded frame, is composition instead: the grid
+under a group with a rounded clip, and a stroked rectangle beside it, as the
+example does. A built-in frame style would duplicate both.
 
 There is no cell size to set. A cell's size on screen follows from the frame
 and the view, which fits into the frame without stretching cells, so
@@ -981,11 +1005,10 @@ becoming 3 cells wide, so the group sets fixed strokes, which its children
 inherit (see [scenery-2d.md](scenery-2d.md)).
 
 Cell units count rows down from the top, as grids and boards do; canvas y
-points up, so `GridHandle::center` and `point` convert. Spaced lines nest at
-powers of two cells, so every level splits the one above it exactly and lines
-stay aligned to cells at any zoom; the finer level fades in between half the
-spacing and the spacing. Moving or scaling the whole grid, frame included, is
-its `frame()` group, or a camera.
+points up, so `GridHandle::center` and `point` convert. Re-stepped lines nest
+at powers of two cells, so every level splits the one above it exactly and
+lines stay aligned to cells at any zoom. Moving or scaling the whole grid,
+frame included, is its `frame()` group, or a camera.
 
 Not done yet: warping. Manim's `ApplyPointwiseFunction` and `Homotopy` bend
 grids by cutting lines into short pieces and moving every point through a

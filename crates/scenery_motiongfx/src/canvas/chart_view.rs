@@ -368,8 +368,92 @@ where
     }
 }
 
+/// Both domains of a view zooming together, each along its own
+/// [`domain_path`]: a grid's zoom.
+pub(super) struct ViewStep<A> {
+    pub(super) view: ChartViewHandle,
+    pub(super) curvature: Option<f64>,
+    /// The ranges each path stays over, x then y, if any.
+    pub(super) bounds: [Option<(f64, f64)>; 2],
+    pub(super) change: Change<Domains, A>,
+}
+
+impl<A> ViewStep<A>
+where
+    A: Fn(&Domains) -> Domains + Clone + ThreadSafe,
+{
+    #[track_caller]
+    pub(super) fn build<M: Model2d>(self) -> Animation<M> {
+        if let Change::To(view) | Change::From(view) = &self.change {
+            validate_range(&view.x);
+            validate_range(&view.y);
+        }
+        Animation::from_step(self)
+    }
+
+    /// The domains along the zoom from `start` to `end`.
+    fn path(
+        curvature: Option<f64>,
+        [x, y]: [Option<(f64, f64)>; 2],
+    ) -> impl Fn(
+        &Domains,
+        &Domains,
+    ) -> Result<DomainsPath, InvalidZoom>
+    + Clone
+    + ThreadSafe {
+        move |start: &Domains, end: &Domains| {
+            let xs = domain_path(&start.x, &end.x, curvature, x)?;
+            let ys = domain_path(&start.y, &end.y, curvature, y)?;
+            Ok(Box::new(move |progress: f32| Domains {
+                x: xs(progress),
+                y: ys(progress),
+            }) as DomainsPath)
+        }
+    }
+}
+
+impl<M, A> Step<M> for ViewStep<A>
+where
+    M: Model2d,
+    A: Fn(&Domains) -> Domains + Clone + ThreadSafe,
+{
+    fn lower(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        self.change.lower_prepared(
+            context,
+            self.view.xy(),
+            Self::path(self.curvature, self.bounds),
+            timing,
+        )
+    }
+
+    fn back_key(
+        &self,
+        _: &mut CompileContext<'_, M>,
+    ) -> Option<ReturnKey> {
+        Some(ReturnKey::of(self.view.xy()))
+    }
+
+    /// A return zooms back along its own path.
+    fn lower_back(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        lower_prepared_return(
+            context,
+            self.view.xy(),
+            Self::path(self.curvature, self.bounds),
+            timing,
+        )
+    }
+}
+
 #[track_caller]
-fn validate_curvature(rho: f64) -> f64 {
+pub(super) fn validate_curvature(rho: f64) -> f64 {
     assert!(
         rho.is_finite() && rho >= 0.0,
         "zoom curvature must be finite and nonnegative, got {rho}"

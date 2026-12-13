@@ -1,6 +1,6 @@
 //! A grid's view moves what is placed on it, inside a frame that stays.
 
-use motiongfx::prelude::{ease, s};
+use motiongfx::prelude::{ease, ms, s};
 use scenery_motiongfx::canvas::{ChartView, Grid, prelude::*};
 
 #[test]
@@ -39,4 +39,29 @@ fn objects_on_a_grid_follow_its_view_and_keep_their_stroke_widths() {
     assert_eq!(compiled.model().fixed_strokes(grid), Some(true));
     // The frame doesn't move.
     assert_eq!(compiled[grid.frame().position()], Point::ZERO);
+}
+
+#[test]
+fn a_grid_zoom_moves_both_axes_and_stays_over_the_grid() {
+    let mut scene = Scene::new();
+    let grid =
+        scene.add(Grid::new(128, 64).view(0.0..16.0, 0.0..16.0));
+    let mut compiled = scene.compile([
+        grid.zoom().smooth().to((0.0..128.0, 0.0..64.0)).over(s(1)),
+        grid.zoom()
+            .to_with(|(x, y)| (x.start + 8.0..x.end, y.clone()))
+            .over(s(1)),
+    ]);
+    let view = grid.view();
+    for step in 0..=10 {
+        compiled.sample(ms(step * 100));
+        let (x, y) =
+            (&compiled[view.x_domain()], &compiled[view.y_domain()]);
+        assert!(x.start >= -1e-9 && x.end <= 128.0 + 1e-9, "{x:?}");
+        assert!(y.start >= -1e-9 && y.end <= 64.0 + 1e-9, "{y:?}");
+    }
+    assert_eq!(compiled[view.x_domain()], 0.0..128.0);
+    assert_eq!(compiled[view.y_domain()], 0.0..64.0);
+    compiled.sample(s(2));
+    assert_eq!(compiled[view.x_domain()], 8.0..128.0);
 }

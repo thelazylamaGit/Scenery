@@ -150,7 +150,7 @@ pub use circle::Circle;
 pub use component::{
     Component, ComponentDefinition, ComponentScene, component,
 };
-pub use grid::{Grid, GridHandle};
+pub use grid::{Grid, GridHandle, GridLines, GridZoom};
 pub use group::Group;
 pub use handle::{Handle, Node2d};
 pub use legend::{

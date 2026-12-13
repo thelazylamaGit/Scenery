@@ -5,18 +5,26 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use kurbo::{BezPath, Rect, Size};
-use scenery_chart::Linear;
+use motiongfx::prelude::ThreadSafe;
+use scenery_chart::ZoomPath;
 
-use super::animated_chart::Choice;
+use super::chart_view::{
+    Domains, ViewStep, validate_curvature, validate_range,
+};
 use super::{
     ChartView, ChartViewHandle, Color, Group, Handle, Model2d,
-    NodeId, Path, Point, Ticks,
+    NodeId, Path, Point,
 };
-use crate::{Scene, computed};
+use crate::animate::sealed::Build;
+use crate::animation::Change;
+use crate::{Animation, Scene, computed};
 use scenery_2d::Insert;
 
 /// The most lines a grid draws each way: past it, a level draws none.
 const MOST_LINES: f64 = 10_000.0;
+
+/// How strong [`GridLines::divided`]'s fainter lines are.
+const DIVIDED_OPACITY: f64 = 0.35;
 
 /// A grid of `columns` by `rows` cells drawn in a fixed frame, through a
 /// view of the cells that can zoom and pan, as a chart's does. Add
@@ -36,30 +44,29 @@ const MOST_LINES: f64 = 10_000.0;
 /// ([`fixed_strokes`](super::Object::fixed_strokes)), and its lines are
 /// drawn in the frame, so they stay as wide too. Lines and objects are
 /// clipped to the frame. Move, scale or fade the whole grid, frame
-/// included, through [`GridHandle::frame`].
+/// included, through [`GridHandle::frame`]; for a rounded or outlined
+/// frame, add the grid under a group with a rounded clip and draw a
+/// rectangle around it.
 ///
 /// # Examples
 ///
 /// ```
 /// use motiongfx::prelude::s;
-/// use scenery_motiongfx::canvas::{ChartView, Grid, Ticks, prelude::*};
+/// use scenery_motiongfx::canvas::{Grid, GridLines, prelude::*};
 ///
 /// let mut scene = Scene::new();
 /// let grid = scene.add(
 ///     Grid::new(128, 128)
 ///         .frame((640.0, 640.0))
-///         .lines(Ticks::spacing(20.0)),
+///         .lines(GridLines::layered(40.0))
+///         .border(Color::WHITE, 2.0),
 /// );
 /// // A cell's highlight and a route through cell centres, in cell units.
 /// let picked = scene.add_to(grid, Rectangle::new(0.9, 0.9).position(grid.center(3, 4)));
 /// let route = [(0, 0), (1, 0), (1, 1), (2, 1)].map(|(c, r)| grid.center(c, r));
 /// scene.add_to(grid, Path::new(route).stroke(Color::WHITE, 2.0));
 /// // Focus on the top-left quarter: the frame stays put.
-/// scene.compile([grid
-///     .view()
-///     .domains()
-///     .to(ChartView::new(0.0..64.0, 0.0..64.0))
-///     .over(s(2))]);
+/// scene.compile([grid.zoom().to((0.0..64.0, 0.0..64.0)).over(s(2))]);
 /// # let _ = picked;
 /// ```
 #[derive(Clone, Debug)]
@@ -69,9 +76,10 @@ pub struct Grid {
     rows: u32,
     frame: Size,
     view: Option<(Range<f64>, Range<f64>)>,
-    lines: Ticks<Linear>,
+    lines: GridLines,
     color: Color,
     width: f64,
+    border: Option<(Color, f64)>,
 }
 
 impl Grid {
@@ -96,9 +104,10 @@ impl Grid {
                 40.0 * f64::from(rows),
             ),
             view: None,
-            lines: Ticks::every(1.0),
+            lines: GridLines::every(1.0),
             color: Color::from_rgb8(64, 70, 84),
             width: 1.0,
+            border: None,
         }
     }
 
@@ -135,42 +144,129 @@ impl Grid {
         columns: Range<f64>,
         rows: Range<f64>,
     ) -> Self {
-        super::chart_view::validate_range(&columns);
-        super::chart_view::validate_range(&rows);
+        validate_range(&columns);
+        validate_range(&rows);
         self.view = Some((columns, rows));
         self
     }
 
-    /// Where its lines go, in cell units, as the view moves:
-    ///
-    /// | Choice | Zooming in or out |
-    /// |---|---|
-    /// | [`Ticks::every`] | A line every given number of cells, kept (default: every cell) |
-    /// | [`Ticks::spacing`] | Lines about this many canvas units apart, at a power of two cells: halves and quarters of a cell fade in zooming in, every second, fourth… line stays zooming out |
-    /// | [`Ticks::fixed`] | The power of two cells the starting view takes at this spacing, kept |
-    /// | [`Ticks::at`] | Only at the given columns and rows |
-    ///
-    /// # Panics
-    ///
-    /// If a step given with [`Ticks::every`] isn't finite and positive.
-    #[track_caller]
-    pub fn lines(mut self, ticks: Ticks<Linear>) -> Self {
-        if let Choice::Every(step) = ticks.choice() {
-            assert!(
-                step.is_finite() && *step > 0.0,
-                "a grid's line step must be finite and positive, got {step}"
-            );
-        }
-        self.lines = ticks;
+    /// Where its lines go as the view zooms; a line at every cell edge,
+    /// kept, by default. See [`GridLines`].
+    pub fn lines(mut self, lines: GridLines) -> Self {
+        self.lines = lines;
         self
     }
 
     /// Its lines' colour and width in canvas units; a width of 0 draws
-    /// none.
+    /// none. Fainter lines are this colour, faded.
     pub fn stroke(mut self, color: Color, width: f64) -> Self {
         self.color = color;
         self.width = width;
         self
+    }
+
+    /// Outline the grid's own edge, which moves with the view, in `color`
+    /// and `width` canvas units, over its lines. For an outline of the
+    /// frame, which stays still, draw a rectangle around the grid.
+    pub fn border(mut self, color: Color, width: f64) -> Self {
+        self.border = Some((color, width));
+        self
+    }
+}
+
+/// Where a [`Grid`]'s lines go as its view zooms. Steps and spacings are
+/// in cells and canvas units:
+///
+/// | Lines | Zooming in or out |
+/// |---|---|
+/// | [`every`](Self::every) | Kept every so many cells: they spread apart and crowd together |
+/// | [`divided`](Self::divided) | Kept, with fainter lines dividing each gap |
+/// | [`adaptive`](Self::adaptive) | Halved or doubled to stay about a spacing apart; finer lines fade in only as cells grow |
+/// | [`layered`](Self::layered) | As adaptive, with fainter levels between them always: halves strengthen into lines as quarters fade in |
+///
+/// Adaptive and layered lines step by powers of two cells, so every
+/// level splits the one above it and lines stay on cell edges, splitting
+/// cells into halves and quarters when zoomed in close.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GridLines(Lines);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lines {
+    /// Every `step` cells, with `parts` fainter lines' gaps between.
+    Every { step: f64, parts: u32 },
+    /// At a power of two cells, about `spacing` canvas units apart, with
+    /// `depth` finer levels fading in below it.
+    Spacing { spacing: f64, depth: u8 },
+}
+
+impl GridLines {
+    /// A line every `cells` cells, kept as the view zooms.
+    ///
+    /// # Panics
+    ///
+    /// If `cells` isn't finite and positive.
+    #[track_caller]
+    pub fn every(cells: f64) -> Self {
+        Self::divided(cells, 1)
+    }
+
+    /// A line every `cells` cells, with fainter lines dividing each gap
+    /// into `parts`, as manim's number plane: kept as the view zooms.
+    ///
+    /// # Panics
+    ///
+    /// If `cells` isn't finite and positive, or `parts` is zero.
+    #[track_caller]
+    pub fn divided(cells: f64, parts: u32) -> Self {
+        assert!(
+            cells.is_finite() && cells > 0.0,
+            "grid lines need a finite, positive step, got {cells}"
+        );
+        assert!(parts > 0, "a gap divides into at least one part");
+        Self(Lines::Every { step: cells, parts })
+    }
+
+    /// Lines about `spacing` canvas units apart, at a power of two cells,
+    /// halved or doubled as the view zooms; the finer level fades in as it
+    /// nears the spacing, so there is mostly one level showing.
+    ///
+    /// # Panics
+    ///
+    /// If `spacing` isn't finite and positive.
+    #[track_caller]
+    pub fn adaptive(spacing: f64) -> Self {
+        Self::spaced(spacing, 1)
+    }
+
+    /// Lines as [`adaptive`](Self::adaptive), with two fainter levels
+    /// always between them, as Desmos's and Blender's grids: each
+    /// strengthens as the view zooms in, from nothing at a quarter of the
+    /// spacing apart to full at the spacing.
+    ///
+    /// # Panics
+    ///
+    /// If `spacing` isn't finite and positive.
+    #[track_caller]
+    pub fn layered(spacing: f64) -> Self {
+        Self::spaced(spacing, 2)
+    }
+
+    #[track_caller]
+    fn spaced(spacing: f64, depth: u8) -> Self {
+        assert!(
+            spacing.is_finite() && spacing > 0.0,
+            "grid lines need a finite, positive spacing, got {spacing}"
+        );
+        Self(Lines::Spacing { spacing, depth })
+    }
+
+    /// How many paths draw these lines: one per level.
+    fn levels(&self) -> usize {
+        match self.0 {
+            Lines::Every { parts: 1, .. } => 1,
+            Lines::Every { .. } => 2,
+            Lines::Spacing { depth, .. } => 1 + usize::from(depth),
+        }
     }
 }
 
@@ -181,12 +277,22 @@ pub struct GridHandle {
     frame: Handle<Group>,
     content: Handle<Group>,
     view: ChartViewHandle,
+    extent: (f64, f64),
 }
 
 impl GridHandle {
+    /// A zoom of its view, kept over the grid; animate it with
+    /// `.to((columns, rows))`. See [`GridZoom`].
+    pub fn zoom(self) -> GridZoom {
+        GridZoom {
+            view: self.view,
+            curvature: None,
+            bounds: Some(self.extent),
+        }
+    }
+
     /// Its view: the columns (`x_domain`) and rows (`y_domain`) in the
-    /// frame. Animate it to zoom and pan the grid inside its frame, as a
-    /// chart's view, smooth zooms included.
+    /// frame, to read, bind or animate one at a time.
     pub fn view(self) -> ChartViewHandle {
         self.view
     }
@@ -215,6 +321,93 @@ impl GridHandle {
 impl From<GridHandle> for NodeId {
     fn from(grid: GridHandle) -> Self {
         grid.content.into()
+    }
+}
+
+/// A grid's view moving to other columns and rows, both at once: direct
+/// by default, or [`smooth`](Self::smooth). Animate it like any value,
+/// with a `(columns, rows)` pair: `.to(..)`, `.to_with(..)`, `.from(..)`
+/// or `.set(..)`, timed with `.over(..)`, `.ease(..)` or a spring.
+///
+/// A direct zoom between views on the grid stays on it; a smooth one,
+/// which pulls back mid-way, keeps over the grid with less curvature
+/// where it would pull back past its edges, unless
+/// [`unbounded`](Self::unbounded).
+#[derive(Clone, Copy, Debug)]
+#[must_use = "a zoom does nothing until it is animated"]
+pub struct GridZoom {
+    view: ChartViewHandle,
+    /// `None` for a direct zoom.
+    curvature: Option<f64>,
+    /// The grid's columns and rows, which a smooth path stays over.
+    bounds: Option<(f64, f64)>,
+}
+
+impl GridZoom {
+    /// Zoom along a smooth path that pulls back mid-way to show where it's
+    /// going, as D3's `interpolateZoom` does, with curvature √2.
+    pub fn smooth(self) -> Self {
+        self.curvature(ZoomPath::DEFAULT_CURVATURE)
+    }
+
+    /// Zoom along a smooth path with curvature `rho`, D3's `rho`: how far
+    /// it pulls back. Zero is the direct zoom.
+    ///
+    /// # Panics
+    ///
+    /// If `rho` is negative or not finite.
+    #[track_caller]
+    pub fn curvature(mut self, rho: f64) -> Self {
+        self.curvature = Some(validate_curvature(rho));
+        self
+    }
+
+    /// Let a smooth path pull back past the grid's edges, keeping its
+    /// full curvature.
+    pub fn unbounded(mut self) -> Self {
+        self.bounds = None;
+        self
+    }
+}
+
+/// Columns and rows of a grid's view.
+type View = (Range<f64>, Range<f64>);
+
+fn domains((x, y): View) -> Domains {
+    Domains { x, y }
+}
+
+impl<M: Model2d> Build<M> for GridZoom {
+    type Value = View;
+
+    #[track_caller]
+    fn build<A>(self, change: Change<View, A>) -> Animation<M>
+    where
+        A: Fn(&View) -> View + Clone + ThreadSafe,
+    {
+        let change = match change {
+            Change::To(view) => Change::To(domains(view)),
+            Change::From(view) => Change::From(domains(view)),
+            Change::With(calculate) => {
+                Change::With(move |view: &Domains| {
+                    domains(calculate(&(
+                        view.x.clone(),
+                        view.y.clone(),
+                    )))
+                })
+            }
+        };
+        let bounds =
+            self.bounds.map_or([None, None], |(columns, rows)| {
+                [Some((0.0, columns)), Some((0.0, rows))]
+            });
+        ViewStep {
+            view: self.view,
+            curvature: self.curvature,
+            bounds,
+            change,
+        }
+        .build()
     }
 }
 
@@ -254,37 +447,11 @@ impl Fit {
     }
 }
 
-/// The lines a grid draws for one view: those shown fully, and a finer
-/// level fading in between them with its opacity.
+/// One level of a grid's lines for one view, and its opacity.
 #[derive(Clone, Debug, PartialEq)]
-struct Drawn {
-    lines: Arc<BezPath>,
-    finer: Arc<BezPath>,
-    finer_opacity: f64,
-}
-
-/// Where a grid's lines go, resolved against its starting view.
-#[derive(Clone, Debug, PartialEq)]
-enum Lines {
-    /// Every `step` cells.
-    Every(f64),
-    /// At a power of two cells, about this many canvas units apart.
-    Spacing(f64),
-    /// At these columns and rows.
-    At(Arc<[f64]>),
-}
-
-impl Lines {
-    fn new(ticks: &Ticks<Linear>, start: Fit) -> Self {
-        match ticks.choice() {
-            Choice::Every(step) => Self::Every(*step),
-            Choice::Spacing(spacing) => Self::Spacing(*spacing),
-            Choice::Fixed(spacing) => {
-                Self::Every(power_step(*spacing, start.scale))
-            }
-            Choice::At(values) => Self::At(values.clone()),
-        }
-    }
+struct Level {
+    path: Arc<BezPath>,
+    opacity: f64,
 }
 
 /// The power of two cells at least `spacing` canvas units apart, at
@@ -311,12 +478,12 @@ fn shown(
     )
 }
 
-/// Pushes into `out` the multiples of `step` in `range`, only the odd
-/// ones if `odd`; none past [`MOST_LINES`].
+/// Pushes into `out` the multiples of `step` in `range`, leaving out
+/// every `skip`th from zero if given; none past [`MOST_LINES`].
 fn multiples(
     range: &Range<f64>,
     step: f64,
-    odd: bool,
+    skip: Option<f64>,
     out: &mut Vec<f64>,
 ) {
     out.clear();
@@ -330,7 +497,7 @@ fn multiples(
     }
     let mut k = first;
     while k <= last {
-        if !odd || k.rem_euclid(2.0) == 1.0 {
+        if skip.is_none_or(|skip| k.rem_euclid(skip) != 0.0) {
             out.push(k * step);
         }
         k += 1.0;
@@ -358,73 +525,69 @@ fn path(
 }
 
 impl Lines {
-    /// The lines for a view fitted as `fit`.
+    /// Each level's lines for a view fitted as `fit`, coarsest first,
+    /// [`GridLines::levels`] of them.
     fn drawn(
-        &self,
+        self,
         fit: Fit,
         frame: Size,
         extent: (f64, f64),
-    ) -> Drawn {
+    ) -> Vec<Level> {
         let shown = shown(fit, frame, extent);
+        let visible = !shown.0.is_empty() && !shown.1.is_empty();
         let (mut columns, mut rows) = (Vec::new(), Vec::new());
-        let mut level = |step: f64, odd: bool| {
-            multiples(&shown.0, step, odd, &mut columns);
-            multiples(&shown.1, step, odd, &mut rows);
-            Arc::new(path(fit, &shown, &columns, &rows))
-        };
-        let nothing = || Arc::new(BezPath::new());
-        if shown.0.is_empty() || shown.1.is_empty() {
-            return Drawn {
-                lines: nothing(),
-                finer: nothing(),
-                finer_opacity: 0.0,
-            };
-        }
-        match self {
-            Self::Every(step) => Drawn {
-                lines: level(*step, false),
-                finer: nothing(),
-                finer_opacity: 0.0,
-            },
-            Self::Spacing(spacing) => {
-                let step = power_step(*spacing, fit.scale);
-                // The finer level is between half the spacing and the
-                // spacing apart: it fades in across that.
-                let finer = step / 2.0;
-                Drawn {
-                    lines: level(step, false),
-                    finer: level(finer, true),
-                    finer_opacity: (2.0 * finer * fit.scale
-                        / spacing
-                        - 1.0)
-                        .clamp(0.0, 1.0),
-                }
+        let mut level = |step: f64,
+                         skip: Option<f64>,
+                         opacity: f64| {
+            if visible {
+                multiples(&shown.0, step, skip, &mut columns);
+                multiples(&shown.1, step, skip, &mut rows);
             }
-            Self::At(values) => {
-                let inside = |range: &Range<f64>| -> Vec<f64> {
-                    values
-                        .iter()
-                        .copied()
-                        .filter(|value| {
-                            range.contains(value)
-                                || *value == range.end
-                        })
-                        .collect()
-                };
-                Drawn {
-                    lines: Arc::new(path(
-                        fit,
-                        &shown,
-                        &inside(&shown.0),
-                        &inside(&shown.1),
-                    )),
-                    finer: nothing(),
-                    finer_opacity: 0.0,
+            Level {
+                path: Arc::new(path(fit, &shown, &columns, &rows)),
+                opacity,
+            }
+        };
+        match self {
+            Self::Every { step, parts } => {
+                let mut levels = vec![level(step, None, 1.0)];
+                if parts > 1 {
+                    let part = step / f64::from(parts);
+                    levels.push(level(
+                        part,
+                        Some(f64::from(parts)),
+                        DIVIDED_OPACITY,
+                    ));
                 }
+                levels
+            }
+            Self::Spacing { spacing, depth } => {
+                let step = power_step(spacing, fit.scale);
+                let depth_f = f64::from(depth);
+                let mut levels = vec![level(step, None, 1.0)];
+                for k in 1..=depth {
+                    let finer = step / f64::from(k).exp2();
+                    // Full at the spacing apart, nothing at a 2^depth-th
+                    // of it, by the zoom's own measure: its logarithm.
+                    let apart = finer * fit.scale;
+                    let opacity =
+                        ((apart / spacing).log2() / depth_f + 1.0)
+                            .clamp(0.0, 1.0);
+                    levels.push(level(finer, Some(2.0), opacity));
+                }
+                levels
             }
         }
     }
 }
+
+/// The outline of the grid's shown part of its edge, in the frame.
+fn border(fit: Fit, extent: (f64, f64)) -> Arc<BezPath> {
+    let (a, b) = (fit.point(0.0, 0.0), fit.point(extent.0, extent.1));
+    Arc::new(Rect::from_points(a, b).to_path(0.1))
+}
+
+use kurbo::Shape as _;
 
 impl<M: Model2d> Insert<Scene<M>> for Grid {
     type Output = GridHandle;
@@ -440,9 +603,8 @@ impl<M: Model2d> Insert<Scene<M>> for Grid {
             self.view.unwrap_or((0.0..extent.0, 0.0..extent.1));
         let start = ChartView::new(columns, rows);
         let frame = self.frame;
+        let lines = self.lines.0;
         let fit = Fit::new(frame, &start);
-        let lines = Lines::new(&self.lines, fit);
-        let drawn = lines.drawn(fit, frame, extent);
         let view = start.register(scene);
         let fits = computed(view.domains(), move |view| {
             Fit::new(frame, &view)
@@ -453,17 +615,20 @@ impl<M: Model2d> Insert<Scene<M>> for Grid {
             Some(parent) => scene.add_to(parent, group),
             None => scene.add(group),
         };
-        let stroke = |path: &BezPath| {
-            Path::from_bez_path(path.clone())
-                .stroke(self.color, self.width)
-        };
-        let finer = matches!(lines, Lines::Spacing(_)).then(|| {
-            scene.add_to(
-                group,
-                stroke(&drawn.finer).opacity(drawn.finer_opacity),
-            )
-        });
-        let main = scene.add_to(group, stroke(&drawn.lines));
+        // Finest first, so stronger lines draw over fainter ones.
+        let start_levels = lines.drawn(fit, frame, extent);
+        let paths: Vec<_> = start_levels
+            .iter()
+            .rev()
+            .map(|level| {
+                scene.add_to(
+                    group,
+                    Path::from_bez_path((*level.path).clone())
+                        .stroke(self.color, self.width)
+                        .opacity(level.opacity),
+                )
+            })
+            .collect();
         let content = scene.add_to(
             group,
             Group::new()
@@ -473,20 +638,32 @@ impl<M: Model2d> Insert<Scene<M>> for Grid {
         );
         let drawn =
             fits.map(move |fit| lines.drawn(fit, frame, extent));
-        scene.bind(
-            main.geometry(),
-            drawn.map(|drawn| drawn.lines.clone()),
-            std::convert::identity,
-        );
-        if let Some(finer) = finer {
+        let count = self.lines.levels();
+        for (index, handle) in paths.into_iter().enumerate() {
+            let at = count - 1 - index;
             scene.bind(
-                finer.geometry(),
-                drawn.map(|drawn| drawn.finer.clone()),
+                handle.geometry(),
+                drawn.map(move |levels| levels[at].path.clone()),
                 std::convert::identity,
             );
+            if at > 0 {
+                scene.bind(
+                    handle.opacity(),
+                    drawn.map(move |levels| levels[at].opacity),
+                    std::convert::identity,
+                );
+            }
+        }
+        if let Some((color, width)) = self.border {
+            // Over the content, so cells at the edge don't cover it.
+            let edge = scene.add_to(
+                group,
+                Path::from_bez_path((*border(fit, extent)).clone())
+                    .stroke(color, width),
+            );
             scene.bind(
-                finer.opacity(),
-                drawn.map(|drawn| drawn.finer_opacity),
+                edge.geometry(),
+                fits.map(move |fit| border(fit, extent)),
                 std::convert::identity,
             );
         }
@@ -494,6 +671,7 @@ impl<M: Model2d> Insert<Scene<M>> for Grid {
             frame: group,
             content,
             view,
+            extent,
         }
     }
 }
@@ -522,6 +700,10 @@ mod tests {
             .collect()
     }
 
+    fn lines(lines: GridLines, fit: Fit) -> Vec<Level> {
+        lines.0.drawn(fit, FRAME, (128.0, 128.0))
+    }
+
     #[test]
     fn a_view_fits_without_stretching_and_maps_rows_down() {
         let whole = fit(0.0..10.0, 0.0..10.0);
@@ -539,75 +721,78 @@ mod tests {
 
     #[test]
     fn lines_cover_the_shown_part_of_the_grid_only() {
-        let lines = Lines::Every(1.0);
-        let all = lines.drawn(
-            fit(0.0..10.0, 0.0..10.0),
-            FRAME,
-            (10.0, 10.0),
-        );
+        let every = GridLines::every(1.0).0;
+        let drawn = |fit| every.drawn(fit, FRAME, (10.0, 10.0));
         // Eleven each way, edges included.
-        assert_eq!(segments(&all.lines).len(), 22);
+        let all = drawn(fit(0.0..10.0, 0.0..10.0));
+        assert_eq!(segments(&all[0].path).len(), 22);
         // Zoomed out, the lines stop at the grid's edges.
-        let out = lines.drawn(
-            fit(-10.0..20.0, -10.0..20.0),
-            FRAME,
-            (10.0, 10.0),
-        );
+        let out = drawn(fit(-10.0..20.0, -10.0..20.0));
         let edge = fit(-10.0..20.0, -10.0..20.0).point(0.0, 0.0);
-        assert_eq!(segments(&out.lines)[0].0, edge);
-        assert_eq!(segments(&out.lines).len(), 22);
+        assert_eq!(segments(&out[0].path)[0].0, edge);
+        assert_eq!(segments(&out[0].path).len(), 22);
         // Zoomed in on a corner: only what the frame shows.
-        let corner =
-            lines.drawn(fit(0.0..2.5, 0.0..2.5), FRAME, (10.0, 10.0));
-        assert_eq!(segments(&corner.lines).len(), 6);
+        let corner = drawn(fit(0.0..2.5, 0.0..2.5));
+        assert_eq!(segments(&corner[0].path).len(), 6);
         // Panned off the grid: nothing.
-        let off = lines.drawn(
-            fit(20.0..30.0, 0.0..10.0),
-            FRAME,
-            (10.0, 10.0),
-        );
-        assert!(off.lines.elements().is_empty());
+        let off = drawn(fit(20.0..30.0, 0.0..10.0));
+        assert!(off[0].path.elements().is_empty());
     }
 
     #[test]
-    fn spaced_lines_nest_by_powers_of_two_and_fade_in_between() {
-        let lines = Lines::Spacing(40.0);
-        let extent = (128.0, 128.0);
+    fn divided_lines_add_a_faint_level_between_kept_ones() {
+        let levels = lines(
+            GridLines::divided(4.0, 4),
+            fit(0.0..8.0, 0.0..8.0),
+        );
+        assert_eq!(levels.len(), 2);
+        // Lines at 0, 4 and 8 each way; the 6 between them faint.
+        assert_eq!(segments(&levels[0].path).len(), 6);
+        assert_eq!(segments(&levels[1].path).len(), 12);
+        assert_eq!(levels[1].opacity, DIVIDED_OPACITY);
+    }
+
+    #[test]
+    fn adaptive_lines_nest_by_powers_of_two_and_fade_in_between() {
+        let adaptive = GridLines::adaptive(40.0);
         // 40 units per cell: lines every cell, halves faded out.
         let cells =
-            lines.drawn(fit(0.0..10.0, 0.0..10.0), FRAME, extent);
-        assert_eq!(segments(&cells.lines).len(), 22);
-        assert_eq!(cells.finer_opacity, 0.0);
-        // 60 units per cell: halves are 30 apart, halfway faded in.
-        let closer = lines.drawn(
-            fit(0.0..400.0 / 60.0, 0.0..400.0 / 60.0),
-            FRAME,
-            extent,
-        );
-        assert!((closer.finer_opacity - 0.5).abs() < 1e-9);
-        // Halves sit between the cell lines, never on them.
-        for (a, b) in segments(&closer.finer) {
-            let column = a.x / 60.0 + 400.0 / 120.0;
-            assert!(
-                (column.fract() - 0.5).abs() < 1e-9 || a.x != b.x
-            );
-        }
+            lines(adaptive.clone(), fit(0.0..10.0, 0.0..10.0));
+        assert_eq!(segments(&cells[0].path).len(), 22);
+        assert_eq!(cells[1].opacity, 0.0);
+        // 60 units per cell: halves 30 apart, partly in, by the log.
+        let between =
+            lines(adaptive.clone(), fit(0.0..400.0 / 60.0, 0.0..1.0));
+        assert!((between[1].opacity - 1.5f64.log2()).abs() < 1e-9);
+        // Just under 80: halves nearly 40 apart, about to take over,
+        // between the cell lines only: 5 each way.
+        let closer =
+            lines(adaptive.clone(), fit(0.0..5.0 + 1e-9, 0.0..5.0));
+        assert!(closer[1].opacity > 0.99);
+        assert_eq!(segments(&closer[1].path).len(), 10);
         // Zoomed out to 5 units per cell: every eighth line.
-        let out =
-            lines.drawn(fit(0.0..80.0, 0.0..80.0), FRAME, extent);
-        assert_eq!(segments(&out.lines).len(), 22);
+        let out = lines(adaptive, fit(0.0..80.0, 0.0..80.0));
+        assert_eq!(segments(&out[0].path).len(), 22);
     }
 
     #[test]
-    fn fixed_lines_keep_the_starting_power_of_two() {
-        let start = fit(0.0..80.0, 0.0..80.0);
-        assert_eq!(
-            Lines::new(&Ticks::fixed(40.0), start),
-            Lines::Every(8.0)
-        );
-        assert_eq!(
-            Lines::new(&Ticks::every(3.0), start),
-            Lines::Every(3.0)
-        );
+    fn layered_lines_always_show_a_fainter_level() {
+        // At every zoom, one finer level is between half and full
+        // strength, and the next below it fading.
+        for cells in [10.0, 13.0, 17.0, 23.0, 31.0] {
+            let levels = lines(
+                GridLines::layered(40.0),
+                fit(0.0..cells, 0.0..cells),
+            );
+            assert_eq!(levels.len(), 3);
+            assert!(
+                (0.5..1.0).contains(&levels[1].opacity),
+                "{cells}"
+            );
+            assert!(
+                (0.0..0.5).contains(&levels[2].opacity),
+                "{cells}"
+            );
+        }
     }
 }

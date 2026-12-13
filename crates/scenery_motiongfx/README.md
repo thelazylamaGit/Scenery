@@ -155,14 +155,16 @@ view handles without private hooks or a separate chart registry. See
 
 `Grid::new(columns, rows)` draws a grid in a fixed `.frame(size)`, seen through
 a view of its cells that zooms and pans as a chart's does:
-`grid.view().domains().to(ChartView::new(0.0..64.0, 0.0..64.0))` focuses on the
-top-left 64 by 64 cells without moving the frame. Objects added under the grid
-(`scene.add_to(grid, ..)`) are placed in cell units, `grid.center(column, row)`
-being a cell's centre, so they follow the view, and their strokes keep their
-widths (`Object::fixed_strokes`). `.lines(Ticks::every(1.0))` (the default)
-draws a line at every cell edge; `Ticks::spacing(px)` keeps lines about that far
-apart at powers of two cells, fading in halves and quarters of cells as the view
-zooms in. See
+`grid.zoom().to((0.0..64.0, 0.0..64.0))` focuses on the top-left 64 by 64 cells
+without moving the frame, and `.smooth()` zooms are kept over the grid. Objects
+added under the grid (`scene.add_to(grid, ..)`) are placed in cell units,
+`grid.center(column, row)` being a cell's centre, so they follow the view, and
+their strokes keep their widths (`Object::fixed_strokes`). `.lines(..)` takes a
+`GridLines`: `every(cells)` (a line at every cell edge by default), `divided(cells,
+parts)` with fainter lines between, `adaptive(spacing)` re-stepped by powers of
+two as the view zooms, or `layered(spacing)` with fainter levels always showing.
+`.border(color, width)` outlines the grid's edge; for a rounded or outlined
+frame, add the grid under a group with a rounded clip. See
 [`grid_zoom`](../../examples/vello_winit_example/examples/grid_zoom.rs).
 
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
