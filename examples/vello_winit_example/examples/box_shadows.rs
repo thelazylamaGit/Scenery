@@ -1,6 +1,6 @@
-//! Box shadows: cards that lift as their shadows soften and fall
-//! further, a button pressed in from an outer shadow to an inner one, and
-//! a ball lit by an inner highlight under a growing glow.
+//! Box shadows: cards that lift as their stacked shadows soften and fall
+//! further, a button pressed in from an outer shadow to an inset one, and
+//! a ball lit by an inset highlight under a growing glow.
 
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::canvas::prelude::*;
@@ -26,9 +26,12 @@ fn build_animation() -> CompiledScene {
             .position((0.0, 230.0)),
     );
 
-    // Three cards resting close to the page.
-    let resting =
-        Shadow::new(shade(0.18)).offset((0.0, -2.0)).blur(6.0);
+    // Three cards resting close to the page, each with two shadows, as
+    // CSS stacks them: a tight one where it touches and a soft one around.
+    let contact =
+        Shadow::new(shade(0.2)).offset((0.0, -1.0)).blur(2.0);
+    let ambient =
+        Shadow::new(shade(0.12)).offset((0.0, -3.0)).blur(8.0);
     let lifted = Shadow::new(shade(0.22))
         .offset((0.0, -18.0))
         .blur(36.0)
@@ -39,53 +42,60 @@ fn build_animation() -> CompiledScene {
                 .radius(18.0)
                 .fill(CARD)
                 .position((x, 50.0))
-                .shadow(resting),
+                .shadow([contact, ambient]),
         )
     });
 
-    // A pill button, raised by an outer shadow; pressing it swaps that
-    // for an inner one along its top edge, and a highlight along its
-    // bottom.
+    // A pill button, raised by an outer shadow with a highlight inside
+    // its bottom edge. Pressing it drops the raise and darkens the inside
+    // of its top edge: an inset shadow kept transparent until then.
     let button = scene.add(
         Rectangle::new(200.0, 64.0)
             .radius(32.0)
             .fill(BUTTON)
             .position((-180.0, -170.0))
-            .shadow(
+            .shadow([
                 Shadow::new(shade(0.22))
                     .offset((0.0, -6.0))
                     .blur(14.0),
-            )
-            .inner_shadow(
                 Shadow::new(Color::WHITE.with_alpha(0.7))
                     .offset((0.0, 2.0))
-                    .blur(2.0),
-            ),
+                    .blur(2.0)
+                    .inset(),
+                Shadow::NONE.inset(),
+            ]),
     );
 
-    // A ball lit from above: a pale inner shadow falls on its upper rim.
-    // Later it glows, as its outer shadow grows in its own colour.
+    // A ball lit from above: a pale inset shadow falls on its upper rim.
+    // Later it glows, as a shadow kept transparent until then grows in
+    // its own colour.
     let ball = scene.add(
         Circle::new(56.0)
             .fill(ACCENT)
             .position((200.0, -170.0))
-            .inner_shadow(
+            .shadow([
+                Shadow::NONE,
                 Shadow::new(Color::WHITE.with_alpha(0.55))
                     .offset((0.0, -10.0))
-                    .blur(18.0),
-            ),
+                    .blur(18.0)
+                    .inset(),
+            ]),
     );
 
+    // A card lifts: its contact shadow fades and its soft one falls
+    // further and spreads out, then both settle back.
     let lift = |card: Handle<Rectangle>| {
         chain([
             all([
-                card.shadow().to(lifted).over(ms(500)),
+                card.shadow(0).color().to(shade(0.0)).over(ms(500)),
+                card.shadow(1).to(lifted).over(ms(500)),
                 card.position_y().to(62.0).over(ms(500)),
             ])
             .ease(ease::cubic::ease_out),
             wait(ms(300)),
             all([
-                card.shadow().to(resting).over(ms(400)),
+                card.shadow(0).color().to(shade(0.2)).over(ms(400)),
+                card.shadow(1).to(ambient).over(ms(400)),
                 card.position_y().to(50.0).over(ms(400)),
             ])
             .ease(ease::cubic::ease_in_out),
@@ -96,25 +106,27 @@ fn build_animation() -> CompiledScene {
         chain(cards.map(lift)),
         all([
             button
-                .shadow_color()
+                .shadow(0)
+                .color()
                 .to(Color::TRANSPARENT)
                 .over(ms(250)),
             button
-                .inner_shadow()
+                .shadow(2)
                 .to(Shadow::new(shade(0.3))
                     .offset((0.0, -5.0))
-                    .blur(10.0))
+                    .blur(10.0)
+                    .inset())
                 .over(ms(250)),
         ])
         .ease(ease::cubic::ease_out),
         wait(ms(400)),
         all([
-            ball.shadow()
+            ball.shadow(0)
                 .to(Shadow::new(ACCENT.with_alpha(0.8))
                     .blur(48.0)
                     .spread(6.0))
                 .over(ms(900)),
-            ball.inner_shadow_blur().to(30.0).over(ms(900)),
+            ball.shadow(1).blur().to(30.0).over(ms(900)),
         ])
         .ease(ease::cubic::ease_in_out),
     ])

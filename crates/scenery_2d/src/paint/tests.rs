@@ -1100,35 +1100,58 @@ fn box_shadows_go_around_the_fill_and_fall_y_up_with_their_object() {
     assert_eq!(kinds(&world), ["rect", "circle"]);
 
     let black = Color::BLACK.with_alpha(0.5);
-    let shadows = world.shadows_mut(card).unwrap();
-    shadows.outer =
-        Shadow::new(black).offset((0.0, -5.0)).blur(4.0).spread(1.0);
-    shadows.inner = Shadow::new(Color::WHITE).offset((1.0, 2.0));
-    world.shadows_mut(dot).unwrap().outer =
-        Shadow::new(black).offset((3.0, -4.0)).blur(6.0);
+    world.set_shadows(
+        card,
+        [
+            Shadow::new(black)
+                .offset((0.0, -5.0))
+                .blur(4.0)
+                .spread(1.0),
+            Shadow::new(Color::WHITE).offset((1.0, 2.0)).inset(),
+            Shadow::new(black).blur(2.0),
+        ],
+    );
+    world.set_shadows(
+        dot,
+        [Shadow::new(black).offset((3.0, -4.0)).blur(6.0)],
+    );
     world.transform_mut(card).unwrap().scale = 2.0;
     *world.opacity_mut(card).unwrap() = 0.5;
     world.update();
-    // The card's inner shadow splits its fill from its outline.
+    // The outer shadows go under the card, the first on top; the inset
+    // one splits its fill from its outline.
     assert_eq!(
         kinds(&world),
-        ["shadow", "rect", "shadow", "rect", "shadow", "circle"]
+        [
+            "shadow", "shadow", "rect", "shadow", "rect", "shadow",
+            "circle"
+        ]
     );
     // An offset down the canvas moves the shadow down the screen, scaled
     // and faded with its object.
     assert_eq!(
         shadows_painted(&world),
         [
+            (false, kurbo::Vec2::ZERO, 4.0, 0.0, 0.25),
             (false, kurbo::Vec2::new(0.0, 10.0), 8.0, 2.0, 0.25),
             (true, kurbo::Vec2::new(2.0, -4.0), 0.0, 0.0, 0.5),
             (false, kurbo::Vec2::new(3.0, 4.0), 6.0, 0.0, 0.5),
         ]
     );
 
-    // A transparent shadow isn't drawn.
-    world.shadows_mut(card).unwrap().inner.color = Color::TRANSPARENT;
+    // A transparent shadow isn't drawn, and without a visible inset one
+    // the card is drawn whole again.
+    world.shadows_mut(card).unwrap()[1].color = Color::TRANSPARENT;
     world.update();
-    assert_eq!(kinds(&world), ["shadow", "rect", "shadow", "circle"]);
+    assert_eq!(
+        kinds(&world),
+        ["shadow", "shadow", "rect", "shadow", "circle"]
+    );
+    // An empty list removes them.
+    world.set_shadows(card, []);
+    assert_eq!(world.shadows(card), Some(&[][..]));
+    world.update();
+    assert_eq!(kinds(&world), ["rect", "shadow", "circle"]);
     world.remove(dot);
     assert_eq!(world.shadows(dot), None);
 }

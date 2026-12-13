@@ -57,6 +57,10 @@ impl<I: Copy, S, T, F: Field<S, T>> Target<I, S, T, F> {
             marker: PhantomData,
         }
     }
+    /// The object whose field this is.
+    pub(crate) const fn id(self) -> I {
+        self.id
+    }
     /// The same field as a [`Property`].
     pub fn property(self) -> Property<I, S, T> {
         F::property(self.id)

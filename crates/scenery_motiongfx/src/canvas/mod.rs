@@ -51,8 +51,7 @@ pub use scenery_2d::scenery_text::{
     FontStyle, FontWeight, SelectionError, TextAlign, TextRange,
 };
 pub use scenery_2d::{
-    Feather, Mask, NodeId, Shadow, Shadows, Tip, Transform, Trim,
-    anchor,
+    Feather, Mask, NodeId, Shadow, Tip, Transform, Trim, anchor,
 };
 
 /// A 2D scene being built: add objects, then `compile` it with its
@@ -168,7 +167,7 @@ pub use object::{Object, Spawn};
 pub use paint::{PaintedScene, Painter};
 pub use path::Path;
 pub use rectangle::Rectangle;
-pub use shadow::Shadowed;
+pub use shadow::{ShadowField, ShadowId, ShadowTarget, Shadowed};
 pub use style::ApplyStyle;
 pub use text::{
     SelectionId, SelectionProperty, SelectionTargetError, Text,

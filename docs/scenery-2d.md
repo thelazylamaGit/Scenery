@@ -252,11 +252,12 @@ circles for 60 frames (`scripts/callgrind/frame`) measured 0.26% more
 instructions with it inlined and 1.06% fewer out of line, both from how
 the loop compiles rather than from work done.
 
-Box shadows (`World::shadows_mut`, 2026-12-13) are a fifth set, of
-`Shadows` (an outer and an inner `Shadow`, 96 bytes), drawn by rectangles
-and circles as [render.md](render.md#box-shadows-2026-12-13) describes. They
-sit in a set rather than a column because most nodes have none and the row
-would grow by 96 bytes. Painting reads the gradient and shadows set
+Box shadows (`World::set_shadows`, 2026-12-13) are a fifth set: a list
+per node, `Box<[Shadow]>`, CSS's `box-shadow`, drawn by rectangles and
+circles as [render.md](render.md#box-shadows-2026-12-13) describes. They
+sit in a set rather than a column because most nodes have none. (They
+were first one outer and one inset shadow, 96 bytes; a list is CSS's and
+GPUI's shape, and painting without shadows measured within 0.31% of it.) Painting reads the gradient and shadows set
 behind one emptiness check per object, and each shape compiles twice:
 the common case passes a constant `None`, folding the shadow code away,
 and a node with shadows calls an out-of-line copy. A first version that
@@ -264,7 +265,8 @@ branched inside the shape cost 5–9% more instructions to paint worlds
 with no shadows (`scripts/callgrind/scenery_2d`): building the paint
 before the branch, and closures borrowing the shape, turned the display
 list's in-place pushes into copies. As it landed, painting measured
-−1.44% to +0.35% against the commit before, and updating no change.
+−1.44% to +0.35% against the commit before shadows, and updating no
+change.
 Blur and layout are to follow ([charts.md](charts.md)).
 
 ### Custom kinds

@@ -624,25 +624,35 @@ wgpu backend (under a path clip, say) looks like a Vello shadow.
 
 Few objects have shadows, so they live in an optional set, as gradients
 and masks do, not in the kind rows: a world without them pays nothing,
-and the rectangle row stays 88 bytes. `scenery_2d::Shadows` is one outer
-and one inset `Shadow` (96 bytes), transparent by default, so animating
-any field of an object without shadows starts from none. The painter
-draws a rectangle's or circle's outer shadow before it and its inset
-shadow between its fill and its stroke (CSS paints it over the
-background, under the border), splitting the item in two only then. The
-offset is in canvas units, y up, like positions, and turns and scales
-with the object, as CSS's does under transforms.
+and the rectangle row stays 88 bytes. A node's shadows are a list, as
+CSS's `box-shadow` and GPUI's are (`World::set_shadows`, a
+`Box<[Shadow]>` per node): any number, inset or not, the first on top.
+The painter draws a rectangle's or circle's outer shadows before it and
+its inset ones between its fill and its stroke (CSS paints them over the
+background, under the border), splitting the item in two only then.
+Offsets are in canvas units, y up, like positions, and turn and scale
+with the object, as CSS's do under transforms. A list's length is fixed
+when it's set: `World::shadows_mut` gives a slice, so animation changes
+values, never how many there are.
 
 `scenery_motiongfx` gives rectangles and circles (the `Shadowed` trait)
-`.shadow(..)` and `.inner_shadow(..)`, each a fixed value or a source to
-follow, and handle targets for each shadow whole (`shadow()`, every value
-interpolating, as CSS transitions `box-shadow`) and for each value
-(`shadow_offset`, `shadow_blur`, `shadow_spread`, `shadow_color`, and the
-`inner_` ones), so two animations can change different values at once.
-The `box_shadows` example lifts cards, presses a button and lights a
-ball. Several outer shadows per object (CSS
-lists them) would need lists in field paths; the sink already takes any
-number, which is what the UI crate needs.
+`.shadow([..])`, the list, each shadow a fixed value or a source to
+follow. `card.shadow(i)` is a target for one of them, whole (every value
+interpolating, as CSS transitions `box-shadow`) or by value: `.offset()`,
+`.blur()`, `.spread()`, `.color()` and `.inset()`, so two animations can
+change different values at once. A shadow that appears later is kept in
+the list as `Shadow::NONE` (transparent) to animate in.
+
+Field paths are static, so they can't index a list. The index goes in
+the subject instead: each shadow is its own subject, `ShadowId { node,
+index }`, and its fields are plain paths (`Shadow.blur`), with no change
+to core. An index past the end of the node's list panics when the scene
+compiles, as indexing a slice past its end does, rather than leaving an
+animation silently undone or growing the list. Between an inset and an
+outer shadow a whole shadow switches halfway, as CSS's transitions do,
+since a shadow can't be partly inset. The `box_shadows` example lifts
+cards with two stacked shadows each, presses a button and lights a
+ball.
 
 ### Costs
 

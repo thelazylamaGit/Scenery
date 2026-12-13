@@ -8,9 +8,7 @@ use peniko::{Color, Gradient};
 use scenery_render::{Fill, Paint, Shadow, Sink, StrokePaint};
 
 use crate::geometry::{self, Geometry};
-use crate::{
-    Chevron, Circle, Rectangle, Shadows, Transform, Triangle,
-};
+use crate::{Chevron, Circle, Rectangle, Transform, Triangle};
 
 /// A triangle's or chevron's outline (y down, ready to draw), kept between
 /// frames: building one takes a sine and cosine, and rounding a triangle's
@@ -192,8 +190,9 @@ fn shadow_in(
 }
 
 /// Draws a box-like shape with `draw`, with its `shadows` cast by `caster`
-/// as CSS paints them: the outer one first, the inner one over the fill
-/// and under the outline, splitting the shape in two only then.
+/// as CSS paints them: the first on top, outer ones before the shape and
+/// inset ones over its fill and under its outline, splitting the shape in
+/// two only then.
 #[expect(clippy::too_many_arguments, reason = "one call per kind")]
 #[inline]
 fn shadowed<'p, S: Sink>(
@@ -201,19 +200,27 @@ fn shadowed<'p, S: Sink>(
     transform: Affine,
     caster: RoundedRect,
     paint: Paint<'p>,
-    shadows: &Shadows,
+    shadows: &[Shadow],
     scale: f64,
     opacity: f32,
     mut draw: impl FnMut(&mut S, Paint<'p>),
 ) {
-    if let Some(outer) = shadow_in(&shadows.outer, scale, opacity) {
+    // Backwards, so the first is drawn last, on top.
+    let visible = |inset: bool| {
+        shadows
+            .iter()
+            .rev()
+            .filter(move |shadow| shadow.inset == inset)
+            .filter_map(|shadow| shadow_in(shadow, scale, opacity))
+    };
+    for outer in visible(false) {
         sink.box_shadow(transform, caster, outer);
     }
-    let Some(inner) = shadow_in(&shadows.inner, scale, opacity)
-    else {
+    let mut inset = visible(true).peekable();
+    if inset.peek().is_none() {
         draw(sink, paint);
         return;
-    };
+    }
     if paint.fill.is_some() {
         draw(
             sink,
@@ -223,7 +230,9 @@ fn shadowed<'p, S: Sink>(
             },
         );
     }
-    sink.box_shadow(transform, caster, inner.inset());
+    for shadow in inset {
+        sink.box_shadow(transform, caster, shadow);
+    }
     if paint.stroke.is_some() {
         draw(
             sink,
@@ -243,7 +252,7 @@ pub(super) fn rectangle(
     local: &Transform,
     opacity: f64,
     gradient: Option<&Gradient>,
-    shadows: Option<&Shadows>,
+    shadows: Option<&[Shadow]>,
 ) {
     // Drawing without shadows passes a constant `None`, which folds the
     // shadow code out of the common case; with them, a copy out of line.
@@ -255,7 +264,7 @@ pub(super) fn rectangle(
         local: &Transform,
         opacity: f64,
         gradient: Option<&Gradient>,
-        shadows: &Shadows,
+        shadows: &[Shadow],
     ) {
         rectangle_with(
             sink,
@@ -285,7 +294,7 @@ fn rectangle_with(
     local: &Transform,
     opacity: f64,
     gradient: Option<&Gradient>,
-    shadows: Option<&Shadows>,
+    shadows: Option<&[Shadow]>,
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     if opacity == 0.0 {
@@ -337,7 +346,7 @@ pub(super) fn circle(
     transform: Affine,
     opacity: f64,
     gradient: Option<&Gradient>,
-    shadows: Option<&Shadows>,
+    shadows: Option<&[Shadow]>,
 ) {
     // As for rectangles: the common case without the shadow code.
     #[inline(never)]
@@ -347,7 +356,7 @@ pub(super) fn circle(
         transform: Affine,
         opacity: f64,
         gradient: Option<&Gradient>,
-        shadows: &Shadows,
+        shadows: &[Shadow],
     ) {
         circle_with(
             sink,
@@ -375,7 +384,7 @@ fn circle_with(
     transform: Affine,
     opacity: f64,
     gradient: Option<&Gradient>,
-    shadows: Option<&Shadows>,
+    shadows: Option<&[Shadow]>,
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     if opacity == 0.0

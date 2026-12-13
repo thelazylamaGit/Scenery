@@ -23,7 +23,7 @@ use crate::clip::{Area, mask_y_down};
 use crate::kinds::{Draws, Kind, Kinds};
 use crate::storage::{Id, NodeSet, Tree};
 use crate::{Camera, Clip, ClipPath, Placed, Transform};
-use crate::{Insert, Shadows};
+use crate::{Insert, Shadow};
 use nodes::Nodes;
 
 /// Any object, whatever its kind: what a parent, a group member or a
@@ -87,8 +87,10 @@ pub struct World {
     /// The gradients of the nodes that have been given one; `None` once
     /// cleared.
     gradients: NodeSet<Option<Arc<Gradient>>>,
-    /// The box shadows of the nodes that have been given them.
-    shadows: NodeSet<Shadows>,
+    /// The box shadows of the nodes that have been given them, in CSS's
+    /// order. A list's length is fixed when it's set; animating changes
+    /// its values.
+    shadows: NodeSet<Box<[Shadow]>>,
     /// The nodes whose and whose subtree's strokes keep their widths in
     /// canvas units: sparse, as clips are, since few nodes set it.
     fixed_strokes: NodeSet<()>,
@@ -142,7 +144,7 @@ pub(crate) struct Drawn<'w> {
     /// The gradient filling it instead of its fill colour, if any.
     pub gradient: Option<&'w Gradient>,
     /// Its box shadows, if it has been given any.
-    pub shadows: Option<&'w Shadows>,
+    pub shadows: Option<&'w [Shadow]>,
 }
 
 /// A clipped or masked node's subtree as a stretch of the drawing order,
@@ -366,7 +368,7 @@ impl World {
                     self.gradients
                         .get(slot)
                         .and_then(Option::as_deref),
-                    self.shadows.get(slot),
+                    self.shadows.get(slot).map(|list| &**list),
                 )
             } else {
                 (None, None)

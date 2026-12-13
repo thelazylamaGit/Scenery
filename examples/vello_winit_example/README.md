@@ -29,7 +29,7 @@ scrubbing controls from `scenery_player`:
 | `simulations` | Manim `RotationUpdater` and a bouncing ball | Fixed-step simulations run at compile: one reads a timeline-switched rate, one is free-running physics; both scrub exactly |
 | `radius_area` | Motion Canvas radius/area signals | One animated radius drives circle size, a dashed line with inline triangle tips, label positions and computed area text; labels share a typed `TextStyle` |
 | `mask_reveal` | Feathered masks | A title wiped in through a soft-edged mask, and a hole opened through a cover by an inverted rounded mask's expansion and feather |
-| `box_shadows` | CSS box shadows | Cards lifted by animating whole shadows, a button pressed from an outer to an inner shadow, and a ball's inset highlight under a growing glow |
+| `box_shadows` | CSS box shadows | Cards with stacked shadows lifted by animating them by index, a button pressed from an outer to an inset shadow, and a ball's inset highlight under a growing glow |
 
 ```sh
 cargo run -p vello_winit_example --example commit_graph

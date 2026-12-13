@@ -11,7 +11,7 @@ use peniko::Gradient;
 use scenery_render::Mask;
 
 use super::{NodeId, World};
-use crate::{Clip, ClipPath, Shadows, Transform};
+use crate::{Clip, ClipPath, Shadow, Transform};
 
 impl World {
     /// `id`'s transform relative to its parent.
@@ -287,27 +287,77 @@ impl World {
         }
     }
 
-    /// `id`'s box shadows, [`Shadows::NONE`] if it has none, or `None` if
-    /// `id` has been removed. Rectangles and circles draw them; other
-    /// kinds ignore them.
-    pub fn shadows(&self, id: impl Into<NodeId>) -> Option<&Shadows> {
-        /// What a node never given shadows has.
-        static NONE: Shadows = Shadows::NONE;
+    /// `id`'s box shadows, in CSS's order (the first drawn on top):
+    /// empty if it has none, `None` if `id` has been removed.
+    pub fn shadows(
+        &self,
+        id: impl Into<NodeId>,
+    ) -> Option<&[Shadow]> {
         let id = id.into();
         self.row(id)?;
-        Some(self.shadows.get(id.index).unwrap_or(&NONE))
+        Some(self.shadows.get(id.index).map_or(&[], |list| list))
     }
 
-    /// `id`'s box shadows, mutably, to set or animate: giving a node
-    /// shadows the first time stores them. Marks them changed.
+    /// `id`'s box shadows, mutably, to change their values; their number
+    /// is [`set_shadows`](Self::set_shadows)'s. Marks them changed.
     #[inline]
     pub fn shadows_mut(
         &mut self,
         id: impl Into<NodeId>,
-    ) -> Option<&mut Shadows> {
+    ) -> Option<&mut [Shadow]> {
         let id = id.into();
         self.row(id)?;
-        Some(self.shadows.get_or_default(id.index))
+        Some(match self.shadows.get_mut(id.index) {
+            Some(list) => list,
+            None => &mut [],
+        })
+    }
+
+    /// Gives `id` `shadows`, replacing any it had: CSS's `box-shadow`
+    /// list, in canvas units with offsets y up, like positions, each
+    /// turning and scaling with the object. Rectangles and circles draw
+    /// them; other kinds ignore them (a shadow that follows any shape is
+    /// a drop shadow, a filter yet to come).
+    ///
+    /// As CSS paints them, the first is on top: outer shadows are drawn
+    /// before the object, inset ones over its fill and under its outline.
+    /// A transparent shadow isn't drawn, so one can be kept in the list to
+    /// animate in later.
+    ///
+    /// # Panics
+    ///
+    /// If `id` has been removed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use peniko::Color;
+    /// use scenery_2d::{Rectangle, Shadow, World};
+    ///
+    /// let mut world = World::new();
+    /// let card = world.add(Rectangle::new(200.0, 120.0).radius(12.0));
+    /// world.set_shadows(card, [
+    ///     // Lifted: 8 units down, softened over 24.
+    ///     Shadow::new(Color::BLACK.with_alpha(0.3)).offset((0.0, -8.0)).blur(24.0),
+    ///     // Lit from above: a thin highlight inside the top edge.
+    ///     Shadow::new(Color::WHITE.with_alpha(0.4)).offset((0.0, -1.0)).inset(),
+    /// ]);
+    /// world.shadows_mut(card).unwrap()[0].blur = 32.0;
+    /// assert_eq!(world.shadows(card).unwrap()[0].blur, 32.0);
+    /// ```
+    pub fn set_shadows(
+        &mut self,
+        id: impl Into<NodeId>,
+        shadows: impl IntoIterator<Item = Shadow>,
+    ) {
+        let id = id.into();
+        self.existing_row(id, "shadowing");
+        let shadows: Box<[Shadow]> = shadows.into_iter().collect();
+        if shadows.is_empty() {
+            self.shadows.remove(id.index);
+        } else {
+            self.shadows.insert(id.index, shadows);
+        }
     }
 
     /// The gradient filling `id` instead of its fill colour: `Some(None)`
