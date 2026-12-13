@@ -515,6 +515,130 @@ band. Tighter glyph bounds would keep the marks instanced; at 24 marks it
 doesn't matter. The other strips are drawn by Vello alone too, since 24
 instances don't pay for a scratch run.
 
+## Box shadows (2026-12-13)
+
+Status: planned. A box shadow is CSS's `box-shadow`: a rounded
+rectangle's own shape, offset, grown by a spread and blurred, painted
+outside the box that casts it, or inside it when inset. It lifts cards
+and buttons, glows, and (inset) highlights and pressed states, and is
+animated like any other field. CSS is the standard for its parameters and
+behaviour, so the future UI crate on `scenery_render` gets CSS shadows
+without translation; zgui and GPUI are the reference implementations.
+
+**Box shadow, not drop shadow.** CSS has two shadows. `box-shadow` is
+computed from the box's geometry alone, in closed form: cheap, with a
+spread and an inset form, but only ever the shape of a rounded rectangle.
+`filter: drop-shadow()` is the shadow of whatever was drawn, its alpha
+blurred: it follows text, paths and transparent parts, has no spread or
+inset, and needs the content rendered offscreen and blurred in passes.
+Both are worth having in motion graphics, but they are different
+operations. This section is the first; the second is a general filter
+over a group (like a mask, pushed and popped), later, together with blur.
+Only rectangles and circles (a rounded rectangle whose radius is its own)
+cast box shadows.
+
+### What a shadow is
+
+`scenery_render::Shadow` holds CSS's values: an offset, a blur, a spread
+and a colour. The blur is CSS's blur radius, a Gaussian of standard
+deviation half of it. The shape it casts is the box offset and grown by
+the spread, corners growing with it except sharp ones, which stay sharp
+(as `Mask::edge` and zgui grow them). An outer shadow is never painted
+inside the box casting it, so a translucent or unfilled box doesn't show
+its own shadow through it. An inset shadow paints the box minus a blurred
+hole, the box offset and shrunk by the spread, and stays within the box;
+a spread past half the box closes the hole. Corners are per corner,
+circular, as kurbo's `RoundedRect` holds them: rectangles have one radius
+today, and per-corner radii and CSS's `corner-shape` superellipses are
+later changes the design leaves room for.
+
+A sink gets `box_shadow(transform, shape, shadow, inset)`: the casting
+box, the values, and which side. It's a required method, as masks were:
+the backends draw shadows their own way, and a sink that can't would
+need the layers below anyway. `Shadow::cast` resolves the values against
+a box into a `CastShadow` (the blurred shape, the caster, the standard
+deviation, what it paints), so every backend starts from the same
+geometry, as `Mask::soft_edge` gives the same blurred rectangle to each.
+
+### Backends
+
+| | wgpu | Vello | Vello CPU |
+| --- | --- | --- | --- |
+| Outer, blurred | an instance | one blurred rectangle in an area with the box cut out | the same |
+| Inset, blurred | an instance | a clip layer, the colour, and the blurred hole in a `DestOut` layer | one inverted blurred rectangle in the box |
+| Hard (no blur) | an instance | a clip layer and a fill | a clip and a fill |
+| Per-corner radii | in the shader | four quarters, one blurred rectangle each | the same |
+| Elliptical or superellipse corners | possible (zgui's shader) | not possible: the blurred rectangle has one circular radius | not possible |
+
+**wgpu** draws a shadow as a shape kind (`Kind::Shadow`, its own
+`shadow.wgsl`), in the same instanced pipeline as boxes, so shadows and
+boxes batch together and keep their order. The instance holds the blurred
+rectangle, the standard deviation, the colour and the side; a per-frame
+record (as gradients have) holds the corner radii and the caster, 48
+bytes. The fragment shader is GPUI's, by way of zgui (Apache-2.0,
+attributed in the file) without zgui's superellipse terms: exact across
+each row of the shape (the difference of two error functions where the
+corner circle crosses the row) and four Gaussian-weighted samples down
+it, picking each pixel's corner by quadrant; the caster's distance cuts
+the outer shadow out of the box and keeps the inset one in it. It was
+chosen over the `soft_edge` closed form the masks use (Vello's,
+cheaper per pixel) because it handles per-corner radii exactly and
+reaches elliptical and superellipse corners later, and a few shadows a
+frame cost little either way.
+
+**Vello** has a blurred rounded rectangle brush (Raph Levien's closed
+form) with one circular radius and no inversion. An outer shadow is one
+brush draw in an area: the shadow's reach with the box cut out as a hole
+wound the other way, so the non-zero fill leaves it empty, with no layer.
+An inset shadow has to subtract the blur, which only a compose can do: a
+clip layer to the box, the colour, and the blurred hole drawn in a
+`DestOut` layer, two layers. A hard shadow is a filled rounded rectangle:
+outside the box through an even-odd clip, inside it the box filled
+even-odd around the hole. Different corner radii split the shadow into
+quarters about the box's centre, each a brush draw with its own radius,
+as the shader picks a corner by quadrant: exact while the blur is small
+next to the box, close otherwise.
+
+**Vello CPU** has the same brush and also an inverted one (`1 - blur`,
+made for inset shadows), so an inset shadow is one draw in the box, with
+no layer.
+
+The two evaluate the blur differently, so wgpu and Vello shadows differ
+slightly, mostly at corners under a large blur; the target is that they
+look the same, not that they match pixel for pixel. A shadow drawn by Vello inside the
+wgpu backend (under a path clip, say) looks like a Vello shadow.
+
+### In the world and the authoring layer
+
+Few objects have shadows, so they live in an optional set, as gradients
+and masks do, not in the kind rows: a world without them pays nothing,
+and the rectangle row stays 88 bytes. `scenery_2d::Shadows` is one outer
+and one inset `Shadow` (96 bytes), transparent by default, so animating
+any field of an object without shadows starts from none. The painter
+draws a rectangle's or circle's outer shadow before it and its inset
+shadow between its fill and its stroke (CSS paints it over the
+background, under the border), splitting the item in two only then. The
+offset is in canvas units, y up, like positions, and turns and scales
+with the object, as CSS's does under transforms.
+
+`scenery_motiongfx` gives filled boxes `.shadow(..)` and
+`.inner_shadow(..)` and interpolated fields for each value
+(`shadow_offset`, `shadow_blur`, `shadow_spread`, `shadow_color`, and the
+`inner_` ones), as masks have. Several outer shadows per object (CSS
+lists them) would need lists in field paths; the sink already takes any
+number, which is what the UI crate needs.
+
+### Steps
+
+1. `Shadow`, `CastShadow`, `Sink::box_shadow` and the display list, with
+   Vello and Vello CPU (one commit: a required sink method breaks the
+   backends otherwise). The wgpu backend sends shadows to Vello.
+2. The wgpu shape kind, checked against Vello CPU in `against_vello.rs`.
+3. `scenery_2d`: the set, `World::shadows`, the painter.
+4. `scenery_motiongfx`: setters and fields, and an example.
+5. Costs: CPU work by instruction count (`scripts/callgrind/ab.sh`), GPU
+   frames with `benches/frames.rs` (outer and inset shadows per backend).
+
 ## Later
 
 - **More shape kinds** as descriptors: capsules, rings, arcs, regular
