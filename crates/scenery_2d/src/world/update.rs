@@ -59,6 +59,7 @@ impl World {
             || self.clip_paths.is_changed()
             || self.masks.is_changed()
             || self.gradients.is_changed()
+            || self.shadows.is_changed()
             || self.fixed_strokes.is_changed()
     }
 
@@ -72,6 +73,7 @@ impl World {
         self.clip_paths.clear_changes();
         self.masks.clear_changes();
         self.gradients.clear_changes();
+        self.shadows.clear_changes();
         self.fixed_strokes.clear_changes();
     }
 

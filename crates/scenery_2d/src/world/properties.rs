@@ -11,7 +11,7 @@ use peniko::Gradient;
 use scenery_render::Mask;
 
 use super::{NodeId, World};
-use crate::{Clip, ClipPath, Transform};
+use crate::{Clip, ClipPath, Shadows, Transform};
 
 impl World {
     /// `id`'s transform relative to its parent.
@@ -285,6 +285,29 @@ impl World {
             Some(mask) => self.masks.insert(id.index, mask),
             None => self.masks.remove(id.index),
         }
+    }
+
+    /// `id`'s box shadows, [`Shadows::NONE`] if it has none, or `None` if
+    /// `id` has been removed. Rectangles and circles draw them; other
+    /// kinds ignore them.
+    pub fn shadows(&self, id: impl Into<NodeId>) -> Option<&Shadows> {
+        /// What a node never given shadows has.
+        static NONE: Shadows = Shadows::NONE;
+        let id = id.into();
+        self.row(id)?;
+        Some(self.shadows.get(id.index).unwrap_or(&NONE))
+    }
+
+    /// `id`'s box shadows, mutably, to set or animate: giving a node
+    /// shadows the first time stores them. Marks them changed.
+    #[inline]
+    pub fn shadows_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut Shadows> {
+        let id = id.into();
+        self.row(id)?;
+        Some(self.shadows.get_or_default(id.index))
     }
 
     /// The gradient filling `id` instead of its fill colour: `Some(None)`

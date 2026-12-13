@@ -33,6 +33,7 @@ mod geometry;
 mod insert;
 mod kinds;
 mod paint;
+mod shadow;
 mod storage;
 mod transform;
 mod world;
@@ -44,10 +45,13 @@ pub use kinds::{
     Selection, Text, Tip, TipShape, Triangle, Trim, anchor,
 };
 pub use paint::Painter;
+/// The shadow type [`Shadows`] holds, from `scenery_render`.
+pub use scenery_render::Shadow;
 /// The mask type [`World::set_mask`] takes, from `scenery_render`.
 pub use scenery_render::{Feather, Mask};
 /// Text shaping and layout, whose types [`Text`] uses.
 pub use scenery_text;
+pub use shadow::Shadows;
 pub use storage::Id;
 pub use transform::Transform;
 pub use world::{Node, NodeId, World};

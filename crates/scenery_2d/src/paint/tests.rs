@@ -9,7 +9,7 @@ use scenery_render::{ClipShape, DisplayList, Fill, Item};
 use super::*;
 use crate::{
     Camera, Circle, Clip, ClipPath, Feather, Group, Line, Mask,
-    NodeId, Path, Rectangle, Tip, Transform, Triangle, World,
+    NodeId, Path, Rectangle, Shadow, Tip, Transform, Triangle, World,
 };
 
 const VIEW: View = View {
@@ -35,6 +35,7 @@ fn kinds(world: &World) -> Vec<&'static str> {
             Item::PopClip => "pop_clip",
             Item::PushMask { .. } => "push_mask",
             Item::PopMask => "pop_mask",
+            Item::BoxShadow { .. } => "shadow",
             _ => "other",
         })
         .collect()
@@ -1058,4 +1059,76 @@ fn a_gradient_fills_until_cleared_and_goes_with_its_node() {
     *world.gradient_mut(kept).unwrap() = None;
     assert_eq!(world.gradient(kept), Some(&None));
     assert_eq!(fill(&mut world), [false], "the fill colour again");
+}
+
+/// Each shadow painted: whether it's inset, how far its offset moves it
+/// on screen, its blur and spread there, and its opacity.
+fn shadows_painted(
+    world: &World,
+) -> Vec<(bool, kurbo::Vec2, f64, f64, f32)> {
+    paint(world)
+        .items()
+        .filter_map(|item| match item {
+            Item::BoxShadow {
+                transform,
+                shape,
+                shadow,
+                inset,
+            } => {
+                let at = shape.center();
+                Some((
+                    inset,
+                    transform * (at + shadow.offset) - transform * at,
+                    shadow.blur,
+                    shadow.spread,
+                    shadow.color.components[3],
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn box_shadows_go_around_the_fill_and_fall_y_up_with_their_object() {
+    let mut world = World::new();
+    let card = world.add(Rectangle::new(40.0, 20.0).radius(4.0));
+    world[card].stroke = Color::WHITE;
+    world[card].stroke_width = 2.0;
+    let dot = world.add(Circle::new(10.0));
+    world.update();
+    // Without shadows, one item each.
+    assert_eq!(kinds(&world), ["rect", "circle"]);
+
+    let black = Color::BLACK.with_alpha(0.5);
+    let shadows = world.shadows_mut(card).unwrap();
+    shadows.outer = Shadow::new((0.0, -5.0), 4.0, black).spread(1.0);
+    shadows.inner = Shadow::new((1.0, 2.0), 0.0, Color::WHITE);
+    world.shadows_mut(dot).unwrap().outer =
+        Shadow::new((3.0, -4.0), 6.0, black);
+    world.transform_mut(card).unwrap().scale = 2.0;
+    *world.opacity_mut(card).unwrap() = 0.5;
+    world.update();
+    // The card's inner shadow splits its fill from its outline.
+    assert_eq!(
+        kinds(&world),
+        ["shadow", "rect", "shadow", "rect", "shadow", "circle"]
+    );
+    // An offset down the canvas moves the shadow down the screen, scaled
+    // and faded with its object.
+    assert_eq!(
+        shadows_painted(&world),
+        [
+            (false, kurbo::Vec2::new(0.0, 10.0), 8.0, 2.0, 0.25),
+            (true, kurbo::Vec2::new(2.0, -4.0), 0.0, 0.0, 0.5),
+            (false, kurbo::Vec2::new(3.0, 4.0), 6.0, 0.0, 0.5),
+        ]
+    );
+
+    // A transparent shadow isn't drawn.
+    world.shadows_mut(card).unwrap().inner.color = Color::TRANSPARENT;
+    world.update();
+    assert_eq!(kinds(&world), ["shadow", "rect", "shadow", "circle"]);
+    world.remove(dot);
+    assert_eq!(world.shadows(dot), None);
 }

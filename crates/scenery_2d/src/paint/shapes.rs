@@ -3,12 +3,14 @@
 
 use std::borrow::Cow;
 
-use kurbo::{Affine, Cap, Join, Point, Stroke};
+use kurbo::{Affine, Cap, Join, Point, RoundedRect, Stroke, Vec2};
 use peniko::{Color, Gradient};
-use scenery_render::{Fill, Paint, Sink, StrokePaint};
+use scenery_render::{Fill, Paint, Shadow, Sink, StrokePaint};
 
 use crate::geometry::{self, Geometry};
-use crate::{Chevron, Circle, Rectangle, Transform, Triangle};
+use crate::{
+    Chevron, Circle, Rectangle, Shadows, Transform, Triangle,
+};
 
 /// A triangle's or chevron's outline (y down, ready to draw), kept between
 /// frames: building one takes a sine and cosine, and rounding a triangle's
@@ -168,6 +170,70 @@ pub(super) fn stroke_paint(
     })
 }
 
+/// `shadow` in a shape's own space (y down, `scale` times the canvas
+/// size), faded by `opacity`, if it would show.
+fn shadow_in(
+    shadow: &Shadow,
+    scale: f64,
+    opacity: f32,
+) -> Option<Shadow> {
+    let color = faded(shadow.color, opacity)?;
+    let size = scale.abs();
+    Some(Shadow {
+        offset: Vec2::new(
+            shadow.offset.x * scale,
+            -shadow.offset.y * scale,
+        ),
+        blur: shadow.blur * size,
+        spread: shadow.spread * size,
+        color,
+    })
+}
+
+/// Draws a box-like shape with `draw`, with its `shadows` cast by `caster`
+/// as CSS paints them: the outer one first, the inner one over the fill
+/// and under the outline, splitting the shape in two only then.
+#[expect(clippy::too_many_arguments, reason = "one call per kind")]
+#[inline]
+fn shadowed<'p, S: Sink>(
+    sink: &mut S,
+    transform: Affine,
+    caster: RoundedRect,
+    paint: Paint<'p>,
+    shadows: &Shadows,
+    scale: f64,
+    opacity: f32,
+    mut draw: impl FnMut(&mut S, Paint<'p>),
+) {
+    if let Some(outer) = shadow_in(&shadows.outer, scale, opacity) {
+        sink.box_shadow(transform, caster, outer, false);
+    }
+    let Some(inner) = shadow_in(&shadows.inner, scale, opacity)
+    else {
+        draw(sink, paint);
+        return;
+    };
+    if paint.fill.is_some() {
+        draw(
+            sink,
+            Paint {
+                stroke: None,
+                ..paint
+            },
+        );
+    }
+    sink.box_shadow(transform, caster, inner, true);
+    if paint.stroke.is_some() {
+        draw(
+            sink,
+            Paint {
+                fill: None,
+                ..paint
+            },
+        );
+    }
+}
+
 #[inline]
 pub(super) fn rectangle(
     sink: &mut impl Sink,
@@ -176,6 +242,49 @@ pub(super) fn rectangle(
     local: &Transform,
     opacity: f64,
     gradient: Option<&Gradient>,
+    shadows: Option<&Shadows>,
+) {
+    // Drawing without shadows passes a constant `None`, which folds the
+    // shadow code out of the common case; with them, a copy out of line.
+    #[inline(never)]
+    fn shadowed_rectangle(
+        sink: &mut impl Sink,
+        rectangle: &Rectangle,
+        base: Affine,
+        local: &Transform,
+        opacity: f64,
+        gradient: Option<&Gradient>,
+        shadows: &Shadows,
+    ) {
+        rectangle_with(
+            sink,
+            rectangle,
+            base,
+            local,
+            opacity,
+            gradient,
+            Some(shadows),
+        );
+    }
+    match shadows {
+        None => rectangle_with(
+            sink, rectangle, base, local, opacity, gradient, None,
+        ),
+        Some(shadows) => shadowed_rectangle(
+            sink, rectangle, base, local, opacity, gradient, shadows,
+        ),
+    }
+}
+
+#[inline(always)]
+fn rectangle_with(
+    sink: &mut impl Sink,
+    rectangle: &Rectangle,
+    base: Affine,
+    local: &Transform,
+    opacity: f64,
+    gradient: Option<&Gradient>,
+    shadows: Option<&Shadows>,
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     if opacity == 0.0 {
@@ -199,14 +308,25 @@ pub(super) fn rectangle(
         opacity,
         Affine::scale_non_uniform(local.scale, -local.scale),
     );
-    sink.rect(
-        base * local.without_scale(),
-        shape,
-        Paint {
-            fill: interior.as_ref().map(Interior::fill),
-            stroke: stroke_paint(stroke.as_ref()),
-        },
-    );
+    let transform = base * local.without_scale();
+    let paint = || Paint {
+        fill: interior.as_ref().map(Interior::fill),
+        stroke: stroke_paint(stroke.as_ref()),
+    };
+    if let Some(shadows) = shadows {
+        shadowed(
+            sink,
+            transform,
+            shape,
+            paint(),
+            shadows,
+            local.scale,
+            opacity,
+            move |sink, paint| sink.rect(transform, shape, paint),
+        );
+    } else {
+        sink.rect(transform, shape, paint());
+    }
 }
 
 #[inline]
@@ -216,6 +336,45 @@ pub(super) fn circle(
     transform: Affine,
     opacity: f64,
     gradient: Option<&Gradient>,
+    shadows: Option<&Shadows>,
+) {
+    // As for rectangles: the common case without the shadow code.
+    #[inline(never)]
+    fn shadowed_circle(
+        sink: &mut impl Sink,
+        circle: &Circle,
+        transform: Affine,
+        opacity: f64,
+        gradient: Option<&Gradient>,
+        shadows: &Shadows,
+    ) {
+        circle_with(
+            sink,
+            circle,
+            transform,
+            opacity,
+            gradient,
+            Some(shadows),
+        );
+    }
+    match shadows {
+        None => circle_with(
+            sink, circle, transform, opacity, gradient, None,
+        ),
+        Some(shadows) => shadowed_circle(
+            sink, circle, transform, opacity, gradient, shadows,
+        ),
+    }
+}
+
+#[inline(always)]
+fn circle_with(
+    sink: &mut impl Sink,
+    circle: &Circle,
+    transform: Affine,
+    opacity: f64,
+    gradient: Option<&Gradient>,
+    shadows: Option<&Shadows>,
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     if opacity == 0.0
@@ -237,12 +396,27 @@ pub(super) fn circle(
         fill: interior.as_ref().map(Interior::fill),
         stroke: stroke_paint(stroke.as_ref()),
     };
-    if !paint.is_empty() {
-        sink.circle(
+    let r = circle.radius;
+    let circle = kurbo::Circle::new(Point::ZERO, r);
+    if let Some(shadows) = shadows {
+        // A circle casts the shadow of a square with corners of its
+        // radius; `transform` scales it already.
+        shadowed(
+            sink,
             transform,
-            kurbo::Circle::new(Point::ZERO, circle.radius),
+            RoundedRect::new(-r, -r, r, r, r),
             paint,
+            shadows,
+            1.0,
+            opacity,
+            move |sink, paint| {
+                if !paint.is_empty() {
+                    sink.circle(transform, circle, paint);
+                }
+            },
         );
+    } else if !paint.is_empty() {
+        sink.circle(transform, circle, paint);
     }
 }
 

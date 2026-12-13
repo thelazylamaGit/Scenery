@@ -153,6 +153,7 @@ impl Painter {
                 local,
                 opacity,
                 object.gradient,
+                object.shadows,
             ),
             // `update` composed these objects' transforms already.
             Draws::Circle(at) => shapes::circle(
@@ -161,6 +162,7 @@ impl Painter {
                 screen * *object.world,
                 opacity,
                 object.gradient,
+                object.shadows,
             ),
             Draws::Triangle(at) => shapes::triangle(
                 sink,

@@ -19,11 +19,11 @@ use peniko::{Color, Gradient};
 use scenery_render::Mask;
 use scenery_text::FontSystem;
 
-use crate::Insert;
 use crate::clip::{Area, mask_y_down};
 use crate::kinds::{Draws, Kind, Kinds};
 use crate::storage::{Id, NodeSet, Tree};
 use crate::{Camera, Clip, ClipPath, Placed, Transform};
+use crate::{Insert, Shadows};
 use nodes::Nodes;
 
 /// Any object, whatever its kind: what a parent, a group member or a
@@ -87,6 +87,8 @@ pub struct World {
     /// The gradients of the nodes that have been given one; `None` once
     /// cleared.
     gradients: NodeSet<Option<Arc<Gradient>>>,
+    /// The box shadows of the nodes that have been given them.
+    shadows: NodeSet<Shadows>,
     /// The nodes whose and whose subtree's strokes keep their widths in
     /// canvas units: sparse, as clips are, since few nodes set it.
     fixed_strokes: NodeSet<()>,
@@ -112,6 +114,7 @@ impl Default for World {
             clip_paths: NodeSet::default(),
             masks: NodeSet::default(),
             gradients: NodeSet::default(),
+            shadows: NodeSet::default(),
             fixed_strokes: NodeSet::default(),
             camera: None,
             background: Self::DEFAULT_BACKGROUND,
@@ -138,6 +141,8 @@ pub(crate) struct Drawn<'w> {
     pub position: usize,
     /// The gradient filling it instead of its fill colour, if any.
     pub gradient: Option<&'w Gradient>,
+    /// Its box shadows, if it has been given any.
+    pub shadows: Option<&'w Shadows>,
 }
 
 /// A clipped or masked node's subtree as a stretch of the drawing order,
@@ -277,6 +282,9 @@ impl World {
         self.clip_paths.remove(slot);
         self.masks.remove(slot);
         self.gradients.remove(slot);
+        if !self.shadows.is_empty() {
+            self.shadows.remove(slot);
+        }
         if !self.fixed_strokes.is_empty() {
             self.fixed_strokes.remove(slot);
         }
@@ -347,11 +355,22 @@ impl World {
     /// ancestors, and not a group.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = Drawn<'_>> {
         let nodes = &self.nodes;
-        // Without gradients, nothing needs each object's slot.
-        let gradients =
-            (!self.gradients.is_empty()).then_some(&self.gradients);
+        // Without gradients or shadows, nothing needs each object's slot.
+        let sparse =
+            !self.gradients.is_empty() || !self.shadows.is_empty();
         nodes.drawn.iter().map(move |&row| {
             let r = row as usize;
+            let (gradient, shadows) = if sparse {
+                let slot = self.tree.slot(row);
+                (
+                    self.gradients
+                        .get(slot)
+                        .and_then(Option::as_deref),
+                    self.shadows.get(slot),
+                )
+            } else {
+                (None, None)
+            };
             Drawn {
                 draws: nodes.draws[r],
                 parent: self.tree.parent(row).map(|parent| {
@@ -361,9 +380,8 @@ impl World {
                 world: &nodes.world[r],
                 opacity: nodes.total_opacity[r],
                 position: self.tree.position(row),
-                gradient: gradients
-                    .and_then(|set| set.get(self.tree.slot(row)))
-                    .and_then(Option::as_deref),
+                gradient,
+                shadows,
             }
         })
     }
