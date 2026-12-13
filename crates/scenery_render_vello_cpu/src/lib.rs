@@ -16,7 +16,7 @@ use vello_cpu::{
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Mask, Paint, Sink, StrokePaint,
+    Mask, Paint, Shadow, Sink, StrokePaint,
 };
 
 /// Vello's tolerance for flattening curved shapes into path segments, used
@@ -325,6 +325,61 @@ impl Sink for Renderer {
                     builder.stroke_glyphs(glyphs)
                 }
             };
+        }
+    }
+
+    fn box_shadow(
+        &mut self,
+        transform: Affine,
+        shape: RoundedRect,
+        shadow: Shadow,
+        inset: bool,
+    ) {
+        let cast = shadow.cast(shape, inset);
+        self.context.set_transform(transform);
+        self.context.set_paint(cast.color);
+        if cast.std_dev == 0.0 {
+            // A hard shadow is its shape filled, clipped to its side of
+            // the box: inside, the box clips the area around the hole;
+            // outside, the area around the box clips the shape, unless
+            // the shape doesn't reach the box.
+            let cut_out = cast.cut_out();
+            let clipped = inset
+                || cast.shape.rect().overlaps(cast.caster.rect());
+            if inset {
+                self.build_path(
+                    cast.caster.path_elements(SHAPE_TOLERANCE),
+                );
+                self.context.push_clip_path(&self.path);
+                self.build_path(cut_out.elements().iter().copied());
+            } else {
+                if clipped {
+                    self.build_path(
+                        cut_out.elements().iter().copied(),
+                    );
+                    self.context.push_clip_path(&self.path);
+                }
+                self.build_path(
+                    cast.shape.path_elements(SHAPE_TOLERANCE),
+                );
+            }
+            self.context.fill_path(&self.path);
+            if clipped {
+                self.context.pop_clip();
+            }
+            return;
+        }
+        // `vello_cpu` inverts its blurred rectangle for inset shadows, so
+        // each piece is one draw with no layer.
+        for piece in cast.pieces() {
+            self.build_path(piece.area.elements().iter().copied());
+            self.context.fill_blurred_rounded_rect_in(
+                &self.path,
+                &piece.rect,
+                piece.radius as f32,
+                cast.std_dev as f32,
+                inset,
+            );
         }
     }
 

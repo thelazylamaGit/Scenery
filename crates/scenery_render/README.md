@@ -6,8 +6,9 @@ knows nothing of MotionGfx; backends are separate crates. See
 [the design](../../docs/render.md).
 
 A painter calls the sink once per item, in paint order: rectangles
-(possibly rounded), circles, segments, short outlines, shared paths and
-glyph runs. Shapes arrive as kurbo's own types with an optional fill (a
+(possibly rounded), circles, segments, short outlines, shared paths,
+glyph runs, and box shadows (`box_shadow`: a `Shadow` with CSS's offset,
+blur, spread and colour, cast outside a rounded rectangle or inset). Shapes arrive as kurbo's own types with an optional fill (a
 colour or a borrowed gradient) and an optional borrowed stroke, so each
 backend gets exactly what the painter
 knows and copies only what it must. Clips (`push_clip`, a rounded

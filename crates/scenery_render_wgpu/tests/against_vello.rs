@@ -10,11 +10,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
+    Affine, BezPath, Cap, Circle, Join, Line, Point, Rect,
+    RoundedRect, Stroke,
 };
 use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
 use scenery_render::{
-    ClipShape, DisplayList, Feather, Fill, Mask, Paint, Sink,
+    ClipShape, DisplayList, Feather, Fill, Mask, Paint, Shadow, Sink,
     StrokePaint,
 };
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
@@ -156,6 +157,12 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
         "the frame is split; add `ballast` to it"
     );
 
+    let ours = read(gpu, &ours);
+    (ours, vello_alone(gpu, list))
+}
+
+/// `list` drawn by Vello alone.
+fn vello_alone(gpu: &mut Gpu, list: &DisplayList) -> Vec<u8> {
     let theirs = target(&gpu.device);
     let mut scene = vello::Scene::new();
     list.replay(&mut scenery_render_vello::Recorder::new(&mut scene));
@@ -174,7 +181,7 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
             },
         )
         .expect("vello draws");
-    (read(gpu, &ours), read(gpu, &theirs))
+    read(gpu, &theirs)
 }
 
 /// How far apart two renderings are, per pixel by the largest channel
@@ -683,6 +690,156 @@ fn gradients(list: &mut DisplayList) {
     }
 }
 
+/// Box shadows, outer and inset, blurred and hard: with a spread, on
+/// corners alike and unlike, turned and scaled, under translucent and
+/// unfilled boxes (which mustn't show their own outer shadow), a large
+/// blur on a small box, a circle's, and over Vello content.
+fn shadowed(list: &mut DisplayList) {
+    let card_color = Color::from_rgb8(236, 236, 244);
+    let dark = Color::from_rgba8(0, 0, 0, 170);
+    let glow = Color::from_rgb8(255, 134, 47);
+    let card =
+        Rect::new(-26.0, -16.0, 26.0, 16.0).to_rounded_rect(8.0);
+    let tab =
+        RoundedRect::from_rect(card.rect(), (14.0, 4.0, 0.0, 8.0));
+    let at = |x: f64, y: f64| Affine::translate((x, y));
+    let outlined = Stroke::new(2.0);
+    let draw = |list: &mut DisplayList,
+                at: Affine,
+                shape: RoundedRect,
+                fill_color: Option<Color>,
+                outer: Option<Shadow>,
+                inner: Option<Shadow>| {
+        if let Some(shadow) = outer {
+            list.box_shadow(at, shape, shadow, false);
+        }
+        list.rect(
+            at,
+            shape,
+            Paint {
+                fill: fill_color.map(Into::into),
+                stroke: None,
+            },
+        );
+        if let Some(shadow) = inner {
+            list.box_shadow(at, shape, shadow, true);
+        }
+    };
+    let lift = Shadow::new((0.0, 6.0), 14.0, dark);
+    // Top row: outer shadows.
+    draw(
+        list,
+        at(40.0, 30.0),
+        card,
+        Some(card_color),
+        Some(lift),
+        None,
+    );
+    draw(
+        list,
+        at(115.0, 30.0),
+        card,
+        Some(card_color),
+        Some(Shadow::new((4.0, 4.0), 0.0, glow)),
+        None,
+    );
+    draw(
+        list,
+        at(190.0, 30.0),
+        tab,
+        Some(card_color),
+        Some(lift.spread(3.0)),
+        None,
+    );
+    draw(
+        list,
+        at(265.0, 30.0) * Affine::rotate(0.4) * Affine::scale(0.9),
+        card,
+        Some(Color::from_rgba8(80, 160, 255, 120)),
+        Some(Shadow::new((0.0, 0.0), 10.0, glow).spread(2.0)),
+        None,
+    );
+    // Middle row: inset shadows.
+    let pressed = Shadow::new((0.0, 5.0), 10.0, dark);
+    draw(
+        list,
+        at(40.0, 95.0),
+        card,
+        Some(card_color),
+        None,
+        Some(pressed),
+    );
+    draw(
+        list,
+        at(115.0, 95.0),
+        card,
+        Some(card_color),
+        None,
+        Some(Shadow::new((3.0, 3.0), 0.0, glow).spread(2.0)),
+    );
+    draw(
+        list,
+        at(190.0, 95.0),
+        tab,
+        Some(card_color),
+        None,
+        Some(Shadow::new((0.0, 0.0), 12.0, glow).spread(1.0)),
+    );
+    draw(
+        list,
+        at(265.0, 95.0) * Affine::rotate(-0.3),
+        card,
+        Some(card_color),
+        Some(lift),
+        Some(Shadow::new((0.0, -3.0), 6.0, Color::WHITE)),
+    );
+    // Bottom row: no fill, a large blur on a small box, a circle, and a
+    // shadow over Vello content.
+    draw(list, at(40.0, 160.0), card, None, Some(lift), None);
+    list.rect(
+        at(40.0, 160.0),
+        card,
+        Paint {
+            fill: None,
+            stroke: Some(StrokePaint {
+                style: &outlined,
+                color: Color::WHITE,
+            }),
+        },
+    );
+    let chip = Rect::new(-6.0, -6.0, 6.0, 6.0).to_rounded_rect(3.0);
+    draw(
+        list,
+        at(115.0, 160.0),
+        chip,
+        Some(glow),
+        Some(Shadow::new((0.0, 0.0), 30.0, glow)),
+        None,
+    );
+    let dot =
+        Rect::new(-16.0, -16.0, 16.0, 16.0).to_rounded_rect(16.0);
+    list.box_shadow(at(190.0, 160.0), dot, lift, false);
+    list.circle(
+        at(190.0, 160.0),
+        Circle::new(Point::ZERO, 16.0),
+        fill(card_color),
+    );
+    let mut wedge = BezPath::new();
+    wedge.move_to((-30.0, 18.0));
+    wedge.line_to((30.0, 18.0));
+    wedge.line_to((0.0, -24.0));
+    wedge.close_path();
+    list.path(at(265.0, 160.0), &Arc::new(wedge), fill(glow));
+    draw(
+        list,
+        at(265.0, 165.0) * Affine::scale(0.6),
+        card,
+        Some(card_color),
+        Some(lift),
+        Some(pressed),
+    );
+}
+
 /// How far a frame may be from Vello's on average, per pixel: edges differ
 /// by antialiasing a little.
 const MEAN: f64 = 1.0;
@@ -801,6 +958,33 @@ fn masks_match_vello_cpu() {
         assert_eq!(difference.wrong, 0, "{name}: {difference:?}");
         assert!(difference.mean < mean, "{name}: {difference:?}");
     }
+}
+
+/// Vello's shadows (a brush, or layers for inset ones) and ours against
+/// Vello CPU's, which inverts its brush for inset shadows.
+#[test]
+fn shadows_match_vello_cpu() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!(
+            "shadows against vello cpu: skipped, no GPU adapter"
+        );
+        return;
+    };
+    let mut list = DisplayList::new();
+    shadowed(&mut list);
+    let theirs = vello_alone(&mut gpu, &list);
+    let mut cpu = scenery_render_vello_cpu::Renderer::new(
+        WIDTH as u16,
+        HEIGHT as u16,
+    );
+    list.replay(&mut cpu);
+    let reference =
+        cpu.render_to_pixmap(BACKGROUND).data_as_u8_slice().to_vec();
+    capture("shadowed-vello-cpu", &theirs, &reference);
+    let difference = compare(&theirs, &reference);
+    eprintln!("vello against vello cpu: {difference:?}");
+    assert_eq!(difference.wrong, 0, "{difference:?}");
+    assert!(difference.mean < MASK_MEAN, "{difference:?}");
 }
 
 #[test]

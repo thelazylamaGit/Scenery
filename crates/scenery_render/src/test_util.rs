@@ -11,7 +11,7 @@ use peniko::{Color, FontData, Gradient};
 
 use crate::{
     Feather, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Mask,
-    Paint, Sink, StrokePaint,
+    Paint, Shadow, Sink, StrokePaint,
 };
 
 /// Whether [`frame`] paints a glyph run. Some backends parse the font
@@ -25,7 +25,8 @@ pub enum Glyphs {
 }
 
 /// Paints one of every kind of item, with colour and gradient fills, plain
-/// and dashed strokes, rotation, scale, a clip and a feathered mask.
+/// and dashed strokes, rotation, scale, outer and inset shadows, a clip and
+/// a feathered mask.
 pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     let outline = Stroke::new(2.0);
     let dashed = Stroke::new(1.5).with_dashes(0.5, [4.0, 2.0]);
@@ -37,11 +38,31 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
         }),
     };
     let spin = Affine::translate((40.0, 30.0)) * Affine::rotate(0.4);
+    let card = Rect::new(-10.0, -5.0, 10.0, 5.0).to_rounded_rect(2.0);
+    // The card casts a blurred shadow, and has a hard inset one, with
+    // different corners, between its fill and its outline.
+    sink.box_shadow(
+        spin,
+        card,
+        Shadow::new((1.0, 3.0), 4.0, Color::BLACK.with_alpha(0.5))
+            .spread(1.0),
+        false,
+    );
     sink.rect(
         spin,
-        Rect::new(-10.0, -5.0, 10.0, 5.0).to_rounded_rect(2.0),
-        both,
+        card,
+        Paint {
+            stroke: None,
+            ..both
+        },
     );
+    sink.box_shadow(
+        spin,
+        RoundedRect::from_rect(card.rect(), (4.0, 2.0, 0.0, 2.0)),
+        Shadow::new((0.0, 1.0), 0.0, Color::WHITE),
+        true,
+    );
+    sink.rect(spin, card, Paint { fill: None, ..both });
     sink.rect(
         Affine::IDENTITY,
         RoundedRect::from_rect(Rect::new(0.0, 0.0, 8.0, 8.0), 0.0),

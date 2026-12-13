@@ -7,8 +7,8 @@ use kurbo::{
     Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
 };
 use scenery_render::{
-    ClipShape, Glyph, GlyphRun, GlyphStyle, Mask, Paint, Sink,
-    StrokePaint,
+    ClipShape, Glyph, GlyphRun, GlyphStyle, Mask, Paint, Shadow,
+    Sink, StrokePaint,
 };
 
 /// The stroke a fixed object's outlines are rewritten into, kept between
@@ -171,6 +171,16 @@ impl<S: Sink> Sink for FixedStrokes<'_, S> {
             }
         };
         self.sink.glyphs(GlyphRun { style, ..run }, glyphs);
+    }
+
+    fn box_shadow(
+        &mut self,
+        transform: Affine,
+        shape: RoundedRect,
+        shadow: Shadow,
+        inset: bool,
+    ) {
+        self.sink.box_shadow(transform, shape, shadow, inset);
     }
 
     fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {

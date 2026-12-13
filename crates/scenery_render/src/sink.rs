@@ -7,7 +7,7 @@ use kurbo::{
 };
 use peniko::{Color, FontData, Gradient};
 
-use crate::Mask;
+use crate::{Mask, Shadow};
 
 /// Receives a frame's items in paint order. Each backend implements it in
 /// its own form: [`DisplayList`](crate::DisplayList) records the frame,
@@ -64,6 +64,17 @@ pub trait Sink {
         &mut self,
         run: GlyphRun<'_>,
         glyphs: impl Iterator<Item = Glyph> + Clone,
+    );
+
+    /// `shadow` cast by the box `shape`, as CSS's `box-shadow` paints it:
+    /// outside the box, or inside it if `inset`. Paint an outer shadow
+    /// before its box and an inset one over the box's fill.
+    fn box_shadow(
+        &mut self,
+        transform: Affine,
+        shape: RoundedRect,
+        shadow: Shadow,
+        inset: bool,
     );
 
     /// Clips the items that follow to `shape`, within any clip already

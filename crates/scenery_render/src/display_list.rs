@@ -9,8 +9,8 @@ use kurbo::{
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
-    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, Mask, Paint, Sink,
-    StrokePaint,
+    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, Mask, Paint,
+    Shadow, Sink, StrokePaint,
 };
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
@@ -50,6 +50,7 @@ pub struct DisplayList {
     outlines: Vec<OutlineItem>,
     paths: Vec<PathItem>,
     glyph_runs: Vec<GlyphsItem>,
+    shadows: Vec<ShadowItem>,
     strokes: Vec<(Stroke, Color)>,
     gradients: Vec<(Gradient, Affine)>,
     clips: Vec<(Affine, StoredClip)>,
@@ -118,6 +119,17 @@ pub enum Item<'a> {
         /// The glyphs.
         glyphs: &'a [Glyph],
     },
+    /// A box's shadow.
+    BoxShadow {
+        /// From the box's space to the target's pixels.
+        transform: Affine,
+        /// The box casting it.
+        shape: &'a RoundedRect,
+        /// The shadow.
+        shadow: &'a Shadow,
+        /// Whether it's inside the box rather than outside.
+        inset: bool,
+    },
     /// The start of a clip: the items up to the matching
     /// [`PopClip`](Self::PopClip) are drawn only within `shape`.
     PushClip {
@@ -172,6 +184,12 @@ impl Item<'_> {
             Item::Glyphs { run, glyphs } => {
                 sink.glyphs(run, glyphs.iter().copied());
             }
+            Item::BoxShadow {
+                transform,
+                shape,
+                shadow,
+                inset,
+            } => sink.box_shadow(transform, *shape, *shadow, inset),
             Item::PushClip { transform, shape } => {
                 sink.push_clip(transform, shape);
             }
@@ -201,6 +219,7 @@ enum Entry {
     Outline(u32),
     Path(u32),
     Glyphs(u32),
+    BoxShadow(u32),
     PushClip(u32),
     PopClip,
     PushMask(u32),
@@ -264,6 +283,14 @@ struct PathItem {
 }
 
 #[derive(Debug, Clone, Copy)]
+struct ShadowItem {
+    transform: Affine,
+    shape: RoundedRect,
+    shadow: Shadow,
+    inset: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
 struct GlyphsItem {
     transform: Affine,
     font_size: f32,
@@ -323,6 +350,7 @@ impl DisplayList {
             outlines,
             paths,
             glyph_runs,
+            shadows,
             strokes,
             gradients,
             clips,
@@ -341,6 +369,7 @@ impl DisplayList {
         outlines.clear();
         paths.clear();
         glyph_runs.clear();
+        shadows.clear();
         strokes.clear();
         gradients.clear();
         clips.clear();
@@ -447,6 +476,15 @@ impl DisplayList {
                         },
                     },
                     glyphs: slice(&self.glyphs, item.glyphs),
+                }
+            }
+            Entry::BoxShadow(i) => {
+                let item = &self.shadows[i as usize];
+                Item::BoxShadow {
+                    transform: item.transform,
+                    shape: &item.shape,
+                    shadow: &item.shadow,
+                    inset: item.inset,
                 }
             }
             Entry::PushClip(i) => {
@@ -649,6 +687,23 @@ impl Sink for DisplayList {
         });
     }
 
+    #[inline]
+    fn box_shadow(
+        &mut self,
+        transform: Affine,
+        shape: RoundedRect,
+        shadow: Shadow,
+        inset: bool,
+    ) {
+        self.order.push(Entry::BoxShadow(next_index(&self.shadows)));
+        self.shadows.push(ShadowItem {
+            transform,
+            shape,
+            shadow,
+            inset,
+        });
+    }
+
     fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {
         self.order.push(Entry::PushClip(next_index(&self.clips)));
         let shape = match shape {
@@ -721,6 +776,17 @@ mod tests {
         ) {
             let glyphs: Vec<Glyph> = glyphs.collect();
             self.0.push(format!("glyphs {run:?} {glyphs:?}"));
+        }
+        fn box_shadow(
+            &mut self,
+            t: Affine,
+            s: RoundedRect,
+            shadow: Shadow,
+            inset: bool,
+        ) {
+            self.0.push(format!(
+                "box_shadow {t:?} {s:?} {shadow:?} {inset}"
+            ));
         }
         fn push_clip(&mut self, t: Affine, s: ClipShape<'_>) {
             self.0.push(format!("push_clip {t:?} {s:?}"));

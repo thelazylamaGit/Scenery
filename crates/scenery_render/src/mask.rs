@@ -1,7 +1,7 @@
 //! [`Mask`] and [`Feather`]: a soft-edged window that fades what's drawn
 //! within it.
 
-use kurbo::{Affine, Rect, RoundedRect};
+use kurbo::{Affine, Rect, RoundedRect, RoundedRectRadii};
 
 /// The width an edge softens over, per axis: the full width of the soft
 /// band, centred on the edge, as After Effects measures a mask's feather.
@@ -165,20 +165,11 @@ impl Mask {
     /// edges cut here, and soft ones are half shown here.
     #[must_use]
     pub fn edge(&self) -> RoundedRect {
-        let rect = self.rect.abs();
-        let grown = rect.inflate(self.expansion, self.expansion);
-        // Shrinking past nothing leaves nothing, at the centre.
-        let shape = if grown.width() < 0.0 || grown.height() < 0.0 {
-            Rect::from_center_size(rect.center(), (0.0, 0.0))
-        } else {
-            grown
-        };
-        let radius = if self.radius > 0.0 {
-            (self.radius + self.expansion).max(0.0)
-        } else {
-            0.0
-        };
-        shape.to_rounded_rect(radius)
+        crate::shadow::grow(
+            self.rect,
+            RoundedRectRadii::from_single_radius(self.radius),
+            self.expansion,
+        )
     }
 
     /// The box the mask's edge softens within: its [`edge`](Self::edge)

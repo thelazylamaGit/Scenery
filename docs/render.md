@@ -55,6 +55,7 @@ borrowed stroke:
 | `path` | shared `Arc<BezPath>` | the path |
 | `glyphs` | font, size, coordinates, glyphs | a glyph run |
 | `push_clip`, `pop_clip` | `ClipShape` (a rounded rectangle or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance unless it's a path |
+| `box_shadow` | the casting `RoundedRect`, a `Shadow` and whether it's inset | a blurred rounded rectangle in an area with the box cut out; inset, in a `DestOut` layer (see "Box shadows") |
 | `push_mask`, `pop_mask` | `Mask` (a rounded rectangle softened by a `Feather`), fading the items between them as one group | two layers, the second composing a blurred rectangle with `DestIn` (see "Masks") |
 
 Vello flattens curved shapes and dashes with tolerances that depend on the

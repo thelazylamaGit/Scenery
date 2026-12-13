@@ -14,7 +14,7 @@ use peniko::{
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Mask, Paint, Sink, StrokePaint,
+    Mask, Paint, Shadow, Sink, StrokePaint,
 };
 
 /// A [`Sink`] that records each item into a `vello::Scene` as it arrives,
@@ -200,6 +200,105 @@ impl Sink for Recorder<'_> {
                         y: glyph.y,
                     }),
                 );
+        }
+    }
+
+    fn box_shadow(
+        &mut self,
+        transform: Affine,
+        shape: RoundedRect,
+        shadow: Shadow,
+        inset: bool,
+    ) {
+        let cast = shadow.cast(shape, inset);
+        let scene = &mut *self.scene;
+        if cast.std_dev == 0.0 {
+            // A hard shadow is its shape filled, cut to its side of the
+            // box. An outer one that doesn't reach the box needs no cut.
+            let cut_out = cast.cut_out();
+            let cut_out = cut_out.elements();
+            if inset {
+                scene.push_clip_layer(
+                    FillRule::NonZero,
+                    transform,
+                    &cast.caster,
+                );
+                scene.fill(
+                    FillRule::NonZero,
+                    transform,
+                    cast.color,
+                    None,
+                    &cut_out,
+                );
+                scene.pop_layer();
+            } else if cast.shape.rect().overlaps(cast.caster.rect()) {
+                scene.push_clip_layer(
+                    FillRule::NonZero,
+                    transform,
+                    &cut_out,
+                );
+                scene.fill(
+                    FillRule::NonZero,
+                    transform,
+                    cast.color,
+                    None,
+                    &cast.shape,
+                );
+                scene.pop_layer();
+            } else {
+                scene.fill(
+                    FillRule::NonZero,
+                    transform,
+                    cast.color,
+                    None,
+                    &cast.shape,
+                );
+            }
+            return;
+        }
+        if inset {
+            // Vello's blurred rectangle can't be inverted, so the hole's
+            // blur is erased from the colour: a `DestOut` layer within a
+            // layer of the box's shape. That one must isolate the colour,
+            // as a clip layer doesn't, or the hole would erase what's
+            // under the shadow too.
+            let bounds = cast.caster.rect();
+            scene.push_layer(
+                FillRule::NonZero,
+                Mix::Normal,
+                1.0,
+                transform,
+                &cast.caster,
+            );
+            scene.fill(
+                FillRule::NonZero,
+                transform,
+                cast.color,
+                None,
+                &bounds,
+            );
+            scene.push_layer(
+                FillRule::NonZero,
+                BlendMode::new(Mix::Normal, Compose::DestOut),
+                1.0,
+                transform,
+                &bounds,
+            );
+        }
+        let color = if inset { Color::BLACK } else { cast.color };
+        for piece in cast.pieces() {
+            scene.draw_blurred_rounded_rect_in(
+                &piece.area.elements(),
+                transform,
+                piece.rect,
+                color,
+                piece.radius,
+                cast.std_dev,
+            );
+        }
+        if inset {
+            scene.pop_layer();
+            scene.pop_layer();
         }
     }
 

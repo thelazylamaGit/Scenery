@@ -35,6 +35,7 @@
 mod display_list;
 mod mask;
 mod movie;
+mod shadow;
 mod sink;
 #[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
@@ -42,6 +43,7 @@ pub mod test_util;
 pub use display_list::{DisplayList, Item};
 pub use mask::{Feather, Mask, SoftEdge};
 pub use movie::{Movie, View};
+pub use shadow::{CastShadow, Shadow, ShadowArea, ShadowPiece};
 pub use sink::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
     Paint, Sink, StrokePaint,

@@ -131,6 +131,16 @@ pub(crate) fn screen_bounds(item: &Item<'_>) -> Option<Rect> {
                 * stretch;
             on_screen(run.transform, points_box(origins)?, reach)
         }
+        Item::BoxShadow {
+            transform,
+            shape,
+            shadow,
+            inset,
+        } => on_screen(
+            transform,
+            shadow.cast(*shape, inset).bounds(),
+            0.0,
+        ),
         _ => return None,
     };
     is_finite(bounds).then_some(bounds)
