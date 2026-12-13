@@ -412,9 +412,13 @@ fn shadowed_cards(count: usize, inset: bool) -> DisplayList {
     let mut list = DisplayList::new();
     let columns = 40;
     let shadow = if inset {
-        Shadow::new((0.0, 3.0), 8.0, Color::BLACK.with_alpha(0.35))
+        Shadow::new(Color::BLACK.with_alpha(0.35))
+            .offset((0.0, 3.0))
+            .blur(8.0)
     } else {
-        Shadow::new((0.0, 4.0), 16.0, Color::BLACK.with_alpha(0.3))
+        Shadow::new(Color::BLACK.with_alpha(0.3))
+            .offset((0.0, 4.0))
+            .blur(16.0)
             .spread(1.0)
     };
     for card in 0..count {
@@ -426,11 +430,11 @@ fn shadowed_cards(count: usize, inset: bool) -> DisplayList {
         let shape =
             Rect::new(0.0, 0.0, 36.0, 30.0).to_rounded_rect(6.0);
         if !inset {
-            list.box_shadow(at, shape, shadow, false);
+            list.box_shadow(at, shape, shadow);
         }
         list.rect(at, shape, fill(hue(card)));
         if inset {
-            list.box_shadow(at, shape, shadow, true);
+            list.box_shadow(at, shape, shadow.inset());
         }
     }
     list

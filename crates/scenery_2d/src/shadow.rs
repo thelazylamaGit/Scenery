@@ -23,9 +23,9 @@ use scenery_render::Shadow;
 /// let card = world.add(Rectangle::new(200.0, 120.0).radius(12.0));
 /// let shadows = world.shadows_mut(card).unwrap();
 /// // Lifted: 8 units down, softened over 24.
-/// shadows.outer = Shadow::new((0.0, -8.0), 24.0, Color::BLACK.with_alpha(0.3));
+/// shadows.outer = Shadow::new(Color::BLACK.with_alpha(0.3)).offset((0.0, -8.0)).blur(24.0);
 /// // Lit from above: a thin highlight inside the top edge.
-/// shadows.inner = Shadow::new((0.0, -1.0), 0.0, Color::WHITE.with_alpha(0.4));
+/// shadows.inner = Shadow::new(Color::WHITE.with_alpha(0.4)).offset((0.0, -1.0)).inset();
 /// assert!(world.shadows(card).unwrap().outer.is_visible());
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

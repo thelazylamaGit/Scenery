@@ -187,6 +187,7 @@ fn shadow_in(
         blur: shadow.blur * size,
         spread: shadow.spread * size,
         color,
+        inset: shadow.inset,
     })
 }
 
@@ -206,7 +207,7 @@ fn shadowed<'p, S: Sink>(
     mut draw: impl FnMut(&mut S, Paint<'p>),
 ) {
     if let Some(outer) = shadow_in(&shadows.outer, scale, opacity) {
-        sink.box_shadow(transform, caster, outer, false);
+        sink.box_shadow(transform, caster, outer);
     }
     let Some(inner) = shadow_in(&shadows.inner, scale, opacity)
     else {
@@ -222,7 +223,7 @@ fn shadowed<'p, S: Sink>(
             },
         );
     }
-    sink.box_shadow(transform, caster, inner, true);
+    sink.box_shadow(transform, caster, inner.inset());
     if paint.stroke.is_some() {
         draw(
             sink,

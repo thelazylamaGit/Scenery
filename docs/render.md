@@ -55,7 +55,7 @@ borrowed stroke:
 | `path` | shared `Arc<BezPath>` | the path |
 | `glyphs` | font, size, coordinates, glyphs | a glyph run |
 | `push_clip`, `pop_clip` | `ClipShape` (a rounded rectangle or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance unless it's a path |
-| `box_shadow` | the casting `RoundedRect`, a `Shadow` and whether it's inset | a blurred rounded rectangle in an area with the box cut out; inset, in a `DestOut` layer (see "Box shadows") |
+| `box_shadow` | the casting `RoundedRect` and a `Shadow`, inset or not | a blurred rounded rectangle in an area with the box cut out; inset, in a `DestOut` layer (see "Box shadows") |
 | `push_mask`, `pop_mask` | `Mask` (a rounded rectangle softened by a `Feather`), fading the items between them as one group | two layers, the second composing a blurred rectangle with `DestIn` (see "Masks") |
 
 Vello flattens curved shapes and dashes with tolerances that depend on the
@@ -541,8 +541,12 @@ cast box shadows.
 
 ### What a shadow is
 
-`scenery_render::Shadow` holds CSS's values: an offset, a blur, a spread
-and a colour. The blur is CSS's blur radius, a Gaussian of standard
+`scenery_render::Shadow` holds CSS's values: an offset, a blur, a spread,
+a colour and whether it's inset, as one CSS shadow and GPUI's
+`BoxShadow` do. It's built from its colour, the one value with no useful
+default, with builders for the rest (`Shadow::new(color).offset(..)
+.blur(..)`), or written out as a struct; its fields are public, so
+animations reach each one. The blur is CSS's blur radius, a Gaussian of standard
 deviation half of it. The shape it casts is the box offset and grown by
 the spread, corners growing with it except sharp ones, which stay sharp
 (as `Mask::edge` and zgui grow them). An outer shadow is never painted
@@ -554,8 +558,8 @@ circular, as kurbo's `RoundedRect` holds them: rectangles have one radius
 today, and per-corner radii and CSS's `corner-shape` superellipses are
 later changes the design leaves room for.
 
-A sink gets `box_shadow(transform, shape, shadow, inset)`: the casting
-box, the values, and which side. It's a required method, as masks were:
+A sink gets `box_shadow(transform, shape, shadow)`: the casting box and
+the shadow, which says which side it's on. It's a required method, as masks were:
 the backends draw shadows their own way, and a sink that can't would
 need the layers below anyway. `Shadow::cast` resolves the values against
 a box into a `CastShadow` (the blurred shape, the caster, the standard

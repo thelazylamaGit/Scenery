@@ -27,9 +27,12 @@ fn build_animation() -> CompiledScene {
     );
 
     // Three cards resting close to the page.
-    let resting = Shadow::new((0.0, -2.0), 6.0, shade(0.18));
-    let lifted =
-        Shadow::new((0.0, -18.0), 36.0, shade(0.22)).spread(-4.0);
+    let resting =
+        Shadow::new(shade(0.18)).offset((0.0, -2.0)).blur(6.0);
+    let lifted = Shadow::new(shade(0.22))
+        .offset((0.0, -18.0))
+        .blur(36.0)
+        .spread(-4.0);
     let cards = [-300.0, 0.0, 300.0].map(|x| {
         scene.add(
             Rectangle::new(240.0, 150.0)
@@ -48,12 +51,16 @@ fn build_animation() -> CompiledScene {
             .radius(32.0)
             .fill(BUTTON)
             .position((-180.0, -170.0))
-            .shadow(Shadow::new((0.0, -6.0), 14.0, shade(0.22)))
-            .inner_shadow(Shadow::new(
-                (0.0, 2.0),
-                2.0,
-                Color::WHITE.with_alpha(0.7),
-            )),
+            .shadow(
+                Shadow::new(shade(0.22))
+                    .offset((0.0, -6.0))
+                    .blur(14.0),
+            )
+            .inner_shadow(
+                Shadow::new(Color::WHITE.with_alpha(0.7))
+                    .offset((0.0, 2.0))
+                    .blur(2.0),
+            ),
     );
 
     // A ball lit from above: a pale inner shadow falls on its upper rim.
@@ -62,11 +69,11 @@ fn build_animation() -> CompiledScene {
         Circle::new(56.0)
             .fill(ACCENT)
             .position((200.0, -170.0))
-            .inner_shadow(Shadow::new(
-                (0.0, -10.0),
-                18.0,
-                Color::WHITE.with_alpha(0.55),
-            )),
+            .inner_shadow(
+                Shadow::new(Color::WHITE.with_alpha(0.55))
+                    .offset((0.0, -10.0))
+                    .blur(18.0),
+            ),
     );
 
     let lift = |card: Handle<Rectangle>| {
@@ -94,19 +101,18 @@ fn build_animation() -> CompiledScene {
                 .over(ms(250)),
             button
                 .inner_shadow()
-                .to(Shadow::new((0.0, -5.0), 10.0, shade(0.3)))
+                .to(Shadow::new(shade(0.3))
+                    .offset((0.0, -5.0))
+                    .blur(10.0))
                 .over(ms(250)),
         ])
         .ease(ease::cubic::ease_out),
         wait(ms(400)),
         all([
             ball.shadow()
-                .to(Shadow::new(
-                    (0.0, 0.0),
-                    48.0,
-                    ACCENT.with_alpha(0.8),
-                )
-                .spread(6.0))
+                .to(Shadow::new(ACCENT.with_alpha(0.8))
+                    .blur(48.0)
+                    .spread(6.0))
                 .over(ms(900)),
             ball.inner_shadow_blur().to(30.0).over(ms(900)),
         ])

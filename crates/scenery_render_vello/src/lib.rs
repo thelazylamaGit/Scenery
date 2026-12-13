@@ -208,9 +208,9 @@ impl Sink for Recorder<'_> {
         transform: Affine,
         shape: RoundedRect,
         shadow: Shadow,
-        inset: bool,
     ) {
-        let cast = shadow.cast(shape, inset);
+        let cast = shadow.cast(shape);
+        let inset = cast.inset;
         let scene = &mut *self.scene;
         if cast.std_dev == 0.0 {
             // A hard shadow is its shape filled, cut to its side of the

@@ -31,11 +31,11 @@ impl<T: Shadowed, M: Model2d> Object<T, M> {
     /// use scenery_motiongfx::canvas::prelude::*;
     ///
     /// let mut scene = Scene::new();
-    /// let lifted = Shadow::new((0.0, -12.0), 24.0, Color::BLACK.with_alpha(0.4));
+    /// let lifted = Shadow::new(Color::BLACK.with_alpha(0.4)).offset((0.0, -12.0)).blur(24.0);
     /// let card = scene.add(
     ///     Rectangle::new(200.0, 120.0)
     ///         .radius(12.0)
-    ///         .shadow(Shadow::new((0.0, -2.0), 4.0, Color::BLACK.with_alpha(0.3))),
+    ///         .shadow(Shadow::new(Color::BLACK.with_alpha(0.3)).offset((0.0, -2.0)).blur(4.0)),
     /// );
     /// // The card lifts: its shadow falls further and softens.
     /// let mut compiled = scene.compile([card.shadow().to(lifted).over(s(1))]);
@@ -217,6 +217,7 @@ impl Interpolation<ShadowInterp> for Shadow {
             color: <Color as Interpolation<Peniko>>::interp(
                 &a.color, &b.color, t,
             ),
+            inset: if t < 0.5 { a.inset } else { b.inset },
         }
     }
 }
@@ -249,20 +250,19 @@ mod tests {
     fn shadows_animate_whole_and_by_value() {
         let mut scene = Scene::new();
         let black = Color::BLACK.with_alpha(0.5);
-        let card = scene.add(
-            Rectangle::new(100.0, 50.0).shadow(Shadow::new(
-                (0.0, -4.0),
-                8.0,
-                black,
-            )),
-        );
+        let card = scene.add(Rectangle::new(100.0, 50.0).shadow(
+            Shadow::new(black).offset((0.0, -4.0)).blur(8.0),
+        ));
         // A circle without a shadow animates one in from none.
         let dot = scene.add(Circle::new(10.0));
         let mut compiled = scene.compile([all([
             card.shadow_blur().to(24.0).over(s(1)),
             card.inner_shadow_color().to(Color::WHITE).over(s(1)),
             dot.shadow()
-                .to(Shadow::new((2.0, -2.0), 4.0, black).spread(1.0))
+                .to(Shadow::new(black)
+                    .offset((2.0, -2.0))
+                    .blur(4.0)
+                    .spread(1.0))
                 .over(s(1)),
         ])]);
         compiled.sample(s(0));
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn an_inner_shadow_can_follow_another_objects() {
         let mut scene = Scene::new();
-        let glow = Shadow::new((0.0, 0.0), 6.0, Color::WHITE);
+        let glow = Shadow::new(Color::WHITE).blur(6.0);
         let a =
             scene.add(Rectangle::new(40.0, 40.0).inner_shadow(glow));
         let b = scene

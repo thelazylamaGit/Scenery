@@ -333,9 +333,9 @@ impl Sink for Renderer {
         transform: Affine,
         shape: RoundedRect,
         shadow: Shadow,
-        inset: bool,
     ) {
-        let cast = shadow.cast(shape, inset);
+        let cast = shadow.cast(shape);
+        let inset = cast.inset;
         self.context.set_transform(transform);
         self.context.set_paint(cast.color);
         if cast.std_dev == 0.0 {

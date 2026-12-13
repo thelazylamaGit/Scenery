@@ -178,9 +178,8 @@ impl<S: Sink> Sink for FixedStrokes<'_, S> {
         transform: Affine,
         shape: RoundedRect,
         shadow: Shadow,
-        inset: bool,
     ) {
-        self.sink.box_shadow(transform, shape, shadow, inset);
+        self.sink.box_shadow(transform, shape, shadow);
     }
 
     fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {

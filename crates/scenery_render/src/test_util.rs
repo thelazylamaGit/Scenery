@@ -44,9 +44,10 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     sink.box_shadow(
         spin,
         card,
-        Shadow::new((1.0, 3.0), 4.0, Color::BLACK.with_alpha(0.5))
+        Shadow::new(Color::BLACK.with_alpha(0.5))
+            .offset((1.0, 3.0))
+            .blur(4.0)
             .spread(1.0),
-        false,
     );
     sink.rect(
         spin,
@@ -59,8 +60,7 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     sink.box_shadow(
         spin,
         RoundedRect::from_rect(card.rect(), (4.0, 2.0, 0.0, 2.0)),
-        Shadow::new((0.0, 1.0), 0.0, Color::WHITE),
-        true,
+        Shadow::new(Color::WHITE).offset((0.0, 1.0)).inset(),
     );
     sink.rect(spin, card, Paint { fill: None, ..both });
     sink.rect(

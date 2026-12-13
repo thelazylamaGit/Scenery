@@ -67,14 +67,13 @@ pub trait Sink {
     );
 
     /// `shadow` cast by the box `shape`, as CSS's `box-shadow` paints it:
-    /// outside the box, or inside it if `inset`. Paint an outer shadow
-    /// before its box and an inset one over the box's fill.
+    /// outside the box, or inside it if the shadow is inset. Paint an
+    /// outer shadow before its box and an inset one over the box's fill.
     fn box_shadow(
         &mut self,
         transform: Affine,
         shape: RoundedRect,
         shadow: Shadow,
-        inset: bool,
     );
 
     /// Clips the items that follow to `shape`, within any clip already

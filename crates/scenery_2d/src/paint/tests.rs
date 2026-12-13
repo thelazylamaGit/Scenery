@@ -1073,11 +1073,10 @@ fn shadows_painted(
                 transform,
                 shape,
                 shadow,
-                inset,
             } => {
                 let at = shape.center();
                 Some((
-                    inset,
+                    shadow.inset,
                     transform * (at + shadow.offset) - transform * at,
                     shadow.blur,
                     shadow.spread,
@@ -1102,10 +1101,11 @@ fn box_shadows_go_around_the_fill_and_fall_y_up_with_their_object() {
 
     let black = Color::BLACK.with_alpha(0.5);
     let shadows = world.shadows_mut(card).unwrap();
-    shadows.outer = Shadow::new((0.0, -5.0), 4.0, black).spread(1.0);
-    shadows.inner = Shadow::new((1.0, 2.0), 0.0, Color::WHITE);
+    shadows.outer =
+        Shadow::new(black).offset((0.0, -5.0)).blur(4.0).spread(1.0);
+    shadows.inner = Shadow::new(Color::WHITE).offset((1.0, 2.0));
     world.shadows_mut(dot).unwrap().outer =
-        Shadow::new((3.0, -4.0), 6.0, black);
+        Shadow::new(black).offset((3.0, -4.0)).blur(6.0);
     world.transform_mut(card).unwrap().scale = 2.0;
     *world.opacity_mut(card).unwrap() = 0.5;
     world.update();

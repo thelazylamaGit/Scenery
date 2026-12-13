@@ -135,12 +135,7 @@ pub(crate) fn screen_bounds(item: &Item<'_>) -> Option<Rect> {
             transform,
             shape,
             shadow,
-            inset,
-        } => on_screen(
-            transform,
-            shadow.cast(*shape, inset).bounds(),
-            0.0,
-        ),
+        } => on_screen(transform, shadow.cast(*shape).bounds(), 0.0),
         _ => return None,
     };
     is_finite(bounds).then_some(bounds)

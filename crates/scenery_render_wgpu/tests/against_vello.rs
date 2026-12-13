@@ -722,7 +722,7 @@ fn shadowed(list: &mut DisplayList) {
                 outer: Option<Shadow>,
                 inner: Option<Shadow>| {
         if let Some(shadow) = outer {
-            list.box_shadow(at, shape, shadow, false);
+            list.box_shadow(at, shape, shadow);
         }
         list.rect(
             at,
@@ -733,10 +733,10 @@ fn shadowed(list: &mut DisplayList) {
             },
         );
         if let Some(shadow) = inner {
-            list.box_shadow(at, shape, shadow, true);
+            list.box_shadow(at, shape, shadow.inset());
         }
     };
-    let lift = Shadow::new((0.0, 6.0), 14.0, dark);
+    let lift = Shadow::new(dark).offset((0.0, 6.0)).blur(14.0);
     // Top row: outer shadows.
     draw(
         list,
@@ -751,7 +751,7 @@ fn shadowed(list: &mut DisplayList) {
         at(115.0, 30.0),
         card,
         Some(card_color),
-        Some(Shadow::new((4.0, 4.0), 0.0, glow)),
+        Some(Shadow::new(glow).offset((4.0, 4.0))),
         None,
     );
     draw(
@@ -767,11 +767,11 @@ fn shadowed(list: &mut DisplayList) {
         at(265.0, 30.0) * Affine::rotate(0.4) * Affine::scale(0.9),
         card,
         Some(Color::from_rgba8(80, 160, 255, 120)),
-        Some(Shadow::new((0.0, 0.0), 10.0, glow).spread(2.0)),
+        Some(Shadow::new(glow).blur(10.0).spread(2.0)),
         None,
     );
     // Middle row: inset shadows.
-    let pressed = Shadow::new((0.0, 5.0), 10.0, dark);
+    let pressed = Shadow::new(dark).offset((0.0, 5.0)).blur(10.0);
     draw(
         list,
         at(40.0, 95.0),
@@ -786,7 +786,7 @@ fn shadowed(list: &mut DisplayList) {
         card,
         Some(card_color),
         None,
-        Some(Shadow::new((3.0, 3.0), 0.0, glow).spread(2.0)),
+        Some(Shadow::new(glow).offset((3.0, 3.0)).spread(2.0)),
     );
     draw(
         list,
@@ -794,7 +794,7 @@ fn shadowed(list: &mut DisplayList) {
         tab,
         Some(card_color),
         None,
-        Some(Shadow::new((0.0, 0.0), 12.0, glow).spread(1.0)),
+        Some(Shadow::new(glow).blur(12.0).spread(1.0)),
     );
     draw(
         list,
@@ -802,7 +802,7 @@ fn shadowed(list: &mut DisplayList) {
         card,
         Some(card_color),
         Some(lift),
-        Some(Shadow::new((0.0, -3.0), 6.0, Color::WHITE)),
+        Some(Shadow::new(Color::WHITE).offset((0.0, -3.0)).blur(6.0)),
     );
     // Bottom row: no fill, a large blur on a small box, a circle, and a
     // shadow over Vello content.
@@ -824,12 +824,12 @@ fn shadowed(list: &mut DisplayList) {
         at(115.0, 160.0),
         chip,
         Some(glow),
-        Some(Shadow::new((0.0, 0.0), 30.0, glow)),
+        Some(Shadow::new(glow).blur(30.0)),
         None,
     );
     let dot =
         Rect::new(-16.0, -16.0, 16.0, 16.0).to_rounded_rect(16.0);
-    list.box_shadow(at(190.0, 160.0), dot, lift, false);
+    list.box_shadow(at(190.0, 160.0), dot, lift);
     list.circle(
         at(190.0, 160.0),
         Circle::new(Point::ZERO, 16.0),

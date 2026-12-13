@@ -127,8 +127,6 @@ pub enum Item<'a> {
         shape: &'a RoundedRect,
         /// The shadow.
         shadow: &'a Shadow,
-        /// Whether it's inside the box rather than outside.
-        inset: bool,
     },
     /// The start of a clip: the items up to the matching
     /// [`PopClip`](Self::PopClip) are drawn only within `shape`.
@@ -188,8 +186,7 @@ impl Item<'_> {
                 transform,
                 shape,
                 shadow,
-                inset,
-            } => sink.box_shadow(transform, *shape, *shadow, inset),
+            } => sink.box_shadow(transform, *shape, *shadow),
             Item::PushClip { transform, shape } => {
                 sink.push_clip(transform, shape);
             }
@@ -287,7 +284,6 @@ struct ShadowItem {
     transform: Affine,
     shape: RoundedRect,
     shadow: Shadow,
-    inset: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -484,7 +480,6 @@ impl DisplayList {
                     transform: item.transform,
                     shape: &item.shape,
                     shadow: &item.shadow,
-                    inset: item.inset,
                 }
             }
             Entry::PushClip(i) => {
@@ -693,14 +688,12 @@ impl Sink for DisplayList {
         transform: Affine,
         shape: RoundedRect,
         shadow: Shadow,
-        inset: bool,
     ) {
         self.order.push(Entry::BoxShadow(next_index(&self.shadows)));
         self.shadows.push(ShadowItem {
             transform,
             shape,
             shadow,
-            inset,
         });
     }
 
@@ -782,11 +775,8 @@ mod tests {
             t: Affine,
             s: RoundedRect,
             shadow: Shadow,
-            inset: bool,
         ) {
-            self.0.push(format!(
-                "box_shadow {t:?} {s:?} {shadow:?} {inset}"
-            ));
+            self.0.push(format!("box_shadow {t:?} {s:?} {shadow:?}"));
         }
         fn push_clip(&mut self, t: Affine, s: ClipShape<'_>) {
             self.0.push(format!("push_clip {t:?} {s:?}"));

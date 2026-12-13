@@ -7,28 +7,39 @@ use kurbo::{
 use peniko::Color;
 
 /// A box's shadow, with CSS's `box-shadow` values: the box's shape moved
-/// by `offset`, grown by `spread` and blurred by `blur`, in `color`.
-/// Drawn with [`Sink::box_shadow`](crate::Sink::box_shadow), outside the
-/// box or, inset, inside it.
+/// by `offset`, grown by `spread` and blurred by `blur`, in `color`, drawn
+/// outside the box or, `inset`, inside it. Drawn with
+/// [`Sink::box_shadow`](crate::Sink::box_shadow).
+///
+/// Build one from its colour, the one value with no useful default, and
+/// set the others as needed; or write it out field by field.
 ///
 /// # Examples
 ///
 /// ```
-/// use kurbo::Rect;
+/// use kurbo::{Rect, Vec2};
 /// use peniko::Color;
 /// use scenery_render::Shadow;
 ///
 /// // A card lifted off the page: 8 units down, softened over 24.
-/// let lift = Shadow::new((0.0, 8.0), 24.0, Color::BLACK.with_alpha(0.3));
+/// let lift = Shadow::new(Color::BLACK.with_alpha(0.3))
+///     .offset((0.0, 8.0))
+///     .blur(24.0);
 /// let card = Rect::new(0.0, 0.0, 200.0, 120.0).to_rounded_rect(12.0);
-/// let cast = lift.cast(card, false);
+/// let cast = lift.cast(card);
 /// // A blur radius of 24 is a Gaussian of standard deviation 12.
 /// assert_eq!(cast.std_dev, 12.0);
 /// assert_eq!(cast.shape.rect(), Rect::new(0.0, 8.0, 200.0, 128.0));
 ///
 /// // A pressed button's inner shadow, grown inwards by 2.
-/// let pressed = Shadow::new((0.0, 2.0), 6.0, Color::BLACK).spread(2.0);
-/// let hole = pressed.cast(card, true).shape;
+/// let pressed = Shadow {
+///     offset: Vec2::new(0.0, 2.0),
+///     blur: 6.0,
+///     spread: 2.0,
+///     color: Color::BLACK,
+///     inset: true,
+/// };
+/// let hole = pressed.cast(card).shape;
 /// assert_eq!(hole.rect(), Rect::new(2.0, 4.0, 198.0, 120.0));
 /// assert_eq!(hole.radii().top_left, 10.0);
 /// ```
@@ -44,6 +55,9 @@ pub struct Shadow {
     pub spread: f64,
     /// The colour, opacity included.
     pub color: Color,
+    /// Whether it's drawn inside the box, over its background and under
+    /// its outline, rather than outside and under it.
+    pub inset: bool,
 }
 
 impl Default for Shadow {
@@ -53,34 +67,54 @@ impl Default for Shadow {
 }
 
 impl Shadow {
-    /// No shadow: transparent, with no offset, blur or spread.
+    /// No shadow: transparent, outside the box, with no offset, blur or
+    /// spread.
     pub const NONE: Self = Self {
         offset: Vec2::ZERO,
         blur: 0.0,
         spread: 0.0,
         color: Color::TRANSPARENT,
+        inset: false,
     };
 
-    /// A shadow moved by `offset` and blurred by `blur`, in `color`, with
-    /// no spread.
+    /// A hard shadow in `color`, the box's own shape outside it, until
+    /// moved, blurred, spread or set inset.
     #[must_use]
-    pub fn new(
-        offset: impl Into<Vec2>,
-        blur: f64,
-        color: Color,
-    ) -> Self {
+    pub const fn new(color: Color) -> Self {
+        Self {
+            color,
+            ..Self::NONE
+        }
+    }
+
+    /// This shadow moved by `offset`.
+    #[must_use]
+    pub fn offset(self, offset: impl Into<Vec2>) -> Self {
         Self {
             offset: offset.into(),
-            blur,
-            spread: 0.0,
-            color,
+            ..self
         }
+    }
+
+    /// This shadow blurred by `blur`, CSS's blur radius.
+    #[must_use]
+    pub const fn blur(self, blur: f64) -> Self {
+        Self { blur, ..self }
     }
 
     /// This shadow with its shape grown by `spread`.
     #[must_use]
-    pub fn spread(self, spread: f64) -> Self {
+    pub const fn spread(self, spread: f64) -> Self {
         Self { spread, ..self }
+    }
+
+    /// This shadow drawn inside the box rather than outside it.
+    #[must_use]
+    pub const fn inset(self) -> Self {
+        Self {
+            inset: true,
+            ..self
+        }
     }
 
     /// Whether drawing it would show anything: whether its colour isn't
@@ -101,14 +135,10 @@ impl Shadow {
         }
     }
 
-    /// This shadow cast by `caster`, outside it or `inset`: the geometry
-    /// every backend draws it from.
+    /// This shadow cast by `caster`: the geometry every backend draws it
+    /// from.
     #[must_use]
-    pub fn cast(
-        &self,
-        caster: RoundedRect,
-        inset: bool,
-    ) -> CastShadow {
+    pub fn cast(&self, caster: RoundedRect) -> CastShadow {
         let spread = if self.spread.is_finite() {
             self.spread
         } else {
@@ -121,12 +151,12 @@ impl Shadow {
             shape: grow(
                 moved,
                 caster.radii(),
-                if inset { -spread } else { spread },
+                if self.inset { -spread } else { spread },
             ),
             caster,
             std_dev: self.std_dev(),
             color: self.color,
-            inset,
+            inset: self.inset,
         }
     }
 }
@@ -536,9 +566,11 @@ mod tests {
 
     #[test]
     fn an_outer_shadow_grows_by_its_spread_and_keeps_sharp_corners() {
-        let shadow =
-            Shadow::new((4.0, 6.0), 10.0, Color::BLACK).spread(3.0);
-        let cast = shadow.cast(card(), false);
+        let shadow = Shadow::new(Color::BLACK)
+            .offset((4.0, 6.0))
+            .blur(10.0)
+            .spread(3.0);
+        let cast = shadow.cast(card());
         assert_eq!(
             cast.shape.rect(),
             Rect::new(1.0, 3.0, 107.0, 69.0)
@@ -551,17 +583,13 @@ mod tests {
         );
         let sharp =
             Rect::new(0.0, 0.0, 10.0, 10.0).to_rounded_rect(0.0);
-        assert_eq!(
-            shadow.cast(sharp, false).shape.radii().top_left,
-            0.0
-        );
+        assert_eq!(shadow.cast(sharp).shape.radii().top_left, 0.0);
     }
 
     #[test]
     fn an_inset_spread_past_half_the_box_closes_the_hole() {
-        let shadow =
-            Shadow::new((0.0, 0.0), 0.0, Color::BLACK).spread(40.0);
-        let cast = shadow.cast(card(), true);
+        let shadow = Shadow::new(Color::BLACK).spread(40.0).inset();
+        let cast = shadow.cast(card());
         assert_eq!(
             cast.shape.rect(),
             Rect::new(50.0, 30.0, 50.0, 30.0)
@@ -581,8 +609,10 @@ mod tests {
 
     #[test]
     fn an_outer_cut_out_leaves_the_caster_empty() {
-        let cast = Shadow::new((0.0, 40.0), 4.0, Color::BLACK)
-            .cast(card(), false);
+        let cast = Shadow::new(Color::BLACK)
+            .offset((0.0, 40.0))
+            .blur(4.0)
+            .cast(card());
         let area = cast.cut_out();
         // Outside the caster but within the shadow's reach, filled; the
         // caster, even where the shadow has moved off it, empty.
@@ -595,9 +625,10 @@ mod tests {
 
     #[test]
     fn an_inset_cut_out_leaves_the_hole_empty() {
-        let cast = Shadow::new((0.0, 0.0), 0.0, Color::BLACK)
+        let cast = Shadow::new(Color::BLACK)
             .spread(10.0)
-            .cast(card(), true);
+            .inset()
+            .cast(card());
         let area = cast.cut_out();
         assert!(inside(&area, Point::new(5.0, 30.0)));
         assert!(!inside(&area, Point::new(50.0, 30.0)));
@@ -605,21 +636,17 @@ mod tests {
 
     #[test]
     fn alike_corners_are_one_piece_and_unlike_ones_four() {
-        let shadow = Shadow::new((0.0, 0.0), 8.0, Color::BLACK);
-        let pieces: Vec<_> =
-            shadow.cast(card(), false).pieces().collect();
+        let shadow = Shadow::new(Color::BLACK).blur(8.0);
+        let pieces: Vec<_> = shadow.cast(card()).pieces().collect();
         assert_eq!(pieces.len(), 1);
         assert_eq!(pieces[0].radius, 10.0);
-        assert_eq!(
-            pieces[0].area,
-            shadow.cast(card(), false).cut_out()
-        );
+        assert_eq!(pieces[0].area, shadow.cast(card()).cut_out());
 
         let tab = RoundedRect::from_rect(
             card().rect(),
             RoundedRectRadii::new(10.0, 20.0, 0.0, 0.0),
         );
-        let cast = shadow.cast(tab, false);
+        let cast = shadow.cast(tab);
         let pieces: Vec<_> = cast.pieces().collect();
         let radii: Vec<f64> =
             pieces.iter().map(|p| p.radius).collect();
@@ -650,8 +677,11 @@ mod tests {
             card().rect(),
             RoundedRectRadii::new(10.0, 20.0, 0.0, 5.0),
         );
-        let cast = Shadow::new((0.0, 2.0), 8.0, Color::BLACK)
-            .cast(tab, true);
+        let cast = Shadow::new(Color::BLACK)
+            .offset((0.0, 2.0))
+            .blur(8.0)
+            .inset()
+            .cast(tab);
         let pieces: Vec<_> = cast.pieces().collect();
         assert_eq!(pieces.len(), 4);
         for probe in [

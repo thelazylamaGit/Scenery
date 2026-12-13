@@ -112,10 +112,7 @@ impl Instance {
                 transform,
                 shape,
                 shadow,
-                inset,
-            } => {
-                Self::shadow(transform, shape, shadow, inset, shadows)
-            }
+            } => Self::shadow(transform, shape, shadow, shadows),
             // Outlines, paths, glyphs and any later kind.
             _ => None,
         }
@@ -231,13 +228,12 @@ impl Instance {
         transform: Affine,
         shape: &RoundedRect,
         shadow: &Shadow,
-        inset: bool,
         shadows: &mut Shadows,
     ) -> Option<Self> {
         if !transform.is_finite() || transform.determinant() == 0.0 {
             return None;
         }
-        let cast = shadow.cast(*shape, inset);
+        let cast = shadow.cast(*shape);
         let rect = cast.shape.rect();
         Some(Self {
             transform: transform.as_coeffs().map(|c| c as f32),
@@ -248,7 +244,7 @@ impl Instance {
             fill: packed(cast.color),
             stroke: shadows.push(&cast),
             shape: u32::from(Kind::Shadow as u8)
-                | u32::from(inset) << 8,
+                | u32::from(cast.inset) << 8,
         })
     }
 
