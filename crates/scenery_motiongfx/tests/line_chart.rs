@@ -2,7 +2,7 @@ use motiongfx::prelude::{ease, ms};
 use scenery_chart::Series;
 use scenery_motiongfx::canvas::{
     ChartAxis, ChartView, FitY, Legend, LegendEntry, LineChart,
-    LineSeries, prelude::*,
+    LineSeries, Ticks, prelude::*,
 };
 
 /// A y axis that starts at zero and pads `padding` above the data.
@@ -611,6 +611,36 @@ fn calendar_ranges_are_plain_domains_used_by_the_same_view_controls()
     assert_eq!(compiled[chart.reveal()], date("2007-01-01"));
 }
 
+#[cfg(feature = "time")]
+#[test]
+fn time_axes_keep_calendar_steps_and_end_on_them() {
+    use scenery_chart::Interval;
+    use scenery_motiongfx::canvas::{date, dates};
+    let mut scene = Scene::new();
+    let chart = scene.add(
+        LineChart::new([
+            Point::new(date("2006-03-01"), 2.0),
+            Point::new(date("2010-07-01"), 20.0),
+        ])
+        .x(ChartAxis::time()
+            .ticks(Ticks::every(Interval::years(2)))
+            .end_on_ticks()),
+    );
+    let mut compiled = scene.compile([chart
+        .zoom()
+        .to(dates("2007-01-01", "2009-01-01"))
+        .over(ms(1000))]);
+    assert_eq!(
+        compiled[chart.view().x_domain()],
+        dates("2006-01-01", "2012-01-01")
+    );
+    compiled.sample(ms(1000));
+    assert_eq!(
+        compiled[chart.view().x_domain()],
+        dates("2007-01-01", "2009-01-01")
+    );
+}
+
 #[test]
 fn unfitted_zoom_can_run_alongside_an_independent_y_animation() {
     let mut scene = Scene::new();
@@ -1036,6 +1066,14 @@ fn automatic_ranges_cover_the_data_with_includes_padding_and_ticks() {
     assert_eq!(padded, (2.0 - 24.0)..(50.0 + 24.0));
     // 55 ends on the next tick, 60.
     assert_eq!(range(from_zero(0.1).end_on_ticks()), (0.0..60.0));
+    // Kept ticks are the ones it ends on; past the last, it stays.
+    let kept = |ticks| from_zero(0.1).ticks(ticks).end_on_ticks();
+    assert_eq!(range(kept(Ticks::every(25.0))), (0.0..75.0));
+    assert_eq!(
+        range(kept(Ticks::at([0.0, 40.0, 70.0]))),
+        (0.0..70.0)
+    );
+    assert_eq!(range(kept(Ticks::at([0.0, 40.0]))), (0.0..55.0));
 }
 
 #[test]

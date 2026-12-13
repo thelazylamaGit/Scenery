@@ -456,13 +456,9 @@ impl<M: Model2d> Config<M> {
             .unwrap_or_else(|| {
                 x_axis.automatic(data.x0, data.x1, width)
             });
-        let round = y_axis.end_on_ticks.then(|| {
-            let (scale, count) =
-                (y_axis.scale.clone(), y_axis.tick_count(height));
-            TickRounding(Arc::new(move |range| {
-                scale.end_on_ticks(range, count)
-            }))
-        });
+        let round = y_axis
+            .end_on_ticks
+            .then(|| TickRounding(Arc::new(y_axis.rounding(height))));
         let fit = FitData::new(
             y_axis.unrounded(data.y0, data.y1).start,
             y_axis.padding,

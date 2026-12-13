@@ -52,6 +52,14 @@ its own; `.grid(None)` on an axis turns its lines off. Chart label styles are
 fixed because their text is planned; legends accept ordinary reactive text
 styles.
 
+An axis's ticks are re-chosen as its view zooms, about 100 canvas units apart;
+`.ticks(..)` changes that. `Ticks::spacing(110.0)` re-chooses them at another
+spacing, `Ticks::fixed(110.0)` keeps the step the starting view takes at that
+spacing, `Ticks::every(10.0)` (or `Interval::months(3)` on a time axis) keeps a
+given step, and `Ticks::at([0.0, 50.0])` keeps given values. Kept ticks don't
+fade as the view zooms, so a large zoom out crowds them; an axis that zooms far
+wants spacing. `.end_on_ticks()` ends on kept ticks when an axis has them.
+
 ```rust
 use motiongfx::prelude::ms;
 use scenery_motiongfx::canvas::{ChartAxis, prelude::*};

@@ -3,7 +3,8 @@ use crate::Input;
 use crate::canvas::chart_view::validate_range;
 use crate::canvas::{
     Axis, Color, Group, Handle, Model2d, Object, PlotEdge, Rect,
-    Side, Text, TextStyle, TickLook, scale::PlotScale,
+    Side, Text, TextStyle, TickLook, Ticks, animated_chart::Kept,
+    scale::PlotScale,
 };
 use scenery_chart::{Linear, Log, Pow};
 use std::{ops::Range, time::Duration};
@@ -25,11 +26,11 @@ use std::{ops::Range, time::Duration};
 /// # Examples
 ///
 /// ```
-/// use scenery_motiongfx::canvas::{ChartAxis, LineChart, Point, prelude::*};
+/// use scenery_motiongfx::canvas::{ChartAxis, LineChart, Point, Ticks, prelude::*};
 /// let data = [(0.0, 2.0), (10.0, 5.0)].map(Point::from);
 /// let chart = LineChart::<_, _>::new(data)
 ///     .grid(Color::from_rgb8(40, 44, 56))
-///     .x(ChartAxis::linear().spacing(120.0).grid(None))
+///     .x(ChartAxis::linear().ticks(Ticks::spacing(120.0)).grid(None))
 ///     .y(ChartAxis::linear().include(0.0).padding(0.1).end_on_ticks());
 /// ```
 #[derive(Clone, Debug)]
@@ -37,7 +38,7 @@ use std::{ops::Range, time::Duration};
 pub struct ChartAxis<S: PlotScale, M: Model2d = scenery_2d::World> {
     pub(super) scale: S,
     side: Option<Side>,
-    spacing: f64,
+    ticks: Ticks<S>,
     gap: f64,
     tick_size: f64,
     format: Option<S::Format>,
@@ -90,7 +91,7 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
         Self {
             scale,
             side: None,
-            spacing: 100.0,
+            ticks: Ticks::spacing(DEFAULT_SPACING),
             gap: 8.0,
             tick_size: 0.0,
             format: None,
@@ -171,17 +172,10 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
         self
     }
 
-    /// Preferred major-tick distance in canvas units, not a fixed data interval.
-    ///
-    /// # Panics
-    /// If spacing is not finite and positive.
-    #[track_caller]
-    pub fn spacing(mut self, spacing: f64) -> Self {
-        assert!(
-            spacing.is_finite() && spacing > 0.0,
-            "tick spacing must be finite and positive"
-        );
-        self.spacing = spacing;
+    /// How its ticks are chosen as the view moves: about 100 canvas
+    /// units apart, re-chosen, by default. See [`Ticks`].
+    pub fn ticks(mut self, ticks: Ticks<S>) -> Self {
+        self.ticks = ticks;
         self
     }
 
@@ -278,9 +272,30 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
         );
     }
 
-    /// About how many ticks fit along `length` canvas units.
+    /// About how many ticks fit along `length` canvas units: at the
+    /// ticks' spacing, or the default one for ticks given by step or
+    /// value.
     pub(super) fn tick_count(&self, length: f64) -> f64 {
-        (length / self.spacing).max(2.0)
+        self.ticks
+            .count(length)
+            .unwrap_or((length / DEFAULT_SPACING).max(2.0))
+    }
+
+    /// Widens a domain so both ends land on this axis's ticks, for an
+    /// axis `length` canvas units long: those it's given, or those its
+    /// spacing chooses.
+    pub(super) fn rounding(
+        &self,
+        length: f64,
+    ) -> impl Fn(Range<f64>) -> Range<f64> + Send + Sync + 'static
+    {
+        let (scale, count) =
+            (self.scale.clone(), self.tick_count(length));
+        let given = self.ticks.given();
+        move |domain| match &given {
+            Some(kept) => end_on_kept(&scale, kept, domain),
+            None => scale.end_on_ticks(domain, count),
+        }
     }
 
     /// The automatic range over data from `low` to `high`: widened to the
@@ -295,7 +310,7 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
     ) -> Range<f64> {
         let range = self.unrounded(low, high);
         if self.end_on_ticks {
-            self.scale.end_on_ticks(range, self.tick_count(length))
+            self.rounding(length)(range)
         } else {
             range
         }
@@ -326,6 +341,37 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
         };
         flat_padded(start, end)
     }
+}
+
+/// The canvas distance between ticks a chart axis chooses by default.
+const DEFAULT_SPACING: f64 = 100.0;
+
+/// `domain` widened to the nearest of `kept`'s ticks outside it, found
+/// over three times its width; an end with none past it stays.
+fn end_on_kept<S: PlotScale>(
+    scale: &S,
+    kept: &Kept<S>,
+    domain: Range<f64>,
+) -> Range<f64> {
+    let unit = scale.configure(domain.clone(), (0.0, 1.0));
+    let wide = unit
+        .clone()
+        .with_domain((unit.invert(-1.0), unit.invert(2.0)));
+    let mut ticks = Vec::new();
+    kept.ticks(&wide, &mut ticks);
+    let start = ticks
+        .iter()
+        .copied()
+        .filter(|&tick| tick <= domain.start)
+        .max_by(f64::total_cmp)
+        .unwrap_or(domain.start);
+    let end = ticks
+        .iter()
+        .copied()
+        .filter(|&tick| tick >= domain.end)
+        .min_by(f64::total_cmp)
+        .unwrap_or(domain.end);
+    start..end
 }
 
 /// `start..end`, or a small range around them if they're equal.
@@ -371,13 +417,14 @@ impl<S: PlotScale, M: Model2d> ChartAxis<S, M> {
             .unwrap_or(context.grid)
             .unwrap_or(Color::TRANSPARENT);
         let count = self.tick_count(length);
-        let format = self.format;
+        let (format, ticks) = (self.format, self.ticks);
         let axis = Axis::new(initial, side)
             .ticks(count)
             .across(across)
             .padding(self.gap)
             .tick_size(self.tick_size)
             .follow(source)
+            .ticks(ticks)
             .label_style(labels)
             .fade(self.fade)
             .grid_clip(b)

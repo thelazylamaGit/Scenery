@@ -593,6 +593,182 @@ impl PlotEdge {
 /// domain animated onto the edge can land a rounding error either side.
 const ON_EDGE: f64 = 1e-6;
 
+/// How an axis chooses its ticks as its view moves: re-chosen to stay
+/// about a distance apart, or kept at the same values like objects under
+/// a camera.
+///
+/// | Choice | Zooming in or out |
+/// |---|---|
+/// | [`spacing`](Self::spacing) | Re-chosen to stay about this far apart; finer or coarser steps fade in and out |
+/// | [`fixed`](Self::fixed) | The step the starting view takes at this spacing, kept: ticks spread apart zooming in and crowd together zooming out |
+/// | [`every`](Self::every) | A tick every given step, kept |
+/// | [`at`](Self::at) | Only the given values |
+///
+/// Kept ticks crowd together on a large zoom out: use
+/// [`spacing`](Self::spacing) for an axis that zooms far. Their labels
+/// keep the format of the starting view.
+///
+/// # Examples
+///
+/// ```
+/// use scenery_chart::Interval;
+/// use scenery_motiongfx::canvas::{ChartAxis, LineChart, Point, Ticks};
+///
+/// let data = [(0.0, 2.0), (100.0, 5.0)].map(Point::from);
+/// let chart = LineChart::<_, _>::new(data)
+///     .x(ChartAxis::linear().ticks(Ticks::every(10.0)))
+///     .y(ChartAxis::linear().ticks(Ticks::fixed(80.0)));
+/// let quarters: Ticks<scenery_chart::Time> = Ticks::every(Interval::months(3));
+/// ```
+#[derive(Clone, Debug)]
+pub struct Ticks<S: Scale>(Choice<S>);
+
+#[derive(Clone, Debug)]
+enum Choice<S: Scale> {
+    Spacing(f64),
+    Fixed(f64),
+    Every(S::Step),
+    At(Arc<[f64]>),
+}
+
+impl<S: Scale> Ticks<S> {
+    /// Ticks about `spacing` canvas units apart, re-chosen as the view
+    /// moves, at round values: finer as it zooms in, coarser as it zooms
+    /// out.
+    ///
+    /// # Panics
+    ///
+    /// If `spacing` is not finite and positive.
+    #[must_use]
+    #[track_caller]
+    pub fn spacing(spacing: f64) -> Self {
+        Self(Choice::Spacing(Self::checked(spacing)))
+    }
+
+    /// The ticks the starting view takes about `spacing` canvas units
+    /// apart, at that step for the whole scene.
+    ///
+    /// # Panics
+    ///
+    /// If `spacing` is not finite and positive.
+    #[must_use]
+    #[track_caller]
+    pub fn fixed(spacing: f64) -> Self {
+        Self(Choice::Fixed(Self::checked(spacing)))
+    }
+
+    /// A tick every `step`: data units on a linear or power axis, a
+    /// [`LogStep`](scenery_chart::LogStep) on a log axis, an
+    /// [`Interval`](scenery_chart::Interval) on a time axis.
+    #[must_use]
+    pub fn every(step: S::Step) -> Self {
+        Self(Choice::Every(step))
+    }
+
+    /// Ticks at exactly `values`, as D3's `tickValues`.
+    ///
+    /// # Panics
+    ///
+    /// If a value is not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn at(values: impl IntoIterator<Item = f64>) -> Self {
+        let values: Arc<[f64]> = values.into_iter().collect();
+        assert!(
+            values.iter().all(|value| value.is_finite()),
+            "tick values must be finite, got {values:?}"
+        );
+        Self(Choice::At(values))
+    }
+
+    #[track_caller]
+    fn checked(spacing: f64) -> f64 {
+        assert!(
+            spacing.is_finite() && spacing > 0.0,
+            "tick spacing must be finite and positive, got {spacing}"
+        );
+        spacing
+    }
+
+    /// About how many ticks fit along `length` canvas units, for the
+    /// choices that space them; `None` for the others.
+    pub(super) fn count(&self, length: f64) -> Option<f64> {
+        match self.0 {
+            Choice::Spacing(spacing) | Choice::Fixed(spacing) => {
+                Some((length / spacing).max(2.0))
+            }
+            Choice::Every(_) | Choice::At(_) => None,
+        }
+    }
+
+    /// The step or values given to keep, whatever the starting view;
+    /// `None` for ticks chosen by spacing.
+    pub(super) fn given(&self) -> Option<Kept<S>> {
+        match &self.0 {
+            Choice::Spacing(_) | Choice::Fixed(_) => None,
+            Choice::Every(step) => Some(Kept::Every(step.clone())),
+            Choice::At(values) => Some(Kept::At(values.clone())),
+        }
+    }
+
+    /// The step these ticks keep, or the values; `None` to re-choose
+    /// them, given `scale` at the start and its tick count.
+    fn kept(&self, scale: &S, count: f64) -> Option<Kept<S>> {
+        match &self.0 {
+            Choice::Spacing(_) => None,
+            Choice::Fixed(_) => {
+                scale.tick_step(count).map(Kept::Every)
+            }
+            Choice::Every(step) => Some(Kept::Every(step.clone())),
+            Choice::At(values) => Some(Kept::At(values.clone())),
+        }
+    }
+}
+
+/// Ticks an axis keeps as its view moves: at a step, or at given values.
+#[derive(Clone, Debug)]
+pub(super) enum Kept<S: Scale> {
+    Every(S::Step),
+    At(Arc<[f64]>),
+}
+
+impl<S: Scale> Kept<S> {
+    /// The ticks in `scale`'s domain, into `out`.
+    pub(super) fn ticks(&self, scale: &S, out: &mut Vec<f64>) {
+        match self {
+            Self::Every(step) => scale.ticks_every(step, out),
+            Self::At(values) => {
+                let (a, b) = scale.domain();
+                let (low, high) = (a.min(b), a.max(b));
+                out.clear();
+                out.extend(
+                    values
+                        .iter()
+                        .filter(|v| (low..=high).contains(*v)),
+                );
+            }
+        }
+    }
+
+    /// The canvas distance between neighbouring ticks in `scale`'s view,
+    /// or its range's length with fewer than two.
+    fn spacing(&self, scale: &S, scratch: &mut Vec<f64>) -> f64 {
+        self.ticks(scale, scratch);
+        let mut positions: Vec<f64> =
+            scratch.iter().map(|&tick| scale.map(tick)).collect();
+        positions.sort_by(f64::total_cmp);
+        positions
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .filter(|gap| *gap > 0.0)
+            .min_by(f64::total_cmp)
+            .unwrap_or_else(|| {
+                let (a, b) = scale.range();
+                (b - a).abs()
+            })
+    }
+}
+
 /// An animated axis whose tick objects are created during scene compilation.
 ///
 /// Add it like an object. It returns a group handle for moving or fading the
@@ -607,6 +783,8 @@ pub struct AnimatedAxis<S: Scale, M: Model2d = scenery_2d::World> {
     fade: Duration,
     density: Option<(f64, f64)>,
     grid_clip: Option<Rect>,
+    /// Ticks kept as the view moves; `None` to re-choose them.
+    kept: Option<Kept<S>>,
     edge: PlotEdge,
     family: Arc<str>,
     label_style: Option<TextStyle<M>>,
@@ -663,6 +841,7 @@ where
             fade: Duration::from_millis(220),
             density: None,
             grid_clip: None,
+            kept: None,
             edge: PlotEdge::default(),
             family: "Fira Sans".into(),
             label_style: None,
@@ -758,6 +937,29 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
+    /// How the axis chooses its ticks as its view moves: about the
+    /// axis's tick count, re-chosen, by default. A spacing replaces that
+    /// count.
+    #[must_use]
+    pub fn ticks(mut self, ticks: Ticks<S>) -> Self {
+        let (a, b) = self.axis.scale.range();
+        if let Some(count) = ticks.count((b - a).abs()) {
+            self.axis.count = count;
+        }
+        self.kept = ticks.kept(&self.axis.scale, self.axis.count);
+        self
+    }
+
+    /// The canvas distance between ticks in the starting view.
+    fn starting_spacing(&self) -> f64 {
+        match &self.kept {
+            Some(kept) => {
+                kept.spacing(&self.axis.scale, &mut Vec::new())
+            }
+            None => spacing(&self.axis.scale, self.axis.count),
+        }
+    }
+
     /// How ticks leave as they move past the edge of the axis's range:
     /// [`PlotEdge::Fade`] over 16 canvas units by default.
     ///
@@ -992,7 +1194,7 @@ where
             PlotEdge::Window(feather) => {
                 let rect = self.axis.window(
                     edges(&self.axis.scale, self.margin),
-                    spacing(&self.axis.scale, self.axis.count) / 2.0,
+                    self.starting_spacing() / 2.0,
                 );
                 let along = if self.axis.side.horizontal() {
                     Feather::xy(feather, 0.0)
@@ -1173,6 +1375,7 @@ where
         let family = self.family;
         let label_style = self.label_style;
         let edge = self.edge;
+        let kept = self.kept;
         scene.plan_source(source, move |compiled, samples| {
             let duration = samples
                 .last()
@@ -1188,9 +1391,31 @@ where
             let mut ticks = Vec::new();
             let mut texts = Vec::new();
             let fade = fade.min(duration / 4.0);
-            let mut previous_scale: Option<&S> = None;
-            let reaches = |scale: &S, value: f64| {
-                let reach = edge.reach(spacing(scale, axis.count));
+            // Kept ticks take one format, from the starting view, so
+            // their labels don't change as the view does; given values
+            // are labelled once.
+            let kept_format = kept.as_ref().map(|kept| {
+                kept.ticks(&axis.scale, &mut ticks);
+                formatter.as_ref().map_or_else(
+                    || axis.format.clone(),
+                    |f| f(&axis.scale, &ticks),
+                )
+            });
+            let mut kept_labels = Vec::new();
+            if let (Some(Kept::At(values)), Some(format)) =
+                (&kept, &kept_format)
+            {
+                axis.scale.tick_labels(
+                    axis.count,
+                    format,
+                    values,
+                    &mut kept_labels,
+                );
+            }
+            // How far past the plot's edges each sample's ticks reach.
+            let mut reach_at = Vec::with_capacity(samples.len());
+            let mut scratch = Vec::new();
+            let reaches = |scale: &S, reach: f64, value: f64| {
                 in_reach(scale, value, margin, reach)
             };
             let start_at = |time: &Duration| {
@@ -1202,14 +1427,50 @@ where
             };
             for (sample, (time, scale)) in samples.iter().enumerate()
             {
-                // Ticks reaching past the edges, at the step the plot's
-                // own span takes, so marks can show there.
-                let (wide, count) = widened(
-                    scale,
-                    axis.count,
-                    edge.reach(spacing(scale, axis.count)),
-                );
-                wide.ticks(count, &mut ticks);
+                // Ticks reaching past the edges, so marks can show there:
+                // re-chosen at the step the plot's own span takes, or
+                // kept.
+                let reach = match &kept {
+                    None => {
+                        let reach =
+                            edge.reach(spacing(scale, axis.count));
+                        let (wide, count) =
+                            widened(scale, axis.count, reach);
+                        wide.ticks(count, &mut ticks);
+                        let format = formatter.as_ref().map_or_else(
+                            || axis.format.clone(),
+                            |f| f(&wide, &ticks),
+                        );
+                        wide.tick_labels(
+                            count, &format, &ticks, &mut texts,
+                        );
+                        reach
+                    }
+                    Some(kept) => {
+                        let reach = edge
+                            .reach(kept.spacing(scale, &mut scratch));
+                        let format = kept_format
+                            .as_ref()
+                            .expect("kept ticks have a format");
+                        match kept {
+                            Kept::Every(step) => {
+                                widened(scale, 1.0, reach)
+                                    .0
+                                    .ticks_every(step, &mut ticks);
+                                axis.scale.step_labels(
+                                    step, format, &ticks, &mut texts,
+                                );
+                            }
+                            Kept::At(values) => {
+                                ticks.clear();
+                                ticks.extend_from_slice(values);
+                                texts.clone_from(&kept_labels);
+                            }
+                        }
+                        reach
+                    }
+                };
+                reach_at.push(reach);
                 let level = ticks
                     .windows(2)
                     .map(|p| (p[1] - p[0]).abs())
@@ -1218,15 +1479,10 @@ where
                         let (a, b) = scale.domain();
                         (b - a).abs()
                     });
-                let format = formatter.as_ref().map_or_else(
-                    || axis.format.clone(),
-                    |f| f(&wide, &ticks),
-                );
-                wide.tick_labels(count, &format, &ticks, &mut texts);
                 current.clear();
                 for (&value, text) in ticks.iter().zip(&texts) {
                     if text.is_empty()
-                        || !reaches(scale, value)
+                        || !reaches(scale, reach, value)
                         || filter.as_ref().is_some_and(|f| !f(value))
                     {
                         continue;
@@ -1260,9 +1516,14 @@ where
                     {
                         // Reaching the plot shows by position; a tick
                         // added by a spacing change fades in.
-                        let entering =
-                            previous_scale.is_some_and(|previous| {
-                                !reaches(previous, value)
+                        let entering = sample
+                            .checked_sub(1)
+                            .is_some_and(|before| {
+                                !reaches(
+                                    &samples[before].1,
+                                    reach_at[before],
+                                    value,
+                                )
                             });
                         track.spans.push(Span {
                             start: start_at(time),
@@ -1280,7 +1541,8 @@ where
                         // Leaving past the edge has already hidden it by
                         // position; a tick dropped by a spacing change
                         // fades out.
-                        let leaving = !reaches(scale, track.value);
+                        let leaving =
+                            !reaches(scale, reach, track.value);
                         let span = track
                             .spans
                             .last_mut()
@@ -1290,7 +1552,6 @@ where
                     }
                 }
                 std::mem::swap(&mut previous, &mut current);
-                previous_scale = Some(scale);
             }
             let world = compiled.model_mut().canvas_mut();
             if density.is_some() {
@@ -1307,8 +1568,11 @@ where
                 for track in &mut tracks {
                     track.spans.clear();
                     let mut inside = false;
-                    for (time, scale) in &samples {
-                        let visible = reaches(scale, track.value);
+                    for ((time, scale), &reach) in
+                        samples.iter().zip(&reach_at)
+                    {
+                        let visible =
+                            reaches(scale, reach, track.value);
                         if visible && !inside {
                             track.spans.push(Span {
                                 start: start_at(time),
@@ -2100,6 +2364,91 @@ mod tests {
         assert!(
             compiled.model().len() > 3,
             "the zero-duration axis has its tick nodes"
+        );
+    }
+
+    /// The ticks an axis shows at the end of zooming out 0..100 to
+    /// 0..400 along 400 canvas units, and whether any faded on the way.
+    fn zoomed_out(
+        ticks: Ticks<Linear>,
+    ) -> (Vec<(f64, String)>, bool) {
+        let high = signal(100.0);
+        let scale =
+            high.map(|high| Linear::new((0.0, high), (0.0, 400.0)));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let output = seen.clone();
+        let mut scene = CanvasScene::new();
+        scene.add(
+            Axis::new(
+                Linear::new((0.0, 100.0), (0.0, 400.0)),
+                Side::Bottom,
+            )
+            .ticks(400.0 / 110.0)
+            .follow(&scale)
+            .ticks(ticks)
+            .look(move |tick| {
+                output.lock().expect("observer").push((
+                    tick.value,
+                    tick.label.to_owned(),
+                    tick.presence,
+                ));
+                TickLook::new().opacity(tick.presence)
+            }),
+        );
+        let mut compiled = scene
+            .compile([high.to(400.0).over(s(2)).ease(ease::linear)]);
+        let mut faded = false;
+        for millis in (0..=2000).step_by(100) {
+            seen.lock().expect("observer").clear();
+            compiled.sample(Duration::from_millis(millis));
+            // Ticks near the moving end fade in by position; check
+            // those well inside the view.
+            let inside = 0.8 * (100.0 + 0.15 * millis as f64);
+            faded |= seen.lock().expect("observer").iter().any(
+                |&(value, _, presence)| {
+                    value > 0.0 && value < inside && presence < 1.0
+                },
+            );
+        }
+        let mut shown: Vec<_> = seen
+            .lock()
+            .expect("observer")
+            .iter()
+            .filter(|&&(_, _, presence)| presence > 0.0)
+            .map(|(value, label, _)| (*value, label.clone()))
+            .collect();
+        shown.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (shown, faded)
+    }
+
+    #[test]
+    fn kept_ticks_stay_at_their_step_or_values_while_the_view_zooms()
+    {
+        let every = |step: f64, top: f64| -> Vec<(f64, String)> {
+            (0..)
+                .map(|n| f64::from(n) * step)
+                .take_while(|&value| value <= top)
+                .map(|value| (value, format!("{value}")))
+                .collect()
+        };
+        let (contextual, faded) = zoomed_out(Ticks::spacing(110.0));
+        assert!(faded, "contextual ticks re-choose their step");
+        assert_eq!(contextual, every(100.0, 400.0));
+        for ticks in [Ticks::every(20.0), Ticks::fixed(110.0)] {
+            let (kept, faded) = zoomed_out(ticks.clone());
+            assert!(!faded, "{ticks:?} faded a tick in the view");
+            assert_eq!(kept, every(20.0, 400.0), "{ticks:?}");
+        }
+        let (kept, faded) =
+            zoomed_out(Ticks::at([0.0, 25.0, 250.0, 500.0]));
+        assert!(!faded);
+        assert_eq!(
+            kept,
+            [
+                (0.0, "0".into()),
+                (25.0, "25".into()),
+                (250.0, "250".into())
+            ]
         );
     }
 }

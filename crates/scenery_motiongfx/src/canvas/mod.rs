@@ -132,7 +132,7 @@ mod text;
 mod triangle;
 
 pub use animated_chart::{
-    AnimatedAxis, AnimatedPlot, PlotEdge, Tick, TickLook,
+    AnimatedAxis, AnimatedPlot, PlotEdge, Tick, TickLook, Ticks,
 };
 pub use axes::Axes;
 pub use camera::Camera;

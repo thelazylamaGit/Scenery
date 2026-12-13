@@ -5,7 +5,8 @@ use std::sync::Arc;
 use motiongfx::prelude::{ease, ms, s};
 use scenery_chart::{NumberFormat, TimeFormat};
 use scenery_motiongfx::canvas::{
-    ChartAxis, LineChart, LineSeries, Side, date, dates, prelude::*,
+    ChartAxis, LineChart, LineSeries, Side, Ticks, date, dates,
+    prelude::*,
 };
 use scenery_motiongfx::{all, computed, marker, wait};
 use vello_winit_example::Window;
@@ -57,13 +58,13 @@ fn build_animation() -> CompiledScene {
         .labels(&labels)
         .x(ChartAxis::time()
             .domain(first.x..(first.x + window))
-            .spacing(190.0)
+            .ticks(Ticks::spacing(190.0))
             .label_gap(22.0))
         .y(ChartAxis::linear()
             .include(0.0)
             .padding(HEADROOM)
             .side(Side::Right)
-            .spacing(110.0)
+            .ticks(Ticks::spacing(110.0))
             .label_gap(22.0)
             .format(NumberFormat::fixed().currency("$").trim())),
     );

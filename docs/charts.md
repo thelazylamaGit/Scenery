@@ -938,3 +938,27 @@ tip, such as a ripple, is an object added under it (`scene.add_to(tip,
 ..)`), which moves and turns with it and animates on its own; the clip
 makes no room for it, so near the plot's edge it is cut there, as anything
 leaving the plot is.
+
+## Kept ticks (2026-12-13)
+
+An axis's ticks were always contextual: re-chosen from the current view at
+a spacing, so zooming fades steps in and out. A chart that zooms a little,
+or whose ticks mean something (every 10 years, at a threshold), wants
+them kept. `ChartAxis::ticks(Ticks)` replaces `spacing(px)` with four
+choices: `spacing(px)` (contextual, the default at 100), `fixed(px)` (the
+step the starting view takes at that spacing, then kept), `every(step)` and
+`at(values)`, as D3's `tickValues`. A step is the scale's own type,
+`Scale::Step`: a number on linear and power scales, a `LogStep` on log
+scales and an `Interval` on time scales, which was the time scale's private
+calendar interval made public with constructors from seconds to years.
+
+Kept ticks are planned through the same tracks as contextual ones, keyed by
+value and label, so they enter and leave the plot by position as before.
+Their labels are formatted once from the starting view and step
+(`Scale::step_labels`), so a label never changes while its tick is shown.
+Nothing fades kept ticks as they crowd: a large zoom out with kept ticks
+crowds them by design, and wants spacing instead; a crowding fade was
+weighed and dropped as an option nothing else needs. `end_on_ticks` with
+kept ticks ends on the nearest kept tick past each end, looked for over
+three times the range, and leaves an end with none past it.
+
