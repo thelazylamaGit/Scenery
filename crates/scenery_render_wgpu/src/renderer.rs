@@ -151,13 +151,18 @@ struct Scratch {
 }
 
 impl Renderer {
-    /// A renderer for `device`.
+    /// A renderer for `device`, building its pipelines with `cache` if
+    /// given: the same [`wgpu::PipelineCache`] a host passes to Vello, so
+    /// one cache on disk holds both renderers' compiled pipelines.
     #[must_use]
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         Self {
             plan: Plan::default(),
-            shapes: ShapePipeline::new(device, &BUILT_IN),
-            composite: CompositePipeline::new(device),
+            shapes: ShapePipeline::new(device, &BUILT_IN, cache),
+            composite: CompositePipeline::new(device, cache),
             instances: None,
             tables: Tables::default(),
             scratch: None,

@@ -46,9 +46,11 @@ on setting up DX12 and GL, which then went unused.
 
 ## Pipeline cache (Vulkan only)
 
-Vello's `Renderer::new` builds all its compute pipelines at startup. The
-player now hands it a `wgpu::PipelineCache`, which it loads from disk before
-building them and writes back once after the first frame, only when it grew.
+Vello's `Renderer::new` builds all its compute pipelines at startup, and
+`scenery_render_wgpu`'s renderer builds its shape and composite pipelines on
+the first frame drawn with `Backend::Wgpu`. The player builds both sets with
+one `wgpu::PipelineCache`. It loads the cache from disk before building them
+and writes it back once after the first frame, only when it grew.
 wgpu supports this cache only on Vulkan; DX12 and the other backends ignore
 it.
 
@@ -60,10 +62,6 @@ it.
 - **Turn it off:** `SCENERY_PIPELINE_CACHE=off`.
 - **Reset it:** delete the directory. wgpu also discards the data by itself
   after a driver update, because the data records the driver version.
-- **Not covered:** `scenery_render_wgpu`'s own shape and composite pipelines
-  are still built without the cache, on the first frame drawn with
-  `Backend::Wgpu`. They're two small render pipelines. Passing the cache to
-  them would need a cache parameter on `scenery_render_wgpu::Renderer::new`.
 
 How much it helps hasn't been measured on this machine. NVIDIA's driver keeps
 its own shader cache, so building Vello's pipelines already took about 7 ms

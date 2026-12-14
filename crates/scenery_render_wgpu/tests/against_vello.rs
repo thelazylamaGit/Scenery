@@ -144,7 +144,7 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
     let ours = target(&gpu.device);
     let view =
         ours.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut renderer = Renderer::new(&gpu.device);
+    let mut renderer = Renderer::new(&gpu.device, None);
     renderer
         .render(
             &gpu.device,
@@ -1117,7 +1117,7 @@ fn an_overlay_draws_on_top() {
     let ours = target(&gpu.device);
     let view =
         ours.create_view(&wgpu::TextureViewDescriptor::default());
-    Renderer::new(&gpu.device)
+    Renderer::new(&gpu.device, None)
         .render(
             &gpu.device,
             &gpu.queue,

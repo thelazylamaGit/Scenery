@@ -27,7 +27,11 @@ pub(crate) struct ShapePipeline {
 }
 
 impl ShapePipeline {
-    pub fn new(device: &wgpu::Device, kinds: &[&ShapeKind]) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        kinds: &[&ShapeKind],
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let module = device.create_shader_module(
             wgpu::ShaderModuleDescriptor {
                 label: Some("scenery shapes"),
@@ -130,7 +134,7 @@ impl ShapePipeline {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache,
             },
         );
         Self {
@@ -186,7 +190,10 @@ pub(crate) struct CompositePipeline {
 }
 
 impl CompositePipeline {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let module = device.create_shader_module(
             wgpu::ShaderModuleDescriptor {
                 label: Some("scenery composite"),
@@ -246,7 +253,7 @@ impl CompositePipeline {
                     })],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache,
             },
         );
         Self { pipeline, layout }

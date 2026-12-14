@@ -61,7 +61,7 @@ impl<M: Movie + 'static> SurfaceRenderer for Preview<M> {
         self.movie.paint(self.wanted.get(), view, &mut self.list);
         let renderer = self
             .renderer
-            .get_or_insert_with(|| Renderer::new(cx.device));
+            .get_or_insert_with(|| Renderer::new(cx.device, None));
         let drawn = cx.with_vello(|vello| {
             renderer.render(
                 cx.device,

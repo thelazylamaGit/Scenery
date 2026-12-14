@@ -388,7 +388,8 @@ pub struct VelloWinitApp<'s, D: VelloDemo> {
     startup: Option<StartupTiming>,
     /// The backends to try if those of `context` find no device.
     fallbacks: std::vec::IntoIter<wgpu::Backends>,
-    /// The pipeline cache, until it's written after the first frame.
+    /// The pipeline cache Vello's and the wgpu backend's pipelines are
+    /// built with, until it's written after the first frame.
     pipeline_cache: Option<PipelineCache>,
     /// The scene's sound, driven by the clock; see [`Window::audio`].
     #[cfg(feature = "audio")]
@@ -404,9 +405,14 @@ struct WgpuState {
 }
 
 impl WgpuState {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(
+        device: &wgpu::Device,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         Self {
-            renderer: scenery_render_wgpu::Renderer::new(device),
+            renderer: scenery_render_wgpu::Renderer::new(
+                device, cache,
+            ),
             target: None,
         }
     }
@@ -651,8 +657,14 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
                 &surface.target_view
             }
             Backend::Wgpu => {
+                // Made in the first frame, so its pipelines are in the
+                // cache written after it.
+                let cache = self
+                    .pipeline_cache
+                    .as_ref()
+                    .and_then(PipelineCache::handle);
                 let shapes = self.shapes.get_or_insert_with(|| {
-                    WgpuState::new(&dev.device)
+                    WgpuState::new(&dev.device, cache.as_ref())
                 });
                 shapes.fit_target(&dev.device, width, height);
                 let WgpuState { renderer, target } = shapes;

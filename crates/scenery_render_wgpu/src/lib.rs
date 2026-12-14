@@ -21,7 +21,7 @@
 //! use peniko::Color;
 //! use scenery_render_wgpu::{Frame, Renderer, Target};
 //!
-//! let mut renderer = Renderer::new(device);
+//! let mut renderer = Renderer::new(device, None);
 //! renderer.render(
 //!     device,
 //!     queue,

@@ -336,7 +336,7 @@ fn bench_frame(c: &mut Criterion) {
         let shapes = split(&list, true);
         let vector = split(&list, false);
 
-        let mut wgpu = Drawer::Wgpu(Renderer::new(&gpu.device));
+        let mut wgpu = Drawer::Wgpu(Renderer::new(&gpu.device, None));
         wgpu.draw(&mut gpu, &list, background);
         if let Drawer::Wgpu(renderer) = &wgpu {
             eprintln!("{name}: {:?}", renderer.stats());
@@ -347,12 +347,12 @@ fn bench_frame(c: &mut Criterion) {
             ("wgpu", wgpu, &list),
             (
                 "wgpu_shapes",
-                Drawer::Wgpu(Renderer::new(&gpu.device)),
+                Drawer::Wgpu(Renderer::new(&gpu.device, None)),
                 &shapes,
             ),
             (
                 "wgpu_vector",
-                Drawer::Wgpu(Renderer::new(&gpu.device)),
+                Drawer::Wgpu(Renderer::new(&gpu.device, None)),
                 &vector,
             ),
         ];

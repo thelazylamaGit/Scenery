@@ -125,7 +125,7 @@ impl Drawer {
             backend,
             view: texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
-            renderer: Renderer::new(&gpu.device),
+            renderer: Renderer::new(&gpu.device, None),
             scene: vello::Scene::new(),
         }
     }
