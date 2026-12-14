@@ -54,12 +54,18 @@ use winit::window::Window as WinitWindow;
 
 #[cfg(feature = "audio")]
 pub mod audio;
+mod gpu;
 pub mod labels;
 pub mod playback;
+mod timing;
+pub use gpu::PIPELINE_CACHE_VARIABLE;
+use gpu::PipelineCache;
 use playback::PlaybackControls;
 pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
 };
+pub use timing::STARTUP_TIMING_VARIABLE;
+use timing::StartupTiming;
 
 /// A preview window for a [`Movie`]. Playback runs for the movie's
 /// duration.
@@ -378,6 +384,12 @@ pub struct VelloWinitApp<'s, D: VelloDemo> {
     occluded: bool,
     /// The first failure, which stopped the event loop.
     failed: Option<Error>,
+    /// The startup report, until the first frame is shown.
+    startup: Option<StartupTiming>,
+    /// The backends to try if those of `context` find no device.
+    fallbacks: std::vec::IntoIter<wgpu::Backends>,
+    /// The pipeline cache, until it's written after the first frame.
+    pipeline_cache: Option<PipelineCache>,
     /// The scene's sound, driven by the clock; see [`Window::audio`].
     #[cfg(feature = "audio")]
     audio: Option<audio::AudioSync>,
@@ -462,8 +474,16 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
     /// An app showing `demo`; the window opens when the event loop starts.
     pub fn new(demo: D) -> Self {
         let controls = PlaybackControls::new(demo.playback_config());
+        let mut startup = StartupTiming::from_env();
+        let mut fallbacks = gpu::backend_tiers().into_iter();
+        let first =
+            fallbacks.next().unwrap_or(wgpu::Backends::empty());
+        let context = gpu::render_context(first);
+        if let Some(startup) = &mut startup {
+            startup.mark("instance");
+        }
         Self {
-            context: RenderContext::new(),
+            context,
             renderer: None,
             state: RenderState::Suspended(None),
             scene: Scene::new(),
@@ -475,6 +495,9 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             last_frame: Instant::now(),
             occluded: false,
             failed: None,
+            startup,
+            fallbacks,
+            pipeline_cache: None,
             #[cfg(feature = "audio")]
             audio: None,
         }
@@ -673,6 +696,12 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         // and memory grows for as long as the movie plays. A `Poll`
         // doesn't wait, so it can't time out or miss a submission.
         let _ = dev.device.poll(wgpu::PollType::Poll);
+        if let Some(startup) = self.startup.take() {
+            startup.finish();
+        }
+        if let Some(mut cache) = self.pipeline_cache.take() {
+            cache.store();
+        }
         Ok(())
     }
 
@@ -717,6 +746,9 @@ impl<D: VelloDemo> VelloWinitApp<'_, D> {
                 Arc::new(event_loop.create_window(attr)?)
             }
         };
+        if let Some(startup) = &mut self.startup {
+            startup.mark("window");
+        }
 
         self.handle_resize(
             window.scale_factor(),
@@ -724,20 +756,46 @@ impl<D: VelloDemo> VelloWinitApp<'_, D> {
         );
 
         let size = window.inner_size();
-        let surface_future = self.context.create_surface(
-            window.clone(),
-            size.width,
-            size.height,
-            wgpu::PresentMode::AutoVsync,
-        );
-        let surface = pollster::block_on(surface_future)?;
+        let surface = loop {
+            let surface_future = self.context.create_surface(
+                window.clone(),
+                size.width,
+                size.height,
+                wgpu::PresentMode::AutoVsync,
+            );
+            match pollster::block_on(surface_future) {
+                Ok(surface) => break surface,
+                // No device yet: try the next backends, if any are left.
+                Err(error) => match self.fallbacks.next() {
+                    Some(next) if self.context.devices.is_empty() => {
+                        self.context = gpu::render_context(next);
+                    }
+                    _ => return Err(error.into()),
+                },
+            }
+        };
 
         let device_handle = &self.context.devices[surface.dev_id];
         surface
             .surface
             .configure(&device_handle.device, &surface.config);
+        if let Some(startup) = &mut self.startup {
+            startup.mark("device");
+        }
 
         if self.renderer.is_none() {
+            let cache = PipelineCache::load(device_handle);
+            if let Some(startup) = &mut self.startup {
+                let info = device_handle.adapter().get_info();
+                startup.device(format!(
+                    "{:?} on {}, {}",
+                    info.backend,
+                    info.name,
+                    cache.describe()
+                ));
+            }
+            let pipeline_cache = cache.handle();
+            self.pipeline_cache = Some(cache);
             self.renderer = Some(Renderer::new(
                 &device_handle.device,
                 RendererOptions {
@@ -747,9 +805,12 @@ impl<D: VelloDemo> VelloWinitApp<'_, D> {
                     // Vello's own choice of threads, so its pipelines
                     // compile side by side.
                     num_init_threads: None,
-                    pipeline_cache: None,
+                    pipeline_cache,
                 },
             )?);
+            if let Some(startup) = &mut self.startup {
+                startup.mark("Vello pipelines");
+            }
         }
 
         self.state = RenderState::Active {

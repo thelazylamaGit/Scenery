@@ -11,6 +11,9 @@ Two backends draw the preview, chosen in code with `Window::backend`.
 `Backend::Wgpu` (the default) draws simple shapes with
 `scenery_render_wgpu`'s instanced pipeline and the rest through Vello;
 `Backend::Vello` draws everything with Vello.
+Which GPU backend opens (Vulkan first, then DX12, then GL), the Vulkan
+pipeline cache and the `SCENERY_STARTUP_TIMING` report are described,
+with how to change them, in [GPU.md](GPU.md).
 Both come through the Vello dependency the host already has, so neither
 adds to an example's compile time beyond its own small crate. A custom
 `VelloDemo` takes part by painting into a display list in `paint_list`;

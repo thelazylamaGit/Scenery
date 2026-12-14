@@ -1,0 +1,130 @@
+# GPU setup in the player
+
+How `scenery_player` picks a GPU backend, keeps compiled pipelines between
+runs and reports its startup time, and how to change each. The code is in
+[src/gpu.rs](src/gpu.rs) and [src/timing.rs](src/timing.rs); `open` in
+[src/lib.rs](src/lib.rs) puts them together.
+
+## Backend order: Vulkan first, then DX12, then GL
+
+The player tries one group of backends at a time and makes a group's wgpu
+instance only after the groups before it found no device:
+
+1. Vulkan
+2. the platform's other native backends: DX12 on Windows, Metal on Apple
+3. GL
+
+Before this, the player used Vello's `RenderContext::new()`, which makes one
+instance holding every backend. wgpu then loads and starts every driver for
+every backend, including the ones it doesn't end up using.
+
+Vulkan goes first because its drivers keep compiled shaders between runs.
+wgpu's DX12 backend compiles every shader again at each launch with FXC.
+
+Measured 2026-12-14 on Windows 11, RTX 3080 + Intel iGPU, release build of
+the `lissajous` example, three runs each:
+
+| Setup | Startup to first frame | Memory (private working set) |
+|---|---|---|
+| All backends in one instance (before) | 540–585 ms | 139–142 MB |
+| Vulkan first (now) | 352–378 ms | 118 MB |
+| DX12 (FXC) | 1.86–2.09 s, 1.5 s of it compiling Vello's shaders | 138–164 MB |
+
+All-backends mode already drew with Vulkan. The extra ~180 ms and ~20 MB went
+on setting up DX12 and GL, which then went unused.
+
+### Changing it
+
+- **One backend for one run:** set `WGPU_BACKEND`, e.g. `WGPU_BACKEND=dx12`.
+  It takes `vulkan`, `dx12`, `metal`, `gl` or a comma-separated list. When
+  it's set, the player tries only those backends, with no fallback.
+- **Which GPU:** `WGPU_POWER_PREF=high` (or `low`) prefers the discrete or
+  the integrated GPU. `WGPU_ADAPTER_NAME=<part of the name>` picks one by
+  name. On a laptop this decides which GPU draws; it didn't change memory use
+  in the measurements above.
+- **The order itself:** change `backend_tiers` in [src/gpu.rs](src/gpu.rs).
+
+## Pipeline cache (Vulkan only)
+
+Vello's `Renderer::new` builds all its compute pipelines at startup. The
+player now hands it a `wgpu::PipelineCache`, which it loads from disk before
+building them and writes back once after the first frame, only when it grew.
+wgpu supports this cache only on Vulkan; DX12 and the other backends ignore
+it.
+
+- **Where:** `%LOCALAPPDATA%\scenery\pipelines\` on Windows, otherwise
+  `$XDG_CACHE_HOME/scenery/pipelines/` or `~/.cache/scenery/pipelines/`.
+  There's one file per GPU, named by `wgpu::util::pipeline_cache_key`. It's
+  about 420 KB for Vello's pipelines.
+- **Another directory:** `SCENERY_PIPELINE_CACHE=<directory>`.
+- **Turn it off:** `SCENERY_PIPELINE_CACHE=off`.
+- **Reset it:** delete the directory. wgpu also discards the data by itself
+  after a driver update, because the data records the driver version.
+- **Not covered:** `scenery_render_wgpu`'s own shape and composite pipelines
+  are still built without the cache, on the first frame drawn with
+  `Backend::Wgpu`. They're two small render pipelines. Passing the cache to
+  them would need a cache parameter on `scenery_render_wgpu::Renderer::new`.
+
+How much it helps hasn't been measured on this machine. NVIDIA's driver keeps
+its own shader cache, so building Vello's pipelines already took about 7 ms
+here, with or without this cache. NVIDIA's cache can't be turned off from the
+environment on Windows; measuring a cold start would mean deleting
+`%LOCALAPPDATA%\NVIDIA\GLCache`. zgui measured 0.8 s cold against 7 ms warm
+for the same Vello pipelines. So this cache matters when the driver's own
+cache is empty or evicted (it has a size limit, which other programs fill)
+and on drivers that don't keep one. It does nothing for a run whose driver
+cache is already warm.
+
+## Startup timing
+
+Set `SCENERY_STARTUP_TIMING=1` and the player prints one line to stderr when
+its first frame is presented:
+
+```text
+startup 355.5 ms: instance 107.9 ms, window 21.4 ms, device 212.8 ms, Vello pipelines 7.4 ms, first frame 6.0 ms [Vulkan on NVIDIA GeForce RTX 3080, pipeline cache 416 KiB]
+```
+
+- **instance:** making the first backend group's wgpu instance, which loads
+  its drivers.
+- **window:** making the window, from the event loop's start.
+- **device:** finding an adapter, opening the device and making the surface,
+  including any fallback to later backend groups.
+- **Vello pipelines:** `vello::Renderer::new`.
+- **first frame:** drawing and presenting the first frame. With
+  `Backend::Wgpu` this includes building `scenery_render_wgpu`'s pipelines.
+
+The clock starts when the app is created, after winit's event loop is made
+and just before it runs. So the line doesn't count process start, making the
+event loop, or building the movie before `run` is called.
+
+## Precompiling shaders and pipelines
+
+You can't ship fully compiled pipelines. A GPU's machine code depends on the
+exact GPU model and driver version, and a driver cache or pipeline cache
+exists to build it once on the user's machine. What you can ship is the
+shader translated ahead of time, which skips the slower steps at launch:
+
+- **Today, per launch:** wgpu translates Vello's WGSL with naga (to SPIR-V on
+  Vulkan, HLSL on DX12). On DX12 it then compiles the HLSL with FXC, which is
+  where the 1.5 s goes. Finally the driver compiles the result to machine
+  code, and that step is what driver caches and the pipeline cache save.
+- **Precompiled shader code:** wgpu 30 has
+  `Device::create_shader_module_passthrough` (feature `PASSTHROUGH_SHADERS`).
+  It takes SPIR-V, DXIL, HLSL, MSL or a metallib as they are, so a build
+  script could produce SPIR-V and DXIL ahead of time. The catch is that Vello
+  makes its own shader modules from WGSL inside `WgpuEngine` (with
+  `create_shader_module_trusted`). Using precompiled shaders for Vello would
+  take a change to Vello, a fork or an upstream feature, plus a build step
+  producing DXIL for each shader. Passthrough is `unsafe`: nothing checks
+  that the code matches the pipeline layout.
+- **A cheaper DX12 fix first:** wgpu can compile with DXC instead of FXC.
+  DXC is much faster, and wgpu's own docs call FXC "old, slow and
+  unmaintained". wgpu's default `Dx12Compiler::Auto` already prefers DXC. It
+  falls back to FXC here only because there's no statically linked DXC and
+  no `dxcompiler.dll` on the PATH. Either enabling wgpu's `static-dxc`
+  feature or shipping `dxcompiler.dll` next to the executable would switch
+  it. `WGPU_DX12_COMPILER=dxc` forces it. This hasn't been tried or
+  measured, and `static-dxc` makes the build and the binary larger.
+- **Warming the cache ahead:** a first launch could build the pipelines
+  before the window opens, or an installer could run the player once
+  headless. Either fills the pipeline cache for that machine.
