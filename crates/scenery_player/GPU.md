@@ -63,6 +63,18 @@ it.
 - **Reset it:** delete the directory. wgpu also discards the data by itself
   after a driver update, because the data records the driver version.
 
+### In the zgui editor
+
+The editor's preview builds `scenery_render_wgpu`'s pipelines with the cache
+zgui gives surface renderers, `SurfaceRenderCx::pipeline_cache()`. zgui keeps
+three cache files per GPU in `%LOCALAPPDATA%\zgui\pipelines\` on Windows
+(`$XDG_CACHE_HOME/zgui/pipelines/` or `~/.cache/zgui/pipelines/` elsewhere,
+or `ZGUI_CACHE_DIR`):
+
+- `wgpu_pipeline_cache_…`: zgui's own pipelines
+- `vector-…`: Vello's
+- `shared-…`: those of surface renderers such as this preview
+
 How much it helps hasn't been measured on this machine. NVIDIA's driver keeps
 its own shader cache, so building Vello's pipelines already took about 7 ms
 here, with or without this cache. NVIDIA's cache can't be turned off from the
