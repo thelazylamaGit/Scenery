@@ -22,7 +22,7 @@ Scenery code below is proposed API unless marked as existing.
 
 ```
 scenery_2d            feature "layout", depends on cephal
-  src/layout/         vocabulary (LayoutStyle, Align, …) with no world
+  src/layout/         vocabulary (Layout, Align, …) with no world
                       dependency; conversion to cephal; the tree adapter;
                       text measurement through scenery_text
   Nodes               + layout_offset column
@@ -123,32 +123,45 @@ fn card(fill: Color) -> Object<Rectangle> {
     Rectangle::new(90.0, 120.0).radius(12.0).fill(fill) // exists
 }
 
-// A reusable style, built like TextStyle (partial_style!, values may
-// follow signals) and applied with the existing `.style(..)`.
-let row = LayoutStyle::new().flex_row().gap(20.0).padding(20.0).align_items(Align::End);
+// A layout is a plain value, like `Shadow`: built with GPUI-style
+// methods, reusable through a `let`.
+let row = Layout::new().flex_row().gap(20.0).padding(20.0).align_items(Align::End);
 
-let group = scene.add(Group::new().style(&row));
+// Set like any property: a fixed value, or a signal to follow.
+let group = scene.add(Group::new().layout(row));
 for fill in PALETTE {
     scene.add_to(group, card(fill)); // exists
 }
 let extra = scene.add(card(BLUE).active(false)); // exists
 
-// Inline, and a container that is also a visible card sized to its content.
-let panel = scene.add(Rectangle::auto().flex_col().gap(12.0).padding(16.0).fill(SURFACE));
+// A container that is also a visible card, sized to its content.
+let panel = scene.add(
+    Rectangle::auto()
+        .fill(SURFACE)
+        .layout(Layout::new().flex_col().gap(12.0).padding(16.0)),
+);
 ```
 
-- **Container settings** (`flex_row`, `flex_col`, `gap`, `padding`,
-  `align_items`, `justify_content`, wrapping) go on the parent; **item
-  settings** (`grow`, `align_self`, size) on the child. Only a container's
-  direct children are laid out; a child of an item keeps its manual position
-  unless the item is a container too.
+- **One property, one value.** `Layout` holds a node's container settings
+  (`flex_row`, `flex_col`, `gap`, `padding`, `align_items`,
+  `justify_content`, wrapping) and its item settings (`grow`, `align_self`,
+  size), as one CSS rule does. Container settings matter on a node with
+  children; item settings on a child of a container. Only a container's
+  direct children are laid out; a child of an item keeps its manual
+  position unless the item is a container too.
+- **The builder and the target follow the existing pattern** (`.fill(RED)`
+  when building, `card.fill()` to animate): `.layout(row)` when building,
+  `group.layout()` to animate, read or follow (see "Animation").
 - **Nothing is inherited.** CSS doesn't inherit layout properties either.
-- **No class names.** A `let` binding of a typed style is the class: a typo
-  is a compile error, and `.style(..)` already rejects a style for the wrong
-  kind. Components are functions returning builders, as in GPUI.
+- **No class names.** A `let` binding of a typed value is the class: a typo
+  is a compile error. Components are functions returning builders, as in
+  GPUI.
+- **No layout shorthands on builders** (`Group::new().flex_row()`) for
+  now: they would be a second way to write `.layout(..)`. Add them only if
+  examples show `.layout(Layout::new()..)` is too long.
 - Full names rather than Tailwind's (`padding`, not `p`; no `gap_4`): they
-  are also animation targets (`group.padding().to(..)`), and `Text`
-  already has `.align(TextAlign)`.
+  are also targets (`group.layout().padding()`), and `Text` already has
+  `.align(TextAlign)`.
 
 ## Animation
 
@@ -169,14 +182,21 @@ None times x, y, width and height separately inside a layout animation.
 
 ### Two ways to animate layout, both kept
 
-- **Inputs:** `group.gap().to(56.0)`. Layout re-runs every sample, so every
-  frame is a real layout. Suits continuous changes: gap, padding, a growing
-  bar. Seeking works because layout is a pure function of its inputs.
-- **Boxes:** a structural or discrete change (insert, remove, reorder,
-  `set_style`, direction, wrapping, justification) blends each affected
-  node's box from its old layout to its new one, as Framer and Flip do. This
-  is the only way to animate discrete changes, and smoother for large style
-  changes: with animated inputs, items jump between wrapped lines mid-way.
+- **Inputs:** one number of the layout, `group.layout().gap().to(56.0)`
+  (a nested target, the convention in
+  [authoring-architecture.md](authoring-architecture.md)). Layout re-runs
+  every sample, so every frame is a real layout. Suits continuous changes:
+  gap, padding, a growing bar. Seeking works because layout is a pure
+  function of its inputs.
+- **Boxes:** the whole layout, `group.layout().to(column)`, or a
+  structural change (insert, remove, reorder) blends each affected node's
+  box from its old layout to its new one, as Framer and Flip do. This is
+  the only way to animate discrete changes (direction, wrapping,
+  justification), and smoother for large changes: with animated inputs,
+  items jump between wrapped lines mid-way.
+
+The rule: a single number interpolates; a whole layout or a change of
+structure blends boxes.
 
 ### Box blending instead of compile-time FLIP
 
@@ -216,9 +236,24 @@ hierarchy.
 ```rust
 steps.push(group.insert(1, extra));       // activate, then blend siblings apart
 steps.push(group.move_child(extra, 3));   // reorder
-steps.push(group.set_style(&column));     // any style change, as one blend
+steps.push(group.layout().to(column));   // a new layout, as one blend
 steps.push(extra.remove());               // see "Removal"
 ```
+
+The layout target uses `Animate`'s existing verbs, which behave as they do
+for every other value:
+
+| Call | Effect |
+| --- | --- |
+| `group.layout().to(column)` | Blend to `column` |
+| `group.layout().to_with(\|l\| l.flex_col())` | Blend to a layout computed from the one at the step's start: changes only what the closure changes |
+| `group.layout().set(column)` | Switch instantly |
+| `group.layout().from(row)` | Hold `row` until this step, then blend to the current layout (an entrance) |
+| `group.layout().gap().to(56.0)` | Animate one input (see above) |
+| `Group::new().layout(&signal)` | Follow a signal, as any property can |
+
+`Layout`'s implementation of the sealed `Build` trait is what turns a
+change of the whole value into a discrete switch plus box blending.
 
 - `insert` and `move_child` are on the container (they need it and an
   index); `remove` is on the child, which has exactly one parent: the
@@ -232,7 +267,7 @@ steps.push(extra.remove());               // see "Removal"
 ```rust
 steps.push(
     all([
-        group.set_style(&column),   // direction, gap, alignment: one blend
+        group.layout().to(column),  // direction, gap, alignment: one blend
         group.insert(1, extra),     // part of the same pair
         extra.fill().to(BLUE),      // a non-layout field: an ordinary tween
     ])
@@ -244,40 +279,49 @@ steps.push(
 ### Example: a row of cards becomes a column
 
 ```rust
-let row = LayoutStyle::new().flex_row().gap(20.0).align_items(Align::Center);
-let column = LayoutStyle::new().flex_col().gap(12.0).align_items(Align::Start);
+let row = Layout::new().flex_row().gap(20.0).align_items(Align::Center);
+let column = Layout::new().flex_col().gap(12.0).align_items(Align::Start);
 
-let group = scene.add(Group::new().style(&row));
+let group = scene.add(Group::new().layout(row));
 let cards: Vec<_> = PALETTE
     .iter()
     .map(|&fill| scene.add_to(group, card(fill)))
     .collect();
 
 // All cards together, with the transition's own timing.
-steps.push(group.set_style(&column).over(ms(600)).ease(ease::cubic::ease_in_out));
+steps.push(group.layout().to(column).over(ms(600)).ease(ease::cubic::ease_in_out));
 
 // A spring instead of a tween (Spring exists in motiongfx_interp).
-steps.push(group.set_style(&row).spring(Spring::timed(ms(500)).bounce(0.2)));
+steps.push(group.layout().to(row).spring(Spring::timed(ms(500)).bounce(0.2)));
 
-// One card after another, 40 ms apart, each move 500 ms.
-steps.push(group.set_style(&column).each(|moves| flow(ms(40), moves)).over(ms(500)));
+// Change only the direction, keeping the rest of the current layout.
+steps.push(group.layout().to_with(|layout| layout.flex_col()));
+
+// One card after another, 40 ms apart, each move 500 ms; `.rev()` on
+// `moves` starts from the last card.
+steps.push(
+    group.layout().to(column).children(|moves| flow(ms(40), moves)).over(ms(500)),
+);
 
 // With non-layout changes that keep their own timing.
 steps.push(
     all([
-        group.set_style(&row),
+        group.layout().to(row),
         all(cards.iter().map(|card| card.fill().to(BLUE).over(ms(200)))),
     ])
     .over(ms(600)),
 );
 
 // Out and back: `.back()` returns every property the step changed.
-steps.push(group.set_style(&column).over(ms(400)).back().over(ms(400)));
+steps.push(group.layout().to(column).over(ms(400)).back().over(ms(400)));
+
+// Instantly, with no animation.
+steps.push(group.layout().set(row));
 ```
 
-`set_style` applies only the fields the style sets, as `.style(..)` does
-when building, so `column` must set `gap` to change it. A style change
-blends boxes; `group.gap().to(12.0)` animates the input instead.
+`.to(column)` replaces the whole layout, as switching a CSS class does;
+fields `column` doesn't set take their defaults. Use `.to_with(..)` to
+change part of it.
 
 ### Timing
 
@@ -292,8 +336,15 @@ What can be timed separately, following the web libraries:
 | The box blend of a transition | The step's own `.over()`/`.ease()`/`.spring()` (Framer's `transition.layout`) |
 | Non-layout fields changing alongside | Their own steps in the same `all`; one that sets its own timing keeps it (exists) |
 | Entering and exiting nodes | `.enter(..)` / `.exit(..)` take an animation with its own timing |
-| Siblings one after another | `.each(..)` hands the per-node moves to the existing `flow` (GSAP's `stagger`), or to any other combinator |
+| Siblings one after another | `.children(..)` hands the per-node moves, in child order, to the existing `flow` or any other combinator (GSAP's `stagger`, Framer's `staggerChildren`) |
 | Animated inputs | Their own `.to(..)` steps |
+
+**Defaults, as on the web:** without `.children(..)`, every affected node
+moves together with the step's timing. Framer animates every `layout`
+element at once unless a parent's transition staggers its children; Flip's
+`stagger` defaults to 0; View Transitions run every group at once. Every
+node whose box changes takes part, like Framer's `layout` and Flip's
+captured targets, without opting in per node.
 
 Each laid-out node in a transition has its own progress, from its old box
 (0) to its new one (1); the container's two layout passes are shared. A
@@ -355,8 +406,12 @@ speed when cut are designed for core in the fork's
 - Drawing order follows sibling order, so a reorder changes which item is
   drawn on top at the step's start. Framer has the same; decide whether
   moving items should draw on top during a transition.
-- The name of `.each(..)`, and whether `set_style` itself should be its
-  default `all` of moves or a type of its own.
+- The name `.children(..)` (after Framer's `staggerChildren` and
+  `delayChildren`), and what calling it on a step that isn't a layout
+  change does (likely a `#[track_caller]` panic, as `.over()` on a wait
+  is).
+- `Layout`'s size (it is copied into styles and values); check it as
+  AGENTS.md asks, since only laid-out nodes store one.
 - `BindingPlan` gains layout as a node in its order, so a `computed` that
   reads a laid-out size runs after layout.
 
@@ -365,6 +420,6 @@ speed when cut are designed for core in the fork's
 1. M7: both engines on canvas-shaped trees, under callgrind.
 2. `scenery_2d`'s `layout` feature with static layout; tests that
    incremental equals cold layout and that seeks agree.
-3. Builder methods, `LayoutStyle` and animated inputs in `scenery_motiongfx`.
+3. `Layout`, the `.layout(..)` builder and target, and animated inputs in `scenery_motiongfx`.
 4. Structural steps with box blending, removal and timing.
 5. Port `insertion_sort` (no `slot()`) and the sorting example's bars.

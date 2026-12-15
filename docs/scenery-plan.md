@@ -222,7 +222,7 @@ node table     every object: parent, ordered children, local transform,
                (dense; a traversal-order array, parents before children)
 kind tables    Rectangles, Circles, Paths, Texts, …: render data per kind
                (dense columns, typed generational IDs)
-optional sets  LayoutStyle, LayoutResult, Interactive, Focus, user components
+optional sets  Layout, LayoutResult, Interactive, Focus, user components
                (sparse sets keyed by node, EnTT-style)
 ```
 

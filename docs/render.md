@@ -686,8 +686,10 @@ to +0.35% instructions against the commit before (see
 ### Open
 
 - A target for the whole list (`card.shadows()`), beside `card.shadow(i)`.
-- Rectangle *fills* with different corner radii aren't instanced by the
-  wgpu backend (an instance holds one radius), so they go to Vello.
+- Per-corner radii: the wgpu backend draws them for shadows (in the
+  shader) but not for fills and outlines, which `Instance::rect` sends to
+  Vello (an instance holds one radius). No Scenery object authors them
+  yet, so this only matters once `Rectangle` gets per-corner radii.
 - Drop shadows (a filter over a group, with blur) and superellipse
   corners, as above.
 
