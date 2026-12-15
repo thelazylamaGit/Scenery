@@ -182,10 +182,11 @@ fn build_animation() -> CompiledScene {
         wait(ms(300)),
         arrange(Align::Start, Justify::Start, false),
         wait(ms(300)),
-        // Widened first: inputs changing during a staggered transition
-        // move the boxes the waiting bars hold their offsets from.
-        widths(36.0),
-        arrange(Align::End, Justify::Center, true),
+        // Bars widen as they go; each waits where it was until its turn.
+        all([
+            arrange(Align::End, Justify::Center, true),
+            widths(36.0),
+        ]),
     ]);
 
     scene.compile([all([accordion, bar_row]), wait(ms(500))])
