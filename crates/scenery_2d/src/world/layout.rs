@@ -110,14 +110,14 @@ impl World {
     pub fn layout_shift(
         &self,
         id: impl Into<NodeId>,
-    ) -> Option<LayoutShift> {
+    ) -> Option<&LayoutShift> {
         let id = id.into();
         self.row(id)?;
         Some(
             self.layout
                 .entries
                 .get(id.index)
-                .map_or(LayoutShift::ZERO, |entry| entry.shift),
+                .map_or(&LayoutShift::ZERO, |entry| &entry.shift),
         )
     }
 

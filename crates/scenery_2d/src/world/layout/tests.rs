@@ -270,7 +270,7 @@ fn a_shift_outside_a_layout_is_ignored() {
         Vec2::new(3.0, 4.0);
     world.update();
     assert_eq!(world.layout_offset(dot), Some(Vec2::ZERO));
-    assert_eq!(world.layout_shift(dot), Some(LayoutShift::ZERO));
+    assert_eq!(world.layout_shift(dot), Some(&LayoutShift::ZERO));
 }
 
 /// A seeded xorshift, as the tree's own random test uses.

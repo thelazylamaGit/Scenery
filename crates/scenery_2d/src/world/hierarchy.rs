@@ -11,6 +11,22 @@ impl World {
         Some(Id::new(parent, self.tree.generation(parent)))
     }
 
+    /// `id`'s children, in drawing order; none once removed.
+    #[cfg(feature = "layout")]
+    pub fn children(
+        &self,
+        id: impl Into<NodeId>,
+    ) -> impl Iterator<Item = NodeId> + '_ {
+        let id = id.into();
+        let first = self
+            .row(id)
+            .and_then(|_| self.tree.first_child(id.index));
+        core::iter::successors(first, |&child| {
+            self.tree.next_sibling(child)
+        })
+        .map(|slot| Id::new(slot, self.tree.generation(slot)))
+    }
+
     /// Moves `id` under `parent` (or to the top level for `None`), drawn
     /// after its new siblings. Its own transform is kept, so it jumps to
     /// where that puts it under the new parent.
