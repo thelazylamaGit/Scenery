@@ -1,5 +1,8 @@
 # Text preparation and rendering caches
 
+See the [text animation and native GPU text tracker](text-animation.md)
+for planned changes to layout, editing and glyph rendering.
+
 The current implementation caches reusable text preparation, not rendered frames.
 Every visible text object still emits Vello commands on every render, just as
 rectangles and circles do. There is no retained-layer renderer, partial redraw
