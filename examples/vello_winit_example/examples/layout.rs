@@ -79,19 +79,11 @@ fn build_animation() -> CompiledScene {
     let tiles: Vec<_> = tiles.collect();
 
     // One tile opens at a time: its share grows to four while the rest
-    // go back to one. Its scale is a transform on top of its laid-out
-    // place, so it lifts without pushing its neighbours.
+    // go back to one. The gaps and padding stay as set throughout.
     let open = |open: usize| {
         all(tiles.iter().enumerate().map(|(index, tile)| {
-            let (grow, scale) = if index == open {
-                (4.0, 1.04)
-            } else {
-                (1.0, 1.0)
-            };
-            all([
-                tile.layout().grow().to(grow),
-                tile.scale().to(scale),
-            ])
+            let grow = if index == open { 4.0 } else { 1.0 };
+            tile.layout().grow().to(grow)
         }))
         .over(ms(700))
         .ease(ease::cubic::ease_in_out)
@@ -99,9 +91,9 @@ fn build_animation() -> CompiledScene {
     let accordion = chain(
         (0..tiles.len())
             .map(|index| chain([open(index), wait(ms(350))]))
-            .chain([all(tiles.iter().flat_map(|tile| {
-                [tile.layout().grow().to(1.0), tile.scale().to(1.0)]
-            }))
+            .chain([all(tiles
+                .iter()
+                .map(|tile| tile.layout().grow().to(1.0)))
             .over(ms(700))
             .ease(ease::cubic::ease_in_out)]),
     );
