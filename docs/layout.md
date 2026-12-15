@@ -94,7 +94,8 @@ world = parent_world × layout_offset × local
   reflowing siblings. Outside a layout the offset is zero, so existing
   scenes don't change.
 - The adapter puts a shape's centre at its box's centre, so rotation and
-  scale pivot on the box centre (CSS's default `transform-origin`).
+  scale pivot on the box centre (CSS's default `transform-origin`). A
+  shape's `anchor` stays its pivot and doesn't move it out of its box.
 - An item's authored size is its preferred size; when it grows or
   stretches, layout writes the size it draws at. `scale()` stays visual.
 - Translation folds into the multiply: `parent × T(o) × L` is `parent × L`
@@ -115,50 +116,56 @@ branch per node in propagation instead.
 
 ## Authoring
 
-GPUI's style: builder methods, any node can be a container, reuse through
-functions and typed style values. CSS's names, in full.
+GPUI's style: flat builder methods, any node can be a container, reuse
+through functions and typed values. CSS's names, in full. A `Layout`
+value works as a class; flat builder methods work as inline styles.
 
 ```rust
 fn card(fill: Color) -> Object<Rectangle> {
     Rectangle::new(90.0, 120.0).radius(12.0).fill(fill) // exists
 }
 
-// A layout is a plain value, like `Shadow`: built with GPUI-style
-// methods, reusable through a `let`.
-let row = Layout::new().flex_row().gap(20.0).padding(20.0).align_items(Align::End);
+// Inline: flat methods, from a `Layoutable` capability trait (as
+// `Fillable` and `Shadowed` give fill and shadows), writing into the
+// node's layout.
+let group = scene.add(Group::new().flex_row().gap(20.0).padding(20.0));
 
-// Set like any property: a fixed value, or a signal to follow.
+// A class: a plain `Layout` value, like `Shadow`, reusable through a `let`.
+let row = Layout::new().flex_row().gap(20.0).padding(20.0).align_items(Align::End);
 let group = scene.add(Group::new().layout(row));
+
+// The class, then an inline override: later calls win, as with `.style(..)`.
+let wide = scene.add(Group::new().layout(row).gap(32.0));
+
 for fill in PALETTE {
     scene.add_to(group, card(fill)); // exists
 }
 let extra = scene.add(card(BLUE).active(false)); // exists
 
 // A container that is also a visible card, sized to its content.
-let panel = scene.add(
-    Rectangle::auto()
-        .fill(SURFACE)
-        .layout(Layout::new().flex_col().gap(12.0).padding(16.0)),
-);
+let panel = scene.add(Rectangle::auto().fill(SURFACE).flex_col().gap(12.0).padding(16.0));
 ```
 
 - **One property, one value.** `Layout` holds a node's container settings
   (`flex_row`, `flex_col`, `gap`, `padding`, `align_items`,
-  `justify_content`, wrapping) and its item settings (`grow`, `align_self`,
-  size), as one CSS rule does. Container settings matter on a node with
-  children; item settings on a child of a container. Only a container's
-  direct children are laid out; a child of an item keeps its manual
-  position unless the item is a container too.
+  `justify_content`, wrapping) and its item settings (`grow`, `shrink`,
+  `basis`, `align_self`, minimum and maximum sizes), as one CSS rule does.
+  Container settings matter on a node with children; item settings on a
+  child of a container. Only a container's direct children are laid out; a
+  child of an item keeps its manual position unless the item is a
+  container too.
+- **The preferred size is the shape's own** (`Rectangle::new(w, h)`,
+  `rect.width()`), not repeated in `Layout`; `Rectangle::auto()` and
+  `Group` take theirs from their content.
 - **The builder and the target follow the existing pattern** (`.fill(RED)`
-  when building, `card.fill()` to animate): `.layout(row)` when building,
-  `group.layout()` to animate, read or follow (see "Animation").
+  when building, `card.fill()` to animate): `.layout(row)` or the flat
+  methods when building, `group.layout()` to animate, read or follow (see
+  "Animation").
 - **Nothing is inherited.** CSS doesn't inherit layout properties either.
 - **No class names.** A `let` binding of a typed value is the class: a typo
   is a compile error. Components are functions returning builders, as in
-  GPUI.
-- **No layout shorthands on builders** (`Group::new().flex_row()`) for
-  now: they would be a second way to write `.layout(..)`. Add them only if
-  examples show `.layout(Layout::new()..)` is too long.
+  GPUI. A shared `Style` across every property is the agreed direction
+  (see [authoring-architecture.md](authoring-architecture.md#which-api-to-use)).
 - Full names rather than Tailwind's (`padding`, not `p`; no `gap_4`): they
   are also targets (`group.layout().padding()`), and `Text` already has
   `.align(TextAlign)`.

@@ -335,6 +335,43 @@ convention, not yet applied elsewhere: `mask().feather()`,
 `size().width()`. Single values stay flat (`stroke_width()`,
 `font_size()`), as do chart domains (`x_domain()`, `y_domain()`).
 
+### One shared `Style` (agreed direction, not implemented)
+
+`TextStyle` becomes one `Style`, CSS's rule: a flat set of any properties
+(layout, size, transform, opacity, fill, stroke, shadows, text, later clips
+and masks), each fixed or following a signal. It replaces the style
+families above rather than adding one.
+
+- **Storage and targets stay split by concern** (`layout()`, `shadow(i)`,
+  `fill()`, `width()`), as browsers store computed style in structs by
+  concern (box, position, font, background, border, effects). `Style` is
+  authoring only: no node stores one, so it costs nothing per object.
+- **Building:** `.style(&s)` applies the fields `s` sets, then later
+  setters win: the style is the class, setters the inline style. A field
+  the kind lacks panics at the caller's line (`#[track_caller]`) instead
+  of failing to compile as `TextStyle` on a `Circle` does today.
+- **Animating:** `card.style().to(&selected)`, `.set(..)` and `.from(..)`
+  expand into an `all` of each set field's own change, so each keeps its
+  declared behaviour (`new` fields interpolate, `discrete` ones switch, the
+  layout's fields blend boxes as one layout change). Timing, `.back()` and
+  `.interrupt()` apply as to any group. `card.style()` can't be read or
+  followed whole; its parts can.
+- **A style is a set of values, not class membership.** `.to(&selected)`
+  changes only the fields `selected` sets; nothing records which style a
+  node "has", so there is no cascade, and a field `selected` doesn't set is
+  left alone rather than reverting as a CSS class swap would. Go back with
+  `.back()`, or `.to(&normal)` where `normal` sets the same fields.
+- **Size and position are fields** (`width`, `height`, `position`,
+  `rotation`, `scale`, `opacity`), as CSS has `width`, `height` and
+  `transform`. Constructors keep their required geometry
+  (`Rectangle::new(w, h)`, `Circle::new(r)`) as shorthand for those fields;
+  content (a text's string) isn't style.
+- **Names must mean one thing across kinds** before this lands: a
+  `Circle`'s `radius` is its size, a `Rectangle`'s is its corners, so the
+  rectangle's becomes `corner_radius` (CSS's `border-radius`). Lists keep
+  their length (`.to` between shadow lists of different lengths panics, as
+  indexing past a list does).
+
 Line tips reuse ordinary circle/triangle/chevron descriptions. `scene.add(line)`
 registers the tips automatically in shared shape pools, without independent
 draw entries. The line renders them at its endpoints, handles orientation and
