@@ -8,7 +8,8 @@
 //!   as their heights change, close up as they narrow, and spread out as
 //!   the gap between them grows. Then the row's alignment and
 //!   justification change, which can't blend: each bar moves from its
-//!   old box to its new one (FLIP). Nothing here sets a bar's position.
+//!   old box to its new one (FLIP), each a moment after the one before.
+//!   Nothing here sets a bar's position.
 
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::canvas::colors::hsl;
@@ -150,7 +151,7 @@ fn build_animation() -> CompiledScene {
             .ease(ease::cubic::ease_in_out)
     };
     // Alignment and justification can't blend, so changing them moves
-    // each bar from its old box to its new one.
+    // each bar from its old box to its new one, left to right.
     let arrange = |align: Align, justify: Justify| {
         row.layout()
             .to_with(move |layout: &Layout| {
@@ -158,6 +159,7 @@ fn build_animation() -> CompiledScene {
             })
             .over(ms(800))
             .ease(ease::cubic::ease_in_out)
+            .children(|moves| flow(ms(30), moves))
     };
     let bar_row = chain([
         heights(2.0),
