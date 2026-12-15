@@ -1,11 +1,14 @@
-//! Layout: flex rows that place their children, animated by their inputs.
+//! Layout: flex rows that place their children, animated by their inputs
+//! and by transitions between whole layouts.
 //!
 //! - **An accordion.** Five tiles share a panel's width; each grows in
 //!   turn (`flex-grow`) as the others give it room, its label staying
 //!   centred because each tile lays out its own label too.
 //! - **A bar row.** Bars stand on the panel's floor (`align-items: end`)
 //!   as their heights change, close up as they narrow, and spread out as
-//!   the gap between them grows. Nothing here sets a bar's position.
+//!   the gap between them grows. Then the row's alignment and
+//!   justification change, which can't blend: each bar moves from its
+//!   old box to its new one (FLIP). Nothing here sets a bar's position.
 
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::canvas::colors::hsl;
@@ -42,7 +45,7 @@ fn build_animation() -> CompiledScene {
             .position((-PANEL_WIDTH / 2.0, y))
     };
     scene.add(caption("flex-grow", 200.0));
-    scene.add(caption("align-items: end · gap · width", -40.0));
+    scene.add(caption("gap · width · alignment transitions", -40.0));
 
     // The accordion: a panel laying out a row of tiles, each a column
     // centring its label. Every tile grows equally to start with.
@@ -146,6 +149,16 @@ fn build_animation() -> CompiledScene {
             .over(ms(600))
             .ease(ease::cubic::ease_in_out)
     };
+    // Alignment and justification can't blend, so changing them moves
+    // each bar from its old box to its new one.
+    let arrange = |align: Align, justify: Justify| {
+        row.layout()
+            .to_with(move |layout: &Layout| {
+                layout.align_items(align).justify_content(justify)
+            })
+            .over(ms(800))
+            .ease(ease::cubic::ease_in_out)
+    };
     let bar_row = chain([
         heights(2.0),
         widths(18.0),
@@ -153,6 +166,12 @@ fn build_animation() -> CompiledScene {
         heights(4.0),
         all([gap(10.0), widths(36.0)]),
         heights(0.0),
+        widths(18.0),
+        arrange(Align::Center, Justify::SpaceBetween),
+        wait(ms(300)),
+        arrange(Align::Start, Justify::Start),
+        wait(ms(300)),
+        all([arrange(Align::End, Justify::Center), widths(36.0)]),
     ]);
 
     scene.compile([all([accordion, bar_row]), wait(ms(500))])
