@@ -326,6 +326,100 @@ impl<T: Node2d> Handle<T> {
     }
 }
 
+/// Changes of a container's children, animated as layout transitions.
+impl<T: Layoutable> Handle<T> {
+    /// Put `child` at `index` among this container's children and bring
+    /// it in: it is activated in its new place and fades in from
+    /// transparent to its own opacity, while the siblings it pushes aside
+    /// move to their new places, all with this step's timing (FLIP, as for
+    /// [`.layout().to(..)`](Handle::layout)). `child` must already be
+    /// this container's child: add it with `scene.add_to` and
+    /// `.active(false)`.
+    ///
+    /// The index counts this container's children, inactive ones
+    /// included; [`remove`](Handle::remove) puts a child last, so after
+    /// removals it counts the children shown, and an index past the end
+    /// puts `child` last.
+    ///
+    /// ```
+    /// use motiongfx::prelude::ms;
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// let mut scene = Scene::new();
+    /// let row = scene.add(Group::new().flex_row().gap(20.0));
+    /// for _ in 0..4 {
+    ///     scene.add_to(row, Rectangle::new(90.0, 120.0));
+    /// }
+    /// let extra = scene.add_to(row, Rectangle::new(90.0, 120.0).active(false));
+    /// scene.compile([
+    ///     wait(ms(300)),
+    ///     row.insert(1, extra).over(ms(600)),
+    ///     wait(ms(200)),
+    ///     row.move_child(extra, 3).over(ms(600)),
+    ///     wait(ms(200)),
+    ///     extra.remove().over(ms(600)),
+    /// ]);
+    /// ```
+    ///
+    /// Moves can be staggered with
+    /// [`.children(..)`](Animation::children). `.back()` doesn't undo it.
+    ///
+    /// # Errors
+    ///
+    /// Compiling reports a `child` that isn't this container's child.
+    #[track_caller]
+    pub fn insert<C: Node2d, M: Model2d>(
+        self,
+        index: usize,
+        child: Handle<C>,
+    ) -> Animation<M> {
+        Animation::from_step(super::flip::Structure::Insert {
+            container: self.id.into(),
+            index,
+            child: child.id.into(),
+        })
+    }
+
+    /// Move `child` to `index` among this container's children (counted
+    /// as for [`insert`](Self::insert)): it is drawn in its new place in
+    /// the order from the step's start, and every box the change moves
+    /// goes there with the step's timing.
+    ///
+    /// # Errors
+    ///
+    /// Compiling reports a `child` that isn't this container's child.
+    #[track_caller]
+    pub fn move_child<C: Node2d, M: Model2d>(
+        self,
+        child: Handle<C>,
+        index: usize,
+    ) -> Animation<M> {
+        Animation::from_step(super::flip::Structure::Move {
+            container: self.id.into(),
+            child: child.id.into(),
+            index,
+        })
+    }
+}
+
+/// Taking an object out of the scene, animated.
+impl<T: Node2d> Handle<T> {
+    /// Take this object out of the scene: in a container it leaves the
+    /// flow at once and stays where it was while its siblings close the
+    /// gap, with this step's timing (Framer's `popLayout`); it fades out
+    /// meanwhile, then is deactivated with its own opacity back, last
+    /// among its siblings. Its ID and data stay, so seeking back before
+    /// the step restores it, and [`insert`](Handle::insert) brings it
+    /// back. See [`set_active`](Handle::set_active) to take it out
+    /// instantly. `.back()` doesn't undo it.
+    #[track_caller]
+    pub fn remove<M: Model2d>(self) -> Animation<M> {
+        Animation::from_step(super::flip::Structure::Remove {
+            child: self.id.into(),
+        })
+    }
+}
+
 /// The values of one node's layout, from [`Handle::layout`].
 impl LayoutTarget {
     /// Space between neighbouring children, in canvas units.
@@ -466,6 +560,7 @@ pub mod fields {
         align_items: Align => discrete(Layout.align_items);
         justify_content: Justify => discrete(Layout.justify_content);
         align_self: Option<Align> => discrete(Layout.align_self);
+        absolute: bool => discrete(Layout.absolute);
     );
 }
 
@@ -740,6 +835,120 @@ mod tests {
         assert_eq!(
             world.layout_shift(b),
             Some(&scenery_2d::LayoutShift::NONE)
+        );
+    }
+
+    /// [`row_of_two`] with a third square, inactive, after them.
+    fn row_with_extra()
+    -> (Scene, Handle<Group>, [Handle<Rectangle>; 3]) {
+        let (mut scene, group, [a, b]) = row_of_two();
+        let extra = scene
+            .add_to(group, Rectangle::new(20.0, 20.0).active(false));
+        (scene, group, [a, b, extra])
+    }
+
+    #[test]
+    fn insert_makes_room_and_fades_the_child_in() {
+        let (scene, group, [a, b, extra]) = row_with_extra();
+        let linear = motiongfx::prelude::ease::linear;
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            group.insert(1, extra).over(s(1)).ease(linear),
+        ]);
+        assert_eq!(
+            drawn_at(&mut compiled, s(1) / 2, a),
+            (-15.0, 0.0)
+        );
+        assert!(!compiled[extra.active()]);
+        // Halfway: the row parts and the child is half faded in, in its
+        // place from the start.
+        assert_eq!(
+            drawn_at(&mut compiled, s(3) / 2, a),
+            (-22.5, 0.0)
+        );
+        assert_eq!(drawn_at(&mut compiled, s(3) / 2, b), (22.5, 0.0));
+        assert_eq!(
+            drawn_at(&mut compiled, s(3) / 2, extra),
+            (0.0, 0.0)
+        );
+        assert!(compiled[extra.active()]);
+        assert_eq!(compiled[extra.opacity()], 0.5);
+        assert_eq!(drawn_at(&mut compiled, s(2), b), (30.0, 0.0));
+        assert_eq!(compiled[extra.opacity()], 1.0);
+        // Seeking back takes it out again.
+        assert_eq!(drawn_at(&mut compiled, s(0), b), (15.0, 0.0));
+        assert!(!compiled[extra.active()]);
+    }
+
+    #[test]
+    fn move_child_moves_the_boxes_to_the_new_order() {
+        let (scene, group, [a, b]) = row_of_two();
+        let linear = motiongfx::prelude::ease::linear;
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            group.move_child(a, 1).over(s(1)).ease(linear),
+        ]);
+        assert_eq!(drawn_at(&mut compiled, s(3) / 2, a), (0.0, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(2), a), (15.0, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(2), b), (-15.0, 0.0));
+        let order = |compiled: &CompiledScene| {
+            laid_out(compiled).children(group).collect::<Vec<_>>()
+        };
+        assert_eq!(order(&compiled), [b.id().into(), a.id().into()]);
+        compiled.sample(s(0));
+        assert_eq!(order(&compiled), [a.id().into(), b.id().into()]);
+    }
+
+    #[test]
+    fn remove_holds_the_child_while_its_siblings_close_up() {
+        let (scene, group, [a, b, extra]) = row_with_extra();
+        let linear = motiongfx::prelude::ease::linear;
+        let mut compiled = scene.compile([
+            group.insert(0, extra).over(s(0)),
+            wait(s(1)),
+            extra.remove().over(s(1)).ease(linear),
+            group.insert(2, extra).over(s(1)).ease(linear),
+        ]);
+        assert_eq!(
+            drawn_at(&mut compiled, s(1), extra),
+            (-30.0, 0.0)
+        );
+        // Out of the flow: held in its box, fading, while `a` and `b`
+        // close up.
+        assert_eq!(
+            drawn_at(&mut compiled, s(3) / 2, extra),
+            (-30.0, 0.0)
+        );
+        assert_eq!(compiled[extra.opacity()], 0.5);
+        assert_eq!(drawn_at(&mut compiled, s(3) / 2, a), (-7.5, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(3) / 2, b), (22.5, 0.0));
+        // Gone at the end, with its opacity back for its return.
+        compiled.sample(s(2) - std::time::Duration::from_nanos(1));
+        assert!(compiled[extra.active()]);
+        compiled.sample(s(2));
+        assert_eq!(compiled[extra.opacity()], 0.0);
+        assert_eq!(drawn_at(&mut compiled, s(3), extra), (30.0, 0.0));
+        assert_eq!(compiled[extra.opacity()], 1.0);
+        assert_eq!(drawn_at(&mut compiled, s(3), a), (-30.0, 0.0));
+        // Without a return, it ends inactive at its own opacity.
+        let (scene, _, [a, ..]) = row_with_extra();
+        let mut compiled = scene.compile([a.remove().over(s(1))]);
+        compiled.sample(s(2));
+        assert!(!compiled[a.active()]);
+        assert_eq!(compiled[a.opacity()], 1.0);
+    }
+
+    #[test]
+    fn inserting_a_node_from_elsewhere_is_reported() {
+        let (mut scene, group, _) = row_of_two();
+        let stray = scene.add(Rectangle::new(20.0, 20.0));
+        let Err(error) = scene.try_compile([group.insert(0, stray)])
+        else {
+            panic!("not the group's child");
+        };
+        assert!(
+            error.to_string().contains("isn't a child"),
+            "{error}"
         );
     }
 

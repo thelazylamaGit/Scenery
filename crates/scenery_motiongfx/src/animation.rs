@@ -304,6 +304,14 @@ impl<M: 'static> Animation<M> {
         Self(Node::Step(Arc::new(step), timing))
     }
 
+    /// This animation, then a return of every property it changes with
+    /// `timing`: [`back`](Self::back) with its timing already chosen, for
+    /// a step that builds its parts while lowering.
+    #[cfg(feature = "layout")]
+    pub(crate) fn back_with(self, timing: Timing) -> Self {
+        Self(Node::Back(Box::new(self), timing))
+    }
+
     /// This animation with the moves of the layout transition inside
     /// combined by `arrange`; see the canvas's `.children(..)`.
     #[cfg(feature = "layout")]

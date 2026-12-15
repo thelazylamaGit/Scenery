@@ -1,10 +1,11 @@
 # Canvas layout and layout animation
 
-Status: **phase 14, steps 1 and 2 done**: static flex layout in
-`scenery_2d` and its authoring and animated inputs in
+Status: **phase 14, steps 1 and 2 done, step 3 mostly**: static flex
+layout in `scenery_2d` and its authoring and animated inputs in
 `scenery_motiongfx`, each behind a `layout` feature (see "Step 1 as
-built" and "Step 2 as built"). FLIP transitions and structural steps
-(step 3) not started. The `layout` example shows what exists. This is the design record for
+built" and "Step 2 as built"); FLIP transitions, `.children(..)` and
+the structural steps (see "Step 3: how FLIP is built"). The `layout`
+and `layout_children` examples show what exists. This is the design record for
 layout in `scenery_2d` and its animation in `scenery_motiongfx`. Where it
 differs from [scenery-plan.md](scenery-plan.md), this document wins. All
 Scenery code below is proposed API unless marked as existing.
@@ -101,7 +102,7 @@ The current tree fits cephal's traits without reshaping storage:
 | Parent, children | Parent per row; children linked by slot, in order | None |
 | `child_count`, `child_at(i)` | O(n) walks of the list | None: cephal's own `child_at` walks its list too |
 | Style, cache, flags per node | Nothing | A sparse set for laid-out nodes, as box shadows have |
-| Insert at an index | `append` and `raise` only | An `insert_before` on the list (step 3, for `insert`) |
+| Insert at an index | `append` and `raise` only | A child order a timeline sets, relinking the list (step 3, for `insert`) |
 | y-down, top-left boxes | y-up, shapes placed by their centre | Conversion in the adapter |
 
 cephal works in `f32`; the adapter converts. Its owned `Tree` rounds to
@@ -212,8 +213,7 @@ for such containers is possible inside the adapter if a scene needs it.
 - **Layout results** (`layout_offset`, `laid_out_size`) are read from the
   world after `update`, as painting runs it; they aren't targets to
   follow yet ("Where layout sits among bindings", below).
-- Not yet: `Rectangle::auto()`, `insert`, `move_child`, `remove`,
-  `.children(..)`, `.enter`, `.exit` (step 3).
+- Not yet: `Rectangle::auto()`, `.enter`, `.exit`.
 
 ## Step 3: how FLIP is built
 
@@ -312,10 +312,47 @@ Built as planned (`canvas/flip.rs`), with these notes:
   the start). The switch is instant, so only the inputs animating
   alongside differ, by a nanosecond's worth.
 
-Then, in order: `insert`, `move_child` and `remove` (structural fields
-with the same transition); `.children(..)` handing the shift changes to
-`flow`; `Rectangle::auto`; an accordion with wrapping text; and the
-example.
+### Structural steps as built
+
+`group.insert(index, extra)`, `group.move_child(extra, index)` and
+`extra.remove()` (`canvas/flip.rs`, `Structure`) are transitions of the
+container, as `.layout().to(..)` is: the same holds, moves, plan and
+`.children(..)`, with a different switch at the start. The
+`layout_children` example ports Motion Canvas's insert and remove
+scene and adds a move.
+
+- **The order is a value.** `scenery_2d` keeps a `ChildOrder` (the
+  children's IDs, shared) for each container a timeline reorders.
+  Writing it relinks the children at the next `update` if it differs,
+  which moves them in layout and in drawing order (the new order from
+  the step's start, the web's default). Lowering creates it, so baking
+  reads the order before each step; `raise`, `set_parent`, `add_to`
+  and `remove` keep it up to date. cephal (like Taffy) has no CSS
+  `order`, and integer `order` values couldn't express "move this one
+  to index 3" as one value per node anyway.
+- **`insert`** switches the order, `active` and `absolute` off at the
+  start; the child has no old box (the plan finds it not shown), so it
+  appears in its place and fades in from transparent back to its own
+  opacity with the step's timing. The child must already be the
+  container's child (`scene.add_to(group, card.active(false))`);
+  compiling reports another node. Between containers (`layoutId`) is
+  not built.
+- **`move_child`** switches the order only.
+- **`remove`** (`popLayout`) makes the child `absolute` at the start,
+  a new item setting (CSS's `position: absolute`, through cephal), so its
+  siblings close up; it is pinned in its old box (a hold and no move)
+  while it fades, then deactivated with its opacity, `absolute` and
+  shift reset and moved last. Outside a container it only fades and
+  deactivates.
+- **Indices** count the container's children, inactive ones included,
+  as Motion Canvas's do; since a removed child goes last, after
+  removals they count the children shown. An index past the end is last.
+- **`.back()`** doesn't undo a structural step: its return would be the
+  opposite step (a removal for an insert), with an exit of its own.
+- Not yet: `.keep_space()`, `.enter(..)` and `.exit(..)` (the fade is
+  fixed), and between containers.
+
+Then, in order: `Rectangle::auto`, and an accordion with wrapping text.
 
 Estimated size:
 

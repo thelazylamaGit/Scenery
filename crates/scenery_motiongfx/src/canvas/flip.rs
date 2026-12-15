@@ -16,15 +16,16 @@ use std::time::Duration;
 
 use kurbo::Vec2;
 use motiongfx::prelude::*;
-use scenery_2d::{Layout, LayoutShift, NodeId};
+use scenery_2d::{ChildOrder, Layout, LayoutShift, NodeId};
 
 use super::Model2d;
 use crate::animation::{
     Arrange, Change, lower_return, remember_return,
 };
 use crate::{
-    Animation, CompileContext, CompiledScene, Field, Property, Step,
-    Timing, World, WorldObject, lower_prepared_change,
+    Animation, AnimationError, AnimationErrorKind, CompileContext,
+    CompiledScene, Field, Property, Step, Timing, World, WorldObject,
+    chain, lower_change, lower_prepared_change,
 };
 
 /// A change of a node's whole layout, animated as FLIP.
@@ -51,6 +52,7 @@ where
             id,
             timing,
             arrange.clone(),
+            None,
             |context, timing| {
                 self.change.lower(context, layout, timing)
             },
@@ -66,6 +68,7 @@ where
                     id,
                     timing,
                     arrange.clone(),
+                    None,
                     |context, timing| {
                         lower_return(context, layout, timing)
                     },
@@ -76,6 +79,277 @@ where
     }
 }
 
+/// A change of a container's children, animated as FLIP: the change
+/// applies at the step's start, and the boxes it moves go from their old
+/// places to their new ones with the step's timing.
+pub(super) enum Structure {
+    /// `child` put at `index` among `container`'s children and brought
+    /// in, fading in where it lands.
+    Insert {
+        container: NodeId,
+        index: usize,
+        child: NodeId,
+    },
+    /// `child` moved to `index` among `container`'s children.
+    Move {
+        container: NodeId,
+        child: NodeId,
+        index: usize,
+    },
+    /// `child` taken out of its container's flow, faded out where it
+    /// was, then deactivated.
+    Remove { child: NodeId },
+}
+
+impl<M: Model2d> Step<M> for Structure {
+    fn lower(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        // No returns: `.back()` doesn't undo a change of structure.
+        let returns = context.returns.take();
+        let fragment = self.lower_parts(context, timing);
+        context.returns = returns;
+        fragment
+    }
+}
+
+impl Structure {
+    fn lower_parts<M: Model2d>(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        let canvas = context.model().canvas();
+        match *self {
+            Self::Insert {
+                container,
+                index,
+                child,
+            }
+            | Self::Move {
+                container,
+                child,
+                index,
+            } => {
+                if canvas.parent(child) != Some(container) {
+                    context.report(AnimationError {
+                        location: timing.location(),
+                        kind: AnimationErrorKind::Target(Arc::new(
+                            NotAChild { container, child },
+                        )),
+                    });
+                    return TrackFragment::new();
+                }
+                let entering = matches!(self, Self::Insert { .. });
+                // Baking reads the order before the step.
+                context
+                    .model_mut()
+                    .canvas_mut()
+                    .child_order_mut(container);
+                let arrange = context.children.take();
+                let moves = lower_transition(
+                    context,
+                    container,
+                    timing,
+                    arrange,
+                    None,
+                    |context, timing| {
+                        let mut switch = vec![lower_change(
+                            context,
+                            order::Marker::property(container),
+                            move |order: &ChildOrder| {
+                                order.moved(child, index)
+                            },
+                            timing,
+                        )];
+                        if entering {
+                            switch.push(lower_change(
+                                context,
+                                active_property(child),
+                                |_: &bool| true,
+                                timing,
+                            ));
+                            switch.push(lower_change(
+                                context,
+                                absolute_property(child),
+                                |_: &bool| false,
+                                timing,
+                            ));
+                        }
+                        switch.ord_all()
+                    },
+                );
+                if !entering {
+                    return moves;
+                }
+                // From transparent back to its own opacity.
+                let enter = Animation::from_step_timed(
+                    Fade { id: child, to: 0.0 },
+                    timing.instant(),
+                )
+                .back_with(timing.clone())
+                .lower(context);
+                [moves, enter].ord_all()
+            }
+            Self::Remove { child } => {
+                let parent = canvas.parent(child).filter(|&parent| {
+                    canvas
+                        .layout(parent)
+                        .is_some_and(Layout::is_container)
+                });
+                let mut parts = Vec::with_capacity(2);
+                if let Some(parent) = parent {
+                    context
+                        .model_mut()
+                        .canvas_mut()
+                        .child_order_mut(parent);
+                    let arrange = context.children.take();
+                    // Out of the flow at once, held where it was while
+                    // its siblings close the gap.
+                    parts.push(lower_transition(
+                        context,
+                        parent,
+                        timing,
+                        arrange,
+                        Some(child),
+                        |context, timing| {
+                            lower_change(
+                                context,
+                                absolute_property(child),
+                                |_: &bool| true,
+                                timing,
+                            )
+                        },
+                    ));
+                }
+                // Faded out, then deactivated with its own opacity back.
+                parts.push(
+                    chain([
+                        Animation::from_step_timed(
+                            Fade { id: child, to: 0.0 },
+                            timing.clone(),
+                        ),
+                        Animation::from_step_timed(
+                            Leave { child, parent },
+                            timing.instant(),
+                        ),
+                    ])
+                    .back_with(timing.instant())
+                    .lower(context),
+                );
+                parts.ord_all()
+            }
+        }
+    }
+}
+
+/// A node's opacity changing to `to`.
+struct Fade {
+    id: NodeId,
+    to: f64,
+}
+
+impl<M: Model2d> Step<M> for Fade {
+    fn lower(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        let to = self.to;
+        lower_change(
+            context,
+            super::node::fields::opacity::Marker::property(self.id),
+            move |_: &f64| to,
+            timing,
+        )
+    }
+}
+
+/// The end of a removal: `child` deactivated and, in a container
+/// (`parent`), back in its flow, unshifted and last among its siblings,
+/// so indices count the children shown.
+struct Leave {
+    child: NodeId,
+    parent: Option<NodeId>,
+}
+
+impl<M: Model2d> Step<M> for Leave {
+    fn lower(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        // Only the opacity returns; the rest is the removal itself.
+        let returns = context.returns.take();
+        let child = self.child;
+        let mut parts = vec![lower_change(
+            context,
+            active_property(child),
+            |_: &bool| false,
+            timing,
+        )];
+        if let Some(parent) = self.parent {
+            parts.push(lower_change(
+                context,
+                absolute_property(child),
+                |_: &bool| false,
+                timing,
+            ));
+            parts.push(lower_change(
+                context,
+                shift::Marker::property(child),
+                |_: &LayoutShift| LayoutShift::NONE,
+                timing,
+            ));
+            parts.push(lower_change(
+                context,
+                order::Marker::property(parent),
+                move |order: &ChildOrder| {
+                    order.moved(child, usize::MAX)
+                },
+                timing,
+            ));
+        }
+        context.returns = returns;
+        parts.ord_all()
+    }
+}
+
+/// `insert` or `move_child` given a node that isn't the container's
+/// child.
+#[derive(Debug)]
+struct NotAChild {
+    container: NodeId,
+    child: NodeId,
+}
+
+impl std::fmt::Display for NotAChild {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?} isn't a child of {:?}: `insert` and `move_child` \
+             reorder a container's own children (add it with \
+             `scene.add_to`, inactive until inserted)",
+            self.child, self.container,
+        )
+    }
+}
+
+impl std::error::Error for NotAChild {}
+
+fn active_property(id: NodeId) -> Property<NodeId, bool, bool> {
+    super::node::fields::active::Marker::property(id)
+}
+
+fn absolute_property(id: NodeId) -> Property<NodeId, Layout, bool> {
+    super::layout::fields::absolute::Marker::property(id)
+}
+
 /// The node's whole layout, as an ordinary field.
 fn layout_property(id: NodeId) -> Property<NodeId, Layout, Layout> {
     super::layout::fields::layout::Marker::property(id)
@@ -84,12 +358,14 @@ fn layout_property(id: NodeId) -> Property<NodeId, Layout, Layout> {
 /// Lower a transition of `id`'s layout: `switch` at the start, then each
 /// box it moves from its old place to its new one with `timing`. With
 /// `arrange`, the moves of `id`'s children are combined by it, in child
-/// order; the other nodes move from the start.
+/// order; the other nodes move from the start. A `pinned` node stays in
+/// its old box, with no move.
 fn lower_transition<M: Model2d>(
     context: &mut CompileContext<'_, M>,
     id: NodeId,
     timing: &Timing,
     arrange: Option<Arc<Arrange<M>>>,
+    pinned: Option<NodeId>,
     switch: impl FnOnce(
         &mut CompileContext<'_, M>,
         &Timing,
@@ -116,13 +392,18 @@ fn lower_transition<M: Model2d>(
         hold: true,
     }
     .lower(context, &timing.instant());
-    let mut at_start: Vec<usize> = (0..nodes.len()).collect();
+    let mut at_start: Vec<usize> = (0..nodes.len())
+        .filter(|&index| Some(nodes[index]) != pinned)
+        .collect();
     let mut moves = Vec::with_capacity(2);
     if let Some(arrange) = arrange {
         let canvas = context.model().canvas();
         // Each node goes with the child of `id` it is under; nodes come
         // parents first, so a parent's child is known before its own.
-        let children: Vec<NodeId> = canvas.children(id).collect();
+        let children: Vec<NodeId> = canvas
+            .children(id)
+            .filter(|&child| Some(child) != pinned)
+            .collect();
         let direct: std::collections::HashSet<NodeId> =
             children.iter().copied().collect();
         let mut owner = std::collections::HashMap::new();
@@ -405,10 +686,19 @@ impl DrawnBox {
     }
 }
 
+/// `None` for a node that isn't shown, such as one about to enter: it
+/// has no box to move from.
 fn drawn_box(
     canvas: &scenery_2d::World,
     node: NodeId,
 ) -> Option<DrawnBox> {
+    let mut at = Some(node);
+    while let Some(node) = at {
+        if canvas.active(node) != Some(&true) {
+            return None;
+        }
+        at = canvas.parent(node);
+    }
     let offset = canvas.layout_offset(node)?;
     let shift = canvas.layout_shift(node)?;
     let size = canvas
@@ -447,11 +737,31 @@ impl<M: Model2d> WorldObject<NodeId, M> for LayoutShift {
     }
 }
 
-/// The shift, as transitions animate it; not offered to authors.
+/// The order of a node's children; set by structural steps.
+impl<M: Model2d> WorldObject<NodeId, M> for ChildOrder {
+    #[inline]
+    fn get(world: &World<M>, id: NodeId) -> Option<&Self> {
+        world.model().canvas().child_order(id)
+    }
+
+    #[inline]
+    fn get_mut(
+        world: &mut World<M>,
+        id: NodeId,
+    ) -> Option<&mut Self> {
+        world.model_mut().canvas_mut().child_order_mut(id)
+    }
+}
+
+/// The shift and child order, as transitions animate them; not offered
+/// to authors.
 mod fields {
-    use super::LayoutShift;
+    use super::{ChildOrder, LayoutShift};
     crate::canvas::node::markers!(LayoutShift;
         shift: LayoutShift => new(LayoutShift);
     );
+    crate::canvas::node::markers!(ChildOrder;
+        order: ChildOrder => discrete(ChildOrder);
+    );
 }
-use fields::shift;
+use fields::{order, shift};
