@@ -30,7 +30,9 @@ const PALETTE: [Color; 4] = [
 ];
 
 /// Entrances and exits that scale an object in and out about its centre:
-/// a trait of this scene's own, implemented for every handle.
+/// a trait of this scene's own, implemented for every handle. Each takes
+/// 600 ms with an ease-out-back overshoot unless the caller sets its own
+/// `.over(..)` or `.ease(..)`, which replace these.
 trait Pop {
     /// Insert into `container` at `index`, scaling up from nothing.
     fn pop_into<G: Layoutable>(
@@ -49,10 +51,14 @@ impl<T: Node2d> Pop for Handle<T> {
         index: usize,
     ) -> Animation {
         all([container.insert(index, self), self.scale().to(1.0)])
+            .over(ms(600))
+            .ease(ease::back::ease_out)
     }
 
     fn pop_out(self) -> Animation {
         all([self.remove(), self.scale().to(0.0)])
+            .over(ms(600))
+            .ease(ease::cubic::ease_in)
     }
 }
 
@@ -76,13 +82,13 @@ fn build_animation() -> CompiledScene {
 
     scene.compile([
         wait(ms(300)),
-        extra.pop_into(group, 1).over(ms(600)),
+        extra.pop_into(group, 1),
         wait(ms(200)),
         group.layout().gap().to(56.0).over(ms(600)),
         wait(ms(200)),
         group.move_child(extra, 3).over(ms(600)),
         wait(ms(200)),
-        extra.pop_out().over(ms(600)),
+        extra.pop_out(),
         group.layout().gap().to(20.0).over(ms(600)),
         wait(ms(400)),
     ])
