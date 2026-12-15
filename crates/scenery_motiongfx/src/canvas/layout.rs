@@ -328,13 +328,15 @@ impl<T: Node2d> Handle<T> {
 
 /// Changes of a container's children, animated as layout transitions.
 impl<T: Layoutable> Handle<T> {
-    /// Put `child` at `index` among this container's children and bring
-    /// it in: it is activated in its new place and scales up from nothing
-    /// to its own scale about its centre, while the siblings it pushes aside
-    /// move to their new places, all with this step's timing (FLIP, as for
+    /// Put `child` at `index` among this container's children and
+    /// activate it there, while the siblings it pushes aside move to their
+    /// new places with this step's timing (FLIP, as for
     /// [`.layout().to(..)`](Handle::layout)). `child` must already be
     /// this container's child: add it with `scene.add_to` and
     /// `.active(false)`.
+    ///
+    /// `child` itself appears as it is: animate its entrance alongside,
+    /// as below, where it scales up from nothing.
     ///
     /// The index counts this container's children, inactive ones
     /// included; [`remove`](Handle::remove) puts a child last, so after
@@ -350,14 +352,17 @@ impl<T: Layoutable> Handle<T> {
     /// for _ in 0..4 {
     ///     scene.add_to(row, Rectangle::new(90.0, 120.0));
     /// }
-    /// let extra = scene.add_to(row, Rectangle::new(90.0, 120.0).active(false));
+    /// let extra = scene.add_to(
+    ///     row,
+    ///     Rectangle::new(90.0, 120.0).scale(0.0).active(false),
+    /// );
     /// scene.compile([
     ///     wait(ms(300)),
-    ///     row.insert(1, extra).over(ms(600)),
+    ///     all([row.insert(1, extra), extra.scale().to(1.0)]).over(ms(600)),
     ///     wait(ms(200)),
     ///     row.move_child(extra, 3).over(ms(600)),
     ///     wait(ms(200)),
-    ///     extra.remove().over(ms(600)),
+    ///     all([extra.remove(), extra.scale().to(0.0)]).over(ms(600)),
     /// ]);
     /// ```
     ///
@@ -404,14 +409,19 @@ impl<T: Layoutable> Handle<T> {
 
 /// Taking an object out of the scene, animated.
 impl<T: Node2d> Handle<T> {
-    /// Take this object out of the scene: in a container it leaves the
-    /// flow at once and stays where it was while its siblings close the
-    /// gap, with this step's timing (Framer's `popLayout`); it scales down to
-    /// nothing meanwhile, then is deactivated with its own scale back, last
-    /// among its siblings. Its ID and data stay, so seeking back before
-    /// the step restores it, and [`insert`](Handle::insert) brings it
-    /// back. See [`set_active`](Handle::set_active) to take it out
-    /// instantly. `.back()` doesn't undo it.
+    /// Take this object out of the scene at the end of this step: in a
+    /// container it leaves the flow at the step's start and stays where it
+    /// was while its siblings close the gap with the step's timing
+    /// (Framer's `popLayout`), then it is deactivated, last among its
+    /// siblings. Its ID and data stay, so seeking back before the step
+    /// restores it, and [`insert`](Handle::insert) brings it back.
+    ///
+    /// It looks as it is until it goes: animate its exit alongside, with
+    /// `all([object.remove(), object.scale().to(0.0)])`. To keep its space
+    /// while it exits and close the gap after, chain them instead:
+    /// `chain([object.scale().to(0.0), object.remove()])`. See
+    /// [`set_active`](Handle::set_active) to take it out instantly.
+    /// `.back()` doesn't undo it.
     #[track_caller]
     pub fn remove<M: Model2d>(self) -> Animation<M> {
         Animation::from_step(super::flip::Structure::Remove {
@@ -848,7 +858,7 @@ mod tests {
     }
 
     #[test]
-    fn insert_makes_room_and_scales_the_child_in() {
+    fn insert_makes_room_and_activates_the_child() {
         let (scene, group, [a, b, extra]) = row_with_extra();
         let linear = motiongfx::prelude::ease::linear;
         let mut compiled = scene.compile([
@@ -860,8 +870,8 @@ mod tests {
             (-15.0, 0.0)
         );
         assert!(!compiled[extra.active()]);
-        // Halfway: the row parts and the child is half scaled in, in its
-        // place from the start.
+        // Halfway: the row parts, and the child is in its place from the
+        // start, as it is.
         assert_eq!(
             drawn_at(&mut compiled, s(3) / 2, a),
             (-22.5, 0.0)
@@ -872,9 +882,8 @@ mod tests {
             (0.0, 0.0)
         );
         assert!(compiled[extra.active()]);
-        assert_eq!(compiled[extra.scale()], 0.5);
-        assert_eq!(drawn_at(&mut compiled, s(2), b), (30.0, 0.0));
         assert_eq!(compiled[extra.scale()], 1.0);
+        assert_eq!(drawn_at(&mut compiled, s(2), b), (30.0, 0.0));
         // Seeking back takes it out again.
         assert_eq!(drawn_at(&mut compiled, s(0), b), (15.0, 0.0));
         assert!(!compiled[extra.active()]);
@@ -913,29 +922,41 @@ mod tests {
             drawn_at(&mut compiled, s(1), extra),
             (-30.0, 0.0)
         );
-        // Out of the flow: held in its box, fading, while `a` and `b`
+        // Out of the flow: held in its box, as it is, while `a` and `b`
         // close up.
         assert_eq!(
             drawn_at(&mut compiled, s(3) / 2, extra),
             (-30.0, 0.0)
         );
-        assert_eq!(compiled[extra.scale()], 0.5);
+        assert_eq!(compiled[extra.scale()], 1.0);
         assert_eq!(drawn_at(&mut compiled, s(3) / 2, a), (-7.5, 0.0));
         assert_eq!(drawn_at(&mut compiled, s(3) / 2, b), (22.5, 0.0));
-        // Gone at the end, with its scale back for its return.
+        // Gone at the end, and back where it is inserted again.
         compiled.sample(s(2) - std::time::Duration::from_nanos(1));
         assert!(compiled[extra.active()]);
-        compiled.sample(s(2));
-        assert_eq!(compiled[extra.scale()], 0.0);
         assert_eq!(drawn_at(&mut compiled, s(3), extra), (30.0, 0.0));
-        assert_eq!(compiled[extra.scale()], 1.0);
         assert_eq!(drawn_at(&mut compiled, s(3), a), (-30.0, 0.0));
-        // Without a return, it ends inactive at its own scale.
-        let (scene, _, [a, ..]) = row_with_extra();
-        let mut compiled = scene.compile([a.remove().over(s(1))]);
-        compiled.sample(s(2));
+    }
+
+    #[test]
+    fn a_removal_waits_for_its_step_to_end() {
+        // Outside a layout too.
+        let mut scene = Scene::new();
+        let dot = scene.add(Rectangle::new(20.0, 20.0));
+        let mut compiled = scene.compile([dot.remove().over(s(1))]);
+        compiled.sample(s(1) / 2);
+        assert!(compiled[dot.active()]);
+        compiled.sample(s(1));
+        assert!(!compiled[dot.active()]);
+        // Chained after an exit, it keeps its space until the exit ends.
+        let (scene, _, [a, b]) = row_of_two();
+        let mut compiled = scene.compile([chain([
+            a.scale().to(0.0).over(s(1)),
+            a.remove().over(s(1)),
+        ])]);
+        assert_eq!(drawn_at(&mut compiled, s(1) / 2, b), (15.0, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(2), b), (0.0, 0.0));
         assert!(!compiled[a.active()]);
-        assert_eq!(compiled[a.scale()], 1.0);
     }
 
     #[test]

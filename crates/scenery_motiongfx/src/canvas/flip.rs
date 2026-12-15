@@ -25,7 +25,7 @@ use crate::animation::{
 use crate::{
     Animation, AnimationError, AnimationErrorKind, CompileContext,
     CompiledScene, Field, Property, Step, Timing, World, WorldObject,
-    chain, lower_change, lower_prepared_change,
+    lower_change, lower_prepared_change,
 };
 
 /// A change of a node's whole layout, animated as FLIP.
@@ -83,8 +83,8 @@ where
 /// applies at the step's start, and the boxes it moves go from their old
 /// places to their new ones with the step's timing.
 pub(super) enum Structure {
-    /// `child` put at `index` among `container`'s children and brought
-    /// in, scaling up from nothing where it lands.
+    /// `child` put at `index` among `container`'s children and
+    /// activated.
     Insert {
         container: NodeId,
         index: usize,
@@ -96,8 +96,8 @@ pub(super) enum Structure {
         child: NodeId,
         index: usize,
     },
-    /// `child` taken out of its container's flow, scaled down where it
-    /// was, then deactivated.
+    /// `child` taken out of its container's flow and held where it was,
+    /// then deactivated at the step's end.
     Remove { child: NodeId },
 }
 
@@ -149,7 +149,7 @@ impl Structure {
                     .canvas_mut()
                     .child_order_mut(container);
                 let arrange = context.children.take();
-                let moves = lower_transition(
+                lower_transition(
                     context,
                     container,
                     timing,
@@ -180,18 +180,7 @@ impl Structure {
                         }
                         switch.ord_all()
                     },
-                );
-                if !entering {
-                    return moves;
-                }
-                // From nothing back to its own scale, about its box's centre.
-                let enter = Animation::from_step_timed(
-                    Scale { id: child, to: 0.0 },
-                    timing.instant(),
                 )
-                .back_with(timing.clone())
-                .lower(context);
-                [moves, enter].ord_all()
             }
             Self::Remove { child } => {
                 let parent = canvas.parent(child).filter(|&parent| {
@@ -199,8 +188,7 @@ impl Structure {
                         .layout(parent)
                         .is_some_and(Layout::is_container)
                 });
-                let mut parts = Vec::with_capacity(2);
-                if let Some(parent) = parent {
+                let held = if let Some(parent) = parent {
                     context
                         .model_mut()
                         .canvas_mut()
@@ -208,7 +196,7 @@ impl Structure {
                     let arrange = context.children.take();
                     // Out of the flow at once, held where it was while
                     // its siblings close the gap.
-                    parts.push(lower_transition(
+                    lower_transition(
                         context,
                         parent,
                         timing,
@@ -222,48 +210,28 @@ impl Structure {
                                 timing,
                             )
                         },
-                    ));
-                }
-                // Scaled down, then deactivated with its own scale back.
-                parts.push(
-                    chain([
-                        Animation::from_step_timed(
-                            Scale { id: child, to: 0.0 },
-                            timing.clone(),
-                        ),
-                        Animation::from_step_timed(
-                            Leave { child, parent },
-                            timing.instant(),
-                        ),
-                    ])
-                    .back_with(timing.instant())
-                    .lower(context),
-                );
-                parts.ord_all()
+                    )
+                } else {
+                    // Outside a layout there is no box to hold; a shift
+                    // that stays unset still spans the step.
+                    Shifts {
+                        nodes: [child].into(),
+                        records: [OnceLock::new()].into(),
+                        members: vec![0],
+                        mode: Mode::Pin,
+                    }
+                    .lower(context, timing)
+                };
+                // Shown until the step ends, whatever animates it
+                // meanwhile; then gone.
+                [
+                    held,
+                    Leave { child, parent }
+                        .lower(context, &timing.instant()),
+                ]
+                .ord_chain()
             }
         }
-    }
-}
-
-/// A node's scale changing to `to`.
-struct Scale {
-    id: NodeId,
-    to: f64,
-}
-
-impl<M: Model2d> Step<M> for Scale {
-    fn lower(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        let to = self.to;
-        lower_change(
-            context,
-            super::node::fields::scale::Marker::property(self.id),
-            move |_: &f64| to,
-            timing,
-        )
     }
 }
 
@@ -281,8 +249,6 @@ impl<M: Model2d> Step<M> for Leave {
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        // Only the scale returns; the rest is the removal itself.
-        let returns = context.returns.take();
         let child = self.child;
         let mut parts = vec![lower_change(
             context,
@@ -312,7 +278,6 @@ impl<M: Model2d> Step<M> for Leave {
                 timing,
             ));
         }
-        context.returns = returns;
         parts.ord_all()
     }
 }
@@ -359,7 +324,7 @@ fn layout_property(id: NodeId) -> Property<NodeId, Layout, Layout> {
 /// box it moves from its old place to its new one with `timing`. With
 /// `arrange`, the moves of `id`'s children are combined by it, in child
 /// order; the other nodes move from the start. A `pinned` node stays in
-/// its old box, with no move.
+/// its old box for `timing`, with no move.
 fn lower_transition<M: Model2d>(
     context: &mut CompileContext<'_, M>,
     id: NodeId,
@@ -389,7 +354,7 @@ fn lower_transition<M: Model2d>(
         nodes: nodes.clone(),
         records: records.clone(),
         members: (0..nodes.len()).collect(),
-        hold: true,
+        mode: Mode::Hold,
     }
     .lower(context, &timing.instant());
     let mut at_start: Vec<usize> = (0..nodes.len())
@@ -432,7 +397,7 @@ fn lower_transition<M: Model2d>(
                         nodes: nodes.clone(),
                         records: records.clone(),
                         members,
-                        hold: false,
+                        mode: Mode::Move,
                     },
                     timing.clone(),
                 )
@@ -448,10 +413,23 @@ fn lower_transition<M: Model2d>(
             nodes: nodes.clone(),
             records: records.clone(),
             members: at_start,
-            hold: false,
+            mode: Mode::Move,
         }
         .lower(context, timing),
     );
+    if let Some(index) =
+        nodes.iter().position(|&node| Some(node) == pinned)
+    {
+        moves.push(
+            Shifts {
+                nodes: nodes.clone(),
+                records: records.clone(),
+                members: vec![index],
+                mode: Mode::Pin,
+            }
+            .lower(context, timing),
+        );
+    }
     parts.push([holds, moves.ord_all()].ord_chain());
     let cue = context.register_event(
         Arc::new(TransitionStart { nodes, records }),
@@ -473,9 +451,8 @@ fn lower_transition<M: Model2d>(
 /// move starts from.
 type Records = Arc<[OnceLock<LayoutShift>]>;
 
-/// Some of a transition's nodes, by their indices in its records: with
-/// `hold`, jumping to their old boxes; otherwise, moving from there
-/// towards their laid-out boxes, wherever layout puts them meanwhile.
+/// Some of a transition's nodes, by their indices in its records, each
+/// changing its shift as `mode` says.
 ///
 /// The boxes are read from the records as they are sampled, since the
 /// records are filled after baking; core reads a prepared path's ends
@@ -485,7 +462,20 @@ struct Shifts {
     nodes: Arc<[NodeId]>,
     records: Records,
     members: Vec<usize>,
-    hold: bool,
+    mode: Mode,
+}
+
+/// What a [`Shifts`] does to its nodes.
+#[derive(Clone, Copy)]
+enum Mode {
+    /// Jump to their old boxes: instant, at a transition's start.
+    Hold,
+    /// Stay in their old boxes for the change's length, as a removed node
+    /// does until it is deactivated.
+    Pin,
+    /// Move from their old boxes towards their laid-out ones, wherever
+    /// layout puts them meanwhile.
+    Move,
 }
 
 impl<M: Model2d> Step<M> for Shifts {
@@ -498,7 +488,7 @@ impl<M: Model2d> Step<M> for Shifts {
             .iter()
             .map(|&index| {
                 let records = self.records.clone();
-                let hold = self.hold;
+                let mode = self.mode;
                 lower_prepared_change(
                     context,
                     shift::Marker::property(self.nodes[index]),
@@ -510,20 +500,19 @@ impl<M: Model2d> Step<M> for Shifts {
                             else {
                                 return LayoutShift::NONE;
                             };
-                            if hold {
+                            match mode {
                                 // Before the hold, what it replaces.
-                                if progress > 0.0 {
-                                    old
-                                } else {
+                                Mode::Hold if progress == 0.0 => {
                                     before
                                 }
-                            } else if progress == 1.0 {
-                                LayoutShift::NONE
-                            } else {
-                                LayoutShift {
+                                Mode::Hold | Mode::Pin => old,
+                                Mode::Move if progress == 1.0 => {
+                                    LayoutShift::NONE
+                                }
+                                Mode::Move => LayoutShift {
                                     progress: f64::from(progress),
                                     ..old
-                                }
+                                },
                             }
                         })
                     },

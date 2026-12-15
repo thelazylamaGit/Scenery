@@ -330,29 +330,38 @@ scene and adds a move.
   and `remove` keep it up to date. cephal (like Taffy) has no CSS
   `order`, and integer `order` values couldn't express "move this one
   to index 3" as one value per node anyway.
+- **Unopinionated.** The steps change the children and move the boxes;
+  they don't animate the node itself. Its entrance or exit is an
+  ordinary animation beside it, and `chain` or `all` chooses Framer's
+  modes: `all([extra.remove(), extra.scale().to(0.0)])` is `popLayout`
+  (it exits while the others close up), `chain([extra.scale().to(0.0),
+  extra.remove()])` is `sync` (it keeps its space until it has exited),
+  and `wait` is a `chain` of a removal and an insert. So there is no
+  `.enter(..)`, `.exit(..)` or `.keep_space()`, and no reset to undo:
+  a scene's own helpers (the example's `Pop` trait, an extension trait
+  on `Handle<T>`) package the looks it wants. A first version scaled
+  nodes in and out itself; that was an opinion in the step, and hid
+  what changed.
 - **`insert`** switches the order, `active` and `absolute` off at the
   start; the child has no old box (the plan finds it not shown), so it
-  appears in its place and scales up from nothing to its own scale
-  (about its box's centre) with the step's timing, as Motion Canvas's
-  `insert` does. The child must already be the
-  container's child (`scene.add_to(group, card.active(false))`);
-  compiling reports another node. Between containers (`layoutId`) is
-  not built.
+  appears in its place as it is. It must already be the container's
+  child (`scene.add_to(group, card.active(false))`); compiling reports
+  another node. Between containers (`layoutId`) is not built.
 - **`move_child`** switches the order only.
 - **`remove`** (`popLayout`) makes the child `absolute` at the start,
   a new item setting (CSS's `position: absolute`, through cephal), so its
-  siblings close up; it is pinned in its old box (a hold and no move)
-  while it scales down to nothing, then deactivated with its scale,
-  `absolute` and shift reset and moved last. Outside a container it only
-  scales down and
-  deactivates.
+  siblings close up; it is pinned in its old box for the step's timing
+  (a hold, then a pin instead of a move), then deactivated at the
+  step's end, with `absolute` and its shift reset, and moved last. Its
+  length is how long it stays: a step has a start and an end, and a
+  removal needs both (out of the flow, then gone). Outside a container
+  it only waits out its timing and deactivates.
 - **Indices** count the container's children, inactive ones included,
   as Motion Canvas's do; since a removed child goes last, after
   removals they count the children shown. An index past the end is last.
 - **`.back()`** doesn't undo a structural step: its return would be the
   opposite step (a removal for an insert), with an exit of its own.
-- Not yet: `.keep_space()`, `.enter(..)` and `.exit(..)` (the scale is
-  fixed), and between containers.
+- Not yet: between containers.
 
 Then, in order: `Rectangle::auto`, and an accordion with wrapping text.
 
@@ -638,6 +647,9 @@ Separate timing for position and size inside one move is possible here
 leave it out until an example needs it.
 
 ### Removal
+
+As built, the exit is an animation beside the removal (see
+"Structural steps as built"); the design below is kept as written.
 
 `extra.remove()` follows `AnimatePresence`'s `popLayout` by default:
 

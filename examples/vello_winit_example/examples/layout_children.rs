@@ -10,6 +10,9 @@
 //!   move left to make room.
 //! - **Remove.** The blue card leaves the row at once and shrinks where it
 //!   was while the others close up; then the gap narrows again.
+//!
+//! `insert` and `remove` change only the row; how the card enters and
+//! leaves is the scene's own, here a `Pop` trait every object gets.
 
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::canvas::Object;
@@ -26,6 +29,33 @@ const PALETTE: [Color; 4] = [
     Color::from_rgb8(166, 227, 161),
 ];
 
+/// Entrances and exits that scale an object in and out about its centre:
+/// a trait of this scene's own, implemented for every handle.
+trait Pop {
+    /// Insert into `container` at `index`, scaling up from nothing.
+    fn pop_into<G: Layoutable>(
+        self,
+        container: Handle<G>,
+        index: usize,
+    ) -> Animation;
+    /// Remove, scaling down to nothing while the others close up.
+    fn pop_out(self) -> Animation;
+}
+
+impl<T: Node2d> Pop for Handle<T> {
+    fn pop_into<G: Layoutable>(
+        self,
+        container: Handle<G>,
+        index: usize,
+    ) -> Animation {
+        all([container.insert(index, self), self.scale().to(1.0)])
+    }
+
+    fn pop_out(self) -> Animation {
+        all([self.remove(), self.scale().to(0.0)])
+    }
+}
+
 fn card(fill: Color) -> Object<Rectangle> {
     Rectangle::new(90.0, 120.0).radius(12.0).fill(fill)
 }
@@ -41,17 +71,18 @@ fn build_animation() -> CompiledScene {
         scene.add_to(group, card(fill));
     }
     // In the row from the start, but out of the scene until inserted.
-    let extra = scene.add_to(group, card(BLUE).active(false));
+    let extra =
+        scene.add_to(group, card(BLUE).scale(0.0).active(false));
 
     scene.compile([
         wait(ms(300)),
-        group.insert(1, extra).over(ms(600)),
+        extra.pop_into(group, 1).over(ms(600)),
         wait(ms(200)),
         group.layout().gap().to(56.0).over(ms(600)),
         wait(ms(200)),
         group.move_child(extra, 3).over(ms(600)),
         wait(ms(200)),
-        extra.remove().over(ms(600)),
+        extra.pop_out().over(ms(600)),
         group.layout().gap().to(20.0).over(ms(600)),
         wait(ms(400)),
     ])
