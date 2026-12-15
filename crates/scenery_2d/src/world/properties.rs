@@ -80,6 +80,10 @@ impl World {
     ) -> Option<&mut bool> {
         let row = self.row(id.into())?;
         self.nodes.activated(row);
+        // Conservative, as `activated` is: the parent's layout runs again
+        // even if the value isn't changed.
+        #[cfg(feature = "layout")]
+        self.layout.children_changed(self.tree.parent(row));
         Some(&mut self.nodes.active[row as usize])
     }
 
@@ -107,6 +111,8 @@ impl World {
         if mem::replace(&mut self.nodes.active[row as usize], active)
             != active
         {
+            #[cfg(feature = "layout")]
+            self.layout.children_changed(self.tree.parent(row));
             if active {
                 self.nodes.activated(row);
             } else {

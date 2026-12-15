@@ -21,6 +21,10 @@ pub(super) struct Nodes {
     pub draws: Vec<Draws>,
     /// The transform relative to the parent, as written.
     pub local: Vec<Transform>,
+    /// Where layout places the node, added to `local`'s position: zero
+    /// outside a layout.
+    #[cfg(feature = "layout")]
+    pub layout_offset: Vec<kurbo::Vec2>,
     /// The opacity relative to the parent, as written.
     pub opacity: Vec<f64>,
     /// Whether the node, and so its subtree, is active: drawn and kept
@@ -63,6 +67,8 @@ impl Nodes {
         let row = self.draws.len() as u32;
         self.draws.push(draws);
         self.local.push(local);
+        #[cfg(feature = "layout")]
+        self.layout_offset.push(kurbo::Vec2::ZERO);
         self.opacity.push(opacity);
         self.active.push(active);
         self.world.push(Affine::IDENTITY);
@@ -107,6 +113,8 @@ impl Nodes {
         self.moved.swap_remove(row, last);
         self.draws.swap_remove(r);
         self.local.swap_remove(r);
+        #[cfg(feature = "layout")]
+        self.layout_offset.swap_remove(r);
         self.opacity.swap_remove(r);
         self.active.swap_remove(r);
         self.world.swap_remove(r);
@@ -208,11 +216,25 @@ impl Nodes {
             let p = tree.row_of(parent) as usize;
             self.total_opacity[r] =
                 self.total_opacity[p] * self.opacity[r];
-            self.world[r] = self.world[p] * self.local[r].affine();
+            self.world[r] = self.world[p] * self.local(r).affine();
         } else {
             self.total_opacity[r] = self.opacity[r];
             // Not `IDENTITY * local`, which can turn -0.0 into 0.0.
-            self.world[r] = self.local[r].affine();
+            self.world[r] = self.local(r).affine();
         }
+    }
+
+    /// Row `r`'s transform relative to its parent, its layout offset
+    /// added: the offset is a translation applied before `local`, so it
+    /// adds to the position exactly.
+    #[inline(always)]
+    fn local(&self, r: usize) -> Transform {
+        #[cfg(feature = "layout")]
+        if self.layout_offset[r] != kurbo::Vec2::ZERO {
+            let mut local = self.local[r];
+            local.position += self.layout_offset[r];
+            return local;
+        }
+        self.local[r]
     }
 }

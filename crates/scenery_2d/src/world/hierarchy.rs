@@ -35,6 +35,12 @@ impl World {
                 "moving {id:?} under {parent:?} would make it its own ancestor"
             );
         }
+        #[cfg(feature = "layout")]
+        {
+            self.layout.children_changed(self.tree.parent(row));
+            self.layout
+                .children_changed(parent.map(|parent| parent.index));
+        }
         self.tree.set_parent(row, parent.map(|parent| parent.index));
         self.nodes.touch(row);
     }
@@ -47,6 +53,8 @@ impl World {
     #[track_caller]
     pub fn raise(&mut self, id: impl Into<NodeId>) {
         let row = self.existing_row(id.into(), "raising");
+        #[cfg(feature = "layout")]
+        self.layout.children_changed(self.tree.parent(row));
         self.tree.raise(row);
         // The order changed but no transform: changed, not moved.
         self.nodes.changed = true;

@@ -1,6 +1,8 @@
 # Canvas layout and layout animation
 
-Status: **proposed, phase 14, not started.** This is the design record for
+Status: **phase 14, step 1 done** (static flex layout in `scenery_2d`
+behind its `layout` feature; see "Step 1 as built"); animation not
+started. This is the design record for
 layout in `scenery_2d` and its animation in `scenery_motiongfx`. Where it
 differs from [scenery-plan.md](scenery-plan.md), this document wins. All
 Scenery code below is proposed API unless marked as existing.
@@ -65,15 +67,39 @@ host-owned tree through traits. cephal is chosen because:
 Risks: version 0.2 and one maintainer, contained by keeping cephal out of
 `scenery_2d`'s public API.
 
+### Driven through its traits, without a mirror
+
+Decided: `scenery_2d` implements cephal's `LayoutTree`, `CacheAccess` and
+`Incremental` over the node table, so there is one tree, results land in
+our columns, and text is measured from our `Text` directly. A mirror (a
+`cephal::Tree` of the laid-out nodes) was the alternative: less code,
+since cephal's own tree does the bookkeeping, but a second copy of the
+structure to keep in sync and results to copy out. zgui drives cephal
+the same way over its box tree, as `scenery_ui` would over its document.
+
+cephal's scheduler, layout entry points and `StyleTable` are public. Two
+things its own `Tree` does privately are done simply here:
+
+- **What a style edit invalidates.** cephal's tree marks only the parent
+  for placement-only edits (`flex-grow`, `align-self`); the adapter marks
+  the node and its parent for every edit, which is always correct and
+  costs a little more work. Ask cephal to make the classification public
+  (and the per-node query bits), then use it.
+- **Change tracking:** the adapter compares each stored result with the
+  new one as it is written.
+
+Correctness is tested against cephal's own `Tree`: random edits applied
+to both must give equal layouts.
+
 The current tree fits cephal's traits without reshaping storage:
 
 | cephal needs | `scenery_2d` today | Work |
 | --- | --- | --- |
 | Stable node IDs | Generational slots (rows move, slots don't) | None: slots are `NodeId`s |
 | Parent, children | Parent per row; children linked by slot, in order | None |
-| `child_count`, `child_at(i)` | O(n) walks of the list | A count in `Links`, or a children array per laid-out parent rebuilt when the tree is stale |
+| `child_count`, `child_at(i)` | O(n) walks of the list | None: cephal's own `child_at` walks its list too |
 | Style, cache, flags per node | Nothing | A sparse set for laid-out nodes, as box shadows have |
-| Insert at an index | `append` and `raise` only | An `insert_before` on the list |
+| Insert at an index | `append` and `raise` only | An `insert_before` on the list (step 3, for `insert`) |
 | y-down, top-left boxes | y-up, shapes placed by their centre | Conversion in the adapter |
 
 cephal works in `f32`; the adapter converts. Its owned `Tree` rounds to
@@ -99,6 +125,43 @@ world = parent_world × layout_offset × local
   stretches, layout writes the size it draws at. `scale()` stays visual.
 - Translation folds into the multiply: `parent × T(o) × L` is `parent × L`
   with `o` added to `L`'s translation.
+
+## Step 1 as built
+
+`World::set_layout(id, Layout)` gives a node a layout; a layout with a
+direction makes it a container. `layout_offset` and `laid_out_size`
+read the results after `update`. The adapter is
+`crates/scenery_2d/src/layout/engine.rs`; the settle-in-step-1 questions
+below were settled as recommended, except where this list says
+otherwise.
+
+- **A pass** runs in `update`, after texts are shaped and before
+  transforms propagate, when a layout was set, a container's children
+  changed (added, removed, reparented, raised, activated or deactivated),
+  or any object's data was written since `clear_changes`. It rebuilds
+  membership and compares each member's layout and preferred size with
+  what its style was built from, so it costs a walk of the laid-out
+  nodes; cephal then recomputes only the containers marked. Narrowing the
+  walk to the rows written is for M7 to decide.
+- **Every style edit marks the node and its parent** (cephal's `Own`
+  case), until cephal exposes its narrower classification.
+- **`active_mut` marks the parent's layout** whenever it is called, as
+  it marks the node activated: a timeline writing activity every frame
+  re-runs that container, whose children answer from cache.
+- **Sizes:** rectangles are drawn at the used size, circles at the
+  largest radius that fits; texts ask for their shaped size and aren't
+  wrapped by layout yet. Groups take their children's size. Paths,
+  lines, triangles, chevrons and cameras are empty boxes at their
+  origin.
+- **Roots** (containers no container places) are laid out at
+  max-content with their origin where their position puts it: a
+  rectangle's anchor, a text's alignment point, otherwise the box's
+  centre.
+- **Not yet:** grid, `min`/`max`/`basis`, absolute items, text wrapping,
+  `Rectangle::auto`, and inserting at an index.
+- **Tests** compare incremental passes after random edits with cephal's
+  own `Tree` laid out cold from the same structure, and painting with a
+  hand-placed world.
 
 ## Costs
 

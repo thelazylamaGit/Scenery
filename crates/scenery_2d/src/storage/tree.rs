@@ -158,6 +158,31 @@ impl Tree {
         self.set_parent(row, self.parent(row));
     }
 
+    /// The first child of the node in `slot`, if it has any.
+    #[cfg(feature = "layout")]
+    #[inline]
+    pub fn first_child(&self, slot: u32) -> Option<u32> {
+        some(self.links[slot as usize].children.first)
+    }
+
+    /// The node after the one in `slot` among its siblings, if any.
+    #[cfg(feature = "layout")]
+    #[inline]
+    pub fn next_sibling(&self, slot: u32) -> Option<u32> {
+        some(self.links[slot as usize].next)
+    }
+
+    /// The children of the node in `slot`, first to last, by slot.
+    #[cfg(feature = "layout")]
+    pub fn children(
+        &self,
+        slot: u32,
+    ) -> impl Iterator<Item = u32> + '_ {
+        core::iter::successors(self.first_child(slot), |&child| {
+            self.next_sibling(child)
+        })
+    }
+
     /// Whether the node in `row` has children.
     #[cfg(test)]
     pub fn has_children(&self, row: u32) -> bool {
@@ -288,6 +313,13 @@ impl Tree {
             next => self.links[next as usize].previous = previous,
         }
     }
+}
+
+/// `slot`, unless it is [`NONE`].
+#[cfg(feature = "layout")]
+#[inline]
+fn some(slot: u32) -> Option<u32> {
+    (slot != NONE).then_some(slot)
 }
 
 /// Pushes the nodes of `list` so they pop first to last.

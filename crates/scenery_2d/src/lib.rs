@@ -32,6 +32,8 @@ mod clip;
 mod geometry;
 mod insert;
 mod kinds;
+#[cfg(feature = "layout")]
+mod layout;
 mod paint;
 mod storage;
 mod transform;
@@ -43,6 +45,8 @@ pub use kinds::{
     Camera, Chevron, Circle, Group, Kind, Line, Path, Rectangle,
     Selection, Text, Tip, TipShape, Triangle, Trim, anchor,
 };
+#[cfg(feature = "layout")]
+pub use layout::{Align, Direction, Justify, Layout};
 pub use paint::Painter;
 /// The box shadow type [`World::set_shadows`] takes, from
 /// `scenery_render`.

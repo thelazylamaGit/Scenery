@@ -5,7 +5,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Flex layout of subtrees through cephal; see docs/layout.md.
+layout = ["dep:cephal"]
+
 [dependencies]
+cephal = { workspace = true, optional = true, features = ["flex"] }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 scenery_render = { workspace = true }

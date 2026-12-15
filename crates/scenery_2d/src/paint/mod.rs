@@ -142,13 +142,26 @@ impl Painter {
         let base =
             object.parent.map_or(screen, |parent| screen * *parent);
         let local = object.local;
+        // Layout's offset adds to the position, as `update` adds it.
+        #[cfg(feature = "layout")]
+        let placed;
+        #[cfg(feature = "layout")]
+        let local = if object.offset == kurbo::Vec2::ZERO {
+            local
+        } else {
+            placed = crate::Transform {
+                position: local.position + object.offset,
+                ..*local
+            };
+            &placed
+        };
         let opacity = object.opacity;
         match object.draws {
             // Groups and cameras aren't in `drawn`.
             Draws::Nothing | Draws::Camera => {}
             Draws::Rectangle(at) => shapes::rectangle(
                 sink,
-                kinds.rectangles.get(at),
+                &laid_out(kinds.rectangles.get(at), object),
                 base,
                 local,
                 opacity,
@@ -158,7 +171,7 @@ impl Painter {
             // `update` composed these objects' transforms already.
             Draws::Circle(at) => shapes::circle(
                 sink,
-                kinds.circles.get(at),
+                &laid_out(kinds.circles.get(at), object),
                 screen * *object.world,
                 opacity,
                 object.gradient,
@@ -202,6 +215,67 @@ impl Painter {
                 local,
                 opacity,
             ),
+        }
+    }
+}
+
+/// A shape at the size layout gave it, borrowed as it is when layout
+/// didn't resize it.
+#[cfg(feature = "layout")]
+#[inline(always)]
+fn laid_out<'a, T: Resized>(
+    shape: &'a T,
+    object: &Drawn<'_>,
+) -> std::borrow::Cow<'a, T> {
+    use std::borrow::Cow;
+    match object.size {
+        Some(size) if !shape.has_size(size) => {
+            Cow::Owned(shape.resized(size))
+        }
+        _ => Cow::Borrowed(shape),
+    }
+}
+
+/// Without layout, every shape is drawn as written.
+#[cfg(not(feature = "layout"))]
+#[inline(always)]
+fn laid_out<'a, T: Clone>(
+    shape: &'a T,
+    _: &Drawn<'_>,
+) -> std::borrow::Cow<'a, T> {
+    std::borrow::Cow::Borrowed(shape)
+}
+
+/// A shape layout can resize.
+#[cfg(feature = "layout")]
+trait Resized: Clone {
+    fn has_size(&self, size: kurbo::Size) -> bool;
+    fn resized(&self, size: kurbo::Size) -> Self;
+}
+
+#[cfg(feature = "layout")]
+impl Resized for crate::Rectangle {
+    fn has_size(&self, size: kurbo::Size) -> bool {
+        self.size == size
+    }
+    fn resized(&self, size: kurbo::Size) -> Self {
+        Self {
+            size,
+            ..self.clone()
+        }
+    }
+}
+
+/// A circle fits the smaller side of its box.
+#[cfg(feature = "layout")]
+impl Resized for crate::Circle {
+    fn has_size(&self, size: kurbo::Size) -> bool {
+        self.radius * 2.0 == size.width.min(size.height)
+    }
+    fn resized(&self, size: kurbo::Size) -> Self {
+        Self {
+            radius: size.width.min(size.height) / 2.0,
+            ..self.clone()
         }
     }
 }

@@ -6,6 +6,8 @@
 //! computed values and change tracking; `view` the camera and background.
 
 mod hierarchy;
+#[cfg(feature = "layout")]
+mod layout;
 mod nodes;
 mod properties;
 mod update;
@@ -104,6 +106,9 @@ pub struct World {
     /// Whether a text may need laying out again: one was added or
     /// written, or fonts were registered.
     texts_stale: bool,
+    /// The layouts set on nodes, and the nodes laid out.
+    #[cfg(feature = "layout")]
+    layout: crate::layout::LayoutState,
 }
 
 impl Default for World {
@@ -123,6 +128,8 @@ impl Default for World {
             view_changed: false,
             fonts: None,
             texts_stale: false,
+            #[cfg(feature = "layout")]
+            layout: crate::layout::LayoutState::default(),
         }
     }
 }
@@ -145,6 +152,12 @@ pub(crate) struct Drawn<'w> {
     pub gradient: Option<&'w Gradient>,
     /// Its box shadows, if it has been given any.
     pub shadows: Option<&'w [Shadow]>,
+    /// Where layout placed it, added to `local`'s position.
+    #[cfg(feature = "layout")]
+    pub offset: kurbo::Vec2,
+    /// The size layout gave it, while it is in a layout.
+    #[cfg(feature = "layout")]
+    pub size: Option<kurbo::Size>,
 }
 
 /// A clipped or masked node's subtree as a stretch of the drawing order,
@@ -243,6 +256,8 @@ impl World {
             parent.index
         });
         let (index, generation, _) = self.tree.insert(parent);
+        #[cfg(feature = "layout")]
+        self.layout.children_changed(parent);
         let draws = K::store(&mut self.kinds, index, object);
         self.texts_stale |= K::SHAPED;
         self.nodes.push(draws, transform, opacity, active);
@@ -263,6 +278,8 @@ impl World {
         let Some(row) = self.row(id.into()) else {
             return false;
         };
+        #[cfg(feature = "layout")]
+        self.layout.children_changed(self.tree.parent(row));
         let mut doomed = std::mem::take(&mut self.nodes.rows);
         self.tree.subtree(row, &mut doomed);
         // By slot, since removing a row moves another into it; backwards,
@@ -290,6 +307,8 @@ impl World {
         if !self.fixed_strokes.is_empty() {
             self.fixed_strokes.remove(slot);
         }
+        #[cfg(feature = "layout")]
+        self.layout.remove(slot);
         if let Some((node, draws)) =
             self.kinds.remove(self.nodes.draws[row as usize])
         {
@@ -360,6 +379,8 @@ impl World {
         // Without gradients or shadows, nothing needs each object's slot.
         let sparse =
             !self.gradients.is_empty() || !self.shadows.is_empty();
+        #[cfg(feature = "layout")]
+        let laid_out = !self.layout.entries.is_empty();
         nodes.drawn.iter().map(move |&row| {
             let r = row as usize;
             let (gradient, shadows) = if sparse {
@@ -373,6 +394,15 @@ impl World {
             } else {
                 (None, None)
             };
+            #[cfg(feature = "layout")]
+            let size = if laid_out {
+                self.layout
+                    .entries
+                    .get(self.tree.slot(row))
+                    .and_then(|entry| entry.used)
+            } else {
+                None
+            };
             Drawn {
                 draws: nodes.draws[r],
                 parent: self.tree.parent(row).map(|parent| {
@@ -384,6 +414,10 @@ impl World {
                 position: self.tree.position(row),
                 gradient,
                 shadows,
+                #[cfg(feature = "layout")]
+                offset: nodes.layout_offset[r],
+                #[cfg(feature = "layout")]
+                size,
             }
         })
     }
