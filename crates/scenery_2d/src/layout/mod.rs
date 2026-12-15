@@ -18,7 +18,34 @@ mod engine;
 pub(crate) use engine::style;
 pub(crate) use engine::{Inputs, LayoutState};
 
-use kurbo::Insets;
+use kurbo::{Insets, Vec2};
+
+/// How far a laid-out node is drawn from the box layout gave it: an
+/// offset from its place, and a change to its size. A layout transition
+/// sets a node's shift to its old box minus its new one and animates it
+/// to zero (FLIP), so the node moves from where it was while layout
+/// already places it where it is going.
+///
+/// The shift doesn't change layout: siblings are placed as if it were
+/// zero, and writing it lays out nothing again. Set one with
+/// [`World::layout_shift_mut`](crate::World::layout_shift_mut).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LayoutShift {
+    /// Added to the node's place, in its parent's frame; y up, as
+    /// positions are.
+    pub offset: Vec2,
+    /// Added to the size layout gave the node, as width and height, for
+    /// kinds drawn at that size.
+    pub size: Vec2,
+}
+
+impl LayoutShift {
+    /// No shift: the node is drawn in its box.
+    pub const ZERO: Self = Self {
+        offset: Vec2::ZERO,
+        size: Vec2::ZERO,
+    };
+}
 
 /// How a node lays out its children, and how it sits in its parent's
 /// layout: CSS's flexbox properties, with CSS's defaults.

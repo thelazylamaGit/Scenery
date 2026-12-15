@@ -46,7 +46,7 @@ pub use kinds::{
     Selection, Text, Tip, TipShape, Triangle, Trim, anchor,
 };
 #[cfg(feature = "layout")]
-pub use layout::{Align, Direction, Justify, Layout};
+pub use layout::{Align, Direction, Justify, Layout, LayoutShift};
 pub use paint::Painter;
 /// The box shadow type [`World::set_shadows`] takes, from
 /// `scenery_render`.

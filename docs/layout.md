@@ -207,7 +207,8 @@ for such containers is possible inside the adapter if a scene needs it.
 - **`.layout().to(layout)` is interim** until step 3: the numbers (gap,
   padding, grow, shrink) interpolate and direction, wrapping and
   alignment switch halfway, as CSS switches values it can't blend. Step 3
-  turns it into a FLIP transition. `.set(..)` switches at once.
+  turns it into a FLIP transition (see "Step 3: how FLIP is built").
+  `.set(..)` switches at once.
 - **A layout following a source** is written whole each frame, so
   inline setters after it are overwritten; give those values sources of
   their own.
@@ -216,6 +217,68 @@ for such containers is possible inside the adapter if a scene needs it.
   follow yet ("Where layout sits among bindings", below).
 - Not yet: `Rectangle::auto()`, `insert`, `move_child`, `remove`,
   `.children(..)`, `.enter`, `.exit` (step 3).
+
+## Step 3: how FLIP is built
+
+The foundation is in `scenery_2d`: a node's `LayoutShift` (an offset and
+a size change) drawn on top of the box layout gives it. Writing a shift
+lays nothing out again; it moves the node's drawn place and, for kinds
+drawn at their laid-out size, its size. Siblings are placed as if it were
+zero.
+
+The rest is in `scenery_motiongfx`, in three parts.
+
+**A transition step.** `group.layout().to(column)` lowers to:
+
+- a switch of the layout at the step's start (a zero-length change);
+- one change of each laid-out node's shift under the container's layout
+  root, with the step's timing.
+
+The shift's values aren't known while lowering or baking. Core resolves
+start values one field at a time, and a box depends on every sibling's
+inputs at that moment. So each shift change follows a path prepared when
+it bakes (`lower_prepared_change`), reading its start box from a record
+that the plan below fills: `record × (1 − progress)`. Springs, easing,
+`flow`, `.interrupt()` and the step's cue come from core as they are.
+The record is shared and read lock-free (one `OnceLock` per transition).
+
+**A plan after baking**, like `plan_source`'s, in time order of the
+transitions' cues. For each start time `t`:
+
+1. Sample at just before `t`, then `update`: each node's drawn box
+   (place plus shift) before the change, including any shift still
+   running from an earlier transition. That is the interruption rule:
+   start from the box reached.
+2. Sample at `t`, then `update`: the new boxes. The new shift changes
+   start here, and their records are still empty, so they read zero.
+3. Fill each record with the old box minus the new one.
+
+All transitions starting at `t` share the two samples. A transition at
+time zero has no "before" and applies at once, as on the web, where a
+first render doesn't animate.
+
+**Compile cost:** two samples and two layout passes per distinct start
+time. **Runtime cost:** one shift change per laid-out node under the
+root (zero records cost an evaluation and draw nothing), and no extra
+layout.
+
+Plumbing: `CompileContext` collects plans from lowering, and
+`try_compile` runs them with `Scene`'s own.
+
+Then, in order: `insert`, `move_child` and `remove` (structural fields
+with the same transition); `.children(..)` handing the shift changes to
+`flow`; `Rectangle::auto`; an accordion with wrapping text; and the
+example.
+
+Estimated size:
+
+- the transition, records and plan: one new file, `canvas/flip.rs`, of
+  about 350 lines;
+- about 80 lines in `canvas/layout.rs` and 40 in `scene.rs` and
+  `animation.rs`;
+- tests of about 250 lines;
+- structural steps and `.children(..)`: another 300 to 400 lines across
+  `canvas/flip.rs` and `canvas/node.rs`.
 
 ## Costs
 

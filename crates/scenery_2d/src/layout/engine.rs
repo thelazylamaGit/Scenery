@@ -25,7 +25,7 @@ use cephal::{
 use kurbo::{Size, Vec2};
 use scenery_text::TextAlign;
 
-use super::{Align, Direction, Justify, Layout};
+use super::{Align, Direction, Justify, Layout, LayoutShift};
 use crate::kinds::{Draws, Kinds};
 use crate::storage::{NodeSet, Tree};
 
@@ -40,6 +40,11 @@ pub(crate) struct LaidOut {
     pub explicit: bool,
     /// The size layout gave the node, while it is in a layout.
     pub used: Option<Size>,
+    /// Where layout placed the node, before its shift: the offset from
+    /// its parent's origin.
+    placed: Vec2,
+    /// How far the node is drawn from its box.
+    pub shift: LayoutShift,
     /// Whether the node is in a layout: a container, or a container's
     /// child.
     member: bool,
@@ -75,6 +80,7 @@ impl core::fmt::Debug for LaidOut {
             .field("layout", &self.layout)
             .field("explicit", &self.explicit)
             .field("used", &self.used)
+            .field("shift", &self.shift)
             .finish_non_exhaustive()
     }
 }
@@ -85,6 +91,8 @@ impl LaidOut {
             layout,
             explicit,
             used: None,
+            placed: Vec2::ZERO,
+            shift: LayoutShift::ZERO,
             member: false,
             container: false,
             in_container: false,
@@ -116,6 +124,8 @@ pub(crate) struct LayoutState {
     /// Children of containers whose activity may have been written
     /// (slot, generation), with the value before.
     activity: Vec<(u32, u32, bool)>,
+    /// Nodes whose shift was written.
+    shifted: Vec<u32>,
     /// Counts passes; also cephal's cache generation.
     pass: u32,
     /// Scratch, kept for its allocations.
@@ -147,6 +157,7 @@ impl Clone for LayoutState {
             joined: self.joined.clone(),
             structure: self.structure.clone(),
             activity: self.activity.clone(),
+            shifted: self.shifted.clone(),
             pass: self.pass,
             scratch: Scratch::default(),
         }
@@ -200,6 +211,19 @@ impl LayoutState {
             self.entries.get_mut(slot).expect("just inserted");
         entry.explicit = true;
         &mut entry.layout
+    }
+
+    /// The shift of the node in `slot`, mutably, for the next pass, which
+    /// draws it; given an entry first if it had none, which the pass drops
+    /// again if the node isn't in a layout.
+    pub fn shift_mut(&mut self, slot: u32) -> &mut LayoutShift {
+        if self.entries.get(slot).is_none() {
+            self.entries
+                .insert(slot, LaidOut::new(Layout::new(), false));
+            self.written.push(slot);
+        }
+        self.shifted.push(slot);
+        &mut self.entries.get_mut(slot).expect("just inserted").shift
     }
 
     /// Records that the node in `slot`'s own data was written, in case
@@ -292,7 +316,8 @@ impl LayoutState {
     pub fn is_due(&self) -> bool {
         !(self.written.is_empty()
             && self.structure.is_empty()
-            && self.activity.is_empty())
+            && self.activity.is_empty()
+            && self.shifted.is_empty())
     }
 
     /// Lays out every container whose inputs changed since the last pass,
@@ -368,6 +393,7 @@ impl LayoutState {
             entry.container = entry.layout.is_container();
             if !(entry.container || in_container) {
                 if core::mem::take(&mut entry.member) {
+                    entry.placed = Vec2::ZERO;
                     let offset =
                         core::mem::take(&mut offsets[row as usize]);
                     if offset != Vec2::ZERO
@@ -497,7 +523,7 @@ impl LayoutState {
                 continue;
             }
             let row = tree.row_of(slot);
-            let offset = tree
+            let placed = tree
                 .parent(row)
                 .and_then(|parent| {
                     let container = self.entries.get(parent)?;
@@ -516,11 +542,28 @@ impl LayoutState {
                     })?
                 })
                 .unwrap_or(Vec2::ZERO);
+            let entry = self.entries.get_mut(slot).expect("checked");
+            entry.placed = placed;
+            let offset = placed + entry.shift.offset;
             if core::mem::replace(&mut offsets[row as usize], offset)
                 != offset
             {
                 touched.push(row);
             }
+        }
+
+        // Shifts: drawn at the node's place, without laying anything out.
+        for slot in self.shifted.drain(..) {
+            let Some(entry) = self.entries.get(slot) else {
+                continue;
+            };
+            if !entry.member {
+                continue;
+            }
+            let row = tree.row_of(slot);
+            offsets[row as usize] = entry.placed + entry.shift.offset;
+            // Its size may have changed too, which the offset doesn't show.
+            touched.push(row);
         }
         self.scratch = scratch;
     }

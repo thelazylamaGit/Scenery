@@ -4,8 +4,8 @@
 use kurbo::{Size, Vec2};
 
 use super::{NodeId, World};
-use crate::Layout;
 use crate::layout::Inputs;
+use crate::{Layout, LayoutShift};
 
 impl World {
     /// Gives `id` `layout`: with a [`direction`](Layout::direction), `id`
@@ -82,7 +82,8 @@ impl World {
 
     /// Where layout placed `id`, as of the last
     /// [`update`](Self::update): an offset in its parent's frame, added
-    /// to its position. Zero outside a layout; `None` once removed.
+    /// to its position, including its [shift](Self::layout_shift). Zero
+    /// outside a layout; `None` once removed.
     pub fn layout_offset(
         &self,
         id: impl Into<NodeId>,
@@ -102,6 +103,47 @@ impl World {
         let id = id.into();
         self.row(id)?;
         self.layout.entries.get(id.index)?.used
+    }
+
+    /// How far `id` is drawn from the box layout gave it; zero unless
+    /// set. `None` once removed.
+    pub fn layout_shift(
+        &self,
+        id: impl Into<NodeId>,
+    ) -> Option<LayoutShift> {
+        let id = id.into();
+        self.row(id)?;
+        Some(
+            self.layout
+                .entries
+                .get(id.index)
+                .map_or(LayoutShift::ZERO, |entry| entry.shift),
+        )
+    }
+
+    /// `id`'s shift, mutably, for a timeline to animate: drawn from the
+    /// next [`update`](Self::update), which lays nothing out again for
+    /// it. Ignored while `id` isn't in a layout. `None` once removed.
+    ///
+    /// ```
+    /// use scenery_2d::{Group, Layout, Rectangle, World};
+    ///
+    /// let mut world = World::new();
+    /// let row = world.add(Group);
+    /// world.set_layout(row, Layout::new().flex_row());
+    /// let square = world.add_to(row, Rectangle::new(20.0, 20.0));
+    /// world.update();
+    /// world.layout_shift_mut(square).unwrap().offset = (0.0, 5.0).into();
+    /// world.update();
+    /// assert_eq!(world.layout_offset(square), Some((0.0, 5.0).into()));
+    /// ```
+    pub fn layout_shift_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut LayoutShift> {
+        let id = id.into();
+        self.row(id)?;
+        Some(self.layout.shift_mut(id.index))
     }
 
     /// Lays out what changed, and marks the nodes it moved or resized.
