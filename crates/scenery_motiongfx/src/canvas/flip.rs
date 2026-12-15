@@ -84,7 +84,7 @@ where
 /// places to their new ones with the step's timing.
 pub(super) enum Structure {
     /// `child` put at `index` among `container`'s children and brought
-    /// in, fading in where it lands.
+    /// in, scaling up from nothing where it lands.
     Insert {
         container: NodeId,
         index: usize,
@@ -96,7 +96,7 @@ pub(super) enum Structure {
         child: NodeId,
         index: usize,
     },
-    /// `child` taken out of its container's flow, faded out where it
+    /// `child` taken out of its container's flow, scaled down where it
     /// was, then deactivated.
     Remove { child: NodeId },
 }
@@ -184,9 +184,9 @@ impl Structure {
                 if !entering {
                     return moves;
                 }
-                // From transparent back to its own opacity.
+                // From nothing back to its own scale, about its box's centre.
                 let enter = Animation::from_step_timed(
-                    Fade { id: child, to: 0.0 },
+                    Scale { id: child, to: 0.0 },
                     timing.instant(),
                 )
                 .back_with(timing.clone())
@@ -224,11 +224,11 @@ impl Structure {
                         },
                     ));
                 }
-                // Faded out, then deactivated with its own opacity back.
+                // Scaled down, then deactivated with its own scale back.
                 parts.push(
                     chain([
                         Animation::from_step_timed(
-                            Fade { id: child, to: 0.0 },
+                            Scale { id: child, to: 0.0 },
                             timing.clone(),
                         ),
                         Animation::from_step_timed(
@@ -245,13 +245,13 @@ impl Structure {
     }
 }
 
-/// A node's opacity changing to `to`.
-struct Fade {
+/// A node's scale changing to `to`.
+struct Scale {
     id: NodeId,
     to: f64,
 }
 
-impl<M: Model2d> Step<M> for Fade {
+impl<M: Model2d> Step<M> for Scale {
     fn lower(
         &self,
         context: &mut CompileContext<'_, M>,
@@ -260,7 +260,7 @@ impl<M: Model2d> Step<M> for Fade {
         let to = self.to;
         lower_change(
             context,
-            super::node::fields::opacity::Marker::property(self.id),
+            super::node::fields::scale::Marker::property(self.id),
             move |_: &f64| to,
             timing,
         )
@@ -281,7 +281,7 @@ impl<M: Model2d> Step<M> for Leave {
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        // Only the opacity returns; the rest is the removal itself.
+        // Only the scale returns; the rest is the removal itself.
         let returns = context.returns.take();
         let child = self.child;
         let mut parts = vec![lower_change(

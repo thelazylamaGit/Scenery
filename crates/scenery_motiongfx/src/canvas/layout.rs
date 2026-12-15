@@ -329,8 +329,8 @@ impl<T: Node2d> Handle<T> {
 /// Changes of a container's children, animated as layout transitions.
 impl<T: Layoutable> Handle<T> {
     /// Put `child` at `index` among this container's children and bring
-    /// it in: it is activated in its new place and fades in from
-    /// transparent to its own opacity, while the siblings it pushes aside
+    /// it in: it is activated in its new place and scales up from nothing
+    /// to its own scale about its centre, while the siblings it pushes aside
     /// move to their new places, all with this step's timing (FLIP, as for
     /// [`.layout().to(..)`](Handle::layout)). `child` must already be
     /// this container's child: add it with `scene.add_to` and
@@ -406,8 +406,8 @@ impl<T: Layoutable> Handle<T> {
 impl<T: Node2d> Handle<T> {
     /// Take this object out of the scene: in a container it leaves the
     /// flow at once and stays where it was while its siblings close the
-    /// gap, with this step's timing (Framer's `popLayout`); it fades out
-    /// meanwhile, then is deactivated with its own opacity back, last
+    /// gap, with this step's timing (Framer's `popLayout`); it scales down to
+    /// nothing meanwhile, then is deactivated with its own scale back, last
     /// among its siblings. Its ID and data stay, so seeking back before
     /// the step restores it, and [`insert`](Handle::insert) brings it
     /// back. See [`set_active`](Handle::set_active) to take it out
@@ -848,7 +848,7 @@ mod tests {
     }
 
     #[test]
-    fn insert_makes_room_and_fades_the_child_in() {
+    fn insert_makes_room_and_scales_the_child_in() {
         let (scene, group, [a, b, extra]) = row_with_extra();
         let linear = motiongfx::prelude::ease::linear;
         let mut compiled = scene.compile([
@@ -860,7 +860,7 @@ mod tests {
             (-15.0, 0.0)
         );
         assert!(!compiled[extra.active()]);
-        // Halfway: the row parts and the child is half faded in, in its
+        // Halfway: the row parts and the child is half scaled in, in its
         // place from the start.
         assert_eq!(
             drawn_at(&mut compiled, s(3) / 2, a),
@@ -872,9 +872,9 @@ mod tests {
             (0.0, 0.0)
         );
         assert!(compiled[extra.active()]);
-        assert_eq!(compiled[extra.opacity()], 0.5);
+        assert_eq!(compiled[extra.scale()], 0.5);
         assert_eq!(drawn_at(&mut compiled, s(2), b), (30.0, 0.0));
-        assert_eq!(compiled[extra.opacity()], 1.0);
+        assert_eq!(compiled[extra.scale()], 1.0);
         // Seeking back takes it out again.
         assert_eq!(drawn_at(&mut compiled, s(0), b), (15.0, 0.0));
         assert!(!compiled[extra.active()]);
@@ -919,23 +919,23 @@ mod tests {
             drawn_at(&mut compiled, s(3) / 2, extra),
             (-30.0, 0.0)
         );
-        assert_eq!(compiled[extra.opacity()], 0.5);
+        assert_eq!(compiled[extra.scale()], 0.5);
         assert_eq!(drawn_at(&mut compiled, s(3) / 2, a), (-7.5, 0.0));
         assert_eq!(drawn_at(&mut compiled, s(3) / 2, b), (22.5, 0.0));
-        // Gone at the end, with its opacity back for its return.
+        // Gone at the end, with its scale back for its return.
         compiled.sample(s(2) - std::time::Duration::from_nanos(1));
         assert!(compiled[extra.active()]);
         compiled.sample(s(2));
-        assert_eq!(compiled[extra.opacity()], 0.0);
+        assert_eq!(compiled[extra.scale()], 0.0);
         assert_eq!(drawn_at(&mut compiled, s(3), extra), (30.0, 0.0));
-        assert_eq!(compiled[extra.opacity()], 1.0);
+        assert_eq!(compiled[extra.scale()], 1.0);
         assert_eq!(drawn_at(&mut compiled, s(3), a), (-30.0, 0.0));
-        // Without a return, it ends inactive at its own opacity.
+        // Without a return, it ends inactive at its own scale.
         let (scene, _, [a, ..]) = row_with_extra();
         let mut compiled = scene.compile([a.remove().over(s(1))]);
         compiled.sample(s(2));
         assert!(!compiled[a.active()]);
-        assert_eq!(compiled[a.opacity()], 1.0);
+        assert_eq!(compiled[a.scale()], 1.0);
     }
 
     #[test]

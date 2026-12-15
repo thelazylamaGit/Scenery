@@ -2,13 +2,13 @@
 //! its siblings move out of its way each time (FLIP), as in Motion
 //! Canvas's `insert` and `remove`.
 //!
-//! - **Insert.** The blue card is put second: it fades in where it lands
+//! - **Insert.** The blue card is put second: it scales in where it lands
 //!   while the cards after it move right.
 //! - **Gap.** The row's gap widens, which animates as an input: layout
 //!   runs again every frame.
 //! - **Move.** The blue card moves to fourth, and the cards it passes
 //!   move left to make room.
-//! - **Remove.** The blue card leaves the row at once and fades where it
+//! - **Remove.** The blue card leaves the row at once and shrinks where it
 //!   was while the others close up; then the gap narrows again.
 
 use motiongfx::prelude::{ease, ms};

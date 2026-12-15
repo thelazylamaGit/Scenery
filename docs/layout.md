@@ -332,8 +332,9 @@ scene and adds a move.
   to index 3" as one value per node anyway.
 - **`insert`** switches the order, `active` and `absolute` off at the
   start; the child has no old box (the plan finds it not shown), so it
-  appears in its place and fades in from transparent back to its own
-  opacity with the step's timing. The child must already be the
+  appears in its place and scales up from nothing to its own scale
+  (about its box's centre) with the step's timing, as Motion Canvas's
+  `insert` does. The child must already be the
   container's child (`scene.add_to(group, card.active(false))`);
   compiling reports another node. Between containers (`layoutId`) is
   not built.
@@ -341,15 +342,16 @@ scene and adds a move.
 - **`remove`** (`popLayout`) makes the child `absolute` at the start,
   a new item setting (CSS's `position: absolute`, through cephal), so its
   siblings close up; it is pinned in its old box (a hold and no move)
-  while it fades, then deactivated with its opacity, `absolute` and
-  shift reset and moved last. Outside a container it only fades and
+  while it scales down to nothing, then deactivated with its scale,
+  `absolute` and shift reset and moved last. Outside a container it only
+  scales down and
   deactivates.
 - **Indices** count the container's children, inactive ones included,
   as Motion Canvas's do; since a removed child goes last, after
   removals they count the children shown. An index past the end is last.
 - **`.back()`** doesn't undo a structural step: its return would be the
   opposite step (a removal for an insert), with an exit of its own.
-- Not yet: `.keep_space()`, `.enter(..)` and `.exit(..)` (the fade is
+- Not yet: `.keep_space()`, `.enter(..)` and `.exit(..)` (the scale is
   fixed), and between containers.
 
 Then, in order: `Rectangle::auto`, and an accordion with wrapping text.
@@ -643,7 +645,7 @@ leave it out until an example needs it.
    the gap.
 2. It stays at its last box, out of flow, like `position: absolute` in its
    container: still the container's child, so it follows the container.
-3. Its exit plays (a fade by default), then it is deactivated with
+3. Its exit plays (scaling down by default), then it is deactivated with
    `set_active(false)`. It keeps its ID and data, isn't drawn, and returns to
    the flow if a seek goes back before the removal.
 
