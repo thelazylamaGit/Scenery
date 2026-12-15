@@ -327,6 +327,14 @@ inputs for coordinated changes. Only `TextStyle` is implemented so far; add
 other concrete style families when needed, keeping unsupported properties off
 their APIs. This does not introduce selectors, inheritance or a layout engine.
 
+Targets for values that can be animated whole are nested: the whole value
+is a target, and its parts are targets on it. Box shadows follow this
+(`card.shadow(0)` whole, `card.shadow(0).blur()` one value). Agreed as the
+convention, not yet applied elsewhere: `mask().feather()`,
+`clip().radius()`, `position().x()`, a line's `start().x()`,
+`size().width()`. Single values stay flat (`stroke_width()`,
+`font_size()`), as do chart domains (`x_domain()`, `y_domain()`).
+
 Line tips reuse ordinary circle/triangle/chevron descriptions. `scene.add(line)`
 registers the tips automatically in shared shape pools, without independent
 draw entries. The line renders them at its endpoints, handles orientation and

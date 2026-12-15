@@ -241,6 +241,44 @@ steps.push(
 );
 ```
 
+### Example: a row of cards becomes a column
+
+```rust
+let row = LayoutStyle::new().flex_row().gap(20.0).align_items(Align::Center);
+let column = LayoutStyle::new().flex_col().gap(12.0).align_items(Align::Start);
+
+let group = scene.add(Group::new().style(&row));
+let cards: Vec<_> = PALETTE
+    .iter()
+    .map(|&fill| scene.add_to(group, card(fill)))
+    .collect();
+
+// All cards together, with the transition's own timing.
+steps.push(group.set_style(&column).over(ms(600)).ease(ease::cubic::ease_in_out));
+
+// A spring instead of a tween (Spring exists in motiongfx_interp).
+steps.push(group.set_style(&row).spring(Spring::timed(ms(500)).bounce(0.2)));
+
+// One card after another, 40 ms apart, each move 500 ms.
+steps.push(group.set_style(&column).each(|moves| flow(ms(40), moves)).over(ms(500)));
+
+// With non-layout changes that keep their own timing.
+steps.push(
+    all([
+        group.set_style(&row),
+        all(cards.iter().map(|card| card.fill().to(BLUE).over(ms(200)))),
+    ])
+    .over(ms(600)),
+);
+
+// Out and back: `.back()` returns every property the step changed.
+steps.push(group.set_style(&column).over(ms(400)).back().over(ms(400)));
+```
+
+`set_style` applies only the fields the style sets, as `.style(..)` does
+when building, so `column` must set `gap` to change it. A style change
+blends boxes; `group.gap().to(12.0)` animates the input instead.
+
 ### Timing
 
 Layout steps are ordinary steps: `.over()`, `.ease()`, `.spring()`,
@@ -254,8 +292,13 @@ What can be timed separately, following the web libraries:
 | The box blend of a transition | The step's own `.over()`/`.ease()`/`.spring()` (Framer's `transition.layout`) |
 | Non-layout fields changing alongside | Their own steps in the same `all`; one that sets its own timing keeps it (exists) |
 | Entering and exiting nodes | `.enter(..)` / `.exit(..)` take an animation with its own timing |
-| Siblings one after another | `.stagger(ms(40))` (GSAP's `stagger`) |
+| Siblings one after another | `.each(..)` hands the per-node moves to the existing `flow` (GSAP's `stagger`), or to any other combinator |
 | Animated inputs | Their own `.to(..)` steps |
+
+Each laid-out node in a transition has its own progress, from its old box
+(0) to its new one (1); the container's two layout passes are shared. A
+node whose move hasn't started yet stays in its old box, so staggering
+needs nothing beyond `flow`.
 
 Separate timing for position and size inside one blend is possible here
 (both are blended values, not a scale transform) but no web library offers
@@ -301,8 +344,9 @@ blend reached at the cut, still evaluated with current inputs (the earlier
 pair with its progress frozen at the cut), so it stays seekable. Two
 overlapping transitions on one container without `.interrupt()` are a
 compile error, as for any property. Core carries the value across a cut but
-not the speed; Framer carries velocity for springs, which would be a core
-change.
+not the speed; Framer carries velocity for springs. Springs that keep their
+speed when cut are designed for core in the fork's
+[interruption.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/interruption.md).
 
 ## Open questions
 
@@ -311,8 +355,8 @@ change.
 - Drawing order follows sibling order, so a reorder changes which item is
   drawn on top at the step's start. Framer has the same; decide whether
   moving items should draw on top during a transition.
-- Whether stagger is a per-node window over the container's one progress
-  field, or progress per node.
+- The name of `.each(..)`, and whether `set_style` itself should be its
+  default `all` of moves or a type of its own.
 - `BindingPlan` gains layout as a node in its order, so a `computed` that
   reads a laid-out size runs after layout.
 

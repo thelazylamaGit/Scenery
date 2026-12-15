@@ -516,6 +516,9 @@ band. Tighter glyph bounds would keep the marks instanced; at 24 marks it
 doesn't matter. The other strips are drawn by Vello alone too, since 24
 instances don't pay for a scratch run.
 
+**Open:** masks haven't been checked in a window (winit), only in tests
+and offline frames, and Vello CPU has no frame bench for them.
+
 ## Box shadows (2026-12-13)
 
 Status: done (2026-12-13): the sink, the backends, `scenery_2d`,
@@ -679,6 +682,14 @@ to +0.35% instructions against the commit before (see
 4. `scenery_motiongfx`: setters and fields, and an example.
 5. Costs: CPU work by instruction count (`scripts/callgrind/ab.sh`), GPU
    frames with `benches/frames.rs` (outer and inset shadows per backend).
+
+### Open
+
+- A target for the whole list (`card.shadows()`), beside `card.shadow(i)`.
+- Rectangle *fills* with different corner radii aren't instanced by the
+  wgpu backend (an instance holds one radius), so they go to Vello.
+- Drop shadows (a filter over a group, with blur) and superellipse
+  corners, as above.
 
 ## Later
 
