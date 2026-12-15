@@ -284,6 +284,13 @@ Built as planned (`canvas/flip.rs`), with these notes:
   when sampled: core reads a prepared path's ends from the path, a fork
   change (the fork's `docs/prepared-interp.md`, "Ends read when
   sampled") offered upstream with prepared paths.
+- **Inputs that change during a staggered transition** (widths animating
+  alongside) move the new places the waiting nodes hold their offsets
+  from, so a waiting node drifts by as much as its new place moves.
+  Possible fix, if a scene needs both at once: a hold pinned at the old
+  place (a `LayoutShift` that replaces the place rather than adding to
+  it), and each child's move measured when it starts. Meanwhile, change
+  the inputs before or after the transition.
 - **`.back()`** returns with a transition back: the layout switches back
   and the boxes move from where they are then. The moves inside record
   no returns of their own, which would replay them the wrong way.

@@ -151,16 +151,25 @@ fn build_animation() -> CompiledScene {
             .ease(ease::cubic::ease_in_out)
     };
     // Alignment and justification can't blend, so changing them moves
-    // each bar from its old box to its new one, left to right.
-    let arrange = |align: Align, justify: Justify| {
-        row.layout()
-            .to_with(move |layout: &Layout| {
-                layout.align_items(align).justify_content(justify)
-            })
-            .over(ms(800))
-            .ease(ease::cubic::ease_in_out)
-            .children(|moves| flow(ms(30), moves))
-    };
+    // each bar from its old box to its new one, one after another: from
+    // the end the bars move towards, so none passes over one still
+    // waiting.
+    let arrange =
+        |align: Align, justify: Justify, from_right: bool| {
+            row.layout()
+                .to_with(move |layout: &Layout| {
+                    layout.align_items(align).justify_content(justify)
+                })
+                .over(ms(800))
+                .ease(ease::cubic::ease_in_out)
+                .children(move |moves| {
+                    if from_right {
+                        flow(ms(30), moves.rev())
+                    } else {
+                        flow(ms(30), moves)
+                    }
+                })
+        };
     let bar_row = chain([
         heights(2.0),
         widths(18.0),
@@ -169,11 +178,14 @@ fn build_animation() -> CompiledScene {
         all([gap(10.0), widths(36.0)]),
         heights(0.0),
         widths(18.0),
-        arrange(Align::Center, Justify::SpaceBetween),
+        arrange(Align::Center, Justify::SpaceBetween, false),
         wait(ms(300)),
-        arrange(Align::Start, Justify::Start),
+        arrange(Align::Start, Justify::Start, false),
         wait(ms(300)),
-        all([arrange(Align::End, Justify::Center), widths(36.0)]),
+        // Widened first: inputs changing during a staggered transition
+        // move the boxes the waiting bars hold their offsets from.
+        widths(36.0),
+        arrange(Align::End, Justify::Center, true),
     ]);
 
     scene.compile([all([accordion, bar_row]), wait(ms(500))])
