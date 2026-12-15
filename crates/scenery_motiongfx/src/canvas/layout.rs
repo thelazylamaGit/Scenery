@@ -623,8 +623,7 @@ mod tests {
             compiled.sample(time);
             let world = laid_out(compiled);
             let used = world.laid_out_size(item).expect("laid out");
-            used.width
-                + world.layout_shift(item).expect("there").size.x
+            world.layout_shift(item).expect("there").size(used).width
         };
         assert_eq!(drawn_width(&mut compiled, s(1)), 20.0);
         assert_eq!(drawn_width(&mut compiled, s(1) * 3 / 2), 60.0);
@@ -705,6 +704,43 @@ mod tests {
         assert_eq!(drawn_at(&mut compiled, s(5) / 2, a), (0.0, 15.0));
         assert_eq!(drawn_at(&mut compiled, s(5) / 2, b), (7.5, -7.5));
         assert_eq!(compiled.duration(), s(3));
+    }
+
+    #[test]
+    fn a_waiting_child_stays_put_while_layout_changes() {
+        let (scene, group, [a, b]) = row_of_two();
+        let column = Layout::new().flex_col().gap(10.0);
+        let linear = motiongfx::prelude::ease::linear;
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            all([
+                group
+                    .layout()
+                    .to(column)
+                    .over(s(1))
+                    .ease(linear)
+                    .children(|moves| flow(s(1) / 2, moves)),
+                // Widening `a` widens the column, which moves `b`'s place.
+                a.width().to(60.0).over(s(2)).ease(linear),
+            ]),
+        ]);
+        // Pinned in its old box until its move starts, with no jump then.
+        assert_eq!(drawn_at(&mut compiled, s(5) / 4, b), (15.0, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(3) / 2, b), (15.0, 0.0));
+        let just_after =
+            s(3) / 2 + std::time::Duration::from_millis(1);
+        let (x, y) = drawn_at(&mut compiled, just_after, b);
+        assert!(
+            (x - 15.0).abs() < 0.1 && y.abs() < 0.1,
+            "({x}, {y})"
+        );
+        // In its place at the end, wherever the place has gone.
+        compiled.sample(s(3));
+        let world = laid_out(&compiled);
+        assert_eq!(
+            world.layout_shift(b),
+            Some(&scenery_2d::LayoutShift::NONE)
+        );
     }
 
     #[test]

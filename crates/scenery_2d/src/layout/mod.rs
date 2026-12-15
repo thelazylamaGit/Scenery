@@ -20,31 +20,67 @@ pub(crate) use engine::{Inputs, LayoutState};
 
 use kurbo::{Insets, Vec2};
 
-/// How far a laid-out node is drawn from the box layout gave it: an
-/// offset from its place, and a change to its size. A layout transition
-/// sets a node's shift to its old box minus its new one and animates it
-/// to zero (FLIP), so the node moves from where it was while layout
-/// already places it where it is going.
+/// Where a laid-out node is drawn: `progress` of the way from a box of
+/// its own ([`offset`](Self::offset), [`size`](Self::size)) to the box
+/// layout gives it. At 0 the node stays in its own box whatever layout
+/// does; at 1, the default, it is drawn in its laid-out box.
 ///
-/// The shift doesn't change layout: siblings are placed as if it were
-/// zero, and writing it lays out nothing again. Set one with
-/// [`World::layout_shift_mut`](crate::World::layout_shift_mut).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// A layout transition gives each node its old box and animates
+/// `progress` from 0 to 1 (FLIP): the node starts where it was and moves
+/// towards wherever layout puts it at each moment, so it lands in place
+/// even if layout changes meanwhile. A node waiting for its turn stays at
+/// 0.
+///
+/// The shift doesn't change layout: siblings are placed as if the node
+/// were in its box, and writing a shift lays nothing out again. Set one
+/// with [`World::layout_shift_mut`](crate::World::layout_shift_mut).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutShift {
-    /// Added to the node's place, in its parent's frame; y up, as
-    /// positions are.
+    /// The node's own place: an offset from its parent's origin, y up,
+    /// as layout's places are.
     pub offset: Vec2,
-    /// Added to the size layout gave the node, as width and height, for
-    /// kinds drawn at that size.
+    /// The node's own size, as width and height, for kinds drawn at their
+    /// laid-out size.
     pub size: Vec2,
+    /// How far from its own box to its laid-out one the node is drawn;
+    /// beyond 0 to 1 it overshoots, as a spring does.
+    pub progress: f64,
 }
 
 impl LayoutShift {
-    /// No shift: the node is drawn in its box.
-    pub const ZERO: Self = Self {
+    /// No shift: the node is drawn in its laid-out box.
+    pub const NONE: Self = Self {
         offset: Vec2::ZERO,
         size: Vec2::ZERO,
+        progress: 1.0,
     };
+
+    /// Where a node with this shift is drawn, given the place layout gave
+    /// it.
+    pub fn place(&self, placed: Vec2) -> Vec2 {
+        // Exact at 1, the common case, where a lerp could round.
+        if self.progress == 1.0 {
+            placed
+        } else {
+            self.offset.lerp(placed, self.progress)
+        }
+    }
+
+    /// The size a node with this shift is drawn at, given the size layout
+    /// gave it.
+    pub fn size(&self, used: kurbo::Size) -> kurbo::Size {
+        if self.progress == 1.0 {
+            return used;
+        }
+        let size = self.size.lerp(used.to_vec2(), self.progress);
+        kurbo::Size::new(size.x.max(0.0), size.y.max(0.0))
+    }
+}
+
+impl Default for LayoutShift {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 /// How a node lays out its children, and how it sits in its parent's

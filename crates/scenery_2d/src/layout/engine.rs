@@ -92,7 +92,7 @@ impl LaidOut {
             explicit,
             used: None,
             placed: Vec2::ZERO,
-            shift: LayoutShift::ZERO,
+            shift: LayoutShift::NONE,
             member: false,
             container: false,
             in_container: false,
@@ -544,7 +544,7 @@ impl LayoutState {
                 .unwrap_or(Vec2::ZERO);
             let entry = self.entries.get_mut(slot).expect("checked");
             entry.placed = placed;
-            let offset = placed + entry.shift.offset;
+            let offset = entry.shift.place(placed);
             if core::mem::replace(&mut offsets[row as usize], offset)
                 != offset
             {
@@ -561,7 +561,7 @@ impl LayoutState {
                 continue;
             }
             let row = tree.row_of(slot);
-            offsets[row as usize] = entry.placed + entry.shift.offset;
+            offsets[row as usize] = entry.shift.place(entry.placed);
             // Its size may have changed too, which the offset doesn't show.
             touched.push(row);
         }

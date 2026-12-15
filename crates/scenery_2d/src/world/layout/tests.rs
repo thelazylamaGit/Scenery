@@ -223,22 +223,23 @@ fn a_world_without_layouts_is_unchanged() {
 }
 
 #[test]
-fn a_shift_draws_a_node_away_from_its_box_without_moving_siblings() {
+fn a_shift_draws_a_node_from_its_own_box_without_moving_siblings() {
     let mut world = World::new();
     let row = world.add(Group);
     world.set_layout(row, Layout::new().flex_row().gap(10.0));
     let square = Rectangle::new(20.0, 20.0);
     let [a, b] = world.add_to(row, [square.clone(), square.clone()]);
-    world.update();
-    let shift = world.layout_shift_mut(a).expect("in the world");
-    shift.offset = Vec2::new(-30.0, 5.0);
-    shift.size = Vec2::new(10.0, -4.0);
+    *world.layout_shift_mut(a).expect("in the world") = LayoutShift {
+        offset: Vec2::new(-45.0, 5.0),
+        size: Vec2::new(30.0, 16.0),
+        progress: 0.0,
+    };
     world.update();
     assert_eq!(offset(&world, a), (-45.0, 5.0));
     assert_eq!(offset(&world, b), (15.0, 0.0));
     assert_eq!(world.laid_out_size(a), Some(Size::new(20.0, 20.0)));
 
-    // Drawn as a 30 by 16 rectangle 30 further left and 5 higher.
+    // Drawn as a 30 by 16 rectangle in its own box.
     let mut by_hand = World::new();
     let group = by_hand.add(Group);
     by_hand.add_to(
@@ -249,15 +250,20 @@ fn a_shift_draws_a_node_away_from_its_box_without_moving_siblings() {
     by_hand.update();
     assert_eq!(paint(&world), paint(&by_hand));
 
-    // A relayout moves the box; the shift stays relative to it.
+    // A relayout moves its laid-out box and its sibling, not it.
     world.layout_mut(row).expect("in the world").gap = 30.0;
     world.update();
-    assert_eq!(offset(&world, a), (-55.0, 5.0));
+    assert_eq!(offset(&world, a), (-45.0, 5.0));
     assert_eq!(offset(&world, b), (25.0, 0.0));
 
-    // Back to zero: drawn in its box.
+    // Halfway to its laid-out box, (-25, 0) at 20 by 20.
+    world.layout_shift_mut(a).expect("in the world").progress = 0.5;
+    world.update();
+    assert_eq!(offset(&world, a), (-35.0, 2.5));
+
+    // No shift: drawn in its box.
     *world.layout_shift_mut(a).expect("in the world") =
-        LayoutShift::ZERO;
+        LayoutShift::NONE;
     world.update();
     assert_eq!(offset(&world, a), (-25.0, 0.0));
 }
@@ -266,11 +272,15 @@ fn a_shift_draws_a_node_away_from_its_box_without_moving_siblings() {
 fn a_shift_outside_a_layout_is_ignored() {
     let mut world = World::new();
     let dot = world.add(Circle::new(5.0));
-    world.layout_shift_mut(dot).expect("in the world").offset =
-        Vec2::new(3.0, 4.0);
+    *world.layout_shift_mut(dot).expect("in the world") =
+        LayoutShift {
+            offset: Vec2::new(3.0, 4.0),
+            size: Vec2::ZERO,
+            progress: 0.0,
+        };
     world.update();
     assert_eq!(world.layout_offset(dot), Some(Vec2::ZERO));
-    assert_eq!(world.layout_shift(dot), Some(&LayoutShift::ZERO));
+    assert_eq!(world.layout_shift(dot), Some(&LayoutShift::NONE));
 }
 
 /// A seeded xorshift, as the tree's own random test uses.

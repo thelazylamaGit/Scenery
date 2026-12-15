@@ -3,11 +3,11 @@
 //! `docs/layout.md`.
 //!
 //! Lowering switches the layout at the step's start and gives every node
-//! the change can move a shift change with the step's timing. Neither the
-//! old boxes nor the new ones are known then: they depend on every
-//! sibling's values at the step's start. So each shift change reads its
-//! start from a record, which [`plan`] fills after baking by sampling the
-//! scene just before and at each transition's start.
+//! the change can move a hold at its old box and a move blending from
+//! there to its laid-out box, with the step's timing. The old boxes
+//! aren't known then: they depend on every sibling's values at the step's
+//! start. So the shifts read them from records, which [`plan`] fills
+//! after baking by sampling the scene just before each transition.
 
 use std::any::TypeId;
 use std::convert::Infallible;
@@ -102,12 +102,13 @@ fn lower_transition<M: Model2d>(
     let mut parts = vec![switch(context, &timing.instant())];
     let nodes: Arc<[NodeId]> =
         moved_by(context.model().canvas(), id).into();
-    let records: Arc<[OnceLock<LayoutShift>]> =
+    let records: Records =
         nodes.iter().map(|_| OnceLock::new()).collect();
-    // Every node first jumps to its old box (a hold), then moves from
-    // there to its new one: two changes, so each path passes through the
+    // Every node first jumps to its old box (a hold), then moves from it
+    // to its laid-out box: two changes, so each path passes through the
     // value before it, as core expects of a path, and seeking back before
-    // the transition restores it.
+    // the transition restores it. A node whose move starts later waits in
+    // its old box, whatever layout does meanwhile.
     let holds = Shifts {
         nodes: nodes.clone(),
         records: records.clone(),
@@ -172,7 +173,7 @@ fn lower_transition<M: Model2d>(
     );
     parts.push([holds, moves.ord_all()].ord_chain());
     let cue = context.register_event(
-        Arc::new(Moves { nodes, records }),
+        Arc::new(TransitionStart { nodes, records }),
         Duration::ZERO,
     );
     parts.push(TrackFragment::cue(cue));
@@ -186,17 +187,22 @@ fn lower_transition<M: Model2d>(
     parts.ord_all()
 }
 
-/// Some of a transition's nodes moving from their old boxes, by their
-/// indices in its records; or, with `hold`, jumping to their old boxes
-/// to wait for their moves.
+/// Each node's old box, as [`plan`] measures it for a transition: the
+/// box it was drawn in just before, which its hold pins it at and its
+/// move starts from.
+type Records = Arc<[OnceLock<LayoutShift>]>;
+
+/// Some of a transition's nodes, by their indices in its records: with
+/// `hold`, jumping to their old boxes; otherwise, moving from there
+/// towards their laid-out boxes, wherever layout puts them meanwhile.
 ///
-/// The shifts are read from the records as they are sampled, since the
+/// The boxes are read from the records as they are sampled, since the
 /// records are filled after baking; core reads a prepared path's ends
-/// when sampled too, so a node waiting between a hold and its move shows
-/// its record.
+/// when sampled too, so a node between its hold and its move shows its
+/// hold.
 struct Shifts {
     nodes: Arc<[NodeId]>,
-    records: Arc<[OnceLock<LayoutShift>]>,
+    records: Records,
     members: Vec<usize>,
     hold: bool,
 }
@@ -215,24 +221,28 @@ impl<M: Model2d> Step<M> for Shifts {
                 lower_prepared_change(
                     context,
                     shift::Marker::property(self.nodes[index]),
-                    |_: &LayoutShift| LayoutShift::ZERO,
+                    |_: &LayoutShift| LayoutShift::NONE,
                     move |&before: &LayoutShift, _: &LayoutShift| {
                         let records = records.clone();
                         Ok::<_, Infallible>(move |progress: f32| {
-                            let shift = records[index]
-                                .get()
-                                .copied()
-                                .unwrap_or(LayoutShift::ZERO);
-                            if !hold {
-                                scaled(
-                                    shift,
-                                    1.0 - f64::from(progress),
-                                )
-                            } else if progress > 0.0 {
-                                shift
+                            let Some(&old) = records[index].get()
+                            else {
+                                return LayoutShift::NONE;
+                            };
+                            if hold {
+                                // Before the hold, what it replaces.
+                                if progress > 0.0 {
+                                    old
+                                } else {
+                                    before
+                                }
+                            } else if progress == 1.0 {
+                                LayoutShift::NONE
                             } else {
-                                // Before the hold: what it replaces.
-                                before
+                                LayoutShift {
+                                    progress: f64::from(progress),
+                                    ..old
+                                }
                             }
                         })
                     },
@@ -292,12 +302,11 @@ impl<M: Model2d> Animation<M> {
 #[derive(Default)]
 struct Planned(bool);
 
-/// The nodes one transition moves, and each one's shift at the
-/// transition's start, filled by [`plan`].
+/// A transition's start, where [`plan`] measures its nodes' old boxes.
 #[derive(Clone)]
-struct Moves {
+struct TransitionStart {
     nodes: Arc<[NodeId]>,
-    records: Arc<[OnceLock<LayoutShift>]>,
+    records: Records,
 }
 
 /// The nodes a change of `id`'s layout can move: every node laid out
@@ -325,53 +334,52 @@ fn moved_by(canvas: &scenery_2d::World, id: NodeId) -> Vec<NodeId> {
     nodes
 }
 
-/// Fills each transition's records, in time order: its nodes' drawn
-/// boxes just before its start (including shifts still running, so an
-/// interrupted transition starts from where it got to) minus their new
-/// ones. Transitions starting together share the two samples. One at
-/// time zero has no before, and applies at once.
+/// Fills each transition's records, in time order: each node's box just
+/// before the transition's start, including shifts still running, so an
+/// interrupting transition starts from where things got to. Transitions
+/// starting together share the samples. One at time zero has no before,
+/// and applies at once.
 fn plan<M: Model2d>(compiled: &mut CompiledScene<M>) {
-    let transitions: Vec<(Duration, Moves)> = compiled
-        .events::<Moves>()
+    let transitions: Vec<(Duration, TransitionStart)> = compiled
+        .events::<TransitionStart>()
         .map(|event| (event.start, event.payload.clone()))
         .collect();
-    let mut before = Vec::new();
+    let mut old = Vec::new();
     for group in transitions.chunk_by(|a, b| a.0 == b.0) {
-        let start = group[0].0;
         let Some(just_before) =
-            start.checked_sub(Duration::from_nanos(1))
+            group[0].0.checked_sub(Duration::from_nanos(1))
         else {
             continue;
         };
-        let boxes =
-            |compiled: &mut CompiledScene<M>,
-             time: Duration,
-             out: &mut Vec<Option<DrawnBox>>| {
-                compiled.sample(time);
-                let canvas = compiled.model_mut().canvas_mut();
-                canvas.update();
-                out.clear();
-                out.extend(group.iter().flat_map(|(_, moves)| {
-                    moves
-                        .nodes
-                        .iter()
-                        .map(|&node| drawn_box(canvas, node))
-                }));
-            };
-        boxes(compiled, just_before, &mut before);
-        let mut after = Vec::new();
-        boxes(compiled, start, &mut after);
-        let records =
-            group.iter().flat_map(|(_, moves)| moves.records.iter());
-        for ((record, old), new) in records.zip(&before).zip(&after) {
-            let shift = match (old, new) {
-                (Some(old), Some(new)) => old.minus(new),
-                _ => LayoutShift::ZERO,
-            };
-            // Each record is filled once: a scene compiles once.
-            let _ = record.set(shift);
+        let nodes = || {
+            group.iter().flat_map(|(_, transition)| {
+                transition.nodes.iter().zip(transition.records.iter())
+            })
+        };
+        let canvas = sampled(compiled, just_before);
+        old.clear();
+        old.extend(nodes().map(|(&node, _)| drawn_box(canvas, node)));
+        // The new sizes, for nodes that had none before.
+        let canvas = sampled(compiled, group[0].0);
+        for ((&node, record), old) in nodes().zip(&old) {
+            if let Some(old) = old {
+                let new = drawn_box(canvas, node);
+                // Each record is filled once: a scene compiles once.
+                let _ = record.set(old.held(new.as_ref()));
+            }
         }
     }
+}
+
+/// The canvas sampled at `time` and laid out, as painting would.
+fn sampled<M: Model2d>(
+    compiled: &mut CompiledScene<M>,
+    time: Duration,
+) -> &scenery_2d::World {
+    compiled.sample(time);
+    let canvas = compiled.model_mut().canvas_mut();
+    canvas.update();
+    canvas
 }
 
 /// Where a node is drawn relative to its parent's origin, and at what
@@ -383,14 +391,16 @@ struct DrawnBox {
 }
 
 impl DrawnBox {
-    /// The shift that draws a node in `new` where `self` is.
-    fn minus(&self, new: &Self) -> LayoutShift {
+    /// A shift holding a node in this box; at `new`'s size if this one
+    /// had none (a node that wasn't laid out before).
+    fn held(&self, new: Option<&Self>) -> LayoutShift {
         LayoutShift {
-            offset: self.offset - new.offset,
-            size: match (self.size, new.size) {
-                (Some(old), Some(new)) => old - new,
-                _ => Vec2::ZERO,
-            },
+            offset: self.offset,
+            size: self
+                .size
+                .or(new.and_then(|new| new.size))
+                .unwrap_or(Vec2::ZERO),
+            progress: 0.0,
         }
     }
 }
@@ -403,16 +413,8 @@ fn drawn_box(
     let shift = canvas.layout_shift(node)?;
     let size = canvas
         .laid_out_size(node)
-        .map(|size| size.to_vec2() + shift.size);
+        .map(|size| shift.size(size).to_vec2());
     Some(DrawnBox { offset, size })
-}
-
-/// `shift` scaled by `t`.
-fn scaled(shift: LayoutShift, t: f64) -> LayoutShift {
-    LayoutShift {
-        offset: shift.offset * t,
-        size: shift.size * t,
-    }
 }
 
 /// The interpolation marker for shifts, which the orphan rule requires.
@@ -424,6 +426,7 @@ impl Interpolation<ShiftInterp> for LayoutShift {
         LayoutShift {
             offset: a.offset.lerp(b.offset, t),
             size: a.size.lerp(b.size, t),
+            progress: a.progress + (b.progress - a.progress) * t,
         }
     }
 }

@@ -399,14 +399,7 @@ impl World {
             #[cfg(feature = "layout")]
             let size = if laid_out {
                 self.layout.entries.get(self.tree.slot(row)).and_then(
-                    |entry| {
-                        let used = entry.used?;
-                        let shift = entry.shift.size;
-                        Some(kurbo::Size::new(
-                            (used.width + shift.x).max(0.0),
-                            (used.height + shift.y).max(0.0),
-                        ))
-                    },
+                    |entry| Some(entry.shift.size(entry.used?)),
                 )
             } else {
                 None

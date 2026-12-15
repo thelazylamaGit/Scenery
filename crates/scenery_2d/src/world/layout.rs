@@ -105,8 +105,8 @@ impl World {
         self.layout.entries.get(id.index)?.used
     }
 
-    /// How far `id` is drawn from the box layout gave it; zero unless
-    /// set. `None` once removed.
+    /// Where `id` is drawn relative to the box layout gave it;
+    /// [`LayoutShift::NONE`] unless set. `None` once removed.
     pub fn layout_shift(
         &self,
         id: impl Into<NodeId>,
@@ -117,7 +117,7 @@ impl World {
             self.layout
                 .entries
                 .get(id.index)
-                .map_or(&LayoutShift::ZERO, |entry| &entry.shift),
+                .map_or(&LayoutShift::NONE, |entry| &entry.shift),
         )
     }
 
@@ -126,14 +126,19 @@ impl World {
     /// it. Ignored while `id` isn't in a layout. `None` once removed.
     ///
     /// ```
-    /// use scenery_2d::{Group, Layout, Rectangle, World};
+    /// use scenery_2d::{Group, Layout, LayoutShift, Rectangle, World};
     ///
     /// let mut world = World::new();
     /// let row = world.add(Group);
     /// world.set_layout(row, Layout::new().flex_row());
     /// let square = world.add_to(row, Rectangle::new(20.0, 20.0));
-    /// world.update();
-    /// world.layout_shift_mut(square).unwrap().offset = (0.0, 5.0).into();
+    /// // Halfway from 10 above its laid-out place, which is the row's
+    /// // centre.
+    /// *world.layout_shift_mut(square).unwrap() = LayoutShift {
+    ///     offset: (0.0, 10.0).into(),
+    ///     size: (20.0, 20.0).into(),
+    ///     progress: 0.5,
+    /// };
     /// world.update();
     /// assert_eq!(world.layout_offset(square), Some((0.0, 5.0).into()));
     /// ```

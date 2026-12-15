@@ -217,25 +217,26 @@ for such containers is possible inside the adapter if a scene needs it.
 
 ## Step 3: how FLIP is built
 
-The foundation is in `scenery_2d`: a node's `LayoutShift` (an offset and
-a size change) drawn on top of the box layout gives it. Writing a shift
-lays nothing out again; it moves the node's drawn place and, for kinds
-drawn at their laid-out size, its size. Siblings are placed as if it were
-zero.
+The foundation is in `scenery_2d`: a node's `LayoutShift` draws it
+`progress` of the way from a box of its own (an offset and a size) to the
+box layout gives it now. Writing a shift lays nothing out again; it moves
+the node's drawn place and, for kinds drawn at their laid-out size, its
+size. Siblings are placed as if the node were in its box.
 
 The rest is in `scenery_motiongfx`, in three parts.
 
 **A transition step.** `group.layout().to(column)` lowers to:
 
 - a switch of the layout at the step's start (a zero-length change);
-- one change of each laid-out node's shift under the container's layout
-  root, with the step's timing.
+- for each laid-out node under the container's layout root, a hold at
+  its old box (`progress` 0) and a move easing `progress` to 1 with the
+  step's timing.
 
 The shift's values aren't known while lowering or baking. Core resolves
 start values one field at a time, and a box depends on every sibling's
 inputs at that moment. So each shift change follows a path prepared when
-it bakes (`lower_prepared_change`), reading its start box from a record
-that the plan below fills: `record × (1 − progress)`. Springs, easing,
+it bakes (`lower_prepared_change`), reading the old box from a record
+that the plan below fills. Springs, easing,
 `flow`, `.interrupt()` and the step's cue come from core as they are.
 The record is shared and read lock-free (one `OnceLock` per transition).
 
@@ -246,18 +247,16 @@ transitions' cues. For each start time `t`:
    (place plus shift) before the change, including any shift still
    running from an earlier transition. That is the interruption rule:
    start from the box reached.
-2. Sample at `t`, then `update`: the new boxes. The new shift changes
-   start here, and their records are still empty, so they read zero.
-3. Fill each record with the old box minus the new one.
+2. Fill each record with the node's old box. (A node that wasn't laid out
+   before takes its size from a sample at `t`.)
 
 All transitions starting at `t` share the two samples. A transition at
 time zero has no "before" and applies at once, as on the web, where a
 first render doesn't animate.
 
 **Compile cost:** two samples and two layout passes per distinct start
-time. **Runtime cost:** one shift change per laid-out node under the
-root (zero records cost an evaluation and draw nothing), and no extra
-layout.
+time. **Runtime cost:** two shift changes per laid-out node under the
+root (the hold is instant), and no extra layout.
 
 Plumbing: `CompileContext` collects plans from lowering, and
 `try_compile` runs them with `Scene`'s own.
@@ -277,20 +276,24 @@ Built as planned (`canvas/flip.rs`), with these notes:
   pair (whole-value fields are named for overlap errors, and identical
   reports merged).
 - **Each node's change is two:** a zero-length hold that jumps it to its
-  old box, then the move back to its place. A path starts at the value
+  old box, then the move to its place. A path starts at the value
   before it (core's rule, which seeking backward relies on), so the jump
   is its own change, as `set` then `to` is anywhere else, and a staggered
   child waits in its hold until its move starts. Both read their records
   when sampled: core reads a prepared path's ends from the path, a fork
   change (the fork's `docs/prepared-interp.md`, "Ends read when
   sampled") offered upstream with prepared paths.
-- **Inputs that change during a staggered transition** (widths animating
-  alongside) move the new places the waiting nodes hold their offsets
-  from, so a waiting node drifts by as much as its new place moves.
-  Possible fix, if a scene needs both at once: a hold pinned at the old
-  place (a `LayoutShift` that replaces the place rather than adding to
-  it), and each child's move measured when it starts. Meanwhile, change
-  the inputs before or after the transition.
+- **Moves head for the live layout.** A move draws its node at
+  `lerp(old box, laid-out box now, eased progress)`, so a node waiting for
+  its turn stays exactly in its old box (progress 0) whatever layout does,
+  and a moving node heads for wherever its place is at each moment,
+  landing in it. A first version drew the live box plus the old offset
+  shrinking to zero (FLIP's usual form): waiting nodes then drifted with
+  their new places when inputs changed during a stagger (bars widening as
+  they moved slid out of their panel), and a moving node could first
+  follow its place backwards. The blend is what Framer gets by measuring
+  again on each layout change, exact every frame without restarting the
+  ease, and needs only each node's old box.
 - **`.back()`** returns with a transition back: the layout switches back
   and the boxes move from where they are then. The moves inside record
   no returns of their own, which would replay them the wrong way.
@@ -328,7 +331,7 @@ Estimated size:
 
 Paid only by laid-out nodes: cephal's style, cache and flags (sparse set),
 layout passes for containers whose inputs or structure changed, text
-measurement for text items, and one delta tween per moved node during a
+measurement for text items, and one blend tween per moved node during a
 layout transition, as for any move (see "FLIP, computed while
 compiling"). A frame that animates only transforms and paint runs no
 layout.
@@ -441,30 +444,29 @@ Scenery does the same while compiling, so playback does no extra layout:
 
 1. At a structural step's start, lay out the container in its old and its
    new structure, with the inputs at that moment.
-2. Each node whose box changed gets a **delta**: its old box minus its new
-   one, in offset and in size.
-3. The delta is tweened to zero with the step's timing. The node is drawn
-   at its live layout plus the remaining delta.
+2. Each node whose box changed is held at its **old box**, offset and
+   size.
+3. It is drawn blended from that box to its live laid-out one, the blend
+   tweened from 0 to 1 with the step's timing (see "Moves head for the
+   live layout" under step 3).
 
-- **Runtime cost:** one delta tween per moved node, the same as any move.
+- **Runtime cost:** one tween per moved node, the same as any move.
   Layout runs at the structural change (its structure changed) and
   whenever inputs change, as it would without the transition.
 - **Compile cost:** two layout passes per structural step.
-- **Changes during the transition stay correct.** The delta sits on top of
-  the live layout, so if `gap` animates or a sibling grows meanwhile, the
-  live layout follows it and the delta still ends at zero: nodes always
-  finish exactly in place, never jumping. Mid-way they are off only by how
-  far the layout itself moved, as in Framer.
+- **Changes during the transition stay correct.** The blend heads for the
+  live layout, so if `gap` animates or a sibling grows meanwhile, nodes
+  still finish exactly in place, never jumping.
 - **The "before" layout** needs the inputs at the step's start. Compiling
   already resolves values there (`to_with`, `.back()`); inputs that follow
   signals need their bindings evaluated at that time too (to verify in
   step 3).
 - **On the timeline** the structural change is a discrete field applied at
   the step's start (core replays these on seeks, as with `set_active`),
-  and each delta is an ordinary field tweened to zero. Timing, springs,
+  and each blend is an ordinary field tweened to 1. Timing, springs,
   `.interrupt()`, `.back()` and `flow` come from core unchanged.
 
-Shapes are redrawn at their real size plus the size delta rather than
+Shapes are redrawn at their blended size rather than
 scaled like a snapshot, so neither Flip's `nested` option nor Framer's
 scale correction is needed; children follow their parent's offset through
 the hierarchy.
@@ -495,7 +497,7 @@ for every other value:
 | `Group::new().layout(&signal)` | Follow a signal, as any property can |
 
 `Layout`'s implementation of the sealed `Build` trait is what turns a
-change of the whole value into a discrete switch plus FLIP deltas.
+change of the whole value into a discrete switch plus FLIP blends.
 
 - `insert` and `move_child` are on the container (they need it and an
   index); `remove` is on the child, which has exactly one parent: the
@@ -588,12 +590,12 @@ element at once unless a parent's transition staggers its children; Flip's
 node whose box changes takes part, like Framer's `layout` and Flip's
 captured targets, without opting in per node.
 
-Each moved node has its own delta tween. A node whose move hasn't started
-yet keeps its whole delta, so it stays in its old box, and staggering
-needs nothing beyond `flow`.
+Each moved node has its own tween. A node whose move hasn't started yet
+keeps its hold, so it stays in its old box, and staggering needs nothing
+beyond `flow`.
 
 Separate timing for position and size inside one move is possible here
-(both are deltas, not a scale transform) but no web library offers it;
+(both are blended boxes, not a scale transform) but no web library offers it;
 leave it out until an example needs it.
 
 ### Removal
@@ -635,9 +637,9 @@ running transform) and starts the new FLIP from it; GSAP's `getState`
 mid-flight records the current box, and `Flip.from` kills earlier flips
 of the same targets; View Transitions instead skip the running
 transition to its end. Scenery follows Framer and Flip: compiling knows
-the visual box at the cut (the live layout plus the running delta), so
-the new delta starts from there, and `.interrupt()` cuts the old delta's
-tween, which is core's existing rule (start from the value reached).
+the visual box at the cut (where the running blend draws it), so the
+new transition starts from there, and `.interrupt()` cuts the old
+blend's tween, which is core's existing rule (start from the value reached).
 Interrupts cost nothing extra at runtime. Two overlapping transitions on
 one container without `.interrupt()` are a compile error, as for any
 property. Core carries the value across a cut but
@@ -658,7 +660,7 @@ given):
   never write them back into styles (Flip with `scale: false` sets inline
   sizes only during a flip and removes them after). Recommended, the same:
   a `layout_size` beside the node's layout data, which the painter draws
-  with (plus any FLIP size delta) in place of the authored size. The
+  with (blended during a FLIP) in place of the authored size. The
   authored field (`width()`, a circle's `radius()`) is never overwritten,
   so it stays the preferred-size input and animating it stays a pure
   function of time. Each kind maps its box to its geometry: a rectangle
@@ -718,5 +720,5 @@ Later steps:
    comparison).
 2. `Layout`, the `.layout(..)` builder and target, the flat `Layoutable`
    methods, and animated inputs in `scenery_motiongfx`.
-3. Structural steps with FLIP deltas, removal and timing.
+3. Structural steps with FLIP transitions, removal and timing.
 4. Port `insertion_sort` (no `slot()`) and the sorting example's bars.
