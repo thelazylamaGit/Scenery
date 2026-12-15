@@ -14,6 +14,10 @@ impl World {
             self.shape_texts();
         }
         #[cfg(feature = "layout")]
+        if !self.layout.reordered.is_empty() {
+            self.apply_orders();
+        }
+        #[cfg(feature = "layout")]
         if self.layout.is_due() {
             self.lay_out();
         }

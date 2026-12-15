@@ -269,6 +269,52 @@ fn a_shift_draws_a_node_from_its_own_box_without_moving_siblings() {
 }
 
 #[test]
+fn a_child_order_reorders_the_row_and_follows_other_edits() {
+    let mut world = World::new();
+    let row = world.add(Group);
+    world.set_layout(row, Layout::new().flex_row().gap(10.0));
+    let square = Rectangle::new(20.0, 20.0);
+    let [a, b, c] =
+        world.add_to(row, [square.clone(), square.clone(), square]);
+    world.update();
+    assert_eq!(world.child_order(row), None, "none until asked for");
+    let order = world.child_order_mut(row).unwrap();
+    *order = order.moved(a.into(), 2);
+    world.update();
+    assert_eq!(offset(&world, b), (-30.0, 0.0));
+    assert_eq!(offset(&world, a), (30.0, 0.0));
+    // Kept up to date as the children change some other way.
+    world.raise(b);
+    let ids: [NodeId; 3] = [c.into(), a.into(), b.into()];
+    assert_eq!(&**world.child_order(row).unwrap(), &ids);
+    world.remove(a);
+    assert_eq!(&**world.child_order(row).unwrap(), &[ids[0], ids[2]]);
+    // Writing the same order again lays nothing out.
+    let _ = world.child_order_mut(row);
+    world.update();
+    world.clear_changes();
+    let _ = world.child_order_mut(row);
+    world.update();
+    assert!(!world.is_changed());
+}
+
+#[test]
+fn an_absolute_item_leaves_the_flow() {
+    let mut world = World::new();
+    let row = world.add(Group);
+    world.set_layout(row, Layout::new().flex_row().gap(10.0));
+    let square = Rectangle::new(20.0, 20.0);
+    let [a, b] = world.add_to(row, [square.clone(), square]);
+    world.update();
+    world.set_layout(a, Layout::new().absolute());
+    world.update();
+    // `b` is alone in the row, and `a` sits at the row's start.
+    assert_eq!(world.laid_out_size(row), Some(Size::new(20.0, 20.0)));
+    assert_eq!(offset(&world, b), (0.0, 0.0));
+    assert_eq!(offset(&world, a), (0.0, 0.0));
+}
+
+#[test]
 fn a_shift_outside_a_layout_is_ignored() {
     let mut world = World::new();
     let dot = world.add(Circle::new(5.0));

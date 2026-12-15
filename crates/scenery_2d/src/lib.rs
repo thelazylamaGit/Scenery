@@ -57,4 +57,6 @@ pub use scenery_render::{Feather, Mask};
 pub use scenery_text;
 pub use storage::Id;
 pub use transform::Transform;
+#[cfg(feature = "layout")]
+pub use world::ChildOrder;
 pub use world::{Node, NodeId, World};

@@ -7,6 +7,8 @@
 
 mod hierarchy;
 #[cfg(feature = "layout")]
+pub use hierarchy::ChildOrder;
+#[cfg(feature = "layout")]
 mod layout;
 mod nodes;
 mod properties;
@@ -258,6 +260,8 @@ impl World {
         let (index, generation, _) = self.tree.insert(parent);
         #[cfg(feature = "layout")]
         self.layout.added(parent, index, generation);
+        #[cfg(feature = "layout")]
+        self.refresh_order(parent);
         let draws = K::store(&mut self.kinds, index, object);
         self.texts_stale |= K::SHAPED;
         self.nodes.push(draws, transform, opacity, active);
@@ -279,7 +283,9 @@ impl World {
             return false;
         };
         #[cfg(feature = "layout")]
-        self.layout.children_changed(self.tree.parent(row));
+        let parent = self.tree.parent(row);
+        #[cfg(feature = "layout")]
+        self.layout.children_changed(parent);
         let mut doomed = std::mem::take(&mut self.nodes.rows);
         self.tree.subtree(row, &mut doomed);
         // By slot, since removing a row moves another into it; backwards,
@@ -291,6 +297,8 @@ impl World {
             self.remove_row(self.tree.row_of(slot));
         }
         self.nodes.rows = doomed;
+        #[cfg(feature = "layout")]
+        self.refresh_order(parent);
         true
     }
 

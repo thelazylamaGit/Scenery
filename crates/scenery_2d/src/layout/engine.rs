@@ -15,7 +15,7 @@ use cephal::compute::{
 use cephal::schedule::{Incremental, Scheduler};
 use cephal::style::{
     AlignContent, AlignItems, Dimension, Display, FlexDirection,
-    FlexWrap, LengthPercentage,
+    FlexWrap, LengthPercentage, Position,
 };
 use cephal::tree::{LayoutInput, LayoutOutput, NodeKind, QueryMeta};
 use cephal::{
@@ -126,6 +126,10 @@ pub(crate) struct LayoutState {
     activity: Vec<(u32, u32, bool)>,
     /// Nodes whose shift was written.
     shifted: Vec<u32>,
+    /// The order of nodes' children, for those a timeline set.
+    pub orders: NodeSet<crate::ChildOrder>,
+    /// Nodes whose child order was written.
+    pub reordered: Vec<u32>,
     /// Counts passes; also cephal's cache generation.
     pass: u32,
     /// Scratch, kept for its allocations.
@@ -158,6 +162,8 @@ impl Clone for LayoutState {
             structure: self.structure.clone(),
             activity: self.activity.clone(),
             shifted: self.shifted.clone(),
+            orders: self.orders.clone(),
+            reordered: self.reordered.clone(),
             pass: self.pass,
             scratch: Scratch::default(),
         }
@@ -307,6 +313,9 @@ impl LayoutState {
     pub fn remove(&mut self, slot: u32) {
         if !self.entries.is_empty() {
             self.entries.remove(slot);
+        }
+        if !self.orders.is_empty() {
+            self.orders.remove(slot);
         }
     }
 
@@ -668,6 +677,9 @@ pub(crate) fn style(
         Justify::SpaceAround => AlignContent::SPACE_AROUND,
         Justify::SpaceEvenly => AlignContent::SPACE_EVENLY,
     });
+    if layout.absolute {
+        style.position = Position::Absolute;
+    }
     style.flex_grow = layout.grow as f32;
     style.flex_shrink = layout.shrink as f32;
     if let Some(size) = preferred {

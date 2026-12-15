@@ -131,6 +131,10 @@ pub struct Layout {
     /// How this item is placed across its parent's direction, instead of
     /// the parent's [`align_items`](Self::align_items).
     pub align_self: Option<Align>,
+    /// Whether this item is out of its parent's flow (`position:
+    /// absolute`): its siblings are placed as if it weren't there, and it
+    /// sits at the start of its parent's content box.
+    pub absolute: bool,
 }
 
 impl Default for Layout {
@@ -154,6 +158,7 @@ impl Layout {
             grow: 0.0,
             shrink: 1.0,
             align_self: None,
+            absolute: false,
         }
     }
 
@@ -236,6 +241,15 @@ impl Layout {
     pub const fn align_self(self, align: Align) -> Self {
         Self {
             align_self: Some(align),
+            ..self
+        }
+    }
+
+    /// As an item, out of its parent's flow (`position: absolute`).
+    #[must_use]
+    pub const fn absolute(self) -> Self {
+        Self {
+            absolute: true,
             ..self
         }
     }
