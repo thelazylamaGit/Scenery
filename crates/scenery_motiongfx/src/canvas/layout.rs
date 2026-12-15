@@ -315,7 +315,9 @@ impl<T: Node2d> Handle<T> {
     /// which can't blend, animate this way. A transition that starts
     /// while another is moving the same boxes needs `.interrupt()`, and
     /// starts from where they got to. One at the scene's start applies at
-    /// once, with nothing before it to move from.
+    /// once, with nothing before it to move from. `.back()` returns with
+    /// a transition back, and [`.children(..)`](Animation::children)
+    /// staggers the children's moves.
     ///
     /// An object given no layout has the defaults ([`Layout::new`]): an
     /// item's `grow` can be animated without setting a layout first.
@@ -630,11 +632,115 @@ mod tests {
     }
 
     #[test]
-    fn returning_a_transition_is_reported() {
+    fn a_transition_returns_with_back() {
+        let (scene, group, [a, _]) = row_of_two();
+        let column = Layout::new().flex_col().gap(10.0);
+        let linear = motiongfx::prelude::ease::linear;
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            group
+                .layout()
+                .to(column)
+                .over(s(1))
+                .ease(linear)
+                .back()
+                .over(s(1))
+                .ease(linear),
+        ]);
+        assert_eq!(drawn_at(&mut compiled, s(2), a), (0.0, 15.0));
+        assert_eq!(
+            compiled[group.layout()].direction,
+            Some(Direction::Row)
+        );
+        assert_eq!(drawn_at(&mut compiled, s(5) / 2, a), (-7.5, 7.5));
+        assert_eq!(drawn_at(&mut compiled, s(3), a), (-15.0, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(3) / 2, a), (-7.5, 7.5));
+    }
+
+    #[test]
+    fn a_layout_value_returns_with_back() {
+        let (scene, _, [a, b]) = row_of_two();
+        let mut compiled = scene.compile([a
+            .layout()
+            .grow()
+            .to(2.0)
+            .over(s(1))
+            .back()
+            .over(s(1))]);
+        compiled.sample(s(1));
+        assert_eq!(compiled[a.layout().grow()], 2.0);
+        assert_eq!(drawn_at(&mut compiled, s(2), b), (15.0, 0.0));
+        assert_eq!(compiled[a.layout().grow()], 0.0);
+    }
+
+    #[test]
+    fn children_hands_each_childs_move_to_a_combinator() {
+        let column = Layout::new().flex_col().gap(10.0);
+        let linear = motiongfx::prelude::ease::linear;
+        let staggered = |arrange: fn(_) -> _| {
+            let (scene, group, items) = row_of_two();
+            let compiled = scene.compile([
+                wait(s(1)),
+                group
+                    .layout()
+                    .to(column)
+                    .over(s(1))
+                    .ease(linear)
+                    .children(arrange),
+            ]);
+            (compiled, items)
+        };
+        // Half a second apart: the second waits in its old box.
+        let (mut compiled, [a, b]) =
+            staggered(|moves| flow(s(1) / 2, moves));
+        assert_eq!(drawn_at(&mut compiled, s(3) / 2, a), (-7.5, 7.5));
+        // Waiting in its old box until its move starts, seeking either
+        // way.
+        assert_eq!(drawn_at(&mut compiled, s(5) / 4, b), (15.0, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(2), b), (7.5, -7.5));
+        assert_eq!(drawn_at(&mut compiled, s(5) / 4, b), (15.0, 0.0));
+        // One after another.
+        let (mut compiled, [a, b]) = staggered(chain);
+        assert_eq!(drawn_at(&mut compiled, s(7) / 4, b), (15.0, 0.0));
+        assert_eq!(drawn_at(&mut compiled, s(5) / 2, a), (0.0, 15.0));
+        assert_eq!(drawn_at(&mut compiled, s(5) / 2, b), (7.5, -7.5));
+        assert_eq!(compiled.duration(), s(3));
+    }
+
+    #[test]
+    fn overlapping_transitions_are_reported_once() {
         let (scene, group, _) = row_of_two();
         let column = Layout::new().flex_col();
-        let result =
-            scene.try_compile([group.layout().to(column).back()]);
+        let row = Layout::new().flex_row();
+        let Err(error) = scene.try_compile([
+            wait(s(1)),
+            all([
+                group.layout().to(column).over(s(1)),
+                chain([
+                    wait(s(1) / 2),
+                    group.layout().to(row).over(s(1)),
+                ]),
+            ]),
+        ]) else {
+            panic!("the transitions overlap");
+        };
+        let message = error.to_string();
+        assert_eq!(
+            message.matches("overlaps").count(),
+            1,
+            "{message}"
+        );
+        assert!(message.contains("`layout`"), "{message}");
+    }
+
+    #[test]
+    fn children_without_a_transition_is_reported() {
+        let (scene, group, _) = row_of_two();
+        let result = scene.try_compile([group
+            .layout()
+            .gap()
+            .to(20.0)
+            .children(all)]);
         assert!(result.is_err());
     }
 

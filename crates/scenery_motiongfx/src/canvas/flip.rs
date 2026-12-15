@@ -9,6 +9,7 @@
 //! start from a record, which [`plan`] fills after baking by sampling the
 //! scene just before and at each transition's start.
 
+use std::any::TypeId;
 use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -18,11 +19,12 @@ use motiongfx::prelude::*;
 use scenery_2d::{Layout, LayoutShift, NodeId};
 
 use super::Model2d;
-use crate::animation::Change;
+use crate::animation::{
+    Arrange, Change, lower_return, remember_return,
+};
 use crate::{
-    AnimationError, AnimationErrorKind, CompileContext,
-    CompiledScene, Field, Step, Timing, World, WorldObject,
-    lower_prepared_change,
+    Animation, CompileContext, CompiledScene, Field, Property, Step,
+    Timing, World, WorldObject, lower_prepared_change,
 };
 
 /// A change of a node's whole layout, animated as FLIP.
@@ -41,78 +43,250 @@ where
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        // A return would switch the layout back while replaying this
-        // transition's shifts, which belong to the other direction.
-        if context.returns.is_some() {
-            context.report(AnimationError {
-                location: timing.location(),
-                kind: AnimationErrorKind::Target(Arc::new(NoReturn)),
-            });
-            return TrackFragment::silent(Duration::ZERO);
-        }
-        let layout =
-            super::layout::fields::layout::Marker::property(self.id);
-        let switch =
-            self.change.lower(context, layout, &timing.instant());
-        let nodes: Arc<[NodeId]> =
-            moved_by(context.model().canvas(), self.id).into();
-        let records: Arc<[OnceLock<LayoutShift>]> =
-            nodes.iter().map(|_| OnceLock::new()).collect();
-        let mut parts = Vec::with_capacity(nodes.len() + 2);
-        parts.push(switch);
-        for (index, &node) in nodes.iter().enumerate() {
-            let records = records.clone();
-            parts.push(lower_prepared_change(
-                context,
-                shift::Marker::property(node),
-                |_: &LayoutShift| LayoutShift::ZERO,
-                move |_: &LayoutShift, _: &LayoutShift| {
-                    let records = records.clone();
-                    Ok::<_, Infallible>(move |progress: f32| {
-                        records[index].get().map_or(
-                            LayoutShift::ZERO,
-                            |shift| {
-                                scaled(
-                                    *shift,
-                                    1.0 - f64::from(progress),
-                                )
-                            },
-                        )
-                    })
-                },
-                timing,
-            ));
-        }
-        let cue = context.register_event(
-            Arc::new(Moves { nodes, records }),
-            Duration::ZERO,
+        let id = self.id;
+        let layout = layout_property(id);
+        let arrange = context.children.take();
+        let fragment = lower_transition(
+            context,
+            id,
+            timing,
+            arrange.clone(),
+            |context, timing| {
+                self.change.lower(context, layout, timing)
+            },
         );
-        parts.push(TrackFragment::cue(cue));
-        let planned = &mut context.cache::<Planned>().0;
-        if !std::mem::replace(planned, true) {
-            context.plans.push(Box::new(plan::<M>));
-        }
-        parts.ord_all()
+        // Its return is a transition back: the layout switches back, and
+        // the boxes move from where they are then.
+        remember_return(
+            context,
+            layout,
+            move |context, layout, timing| {
+                lower_transition(
+                    context,
+                    id,
+                    timing,
+                    arrange.clone(),
+                    |context, timing| {
+                        lower_return(context, layout, timing)
+                    },
+                )
+            },
+        );
+        fragment
     }
 }
 
-/// `.back()` around a layout transition, which isn't supported yet.
-#[derive(Debug)]
-struct NoReturn;
+/// The node's whole layout, as an ordinary field.
+fn layout_property(id: NodeId) -> Property<NodeId, Layout, Layout> {
+    super::layout::fields::layout::Marker::property(id)
+}
 
-impl std::fmt::Display for NoReturn {
-    fn fmt(
+/// Lower a transition of `id`'s layout: `switch` at the start, then each
+/// box it moves from its old place to its new one with `timing`. With
+/// `arrange`, the moves of `id`'s children are combined by it, in child
+/// order; the other nodes move from the start.
+fn lower_transition<M: Model2d>(
+    context: &mut CompileContext<'_, M>,
+    id: NodeId,
+    timing: &Timing,
+    arrange: Option<Arc<Arrange<M>>>,
+    switch: impl FnOnce(
+        &mut CompileContext<'_, M>,
+        &Timing,
+    ) -> TrackFragment,
+) -> TrackFragment {
+    // The parts record no returns of their own: replaying the shifts
+    // would move the boxes the wrong way. The caller records one return
+    // for the whole transition.
+    let returns = context.returns.take();
+    let mut parts = vec![switch(context, &timing.instant())];
+    let nodes: Arc<[NodeId]> =
+        moved_by(context.model().canvas(), id).into();
+    let records: Arc<[OnceLock<LayoutShift>]> =
+        nodes.iter().map(|_| OnceLock::new()).collect();
+    // Every node first jumps to its old box (a hold), then moves from
+    // there to its new one: two changes, so each path passes through the
+    // value before it, as core expects of a path, and seeking back before
+    // the transition restores it.
+    let holds = Shifts {
+        nodes: nodes.clone(),
+        records: records.clone(),
+        members: (0..nodes.len()).collect(),
+        hold: true,
+    }
+    .lower(context, &timing.instant());
+    let mut at_start: Vec<usize> = (0..nodes.len()).collect();
+    let mut moves = Vec::with_capacity(2);
+    if let Some(arrange) = arrange {
+        let canvas = context.model().canvas();
+        // Each node goes with the child of `id` it is under; nodes come
+        // parents first, so a parent's child is known before its own.
+        let children: Vec<NodeId> = canvas.children(id).collect();
+        let direct: std::collections::HashSet<NodeId> =
+            children.iter().copied().collect();
+        let mut owner = std::collections::HashMap::new();
+        for &node in nodes.iter() {
+            let child = if direct.contains(&node) {
+                Some(node)
+            } else {
+                canvas
+                    .parent(node)
+                    .and_then(|parent| owner.get(&parent).copied())
+            };
+            if let Some(child) = child {
+                owner.insert(node, child);
+            }
+        }
+        let children_moves: Vec<Animation<M>> = children
+            .iter()
+            .map(|&child| {
+                let members = (0..nodes.len())
+                    .filter(|&index| {
+                        owner.get(&nodes[index]) == Some(&child)
+                    })
+                    .collect();
+                Animation::from_step_timed(
+                    Shifts {
+                        nodes: nodes.clone(),
+                        records: records.clone(),
+                        members,
+                        hold: false,
+                    },
+                    timing.clone(),
+                )
+            })
+            .collect();
+        at_start.retain(|&index| !owner.contains_key(&nodes[index]));
+        // Until its move starts, each node keeps its hold.
+        moves
+            .push(arrange(children_moves.into_iter()).lower(context));
+    }
+    moves.push(
+        Shifts {
+            nodes: nodes.clone(),
+            records: records.clone(),
+            members: at_start,
+            hold: false,
+        }
+        .lower(context, timing),
+    );
+    parts.push([holds, moves.ord_all()].ord_chain());
+    let cue = context.register_event(
+        Arc::new(Moves { nodes, records }),
+        Duration::ZERO,
+    );
+    parts.push(TrackFragment::cue(cue));
+    if !std::mem::replace(&mut context.cache::<Planned>().0, true) {
+        context.plans.push(Box::new(plan::<M>));
+        context
+            .whole_fields
+            .push((TypeId::of::<LayoutShift>(), "layout"));
+    }
+    context.returns = returns;
+    parts.ord_all()
+}
+
+/// Some of a transition's nodes moving from their old boxes, by their
+/// indices in its records; or, with `hold`, jumping to their old boxes
+/// to wait for their moves.
+///
+/// The shifts are read from the records as they are sampled, since the
+/// records are filled after baking; core reads a prepared path's ends
+/// when sampled too, so a node waiting between a hold and its move shows
+/// its record.
+struct Shifts {
+    nodes: Arc<[NodeId]>,
+    records: Arc<[OnceLock<LayoutShift>]>,
+    members: Vec<usize>,
+    hold: bool,
+}
+
+impl<M: Model2d> Step<M> for Shifts {
+    fn lower(
         &self,
-        f: &mut std::fmt::Formatter<'_>,
-    ) -> std::fmt::Result {
-        f.write_str(
-            "a layout transition can't be returned with .back() yet; \
-             animate back to the old layout with .to(..)",
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        self.members
+            .iter()
+            .map(|&index| {
+                let records = self.records.clone();
+                let hold = self.hold;
+                lower_prepared_change(
+                    context,
+                    shift::Marker::property(self.nodes[index]),
+                    |_: &LayoutShift| LayoutShift::ZERO,
+                    move |&before: &LayoutShift, _: &LayoutShift| {
+                        let records = records.clone();
+                        Ok::<_, Infallible>(move |progress: f32| {
+                            let shift = records[index]
+                                .get()
+                                .copied()
+                                .unwrap_or(LayoutShift::ZERO);
+                            if !hold {
+                                scaled(
+                                    shift,
+                                    1.0 - f64::from(progress),
+                                )
+                            } else if progress > 0.0 {
+                                shift
+                            } else {
+                                // Before the hold: what it replaces.
+                                before
+                            }
+                        })
+                    },
+                    timing,
+                )
+            })
+            .collect::<Vec<_>>()
+            .ord_all()
+    }
+}
+
+impl<M: Model2d> Animation<M> {
+    /// Combine the moves of this layout transition's children, in child
+    /// order, with `arrange`: `flow` to start each a moment after the one
+    /// before, `chain` to move them one at a time, or anything else that
+    /// makes one animation of them. Each move has the transition's
+    /// timing, and carries what is laid out under its child. The
+    /// container itself, and nodes outside it, move from the start.
+    ///
+    /// ```
+    /// use motiongfx::prelude::ms;
+    /// use scenery_motiongfx::canvas::prelude::*;
+    ///
+    /// let mut scene = Scene::new();
+    /// let row = scene.add(Group::new().flex_row().gap(10.0));
+    /// for _ in 0..4 {
+    ///     scene.add_to(row, Rectangle::new(20.0, 20.0));
+    /// }
+    /// let column = Layout::new().flex_col().gap(10.0);
+    /// scene.compile([
+    ///     wait(ms(500)),
+    ///     row.layout()
+    ///         .to(column)
+    ///         .over(ms(600))
+    ///         .children(|moves| flow(ms(40), moves.rev())),
+    /// ]);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Compiling reports a `.children(..)` with no layout transition
+    /// inside.
+    #[track_caller]
+    pub fn children<F>(self, arrange: F) -> Self
+    where
+        F: Fn(std::vec::IntoIter<Animation<M>>) -> Animation<M>
+            + ThreadSafe,
+    {
+        self.with_children(
+            Arc::new(arrange),
+            std::panic::Location::caller(),
         )
     }
 }
-
-impl std::error::Error for NoReturn {}
 
 /// Whether this compile registered [`plan`] yet.
 #[derive(Default)]

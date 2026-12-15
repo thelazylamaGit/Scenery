@@ -70,7 +70,21 @@ enum Node<M> {
     /// A group whose changes take this duration and ease unless they set
     /// their own; see [`Animation::over`]. Boxed like `Interrupt`.
     Defaults(Box<Animation<M>>, GroupTiming),
+    /// A layout transition whose children's moves `Arrange` combines.
+    #[cfg(feature = "layout")]
+    Children(
+        Box<Animation<M>>,
+        Arc<Arrange<M>>,
+        &'static Location<'static>,
+    ),
 }
+
+/// Combines a layout transition's per-child moves, in child order, into
+/// one animation: `flow`, `chain` or any other.
+#[cfg(feature = "layout")]
+pub(crate) type Arrange<M> = dyn Fn(std::vec::IntoIter<Animation<M>>) -> Animation<M>
+    + Send
+    + Sync;
 
 /// The duration and ease a group gives the changes inside that don't set
 /// their own, in place of the scene's.
@@ -111,6 +125,14 @@ impl<M> Clone for Animation<M> {
             }
             Node::Defaults(inner, timing) => {
                 Node::Defaults(inner.clone(), *timing)
+            }
+            #[cfg(feature = "layout")]
+            Node::Children(inner, arrange, location) => {
+                Node::Children(
+                    inner.clone(),
+                    arrange.clone(),
+                    location,
+                )
             }
         })
     }
@@ -156,6 +178,10 @@ impl<M> std::fmt::Debug for Animation<M> {
             }
             Node::Defaults(inner, _) => {
                 f.debug_tuple("Defaults").field(inner).finish()
+            }
+            #[cfg(feature = "layout")]
+            Node::Children(inner, ..) => {
+                f.debug_tuple("Children").field(inner).finish()
             }
             Node::Back(inner, timing) => f
                 .debug_tuple("Back")
@@ -268,6 +294,27 @@ impl<M: 'static> Animation<M> {
         ))
     }
 
+    /// A custom [`Step`] with `timing`, as a step that splits into parts
+    /// gives each part its own.
+    #[cfg(feature = "layout")]
+    pub(crate) fn from_step_timed(
+        step: impl Step<M>,
+        timing: Timing,
+    ) -> Self {
+        Self(Node::Step(Arc::new(step), timing))
+    }
+
+    /// This animation with the moves of the layout transition inside
+    /// combined by `arrange`; see the canvas's `.children(..)`.
+    #[cfg(feature = "layout")]
+    pub(crate) fn with_children(
+        self,
+        arrange: Arc<Arrange<M>>,
+        location: &'static Location<'static>,
+    ) -> Self {
+        Self(Node::Children(Box::new(self), arrange, location))
+    }
+
     /// The timing of a single change. Waits and markers have none, events
     /// only a length, and a group only defaults for the changes inside, so
     /// timing modifiers that need one panic at the caller's line.
@@ -278,6 +325,8 @@ impl<M: 'static> Animation<M> {
                 &mut timing.motion
             }
             Node::Interrupt(inner) => inner.motion(),
+            #[cfg(feature = "layout")]
+            Node::Children(inner, ..) => inner.motion(),
             Node::Event(..) => panic!("{EVENT_TIMING}"),
             Node::Group(..)
             | Node::Defaults(..)
@@ -304,6 +353,8 @@ impl<M: 'static> Animation<M> {
         match &mut self.0 {
             Node::Defaults(_, timing) => Some(timing),
             Node::Interrupt(inner) => inner.group_timing(),
+            #[cfg(feature = "layout")]
+            Node::Children(inner, ..) => inner.group_timing(),
             _ => None,
         }
     }
@@ -547,9 +598,47 @@ impl<M: 'static> Animation<M> {
                     .collect::<Vec<_>>();
                 fragment.with_back(returns.ord_all())
             }
+            #[cfg(feature = "layout")]
+            Node::Children(inner, arrange, location) => {
+                let outer = context.children.replace(arrange.clone());
+                let fragment = inner.lower(context);
+                // A transition inside takes it.
+                let unused =
+                    std::mem::replace(&mut context.children, outer);
+                if unused.is_some() {
+                    context.report(AnimationError {
+                        location,
+                        kind: AnimationErrorKind::Target(Arc::new(
+                            NoTransition,
+                        )),
+                    });
+                }
+                fragment
+            }
         }
     }
 }
+
+/// `.children(..)` on an animation with no layout transition inside.
+#[cfg(feature = "layout")]
+#[derive(Debug)]
+struct NoTransition;
+
+#[cfg(feature = "layout")]
+impl std::fmt::Display for NoTransition {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.write_str(
+            ".children(..) arranges the moves of a layout transition \
+             (`.layout().to(..)`), and this animation has none",
+        )
+    }
+}
+
+#[cfg(feature = "layout")]
+impl std::error::Error for NoTransition {}
 
 /// The returns to lower, one per property: the first change of each, and
 /// none for a part (`position.x`) whose whole (`position`) also returns.
@@ -1127,7 +1216,7 @@ where
 /// Record `lower` as how to return `property`, if a [`Animation::back`]
 /// is being lowered; otherwise nothing, so changes outside one pay only
 /// the check.
-fn remember_return<M, I, S, T, L>(
+pub(crate) fn remember_return<M, I, S, T, L>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
     lower: L,
@@ -1151,6 +1240,26 @@ fn remember_return<M, I, S, T, L>(
             }),
         });
     }
+}
+
+/// Return `property` to the value it would have settled at, timed like
+/// [`lower_change`]: what a [`Animation::back`] lowers for a change.
+#[cfg(feature = "layout")]
+pub(crate) fn lower_return<M, I, S, T>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    timing: &Timing,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+{
+    lower_action(context, property, timing, |b, id, path| {
+        b.back_builder(id, path)
+    })
 }
 
 /// Register the action `build` makes for `property` with the core

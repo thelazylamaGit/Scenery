@@ -177,6 +177,13 @@ pub struct CompileContext<'a, M> {
     /// Passes over the baked scene that steps need, run after the
     /// scene's own plans.
     pub(crate) plans: Vec<Plan<M>>,
+    /// Names for fields that are a whole value (an empty field path),
+    /// by the value's type, for overlap errors.
+    pub(crate) whole_fields: Vec<(TypeId, &'static str)>,
+    /// How the layout transition being lowered combines its children's
+    /// moves, set by `.children(..)`.
+    #[cfg(feature = "layout")]
+    pub(crate) children: Option<Arc<crate::animation::Arrange<M>>>,
 }
 impl<M> std::fmt::Debug for CompileContext<'_, M> {
     fn fmt(
@@ -735,6 +742,9 @@ impl<M: 'static> Scene<M> {
             springs: Default::default(),
             returns: None,
             plans: Vec::new(),
+            whole_fields: Vec::new(),
+            #[cfg(feature = "layout")]
+            children: None,
         };
         // Lower each step as it is read; the list is never copied.
         let fragment = steps
@@ -755,10 +765,11 @@ impl<M: 'static> Scene<M> {
             actions,
             cued,
             plans,
+            whole_fields,
             ..
         } = context;
         let track = fragment.compile();
-        errors.extend(overlaps(&track, &actions));
+        errors.extend(overlaps(&track, &actions, &whole_fields));
         if !errors.is_empty() {
             return Err(CompileError::Animation(errors));
         }
@@ -802,10 +813,12 @@ impl<M> std::fmt::Debug for Scene<M> {
 }
 /// Core keeps only the later-written of two overlapping changes to
 /// aliasing fields. Report each dropped change at its own line, naming the
-/// change that would replace it.
+/// change that would replace it; changes written at the same two lines to
+/// the same field (one per object a call animates) are reported once.
 fn overlaps(
     track: &Track,
     actions: &[(ActionId, &'static std::panic::Location<'static>)],
+    whole_fields: &[(TypeId, &'static str)],
 ) -> Vec<crate::AnimationError> {
     let conflicts = track.conflicts();
     if conflicts.is_empty() {
@@ -813,14 +826,29 @@ fn overlaps(
     }
     let lines: std::collections::HashMap<_, _> =
         actions.iter().copied().collect();
+    let mut seen = std::collections::HashSet::new();
     conflicts
         .iter()
-        .map(|conflict| crate::AnimationError {
-            location: lines[&conflict.dropped],
-            kind: crate::AnimationErrorKind::Overlap {
-                field: conflict.dropped_field.field_path(),
-                later: lines[&conflict.winner],
-            },
+        .filter_map(|conflict| {
+            let field = conflict.dropped_field;
+            let name = match field.field_path() {
+                "" => whole_fields
+                    .iter()
+                    .find(|(id, _)| *id == field.source_id())
+                    .map_or("", |(_, name)| name),
+                path => path,
+            };
+            let location = lines[&conflict.dropped];
+            let later = lines[&conflict.winner];
+            seen.insert((location, later, name)).then_some(
+                crate::AnimationError {
+                    location,
+                    kind: crate::AnimationErrorKind::Overlap {
+                        field: name,
+                        later,
+                    },
+                },
+            )
         })
         .collect()
 }

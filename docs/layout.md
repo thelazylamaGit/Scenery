@@ -273,9 +273,31 @@ Built as planned (`canvas/flip.rs`), with these notes:
   isn't searched; widen this when an example needs it.
 - **Two transitions in one layout that overlap in time** move the same
   nodes, so the later needs `.interrupt()`, even when it targets another
-  container.
-- **`.back()`** around a transition is reported: its return would replay
-  the shift in the wrong direction. Animate back with `.to(..)`.
+  container. Without it, compiling reports one overlap of `layout` per
+  pair (whole-value fields are named for overlap errors, and identical
+  reports merged).
+- **Each node's change is two:** a zero-length hold that jumps it to its
+  old box, then the move back to its place. A path starts at the value
+  before it (core's rule, which seeking backward relies on), so the jump
+  is its own change, as `set` then `to` is anywhere else, and a staggered
+  child waits in its hold until its move starts. Both read their records
+  when sampled: core reads a prepared path's ends from the path, a fork
+  change (the fork's `docs/prepared-interp.md`, "Ends read when
+  sampled") offered upstream with prepared paths.
+- **`.back()`** returns with a transition back: the layout switches back
+  and the boxes move from where they are then. The moves inside record
+  no returns of their own, which would replay them the wrong way.
+- **`.children(arrange)`** hands `arrange` one move per direct child of
+  the target, in child order, each with the transition's timing and
+  carrying what is laid out under that child; any combinator works
+  (`flow`, `chain`, `all`, or a function of the author's). The container
+  and nodes outside it move from the start. Direct children only, as
+  Framer's `staggerChildren` and Flip's targets: a nested container
+  staggers its own children with a transition of its own. On an
+  animation with no transition inside, compiling reports it (a builder
+  can't see inside, so it isn't a panic). A combinator that takes the
+  moves directly needs no closure: `.children(chain)`. No `.stagger(..)`
+  shorthand yet.
 - **The plan's samples** are an instant apart (1 ns before the start, then
   the start). The switch is instant, so only the inputs animating
   alongside differ, by a nanosecond's worth.
