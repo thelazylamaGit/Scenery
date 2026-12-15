@@ -438,10 +438,11 @@ Designed in [layout.md](layout.md), which wins where the two differ.
   re-runs for that subtree on each sample. Seeking works because layout is a
   pure function of its inputs.
 - **Structural and discrete changes** (insert, remove, reorder, a new
-  style): a sampled blend of each node's box between the layout before and
-  after the change, both computed with the current inputs. This replaces
-  baking FLIP clips while compiling, which went wrong whenever another
-  layout input changed during the transition.
+  layout): FLIP computed while compiling. Each moved node gets the offset
+  from its new box back to its old one, drawn over the live layout and
+  tweened to zero, as Framer Motion does, so changes to other inputs
+  during the transition still end exactly in place. Playback costs a
+  tween per moved node.
 - Timing, interruption and removal follow Framer Motion, GSAP Flip and the
   Web Animations API.
 
@@ -811,7 +812,7 @@ evaluates.
 | 11 | Done, as `scenery_player` | `scenery_winit`, playback and `player`; `scenery_audio` (audio extraction done) | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Partial: no Scenery-only example | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
 | 13 | Done (`531c9c0`, `73a7f33`), except sorting's bar counts; layout will build on it | Object lifetimes on the timeline, on phase 8's `set_active` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
-| 14 | Not started; designed in [layout.md](layout.md) | Canvas layout and layout animation | layout, integration | Animated inputs and blended reorders; sorting bars as children of a row |
+| 14 | Not started; designed in [layout.md](layout.md) | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
 | 15 | Not started | Cameras on the timeline: switch the active camera at a point in time, and animate the view from one camera to another | `scenery_2d`, integration | A switch lands exactly on its time when seeking either way; a transition blends position, rotation and zoom; `camera_zoom` uses both |
 | 16 | Not started | A world-position source: read an object's position in world space, through its parents, as a binding or animation input | `scenery_2d`, integration | Follows parents' transforms; matches `update`'s world transforms; bindings that read it rerun when an ancestor moves |
 | later | Not started | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
@@ -844,8 +845,8 @@ AGENTS.md's verification list changes in phases 9–12 as crates are renamed.
   after `add`) is longer to write.
 - **Newtype sources.** Column storage needs a newtype per animatable column
   that shares a value type with another.
-- **Layout transition cost.** A structural change lays its container out
-  twice per sample while its transition runs ([layout.md](layout.md)).
+- **Layout compile cost.** Each structural change lays its container out
+  twice while compiling ([layout.md](layout.md)).
 - **Scope.** A retained UI on zgui's level is a large project of its own.
   It stays future work with its own plan; nothing in the canvas or
   MotionGfx phases waits for it, but the shared libraries are designed with

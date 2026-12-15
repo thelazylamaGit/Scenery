@@ -47,24 +47,23 @@ scenery_motiongfx     feature "layout" enables scenery_2d/layout
 - **cephal stays out of `scenery_2d`'s public API,** so its 0.x releases
   never break ours and only `src/layout/` would change for another engine.
 
-## Engine: cephal, gated by M7
+## Engine: cephal
 
-cephal and Taffy both lay out a host-owned tree through traits, so neither
-needs a mirrored tree. cephal fits the design better:
+Decided: cephal, without a benchmark against Taffy. Both cover the same
+CSS (cephal passes Taffy's 6,504 Chrome fixtures) and both lay out a
+host-owned tree through traits. cephal is chosen because:
 
-- Its scheduler recomputes dirty nodes deepest first and stops climbing when
-  an answer doesn't change; Taffy clears caches up to the root.
-- `Tree::changed()` lists the nodes that moved.
-- `zgui_editor` lays out with it too.
-- It passes Taffy's 6,504 Chrome fixtures and tests incremental layout
-  against cold layout bit for bit.
+- It is built for retained, incremental layout: its scheduler recomputes
+  dirty nodes deepest first and stops climbing when an answer doesn't
+  change (Taffy clears caches up to the root), and `Tree::changed()` lists
+  the nodes that moved.
+- `zgui_editor` already uses it, so the editor builds one layout crate,
+  not two, and lays out the same way as the canvas.
+- It tests incremental layout against cold layout bit for bit, which
+  seeking relies on.
 
-Risks: version 0.2 and one maintainer. Its README's speed-ups over Taffy
-(2–5× cold, 18–116× for one edit in 100k nodes) are the author's figures
-on UI-shaped trees; canvas layouts are small subtrees. **M7** (see
-[scenery-2d.md](scenery-2d.md)) compares both engines on canvas-shaped
-trees under callgrind before any adapter is written; if they're close,
-Taffy's maturity decides.
+Risks: version 0.2 and one maintainer, contained by keeping cephal out of
+`scenery_2d`'s public API.
 
 The current tree fits cephal's traits without reshaping storage:
 
@@ -104,9 +103,11 @@ world = parent_world × layout_offset × local
 ## Costs
 
 Paid only by laid-out nodes: cephal's style, cache and flags (sparse set),
-layout passes for containers whose inputs changed, text measurement for text
-items, and the second pass during a layout transition (see below). A frame
-that animates only transforms and paint runs no layout.
+layout passes for containers whose inputs or structure changed, text
+measurement for text items, and one delta tween per moved node during a
+layout transition, as for any move (see "FLIP, computed while
+compiling"). A frame that animates only transforms and paint runs no
+layout.
 
 Paid by every node: 16 bytes for `layout_offset`, an index into the sparse
 set if it is EnTT-style, and one dirty check per update. Start with
@@ -196,54 +197,64 @@ None times x, y, width and height separately inside a layout animation.
   gap, padding, a growing bar. Seeking works because layout is a pure
   function of its inputs.
 - **Boxes:** the whole layout, `group.layout().to(column)`, or a
-  structural change (insert, remove, reorder) blends each affected node's
-  box from its old layout to its new one, as Framer and Flip do. This is
+  structural change (insert, remove, reorder) moves each affected node
+  from its old box to its new one (FLIP), as Framer and Flip do. This is
   the only way to animate discrete changes (direction, wrapping,
   justification), and smoother for large changes: with animated inputs,
   items jump between wrapped lines mid-way.
 
 The rule: a single number interpolates; a whole layout or a change of
-structure blends boxes.
+structure animates boxes.
 
-### Box blending instead of compile-time FLIP
+### FLIP, computed while compiling
 
-The plan originally baked FLIP into clips while compiling: lay out before
-and after the change, then emit an ordinary tween of `layout_offset` from
-the old position to the new. Playback would then cost the same as any move.
-That breaks in two ways:
+Framer and Flip both use FLIP: measure the **F**irst box, apply the change
+and measure the **L**ast box, **I**nvert (offset the element back to where
+it was), then **P**lay (animate that offset to zero). The offset is drawn
+on top of the element's real new layout, never instead of it.
 
-- **Concurrent changes make the clips wrong.** If `gap` animates, a sibling
-  grows, or another item is inserted while a reorder plays, the baked end
-  positions no longer match the real layout; nodes arrive in the wrong place
-  and jump when the clip ends.
-- **The "before" layout depends on everything earlier.** Compiling would
-  have to replay every previous step to know it.
+Scenery does the same while compiling, so playback does no extra layout:
 
-Instead, a transition is sampled. While it runs, the container is laid out
-twice with the **current** inputs, once in the old structure and once in the
-new, and each node's `layout_offset` and laid-out size are blended by the
-transition's eased progress. It ends exactly on the true layout, stays a
-pure function of time (so seeks work), needs no layout while compiling, and
-costs a second pass of that one container only while the transition runs.
-When nothing else changes, it is identical to FLIP.
+1. At a structural step's start, lay out the container in its old and its
+   new structure, with the inputs at that moment.
+2. Each node whose box changed gets a **delta**: its old box minus its new
+   one, in offset and in size.
+3. The delta is tweened to zero with the step's timing. The node is drawn
+   at its live layout plus the remaining delta.
 
-On the timeline this is two existing kinds of change: the structural
-change is a **discrete** field applied at the step's start (core already
-replays these on seeks, as with `set_active`), and a per-container
-**progress** field tweens from 0 to 1 with the step's timing. Timing,
-springs, `.interrupt()` and `.back()` then come from core unchanged.
+- **Runtime cost:** one delta tween per moved node, the same as any move.
+  Layout runs at the structural change (its structure changed) and
+  whenever inputs change, as it would without the transition.
+- **Compile cost:** two layout passes per structural step.
+- **Changes during the transition stay correct.** The delta sits on top of
+  the live layout, so if `gap` animates or a sibling grows meanwhile, the
+  live layout follows it and the delta still ends at zero: nodes always
+  finish exactly in place, never jumping. Mid-way they are off only by how
+  far the layout itself moved, as in Framer.
+- **The "before" layout** needs the inputs at the step's start. Compiling
+  already resolves values there (`to_with`, `.back()`); inputs that follow
+  signals need their bindings evaluated at that time too (to verify in
+  step 3).
+- **On the timeline** the structural change is a discrete field applied at
+  the step's start (core replays these on seeks, as with `set_active`),
+  and each delta is an ordinary field tweened to zero. Timing, springs,
+  `.interrupt()`, `.back()` and `flow` come from core unchanged.
 
-Shapes are redrawn at their real blended size rather than scaled like a
-snapshot, so neither Flip's `nested` option nor Framer's scale correction
-is needed; children follow their parent's blended offset through the
-hierarchy.
+Shapes are redrawn at their real size plus the size delta rather than
+scaled like a snapshot, so neither Flip's `nested` option nor Framer's
+scale correction is needed; children follow their parent's offset through
+the hierarchy.
+
+Rejected: laying out both structures on every sampled frame and blending
+them (an earlier draft). It gives the same result except mid-way through a
+transition whose inputs change, for two layout passes per frame.
 
 ### Steps
 
 ```rust
-steps.push(group.insert(1, extra));       // activate, then blend siblings apart
+steps.push(group.insert(1, extra));       // activate, then move siblings apart
 steps.push(group.move_child(extra, 3));   // reorder
-steps.push(group.layout().to(column));   // a new layout, as one blend
+steps.push(group.layout().to(column));   // a new layout, as one FLIP
 steps.push(extra.remove());               // see "Removal"
 ```
 
@@ -252,15 +263,15 @@ for every other value:
 
 | Call | Effect |
 | --- | --- |
-| `group.layout().to(column)` | Blend to `column` |
-| `group.layout().to_with(\|l\| l.flex_col())` | Blend to a layout computed from the one at the step's start: changes only what the closure changes |
+| `group.layout().to(column)` | Animate to `column` (FLIP) |
+| `group.layout().to_with(\|l\| l.flex_col())` | Animate to a layout computed from the one at the step's start: changes only what the closure changes |
 | `group.layout().set(column)` | Switch instantly |
-| `group.layout().from(row)` | Hold `row` until this step, then blend to the current layout (an entrance) |
+| `group.layout().from(row)` | Hold `row` until this step, then animate to the current layout (an entrance) |
 | `group.layout().gap().to(56.0)` | Animate one input (see above) |
 | `Group::new().layout(&signal)` | Follow a signal, as any property can |
 
 `Layout`'s implementation of the sealed `Build` trait is what turns a
-change of the whole value into a discrete switch plus box blending.
+change of the whole value into a discrete switch plus FLIP deltas.
 
 - `insert` and `move_child` are on the container (they need it and an
   index); `remove` is on the child, which has exactly one parent: the
@@ -274,7 +285,7 @@ change of the whole value into a discrete switch plus box blending.
 ```rust
 steps.push(
     all([
-        group.layout().to(column),  // direction, gap, alignment: one blend
+        group.layout().to(column),  // direction, gap, alignment: one FLIP
         group.insert(1, extra),     // part of the same pair
         extra.fill().to(BLUE),      // a non-layout field: an ordinary tween
     ])
@@ -340,7 +351,7 @@ What can be timed separately, following the web libraries:
 
 | Part | How |
 | --- | --- |
-| The box blend of a transition | The step's own `.over()`/`.ease()`/`.spring()` (Framer's `transition.layout`) |
+| The moves of a transition | The step's own `.over()`/`.ease()`/`.spring()` (Framer's `transition.layout`) |
 | Non-layout fields changing alongside | Their own steps in the same `all`; one that sets its own timing keeps it (exists) |
 | Entering and exiting nodes | `.enter(..)` / `.exit(..)` take an animation with its own timing |
 | Siblings one after another | `.children(..)` hands the per-node moves, in child order, to the existing `flow` or any other combinator (GSAP's `stagger`, Framer's `staggerChildren`) |
@@ -353,14 +364,13 @@ element at once unless a parent's transition staggers its children; Flip's
 node whose box changes takes part, like Framer's `layout` and Flip's
 captured targets, without opting in per node.
 
-Each laid-out node in a transition has its own progress, from its old box
-(0) to its new one (1); the container's two layout passes are shared. A
-node whose move hasn't started yet stays in its old box, so staggering
+Each moved node has its own delta tween. A node whose move hasn't started
+yet keeps its whole delta, so it stays in its old box, and staggering
 needs nothing beyond `flow`.
 
-Separate timing for position and size inside one blend is possible here
-(both are blended values, not a scale transform) but no web library offers
-it; leave it out until an example needs it.
+Separate timing for position and size inside one move is possible here
+(both are deltas, not a scale transform) but no web library offers it;
+leave it out until an example needs it.
 
 ### Removal
 
@@ -386,39 +396,51 @@ extra.absolute()                            // CSS position: absolute: out of fl
 ```
 
 `insert` mirrors it: the node is activated, enters the flow, and plays its
-enter animation while its siblings blend apart.
+enter animation while its siblings move apart.
 
 **Between containers** (Framer's `layoutId`): `other.insert(0, extra)`
 while `extra` is in `group` reparents it. Its box starts at its old world
-position, converted into the new parent's space, and blends to its new
+position, converted into the new parent's space, and moves to its new
 slot. This is the only place layout uses world space; `local` is still
 untouched.
 
 ### Interruptions
 
-`.interrupt()` already starts the new animation from the value reached,
-which is Framer's and Flip's rule. For a blend, the new "before" is the
-blend reached at the cut, still evaluated with current inputs (the earlier
-pair with its progress frozen at the cut), so it stays seekable. Two
-overlapping transitions on one container without `.interrupt()` are a
-compile error, as for any property. Core carries the value across a cut but
+On the web, Framer measures the current visual box (layout plus the
+running transform) and starts the new FLIP from it; GSAP's `getState`
+mid-flight records the current box, and `Flip.from` kills earlier flips
+of the same targets; View Transitions instead skip the running
+transition to its end. Scenery follows Framer and Flip: compiling knows
+the visual box at the cut (the live layout plus the running delta), so
+the new delta starts from there, and `.interrupt()` cuts the old delta's
+tween, which is core's existing rule (start from the value reached).
+Interrupts cost nothing extra at runtime. Two overlapping transitions on
+one container without `.interrupt()` are a compile error, as for any
+property. Core carries the value across a cut but
 not the speed; Framer carries velocity for springs. Springs that keep their
 speed when cut are designed for core in the fork's
 [interruption.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/interruption.md).
 
 ## Open questions
 
-To settle in step 2, since they shape `scenery_2d` (recommendations
+To settle in step 1, since they shape `scenery_2d` (recommendations
 given):
 
-- **Where a laid-out size goes.** Recommended: a `layout_size` beside the
-  node's layout data, which the painter draws with in place of the
-  authored size. The authored field (`width()`, a circle's `radius()`) is
-  never overwritten, so it stays the preferred-size input and animating
-  it stays a pure function of time. Each kind maps its box to its
-  geometry: a rectangle takes the size; a circle the largest radius that
-  fits; a text the width as its wrap width; paths and lines keep their
-  shape and are placed by their bounds, never stretched.
+- **Where a laid-out size goes.** CSS separates the *specified* value
+  (`width: 100px` or `auto`, an input) from the *used* value (the box
+  layout computes, read with `getBoundingClientRect`). A flex item's width
+  is its preferred size, and `flex-grow` or `flex-shrink` change the used
+  size without touching the style. Framer and Flip measure used boxes and
+  never write them back into styles (Flip with `scale: false` sets inline
+  sizes only during a flip and removes them after). Recommended, the same:
+  a `layout_size` beside the node's layout data, which the painter draws
+  with (plus any FLIP size delta) in place of the authored size. The
+  authored field (`width()`, a circle's `radius()`) is never overwritten,
+  so it stays the preferred-size input and animating it stays a pure
+  function of time. Each kind maps its box to its geometry: a rectangle
+  takes the size; a circle the largest radius that fits; a text the width
+  as its wrap width; paths and lines keep their shape and are placed by
+  their bounds, never stretched.
 - **Where a root container sits.** Recommended: as a shape does, its
   `position` places its box's anchor (centre by default). Its available
   space is its own size when set, otherwise its content's (max-content).
@@ -429,25 +451,48 @@ given):
 
 Later steps:
 
-- Chained interrupts: each frozen pair costs a layout pass while it lasts;
-  drop pairs whose weight reaches zero.
-- Drawing order follows sibling order, so a reorder changes which item is
-  drawn on top at the step's start. Framer has the same; decide whether
-  moving items should draw on top during a transition.
-- The name `.children(..)` (after Framer's `staggerChildren` and
-  `delayChildren`), and what calling it on a step that isn't a layout
-  change does (likely a `#[track_caller]` panic, as `.over()` on a wait
-  is).
-- `Layout`'s size (it is copied into styles and values); check it as
-  AGENTS.md asks, since only laid-out nodes store one.
-- `BindingPlan` gains layout as a node in its order, so a `computed` that
-  reads a laid-out size runs after layout.
+- **Drawing order during a reorder.** On the web, paint order follows DOM
+  order, which changes at once: Framer's layout animations draw in the new
+  order from the start (its `Reorder` raises only the dragged item, by
+  `z-index`), View Transitions paint their groups in the new state's
+  order, and Flip offers a `zIndex` option for elements while they flip.
+  Recommended: the new order from the step's start, the web's default;
+  raising a moving item stays the author's (the existing raise, or later
+  an option like Flip's `zIndex` if an example needs it).
+- **Staggering: the name `.children(..)`, and its misuse.** Framer puts it
+  on the parent's transition (`staggerChildren`, `delayChildren`,
+  `staggerDirection`; newer `delayChildren: stagger(0.1, { from: "last" })`);
+  GSAP and Motion One take `stagger` with `from: "start" | "center" |
+  "end" | "edges" | index`. Recommended: keep `.children(..)` after
+  Framer's names, handing the moves in child order to `flow` or any
+  combinator; GSAP's `from` options are iterator operations (`.rev()`,
+  sorting by distance from a centre). On a step with no layout change,
+  Framer and GSAP silently do nothing; recommended instead a
+  `#[track_caller]` panic, AGENTS.md's rule for misuse visible while
+  building.
+- **Storage per laid-out node.** Browsers share identical computed style
+  structs between elements (Servo's and Gecko's style sharing, through
+  reference-counted structs). Recommended: measure `Layout` and
+  `cephal::Style`; if large, store each distinct cephal style once and
+  give nodes an index, as browsers share theirs. A container whose inputs
+  animate gets its own entry.
+- **Where layout sits among bindings.** In browsers, writing a layout
+  input and then reading a box forces a synchronous layout ("layout
+  thrashing"); Framer batches every read before every write in a frame;
+  `ResizeObserver` delivers sizes after layout and reports a loop error
+  when observers keep resizing what they observe. Recommended: layout
+  becomes a node in `BindingPlan`'s order. Bindings that write layout
+  inputs run before it, bindings that read laid-out boxes after it, and a
+  binding that reads a box to write an input of the same layout is a
+  cycle, reported by `compile` as the plan's other cycles are.
 
 ## Order of work
 
-1. M7: both engines on canvas-shaped trees, under callgrind.
-2. `scenery_2d`'s `layout` feature with static layout; tests that
-   incremental equals cold layout and that seeks agree.
-3. `Layout`, the `.layout(..)` builder and target, and animated inputs in `scenery_motiongfx`.
-4. Structural steps with box blending, removal and timing.
-5. Port `insertion_sort` (no `slot()`) and the sorting example's bars.
+1. `scenery_2d`'s `layout` feature with static layout, settling the
+   step 1 questions above; tests that incremental equals cold layout and
+   that seeks agree. M7 measures its cost under callgrind (no engine
+   comparison).
+2. `Layout`, the `.layout(..)` builder and target, the flat `Layoutable`
+   methods, and animated inputs in `scenery_motiongfx`.
+3. Structural steps with FLIP deltas, removal and timing.
+4. Port `insertion_sort` (no `slot()`) and the sorting example's bars.
