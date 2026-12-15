@@ -123,9 +123,10 @@ the shared edits without requiring math or language dependencies.
   against unannotated output. Include non-ASCII input and malformed LaTeX.
   Record which parts can be recovered automatically.
 
-The glyph work in phase 2 depends on 1A. Player controls and startup
-measurements can start independently. Phase 3 depends on 1B and can use the existing
+Phase 2 depends on 1A. Phase 3 depends on 1B and can use the existing
 Vello backend while native glyph rendering is under development.
+The independent [player backend plan](player-backends.md) tracks shared
+controls, CPU playback and startup measurements.
 
 ### 2. Native glyphs and optional Vello
 
@@ -149,35 +150,6 @@ Vello backend while native glyph rendering is under development.
 - [ ] **No Vello dependency.** Depend on wgpu directly. Feature-gate Vello
   and its recorder, retaining compatibility by default. Unsupported frames
   must produce an actionable error.
-
-#### Player startup and controls
-
-Today the [player](../crates/scenery_player/src/lib.rs) initializes Vello
-even for Backend::Wgpu and submits the controls as a Vello overlay. Aim
-for a shapes-only movie with visible controls to reach first presentation
-without creating any Vello pipelines. Add text to that test once native
-glyphs land.
-
-- [ ] Record a baseline with SCENERY_STARTUP_TIMING=1 using the existing
-  [startup report](../crates/scenery_player/GPU.md). Compare repeated
-  release launches of the same movie, window size, adapter and driver.
-  Separate cold and warm pipeline caches. Report median time to first
-  presentation and the individual setup phases before and after.
-- [ ] Paint [playback controls](../crates/scenery_player/src/playback.rs)
-  through the existing scenery_render sink after the movie, outside its
-  clips. Reuse rectangles, segments and circles. Give the play triangle
-  a native drawing path so pausing never triggers a vector fallback.
-  Keep clock and input handling shared. Test playing, paused, scrubbing,
-  resizing and display scaling with zero fallback draws.
-- [ ] Own wgpu device, surface and presentation setup in the player.
-  Preserve adapter fallback, resize and resume handling, pipeline caching
-  and startup reporting. Isolate Vello-specific demo APIs behind a feature.
-  In hybrid builds create Vello only on first use and measure that frame
-  separately to catch a stall during playback.
-- [ ] Verify the native player build has no Vello in its normal dependency
-  tree. Run the controls on a shapes-only movie and a text-and-shapes
-  movie. Update the GPU notes with measured results before claiming a
-  startup improvement.
 
 ### 3. Optional mathematical typesetting
 

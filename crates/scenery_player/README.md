@@ -1,5 +1,8 @@
 # Scenery Player
 
+See the [player backend plan](../../docs/player-backends.md) for proposed
+CPU playback, shared controls and GPU startup changes.
+
 A native window that plays a `scenery_render::Movie`: anything with a
 duration, a background colour and a way to paint itself at a given time.
 `Window::new(title, canvas_size).run(movie)` fits the logical canvas into the
