@@ -115,6 +115,8 @@ mod circle;
 pub mod colors;
 mod component;
 pub mod fields;
+#[cfg(feature = "layout")]
+mod flip;
 mod grid;
 mod group;
 mod handle;

@@ -204,11 +204,8 @@ for such containers is possible inside the adapter if a scene needs it.
 - **Every object has a layout to animate:** one given none reads the
   defaults, and writing gives it them, so an item's `grow` animates
   without a layout being set first.
-- **`.layout().to(layout)` is interim** until step 3: the numbers (gap,
-  padding, grow, shrink) interpolate and direction, wrapping and
-  alignment switch halfway, as CSS switches values it can't blend. Step 3
-  turns it into a FLIP transition (see "Step 3: how FLIP is built").
-  `.set(..)` switches at once.
+- **`.layout().to(layout)`** was interim until step 3, which made it a
+  FLIP transition (see "Step 3: how FLIP is built").
 - **A layout following a source** is written whole each frame, so
   inline setters after it are overwritten; give those values sources of
   their own.
@@ -264,6 +261,24 @@ layout.
 
 Plumbing: `CompileContext` collects plans from lowering, and
 `try_compile` runs them with `Scene`'s own.
+
+Built as planned (`canvas/flip.rs`), with these notes:
+
+- **`LayoutTarget`** is its own type rather than a `Target` alias, so
+  `.to(..)` builds a transition; it forwards following and indexing to
+  the whole-layout field. Its nested targets are unchanged.
+- **Which nodes move:** the top container the target is in, and every
+  node laid out under it or under the target, as the scene was built.
+  A node that becomes a container only through an earlier transition
+  isn't searched; widen this when an example needs it.
+- **Two transitions in one layout that overlap in time** move the same
+  nodes, so the later needs `.interrupt()`, even when it targets another
+  container.
+- **`.back()`** around a transition is reported: its return would replay
+  the shift in the wrong direction. Animate back with `.to(..)`.
+- **The plan's samples** are an instant apart (1 ns before the start, then
+  the start). The switch is instant, so only the inputs animating
+  alongside differ, by a nanosecond's worth.
 
 Then, in order: `insert`, `move_child` and `remove` (structural fields
 with the same transition); `.children(..)` handing the shift changes to

@@ -9,7 +9,11 @@ use scenery_2d::{Align, Direction, Justify, Layout, NodeId};
 use super::{
     Group, Handle, Model2d, Node2d, Object, Rectangle, Spawn,
 };
-use crate::{Input, Property, Target, World, WorldObject};
+use crate::{
+    Animation, BindingPlan, CompiledScene, Input, Property, Source,
+    Target, World, WorldObject,
+};
+use motiongfx::prelude::ThreadSafe;
 
 /// Objects that can lay out their children: groups, which take the size
 /// their children need, and rectangles, which keep their own and draw
@@ -22,8 +26,82 @@ impl Layoutable for Rectangle {}
 /// A field of a node's layout.
 pub type LayoutField<V, F> = Target<NodeId, Layout, V, F>;
 
-/// A node's whole layout, as [`Handle::layout`] returns it.
-pub type LayoutTarget = LayoutField<Layout, fields::layout::Marker>;
+/// A node's whole layout, as [`Handle::layout`] returns it: animating
+/// it moves each node from its old box to its new one (FLIP), and its
+/// values ([`gap`](Self::gap) and the rest) animate one at a time.
+#[must_use = "a layout does nothing until animated (`.to(..)`) or followed"]
+#[derive(Clone, Copy, Debug)]
+pub struct LayoutTarget {
+    id: NodeId,
+}
+
+/// The whole layout as an ordinary field.
+type WholeLayout = LayoutField<Layout, fields::layout::Marker>;
+
+impl LayoutTarget {
+    fn id(self) -> NodeId {
+        self.id
+    }
+
+    /// The whole layout as a [`Property`].
+    pub fn property(self) -> Property<NodeId, Layout, Layout> {
+        WholeLayout::new(self.id).property()
+    }
+}
+
+impl From<LayoutTarget> for Property<NodeId, Layout, Layout> {
+    fn from(target: LayoutTarget) -> Self {
+        target.property()
+    }
+}
+
+/// Following a layout, as any field can be followed.
+impl<W> Source<W> for LayoutTarget
+where
+    WholeLayout: Source<W>,
+{
+    type Value = <WholeLayout as Source<W>>::Value;
+    type Prepared = <WholeLayout as Source<W>>::Prepared;
+    type Owned = <WholeLayout as Source<W>>::Owned;
+    fn owned(&self) -> Self::Owned {
+        WholeLayout::new(self.id).owned()
+    }
+    fn register(
+        &self,
+        world: &mut W,
+        plan: &mut BindingPlan<W>,
+    ) -> Self::Prepared {
+        WholeLayout::new(self.id).register(world, plan)
+    }
+}
+
+/// The layout as last sampled: `compiled[group.layout()]`.
+impl<M: Model2d> std::ops::Index<LayoutTarget> for CompiledScene<M> {
+    type Output = Layout;
+    #[track_caller]
+    fn index(&self, target: LayoutTarget) -> &Layout {
+        &self[target.property()]
+    }
+}
+
+/// A change of the whole layout is a transition: the layout switches at
+/// the change's start, and each node it moves goes from its old box to
+/// its new one with the change's timing.
+impl<M: Model2d> crate::animate::sealed::Build<M> for LayoutTarget {
+    type Value = Layout;
+    fn build<A>(
+        self,
+        change: crate::animation::Change<Layout, A>,
+    ) -> Animation<M>
+    where
+        A: Fn(&Layout) -> Layout + Clone + ThreadSafe,
+    {
+        Animation::from_step(super::flip::Transition {
+            id: self.id,
+            change,
+        })
+    }
+}
 
 /// Setters every object has, for its place in a container: a
 /// [`Layout`] whole, and the item settings.
@@ -230,15 +308,19 @@ impl<T: Node2d> Handle<T> {
     /// assert_eq!(x(b) - x(a), 70.0);
     /// ```
     ///
-    /// Animating the whole layout (`.to(column)`) interpolates its
-    /// numbers and switches its direction, alignment and wrapping
-    /// halfway; boxes that move with such a switch will animate there in
-    /// a later step (see `docs/layout.md`).
+    /// Animating the whole layout (`.to(column)`) is a transition: the
+    /// layout switches at the change's start, and every box it moves goes
+    /// from where it was to its new place with the change's timing
+    /// (FLIP), resizing as it goes. Direction, wrapping and alignment,
+    /// which can't blend, animate this way. A transition that starts
+    /// while another is moving the same boxes needs `.interrupt()`, and
+    /// starts from where they got to. One at the scene's start applies at
+    /// once, with nothing before it to move from.
     ///
     /// An object given no layout has the defaults ([`Layout::new`]): an
     /// item's `grow` can be animated without setting a layout first.
     pub fn layout(self) -> LayoutTarget {
-        Target::new(self.id.into())
+        LayoutTarget { id: self.id.into() }
     }
 }
 
@@ -422,37 +504,138 @@ mod tests {
         assert_eq!(compiled[card.layout().grow()], 1.0);
     }
 
-    #[test]
-    fn a_whole_layout_blends_its_numbers_and_switches_the_rest_halfway()
-     {
+    /// Where `id` is drawn in its parent at `time`, as painting would.
+    fn drawn_at(
+        compiled: &mut CompiledScene,
+        time: std::time::Duration,
+        id: impl Into<scenery_2d::NodeId>,
+    ) -> (f64, f64) {
+        compiled.sample(time);
+        let offset = laid_out(compiled)
+            .layout_offset(id)
+            .expect("in the world");
+        // Rounded, to compare without float noise.
+        let round = |v: f64| (v * 1000.0).round() / 1000.0;
+        (round(offset.x), round(offset.y))
+    }
+
+    /// A row of two squares 10 apart, which become a column.
+    fn row_of_two() -> (Scene, Handle<Group>, [Handle<Rectangle>; 2])
+    {
         let mut scene = Scene::new();
         let group = scene.add(Group::new().flex_row().gap(10.0));
-        let column = Layout::new().flex_col().gap(30.0).padding(8.0);
-        let mut compiled = scene.compile([group
-            .layout()
-            .to(column)
-            .over(s(1))
-            .ease(motiongfx::prelude::ease::linear)]);
-        compiled.sample(s(1) / 4);
-        let early = compiled[group.layout()];
-        assert_eq!(
-            (early.gap, early.direction),
-            (15.0, Some(Direction::Row))
-        );
-        assert_eq!(early.padding, Insets::uniform(2.0));
-        compiled.sample(s(1) * 3 / 4);
-        assert_eq!(
-            compiled[group.layout().direction()],
-            Some(Direction::Column)
-        );
-        compiled.sample(s(1));
+        let items = [(); 2].map(|()| {
+            scene.add_to(group, Rectangle::new(20.0, 20.0))
+        });
+        (scene, group, items)
+    }
+
+    #[test]
+    fn a_whole_layout_moves_each_box_from_where_it_was() {
+        let (scene, group, [a, b]) = row_of_two();
+        let column = Layout::new().flex_col().gap(10.0);
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            group
+                .layout()
+                .to(column)
+                .over(s(1))
+                .ease(motiongfx::prelude::ease::linear),
+        ]);
+        // The layout switches at once; the boxes start in the row.
+        assert_eq!(drawn_at(&mut compiled, s(1), a), (-15.0, 0.0));
         assert_eq!(compiled[group.layout()], column);
-        // Seeking back restores the layout as built.
-        compiled.sample(s(0));
+        assert_eq!(
+            drawn_at(&mut compiled, s(1) * 3 / 2, a),
+            (-7.5, 7.5)
+        );
+        assert_eq!(
+            drawn_at(&mut compiled, s(1) * 3 / 2, b),
+            (7.5, -7.5)
+        );
+        assert_eq!(drawn_at(&mut compiled, s(2), a), (0.0, 15.0));
+        // Seeking back restores the row.
+        assert_eq!(drawn_at(&mut compiled, s(0), b), (15.0, 0.0));
         assert_eq!(
             compiled[group.layout()],
             Layout::new().flex_row().gap(10.0)
         );
+    }
+
+    #[test]
+    fn an_interrupting_transition_starts_from_the_box_reached() {
+        let (scene, group, [a, _]) = row_of_two();
+        let row = Layout::new().flex_row().gap(10.0);
+        let column = Layout::new().flex_col().gap(10.0);
+        let linear = motiongfx::prelude::ease::linear;
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            all([
+                group.layout().to(column).over(s(1)).ease(linear),
+                chain([
+                    wait(s(1) / 2),
+                    group
+                        .layout()
+                        .to(row)
+                        .over(s(1))
+                        .ease(linear)
+                        .interrupt(),
+                ]),
+            ]),
+        ]);
+        // Halfway to the column when cut, then back to the row.
+        assert_eq!(
+            drawn_at(&mut compiled, s(1) * 3 / 2, a),
+            (-7.5, 7.5)
+        );
+        assert_eq!(drawn_at(&mut compiled, s(2), a), (-11.25, 3.75));
+        assert_eq!(
+            drawn_at(&mut compiled, s(1) * 5 / 2, a),
+            (-15.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn a_transition_at_the_start_applies_at_once() {
+        let (scene, group, [a, _]) = row_of_two();
+        let column = Layout::new().flex_col().gap(10.0);
+        let mut compiled =
+            scene.compile([group.layout().to(column).over(s(1))]);
+        assert_eq!(drawn_at(&mut compiled, s(0), a), (0.0, 15.0));
+        assert_eq!(drawn_at(&mut compiled, s(1) / 2, a), (0.0, 15.0));
+    }
+
+    #[test]
+    fn a_box_that_grows_starts_at_its_old_size() {
+        let mut scene = Scene::new();
+        let bar = scene.add(Rectangle::new(100.0, 20.0).flex_row());
+        let item = scene.add_to(bar, Rectangle::new(20.0, 20.0));
+        let mut compiled = scene.compile([
+            wait(s(1)),
+            item.layout()
+                .to(Layout::new().grow(1.0))
+                .over(s(1))
+                .ease(motiongfx::prelude::ease::linear),
+        ]);
+        let drawn_width = |compiled: &mut CompiledScene, time| {
+            compiled.sample(time);
+            let world = laid_out(compiled);
+            let used = world.laid_out_size(item).expect("laid out");
+            used.width
+                + world.layout_shift(item).expect("there").size.x
+        };
+        assert_eq!(drawn_width(&mut compiled, s(1)), 20.0);
+        assert_eq!(drawn_width(&mut compiled, s(1) * 3 / 2), 60.0);
+        assert_eq!(drawn_width(&mut compiled, s(2)), 100.0);
+    }
+
+    #[test]
+    fn returning_a_transition_is_reported() {
+        let (scene, group, _) = row_of_two();
+        let column = Layout::new().flex_col();
+        let result =
+            scene.try_compile([group.layout().to(column).back()]);
+        assert!(result.is_err());
     }
 
     #[test]

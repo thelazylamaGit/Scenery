@@ -190,6 +190,19 @@ impl Timing {
     pub fn location(&self) -> &'static Location<'static> {
         self.location
     }
+
+    /// An instant change written at the same place, for a step whose
+    /// parts switch at its start while the rest take its timing.
+    #[cfg(feature = "layout")]
+    pub(crate) fn instant(&self) -> Self {
+        Self {
+            motion: Motion::Tween {
+                over: Some(Duration::ZERO),
+                ease: None,
+            },
+            location: self.location,
+        }
+    }
 }
 
 /// How one change adds itself to the core timeline during `compile`.

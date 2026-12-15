@@ -174,6 +174,9 @@ pub struct CompileContext<'a, M> {
     /// The returns recorded for the [`Animation::back`](crate::Animation::back)
     /// being lowered, or `None` outside one.
     pub(crate) returns: Option<Vec<crate::animation::Return<M>>>,
+    /// Passes over the baked scene that steps need, run after the
+    /// scene's own plans.
+    pub(crate) plans: Vec<Plan<M>>,
 }
 impl<M> std::fmt::Debug for CompileContext<'_, M> {
     fn fmt(
@@ -316,7 +319,8 @@ fn resolve_cues(
     (markers.into_boxed_slice(), events.into_boxed_slice())
 }
 type Prepare<M> = Box<dyn FnOnce(&mut Scene<M>) + Send + Sync>;
-type Plan<M> = Box<dyn FnOnce(&mut CompiledScene<M>) + Send + Sync>;
+pub(crate) type Plan<M> =
+    Box<dyn FnOnce(&mut CompiledScene<M>) + Send + Sync>;
 /// Writes a value into a `bind_mut`'s objects, made by
 /// [`BindMutTargets::writer`].
 pub type BindMutWriter<M, V> =
@@ -730,6 +734,7 @@ impl<M: 'static> Scene<M> {
             caches: Default::default(),
             springs: Default::default(),
             returns: None,
+            plans: Vec::new(),
         };
         // Lower each step as it is read; the list is never copied.
         let fragment = steps
@@ -749,6 +754,7 @@ impl<M: 'static> Scene<M> {
             mut errors,
             actions,
             cued,
+            plans,
             ..
         } = context;
         let track = fragment.compile();
@@ -776,8 +782,8 @@ impl<M: 'static> Scene<M> {
         };
         animation
             .run_simulations(self.simulations, self.simulation_rate);
-        if !self.planning.is_empty() {
-            for plan in self.planning {
+        if !(self.planning.is_empty() && plans.is_empty()) {
+            for plan in self.planning.into_iter().chain(plans) {
                 plan(&mut animation);
             }
             animation.bindings.invalidate();
