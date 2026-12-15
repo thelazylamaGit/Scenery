@@ -10,12 +10,11 @@ impl World {
     /// whose content or style changed. Inactive objects' transforms and
     /// opacities wait until they are activated.
     pub fn update(&mut self) {
-        let shaped = self.texts_stale;
-        if shaped {
+        if self.texts_stale {
             self.shape_texts();
         }
         #[cfg(feature = "layout")]
-        if self.layout.is_due(shaped || self.kinds.any_changed()) {
+        if self.layout.is_due() {
             self.lay_out();
         }
         if self.tree.update() || self.nodes.drawn_stale {
@@ -47,7 +46,7 @@ impl World {
     #[inline]
     fn layout_is_due(&self) -> bool {
         #[cfg(feature = "layout")]
-        return self.layout.is_due(false);
+        return self.layout.is_due();
         #[cfg(not(feature = "layout"))]
         false
     }

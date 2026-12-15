@@ -257,7 +257,7 @@ impl World {
         });
         let (index, generation, _) = self.tree.insert(parent);
         #[cfg(feature = "layout")]
-        self.layout.children_changed(parent);
+        self.layout.added(parent, index, generation);
         let draws = K::store(&mut self.kinds, index, object);
         self.texts_stale |= K::SHAPED;
         self.nodes.push(draws, transform, opacity, active);
@@ -349,6 +349,8 @@ impl World {
     pub fn get_mut<K: Kind>(&mut self, id: Id<K>) -> Option<&mut K> {
         let row = self.row(id.cast())?;
         self.texts_stale |= K::SHAPED;
+        #[cfg(feature = "layout")]
+        self.layout.written(id.index);
         K::get_mut(&mut self.kinds, self.nodes.draws[row as usize])
     }
 

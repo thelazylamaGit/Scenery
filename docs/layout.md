@@ -138,18 +138,25 @@ below were settled as recommended, except where this list says
 otherwise.
 
 - **A pass** runs in `update`, after texts are shaped and before
-  transforms propagate, when a layout was set, a container's children
-  changed (added, removed, reparented, raised, activated or deactivated),
-  or any object's data was written since `clear_changes`. It rebuilds
-  membership and compares each member's layout and preferred size with
-  what its style was built from, so it costs a walk of the laid-out
-  nodes; cephal then recomputes only the containers marked. Narrowing the
-  walk to the rows written is for M7 to decide.
+  transforms propagate, only when something it reads was written: a
+  layout, a laid-out node's own data (`get_mut`, so its size or anchor),
+  a container's children (added, removed, reparented, raised, activated
+  or deactivated), or fonts. Writes record the node they touch, and the
+  pass checks only those: their membership and style, and the containers
+  to mark. A frame that writes nothing laid out runs no pass.
+- **Places** are recomputed only for nodes whose box cephal changed, the
+  nodes written, and the children of the containers among them.
+- **A node whose container parent changes** (it becomes a root, or a
+  root becomes an item) is marked even when its style didn't change:
+  cephal asks it another question.
 - **Every style edit marks the node and its parent** (cephal's `Own`
   case), until cephal exposes its narrower classification.
-- **`active_mut` marks the parent's layout** whenever it is called, as
-  it marks the node activated: a timeline writing activity every frame
-  re-runs that container, whose children answer from cache.
+- **`active_mut`** records the value before; the pass marks the parent
+  only if it changed.
+- **cephal's per-node facts** (`query_meta`) come from what each style
+  worked out when it was built, and leaves are cheap leaves on cephal's
+  empty-leaf path, as cephal's own tree treats leaves with nothing to
+  measure.
 - **Sizes:** rectangles are drawn at the used size, circles at the
   largest radius that fits; texts ask for their shaped size and aren't
   wrapped by layout yet. Groups take their children's size. Paths,
@@ -164,6 +171,25 @@ otherwise.
 - **Tests** compare incremental passes after random edits with cephal's
   own `Tree` laid out cold from the same structure, and painting with a
   hand-placed world.
+
+### Measured
+
+Instruction counts for one `update` after one write, from
+`scripts/callgrind/layout` (`ab.sh`), before and after the pass was
+driven by writes and the per-node facts cached:
+
+| Case | Before | After |
+| --- | --- | --- |
+| A write outside any layout, with a 1,000-bar row | 595 | 595 |
+| One bar's height, in a 1,000-bar row | 2,717,616 | 2,325,462 |
+| One bar moved to the end of that row | 3,018,446 | 2,789,184 |
+| One card's title, in 200 nested cards | 944,320 | 462,825 |
+
+What remains in the row is cephal's flexbox over every child of the
+container that changed, about 2,300 instructions per child: flexbox
+places every sibling again when one changes. A row of thousands of
+identical items (sorting bars) is cheaper placed directly; a fast path
+for such containers is possible inside the adapter if a scene needs it.
 
 ## Step 2 as built
 

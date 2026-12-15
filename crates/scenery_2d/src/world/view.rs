@@ -75,6 +75,9 @@ impl World {
     pub fn fonts_mut(&mut self) -> &mut FontSystem {
         self.view_changed = true;
         self.texts_stale = true;
+        // Every text may change size.
+        #[cfg(feature = "layout")]
+        self.layout.all_written();
         self.fonts.get_or_insert_with(Box::default)
     }
 }

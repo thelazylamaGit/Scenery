@@ -389,7 +389,7 @@ fn incremental_passes_match_a_cold_layout_in_cephals_own_tree() {
     let mut items: Vec<NodeId> = Vec::new();
     let mut rectangles = Vec::new();
     for step in 0..600 {
-        match random.below(9) {
+        match random.below(12) {
             0 | 1 => {
                 let parent = random.pick(&containers);
                 let size = random.size();
@@ -442,6 +442,31 @@ fn incremental_passes_match_a_cold_layout_in_cephals_own_tree() {
             8 if items.len() > 40 => {
                 let id = random.pick(&items);
                 world.remove(id);
+            }
+            // A container becomes a plain item, or its layout is taken
+            // back; either can be made a container again by case 6.
+            9 => {
+                let id = random.pick(&containers);
+                if random.below(2) == 0 {
+                    world.set_layout(id, Layout::new().grow(1.0));
+                } else {
+                    world.clear_layout(id);
+                }
+            }
+            // Activity written as a timeline writes it: sometimes the
+            // same value again.
+            10 if !items.is_empty() => {
+                let id = random.pick(&items);
+                let flip = random.below(2) == 0;
+                let active = world.active_mut(id).expect("there");
+                *active ^= flip;
+            }
+            // A rectangle written without changing anything.
+            11 if !rectangles.is_empty() => {
+                let id = random.pick(&rectangles);
+                if world.contains(id) {
+                    let _written = &mut world[id];
+                }
             }
             _ => {}
         }

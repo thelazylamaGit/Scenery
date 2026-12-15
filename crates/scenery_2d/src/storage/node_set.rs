@@ -116,16 +116,6 @@ impl<T> NodeSet<T> {
         self.slots.iter().copied().zip(&self.values)
     }
 
-    /// Every value with its slot, mutably, in no particular order. Marks
-    /// the set changed.
-    #[cfg(feature = "layout")]
-    pub fn iter_mut(
-        &mut self,
-    ) -> impl Iterator<Item = (u32, &mut T)> {
-        self.changed = true;
-        self.slots.iter().copied().zip(&mut self.values)
-    }
-
     /// Whether any value was added, written, moved or removed since the
     /// last [`clear_changes`](Self::clear_changes).
     pub fn is_changed(&self) -> bool {

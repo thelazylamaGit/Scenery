@@ -78,12 +78,18 @@ impl World {
         &mut self,
         id: impl Into<NodeId>,
     ) -> Option<&mut bool> {
-        let row = self.row(id.into())?;
+        let id = id.into();
+        let row = self.row(id)?;
         self.nodes.activated(row);
-        // Conservative, as `activated` is: the parent's layout runs again
-        // even if the value isn't changed.
+        // Compared at the next update, so a container lays out again only
+        // if the value changed.
         #[cfg(feature = "layout")]
-        self.layout.children_changed(self.tree.parent(row));
+        self.layout.activity_written(
+            self.tree.parent(row),
+            id.index,
+            id.generation,
+            self.nodes.active[row as usize],
+        );
         Some(&mut self.nodes.active[row as usize])
     }
 

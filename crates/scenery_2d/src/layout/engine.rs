@@ -8,6 +8,7 @@
 //! box changed; cephal's scheduler then recomputes only the containers
 //! whose inputs changed, and the pass writes each member's offset.
 
+use cephal::compute::leaf::compute_empty_leaf_layout;
 use cephal::compute::{
     compute_child_layout, compute_root_layout_incremental,
 };
@@ -16,7 +17,7 @@ use cephal::style::{
     AlignContent, AlignItems, Dimension, Display, FlexDirection,
     FlexWrap, LengthPercentage,
 };
-use cephal::tree::{LayoutInput, LayoutOutput};
+use cephal::tree::{LayoutInput, LayoutOutput, NodeKind, QueryMeta};
 use cephal::{
     AvailableSpace, CacheAccess, Layout as Placed, LayoutTree,
     NodeCache, NodeId, Point, Style,
@@ -39,15 +40,25 @@ pub(crate) struct LaidOut {
     pub explicit: bool,
     /// The size layout gave the node, while it is in a layout.
     pub used: Option<Size>,
+    /// Whether the node is in a layout: a container, or a container's
+    /// child.
+    member: bool,
+    /// Whether the node was a container at the last pass, to notice it
+    /// starting or stopping.
+    container: bool,
+    /// Whether a container placed the node at the last pass: if that
+    /// changes, it is asked another question (a root sizes itself).
+    in_container: bool,
     /// The layout and preferred size `style` was built from; `None` to
     /// build it at the next pass.
     built: Option<(Layout, Option<Size>)>,
     style: Style,
+    /// What cephal derives from `style` for each question, worked out
+    /// once per style, as cephal's own tree keeps it per node.
+    dependency: cephal::Size<bool>,
     cache: NodeCache,
     /// cephal's scheduling flags.
     flags: u8,
-    /// The pass that last found the node in a layout.
-    seen: u32,
     /// Where cephal put the node's box: its top-left relative to its
     /// parent's, y down.
     location: Point<f32>,
@@ -74,44 +85,70 @@ impl LaidOut {
             layout,
             explicit,
             used: None,
+            member: false,
+            container: false,
+            in_container: false,
             built: None,
             style: Style::DEFAULT,
+            dependency: Style::DEFAULT.parent_size_dependency(),
             cache: NodeCache::default(),
             flags: 0,
-            seen: 0,
             location: Point::ZERO,
             size: cephal::Size::ZERO,
         }
     }
 }
 
-/// A world's layout: its entries, and what changed since the last pass.
+/// A world's layout: its entries, and what was written since the last
+/// pass, so a pass checks only what may have changed.
 #[derive(Debug, Default)]
 pub(crate) struct LayoutState {
     pub entries: NodeSet<LaidOut>,
     scheduler: Scheduler,
-    /// Whether a pass is due: a layout was set, or a container's children
-    /// changed.
-    stale: bool,
-    /// Nodes whose children were added, removed, reordered, activated or
-    /// deactivated since the last pass.
+    /// Nodes with an entry whose layout or own data was written, or that
+    /// moved to another parent.
+    written: Vec<u32>,
+    /// Nodes (slot and generation) added or moved under a container.
+    joined: Vec<(u32, u32)>,
+    /// Containers whose children were added, removed, reordered,
+    /// activated or deactivated.
     structure: Vec<u32>,
+    /// Children of containers whose activity may have been written
+    /// (slot, generation), with the value before.
+    activity: Vec<(u32, u32, bool)>,
     /// Counts passes; also cephal's cache generation.
     pass: u32,
-    /// Scratch: the containers, then the roots among them.
-    scratch: Vec<u32>,
+    /// Scratch, kept for its allocations.
+    scratch: Scratch,
+}
+
+/// A pass's working lists.
+#[derive(Debug, Default)]
+struct Scratch {
+    /// Nodes whose membership, style or place may have changed.
+    candidates: Vec<u32>,
+    /// Nodes whose style changed.
+    restyled: Vec<u32>,
+    /// Roots of the containers marked.
+    roots: Vec<u32>,
+    /// Nodes whose box cephal changed.
+    moved: Vec<u32>,
+    /// Nodes to place.
+    place: Vec<u32>,
 }
 
 impl Clone for LayoutState {
     fn clone(&self) -> Self {
-        // The scheduler's queue is empty between passes.
+        // The scheduler's queue and the scratch are empty between passes.
         Self {
             entries: self.entries.clone(),
             scheduler: Scheduler::new(),
-            stale: self.stale,
+            written: self.written.clone(),
+            joined: self.joined.clone(),
             structure: self.structure.clone(),
+            activity: self.activity.clone(),
             pass: self.pass,
-            scratch: Vec::new(),
+            scratch: Scratch::default(),
         }
     }
 }
@@ -127,16 +164,7 @@ pub(crate) struct Inputs<'a> {
 impl LayoutState {
     /// Gives the node in `slot` `layout`, for the next pass.
     pub fn set(&mut self, slot: u32, layout: Layout) {
-        match self.entries.get_mut(slot) {
-            Some(entry) => {
-                entry.layout = layout;
-                entry.explicit = true;
-            }
-            None => {
-                self.entries.insert(slot, LaidOut::new(layout, true));
-            }
-        }
-        self.stale = true;
+        *self.get_mut(slot) = layout;
     }
 
     /// Takes back the layout set on the node in `slot`; it is laid out
@@ -148,7 +176,7 @@ impl LayoutState {
             return None;
         }
         entry.explicit = false;
-        self.stale = true;
+        self.written.push(slot);
         Some(core::mem::take(&mut entry.layout))
     }
 
@@ -163,29 +191,90 @@ impl LayoutState {
     /// The layout of the node in `slot`, mutably, for the next pass:
     /// set to the defaults first if it had none.
     pub fn get_mut(&mut self, slot: u32) -> &mut Layout {
-        self.stale = true;
         if self.entries.get(slot).is_none() {
             self.entries
                 .insert(slot, LaidOut::new(Layout::new(), true));
         }
+        self.written.push(slot);
         let entry =
             self.entries.get_mut(slot).expect("just inserted");
         entry.explicit = true;
         &mut entry.layout
     }
 
-    /// Records that the children of `parent` (a slot) changed. Free while
-    /// nothing is laid out, and for a parent that isn't a container.
+    /// Records that the node in `slot`'s own data was written, in case
+    /// its size or anchor changed. Free for nodes outside layouts.
+    #[inline]
+    pub fn written(&mut self, slot: u32) {
+        if !self.entries.is_empty()
+            && self.entries.get(slot).is_some()
+        {
+            self.written.push(slot);
+        }
+    }
+
+    /// Records that every node's data may have changed, as when fonts
+    /// change every text's size.
+    pub fn all_written(&mut self) {
+        let Self {
+            entries, written, ..
+        } = self;
+        written.extend(entries.iter().map(|(slot, _)| slot));
+    }
+
+    /// Whether the node in `slot` is a container.
+    #[inline]
+    fn is_container(&self, slot: u32) -> bool {
+        self.entries
+            .get(slot)
+            .is_some_and(|entry| entry.layout.is_container())
+    }
+
+    /// Records that the children of `parent` (a slot) were removed or
+    /// reordered. Free while nothing is laid out, and for a parent that
+    /// isn't a container.
     #[inline]
     pub fn children_changed(&mut self, parent: Option<u32>) {
         if let Some(parent) = parent
-            && self
-                .entries
-                .get(parent)
-                .is_some_and(|entry| entry.layout.is_container())
+            && self.is_container(parent)
         {
-            self.stale = true;
             self.structure.push(parent);
+        }
+    }
+
+    /// Records that the node `slot` (of `generation`) was added or moved
+    /// under `parent`.
+    #[inline]
+    pub fn added(
+        &mut self,
+        parent: Option<u32>,
+        slot: u32,
+        generation: u32,
+    ) {
+        // It may leave the layout it was in.
+        self.written(slot);
+        if let Some(parent) = parent
+            && self.is_container(parent)
+        {
+            self.structure.push(parent);
+            self.joined.push((slot, generation));
+        }
+    }
+
+    /// Records that the activity of the node `slot` (of `generation`),
+    /// under `parent`, may be written, and what it was.
+    #[inline]
+    pub fn activity_written(
+        &mut self,
+        parent: Option<u32>,
+        slot: u32,
+        generation: u32,
+        was: bool,
+    ) {
+        if let Some(parent) = parent
+            && self.is_container(parent)
+        {
+            self.activity.push((slot, generation, was));
         }
     }
 
@@ -197,124 +286,164 @@ impl LayoutState {
         }
     }
 
-    /// Whether a pass is due: something was laid out or set to be, and
-    /// a layout, a container's children, or (`inputs_changed`) a node's
-    /// size or anchor may have changed.
+    /// Whether a pass is due: a layout, a laid-out node or a container's
+    /// children were written.
     #[inline]
-    pub fn is_due(&self, inputs_changed: bool) -> bool {
-        !self.entries.is_empty() && (self.stale || inputs_changed)
+    pub fn is_due(&self) -> bool {
+        !(self.written.is_empty()
+            && self.structure.is_empty()
+            && self.activity.is_empty())
     }
 
     /// Lays out every container whose inputs changed since the last pass,
-    /// and writes each laid-out node's place into `offsets` (by row),
-    /// adding the rows whose place or size changed to `touched`.
+    /// and writes the place of each node that moved into `offsets` (by
+    /// row), adding the rows whose place or size changed to `touched`.
     pub fn run(
         &mut self,
         world: &Inputs<'_>,
         offsets: &mut [Vec2],
         touched: &mut Vec<u32>,
     ) {
-        self.stale = false;
         self.pass = self.pass.wrapping_add(1).max(1);
-        let pass = self.pass;
         let tree = world.tree;
+        let mut scratch = core::mem::take(&mut self.scratch);
+        let Scratch {
+            candidates,
+            restyled,
+            roots,
+            moved,
+            place,
+        } = &mut scratch;
 
-        // Membership: containers and their children.
-        let mut containers = core::mem::take(&mut self.scratch);
-        containers.clear();
-        containers.extend(
-            self.entries
-                .iter()
-                .filter(|(_, entry)| entry.layout.is_container())
-                .map(|(slot, _)| slot),
-        );
-        for &container in &containers {
-            self.entries.get_mut(container).expect("an entry").seen =
-                pass;
-            for child in tree.children(container) {
-                match self.entries.get_mut(child) {
-                    Some(entry) => entry.seen = pass,
-                    None => {
-                        let mut entry =
-                            LaidOut::new(Layout::new(), false);
-                        entry.seen = pass;
-                        self.entries.insert(child, entry);
+        // Activity that changed is a change of the parent's children.
+        for (slot, generation, was) in self.activity.drain(..) {
+            if let Some(row) = tree.row(slot, generation)
+                && world.active[row as usize] != was
+            {
+                self.structure.extend(tree.parent(row));
+            }
+        }
+
+        // What to check: written nodes, nodes that joined a container,
+        // and the children of nodes that started or stopped being one.
+        candidates.clear();
+        for slot in self.written.drain(..) {
+            let Some(entry) = self.entries.get(slot) else {
+                continue;
+            };
+            candidates.push(slot);
+            if entry.layout.is_container() != entry.container {
+                candidates.extend(tree.children(slot));
+            }
+        }
+        for (slot, generation) in self.joined.drain(..) {
+            if tree.row(slot, generation).is_some() {
+                candidates.push(slot);
+            }
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+
+        // Membership and styles. A changed style invalidates the node and
+        // the container placing it, as cephal's own tree does for an edit
+        // it can't narrow down.
+        restyled.clear();
+        place.clear();
+        for &slot in candidates.iter() {
+            let row = tree.row_of(slot);
+            let in_container = tree
+                .parent(row)
+                .is_some_and(|parent| self.is_container(parent));
+            let entry = match self.entries.get_mut(slot) {
+                Some(entry) => entry,
+                None if in_container => {
+                    self.entries.insert(
+                        slot,
+                        LaidOut::new(Layout::new(), false),
+                    );
+                    self.entries.get_mut(slot).expect("just inserted")
+                }
+                None => continue,
+            };
+            entry.container = entry.layout.is_container();
+            if !(entry.container || in_container) {
+                if core::mem::take(&mut entry.member) {
+                    let offset =
+                        core::mem::take(&mut offsets[row as usize]);
+                    if offset != Vec2::ZERO
+                        || entry.used.take().is_some()
+                    {
+                        touched.push(row);
                     }
+                    entry.built = None;
+                    entry.cache.clear();
+                    entry.flags = 0;
                 }
-            }
-        }
-
-        // Nodes that left every layout go back to their own place, and
-        // are forgotten unless a layout was set on them.
-        let mut left = Vec::new();
-        for (slot, entry) in self.entries.iter_mut() {
-            if entry.seen == pass {
+                if !entry.explicit {
+                    self.entries.remove(slot);
+                }
                 continue;
             }
-            if entry.built.take().is_some() {
-                let row = tree.row_of(slot);
-                let offset =
-                    core::mem::take(&mut offsets[row as usize]);
-                if offset != Vec2::ZERO || entry.used.take().is_some()
-                {
-                    touched.push(row);
-                }
-                entry.cache.clear();
-                entry.flags = 0;
-            }
-            if !entry.explicit {
-                left.push(slot);
-            }
-        }
-        for slot in left {
-            self.entries.remove(slot);
-        }
-
-        // Styles from layouts and preferred sizes; a changed one
-        // invalidates the node and the container placing it, as cephal's
-        // own tree does for an edit it can't narrow down.
-        let mut restyled = Vec::new();
-        for (slot, entry) in self.entries.iter_mut() {
-            if entry.seen != pass {
-                continue;
-            }
-            let row = tree.row_of(slot) as usize;
-            let preferred =
-                preferred_size(world.kinds, world.draws[row]);
+            entry.member = true;
+            let preferred = preferred_size(
+                world.kinds,
+                world.draws[row as usize],
+            );
             let inputs = (entry.layout, preferred);
-            if entry.built != Some(inputs) {
+            let became_root = core::mem::replace(
+                &mut entry.in_container,
+                in_container,
+            ) != in_container;
+            if entry.built != Some(inputs) || became_root {
                 entry.style = style(&entry.layout, preferred);
+                entry.dependency =
+                    entry.style.parent_size_dependency();
                 entry.built = Some(inputs);
                 restyled.push(slot);
             }
+            // Its anchor or alignment may have moved its origin.
+            place.push(slot);
         }
+
+        moved.clear();
         let mut view = View {
             tree,
             active: world.active,
             entries: &mut self.entries,
-            generation: pass,
+            moved,
+            generation: self.pass,
             speculation: 0,
         };
-        for slot in restyled {
+        roots.clear();
+        let mut mark = |view: &mut View<'_>, node: NodeId| {
+            self.scheduler.mark(view, node);
+            let mut root = node;
+            while let Some(parent) = view.parent(root) {
+                root = parent;
+            }
+            roots.push(slot(root));
+        };
+        for &slot in restyled.iter() {
             let node = id(slot);
-            self.scheduler.mark(&mut view, node);
+            mark(&mut view, node);
             if let Some(parent) = view.parent(node) {
-                self.scheduler.mark(&mut view, parent);
+                mark(&mut view, parent);
             }
         }
+        self.structure.sort_unstable();
+        self.structure.dedup();
         for parent in self.structure.drain(..) {
-            if view.entries.get(parent).is_some_and(|e| {
-                e.seen == pass && e.layout.is_container()
-            }) {
-                self.scheduler.mark(&mut view, id(parent));
+            if view
+                .entries
+                .get(parent)
+                .is_some_and(|e| e.member && e.layout.is_container())
+            {
+                mark(&mut view, id(parent));
             }
         }
-
-        // Each root is a container no container places.
-        containers.retain(|&slot| view.parent(id(slot)).is_none());
-        if !self.scheduler.is_empty()
-            && let Some(&root) = containers.first()
-        {
+        roots.sort_unstable();
+        roots.dedup();
+        if let Some(&root) = roots.first() {
             self.scheduler.run(&mut view, id(root), false);
         }
         let initial_containing_block =
@@ -323,7 +452,7 @@ impl LayoutState {
             width: AvailableSpace::MaxContent,
             height: AvailableSpace::MaxContent,
         };
-        for &root in &containers {
+        for &root in roots.iter() {
             compute_root_layout_incremental(
                 &mut view,
                 id(root),
@@ -331,11 +460,24 @@ impl LayoutState {
                 initial_containing_block,
             );
         }
-        self.scratch = containers;
 
-        // Places: each member's origin, relative to its parent's.
-        for (slot, entry) in self.entries.iter_mut() {
-            if entry.seen != pass {
+        // Places: nodes whose box or origin changed, and the children of
+        // such containers, whose places are relative to them.
+        place.extend(moved.iter().copied());
+        let changed = place.len();
+        for at in 0..changed {
+            let slot = place[at];
+            if self.entries.get(slot).is_some_and(|e| e.container) {
+                place.extend(tree.children(slot));
+            }
+        }
+        place.sort_unstable();
+        place.dedup();
+        for &slot in place.iter() {
+            let Some(entry) = self.entries.get_mut(slot) else {
+                continue;
+            };
+            if !entry.member {
                 continue;
             }
             let used = Size::new(
@@ -347,8 +489,11 @@ impl LayoutState {
                 touched.push(row);
             }
         }
-        for (slot, entry) in self.entries.iter() {
-            if entry.seen != pass {
+        for &slot in place.iter() {
+            let Some(entry) = self.entries.get(slot) else {
+                continue;
+            };
+            if !entry.member {
                 continue;
             }
             let row = tree.row_of(slot);
@@ -358,7 +503,7 @@ impl LayoutState {
                     let container = self.entries.get(parent)?;
                     container.layout.is_container().then(|| {
                         let parent_row = tree.row_of(parent);
-                        place(
+                        place_in(
                             entry,
                             origin_in_box(world, row, entry.used?),
                             container.used?,
@@ -377,13 +522,14 @@ impl LayoutState {
                 touched.push(row);
             }
         }
+        self.scratch = scratch;
     }
 }
 
 /// A node's offset from its parent's origin: its box's centre relative
 /// to its parent's box's centre, from the parent's origin, then to its
 /// own origin. y up, as positions are.
-fn place(
+fn place_in(
     entry: &LaidOut,
     origin: Vec2,
     parent_size: Size,
@@ -517,6 +663,8 @@ struct View<'a> {
     tree: &'a Tree,
     active: &'a [bool],
     entries: &'a mut NodeSet<LaidOut>,
+    /// Nodes whose box changed, as cephal writes them.
+    moved: &'a mut Vec<u32>,
     generation: u32,
     speculation: u32,
 }
@@ -589,6 +737,44 @@ impl LayoutTree for View<'_> {
         &self.entry(node).style
     }
 
+    /// From what each style worked out, not the style on every question:
+    /// every child is asked this each time its container lays out.
+    #[inline]
+    fn query_meta(&self, node: NodeId) -> QueryMeta {
+        let entry = self.entry(node);
+        let leaf = !entry.layout.is_container()
+            || self.children(node).next().is_none();
+        QueryMeta {
+            // Nothing sets `display: none`: inactive nodes aren't children.
+            hidden: false,
+            cheap_leaf: leaf,
+            dependency: entry.dependency,
+            kind: if leaf {
+                NodeKind::Opaque
+            } else {
+                NodeKind::of_container(&entry.style)
+            },
+        }
+    }
+
+    /// Leaves ask for their own size and measure nothing, so they cost
+    /// less to recompute than to look up, as cephal's own tree treats
+    /// leaves with nothing to measure.
+    #[inline]
+    fn leaf_is_cheap(&self, _: NodeId) -> bool {
+        true
+    }
+
+    #[inline]
+    fn compute_leaf(
+        &mut self,
+        node: NodeId,
+        inputs: LayoutInput,
+        _: Option<&mut cephal::compute::block::BlockContext<'_>>,
+    ) -> LayoutOutput {
+        compute_empty_leaf_layout(self, node, inputs)
+    }
+
     fn set_unrounded_layout(
         &mut self,
         node: NodeId,
@@ -598,8 +784,13 @@ impl LayoutTree for View<'_> {
             return;
         }
         let entry = self.entry_mut(node);
-        entry.location = layout.location;
-        entry.size = layout.size;
+        if entry.location != layout.location
+            || entry.size != layout.size
+        {
+            entry.location = layout.location;
+            entry.size = layout.size;
+            self.moved.push(slot(node));
+        }
     }
 
     fn compute_child_layout(

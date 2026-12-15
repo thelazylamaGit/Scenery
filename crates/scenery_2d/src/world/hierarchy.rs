@@ -38,8 +38,11 @@ impl World {
         #[cfg(feature = "layout")]
         {
             self.layout.children_changed(self.tree.parent(row));
-            self.layout
-                .children_changed(parent.map(|parent| parent.index));
+            self.layout.added(
+                parent.map(|parent| parent.index),
+                id.index,
+                id.generation,
+            );
         }
         self.tree.set_parent(row, parent.map(|parent| parent.index));
         self.nodes.touch(row);
