@@ -408,6 +408,27 @@ speed when cut are designed for core in the fork's
 
 ## Open questions
 
+To settle in step 2, since they shape `scenery_2d` (recommendations
+given):
+
+- **Where a laid-out size goes.** Recommended: a `layout_size` beside the
+  node's layout data, which the painter draws with in place of the
+  authored size. The authored field (`width()`, a circle's `radius()`) is
+  never overwritten, so it stays the preferred-size input and animating
+  it stays a pure function of time. Each kind maps its box to its
+  geometry: a rectangle takes the size; a circle the largest radius that
+  fits; a text the width as its wrap width; paths and lines keep their
+  shape and are placed by their bounds, never stretched.
+- **Where a root container sits.** Recommended: as a shape does, its
+  `position` places its box's anchor (centre by default). Its available
+  space is its own size when set, otherwise its content's (max-content).
+- **Text items** are measured through `scenery_text`; a constrained width
+  becomes the wrap width, and shaping is cached as today.
+- **Which kinds take part.** Recommended: `Group` and `Rectangle` as
+  containers (`Layoutable` on both); every kind as an item.
+
+Later steps:
+
 - Chained interrupts: each frozen pair costs a layout pass while it lasts;
   drop pairs whose weight reaches zero.
 - Drawing order follows sibling order, so a reorder changes which item is
