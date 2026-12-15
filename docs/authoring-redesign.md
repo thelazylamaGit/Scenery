@@ -538,7 +538,9 @@ Review notes to resolve during phase 2:
 ## Later (deferred, not part of this work)
 
 - **Layout** (Taffy, `layout` feature of `motiongfx_2d`), after the node tree
-  and only for a concrete example. Open problems found in review:
+  and only for a concrete example. Superseded by [layout.md](layout.md)
+  (cephal in `scenery_2d`, whose world now measures text); these review
+  findings still hold there:
   - fonts live in the Vello renderer, not the model, so sampling cannot measure
     text yet;
   - bindings run before layout, so a `.map` on a laid-out position would read

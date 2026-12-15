@@ -286,9 +286,10 @@ runtime-composed objects, revisit then.
   layout, as `display: none` is, so entering and exiting reflows its
   siblings. When the layout API lands, decide whether lifetimes also need
   a variant that keeps the object's space (CSS's `visibility: hidden`),
-  how a reflow on enter and exit animates (FLIP on `layout_offset`, see
-  "Layout animation"), and that layout skips inactive subtrees as
-  propagation does.
+  how a reflow on enter and exit animates (decided in
+  [layout.md](layout.md): `remove()` leaves the flow, exits in place, then
+  deactivates), and that layout skips inactive subtrees as propagation
+  does.
 - If memory matters in very long timelines, hidden objects can drop
   their render caches and rebuild them when they return; their IDs and
   data stay.
@@ -431,16 +432,18 @@ typed handle. Building is single-threaded and immediate, so Bevy's deferred
 
 ### Layout animation (`layout` feature)
 
-- **Animated layout inputs** (gap, padding, sizes, `flex_grow`): layout
+Designed in [layout.md](layout.md), which wins where the two differ.
+
+- **Animated layout inputs** (gap, padding, sizes, `grow`): layout
   re-runs for that subtree on each sample. Seeking works because layout is a
   pure function of its inputs.
-- **Animated structural changes** (reorder, insert, remove): while compiling,
-  the integration computes layout before and after the change and emits
-  transform clips on `layout_offset` (FLIP, as in Framer Motion's `layout`).
-  Playing them costs the same as an ordinary move.
-- cephal's incremental layout keeps this cheap: a change re-lays out only
-  the nodes it affects, and `Tree::changed()` lists the nodes that moved,
-  which are exactly the ones that need a clip.
+- **Structural and discrete changes** (insert, remove, reorder, a new
+  style): a sampled blend of each node's box between the layout before and
+  after the change, both computed with the current inputs. This replaces
+  baking FLIP clips while compiling, which went wrong whenever another
+  layout input changed during the transition.
+- Timing, interruption and removal follow Framer Motion, GSAP Flip and the
+  Web Animations API.
 
 ## Reactivity
 
@@ -808,7 +811,7 @@ evaluates.
 | 11 | Done, as `scenery_player` | `scenery_winit`, playback and `player`; `scenery_audio` (audio extraction done) | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Partial: no Scenery-only example | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
 | 13 | Done (`531c9c0`, `73a7f33`), except sorting's bar counts; layout will build on it | Object lifetimes on the timeline, on phase 8's `set_active` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
-| 14 | Not started | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
+| 14 | Not started; designed in [layout.md](layout.md) | Canvas layout and layout animation | layout, integration | Animated inputs and blended reorders; sorting bars as children of a row |
 | 15 | Not started | Cameras on the timeline: switch the active camera at a point in time, and animate the view from one camera to another | `scenery_2d`, integration | A switch lands exactly on its time when seeking either way; a transition blends position, rotation and zoom; `camera_zoom` uses both |
 | 16 | Not started | A world-position source: read an object's position in world space, through its parents, as a binding or animation input | `scenery_2d`, integration | Follows parents' transforms; matches `update`'s world transforms; bindings that read it rerun when an ancestor moves |
 | later | Not started | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
@@ -841,8 +844,8 @@ AGENTS.md's verification list changes in phases 9–12 as crates are renamed.
   after `add`) is longer to write.
 - **Newtype sources.** Column storage needs a newtype per animatable column
   that shares a value type with another.
-- **Layout compile cost.** FLIP needs layout at compile time for each
-  structural change.
+- **Layout transition cost.** A structural change lays its container out
+  twice per sample while its transition runs ([layout.md](layout.md)).
 - **Scope.** A retained UI on zgui's level is a large project of its own.
   It stays future work with its own plan; nothing in the canvas or
   MotionGfx phases waits for it, but the shared libraries are designed with
