@@ -1,0 +1,18 @@
+[package]
+name = "callgrind-layout"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+scenery_2d = { workspace = true, features = ["layout"] }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "layout"
+harness = false
+
+[lints]
+workspace = true
