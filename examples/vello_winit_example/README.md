@@ -46,6 +46,7 @@ cargo run -p vello_winit_example --example radius_area
 cargo run -p vello_winit_example --example mask_reveal
 cargo run -p vello_winit_example --example box_shadows
 cargo run -p vello_winit_example --example layout
+cargo run -p vello_winit_example --example layout_children
 cargo run -p vello_winit_example --example text_animation
 cargo run -p vello_winit_example --example simulations
 cargo run -p vello_winit_example --example sorting
