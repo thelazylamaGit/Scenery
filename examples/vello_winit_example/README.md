@@ -30,6 +30,7 @@ scrubbing controls from `scenery_player`:
 | `radius_area` | Motion Canvas radius/area signals | One animated radius drives circle size, a dashed line with inline triangle tips, label positions and computed area text; labels share a typed `TextStyle` |
 | `mask_reveal` | Feathered masks | A title wiped in through a soft-edged mask, and a hole opened through a cover by an inverted rounded mask's expansion and feather |
 | `box_shadows` | CSS box shadows | Cards with stacked shadows lifted by animating them by index, a button pressed from an outer to an inset shadow, and a ball's inset highlight under a growing glow |
+| `layout` | Flex layout | An accordion of tiles growing in turn (`flex-grow`) with centred labels, and a row of bars standing on its floor as their heights, widths and gap animate |
 
 ```sh
 cargo run -p vello_winit_example --example commit_graph
@@ -44,6 +45,7 @@ cargo run -p vello_winit_example --example bezier_explainer
 cargo run -p vello_winit_example --example radius_area
 cargo run -p vello_winit_example --example mask_reveal
 cargo run -p vello_winit_example --example box_shadows
+cargo run -p vello_winit_example --example layout
 cargo run -p vello_winit_example --example text_animation
 cargo run -p vello_winit_example --example simulations
 cargo run -p vello_winit_example --example sorting
