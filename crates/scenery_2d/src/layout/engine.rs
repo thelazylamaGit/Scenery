@@ -160,6 +160,20 @@ impl LayoutState {
             .map(|entry| &entry.layout)
     }
 
+    /// The layout of the node in `slot`, mutably, for the next pass:
+    /// set to the defaults first if it had none.
+    pub fn get_mut(&mut self, slot: u32) -> &mut Layout {
+        self.stale = true;
+        if self.entries.get(slot).is_none() {
+            self.entries
+                .insert(slot, LaidOut::new(Layout::new(), true));
+        }
+        let entry =
+            self.entries.get_mut(slot).expect("just inserted");
+        entry.explicit = true;
+        &mut entry.layout
+    }
+
     /// Records that the children of `parent` (a slot) changed. Free while
     /// nothing is laid out, and for a parent that isn't a container.
     #[inline]

@@ -119,6 +119,8 @@ mod grid;
 mod group;
 mod handle;
 mod input;
+#[cfg(feature = "layout")]
+mod layout;
 mod legend;
 mod line;
 mod line_chart;
@@ -154,6 +156,10 @@ pub use component::{
 pub use grid::{Grid, GridHandle, GridLines, GridZoom};
 pub use group::Group;
 pub use handle::{Handle, Node2d};
+#[cfg(feature = "layout")]
+pub use kurbo::Insets;
+#[cfg(feature = "layout")]
+pub use layout::{LayoutField, LayoutTarget, Layoutable};
 pub use legend::{
     Legend, LegendEntry, LegendEntryHandle, LegendHandle,
 };
@@ -167,6 +173,8 @@ pub use object::{Object, Spawn};
 pub use paint::{PaintedScene, Painter};
 pub use path::Path;
 pub use rectangle::Rectangle;
+#[cfg(feature = "layout")]
+pub use scenery_2d::{Align, Direction, Justify, Layout};
 pub use shadow::{ShadowField, ShadowId, ShadowTarget, Shadowed};
 pub use style::ApplyStyle;
 pub use text::{
@@ -177,6 +185,8 @@ pub use triangle::Triangle;
 
 /// The types most 2D scenes use: `use scenery_motiongfx::canvas::prelude::*;`.
 pub mod prelude {
+    #[cfg(feature = "layout")]
+    pub use super::{Align, Insets, Justify, Layout, Layoutable};
     pub use super::{
         Animation, BezPath, Camera, Cap, ChartAxis, Chevron, Circle,
         Color, CompiledScene, Component, Feather, Fillable, Filled,

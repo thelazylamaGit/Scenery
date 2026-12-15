@@ -26,7 +26,7 @@ impl World {
     ///
     /// let mut world = World::new();
     /// let row = world.add(Group);
-    /// world.set_layout(row, Layout::row().gap(10.0));
+    /// world.set_layout(row, Layout::new().flex_row().gap(10.0));
     /// let square = Rectangle::new(20.0, 20.0);
     /// let [a, b] = world.add_to(row, [square.clone(), square]);
     /// world.update();
@@ -65,6 +65,19 @@ impl World {
         let id = id.into();
         self.row(id)?;
         self.layout.get(id.index)
+    }
+
+    /// `id`'s layout, mutably, for a timeline to animate: set to the
+    /// defaults ([`Layout::new`]) first if it had none, which lay out
+    /// nothing and leave an item as it was. Applied at the next
+    /// [`update`](Self::update). `None` once removed.
+    pub fn layout_mut(
+        &mut self,
+        id: impl Into<NodeId>,
+    ) -> Option<&mut Layout> {
+        let id = id.into();
+        self.row(id)?;
+        Some(self.layout.get_mut(id.index))
     }
 
     /// Where layout placed `id`, as of the last

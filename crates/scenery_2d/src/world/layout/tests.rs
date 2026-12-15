@@ -21,7 +21,8 @@ fn a_column_places_children_top_down_inside_its_padding() {
     let column = world.add(Group);
     world.set_layout(
         column,
-        Layout::column()
+        Layout::new()
+            .flex_col()
             .gap(10.0)
             .padding(Insets::new(5.0, 4.0, 5.0, 6.0)),
     );
@@ -52,7 +53,8 @@ fn a_rectangle_container_places_children_around_its_anchor() {
     });
     world.set_layout(
         card,
-        Layout::row()
+        Layout::new()
+            .flex_row()
             .justify_content(Justify::End)
             .align_items(Align::Center),
     );
@@ -67,7 +69,7 @@ fn a_rectangle_container_places_children_around_its_anchor() {
 fn transforms_apply_from_the_laid_out_place() {
     let mut world = World::new();
     let row = world.add(Group.position((100.0, 0.0)));
-    world.set_layout(row, Layout::row());
+    world.set_layout(row, Layout::new().flex_row());
     let a = world.add_to(row, Rectangle::new(20.0, 20.0));
     let b = world
         .add_to(row, Rectangle::new(20.0, 20.0).position((0.0, 5.0)));
@@ -94,7 +96,7 @@ fn painting_draws_where_and_at_the_size_layout_gives() {
     let row = laid_out.add(Rectangle::new(300.0, 40.0));
     laid_out.set_layout(
         row,
-        Layout::row().gap(10.0).align_items(Align::Start),
+        Layout::new().flex_row().gap(10.0).align_items(Align::Start),
     );
     let wide = laid_out.add_to(row, Rectangle::new(20.0, 20.0));
     laid_out.set_layout(wide, Layout::new().grow(1.0));
@@ -138,7 +140,7 @@ fn paint(world: &World) -> String {
 fn growing_stretching_and_shrinking_change_the_used_size() {
     let mut world = World::new();
     let row = world.add(Rectangle::new(100.0, 40.0));
-    world.set_layout(row, Layout::row());
+    world.set_layout(row, Layout::new().flex_row());
     let grows = world.add_to(row, Group);
     world.set_layout(grows, Layout::new().grow(1.0));
     let fixed = world.add_to(row, Rectangle::new(30.0, 10.0));
@@ -169,7 +171,7 @@ fn growing_stretching_and_shrinking_change_the_used_size() {
 fn edits_to_children_and_layouts_lay_out_again() {
     let mut world = World::new();
     let row = world.add(Group);
-    world.set_layout(row, Layout::row());
+    world.set_layout(row, Layout::new().flex_row());
     let [a, b, c] = world.add_to(
         row,
         [
@@ -194,7 +196,7 @@ fn edits_to_children_and_layouts_lay_out_again() {
     world.remove(c);
     world.update();
     assert_eq!(offset(&world, b), (-5.0, 0.0));
-    world.set_layout(row, Layout::column());
+    world.set_layout(row, Layout::new().flex_col());
     world.update();
     assert_eq!(offset(&world, b), (0.0, 5.0));
     world.set_parent(a, None);
@@ -202,7 +204,10 @@ fn edits_to_children_and_layouts_lay_out_again() {
     assert_eq!(offset(&world, a), (0.0, 0.0), "out of the layout");
     assert_eq!(world.laid_out_size(a), None);
     assert_eq!(offset(&world, b), (0.0, 0.0));
-    assert_eq!(world.clear_layout(row), Some(Layout::column()));
+    assert_eq!(
+        world.clear_layout(row),
+        Some(Layout::new().flex_col())
+    );
     world.update();
     assert_eq!(world.laid_out_size(b), None);
     assert_eq!(world.layout(row), None);
@@ -234,9 +239,9 @@ impl Random {
 
     fn layout(&mut self) -> Layout {
         let mut layout = if self.below(2) == 0 {
-            Layout::row()
+            Layout::new().flex_row()
         } else {
-            Layout::column()
+            Layout::new().flex_col()
         };
         layout.gap = self.below(4) as f64 * 3.0;
         layout.padding = Insets::uniform(self.below(3) as f64 * 2.0);
@@ -379,7 +384,7 @@ fn incremental_passes_match_a_cold_layout_in_cephals_own_tree() {
     let mut world = World::new();
     let mut random = Random(0x2545_F491_4F6C_DD1D);
     let root = world.add(Group);
-    world.set_layout(root, Layout::row().wrap());
+    world.set_layout(root, Layout::new().flex_row().wrap());
     let mut containers: Vec<NodeId> = vec![root.into()];
     let mut items: Vec<NodeId> = Vec::new();
     let mut rectangles = Vec::new();

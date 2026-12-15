@@ -1,8 +1,10 @@
 # Canvas layout and layout animation
 
-Status: **phase 14, step 1 done** (static flex layout in `scenery_2d`
-behind its `layout` feature; see "Step 1 as built"); animation not
-started. This is the design record for
+Status: **phase 14, steps 1 and 2 done**: static flex layout in
+`scenery_2d` and its authoring and animated inputs in
+`scenery_motiongfx`, each behind a `layout` feature (see "Step 1 as
+built" and "Step 2 as built"). FLIP transitions and structural steps
+(step 3) not started. The `layout` example shows what exists. This is the design record for
 layout in `scenery_2d` and its animation in `scenery_motiongfx`. Where it
 differs from [scenery-plan.md](scenery-plan.md), this document wins. All
 Scenery code below is proposed API unless marked as existing.
@@ -162,6 +164,32 @@ otherwise.
 - **Tests** compare incremental passes after random edits with cephal's
   own `Tree` laid out cold from the same structure, and painting with a
   hand-placed world.
+
+## Step 2 as built
+
+`crates/scenery_motiongfx/src/canvas/layout.rs`, as "Authoring" and
+"Two ways to animate layout" describe, with these differences:
+
+- **Names:** `Layout::new().flex_row()` and `.flex_col()`, as designed;
+  `Direction` is exported but not in the prelude.
+- **Containers** are groups and rectangles (`Layoutable`). Every object
+  takes `.layout(..)`, `.grow(..)`, `.shrink(..)` and `.align_self(..)`;
+  `.align_self` takes a fixed value (its target can still be animated).
+- **Every object has a layout to animate:** one given none reads the
+  defaults, and writing gives it them, so an item's `grow` animates
+  without a layout being set first.
+- **`.layout().to(layout)` is interim** until step 3: the numbers (gap,
+  padding, grow, shrink) interpolate and direction, wrapping and
+  alignment switch halfway, as CSS switches values it can't blend. Step 3
+  turns it into a FLIP transition. `.set(..)` switches at once.
+- **A layout following a source** is written whole each frame, so
+  inline setters after it are overwritten; give those values sources of
+  their own.
+- **Layout results** (`layout_offset`, `laid_out_size`) are read from the
+  world after `update`, as painting runs it; they aren't targets to
+  follow yet ("Where layout sits among bindings", below).
+- Not yet: `Rectangle::auto()`, `insert`, `move_child`, `remove`,
+  `.children(..)`, `.enter`, `.exit` (step 3).
 
 ## Costs
 

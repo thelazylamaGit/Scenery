@@ -7,6 +7,8 @@ pub use super::camera::fields as camera;
 pub use super::chevron::fields as chevron;
 pub use super::circle::fields as circle;
 pub use super::group::fields as group;
+#[cfg(feature = "layout")]
+pub use super::layout::fields as layout;
 pub use super::line::fields as line;
 pub use super::node::fields as node;
 pub use super::path::fields as path;

@@ -126,6 +126,13 @@ pub struct Spawn<T: Node2d> {
     /// Whether its and everything under it's stroke widths are in canvas
     /// units, whatever scales them.
     pub fixed_strokes: bool,
+    /// How it lays out its children and sits in its parent's layout;
+    /// applied if a layout setter was called.
+    #[cfg(feature = "layout")]
+    pub layout: scenery_2d::Layout,
+    /// Whether a layout setter was called.
+    #[cfg(feature = "layout")]
+    pub(crate) has_layout: bool,
 }
 
 // By hand: deriving would require the marker `T` to be `Clone` and
@@ -138,6 +145,10 @@ impl<T: Node2d> Clone for Spawn<T> {
             opacity: self.opacity,
             active: self.active,
             fixed_strokes: self.fixed_strokes,
+            #[cfg(feature = "layout")]
+            layout: self.layout,
+            #[cfg(feature = "layout")]
+            has_layout: self.has_layout,
         }
     }
 }
@@ -156,7 +167,7 @@ where
             .field("opacity", &self.opacity)
             .field("active", &self.active)
             .field("fixed_strokes", &self.fixed_strokes)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -169,6 +180,10 @@ impl<T: Node2d> Spawn<T> {
             opacity: 1.0,
             active: true,
             fixed_strokes: false,
+            #[cfg(feature = "layout")]
+            layout: scenery_2d::Layout::new(),
+            #[cfg(feature = "layout")]
+            has_layout: false,
         })
     }
 }
@@ -191,9 +206,13 @@ impl<T: Node2d, M: Model2d> Insert<Scene<M>> for Spawn<T> {
             active: self.active,
             fixed_strokes: self.fixed_strokes,
         };
-        Handle::new(
-            placed.insert(scene.model_mut().canvas_mut(), parent),
-        )
+        let canvas = scene.model_mut().canvas_mut();
+        let id = placed.insert(canvas, parent);
+        #[cfg(feature = "layout")]
+        if self.has_layout {
+            canvas.set_layout(id, self.layout);
+        }
+        Handle::new(id)
     }
 }
 

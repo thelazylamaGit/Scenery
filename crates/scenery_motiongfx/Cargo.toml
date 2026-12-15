@@ -14,6 +14,9 @@ fundsp = ["audio", "scenery_audio/fundsp"]
 rustysynth = ["audio", "scenery_audio/rustysynth"]
 symphonia = ["audio", "scenery_audio/symphonia"]
 cpal = ["audio", "scenery_audio/cpal"]
+# Flex layout of groups and rectangles, and its animation; see
+# docs/layout.md.
+layout = ["scenery_2d/layout"]
 
 [dependencies]
 # `diagnostics` reports dropped overlapping clips, turned into errors.

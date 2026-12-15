@@ -33,7 +33,7 @@ use kurbo::Insets;
 /// ```
 /// use scenery_2d::{Align, Layout};
 ///
-/// let row = Layout::row().gap(16.0).padding(8.0).align_items(Align::Center);
+/// let row = Layout::new().flex_row().gap(16.0).padding(8.0).align_items(Align::Center);
 /// let item = Layout::new().grow(1.0);
 /// # let _ = (row, item);
 /// ```
@@ -94,16 +94,17 @@ impl Layout {
         }
     }
 
-    /// Places children left to right.
+    /// Places children left to right (`display: flex`).
     #[must_use]
-    pub const fn row() -> Self {
-        Self::new().direction(Direction::Row)
+    pub const fn flex_row(self) -> Self {
+        self.direction(Direction::Row)
     }
 
-    /// Places children top to bottom.
+    /// Places children top to bottom (`display: flex;
+    /// flex-direction: column`).
     #[must_use]
-    pub const fn column() -> Self {
-        Self::new().direction(Direction::Column)
+    pub const fn flex_col(self) -> Self {
+        self.direction(Direction::Column)
     }
 
     /// Places children in `direction`.
