@@ -32,7 +32,7 @@ scene.compile([
 
 Move the three squared terms and equals sign to their new positions.
 Keep the exponent with its base and carry yellow with the matched term.
-Fade out the plus and fade in the minus. Allow explicit groups such as
+Move the fading plus towards the incoming minus. Allow explicit groups such as
 ~~~text
 ["a^2", "+", "b^2", "=", "c^2"]
 ~~~
@@ -42,13 +42,15 @@ expression together so that grouping preserves mathematical spacing.
 ### Edit a sum
 
 ~~~rust
-let equation = scene.add(
-    Math::latex(r"1 + 2 + \cdots + n").font_size(52.0),
-);
+let base = r"1 + 2 + \cdots + n";
+let equation = scene.add(Math::latex(base).font_size(52.0));
 
 scene.compile([
     wait(ms(400)),
-    equation.append(r" = \frac{n(n+1)}{2}").over(ms(900)),
+    equation.fade_out().over(ms(300)),
+    wait(ms(300)),
+    equation.set_latex([base, r" = \frac{n(n+1)}{2}"].concat()),
+    equation.opacity().to(1.0).over(ms(300)),
     wait(ms(300)),
     equation.replace_all("n", "100").over(ms(900)),
     wait(ms(500)),
@@ -57,7 +59,10 @@ scene.compile([
 ])
 ~~~
 
-Replace all three variables together, including the two in the numerator.
+Swap the expression during the pause while it is invisible. Replace all
+three variables together, including the two in the numerator. Fade the
+outgoing variables over 200 ms while the layout moves for 600 ms. Fade
+the replacements in over the final 300 ms.
 The fraction rule and surrounding terms must follow the new layout.
 Match math tokens so replacing a variable cannot corrupt a command name.
 
@@ -176,6 +181,10 @@ controls, CPU playback and startup measurements.
   supports morph_to, append, replace and replace_all. [Tests](../crates/scenery_motiongfx/tests/canvas_math.rs)
   check direct and backward seeks, shared selection state, repeated variables
   and fraction rule geometry.
+- [x] Support instantaneous set_latex and independent incoming, outgoing
+  and reflow tracks. The built-in animations use the same public controls
+  as custom presets. See [math authoring](../crates/scenery_motiongfx/src/canvas/math.rs)
+  and [timing and return tests](../crates/scenery_motiongfx/tests/canvas_math.rs).
 - [ ] Extend matching to ordinary text. Address the remaining shared
   requirements below. Initial LaTeX errors currently surface at construction
   and edit failures at compilation. Each edit prepares a fresh endpoint.
@@ -248,3 +257,4 @@ controls, CPU playback and startup measurements.
 | 2026-12-16 | Prepare complete endpoint layouts | Preserve spacing and arbitrary-time sampling. Validate source mapping before fixing the public API. |
 | 2026-12-16 | Defer write-in, outline morphing and full TeX documents | Initial examples need movement, reflow and localized fades. |
 | 2026-12-16 | Share text handles and storage, keep equation matching in scenery_2d | The painter and source identities use the same prepared geometry. Revisit shared matching when plain text edits land. |
+| 2026-12-16 | Configure each operation with a matching _with method | Ordinary animations compose with existing groups. Replacement and replacement of all occurrences share controls. |

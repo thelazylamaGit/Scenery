@@ -5,11 +5,14 @@ use vello_winit_example::Window;
 
 fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
-    let equation =
-        scene.add(Math::latex(r"1 + 2 + \cdots + n").font_size(52.));
+    let base = r"1 + 2 + \cdots + n";
+    let equation = scene.add(Math::latex(base).font_size(52.));
     scene.compile([
         wait(ms(400)),
-        equation.append(r" = \frac{n(n+1)}{2}").over(ms(900)),
+        equation.fade_out().over(ms(300)),
+        wait(ms(300)),
+        equation.set_latex([base, r" = \frac{n(n+1)}{2}"].concat()),
+        equation.opacity().to(1.).over(ms(300)),
         wait(ms(300)),
         equation.replace_all("n", "100").over(ms(900)),
         wait(ms(500)),
