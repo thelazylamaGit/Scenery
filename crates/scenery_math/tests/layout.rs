@@ -57,13 +57,21 @@ fn nested_fraction_owns_only_its_own_rule_and_contents() {
 }
 
 #[test]
+fn arrow_accent_keeps_the_base_selectable() {
+    let src = r"\overrightarrow{CD}";
+    let eq = display(src);
+    let start = src.find("CD").unwrap();
+    assert!(eq.ascent > display("CD").ascent);
+    assert_eq!(eq.select(start..start + 2).len(), 2);
+    assert!(eq.select(0..src.len()).len() > 2);
+}
+
+#[test]
 fn utf8_selections_and_malformed_input() {
     let eq = display("α + x");
     assert!(eq.select(0..1).is_empty());
     assert_eq!(eq.select(0..2), [0]);
-    for src in
-        [r"\frac{a}{", r"\unknowncommand{x}", r"\overrightarrow{CD}"]
-    {
+    for src in [r"\frac{a}{", r"\unknowncommand{x}"] {
         let error = layout(src, 48., MathStyle::Display).unwrap_err();
         assert!(src.get(error.source.unwrap()).is_some());
     }
