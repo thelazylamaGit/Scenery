@@ -1,0 +1,19 @@
+[package]
+name = "scenery_math"
+description = "LaTeX math layout and source selections for animated equations."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mathrax = { workspace = true }
+peniko = { workspace = true, features = ["std"] }
+kurbo = "0.13"
+
+[dev-dependencies]
+scenery_render = { workspace = true }
+scenery_render_vello_cpu = { workspace = true }
+
+[lints]
+workspace = true

@@ -43,6 +43,9 @@ zgui-ui-tokens = { path = "../zgui/crates/zgui-ui-tokens" }
 # layout (the version zgui uses, so the editor builds one)
 cephal = { version = "0.2", default-features = false }
 
+# LaTeX layout with source ranges for selections
+mathrax = { path = "../mathrax", default-features = false, features = ["source-map"] }
+
 # graphics and windowing
 peniko = { version = "0.6", default-features = false }
 vello = "0.11.0"

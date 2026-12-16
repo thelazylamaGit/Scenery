@@ -13,6 +13,7 @@ independence test keeps every other crate free of MotionGfx.
 
 | Crate | Role |
 | --- | --- |
+| [`scenery_math`](../crates/scenery_math/README.md) | LaTeX layout with Latin Modern Math, source ranges, positioned glyphs and geometry. No scene or renderer dependency at runtime. |
 | [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
 | [`scenery_chart`](../crates/scenery_chart/README.md) | Chart maths as plain functions and `Copy` values: scales, nice domains, ticks, number formats, and line and area paths with D3's curves, matching D3's outputs; no scene/window/GPU. See [charts.md](charts.md). |
 | [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. See [scenery-2d.md](scenery-2d.md). |

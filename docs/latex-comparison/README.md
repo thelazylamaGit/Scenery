@@ -4,7 +4,8 @@
 with MathRax 0.1.1 and Latin Modern Math. Require reliable source mapping
 before committing to the integration. MathTeX is the alternative if that
 extension proves invasive or broader LaTeX compatibility becomes essential.
-The probes ran outside the workspace. No engine or font ships with Scenery yet.
+The probes ran outside the workspace. The subsequent [scenery_math](../../crates/scenery_math/README.md)
+implementation uses the MathRax fork and embedded Latin Modern Math.
 
 ## What the author will see
 

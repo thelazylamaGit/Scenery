@@ -18,6 +18,7 @@ build to ship, `--profile dist` adds whole-program optimisation.
 | Crate | What it is |
 | --- | --- |
 | [`scenery_text`](crates/scenery_text/README.md) | Font shaping and layout |
+| [`scenery_math`](crates/scenery_math/README.md) | LaTeX layout and source selections for equations |
 | [`scenery_chart`](crates/scenery_chart/README.md) | Chart maths: scales, ticks, number formats, lines and areas, as D3's |
 | [`scenery_2d`](crates/scenery_2d/README.md) | A 2D world of shapes and text, and the painter that draws it |
 | [`scenery_render`](crates/scenery_render/README.md) | The paint sink, the display list, and `Movie` |
@@ -36,12 +37,13 @@ MotionGfx comes from [a fork](https://github.com/thelazylamaGit/motiongfx)
 
 ### Building
 
-Both forks are path dependencies on checkouts next to this repository, so
-edits to them build here straight away:
+The workspace uses local forks, including [MathRax](https://github.com/thelazylamaGit/mathrax)
+with its source-map feature. Keep all three checkouts alongside Scenery.
 
 ```text
 Rust/
   Scenery/           this repository
+  mathrax/           thelazylamaGit/mathrax, branch main
   zgui/              thelazylamaGit/zgui, branch motiongfx
   voxell/motiongfx/  thelazylamaGit/motiongfx, branch main
 ```

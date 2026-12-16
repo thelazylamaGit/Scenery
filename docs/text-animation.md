@@ -1,9 +1,10 @@
 # Text animation and native GPU text
 
-**Status: LaTeX engines compared.** The [comparison and CPU renders](latex-comparison/README.md)
-favour MathRax with a source mapping extension. Validate the mapping in 1B
-next, then implement phases 3 and 4 for the two equation examples using
-existing renderers. Native wgpu glyphs can proceed independently.
+**Status: standalone layout and selection working.** The [MathRax fork](https://github.com/thelazylamaGit/mathrax)
+and [scenery_math](../crates/scenery_math/README.md) prepare equations for
+the two examples. Next, integrate prepared layouts with the 2D world and
+canvas authoring before implementing transitions. Native wgpu glyphs can
+proceed independently.
 
 Use this page to track delivery. Check a box when its acceptance criteria
 pass, link the test or commit beside it, and update the design here when a
@@ -88,8 +89,8 @@ the shared edits without requiring math or language dependencies.
   registration, positioned runs, source clusters and layout caching.
   Keep ordinary labels lightweight. Allocate semantic information only for
   content that uses it. See [text caching](text-caching.md).
-- Proposed optional scenery_math and scenery_code adapters supply math
-  layout and syntax information respectively. Code still uses Parley.
+- scenery_math supplies equation layout. A future scenery_code adapter
+  supplies syntax information for code shaped by Parley.
   Preserve the font choices, offsets and advances of typeset math directly.
 - [scenery_2d](scenery-2d.md) owns objects, their prepared resources and
   [painting](../crates/scenery_2d/src/paint/text.rs). A prepared expression
@@ -118,12 +119,13 @@ the shared edits without requiring math or language dependencies.
   representation.
 - [x] Compare lightweight LaTeX engines, inspect [the reference equations](latex-comparison/equations.png)
   and measure standalone executable size. See the [findings](latex-comparison/README.md).
-- [ ] **1B. Source mapping.** Prototype optional MathRax source ranges
+- [x] **1B. Source mapping.** Prototype optional MathRax source ranges
   and ownership of generated shapes through layout and glyph run merging.
   Demonstrate selecting a squared term, a single repeated variable, a whole
   numerator and a fraction including its rule. Verify bounds and placement
   against unannotated output. Include non-ASCII input and malformed LaTeX.
-  Record which parts can be recovered automatically.
+  See the [selection and CPU tests](../crates/scenery_math/tests/layout.rs)
+  and [mapping limits](../crates/scenery_math/README.md).
 
 Phase 2 depends on 1A. Phase 3 depends on 1B and can use the existing
 Vello backend while native glyph rendering is under development.
@@ -155,9 +157,11 @@ controls, CPU playback and startup measurements.
 
 ### 3. Optional mathematical typesetting
 
-- [ ] Support a documented LaTeX subset with an optional runtime dependency.
-  Start with Latin Modern Math. Verify its licence and reproducible layout
-  without system fonts. Keep prepared resources independent of the engine.
+- [x] Prepare standalone display and inline math using embedded Latin Modern
+  Math with no system font lookup. Keep prepared resources independent of
+  the engine. See [scenery_math](../crates/scenery_math/README.md).
+- [ ] Add an optional math feature to scenery_2d and scenery_motiongfx,
+  including a math object, painting, selection handles and headless tests.
 - [ ] Preserve source ranges and ancestry for glyphs and generated shapes.
   Support explicit groups. Surface unsupported commands at scene compilation
   with source context so command names cannot appear as fallback text.
