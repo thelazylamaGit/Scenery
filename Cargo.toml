@@ -10,6 +10,7 @@ repository = "https://github.com/thelazylamaGit/Scenery"
 
 [workspace.dependencies]
 # scenery
+scenery_math = { version = "0.1.0", path = "crates/scenery_math" }
 scenery_text = { version = "0.1.0", path = "crates/scenery_text" }
 scenery_2d = { version = "0.1.0", path = "crates/scenery_2d" }
 scenery_chart = { version = "0.1.0", path = "crates/scenery_chart" }

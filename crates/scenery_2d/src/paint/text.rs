@@ -1,7 +1,7 @@
 //! Texts as glyph runs: the outline behind the fill, each glyph painted
 //! with the colour, opacity and transform of the selections covering it.
 
-use kurbo::{Affine, Join, Stroke, Vec2};
+use kurbo::{Affine, Join, Stroke};
 use scenery_render::{
     Glyph, GlyphRun, GlyphStyle, GlyphTransform, Sink,
 };
@@ -46,6 +46,10 @@ pub(super) fn text(
 ) {
     if local.scale == 0.0 || opacity <= 0.0 {
         return;
+    }
+    #[cfg(feature = "math")]
+    if let Some(math) = &text.math {
+        return math.paint(sink, text, frame(base, local), opacity);
     }
     let Some(layout) = text.prepared() else {
         return;
@@ -185,17 +189,8 @@ fn transform_glyph(
             kurbo::Point::new(painted.x.into(), painted.y.into()),
             Affine::IDENTITY,
         ));
-        let turn = Affine::rotate(-selection.transform.rotation)
-            * Affine::scale(selection.transform.scale);
-        let moved_to = centre.to_vec2()
-            + Vec2::new(
-                selection.transform.position.x,
-                -selection.transform.position.y,
-            );
-        *position = (Affine::translate(moved_to)
-            * turn
-            * Affine::translate(-centre.to_vec2()))
-            * *position;
+        let (movement, turn) = selection.movement(centre);
+        *position = movement * *position;
         *linear = turn * *linear;
     }
     if let Some((position, linear)) = moved {

@@ -56,11 +56,10 @@ impl World {
     }
 
     fn shape_texts(&mut self) {
-        let fonts = self.fonts.get_or_insert_with(Box::default);
         // Laying out isn't a change of its own: the write that made
         // it necessary was recorded.
         for text in self.kinds.texts.rows_mut_untracked() {
-            text.shape(fonts);
+            text.shape(&mut self.fonts);
         }
         self.texts_stale = false;
     }

@@ -3669,6 +3669,7 @@ dependencies = [
  "criterion",
  "kurbo",
  "peniko",
+ "scenery_math",
  "scenery_render",
  "scenery_text",
 ]
@@ -3701,6 +3702,7 @@ dependencies = [
  "peniko",
  "scenery_render",
  "scenery_render_vello_cpu",
+ "ttf-parser",
 ]
 
 [[package]]

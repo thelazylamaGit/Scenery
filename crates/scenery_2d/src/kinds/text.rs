@@ -40,6 +40,9 @@ use crate::Transform;
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Text {
+    /// Prepared display equation, when this text uses mathematical layout.
+    #[cfg(feature = "math")]
+    pub math: Option<crate::math::Equation>,
     /// The text shown.
     pub content: Arc<str>,
     /// Font, size, weight, spacing, wrapping and alignment.
@@ -64,6 +67,8 @@ pub struct Text {
 /// shorter; the colour is the most recently made selection's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selection {
+    #[cfg(feature = "math")]
+    pub(crate) primitives: Vec<usize>,
     range: TextRange,
     /// Colour of the selected part; starts as the text's fill.
     pub fill: Color,
@@ -75,6 +80,25 @@ pub struct Selection {
 }
 
 impl Selection {
+    pub(crate) fn movement(
+        &self,
+        centre: Point,
+    ) -> (kurbo::Affine, kurbo::Affine) {
+        use kurbo::{Affine, Vec2};
+        let turn = Affine::rotate(-self.transform.rotation)
+            * Affine::scale(self.transform.scale);
+        let moved_to = centre.to_vec2()
+            + Vec2::new(
+                self.transform.position.x,
+                -self.transform.position.y,
+            );
+        (
+            Affine::translate(moved_to)
+                * turn
+                * Affine::translate(-centre.to_vec2()),
+            turn,
+        )
+    }
     /// The part of the text selected. It applies only while the text's
     /// content is the one it was made from.
     #[must_use]
@@ -88,6 +112,8 @@ impl Selection {
 #[derive(Clone, Debug, Default)]
 struct Shaped {
     layout: LayoutCache,
+    #[cfg(feature = "math")]
+    order: Vec<usize>,
     /// The layout build and selection count `covering` was made for.
     mapped: Option<(usize, usize)>,
     /// Per run, adjacent glyphs sharing the same selections.
@@ -110,6 +136,8 @@ impl Text {
     #[must_use]
     pub fn new(content: impl Into<Arc<str>>) -> Self {
         Self {
+            #[cfg(feature = "math")]
+            math: None,
             content: content.into(),
             layout: LayoutStyle::default(),
             fill: Color::WHITE,
@@ -185,6 +213,11 @@ impl Text {
             return index;
         }
         self.selections.push(Selection {
+            #[cfg(feature = "math")]
+            primitives: self
+                .math
+                .as_ref()
+                .map_or_else(Vec::new, |m| m.select(range.range())),
             range,
             fill: self.fill,
             opacity: 1.0,
@@ -216,6 +249,10 @@ impl Text {
     /// scale), as of the last [`World::update`](crate::World::update).
     #[must_use]
     pub fn size(&self) -> Size {
+        #[cfg(feature = "math")]
+        if let Some(m) = &self.math {
+            return m.size(self.layout.size);
+        }
         self.prepared().map_or(Size::ZERO, |layout| layout.size)
     }
 
@@ -246,17 +283,51 @@ impl Text {
         )
     }
 
+    #[cfg(feature = "math")]
+    pub(crate) fn math_selections(
+        &self,
+    ) -> impl Iterator<Item = (usize, &Selection, Point)> {
+        self.shaped.order.iter().filter_map(|&i| {
+            Some((i, &self.selections[i], self.shaped.centres[i]?))
+        })
+    }
+
     /// Lays the text out again if its content, style or `fonts` changed,
     /// and maps its glyphs to its selections again if either changed.
-    pub(crate) fn shape(&mut self, fonts: &mut FontSystem) {
+    pub(crate) fn shape(
+        &mut self,
+        fonts: &mut Option<Box<FontSystem>>,
+    ) {
+        #[cfg(feature = "math")]
+        if let Some(math) = &self.math {
+            let shaped = &mut *self.shaped;
+            if shaped.order.len() != self.selections.len() {
+                shaped.order = (0..self.selections.len()).collect();
+                shaped.order.sort_by_key(|&i| {
+                    std::cmp::Reverse(
+                        self.selections[i].range.range().len(),
+                    )
+                });
+            }
+            shaped.centres.clear();
+            shaped.centres.extend(self.selections.iter().map(|s| {
+                math.centre(&s.primitives, self.layout.size)
+            }));
+            return;
+        }
         let Shaped {
             layout: cache,
             mapped,
             spans,
             covering,
             centres,
+            ..
         } = &mut *self.shaped;
-        cache.get(fonts, &self.content, &self.layout);
+        cache.get(
+            fonts.get_or_insert_with(Box::default),
+            &self.content,
+            &self.layout,
+        );
         let key = (cache.builds(), self.selections.len());
         if *mapped == Some(key) {
             return;
@@ -345,7 +416,7 @@ mod tests {
     fn equality_ignores_the_cached_layout_but_not_what_is_shown() {
         let fresh = Text::new("Hi");
         let mut shaped = fresh.clone();
-        shaped.shape(&mut FontSystem::default());
+        shaped.shape(&mut None);
         assert!(shaped.prepared().is_some());
         assert_eq!(shaped, fresh);
         assert_ne!(shaped, fresh.fill(Color::BLACK));

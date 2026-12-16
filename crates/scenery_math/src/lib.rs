@@ -34,6 +34,8 @@ pub enum MathStyle {
 pub struct Glyph {
     /// Font glyph index.
     pub id: u32,
+    /// Ink bounds relative to the equation baseline.
+    pub bounds: Rect,
     /// Horizontal origin from the left edge.
     pub x: f32,
     /// Baseline relative to the equation baseline, increasing downwards.
@@ -207,7 +209,7 @@ pub fn layout(
     let items = list
         .items
         .into_iter()
-        .map(convert)
+        .map(|item| convert(item, face))
         .collect::<Result<_, _>>()?;
     let parts = parts
         .into_iter()
@@ -234,7 +236,10 @@ pub fn layout(
     })
 }
 
-fn convert(item: DisplayItem) -> Result<Item, MathError> {
+fn convert(
+    item: DisplayItem,
+    face: &FontFace<'_>,
+) -> Result<Item, MathError> {
     let (geometry, color) = match item {
         DisplayItem::GlyphRun {
             font_size,
@@ -246,6 +251,18 @@ fn convert(item: DisplayItem) -> Result<Item, MathError> {
                 .into_iter()
                 .map(|g| Glyph {
                     id: g.glyph_id.into(),
+                    bounds: {
+                        let m = face.glyph_metrics(
+                            ttf_parser::GlyphId(g.glyph_id),
+                            font_size,
+                        );
+                        Rect::new(
+                            (g.x + m.x_min).into(),
+                            (g.y - m.ascent).into(),
+                            (g.x + m.x_max).into(),
+                            (g.y + m.descent).into(),
+                        )
+                    },
                     x: g.x,
                     y: g.y,
                 })

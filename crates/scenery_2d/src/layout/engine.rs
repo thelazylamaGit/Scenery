@@ -612,6 +612,10 @@ fn origin_in_box(world: &Inputs<'_>, row: u32, size: Size) -> Vec2 {
         // The block hangs below its position, starting where its
         // alignment puts it.
         Draws::Text(at) => {
+            #[cfg(feature = "math")]
+            if world.kinds.texts.get(at).math.is_some() {
+                return Vec2::ZERO;
+            }
             let start = match world.kinds.texts.get(at).layout.align {
                 TextAlign::Left => 0.0,
                 TextAlign::Center => size.width / 2.0,

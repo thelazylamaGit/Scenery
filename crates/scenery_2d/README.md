@@ -51,3 +51,14 @@ The existing MotionGfx examples remain the usage reference for authoring
 until they migrate. The standalone simulation example is still pending.
 See [storage and text decisions](../../docs/scenery-2d.md) for measurements
 and current limitations.
+
+## Display equations
+
+The optional `math` feature adds `math::Equation` to text storage.
+Keep `Text::content` set to the initial LaTeX for selections and read
+`Equation::source()` for the current edit destination. Set the equation
+before registering selections. The node origin is the centre of the
+typeset box. Font size scales the entire expression and fill supplies
+the default colour. Ordinary paragraph settings and strokes do not apply.
+The painter emits glyphs, rectangles and paths through the regular sink.
+See the [canvas API](../scenery_motiongfx/README.md#display-equations).

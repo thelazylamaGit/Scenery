@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+ttf-parser = "0.25"
 mathrax = { workspace = true }
 peniko = { workspace = true, features = ["std"] }
 kurbo = "0.13"

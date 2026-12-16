@@ -6,10 +6,12 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+math = ["dep:scenery_math"]
 # Flex layout of subtrees through cephal; see docs/layout.md.
 layout = ["dep:cephal"]
 
 [dependencies]
+scenery_math = { workspace = true, optional = true }
 cephal = { workspace = true, optional = true, features = ["flex"] }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }

@@ -34,6 +34,8 @@ mod insert;
 mod kinds;
 #[cfg(feature = "layout")]
 mod layout;
+#[cfg(feature = "math")]
+pub mod math;
 mod paint;
 mod storage;
 mod transform;
