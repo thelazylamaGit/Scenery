@@ -670,3 +670,14 @@ Public graphics handles/builders, `scenery_winit`, playback controls and the
 editor are the next migration steps. Personal examples and the editor may
 live in a separate application repository depending on the integration;
 repository placement is not a dependency requirement. No repository was created.
+
+## Display equation edits
+
+The optional canvas `Math` marker shares the engine's `Text` storage and
+selection targets. Only plain text requests the Parley font system.
+MathRax prepares the initial equation at construction. Each edit lowers to
+a fallible change on the equation field. MotionGfx baking resolves the
+previous destination, typesets the next expression and pairs primitives.
+Sampling shares the plan and changes its progress. The painter interpolates
+glyph origins and rule bounds and composes selection transforms around
+their current ink centres. See [the tracker](text-animation.md) for limits.

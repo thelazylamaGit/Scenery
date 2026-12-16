@@ -10,6 +10,8 @@ pub use super::group::fields as group;
 #[cfg(feature = "layout")]
 pub use super::layout::fields as layout;
 pub use super::line::fields as line;
+#[cfg(feature = "math")]
+pub use super::math::fields as math;
 pub use super::node::fields as node;
 pub use super::path::fields as path;
 pub use super::rectangle::fields as rectangle;

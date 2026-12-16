@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
+math = ["scenery_2d/math"]
 default = []
 time = ["scenery_chart/time"]
 audio = ["dep:scenery_audio"]

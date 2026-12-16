@@ -554,3 +554,48 @@ world has independent sampled values and caches. Registration maps and source
 descriptions are not traversed during sampling; evaluation retains the native
 source reads, comparisons and closure dispatch described above. This is explicit
 dependency wiring, not automatic tracking, effects, or an interpreter.
+
+## Display equations
+
+Enable the `math` feature and import `canvas::prelude::*`. The equation
+is centred at its position. Supply LaTeX without dollar signs. An array
+defines explicit groups, joined by spaces and typeset together.
+
+```rust,ignore
+use motiongfx::prelude::ms;
+use scenery_motiongfx::canvas::{colors, prelude::*};
+
+let mut scene = Scene::new();
+let eq = scene.add(
+    Math::latex(["a^2", "+", "b^2", "=", "c^2"])
+        .font_size(96.0)
+        .color("b^2", colors::YELLOW),
+);
+scene.compile([
+    eq.fade_in().over(ms(500)),
+    eq.morph_to(["a^2", "=", "c^2", "-", "b^2"]).over(ms(1200)),
+]);
+```
+
+Use `select`, `select_nth`, `select_range` or `part(2)` for the third
+explicit group. Selections refer to the initial source. Matched terms
+retain their selection properties through edits. With a single string,
+matching prefers larger identical source expressions, then smaller ones.
+Repeated matches pair in source order. Unmatched terms fade.
+
+Chain `append`, `replace` (first occurrence) and `replace_all` on the
+same handle. Each edit reads the previous settled expression. Use whole
+visible terms, including the backslash for commands. Append includes
+exactly the supplied whitespace. Invalid initial LaTeX and missing
+builder colour targets panic at construction. Invalid edits and unresolved
+animated selections are reported by `try_compile`. Use sequential edits.
+Other properties can animate alongside them.
+
+Run the [rearrangement](../../examples/vello_winit_example/examples/math_rearrange.rs)
+and [summation](../../examples/vello_winit_example/examples/math_summation.rs)
+from the Scenery root.
+
+```sh
+cargo run -p vello_winit_example --features math --example math_rearrange
+cargo run -p vello_winit_example --features math --example math_summation
+```

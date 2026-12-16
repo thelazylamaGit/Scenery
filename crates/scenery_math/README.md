@@ -19,8 +19,8 @@ at `../mathrax` relative to the Scenery repository with commit `fb80392`
 or a compatible revision. Only the source-map
 feature and its LaTeX prerequisite are enabled. No external TeX installation
 or system fonts are needed. The [CPU test](tests/layout.rs) shows how to
-paint the result through a Scenery sink. Canvas objects, animation and
-embedding inline boxes in Parley are still [planned](../../docs/text-animation.md).
+paint the result through a Scenery sink. For animated display equations, enable the [canvas math feature](../scenery_motiongfx/README.md#display-equations).
+Inline boxes in Parley remain [planned](../../docs/text-animation.md).
 
 ## Selections and limits
 

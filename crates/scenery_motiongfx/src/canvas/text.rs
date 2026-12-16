@@ -183,8 +183,47 @@ selection_fields! {
 
 #[derive(Debug, PartialEq, Eq, Hash)]
 enum Selector {
-    Literal { needle: String, occurrence: usize },
+    #[cfg(feature = "math")]
+    Part(usize),
+    Literal {
+        needle: String,
+        occurrence: usize,
+    },
     Range(Range<usize>),
+}
+
+impl Selector {
+    fn resolve(
+        &self,
+        text: &TextKind,
+    ) -> Result<TextRange, SelectionError> {
+        let source = text.content.clone();
+        match self {
+            Self::Literal { needle, occurrence } => {
+                #[cfg(feature = "math")]
+                if let Some(m) = &text.math {
+                    let range = m
+                        .occurrences(needle)
+                        .nth(*occurrence)
+                        .ok_or(SelectionError::MissingOccurrence)?;
+                    return TextRange::new(source, range);
+                }
+                TextRange::find(source, needle, *occurrence)
+            }
+            #[cfg(feature = "math")]
+            Self::Part(i) => {
+                let range = text
+                    .math
+                    .as_ref()
+                    .and_then(|m| m.part(*i))
+                    .ok_or(SelectionError::MissingOccurrence)?;
+                TextRange::new(source, range)
+            }
+            Self::Range(range) => {
+                TextRange::new(source, range.clone())
+            }
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -246,7 +285,7 @@ impl TextSelectionHandle {
     }
 }
 
-impl Handle<Text> {
+impl<T: Node2d<Kind = TextKind>> Handle<T> {
     /// The first occurrence of `needle` in the text's starting content.
     #[track_caller]
     pub fn select(self, needle: &str) -> TextSelectionHandle {
@@ -273,6 +312,16 @@ impl Handle<Text> {
     ) -> TextSelectionHandle {
         self.selection(Selector::Range(range))
     }
+}
+#[cfg(feature = "math")]
+impl Handle<super::Math> {
+    /// Select an explicit group by its zero-based index.
+    #[track_caller]
+    pub fn part(self, index: usize) -> TextSelectionHandle {
+        self.selection(Selector::Part(index))
+    }
+}
+impl Handle<Text> {
     /// Each letter of the text's content in `scene`, in order, to animate
     /// letter by letter; spaces and other whitespace are left out. A
     /// letter is what a reader sees as one character, so "é" or an emoji
@@ -352,6 +401,8 @@ impl Handle<Text> {
             );
         Arc::clone(&text.content)
     }
+}
+impl<T: Node2d<Kind = TextKind>> Handle<T> {
     #[track_caller]
     fn selection(self, selector: Selector) -> TextSelectionHandle {
         TextSelectionHandle {
@@ -391,14 +442,7 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
             });
         };
         let content = text.content.clone();
-        let found = match &self.query.selector {
-            Selector::Literal { needle, occurrence } => {
-                TextRange::find(content.clone(), needle, *occurrence)
-            }
-            Selector::Range(range) => {
-                TextRange::new(content.clone(), range.clone())
-            }
-        };
+        let found = self.query.selector.resolve(text);
         let range = found.map_err(|error| SelectionTargetError {
             description: format!(
                 "text selection {:?} in {:?}: {} ({})",
