@@ -1,8 +1,9 @@
 # Text animation and native GPU text
 
-**Status: planned.** Scenery already shapes plain text and animates selections.
-The new work below is unstarted. Start with the two independent experiments
-in phase 1. Either can proceed without the other.
+**Status: LaTeX engines compared.** The [comparison and CPU renders](latex-comparison/README.md)
+favour MathRax with a source mapping extension. Validate the mapping in 1B
+next, then implement phases 3 and 4 for the two equation examples using
+existing renderers. Native wgpu glyphs can proceed independently.
 
 Use this page to track delivery. Check a box when its acceptance criteria
 pass, link the test or commit beside it, and update the design here when a
@@ -115,9 +116,10 @@ the shared edits without requiring math or language dependencies.
   sharp corners, thin scripts and a math font with cubic outlines. Record
   failures, approximation error and timings before choosing the production
   representation.
-- [ ] **1B. Source mapping.** Typeset the two equations above through Typst
-  and through MiTeX plus Typst. Walk nested frames with accumulated
-  transforms. Emit positioned runs and rules through the existing sink.
+- [x] Compare lightweight LaTeX engines, inspect [the reference equations](latex-comparison/equations.png)
+  and measure standalone executable size. See the [findings](latex-comparison/README.md).
+- [ ] **1B. Source mapping.** Prototype optional MathRax source ranges
+  and ownership of generated shapes through layout and glyph run merging.
   Demonstrate selecting a squared term, a single repeated variable, a whole
   numerator and a fraction including its rule. Verify bounds and placement
   against unannotated output. Include non-ASCII input and malformed LaTeX.
@@ -153,14 +155,12 @@ controls, CPU playback and startup measurements.
 
 ### 3. Optional mathematical typesetting
 
-- [ ] Support native Typst math and a documented LaTeX math subset. Pin
-  compatible dependencies, bundle a licensed math font and test reproducible
-  layout without system fonts. Evaluate New Computer Modern first.
-- [ ] Preserve original source ranges through conversion. Try mapped
-  conversion or instrumentation if the converter only yields a string.
-  Use surrounding elements for generated shapes where reliable. Offer
-  explicit parts when a mapping is ambiguous. Report unsupported commands
-  against the author's source.
+- [ ] Support a documented LaTeX subset with an optional runtime dependency.
+  Start with Latin Modern Math. Verify its licence and reproducible layout
+  without system fonts. Keep prepared resources independent of the engine.
+- [ ] Preserve source ranges and ancestry for glyphs and generated shapes.
+  Support explicit groups. Surface unsupported commands at scene compilation
+  with source context so command names cannot appear as fallback text.
 - [ ] Cache unique layouts by content, syntax, layout inputs and font
   revision. Resolve authored endpoints before playback. Check repeated
   sampling, scaling and recolouring invoke no typesetter. Verify a
@@ -187,7 +187,11 @@ controls, CPU playback and startup measurements.
   times, including boundaries and midpoints. Check composition with
   transforms, easing, waits and independent selection animations.
 
-### 5. Code explainers
+### 5. Inline math and code explainers
+
+- [ ] Extend Parley's positioned item traversal to handle inline boxes.
+  Keep the math dependency out of scenery_text. Check baseline alignment,
+  descent, line spacing and wrapping with fractions on consecutive lines.
 
 - [ ] Evaluate Tree-sitter for tokens and structural selection. Start with
   Rust, a reproducible monospace font and optional language dependencies.
@@ -216,13 +220,8 @@ controls, CPU playback and startup measurements.
   calls MiTeX's convert_math, walks Typst frames and falls back to enclosing
   tagged elements when spans lack a main-source origin. Its
   [matching animation](https://github.com/academa-labs/manimgx/blob/1fb4dd7327bf5ed7d0c40d022c05cb816455ae1d/src/manimgx/animation/matching.py)
-  uses TeX strings as keys and permits explicit remapping. The conversion
-  returns a string, so phase 1B must still validate original LaTeX offsets.
-- [Typst frames](https://docs.rs/typst/latest/typst/layout/enum.FrameItem.html),
-  [glyph spans](https://docs.rs/typst/latest/typst/text/struct.Glyph.html)
-  and [MiTeX](https://github.com/mitex-rs/mitex) are the starting points
-  for layout. Borrow named grouping ideas from the parked velyst_motiongfx
-  crate while keeping Bevy out of Scenery.
+  uses TeX strings as keys and permits explicit remapping. A future Typst
+  authoring integration like Velyst would be independent of LaTeX layout.
 - [Slug reference shaders](https://github.com/EricLengyel/Slug) inform the
   analytic experiment. Check licensing before adapting code or assets.
 
@@ -230,6 +229,7 @@ controls, CPU playback and startup measurements.
 
 | Date | Decision | Reason or revisit condition |
 | --- | --- | --- |
-| 2026-12-16 | Prototype analytic glyphs first | Zoom quality matters for explainers. Revisit after small-text comparisons and GPU measurements. |
+| 2026-12-16 | Prefer MathRax for the equation MVP | Small measured footprint and direct glyph output. Revisit MathTeX if reliable source mapping proves too invasive. |
+| 2026-12-16 | Prototype analytic glyphs independently | Zoom quality matters for explainers. Revisit after small-text comparisons and GPU measurements. |
 | 2026-12-16 | Prepare complete endpoint layouts | Preserve spacing and arbitrary-time sampling. Validate source mapping before fixing the public API. |
 | 2026-12-16 | Defer write-in, outline morphing and full TeX documents | Initial examples need movement, reflow and localized fades. |
