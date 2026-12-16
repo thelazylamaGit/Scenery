@@ -1,10 +1,8 @@
 # Text animation and native GPU text
 
-**Status: standalone layout and selection working.** The [MathRax fork](https://github.com/thelazylamaGit/mathrax)
-and [scenery_math](../crates/scenery_math/README.md) prepare equations for
-the two examples. Next, integrate prepared layouts with the 2D world and
-canvas authoring before implementing transitions. Native wgpu glyphs can
-proceed independently.
+**Status** Both equation examples run with the optional [canvas math feature](../crates/scenery_motiongfx/README.md#display-equations).
+The [MathRax fork](https://github.com/thelazylamaGit/mathrax) provides source ranges.
+Native wgpu glyphs, inline layout and plain text edits remain open.
 
 Use this page to track delivery. Check a box when its acceptance criteria
 pass, link the test or commit beside it, and update the design here when a
@@ -13,8 +11,7 @@ crate READMEs once the APIs ship.
 
 ## What should work
 
-These sketches describe the desired authoring experience. Names and Rust
-signatures are provisional. Each example uses a fresh scene.
+The equation examples use the current API. The code sketch is provisional.
 
 ### Rearrange an equation
 
@@ -97,7 +94,7 @@ the shared edits without requiring math or language dependencies.
   needs ordered glyphs and shapes, a baseline, bounds and associations to
   nested parts. A part can own multiple glyphs or generated geometry.
 - [scenery_motiongfx](authoring-architecture.md) owns author-facing
-  operations, matching and lowering to MotionGfx. Keep existing
+  operations and lowering to MotionGfx. Keep existing
   [selection handles](../crates/scenery_motiongfx/src/canvas/text.rs),
   instant set_content and source snapshot semantics intact. MotionGfx
   remains the only timeline. No fork change is currently expected.
@@ -160,7 +157,7 @@ controls, CPU playback and startup measurements.
 - [x] Prepare standalone display and inline math using embedded Latin Modern
   Math with no system font lookup. Keep prepared resources independent of
   the engine. See [scenery_math](../crates/scenery_math/README.md).
-- [ ] Add an optional math feature to scenery_2d and scenery_motiongfx,
+- [x] Add an optional math feature to scenery_2d and scenery_motiongfx,
   including a math object, painting, selection handles and headless tests.
 - [ ] Preserve source ranges and ancestry for glyphs and generated shapes.
   Support explicit groups. Surface unsupported commands at scene compilation
@@ -171,6 +168,19 @@ controls, CPU playback and startup measurements.
   fraction and scripts paint on both backends, including native rules.
 
 ### 4. Shared matching and edits
+
+- [x] [Equation transitions](../crates/scenery_2d/src/math.rs) pair explicit
+  groups or identical source parts, preserve original selection identities
+  and fade unmatched primitives. Remaining rules pair in paint order.
+- [x] [Math authoring](../crates/scenery_motiongfx/src/canvas/math.rs)
+  supports morph_to, append, replace and replace_all. [Tests](../crates/scenery_motiongfx/tests/canvas_math.rs)
+  check direct and backward seeks, shared selection state, repeated variables
+  and fraction rule geometry.
+- [ ] Extend matching to ordinary text. Address the remaining shared
+  requirements below. Initial LaTeX errors currently surface at construction
+  and edit failures at compilation. Each edit prepares a fresh endpoint.
+  Repeated layouts across edits are not deduplicated. The first painter
+  emits individual glyph runs. Measure batching before optimising.
 
 - [ ] Prepare immutable endpoint layouts and a plan of matched, entering
   and leaving parts. Prefer explicit identities, then equal subexpressions,
@@ -237,3 +247,4 @@ controls, CPU playback and startup measurements.
 | 2026-12-16 | Prototype analytic glyphs independently | Zoom quality matters for explainers. Revisit after small-text comparisons and GPU measurements. |
 | 2026-12-16 | Prepare complete endpoint layouts | Preserve spacing and arbitrary-time sampling. Validate source mapping before fixing the public API. |
 | 2026-12-16 | Defer write-in, outline morphing and full TeX documents | Initial examples need movement, reflow and localized fades. |
+| 2026-12-16 | Share text handles and storage, keep equation matching in scenery_2d | The painter and source identities use the same prepared geometry. Revisit shared matching when plain text edits land. |

@@ -7,6 +7,7 @@ repository.workspace = true
 publish = false
 
 [features]
+math = ["scenery_motiongfx/math"]
 # Open the examples in the zgui editor instead of the winit preview.
 zgui = ["dep:zgui_editor"]
 
@@ -39,3 +40,11 @@ harness = false
 
 [lints]
 workspace = true
+
+[[example]]
+name = "math_rearrange"
+required-features = ["math"]
+
+[[example]]
+name = "math_summation"
+required-features = ["math"]
