@@ -5,6 +5,10 @@ interchangeable renderers, audio, and two hosts that play anything
 implementing `scenery_render::Movie`, plus animation authoring with
 [MotionGfx](https://github.com/thelazylamaGit/motiongfx) and examples.
 
+> **Development status:** Scenery is under active development. APIs are subject
+> to change, and the workspace currently depends on local checkouts of several
+> companion repositories. See [Building](#building) for setup instructions.
+
 Run an example in the player, or in the editor with `--features zgui`:
 
 ```sh
