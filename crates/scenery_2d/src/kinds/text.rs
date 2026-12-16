@@ -43,6 +43,9 @@ pub struct Text {
     /// Prepared display equation, when this text uses mathematical layout.
     #[cfg(feature = "math")]
     pub math: Option<crate::math::Equation>,
+    /// Timeline properties indexed by the active display equation.
+    #[cfg(feature = "math")]
+    pub math_edits: Vec<crate::math::Presentation>,
     /// The text shown.
     pub content: Arc<str>,
     /// Font, size, weight, spacing, wrapping and alignment.
@@ -138,6 +141,8 @@ impl Text {
         Self {
             #[cfg(feature = "math")]
             math: None,
+            #[cfg(feature = "math")]
+            math_edits: Vec::new(),
             content: content.into(),
             layout: LayoutStyle::default(),
             fill: Color::WHITE,
@@ -251,7 +256,7 @@ impl Text {
     pub fn size(&self) -> Size {
         #[cfg(feature = "math")]
         if let Some(m) = &self.math {
-            return m.size(self.layout.size);
+            return m.size(self);
         }
         self.prepared().map_or(Size::ZERO, |layout| layout.size)
     }
@@ -301,6 +306,14 @@ impl Text {
         #[cfg(feature = "math")]
         if let Some(math) = &self.math {
             let shaped = &mut *self.shaped;
+            shaped.centres.clear();
+            shaped.centres.extend(self.selections.iter().map(|s| {
+                math.centre(
+                    &s.primitives,
+                    self.layout.size,
+                    &self.math_edits,
+                )
+            }));
             if shaped.order.len() != self.selections.len() {
                 shaped.order = (0..self.selections.len()).collect();
                 shaped.order.sort_by_key(|&i| {
@@ -309,10 +322,6 @@ impl Text {
                     )
                 });
             }
-            shaped.centres.clear();
-            shaped.centres.extend(self.selections.iter().map(|s| {
-                math.centre(&s.primitives, self.layout.size)
-            }));
             return;
         }
         let Shaped {

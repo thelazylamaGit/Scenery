@@ -60,5 +60,9 @@ Keep `Text::content` set to the initial LaTeX for selections and read
 before registering selections. The node origin is the centre of the
 typeset box. Font size scales the entire expression and fill supplies
 the default colour. Ordinary paragraph settings and strokes do not apply.
+Each animated edit can reference a slot in `Text::math_edits` through
+`Equation::with_presentation`. Its `Presentation` supplies reflow, travel
+and the two groups? transforms and opacities. Instant changes can use
+`Equation::set_latex` without a presentation slot.
 The painter emits glyphs, rectangles and paths through the regular sink.
 See the [canvas API](../scenery_motiongfx/README.md#display-equations).

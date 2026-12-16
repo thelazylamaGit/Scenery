@@ -49,16 +49,48 @@ impl<const N: usize> From<[&str; N]> for Latex {
 // Layout at a fixed em so font size can itself be animated.
 const EM: f64 = 64.;
 
+/// The sampled transform and opacity of one side of a display edit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Appearance {
+    /// Transform about the centre of the affected ink, in canvas units.
+    pub transform: Transform,
+    /// Multiplier for the equation and selection opacities.
+    pub opacity: f64,
+}
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            transform: Transform::IDENTITY,
+            opacity: 1.,
+        }
+    }
+}
+
+/// Independently animated properties of a single equation edit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Presentation {
+    /// Terms disappearing from the old layout.
+    pub outgoing: Appearance,
+    /// Terms appearing in the new layout.
+    pub incoming: Appearance,
+    /// Progress of retained terms between layouts.
+    pub reflow: f64,
+    /// Progress of the departing terms towards the incoming terms.
+    pub travel: f64,
+}
+
 /// A sampled equation. Clones share layout and matching data.
 #[derive(Clone, Debug)]
 pub struct Equation {
     plan: Arc<Plan>,
     progress: f64,
+    slot: Option<usize>,
 }
 impl PartialEq for Equation {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.plan, &other.plan)
             && self.progress == other.progress
+            && self.slot == other.slot
     }
 }
 
@@ -71,6 +103,8 @@ struct Plan {
     pairs: Vec<Option<usize>>,
     origins: Vec<Option<usize>>,
     leaving: Vec<(usize, Option<usize>)>,
+    outgoing: Option<Point>,
+    incoming: Option<Point>,
 }
 
 #[derive(Debug)]
@@ -189,8 +223,11 @@ impl Equation {
                 pairs: origins.clone(),
                 origins,
                 leaving: vec![],
+                outgoing: None,
+                incoming: None,
             }),
             progress: 1.,
+            slot: None,
         })
     }
 
@@ -240,7 +277,7 @@ impl Equation {
     /// # Errors
     /// Returns a diagnostic for invalid LaTeX or an interrupted edit.
     pub fn transition(&self, input: Latex) -> Result<Self, String> {
-        self.prepare(input, &[])
+        self.prepare(input, &[], false)
     }
 
     /// Replace one or all visible matches in the same source snapshot.
@@ -273,13 +310,29 @@ impl Equation {
             ));
         }
         next.push_str(&self.source()[end..]);
-        self.prepare(next.into(), &changes)
+        self.prepare(next.into(), &changes, false)
+    }
+
+    /// Change the expression instantly, retaining only matched source identities.
+    ///
+    /// # Errors
+    /// Returns a diagnostic for invalid input or an interrupted edit.
+    pub fn set_latex(&self, input: Latex) -> Result<Self, String> {
+        self.prepare(input, &[], true)
+    }
+
+    /// Use the given presentation in the owning text during this edit.
+    #[must_use]
+    pub fn with_presentation(mut self, index: usize) -> Self {
+        self.slot = Some(index);
+        self
     }
 
     fn prepare(
         &self,
         input: Latex,
         changes: &[(Range<usize>, Range<usize>)],
+        instant: bool,
     ) -> Result<Self, String> {
         if self.progress != 1. {
             return Err("an equation edit requires a settled starting expression".into());
@@ -341,6 +394,36 @@ impl Equation {
             .iter()
             .map(|i| i.and_then(|i| self.plan.origins[i]))
             .collect();
+        if instant {
+            return Ok(Self {
+                plan: Arc::new(Plan {
+                    initial: self.plan.initial.clone(),
+                    from: to.clone(),
+                    to,
+                    origins,
+                    pairs: Vec::new(),
+                    leaving: Vec::new(),
+                    outgoing: None,
+                    incoming: None,
+                }),
+                progress: 1.,
+                slot: None,
+            });
+        }
+        let outgoing = from
+            .primitives
+            .iter()
+            .zip(&used)
+            .filter_map(|(p, &used)| (!used).then_some(p.bounds))
+            .reduce(|a, b| a.union(b))
+            .map(|r| r.center());
+        let incoming = to
+            .primitives
+            .iter()
+            .zip(&pairs)
+            .filter_map(|(p, id)| id.is_none().then_some(p.bounds))
+            .reduce(|a, b| a.union(b))
+            .map(|r| r.center());
         let leaving = used
             .iter()
             .enumerate()
@@ -356,8 +439,11 @@ impl Equation {
                 pairs,
                 origins,
                 leaving,
+                outgoing,
+                incoming,
             }),
             progress: 1.,
+            slot: None,
         })
     }
 
@@ -375,69 +461,120 @@ impl Equation {
             Self {
                 plan: self.plan.clone(),
                 progress: 1. - f64::from(progress),
+                // A return restores the expression as a whole. Entrance
+                // properties settle at full opacity, so their own returns
+                // cannot reconstruct a reversed entrance.
+                slot: None,
             }
         } else {
             Self {
                 plan: end.plan.clone(),
                 progress: f64::from(progress),
+                slot: end.slot,
             }
         }
     }
 
-    pub(crate) fn size(&self, size: f64) -> Size {
+    fn presentation(&self, edits: &[Presentation]) -> Presentation {
+        if self.progress < 1.
+            && let Some(slot) = self.slot
+            && let Some(edit) = edits.get(slot)
+        {
+            return *edit;
+        }
+        let mut state = Presentation {
+            reflow: self.progress,
+            travel: self.progress,
+            ..Presentation::default()
+        };
+        state.incoming.opacity = self.progress;
+        state.outgoing.opacity = 1. - self.progress;
+        state
+    }
+
+    pub(crate) fn size(&self, text: &Text) -> Size {
         let a = self.plan.from.size;
         let b = self.plan.to.size;
-        (a + (b - a) * self.progress) * (size / EM)
+        (a + (b - a) * self.presentation(&text.math_edits).reflow)
+            * (text.layout.size / EM)
     }
-}
 
-impl Equation {
     fn visible(
         &self,
-    ) -> impl Iterator<Item = (&Primitive, Rect, Option<usize>, f64)>
-    {
+        size: f64,
+        edits: &[Presentation],
+    ) -> impl Iterator<Item = Visible<'_>> {
         let plan = &self.plan;
-        let t = self.progress;
+        let state = self.presentation(edits);
+        let scale = size / EM;
+        let incoming =
+            appearance(state.incoming, plan.incoming, scale);
+        let mut outgoing =
+            appearance(state.outgoing, plan.outgoing, scale);
+        if let (Some(a), Some(b)) = (plan.outgoing, plan.incoming) {
+            outgoing =
+                Affine::translate((b - a) * (state.travel * scale))
+                    * outgoing;
+        }
+        let t = state.reflow;
         let entering = plan.to.primitives.iter().enumerate().map(
             move |(i, p)| {
-                let (bounds, alpha) = if let Some(old) = plan.pairs[i]
-                {
-                    let a = plan.from.primitives[old].bounds;
-                    (
-                        Rect::from_points(
-                            a.origin().lerp(p.bounds.origin(), t),
-                            Point::new(a.x1, a.y1).lerp(
-                                Point::new(p.bounds.x1, p.bounds.y1),
-                                t,
-                            ),
-                        ),
-                        1.,
-                    )
-                } else {
-                    (p.bounds, t)
+                let mut item = Visible {
+                    primitive: p,
+                    bounds: p.bounds,
+                    origin: plan.origins[i],
+                    opacity: 1.,
+                    transform: Affine::IDENTITY,
                 };
-                (p, bounds, plan.origins[i], alpha)
+                if let Some(&Some(old)) = plan.pairs.get(i) {
+                    let a = plan.from.primitives[old].bounds;
+                    item.bounds = Rect::from_points(
+                        a.origin().lerp(p.bounds.origin(), t),
+                        Point::new(a.x1, a.y1).lerp(
+                            Point::new(p.bounds.x1, p.bounds.y1),
+                            t,
+                        ),
+                    );
+                } else {
+                    item.opacity = state.incoming.opacity;
+                    item.transform = incoming;
+                }
+                item
             },
         );
         entering
             .chain(plan.leaving.iter().map(move |&(i, id)| {
                 let p = &plan.from.primitives[i];
-                (p, p.bounds, id, 1. - t)
+                Visible {
+                    primitive: p,
+                    bounds: p.bounds,
+                    origin: id,
+                    opacity: state.outgoing.opacity,
+                    transform: outgoing,
+                }
             }))
-            .filter(|(_, _, _, a)| *a > 0.)
+            .filter(|p| {
+                p.opacity > 0. && p.transform.determinant() != 0.
+            })
     }
 
     pub(crate) fn centre(
         &self,
         ids: &[usize],
         size: f64,
+        edits: &[Presentation],
     ) -> Option<Point> {
-        self.visible()
-            .filter_map(|(_, bounds, id, _)| {
-                ids.binary_search(&id?).ok().map(|_| bounds)
+        let scale = Affine::scale(size / EM);
+        self.visible(size, edits)
+            .filter_map(|p| {
+                ids.binary_search(&p.origin?).ok()?;
+                Some(
+                    (p.transform * scale)
+                        .transform_rect_bbox(p.bounds),
+                )
             })
             .reduce(|a, b| a.union(b))
-            .map(|r| Affine::scale(size / EM) * r.center())
+            .map(|r| r.center())
     }
 
     pub(crate) fn paint(
@@ -451,7 +588,14 @@ impl Equation {
         if scale <= 0. {
             return;
         }
-        for (p, bounds, id, alpha) in self.visible() {
+        for Visible {
+            primitive: p,
+            bounds,
+            origin: id,
+            opacity: alpha,
+            transform: movement,
+        } in self.visible(text.layout.size, &text.math_edits)
+        {
             let mut transform = frame;
             let mut color = p.color.unwrap_or(text.fill);
             let mut opacity = opacity.clamp(0., 1.) * alpha.min(1.);
@@ -477,6 +621,7 @@ impl Equation {
             let color = color
                 .with_alpha(color.components[3] * opacity as f32);
             let transform = transform
+                * movement
                 * Affine::scale(scale)
                 * Affine::translate(
                     bounds.origin().to_vec2() + p.origin,
@@ -505,4 +650,26 @@ impl Equation {
             }
         }
     }
+}
+
+struct Visible<'a> {
+    primitive: &'a Primitive,
+    bounds: Rect,
+    origin: Option<usize>,
+    opacity: f64,
+    transform: Affine,
+}
+
+fn appearance(
+    part: Appearance,
+    centre: Option<Point>,
+    scale: f64,
+) -> Affine {
+    if part.transform == Transform::IDENTITY {
+        return Affine::IDENTITY;
+    }
+    let offset = centre.unwrap_or_default().to_vec2() * scale;
+    Affine::translate(offset)
+        * part.transform.affine()
+        * Affine::translate(-offset)
 }
