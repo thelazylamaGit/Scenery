@@ -581,7 +581,9 @@ Use `select`, `select_nth`, `select_range` or `part(2)` for the third
 explicit group. Selections refer to the initial source. Matched terms
 retain their selection properties through edits. With a single string,
 matching prefers larger identical source expressions, then smaller ones.
-Repeated matches pair in source order. Unmatched terms fade.
+Repeated matches pair in source order. During a morph, unmatched terms
+fade towards the centre of the incoming terms. With no incoming terms
+they fade in place.
 
 Chain `append`, `replace` (first occurrence) and `replace_all` on the
 same handle. Each edit reads the previous settled expression. Use whole
@@ -590,6 +592,34 @@ exactly the supplied whitespace. Invalid initial LaTeX and missing
 builder colour targets panic at construction. Invalid edits and unresolved
 animated selections are reported by `try_compile`. Use sequential edits.
 Other properties can animate alongside them.
+
+Use `set_latex` to change the expression instantly, for example while the
+equation is hidden. It retains selections on matching terms. The default
+`append` moves existing terms and fades the suffix in together. Both
+replacement methods fade out the old terms during the first third of
+reflow. Reflow takes two thirds of the requested duration. The new terms
+fade in during the remaining third.
+
+The `_with` methods accept a reusable function or closure that returns an
+ordinary animation. Each callback runs during compilation, once per use.
+The defaults are public functions in `canvas::math`.
+
+| Methods | Callback receives | Default function |
+| --- | --- | --- |
+| `replace_with`, `replace_all_with` | `Replacement` | `replacement` |
+| `append_with` | `Append` | `append` |
+| `morph_to_with` | `Morph` | `morph` |
+
+Each edit exposes `duration()`, `reflow()` and `incoming()`. Replacements
+and morphs also expose `outgoing()`. A morph can move the departing group
+towards its replacement with `move_outgoing()`. Both groups start at full
+opacity and identity transform. Use `fade_in()` or a property?s `from`
+animation to hide incoming terms before their entrance. A custom animation
+controls the entire interval. Omitted changes jump to the final layout
+when it ends. Timing on the edit supplies defaults to children. Explicit
+child durations and easings take precedence. Apply springs to individual
+properties inside the callback. A whole edit's `back()` restores the
+previous equation in one motion, even if the forward edit used a chain.
 
 Run the [rearrangement](../../examples/vello_winit_example/examples/math_rearrange.rs)
 and [summation](../../examples/vello_winit_example/examples/math_summation.rs)

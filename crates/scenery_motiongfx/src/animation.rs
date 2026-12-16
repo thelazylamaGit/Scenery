@@ -217,6 +217,33 @@ impl Timing {
         self.location
     }
 
+    /// Resolve the defaults inherited by the animation inside an edit.
+    #[cfg(feature = "math")]
+    pub(crate) fn edit_defaults(
+        &self,
+        outer: AnimationDefaults,
+    ) -> Option<AnimationDefaults> {
+        let Motion::Tween { over, ease } = self.motion else {
+            return None;
+        };
+        Some(AnimationDefaults {
+            duration: over.unwrap_or(outer.duration),
+            ease: ease.unwrap_or(outer.ease),
+        })
+    }
+
+    /// Reserve exactly the child fragment's span. Its own tracks handle easing.
+    #[cfg(feature = "math")]
+    pub(crate) fn span(&self, duration: Duration) -> Self {
+        Self {
+            motion: Motion::Tween {
+                over: Some(duration),
+                ease: Some(ease::linear),
+            },
+            location: self.location,
+        }
+    }
+
     /// An instant change written at the same place, for a step whose
     /// parts switch at its start while the rest take its timing.
     #[cfg(feature = "layout")]

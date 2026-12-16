@@ -678,6 +678,13 @@ selection targets. Only plain text requests the Parley font system.
 MathRax prepares the initial equation at construction. Each edit lowers to
 a fallible change on the equation field. MotionGfx baking resolves the
 previous destination, typesets the next expression and pairs primitives.
-Sampling shares the plan and changes its progress. The painter interpolates
+An instantaneous set retains the new layout and selection identities.
+Animated edits allocate one presentation slot per use while lowering.
+The preset builds ordinary property tracks for reflow, outgoing and incoming
+terms and optional movement towards the incoming group. The equation track
+spans the resulting fragment, including any waits. Its active plan chooses
+the slot for that edit. Seeking samples the tracks directly. A whole-edit
+return uses the previous snapshot and a single return progress value.
+The painter interpolates
 glyph origins and rule bounds and composes selection transforms around
 their current ink centres. See [the tracker](text-animation.md) for limits.

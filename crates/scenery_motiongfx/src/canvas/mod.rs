@@ -127,7 +127,7 @@ mod legend;
 mod line;
 mod line_chart;
 #[cfg(feature = "math")]
-mod math;
+pub mod math;
 mod node;
 mod object;
 mod paint;
@@ -191,8 +191,6 @@ pub use triangle::Triangle;
 
 /// The types most 2D scenes use: `use scenery_motiongfx::canvas::prelude::*;`.
 pub mod prelude {
-    #[cfg(feature = "math")]
-    pub use super::Math;
     #[cfg(feature = "layout")]
     pub use super::{Align, Insets, Justify, Layout, Layoutable};
     pub use super::{
@@ -203,6 +201,11 @@ pub mod prelude {
         Point, Rect, Rectangle, Scene, Shadow, Shadowed, Size,
         Strokable, Text, TextAlign, TextStyle, Tip, Transformable,
         Triangle, Trim, Vec2, component,
+    };
+    #[cfg(feature = "math")]
+    pub use super::{
+        Math,
+        math::{Append, Morph, Replacement},
     };
     pub use crate::{
         Animate, Input, Signal, Spring, all, any, chain, computed,
