@@ -45,6 +45,66 @@ fn component_handles_work_with_local_traits() {
     }
 }
 
+#[test]
+fn direct_and_mapped_inputs_follow_a_bound_radius_across_seeks() {
+    let mut scene = Scene::new();
+    let radius = signal(10.0);
+    let source = scene.add(Circle::new(&radius));
+    let ring = scene.add(
+        Circle::new(source.radius())
+            .stroke(BLUE, source.radius().map(|r| r / 5.0)),
+    );
+    let marker = scene.add(Circle::new(2.0));
+    scene.bind(marker.position_x(), ring.radius(), |r| r + 2.0);
+
+    let mut movie = scene
+        .compile([radius.to(30.0).over(ms(100)).ease(ease::linear)]);
+    for (time, expected) in
+        [(100, 30.), (0, 10.), (50, 20.), (100, 30.)]
+    {
+        movie.sample(ms(time));
+        assert_eq!(movie[ring.radius()], expected);
+        assert_eq!(movie[ring.stroke_width()], expected / 5.0);
+        assert_eq!(movie[marker.radius()], 2.0);
+        assert_eq!(movie[marker.position_x()], expected + 2.0);
+    }
+}
+
+fn match_outline<F: Fillable, S: Strokable>(
+    scene: &mut Scene,
+    swatch: Handle<F>,
+    shape: Handle<S>,
+) {
+    scene.bind(shape.stroke(), swatch.fill(), std::convert::identity);
+    scene.bind(shape.stroke_width(), swatch.scale(), |scale| {
+        2.0 * scale
+    });
+}
+
+#[test]
+fn generic_outline_bindings_follow_another_shape_across_seeks() {
+    let mut scene = Scene::new();
+    let swatch = scene.add(Circle::new(10.0).fill(BLUE));
+    let card = scene.add(Rectangle::new(80.0, 40.0));
+    match_outline(&mut scene, swatch, card);
+
+    let mut movie = scene.compile([all([
+        swatch.scale().to(3.0).over(ms(100)).ease(ease::linear),
+        chain([wait(ms(50)), swatch.fill().set(YELLOW)]),
+    ])]);
+    for (time, color, width) in [
+        (100, YELLOW, 6.0),
+        (0, BLUE, 2.0),
+        (50, YELLOW, 4.0),
+        (25, BLUE, 3.0),
+        (100, YELLOW, 6.0),
+    ] {
+        movie.sample(ms(time));
+        assert_eq!(movie[card.stroke()], color);
+        assert_eq!(movie[card.stroke_width()], width);
+    }
+}
+
 #[cfg(feature = "math")]
 fn slide(edit: Replacement) -> Animation {
     all([

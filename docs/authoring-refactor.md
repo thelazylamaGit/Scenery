@@ -93,14 +93,13 @@ or derives. Check those separately if public macros or derives are added.
   position writes and independent sides.
 - [x] Probe conversion coherence. Preserve the explicit value parameter
   internally with a default so `Target<Id, Field>` remains ergonomic.
-- [ ] **Next commit, tests only** (1–2 files, roughly 60–120 added lines).
-  Extend [tests/extensions.rs](../tests/extensions.rs) using the current API.
-  Pass a radius target directly into another circle's builder alongside a
-  fixed input. Map it to a derived value, bind another field, index sampled
-  results and seek end, start, midpoint, end. Test generic fill and stroke
-  access. Reuse the existing whole-size versus axis test in
+- [x] Extend [the facade tests](../tests/extensions.rs) with a signal-driven
+  radius passed directly and through a map to another circle. Check fixed
+  inputs, a downstream position binding and indexing across repeated seeks.
+  A generic helper binds a rectangle's stroke colour and width to a circle's
+  fill and scale. Reuse the whole-size versus axis test in
   `canvas_rectangle.rs` and the facade overlap and meter tests.
-  No new public API in this commit.
+
 Run these focused checks before and after each slice from the Scenery root.
 Import only the scenery facade in downstream tests.
 
