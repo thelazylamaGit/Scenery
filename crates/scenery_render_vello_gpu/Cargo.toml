@@ -1,0 +1,24 @@
+[package]
+name = "scenery_render_vello_gpu"
+description = "Draws scenery_render frames on the GPU with vello_gpu, into a wgpu texture."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scenery_render = { workspace = true }
+scenery_render_vello_common = { workspace = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+vello_gpu = "0.5"
+# The version vello_gpu and Vello use, so devices and encoders are shared.
+wgpu = { version = "30", default-features = false }
+
+[dev-dependencies]
+scenery_render = { workspace = true, features = ["test-util"] }
+# The reference these frames are compared with.
+scenery_render_vello_cpu = { workspace = true }
+pollster = { workspace = true }
+
+[lints]
+workspace = true

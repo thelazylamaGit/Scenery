@@ -62,7 +62,7 @@ animations and playback controls.
 | [`scenery_chart`](crates/scenery_chart/README.md) | D3-inspired scales, ticks, number formatting, lines and areas |
 | [`scenery_2d`](crates/scenery_2d/README.md) | Scene objects and painting for 2D shapes and text |
 | [`scenery_render`](crates/scenery_render/README.md) | Rendering interfaces, display lists and the `Movie` trait |
-| [`scenery_render_vello`](crates/scenery_render_vello/README.md), [`scenery_render_vello_cpu`](crates/scenery_render_vello_cpu/README.md), [`scenery_render_wgpu`](crates/scenery_render_wgpu/README.md) | Vello, CPU and wgpu rendering backends; [`scenery_render_vello_common`](crates/scenery_render_vello_common/README.md) the sink the sparse-strip ones share |
+| [`scenery_render_vello`](crates/scenery_render_vello/README.md), [`scenery_render_vello_cpu`](crates/scenery_render_vello_cpu/README.md), [`scenery_render_vello_gpu`](crates/scenery_render_vello_gpu/README.md), [`scenery_render_wgpu`](crates/scenery_render_wgpu/README.md) | Vello, Vello CPU, Vello GPU and wgpu rendering backends; [`scenery_render_vello_common`](crates/scenery_render_vello_common/README.md) the sink the sparse-strip ones share |
 | [`scenery_audio`](crates/scenery_audio/README.md) | Samples, instruments, mixing, scores and device output |
 | [`scenery_player`](crates/scenery_player/README.md) | Windowed playback and scrubbing |
 | [`zgui_editor`](crates/zgui_editor/README.md) | Timeline editor with a live preview |

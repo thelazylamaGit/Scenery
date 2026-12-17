@@ -31,6 +31,7 @@ in 7b can only come from the new pipelines.
 | `scenery_render_vello` | `Recorder`: the sink writing into a `vello::Scene` |
 | `scenery_render_vello_common` | `Canvas`: the sink for Vello's sparse-strip renderers, over the `Context` trait for the drawing API `vello_cpu` and `vello_gpu` share |
 | `scenery_render_vello_cpu` | `Renderer`: a `Canvas` drawing with `vello_cpu` into RGBA pixels |
+| `scenery_render_vello_gpu` | `Renderer`: a `Canvas` drawing with `vello_gpu` into a wgpu texture, clearing it or drawing over it |
 | `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else through a Vello renderer it is lent |
 | `scenery_2d` | `Painter`: paints a `World` into any sink, with the caches that needs (visible path ranges, triangle outlines); `scenery_motiongfx::canvas::Painter` updates a compiled scene's world and paints it |
 | hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`); the editor lends the renderer zgui's Vello renderer |
@@ -697,11 +698,11 @@ to +0.35% instructions against the commit before (see
 
 ## Vello GPU (2026-12-17)
 
-Status: in progress; steps 1 and 2 done (2026-12-18). The wgpu backend draws
-its paths with `vello_gpu` straight into the frame instead of with
-classic Vello, and `vello_gpu` becomes a backend of its own. This
-removes the scratch texture and composite every Vello run over shapes
-costs today (2b), and is the "path rasteriser" of the Direction above.
+Status: in progress; steps 1 to 3 done (2026-12-18). The wgpu backend
+draws its paths with `vello_gpu` straight into the frame instead of with
+classic Vello, and `vello_gpu` becomes a backend of its own. This removes
+the scratch texture and composite every Vello run over shapes costs today
+(2b), and is the "path rasteriser" of the Direction above.
 
 **What upstream has now.** Upstream renamed `vello_hybrid` to `vello_gpu`
 and moved classic Vello under `research/`. `vello_gpu` 0.5.0 (crates.io,
@@ -798,7 +799,10 @@ and with the same `vello_common::draw` types: the two are converging.
 3. `scenery_render_vello_gpu`: `Context` for `vello_gpu::Scene`, and a
    `Renderer` drawing a display list into a wgpu texture. Passes
    `against_vello.rs` against Vello CPU, each difference a named
-   tolerance.
+   tolerance. Done (2026-12-18): `tests/against_vello_cpu.rs` draws the
+   test frame (glyphs included), shapes, shadows and a mask, cleared and
+   drawn over existing content, within 4 of 255 per channel (3
+   measured, floating-point against 8-bit blending).
 4. The overlay as a `DisplayList`, with the player's controls through the
    `Sink`. Frames unchanged.
 5. The wgpu backend draws path runs with `vello_gpu`: each into the

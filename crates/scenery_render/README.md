@@ -48,6 +48,7 @@ assert_eq!(list.len(), 1);
 | --- | --- |
 | [`scenery_render_vello`](../scenery_render_vello/README.md) | Vello: records into a `vello::Scene` |
 | [`scenery_render_vello_cpu`](../scenery_render_vello_cpu/README.md) | `vello_cpu`: into an RGBA buffer, no GPU |
+| [`scenery_render_vello_gpu`](../scenery_render_vello_gpu/README.md) | `vello_gpu`: into a wgpu texture, without compute shaders |
 | [`scenery_render_wgpu`](../scenery_render_wgpu/README.md) | instanced wgpu pipelines, Vello for the rest (in progress) |
 
 The `test-util` feature exposes `test_util::frame`, one of every kind of
