@@ -102,11 +102,35 @@ startup 355.5 ms: instance 107.9 ms, window 21.4 ms, device 212.8 ms, Vello pipe
   including any fallback to later backend groups.
 - **Vello pipelines:** `vello::Renderer::new`.
 - **first frame:** drawing and presenting the first frame. With
-  `Backend::Wgpu` this includes building `scenery_render_wgpu`'s pipelines.
+  `Backend::Wgpu` this includes building `scenery_render_wgpu`'s pipelines,
+  and `vello_gpu`'s if the frame has text or other paths.
 
 The clock starts when the app is created, after winit's event loop is made
 and just before it runs. So the line doesn't count process start, making the
 event loop, or building the movie before `run` is called.
+
+### Baseline before renderer-independent playback (2026-12-18)
+
+Recorded before the player's initialization changes
+([the plan](../../docs/player-backends.md)), to compare against after.
+Windows 11, RTX 3080, Vulkan, release builds of `lissajous` and `sorting`
+(both draw text, so `vello_gpu` is made in the first frame), `Backend::Wgpu`,
+five launches each. Cold: a new, empty `SCENERY_PIPELINE_CACHE` directory per
+launch (NVIDIA's own driver cache stays warm, so this isn't a first launch
+on a new machine). Warm: one directory reused, filled by the first launch.
+
+| Example | Cold, median (range) | Warm, median (range) |
+| --- | --- | --- |
+| `lissajous` | 396 ms (375–648) | 370 ms (364–371) |
+| `sorting` | 382 ms (373–633) | 371 ms (351–711) |
+
+Phases, typical: instance 100–110 ms, window 19–24, device 209–231,
+Vello pipelines 21–23 cold and 7–9 warm, first frame 12–16. Device creation
+is the largest phase; Vello's pipelines are the only part the cache
+changes. The first launch after a build took about 640 ms, its first frame
+233 ms, with the system's and driver's caches cold; one warm launch took
+711 ms with every phase slower, system noise. Warm ranges leave out each
+directory's first launch, which filled it.
 
 ## Precompiling shaders and pipelines
 

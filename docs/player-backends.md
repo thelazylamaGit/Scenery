@@ -83,11 +83,13 @@ behind a `vello` feature and keep drawing with Vello alone.
 
 ### 1. Baseline and shared controls
 
-- [ ] Record the existing [startup report](../crates/scenery_player/GPU.md)
+- [x] Record the existing [startup report](../crates/scenery_player/GPU.md)
   with `SCENERY_STARTUP_TIMING=1` before changing initialization. Repeat
   release launches with the same movie, window size, adapter and driver.
   Separate cold and warm pipeline caches. Record median time to first
-  presentation and individual setup phases.
+  presentation and individual setup phases. Done (2026-12-18): about
+  370–395 ms to the first frame, device creation the largest phase; see
+  "Baseline before renderer-independent playback" in the GPU notes.
 - [x] Draw [controls](../crates/scenery_player/src/playback.rs) through
   `scenery_render::Sink` after the movie, outside its clips. Preserve the
   logical viewport, control hit regions and display scaling. Use rectangles,
@@ -100,6 +102,11 @@ behind a `vello` feature and keep drawing with Vello alone.
   created. `VelloDemo` and `VelloWinitApp` move behind the `vello`
   feature. kurbo and peniko are depended on directly rather than through
   `vello::`.
+- [ ] Draw the controls' label in a real font through `Sink::glyphs`,
+  laid out with `scenery_text` (drawing-independent: parley, peniko,
+  kurbo) and a bundled font, instead of the 5×7 pixel font, so it draws on
+  every backend as text does. `labels.rs` stays only for the low-level
+  examples' `labels::draw`, behind the `vello` feature.
 
 ### 2. GPU presenter without `vello::util`
 
