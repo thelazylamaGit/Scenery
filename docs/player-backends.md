@@ -188,6 +188,12 @@ demonstrated Vello rather than Scenery.
   0.8 ms plus 0.3. All well inside 60 fps, so threads stay opt-in.
   Startup to the first frame: 33–35 ms, against about 390 ms on the GPU
   (no instance or device to make).
+- [x] Let the application choose threads: `vello_cpu`'s `multithreading`
+  passed through as `multithreading` on `scenery_render_vello_cpu` and
+  `vello_cpu_multithreading` on the player, facade and examples (up to 8
+  worker threads, vello_cpu's default). Done (2026-12-18), measured as
+  above: `nvidia_stock` median 4.0–4.3 → 2.4–2.5 ms, `lissajous` peaks
+  7.6 → about 2 ms (the reorder to `0RGB` stays on one thread).
 - [ ] Consider automatic CPU fallback when no adapter is found only after
   measuring its cost and deciding how a failed GPU launch is reported;
   explicit choices stay predictable.

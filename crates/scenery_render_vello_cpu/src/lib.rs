@@ -25,7 +25,8 @@ use scenery_render_vello_common::{Canvas, Context};
 /// frame into it as a [`Sink`], then [`render`](Self::render) it.
 ///
 /// Create one per output size and keep it: it reuses its buffers and its
-/// glyph caches between frames.
+/// glyph caches between frames. With the `multithreading` feature it
+/// rasterises on worker threads.
 ///
 /// # Examples
 ///

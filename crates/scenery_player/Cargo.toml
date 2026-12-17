@@ -17,6 +17,8 @@ vello = ["dep:vello", "dep:scenery_render_vello", "dep:wgpu", "dep:pollster"]
 vello_gpu = ["dep:scenery_render_vello_gpu", "dep:wgpu", "dep:pollster"]
 # Everything on the CPU with `vello_cpu`, no GPU needed (`Backend::VelloCpu`).
 vello_cpu = ["dep:scenery_render_vello_cpu", "dep:softbuffer", "dep:bytemuck"]
+# `vello_cpu` drawing on worker threads, for large or heavy frames.
+vello_cpu_multithreading = ["vello_cpu", "scenery_render_vello_cpu/multithreading"]
 # Play a score (`Window::audio`) through the default output device.
 audio = ["dep:scenery_audio", "scenery_audio/cpal"]
 

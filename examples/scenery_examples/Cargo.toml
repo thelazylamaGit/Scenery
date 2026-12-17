@@ -15,6 +15,7 @@ wgpu = ["scenery/wgpu"]
 vello = ["scenery/vello"]
 vello_gpu = ["scenery/vello_gpu"]
 vello_cpu = ["scenery/vello_cpu"]
+vello_cpu_multithreading = ["scenery/vello_cpu_multithreading"]
 # Open the examples in the zgui editor instead of the winit preview.
 zgui = ["scenery/editor"]
 

@@ -3243,6 +3243,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ordered-channel"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95be4d57809897b5a7539fc15a7dfe0e84141bc3dfaa2e9b1b27caa90acf61ab"
+dependencies = [
+ "crossbeam-channel",
+]
+
+[[package]]
 name = "ordered-float"
 version = "5.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4025,6 +4034,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_bench"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "motiongfx",
+ "png",
+ "pollster",
+ "scenery",
+ "scenery_motiongfx",
+ "scenery_render",
+ "scenery_render_vello",
+ "scenery_render_vello_cpu",
+ "scenery_render_wgpu",
+ "vello",
+]
+
+[[package]]
 name = "scenery_chart"
 version = "0.1.0"
 dependencies = [
@@ -4036,20 +4062,14 @@ dependencies = [
 name = "scenery_examples"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
- "criterion",
  "motiongfx",
  "peniko_motiongfx",
  "png",
- "pollster",
  "scenery",
  "scenery_chart",
  "scenery_motiongfx",
  "scenery_render",
- "scenery_render_vello",
  "scenery_render_vello_cpu",
- "scenery_render_wgpu",
- "vello",
 ]
 
 [[package]]
@@ -5076,6 +5096,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "thread_local"
+version = "1.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
 name = "tiny-skia"
 version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5431,10 +5460,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ae9fbd409e3130cedb84ba0ffbd473e41d2031698520faa053bcafd2bfe4fe5"
 dependencies = [
  "bytemuck",
+ "crossbeam-channel",
  "fearless_simd",
  "fearless_simd_macros",
  "glifo",
  "hashbrown 0.17.1",
+ "ordered-channel",
+ "rayon",
+ "thread_local",
  "vello_common",
 ]
 

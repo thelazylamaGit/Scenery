@@ -5,6 +5,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Rasterise on worker threads: up to one fewer than the machine's cores,
+# at most 8 (vello_cpu's default).
+multithreading = ["vello_cpu/multithreading"]
+
 [dependencies]
 scenery_render = { workspace = true }
 scenery_render_vello_common = { workspace = true }
