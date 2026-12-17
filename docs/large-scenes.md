@@ -427,7 +427,7 @@ Reading the table:
   write looks up its pipeline. That is separate from C1 and worth its own
   look.
 
-**Real scenes** ([examples/vello_winit_example/benches/sorting.rs](../examples/vello_winit_example/benches/sorting.rs)):
+**Real scenes** ([examples/scenery_examples/benches/sorting.rs](../examples/scenery_examples/benches/sorting.rs)):
 `CompiledScene::sample` (timeline plus bindings), and the CPU side of Vello
 encoding.
 
@@ -515,7 +515,7 @@ Reading it:
 ## Example: the sorting example rewritten
 
 What changes from today's
-[sorting.rs](../examples/vello_winit_example/examples/sorting.rs):
+[sorting.rs](../examples/scenery_examples/examples/sorting.rs):
 
 - The sorting algorithms don't change.
 - Each algorithm has its own bar count.

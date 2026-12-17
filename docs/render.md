@@ -344,7 +344,7 @@ each frame, but the GPU idles between them while the CPU prepares the
 frame, so it measured CPU and GPU together; the bench measures throughput
 instead.
 
-**A real scene.** The `sorting` bench in `vello_winit_example` (groups
+**A real scene.** The `sorting` bench in `scenery_examples` (groups
 `frame` and `frame_cpu`) draws the sorting example's middle frame at
 1920×1080, and draws its instanced shapes alone and its Vello content
 alone to split the cost, since per-pass GPU timing would need

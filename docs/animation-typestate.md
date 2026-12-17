@@ -177,7 +177,7 @@ scene.compile(steps)
   Provide short canvas aliases for the default model. An opaque
   `impl Into<Animation<M>>` alone hides timing methods.
 - Keep ordinary extension traits and free preset functions. Check
-  [Pop](../examples/vello_winit_example/examples/layout_children.rs)
+  [Pop](../examples/scenery_examples/examples/layout_children.rs)
   and the four equation `_with` methods. Their callbacks currently return
   concrete animations. Accept a convertible result so a preset can end
   with `chain(...)` without a final `.into()`. Check closure inference
@@ -205,7 +205,7 @@ homogeneous, and some method names may be unrelated.
 | --- | ---: | ---: | ---: |
 | scenery_motiongfx/src | 52 | 6 | 18 |
 | scenery_motiongfx/tests | 278 | 20 | 20 |
-| vello_winit_example/examples | 61 | 23 | 23 |
+| scenery_examples/examples | 61 | 23 | 23 |
 
 Budget **3–6 files and 150–350 lines** for a throwaway integration
 prototype. A full migration might touch **40–80 files and 1,300–2,800

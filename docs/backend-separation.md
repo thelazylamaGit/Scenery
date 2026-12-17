@@ -162,7 +162,7 @@ way, from this repository to MotionGfx:
 
 | Scenery | MotionGfx fork |
 | --- | --- |
-| `scenery_text`, `scenery_2d`, `scenery_audio`, `scenery_render`, `scenery_render_vello`, `scenery_render_vello_cpu`, `scenery_render_wgpu`, `scenery_player`, `zgui_editor`, `scenery_motiongfx`, `motiongfx_2d`, `vello_winit_example` | `motiongfx`, `motiongfx_interp`, `peniko_motiongfx`, `motiongfx_scene`, the Bevy crates |
+| `scenery_text`, `scenery_2d`, `scenery_audio`, `scenery_render`, `scenery_render_vello`, `scenery_render_vello_cpu`, `scenery_render_wgpu`, `scenery_player`, `zgui_editor`, `scenery_motiongfx`, `motiongfx_2d`, `scenery_examples` | `motiongfx`, `motiongfx_interp`, `peniko_motiongfx`, `motiongfx_scene`, the Bevy crates |
 
 The fork carries only core changes, each offerable upstream. Only the
 crates named for MotionGfx and the examples depend on it;

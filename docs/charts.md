@@ -360,9 +360,9 @@ any measurement, as the earlier steps do.
     rustdoc. GPU tests ran serially. No windows were visually checked and
     audio was not heard.
 11. [x] **Stock chart example**. Port the NVDA scene to
-    `vello_winit_example` and compare frames with the Canvas Commons
+    `scenery_examples` and compare frames with the Canvas Commons
     render. It should come to about 150–200 lines.
-    Done (2026-12-07): `nvidia_stock` in `vello_winit_example`, with the
+    Done (2026-12-07): `nvidia_stock` in `scenery_examples`, with the
     supplied CSV (1,441 observations), editorial frame, original colours,
     date labels, reveal, 2007 focus, holds and return timing. The camera
     stays fixed: the plot's date and price scales animate, and all text,

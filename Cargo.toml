@@ -1,4 +1,37 @@
+[package]
+name = "scenery"
+description = "Author and preview 2D animations in Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+default = ["player"]
+player = ["dep:scenery_player"]
+editor = ["player", "dep:zgui_editor"]
+math = ["scenery_motiongfx/math"]
+layout = ["scenery_motiongfx/layout"]
+time = ["scenery_motiongfx/time"]
+audio = ["scenery_motiongfx/audio", "scenery_player?/audio", "zgui_editor?/audio"]
+fundsp = ["audio", "scenery_motiongfx/fundsp"]
+rustysynth = ["audio", "scenery_motiongfx/rustysynth"]
+symphonia = ["audio", "scenery_motiongfx/symphonia"]
+
+[dependencies]
+motiongfx.workspace = true
+scenery_motiongfx.workspace = true
+scenery_render.workspace = true
+scenery_chart.workspace = true
+scenery_player = { workspace = true, optional = true }
+zgui_editor = { workspace = true, optional = true }
+
+[lints]
+workspace = true
+
 [workspace]
+default-members = [".", "crates/*", "examples/*"]
 resolver = "2"
 members = ["crates/*", "examples/*"]
 

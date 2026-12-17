@@ -151,7 +151,7 @@ for fully custom legends; names are display text, not series identity.
 Chart components use the public `Insert`/`Component` mechanism and the existing
 timeline. Custom components can reuse the plot source, scales, axes, metadata and
 view handles without private hooks or a separate chart registry. See
-[`nvidia_stock`](../../examples/vello_winit_example/examples/nvidia_stock.rs).
+[`nvidia_stock`](../../examples/scenery_examples/examples/nvidia_stock.rs).
 
 `Grid::new(columns, rows)` draws a grid in a fixed `.frame(size)`, seen through
 a view of its cells that zooms and pans as a chart's does:
@@ -165,7 +165,7 @@ parts)` with fainter lines between, `adaptive(spacing)` re-stepped by powers of
 two as the view zooms, or `layered(spacing)` with fainter levels always showing.
 `.border(color, width)` outlines the grid's edge; for a rounded or outlined
 frame, add the grid under a group with a rounded clip. See
-[`grid_zoom`](../../examples/vello_winit_example/examples/grid_zoom.rs).
+[`grid_zoom`](../../examples/scenery_examples/examples/grid_zoom.rs).
 
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
 whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)`,
@@ -621,11 +621,11 @@ child durations and easings take precedence. Apply springs to individual
 properties inside the callback. A whole edit's `back()` restores the
 previous equation in one motion, even if the forward edit used a chain.
 
-Run the [rearrangement](../../examples/vello_winit_example/examples/math_rearrange.rs)
-and [summation](../../examples/vello_winit_example/examples/math_summation.rs)
+Run the [rearrangement](../../examples/scenery_examples/examples/math_rearrange.rs)
+and [summation](../../examples/scenery_examples/examples/math_summation.rs)
 from the Scenery root.
 
 ```sh
-cargo run -p vello_winit_example --features math --example math_rearrange
-cargo run -p vello_winit_example --features math --example math_summation
+cargo run -p scenery_examples --features math --example math_rearrange
+cargo run -p scenery_examples --features math --example math_summation
 ```

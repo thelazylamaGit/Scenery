@@ -3662,6 +3662,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery"
+version = "0.1.0"
+dependencies = [
+ "motiongfx",
+ "scenery_chart",
+ "scenery_motiongfx",
+ "scenery_player",
+ "scenery_render",
+ "zgui_editor",
+]
+
+[[package]]
 name = "scenery_2d"
 version = "0.1.0"
 dependencies = [
@@ -3691,6 +3703,27 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "kurbo",
+]
+
+[[package]]
+name = "scenery_examples"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "criterion",
+ "motiongfx",
+ "peniko_motiongfx",
+ "png",
+ "pollster",
+ "scenery",
+ "scenery_chart",
+ "scenery_motiongfx",
+ "scenery_render",
+ "scenery_render_vello",
+ "scenery_render_vello_cpu",
+ "scenery_render_wgpu",
+ "vello",
+ "winit",
 ]
 
 [[package]]
@@ -4985,28 +5018,6 @@ dependencies = [
  "naga",
  "thiserror 2.0.21",
  "vello_encoding",
-]
-
-[[package]]
-name = "vello_winit_example"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "criterion",
- "motiongfx",
- "peniko_motiongfx",
- "png",
- "pollster",
- "scenery_chart",
- "scenery_motiongfx",
- "scenery_player",
- "scenery_render",
- "scenery_render_vello",
- "scenery_render_vello_cpu",
- "scenery_render_wgpu",
- "vello",
- "winit",
- "zgui_editor",
 ]
 
 [[package]]

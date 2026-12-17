@@ -13,7 +13,7 @@ runs in either host. Run them in the editor with the examples crate's
 `zgui` feature:
 
 ```sh
-cargo run -p vello_winit_example --example sorting --features zgui
+cargo run -p scenery_examples --example sorting --features zgui
 ```
 
 Keys:

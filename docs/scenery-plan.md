@@ -824,7 +824,7 @@ MotionGfx dependency; `scenery_player` is the winit host, with playback
 apart from the window, and `zgui_editor` draws through
 `scenery_render_wgpu`. Phase 12 is partial: the dependency guard holds and
 the top-level docs no longer name removed crates, but every example still
-lives in `vello_winit_example`, which depends on MotionGfx, so there is no
+lives in `scenery_examples`, which depends on MotionGfx, so there is no
 Scenery-only simulation yet. Phase 13 is done: `handle.set_active(..)`
 switches an object's lifetime on the timeline, enter and exit animations are chains around them, seeks across them are tested,
 and inactive objects are neither painted nor updated (`531c9c0`,

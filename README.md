@@ -9,23 +9,54 @@ result in the player or timeline editor.
 > to change, and the workspace currently depends on local checkouts of several
 > companion repositories. See [Building](#building) for setup instructions.
 
+## Start a project
+
+In a sibling Cargo project, add the root crate to `Cargo.toml`.
+
+```toml
+[dependencies]
+scenery = { path = "../Scenery", features = ["math"] }
+```
+
+Use the prelude in `src/main.rs`.
+
+```rust
+use scenery::prelude::*;
+
+fn main() -> Result<(), RunError> {
+    let mut scene = Scene::new();
+    let equation = scene.add(Math::latex("E = mc^2").font_size(96.));
+    let animation = scene.compile([equation.fade_in().over(ms(600)), wait(ms(900))]);
+    Window::new("Energy", (1280., 720.)).run(animation)
+}
+```
+
+Run `cargo run` for the player or `cargo run --features scenery/editor` for
+the editor. Both use the same `Window::run` call. For headless authoring,
+set `default-features = false` and use the compiled scene directly.
+
+Enable `layout` for flex layout, `time` for calendar charts or `audio` for
+sound events. The `fundsp`, `rustysynth` and `symphonia` features each
+enable audio and their respective integration.
+
 ## Examples
 
 Run the sorting animation in the player. Add `--features zgui` to open it in
 the timeline editor.
 
 ```sh
-cargo run -p vello_winit_example --release --example sorting
-cargo run -p vello_winit_example --release --example sorting --features zgui
+cargo run -p scenery_examples --release --example sorting
+cargo run -p scenery_examples --release --example sorting --features zgui
 ```
 
-See the [examples guide](examples/vello_winit_example/README.md) for more
+See the [examples guide](examples/scenery_examples/README.md) for more
 animations and playback controls.
 
 ## Crates
 
 | Crate | Purpose |
 | --- | --- |
+| [`scenery`](src/lib.rs) | Public entry point for authoring and preview |
 | [`scenery_text`](crates/scenery_text/README.md) | Text shaping and layout |
 | [`scenery_math`](crates/scenery_math/README.md) | LaTeX layout and source selections for equations |
 | [`scenery_chart`](crates/scenery_chart/README.md) | D3-inspired scales, ticks, number formatting, lines and areas |
@@ -37,7 +68,7 @@ animations and playback controls.
 | [`zgui_editor`](crates/zgui_editor/README.md) | Timeline editor with a live preview |
 | [`scenery_motiongfx`](crates/scenery_motiongfx/README.md) | Scene authoring with MotionGfx, including signals, animation sequences and audio cues |
 
-Only `scenery_motiongfx` depends on MotionGfx. You can use the other crates
+The facade and `scenery_motiongfx` use MotionGfx. You can use the engine crates
 independently or implement `scenery_render::Movie` to play your own animations
 in either the player or the editor.
 
