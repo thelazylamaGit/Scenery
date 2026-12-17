@@ -19,6 +19,30 @@ animation timing. Judge the refactor by the work needed to add the next
 feature and by the resulting public signatures. Count generated code,
 compile time and maintenance of new infrastructure in that assessment.
 
+## When an existing API needs an exception
+
+First identify what the exception lets an author do. If it only preserves
+an earlier API choice, redesign that API before complicating the shared
+implementation. For example, separate stroke colour and width setters
+remove a generator exception. Deferred selection lookup still earns its
+place because unused queries should register nothing.
+
+### Object builders and timing typestate
+
+Keep ordinary builder inputs replaceable in the first migration. Applying
+a style and then overriding its colour is useful. The [timing
+pilot](animation-typestate.md) addresses single-use animation settings
+such as duration. It does not track every property on an object.
+
+A future `outline(color, width)` extension could enforce single assignment
+if the underlying builder tracks both fields. Require both unset and return
+the builder with both set. Then neither `stroke` nor `stroke_width` is
+available, and setting either first rules out `outline`. A helper returning
+the unchanged builder type cannot enforce this. Before adopting such a rule,
+test style overrides, conditional construction, third-party helper signatures
+and compile time. Keep the rule confined to construction so a handle can
+still animate the same fields after insertion.
+
 ## Implementation order
 
 ### 1. Establish the public extension contract
