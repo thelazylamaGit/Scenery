@@ -6,22 +6,21 @@ CPU playback, shared controls and GPU startup changes.
 A native window that plays a `scenery_render::Movie`: anything with a
 duration, a background colour and a way to paint itself at a given time.
 `Window::new(title, canvas_size).run(movie)` fits the logical canvas into the
-window and paints the movie at the clock's time into each frame through
-`scenery_render_vello::Recorder`. Any animation system can supply the movie;
+window and paints the movie at the clock's time into a display list each
+frame, with the controls in a second one, whatever draws them. Any animation system can supply the movie;
 MotionGfx scenes do through `scenery_motiongfx::canvas::PaintedScene`.
 
 Two backends draw the preview, chosen in code with `Window::backend`.
 `Backend::Wgpu` (the default) draws simple shapes with
-`scenery_render_wgpu`'s instanced pipeline and the rest through Vello;
-`Backend::Vello` draws everything with Vello.
+`scenery_render_wgpu`'s instanced pipeline and the rest with `vello_gpu`;
+`Backend::Vello` draws everything with classic Vello. Each renderer is made
+on the first frame that needs it.
 Which GPU backend opens (Vulkan first, then DX12, then GL), the Vulkan
 pipeline cache and the `SCENERY_STARTUP_TIMING` report are described,
 with how to change them, in [GPU.md](GPU.md).
-Both come through the Vello dependency the host already has, so neither
-adds to an example's compile time beyond its own small crate. A custom
-`VelloDemo` takes part by painting into a display list in `paint_list`;
-otherwise it is drawn by `rebuild_scene` alone with either backend. Duration comes from
-the track, including waits; the current preview requires a nonzero duration.
+A custom `VelloDemo` draws into a `vello::Scene` in `rebuild_scene` and is
+drawn by classic Vello with either backend. Duration comes from the track,
+including waits; the current preview requires a nonzero duration.
 
 The existing play/pause and scrub controls are shared with all examples:
 Space toggles playback, the bottom bar supports click/drag seeking, arrows

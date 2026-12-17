@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use scenery_render::{Paint, Sink, StrokePaint};
-use vello::kurbo::{
+use kurbo::{
     Affine, BezPath, Circle, Line, Point, Rect, Size, Stroke,
 };
-use vello::peniko::Color;
+use peniko::Color;
+use scenery_render::{Paint, Sink, StrokePaint};
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 

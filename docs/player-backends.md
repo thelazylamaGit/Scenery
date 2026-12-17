@@ -96,12 +96,18 @@ behind a `vello` feature and keep drawing with Vello alone.
   segments and circles. Done (2026-12-18): the wgpu backend draws them as
   `Frame::overlay`, a display list apart from the movie's, so their
   triangle and pixel-font label never change how the movie is drawn.
-- [ ] Separate the [window lifecycle](../crates/scenery_player/src/lib.rs)
+- [x] Separate the [window lifecycle](../crates/scenery_player/src/lib.rs)
   from Vello-specific types: the movie path paints into display lists for
   every backend, and the presenter is chosen before any GPU instance is
   created. `VelloDemo` and `VelloWinitApp` move behind the `vello`
   feature. kurbo and peniko are depended on directly rather than through
-  `vello::`.
+  `vello::`. Done (2026-12-18), but for the feature, which comes with part
+  2 once the presenter no longer needs `vello::util`: `app.rs` (event
+  loop, clock, controls; no backend types), `present.rs` (the GPU
+  presenter, every renderer made on the first frame needing it),
+  `demo.rs` (`VelloDemo`, `VelloWinitApp`, whose unused `paint_list` was
+  removed). Classic Vello is no longer built for `Backend::Wgpu`: warm
+  startup about 12–18 ms faster (GPU notes).
 - [ ] Draw the controls' label in a real font through `Sink::glyphs`,
   laid out with `scenery_text` (drawing-independent: parley, peniko,
   kurbo) and a bundled font, instead of the 5×7 pixel font, so it draws on

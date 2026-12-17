@@ -2,11 +2,11 @@
 //! and the low-level examples. Letters show in uppercase; characters it
 //! doesn't have show as `?`. Scene `Text` uses real fonts instead.
 
+use kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
+use peniko::Color;
 use scenery_render::{Paint, Sink};
 use scenery_render_vello::Recorder;
 use vello::Scene;
-use vello::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
-use vello::peniko::Color;
 
 /// Each byte is a row of five pixels, most significant visible bit first.
 fn glyph(c: char) -> [u8; 7] {

@@ -4022,6 +4022,8 @@ dependencies = [
 name = "scenery_player"
 version = "0.1.0"
 dependencies = [
+ "kurbo",
+ "peniko",
  "pollster",
  "scenery_audio",
  "scenery_render",

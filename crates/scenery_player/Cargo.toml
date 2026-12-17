@@ -14,6 +14,8 @@ scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
 scenery_render_vello = { workspace = true }
 scenery_render_wgpu = { workspace = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
 vello = { workspace = true }
 winit = { workspace = true }
 pollster = { workspace = true }

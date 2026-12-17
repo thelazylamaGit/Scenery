@@ -46,12 +46,13 @@ on setting up DX12 and GL, which then went unused.
 
 ## Pipeline cache (Vulkan only)
 
-Vello's `Renderer::new` builds all its compute pipelines at startup, and
-`scenery_render_wgpu`'s renderer builds its shape pipeline on the first
-frame drawn with `Backend::Wgpu`. The player builds both with one
-`wgpu::PipelineCache`; `vello_gpu`'s pipelines, built when a frame first
-has a path run, don't use it yet. It loads the cache from disk before building them
-and writes it back once after the first frame, only when it grew.
+Each renderer builds its pipelines on the first frame that needs it:
+`scenery_render_wgpu`'s shape pipeline with `Backend::Wgpu`, classic
+Vello's compute pipelines (`vello::Renderer::new`) with `Backend::Vello` or
+a `VelloDemo`. The player builds both with one `wgpu::PipelineCache`;
+`vello_gpu`'s pipelines, built when a frame first has a path run, don't use
+it yet. It loads the cache from disk when the device opens and writes it
+back after a frame that built pipelines, only when it grew.
 wgpu supports this cache only on Vulkan; DX12 and the other backends ignore
 it.
 
@@ -100,7 +101,9 @@ startup 355.5 ms: instance 107.9 ms, window 21.4 ms, device 212.8 ms, Vello pipe
 - **window:** making the window, from the event loop's start.
 - **device:** finding an adapter, opening the device and making the surface,
   including any fallback to later backend groups.
-- **Vello pipelines:** `vello::Renderer::new`.
+- **Vello pipelines:** `vello::Renderer::new`, during the first frame,
+  only with `Backend::Vello` or a `VelloDemo`. Before 2026-12-18 it was
+  made at startup for every backend.
 - **first frame:** drawing and presenting the first frame. With
   `Backend::Wgpu` this includes building `scenery_render_wgpu`'s pipelines,
   and `vello_gpu`'s if the frame has text or other paths.
@@ -131,6 +134,12 @@ changes. The first launch after a build took about 640 ms, its first frame
 233 ms, with the system's and driver's caches cold; one warm launch took
 711 ms with every phase slower, system noise. Warm ranges leave out each
 directory's first launch, which filled it.
+
+After the window lifecycle was separated from Vello (classic Vello made
+only when a frame needs it), warm launches with `Backend::Wgpu`: `lissajous`
+351–376 ms, median 359; `sorting` 352–370, median 353. About 12–18 ms less,
+the classic Vello pipelines no longer built. A `VelloDemo` still builds them,
+in its first frame: 21–22 ms cold, 7–8 warm, as before.
 
 ## Precompiling shaders and pipelines
 
