@@ -1,6 +1,6 @@
 # Renderer-independent playback
 
-**Status: in progress (revised 2026-12-18); parts 1 and 2 done.** The
+**Status: in progress (revised 2026-12-18); parts 2 to 4 done.** The
 [player](../crates/scenery_player/README.md) offers `Backend::Wgpu`
 (instanced shapes and `vello_gpu`, see [the renderer](render.md)),
 `Backend::VelloGpu` and `Backend::Vello` (classic Vello), all on the GPU.
@@ -156,29 +156,49 @@ demonstrated Vello rather than Scenery.
 
 ### 3. CPU presenter
 
-- [ ] Add a `vello_cpu` feature and `Backend::VelloCpu`, presenting with
+- [x] Add a `vello_cpu` feature and `Backend::VelloCpu`, presenting with
   softbuffer (an optional dependency of the player, with that feature
   only). A CPU launch skips wgpu initialization, adapter selection,
   pipeline caches and every GPU renderer; a `vello_cpu`-only build has
-  none of them.
-- [ ] The player's default features become `wgpu` alone; what needs
-  another backend enables it.
-- [ ] Reset the renderer, replay the movie and controls at the same sampled
+  none of them. Done (2026-12-18): `present.rs` chooses a `Presenter`
+  (`present/gpu.rs` or `present/cpu.rs`) once, from the backend; wgpu and
+  pollster are optional, behind a `cfg(gpu)` the build script sets when
+  any GPU backend is built.
+- [x] The player's default features become `wgpu` alone; what needs
+  another backend enables it. Done (2026-12-18).
+- [x] Reset the renderer, replay the movie and controls at the same sampled
   time, render over the background into premultiplied RGBA8, convert and
   present. Verify channel order and row layout against softbuffer's
-  format. Reuse buffers and glyph caches between frames.
-- [ ] Handle zero-size windows, resize, DPI changes and suspend/resume.
-  Surface presentation errors to the caller.
-- [ ] Measure frame time at 1280×720 and 1920×1080 on the examples; if
-  heavy scenes miss 60 fps, measure vello_cpu's `multithreading` feature.
+  format. Reuse buffers and glyph caches between frames. Done
+  (2026-12-18): drawn straight into softbuffer's buffer and reordered to
+  `0RGB` in place, so there's no second frame buffer (unit-tested). With
+  no vsync to wait on, the app paces the CPU frame loop to the monitor's
+  refresh rate (`ControlFlow::WaitUntil`).
+- [x] Handle zero-size windows, resize, DPI changes and suspend/resume.
+  Surface presentation errors to the caller. Done (2026-12-18) in code: a
+  zero-size frame isn't drawn, the buffer follows the frame's size,
+  suspend drops it, and softbuffer's errors are `Error::CpuSurface`.
+  Resizing and moving between monitors by hand is left to part 5.
+- [x] Measure frame time on the examples; if heavy scenes miss 60 fps,
+  measure vello_cpu's `multithreading` feature. Done (2026-12-18), release,
+  one thread, 240-frame windows, drawing (with the reorder) then
+  presenting: `lissajous` at 2145×1271 median 2–7.6 ms (max 8.9) plus
+  0.6; `sorting` at 1920×1164 1.4 ms (max 3.8) plus 0.5; `nvidia_stock`
+  at 2880×1704 3.9–4.8 ms (max 6.1) plus 1.3; `text_animation` at 1650×834
+  0.8 ms plus 0.3. All well inside 60 fps, so no threads. Startup to the
+  first frame: 33–35 ms, against about 390 ms on the GPU (no instance or
+  device to make).
 - [ ] Consider automatic CPU fallback when no adapter is found only after
   measuring its cost and deciding how a failed GPU launch is reported;
   explicit choices stay predictable.
 
 ### 4. Features and examples
 
-- [ ] Plumb the backend features through the `scenery` facade and
+- [x] Plumb the backend features through the `scenery` facade and
   `scenery_examples`, so an example can be built with any one backend.
+  Done (2026-12-18): `wgpu` (default), `vello`, `vello_gpu` and
+  `vello_cpu` on both; `editor` brings `wgpu`, and `zgui_editor` enables
+  the player's `wgpu` (it uses the player's clock and controls).
 - [x] Remove the three `VelloDemo` examples, with `VelloDemo`,
   `VelloWinitApp` and `labels::draw`; `bezier_explainer` takes `Rect` from
   `canvas` instead of `vello::kurbo`, and `scenery_examples` keeps Vello

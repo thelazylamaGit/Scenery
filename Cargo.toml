@@ -8,9 +8,15 @@ repository.workspace = true
 publish = false
 
 [features]
-default = ["player"]
+default = ["wgpu"]
 player = ["dep:scenery_player"]
-editor = ["player", "dep:zgui_editor"]
+# The player's backends, each its `Backend` of the same name: a build holds
+# only those it enables (see scenery_player).
+wgpu = ["player", "scenery_player/wgpu"]
+vello = ["player", "scenery_player/vello"]
+vello_gpu = ["player", "scenery_player/vello_gpu"]
+vello_cpu = ["player", "scenery_player/vello_cpu"]
+editor = ["wgpu", "dep:zgui_editor"]
 math = ["scenery_motiongfx/math"]
 layout = ["scenery_motiongfx/layout"]
 time = ["scenery_motiongfx/time"]
@@ -54,7 +60,7 @@ scenery_render_vello_common = { version = "0.1.0", path = "crates/scenery_render
 scenery_render_vello_cpu = { version = "0.1.0", path = "crates/scenery_render_vello_cpu" }
 scenery_render_vello_gpu = { version = "0.1.0", path = "crates/scenery_render_vello_gpu" }
 scenery_render_wgpu = { version = "0.1.0", path = "crates/scenery_render_wgpu" }
-scenery_player = { version = "0.1.0", path = "crates/scenery_player" }
+scenery_player = { version = "0.1.0", path = "crates/scenery_player", default-features = false }
 zgui_editor = { version = "0.1.0", path = "crates/zgui_editor" }
 
 # MotionGfx authoring on Scenery

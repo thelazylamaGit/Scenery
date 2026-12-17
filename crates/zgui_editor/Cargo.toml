@@ -16,7 +16,9 @@ scenery_render = { workspace = true }
 # Draws the preview: simple shapes instanced, the rest with vello_gpu.
 scenery_render_wgpu = { workspace = true }
 # The playback clock and audio sync the winit preview uses.
-scenery_player = { workspace = true }
+# Its clock, controls and audio sync; the editor draws with
+# scenery_render_wgpu itself.
+scenery_player = { workspace = true, features = ["wgpu"] }
 vello = { workspace = true }
 zgui = { workspace = true }
 zgui-ui = { workspace = true }

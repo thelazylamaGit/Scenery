@@ -1,8 +1,10 @@
 //! Author 2D animations with [canvas] and preview them with the player
 //! (default) or editor (enable the `editor` feature).
 //!
-//! Disable default features for headless scenes. Enable `math` for LaTeX,
-//! `layout` for flex layout and `audio` for sound events.
+//! The player draws with the backend its feature names: `wgpu` (default),
+//! `vello`, `vello_gpu`, or `vello_cpu` for no GPU at all. Disable default
+//! features for headless scenes. Enable `math` for LaTeX, `layout` for flex
+//! layout and `audio` for sound events.
 
 pub use motiongfx;
 pub use scenery_chart as chart;

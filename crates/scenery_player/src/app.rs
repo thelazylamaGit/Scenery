@@ -3,19 +3,19 @@
 //! them to the presenter.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kurbo::Size;
 use peniko::Color;
 use scenery_render::DisplayList;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::WindowEvent;
-use winit::event_loop::ActiveEventLoop;
+use winit::event::{StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::Window as WinitWindow;
 
 use crate::playback::PlaybackControls;
-use crate::present::{GpuPresenter, PresentFrame};
+use crate::present::{PresentFrame, Presenter};
 use crate::timing::StartupTiming;
 use crate::{Backend, Error, PlaybackConfig, PlaybackState};
 
@@ -42,12 +42,10 @@ pub(crate) trait Content {
 }
 
 /// A window playing `content` with playback controls.
-pub(crate) struct App<'s, C> {
+pub(crate) struct App<C> {
     content: C,
-    /// Which renderer draws the frames.
-    pub(crate) backend: Backend,
     /// Draws the frames into the window.
-    presenter: GpuPresenter<'s>,
+    presenter: Presenter,
     window: WindowState,
     /// The frame's content, painted each frame.
     list: DisplayList,
@@ -75,20 +73,16 @@ enum WindowState {
     Active(Arc<WinitWindow>),
 }
 
-impl<C: Content> App<'_, C> {
-    /// An app showing `content`; the window opens when the event loop
-    /// starts.
-    pub(crate) fn new(content: C) -> Self {
+impl<C: Content> App<C> {
+    /// An app showing `content` drawn with `backend`; the window opens
+    /// when the event loop starts.
+    pub(crate) fn new(content: C, backend: Backend) -> Self {
         let controls =
             PlaybackControls::new(content.playback_config());
         let mut startup = StartupTiming::from_env();
-        let presenter = GpuPresenter::new();
-        if let Some(startup) = &mut startup {
-            startup.mark("instance");
-        }
+        let presenter = Presenter::new(backend, startup.as_mut());
         Self {
             content,
-            backend: Backend::default(),
             presenter,
             window: WindowState::Suspended(None),
             list: DisplayList::new(),
@@ -168,11 +162,10 @@ impl<C: Content> App<'_, C> {
         );
 
         let presented = self.presenter.present(
-            PresentFrame {
+            &PresentFrame {
                 width: size.width,
                 height: size.height,
                 background: self.content.background(),
-                backend: self.backend,
                 list: &self.list,
                 overlay: &self.overlay,
             },
@@ -197,6 +190,30 @@ impl<C: Content> App<'_, C> {
         ));
         self.controls.resized();
         self.last_frame = Instant::now();
+    }
+
+    /// Asks for the next frame of the frame loop, which began drawing at
+    /// `started`. Where presenting waits for the display, that paces the
+    /// loop; otherwise (on the CPU) the next frame waits until a display
+    /// refresh after `started`, rather than drawing frames no one sees.
+    fn pace(&self, event_loop: &ActiveEventLoop, started: Instant) {
+        if self.presenter.paced_by_display() {
+            self.request_redraw();
+            return;
+        }
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        let refresh = window
+            .current_monitor()
+            .and_then(|monitor| monitor.refresh_rate_millihertz())
+            .unwrap_or(60_000);
+        let interval = Duration::from_secs_f64(
+            1000.0 / f64::from(refresh.max(1)),
+        );
+        event_loop.set_control_flow(ControlFlow::WaitUntil(
+            started + interval,
+        ));
     }
 
     /// Opens the window, or reuses the one kept while suspended, and
@@ -236,7 +253,19 @@ impl<C: Content> App<'_, C> {
     }
 }
 
-impl<C: Content> ApplicationHandler for App<'_, C> {
+impl<C: Content> ApplicationHandler for App<C> {
+    fn new_events(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        cause: StartCause,
+    ) {
+        // The next frame is due; see `pace`.
+        if let StartCause::ResumeTimeReached { .. } = cause {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            self.request_redraw();
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if let Err(error) = self.open(event_loop) {
             self.fail(event_loop, error);
@@ -264,13 +293,14 @@ impl<C: Content> ApplicationHandler for App<'_, C> {
             return;
         }
         if let WindowEvent::RedrawRequested = event {
+            let started = Instant::now();
             if let Err(error) = self.render() {
                 self.fail(event_loop, error);
                 return;
             }
-            // Keep the frame loop going only while playing; vsync paces it.
+            // Keep the frame loop going only while playing.
             if self.animating() {
-                self.request_redraw();
+                self.pace(event_loop, started);
             }
             return;
         }

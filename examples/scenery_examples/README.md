@@ -67,6 +67,13 @@ With the `zgui` feature, the examples that open `Window` run in the
 cargo run -p scenery_examples --example sorting --features zgui
 ```
 
+The preview draws with the backend its feature names: `wgpu` (default),
+`vello`, `vello_gpu` or `vello_cpu`. On the CPU, with no GPU needed:
+
+```sh
+cargo run -p scenery_examples --example lissajous --no-default-features --features vello_cpu
+```
+
 The radius/area example mirrors the supplied signal relationships: radius
 starts at 3, grows to 4 over 2s, returns to 3 over 2s, then holds for 1s.
 It uses cubic in/out easing, matching Motion Canvas's signal tween default

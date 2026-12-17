@@ -1,5 +1,7 @@
-//! A native window that plays a [`Movie`] on the GPU and adds play/pause
-//! and scrubbing controls. Any animation system can provide the movie.
+//! A native window that plays a [`Movie`] and adds play/pause and
+//! scrubbing controls. Any animation system can provide the movie, and any
+//! `scenery_render` backend can draw it, on the GPU or the CPU: each is a
+//! feature (see [`Backend`]).
 //!
 //! ```no_run
 //! use std::time::Duration;
@@ -40,15 +42,18 @@ use scenery_render::{DisplayList, Movie, View};
 #[cfg(not(any(
     feature = "wgpu",
     feature = "vello",
-    feature = "vello_gpu"
+    feature = "vello_gpu",
+    feature = "vello_cpu"
 )))]
 compile_error!(
-    "scenery_player needs a backend: enable `wgpu`, `vello` or `vello_gpu`"
+    "scenery_player needs a backend: enable `wgpu`, `vello`, `vello_gpu` \
+     or `vello_cpu`"
 );
 
 mod app;
 #[cfg(feature = "audio")]
 pub mod audio;
+#[cfg(gpu)]
 mod gpu;
 pub mod labels;
 pub mod playback;
@@ -56,6 +61,7 @@ mod present;
 mod timing;
 
 use app::{App, Content};
+#[cfg(gpu)]
 pub use gpu::PIPELINE_CACHE_VARIABLE;
 pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
@@ -135,8 +141,8 @@ impl Window {
     ///
     /// # Errors
     ///
-    /// If the event loop, window, GPU surface or renderer can't be
-    /// created, or a frame can't be drawn.
+    /// If the event loop, window, surface or renderer can't be created,
+    /// or a frame can't be drawn.
     pub fn run(self, movie: impl Movie) -> Result<(), Error> {
         let event_loop = winit::event_loop::EventLoop::new()?;
         #[cfg(feature = "audio")]
@@ -147,14 +153,16 @@ impl Window {
                     None
                 })
         });
-        let mut app = App::new(MovieContent {
-            movie,
-            title: self.title,
-            canvas: self.canvas,
-            viewport: self.canvas,
-            playback_mode: self.playback_mode,
-        });
-        app.backend = self.backend;
+        let mut app = App::new(
+            MovieContent {
+                movie,
+                title: self.title,
+                canvas: self.canvas,
+                viewport: self.canvas,
+                playback_mode: self.playback_mode,
+            },
+            self.backend,
+        );
         #[cfg(feature = "audio")]
         {
             app.audio = audio;
@@ -173,12 +181,15 @@ pub enum Error {
     /// The window couldn't be created.
     Window(winit::error::OsError),
     /// The window's GPU surface couldn't be created.
+    #[cfg(gpu)]
     Surface(wgpu::CreateSurfaceError),
     /// No GPU adapter could draw to the window, or none could open a
     /// device.
+    #[cfg(gpu)]
     NoDevice,
     /// The window's surface offers neither `Rgba8Unorm` nor `Bgra8Unorm`,
     /// the formats frames are copied to it in.
+    #[cfg(gpu)]
     SurfaceFormat,
     /// The window is wider or taller than the renderer can draw, in
     /// physical pixels.
@@ -192,6 +203,10 @@ pub enum Error {
     /// `vello_gpu` couldn't draw a frame.
     #[cfg(feature = "vello_gpu")]
     VelloGpu(scenery_render_vello_gpu::RenderError),
+    /// The window's pixel buffer, for frames drawn on the CPU, couldn't
+    /// be made, resized or shown.
+    #[cfg(feature = "vello_cpu")]
+    CpuSurface(softbuffer::SoftBufferError),
 }
 
 impl fmt::Display for Error {
@@ -201,12 +216,15 @@ impl fmt::Display for Error {
                 f.write_str("the window's event loop failed")
             }
             Self::Window(_) => f.write_str("could not create the window"),
+            #[cfg(gpu)]
             Self::Surface(_) => {
                 f.write_str("could not create the window's GPU surface")
             }
+            #[cfg(gpu)]
             Self::NoDevice => {
                 f.write_str("no GPU adapter can draw to the window")
             }
+            #[cfg(gpu)]
             Self::SurfaceFormat => f.write_str(
                 "the window's surface offers no RGBA8 or BGRA8 format",
             ),
@@ -220,6 +238,10 @@ impl fmt::Display for Error {
             Self::Render(_) => f.write_str("could not draw a frame"),
             #[cfg(feature = "vello_gpu")]
             Self::VelloGpu(_) => f.write_str("vello_gpu failed"),
+            #[cfg(feature = "vello_cpu")]
+            Self::CpuSurface(_) => {
+                f.write_str("could not show the frame in the window")
+            }
         }
     }
 }
@@ -229,16 +251,19 @@ impl StdError for Error {
         match self {
             Self::EventLoop(error) => Some(error),
             Self::Window(error) => Some(error),
+            #[cfg(gpu)]
             Self::Surface(error) => Some(error),
-            Self::NoDevice
-            | Self::SurfaceFormat
-            | Self::FrameTooLarge(..) => None,
+            #[cfg(gpu)]
+            Self::NoDevice | Self::SurfaceFormat => None,
+            Self::FrameTooLarge(..) => None,
             #[cfg(feature = "vello")]
             Self::Vello(error) => Some(error),
             #[cfg(feature = "wgpu")]
             Self::Render(error) => Some(error),
             #[cfg(feature = "vello_gpu")]
             Self::VelloGpu(error) => Some(error),
+            #[cfg(feature = "vello_cpu")]
+            Self::CpuSurface(error) => Some(error),
         }
     }
 }
@@ -253,9 +278,16 @@ impl From<winit::error::OsError> for Error {
         Self::Window(error)
     }
 }
+#[cfg(gpu)]
 impl From<wgpu::CreateSurfaceError> for Error {
     fn from(error: wgpu::CreateSurfaceError) -> Self {
         Self::Surface(error)
+    }
+}
+#[cfg(feature = "vello_cpu")]
+impl From<softbuffer::SoftBufferError> for Error {
+    fn from(error: softbuffer::SoftBufferError) -> Self {
+        Self::CpuSurface(error)
     }
 }
 #[cfg(feature = "vello")]
@@ -320,7 +352,8 @@ impl<M: Movie> Content for MovieContent<M> {
 }
 
 /// Which `scenery_render` backend draws the preview. Each is there when
-/// its feature of the same name is.
+/// its feature of the same name is, so a build holds only the backends it
+/// enables: one built with `vello_cpu` alone has no GPU code at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
     /// Simple shapes with `scenery_render_wgpu`'s instanced pipeline,
@@ -333,10 +366,16 @@ pub enum Backend {
     /// Everything with `vello_gpu`.
     #[cfg(feature = "vello_gpu")]
     VelloGpu,
+    /// Everything on the CPU with `vello_cpu`, shown through softbuffer:
+    /// no GPU needed.
+    #[cfg(feature = "vello_cpu")]
+    VelloCpu,
 }
 
 impl Default for Backend {
-    /// The first built of `Wgpu`, `VelloGpu` and `Vello`.
+    /// The first built of `Wgpu`, `VelloGpu`, `Vello` and `VelloCpu`:
+    /// the one built, when there's one. Several can be built when crates
+    /// in one build enable different ones.
     fn default() -> Self {
         #[cfg(feature = "wgpu")]
         return Self::Wgpu;
@@ -348,5 +387,7 @@ impl Default for Backend {
             feature = "vello"
         ))]
         return Self::Vello;
+        #[cfg(not(gpu))]
+        return Self::VelloCpu;
     }
 }
