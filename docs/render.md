@@ -408,7 +408,8 @@ retained UI should paint through the same vocabulary and backends. So:
   "is a path": glyph runs (as instanced distance-field glyphs, see
   "Later"), clip shapes, corner radii and shadows move into the shape
   pipeline; path clips and opacity layers get masks and offscreen
-  targets; the path rasteriser itself becomes `vello_hybrid` or our own.
+  targets; the path rasteriser itself becomes `vello_gpu` (see "Vello
+  GPU") or our own.
 - **One conformance suite.** The scenes `tests/against_vello.rs` draws
   should run through every backend against one reference (Vello CPU:
   deterministic and GPU-free), each accepted difference a named
@@ -693,6 +694,113 @@ to +0.35% instructions against the commit before (see
 - Drop shadows (a filter over a group, with blur) and superellipse
   corners, as above.
 
+## Vello GPU (2026-12-17)
+
+Status: planned, not started. The wgpu backend draws its paths with
+`vello_gpu` straight into the frame, behind a small rasteriser trait, and
+`vello_gpu` becomes a backend of its own. This replaces the scratch
+texture and composite every Vello run over shapes costs today (2b), and
+is the "path rasteriser" of the Direction above.
+
+**What upstream has now.** Upstream renamed `vello_hybrid` to `vello_gpu`
+and moved classic Vello under `research/`. `vello_gpu` 0.5.0 (crates.io,
+2026-12-07) resolves the three things the plan waited for:
+
+- **wgpu 30**, as our Vello 0.11 is, so it shares the device, queue and
+  encoder with the shape pipeline.
+- **Drawing over the target.** `Renderer::render` takes `RenderOptions`;
+  `TargetInit::SrcOver` loads the target instead of clearing it. It
+  records into the caller's `CommandEncoder` and renders, not computes,
+  so the target needs no `STORAGE_BINDING`. It blends premultiplied, as
+  the shape pipeline does.
+- **The same `vello_common` as `vello_cpu` 0.5.0**, and the same stateful
+  drawing API with the same signatures (`set_transform`, `set_paint`,
+  `set_paint_transform`, `set_stroke`, `fill_path`, `stroke_path`,
+  `fill_rect`, `push_clip_path`, `push_clip_rect`, `pop_clip`,
+  `push_layer`, `pop_layer`, `fill_blurred_rounded_rect_in`,
+  `glyph_run`). One sink can drive both.
+
+What it can't do: mask layers (`push_layer` with a `Mask`) and
+destructive per-draw blend modes panic. Neither is used here: our masks
+are layers composited with `DestIn`/`DestOut`, which it accepts. Upstream
+main has since replaced the stateful API with draw descriptors
+(`FillDraw`, `StrokeDraw`; unreleased); with one shared sink, that move
+happens in one place.
+
+**Decisions.**
+
+- **Published 0.5.0, not git.** Everything needed is released; a fork
+  only for a small fix we'd offer upstream.
+- **One sink for both Vello sparse-strip renderers.** The CPU backend's
+  sink becomes generic over the drawing methods both share, in a crate
+  named for the library they share (`scenery_render_vello_common`);
+  `_vello_cpu` and `_vello_gpu` are thin over it. Glyph runs, whose
+  builders differ in type, go through one trait method.
+- **The rasteriser trait lives in `scenery_render_wgpu`; each
+  implementation lives in its rasteriser's crate** (`_vello` for classic
+  Vello, `_vello_gpu`), so the wgpu backend depends on neither and hosts
+  pick one. It holds what the renderer needs from a rasteriser: a sink to
+  replay a run into (reset per run), drawing that run into the target
+  with the caller's encoder, and whether it can draw over the target.
+  Classic Vello can't, so the scratch texture and composite stay in the
+  wgpu backend for it, as does the Vello-only fallback, which only
+  rasterisers that composite need.
+- **The overlay becomes a `DisplayList`.** `Frame::overlay` is a
+  `vello::Scene` today, which ties hosts to classic Vello. The player's
+  controls (`playback.rs`, `labels.rs`: about 8 fills and strokes) paint
+  through the `Sink` instead, which also lets the Vello and CPU backends
+  draw them.
+- **Classic Vello stays** as the reference and the editor's rasteriser
+  (zgui lends it one) until measurements say otherwise.
+
+**Steps.** Each verified on its own (tests, `against_vello.rs`, clippy).
+
+1. `vello_cpu` 0.4 → 0.5 in `scenery_render_vello_cpu`: `reset_and_resize`
+   becomes `reset_with` (0.5's only breaking change we use). Pixels
+   unchanged: the CPU tests and `against_vello.rs` pass as they are.
+   About 10 lines.
+2. `scenery_render_vello_common`: the CPU backend's sink (about 360 of
+   `lib.rs`'s 819 lines) moves there, generic over a trait for the
+   shared drawing methods; `_vello_cpu` keeps its `Renderer` and pixmap.
+   No behaviour change; the CPU instruction count must not move
+   (`scripts/callgrind/ab.sh`).
+3. `scenery_render_vello_gpu`: the trait for `vello_gpu::Scene`, and a
+   `Renderer` drawing a display list into a wgpu texture, as `_vello`
+   does for classic Vello. Passes `against_vello.rs` against Vello CPU,
+   each difference a named tolerance.
+4. The overlay as a `DisplayList`, with the player's controls through the
+   `Sink`. Frames unchanged.
+5. The rasteriser trait in `scenery_render_wgpu`, with classic Vello as
+   its first implementation (in `_vello`): `Renderer` becomes generic,
+   behaviour unchanged, the scratch path used because it can't draw over.
+6. `vello_gpu` as the second implementation (in `_vello_gpu`): each path
+   run is drawn into the target with `SrcOver` and submitted, no scratch
+   texture or composite. Every run passes `against_vello.rs`.
+7. Hosts: the player's wgpu backend uses `vello_gpu`; `Backend::Vello`
+   stays the reference. The editor follows only if measured no worse.
+8. Costs: CPU by instruction count, GPU frames with `benches/frames.rs`,
+   on scenes with no paths, a few runs and many runs (the sorting frame),
+   classic Vello against `vello_gpu`. Then this section, the Crates
+   table and 2b are updated with what was measured.
+
+**Risks and open questions.**
+
+- **CPU cost.** `vello_gpu` makes strips on the CPU, which classic
+  Vello does in compute shaders. Path-heavy scenes may cost more CPU
+  even as the composite goes; step 8 decides the player's default, and
+  either rasteriser stays a choice.
+- **A submit per path run.** `render` stages its data with
+  `queue.write_buffer`, so a second run can't be recorded before the
+  first is submitted. That's cheaper than a scratch run but not free; if
+  it shows up in step 8, staging through the encoder is a small change
+  to offer upstream.
+- **Alpha.** Both pipelines blend premultiplied, so the "background
+  should be opaque" caveat (2b) may go for `vello_gpu`; check with a
+  transparent background before saying so.
+- Target sizes are `u16` in `vello_gpu` (up to 65,535 pixels a side).
+- Text: `glyph_run` takes the renderer's `Resources` (its glyph atlas),
+  which the sink borrows per run.
+
 ## Later
 
 - **More shape kinds** as descriptors: capsules, rings, arcs, regular
@@ -707,12 +815,8 @@ to +0.35% instructions against the commit before (see
   instead of relying on concatenation. The WGSL files are kept
   import-shaped (shared types and helpers only in the prelude, kinds using
   only its names) so the move is mechanical.
-- **`vello_hybrid`**, once its wgpu version matches ours (0.2 is on wgpu
-  29, our Vello on 30): as a backend crate of its own, and as a choice for
-  the wgpu backend's complex content. It needs no compute shaders and
-  takes the caller's command encoder; if it can draw over existing target
-  contents, Vello runs need no scratch texture. With a second rasteriser,
-  the wgpu backend becomes generic over a small rasteriser trait.
+- **`vello_hybrid`**, now `vello_gpu`: planned, see "Vello GPU
+  (2026-12-17)".
 - **Caching unchanged Vello runs:** keep a run's scratch texture while its
   items are unchanged, so static text costs one composite and no Vello
   work. Measured worth up to about 0.3 ms a frame (Vello's fixed cost per

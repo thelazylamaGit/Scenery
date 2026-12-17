@@ -95,7 +95,7 @@ last step and the test of the whole plan.
   Vello run costs about as much as 1,000 instanced shapes (render.md), so
   a gradient background, card or bar shouldn't bring Vello in. Paths
   still go to Vello, gradient or not: drawing paths is a rasteriser's job
-  (Vello now, `vello_hybrid` later), not a fill's.
+  (Vello now, `vello_gpu` later), not a fill's.
 - **Gradients evaluated per pixel from a stops table.** The shape
   shader computes each pixel's place along the gradient (a projection for
   linear, a distance for radial, then pad, repeat or reflect) and
