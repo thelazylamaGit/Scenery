@@ -819,10 +819,27 @@ happens in one place.
   the caller's encoder: `render_to_atlas` without its own encoder and
   submit, and the two `write_texture` calls (`clear_atlas_region` in
   `render/wgpu/mod.rs`, `write_pixmap_to_atlas` in `atlas.rs`) through
-  the staging belt it already has. Three call sites; main has the same
-  code. It saves one submit per path run after the first. Its test: two
-  runs in one encoder, the second rasterising new glyphs, against the
-  same runs submitted apart.
+  the staging belt it already has. Three call sites, all `pub(crate)`:
+  no public API changes, the WebGL backend and `text.rs` are untouched,
+  and main has the same code. It saves one submit per path run after the
+  first. It also fixes a second ordering bug: evicted glyph slots are
+  zeroed with `queue.write_texture`, which runs before every command in
+  the next submit, so an encoder holding more renders than glifo's
+  `max_entry_age` (64 by default; a frame is one `render` call) could
+  zero a glyph an earlier run in it still draws. With every upload in the
+  encoder, renders sharing one behave as if submitted apart, which lifts
+  the limitation `render`'s docs state. No flag: callers who submit
+  after each render see the same order of GPU work. One behaviour
+  change to handle: today a failed `render` has still committed its
+  atlas work; after the change, a caller dropping the encoder on error
+  leaves cached glyphs that were never drawn. The fix either forgets
+  the glyphs that call added when it fails, or documents submitting
+  regardless. Tests: two renders in one encoder, the second rasterising
+  new glyphs, and more renders than `max_entry_age` with eviction,
+  each against the same renders submitted apart; and the error path.
+  About 40 to 60 lines with the tests. Upstream may still decline it or
+  want it shaped differently; if so, the fork keeps it only while it
+  measures faster, and step 5's submit per run remains the fallback.
 - **Alpha.** Both pipelines blend premultiplied, so the "background
   should be opaque" caveat (2b) may go; check with a transparent
   background before saying so.
