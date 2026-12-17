@@ -13,7 +13,7 @@ audio = ["scenery_player/audio", "dep:scenery_audio"]
 [dependencies]
 scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
-# Draws the preview: simple shapes instanced, the rest with zgui's Vello renderer.
+# Draws the preview: simple shapes instanced, the rest with vello_gpu.
 scenery_render_wgpu = { workspace = true }
 # The playback clock and audio sync the winit preview uses.
 scenery_player = { workspace = true }

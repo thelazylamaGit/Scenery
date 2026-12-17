@@ -115,21 +115,4 @@ mod tests {
             "default: { return coverage_shadow(p, s, f); }"
         ));
     }
-
-    #[test]
-    fn the_composite_shader_is_valid_wgsl() {
-        let source = include_str!("shaders/composite.wgsl");
-        let module = naga::front::wgsl::parse_str(source)
-            .unwrap_or_else(|error| {
-                panic!("{}", error.emit_to_string(source))
-            });
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::empty(),
-        )
-        .validate(&module)
-        .unwrap_or_else(|error| {
-            panic!("{}", error.emit_to_string(source))
-        });
-    }
 }

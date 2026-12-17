@@ -14,8 +14,8 @@ use kurbo::{
 use peniko::{BlendMode, Color, FontData};
 use vello_gpu::{
     ClearSettings, GlyphRunBuilder, GpuGlyphRunBackend, PaintType,
-    RenderError, RenderOptions, RenderTarget, RenderTargetConfig,
-    ResetOptions, Resources, Scene, TargetInit, TextureBindings,
+    RenderOptions, RenderTarget, RenderTargetConfig, ResetOptions,
+    Resources, Scene, TargetInit, TextureBindings,
 };
 
 use scenery_render::{
@@ -23,6 +23,8 @@ use scenery_render::{
     StrokePaint,
 };
 use scenery_render_vello_common::{Canvas, Context};
+
+pub use vello_gpu::RenderError;
 
 /// Draws frames into wgpu textures with `vello_gpu`: paint a frame into it
 /// as a [`Sink`], then [`render`](Self::render) it.
@@ -42,7 +44,7 @@ use scenery_render_vello_common::{Canvas, Context};
 ///     device: &wgpu::Device,
 ///     queue: &wgpu::Queue,
 ///     view: &wgpu::TextureView,
-/// ) -> Result<(), vello_gpu::RenderError> {
+/// ) -> Result<(), scenery_render_vello_gpu::RenderError> {
 ///     let format = wgpu::TextureFormat::Rgba8Unorm;
 ///     let mut renderer = Renderer::new(device, queue, format, 64, 48);
 ///     renderer.rect(

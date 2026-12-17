@@ -1,14 +1,10 @@
-//! The GPU pipelines: instanced shapes, and the composite of a Vello run's
-//! scratch texture.
-
-use vello::wgpu;
+//! The instanced shape pipeline.
 
 use crate::instance::Instance;
 use crate::kind::{self, ShapeKind};
 
-/// The texture format frames are drawn in. Vello writes only
-/// `Rgba8Unorm`, and a non-sRGB format keeps blending in the encoded
-/// space, as Vello blends.
+/// The texture format frames are drawn in. A non-sRGB format keeps
+/// blending in the encoded space, as Vello blends.
 pub const TARGET_FORMAT: wgpu::TextureFormat =
     wgpu::TextureFormat::Rgba8Unorm;
 
@@ -179,84 +175,6 @@ fn table(
             min_binding_size: None,
         },
         count: None,
-    }
-}
-
-/// Draws a scratch texture Vello rendered into over the target.
-#[derive(Debug)]
-pub(crate) struct CompositePipeline {
-    pub pipeline: wgpu::RenderPipeline,
-    pub layout: wgpu::BindGroupLayout,
-}
-
-impl CompositePipeline {
-    pub fn new(
-        device: &wgpu::Device,
-        cache: Option<&wgpu::PipelineCache>,
-    ) -> Self {
-        let module = device.create_shader_module(
-            wgpu::ShaderModuleDescriptor {
-                label: Some("scenery composite"),
-                source: wgpu::ShaderSource::Wgsl(
-                    include_str!("shaders/composite.wgsl").into(),
-                ),
-            },
-        );
-        let layout = device.create_bind_group_layout(
-            &wgpu::BindGroupLayoutDescriptor {
-                label: Some("scenery scratch"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float {
-                            filterable: false,
-                        },
-                        view_dimension:
-                            wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-            },
-        );
-        let pipeline_layout = device.create_pipeline_layout(
-            &wgpu::PipelineLayoutDescriptor {
-                label: Some("scenery composite"),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            },
-        );
-        let pipeline = device.create_render_pipeline(
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("scenery composite"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_main"),
-                    compilation_options:
-                        wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs_main"),
-                    compilation_options:
-                        wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: TARGET_FORMAT,
-                        blend: Some(PREMULTIPLIED_OVER),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache,
-            },
-        );
-        Self { pipeline, layout }
     }
 }
 

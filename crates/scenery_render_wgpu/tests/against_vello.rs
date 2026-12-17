@@ -71,7 +71,15 @@ fn gpu() -> Option<Gpu> {
     })
 }
 
-fn target(device: &wgpu::Device) -> wgpu::Texture {
+/// A texture to draw into and read back: for the wgpu backend, which only
+/// renders into it, or with `storage` for Vello, which writes it from a
+/// compute shader.
+fn target(device: &wgpu::Device, storage: bool) -> wgpu::Texture {
+    let storage = if storage {
+        wgpu::TextureUsages::STORAGE_BINDING
+    } else {
+        wgpu::TextureUsages::empty()
+    };
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("test target"),
         size: wgpu::Extent3d {
@@ -84,8 +92,8 @@ fn target(device: &wgpu::Device) -> wgpu::Texture {
         dimension: wgpu::TextureDimension::D2,
         format: TARGET_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::STORAGE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
+            | wgpu::TextureUsages::COPY_SRC
+            | storage,
         view_formats: &[],
     })
 }
@@ -141,7 +149,7 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
 
 /// `list` drawn by the wgpu backend, and by Vello alone.
 fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
-    let ours = target(&gpu.device);
+    let ours = target(&gpu.device, false);
     let view =
         ours.create_view(&wgpu::TextureViewDescriptor::default());
     let mut renderer = Renderer::new(&gpu.device, None);
@@ -149,7 +157,6 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
         .render(
             &gpu.device,
             &gpu.queue,
-            &mut gpu.vello,
             Frame {
                 list,
                 background: BACKGROUND,
@@ -162,11 +169,6 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
             },
         )
         .expect("the wgpu backend draws");
-    // Otherwise this would compare Vello with itself.
-    assert!(
-        !renderer.stats().vello_only,
-        "the frame is split; add `ballast` to it"
-    );
 
     let ours = read(gpu, &ours);
     (ours, vello_alone(gpu, list))
@@ -174,7 +176,7 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
 
 /// `list` drawn by Vello alone.
 fn vello_alone(gpu: &mut Gpu, list: &DisplayList) -> Vec<u8> {
-    let theirs = target(&gpu.device);
+    let theirs = target(&gpu.device, true);
     let mut scene = vello::Scene::new();
     list.replay(&mut scenery_render_vello::Recorder::new(&mut scene));
     gpu.vello
@@ -338,24 +340,9 @@ fn shapes(list: &mut DisplayList) {
     }
 }
 
-/// Enough single-pixel squares on whole pixels, which both renderers draw
-/// alike, that the renderer splits a frame with Vello runs over shapes
-/// rather than handing it all to Vello: it does that when a frame has fewer
-/// than 1,000 shapes per run composited.
-fn ballast(list: &mut DisplayList) {
-    for index in 0..3_000 {
-        let (x, y) = (f64::from(index % 100), f64::from(index / 100));
-        list.rect(
-            Affine::translate((x, y + 170.0)),
-            Rect::new(0.0, 0.0, 1.0, 1.0).to_rounded_rect(0.0),
-            fill(Color::from_rgba8(255, 255, 255, 30)),
-        );
-    }
-}
-
 /// Content only Vello draws, under and over the shapes: a dashed segment
-/// and a curve before them (straight into the target), then a dashed ring
-/// and a curve after them (through the scratch texture).
+/// and a curve before them (clearing the target), then a dashed ring and a
+/// curve after them (drawn over the shapes).
 fn mixed(list: &mut DisplayList) {
     let dashed = Stroke::new(3.0).with_dashes(0.0, [8.0, 4.0]);
     let curve = {
@@ -886,7 +873,6 @@ fn check_within(
     };
     let mut list = DisplayList::new();
     paint(&mut list);
-    ballast(&mut list);
     let (ours, theirs) = both(&mut gpu, &list);
     capture(name, &ours, &theirs);
     let difference = compare(&ours, &theirs);
@@ -951,7 +937,6 @@ fn masks_match_vello_cpu() {
     };
     let mut list = DisplayList::new();
     masked(&mut list);
-    ballast(&mut list);
     let (ours, theirs) = both(&mut gpu, &list);
     let mut cpu = scenery_render_vello_cpu::Renderer::new(
         WIDTH as u16,
@@ -994,7 +979,6 @@ fn shadows_match_vello_cpu() {
     };
     let mut list = DisplayList::new();
     shadowed(&mut list);
-    ballast(&mut list);
     let (ours, theirs) = both(&mut gpu, &list);
     let mut cpu = scenery_render_vello_cpu::Renderer::new(
         WIDTH as u16,
@@ -1113,14 +1097,13 @@ fn an_overlay_draws_on_top() {
         },
     );
 
-    let ours = target(&gpu.device);
+    let ours = target(&gpu.device, false);
     let view =
         ours.create_view(&wgpu::TextureViewDescriptor::default());
     Renderer::new(&gpu.device, None)
         .render(
             &gpu.device,
             &gpu.queue,
-            &mut gpu.vello,
             Frame {
                 list: &list,
                 background: BACKGROUND,
@@ -1134,7 +1117,7 @@ fn an_overlay_draws_on_top() {
         )
         .expect("the wgpu backend draws");
 
-    let theirs = target(&gpu.device);
+    let theirs = target(&gpu.device, true);
     let mut scene = vello::Scene::new();
     list.replay(&mut scenery_render_vello::Recorder::new(&mut scene));
     overlay

@@ -88,14 +88,15 @@ This crate uses the [zgui fork](https://github.com/thelazylamaGit/zgui)'s
 `motiongfx` branch, upstream `main` plus
 
 - `SurfaceRenderer::usage` (zgui PR #55), so the surface texture can be
-  written from a compute pass (`STORAGE_BINDING`);
+  written from a compute pass (`STORAGE_BINDING`); the preview no longer
+  needs it since it draws with `vello_gpu`;
 - `SurfaceInvalidator` (zgui PR #56), which the clock uses to have the
   preview drawn again when the time changes, and only then;
 - `SurfaceRenderCx::with_vello` (and `render_vello` built on it), which
   lends the Vello renderer zgui already keeps for its device instead of a
-  second one: Vello's shaders compile once, in parallel, and its fixed GPU
-  buffers are held once. The preview draws with `scenery_render_wgpu`,
-  simple shapes instanced and the rest through that renderer;
+  second one. The preview used it until `scenery_render_wgpu` moved to
+  `vello_gpu` (2026-12-18); it now draws with `scenery_render_wgpu`
+  alone, simple shapes instanced and the rest with `vello_gpu`;
 - a timer that keeps frames coming while Windows runs its modal move and
   size loops (holding a caption button still pauses drawing);
 - Vulkan before DX12 on Windows, because wgpu's DX12 backend compiles

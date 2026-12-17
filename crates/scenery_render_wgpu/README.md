@@ -1,9 +1,8 @@
 # Scenery Render wgpu
 
 Draws a [`scenery_render`](../scenery_render/README.md) display list with
-one instanced wgpu pipeline for simple shapes, and Vello for everything
-else. It draws and matches Vello closely; whether it becomes the default
-is decided by measurement. See
+one instanced wgpu pipeline for simple shapes, and `vello_gpu` for
+everything else. It matches Vello closely. See
 [the design](../../docs/render.md).
 
 Each frame is split into runs in paint order. Rectangles with one corner
@@ -14,10 +13,9 @@ one instanced draw per run. Linear, radial and sweep gradient fills
 are instanced too: a per-frame table holds each one's map, geometry and
 stops, and the shader interpolates the stops per pixel. Radial gradients
 between two centres, dashed outlines, bevelled corners, paths, text and
-anything else go to a Vello renderer the caller lends. Items are ordered by what they overlap, so Vello
-content that isn't over a shape is drawn first, straight into the target,
-and only content over shapes goes through a scratch texture composited in
-order. Since that reorders items, each carries the clips open around it:
+anything else go to `vello_gpu`, which draws each run straight into the
+target over what's under it. Items are ordered by what they overlap, so
+runs merge where nothing between them overlaps. Since that reorders items, each carries the clips open around it:
 clips aligned with the screen become one rectangle per chain, which the
 shape pipeline tests each pixel against with antialiased edges, and
 Vello items get the chain's clip layers. A turned clip sends the shapes
@@ -27,13 +25,15 @@ where it fades them, which only Vello's layers fade as one group. Items off the 
 skipped, and a frame can carry an overlay display list drawn last (a
 host's controls).
 
-`Renderer::render(device, queue, vello, frame, target)` draws into an
-`Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` and
-`STORAGE_BINDING` usage. Edges are antialiased from the pixel's footprint
+`Renderer::render(device, queue, frame, target)` draws into an
+`Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` usage.
+`vello_gpu` makes each path's strips on the CPU, so frames with many long
+strokes cost more CPU than with Vello alone, which rasterises in compute
+shaders: about 20 to 25 µs per stroke spanning a 1080p frame. Edges are antialiased from the pixel's footprint
 in each shape's own space: boxes by exact per-axis coverage, round edges
 along their normals. `tests/against_vello.rs` compares every kind with
 Vello on the machine's GPU (skipped without one).
 
 To see what a scene costs and why, `draws_instanced(item)` says which
 pipeline draws an item, and `Renderer::stats()` how the last frame was
-split: instances, Vello items, runs, and runs through the scratch texture.
+split: instances, `vello_gpu` items and runs.

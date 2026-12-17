@@ -399,8 +399,7 @@ pub struct VelloWinitApp<'s, D: VelloDemo> {
 }
 
 /// The wgpu backend's renderer, and the texture it draws into before the
-/// frame is copied to the window: both the shape pipeline and Vello draw
-/// into it, which the surface's own target doesn't allow.
+/// frame is copied to the window, in the format the backend draws.
 struct WgpuState {
     renderer: scenery_render_wgpu::Renderer,
     target: Option<(wgpu::Texture, wgpu::TextureView)>,
@@ -446,7 +445,6 @@ impl WgpuState {
                 dimension: wgpu::TextureDimension::D2,
                 format: scenery_render_wgpu::TARGET_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::STORAGE_BINDING
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
@@ -650,10 +648,10 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         let (width, height) =
             (surface.config.width, surface.config.height);
         let background = self.demo.background();
-        let vello = self.renderer.as_mut().expect(
-            "the renderer is created when the window resumes",
-        );
         let drawn = if !listed {
+            let vello = self.renderer.as_mut().expect(
+                "the renderer is created when the window resumes",
+            );
             vello.render_to_texture(
                 &dev.device,
                 &dev.queue,
@@ -684,7 +682,6 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             renderer.render(
                 &dev.device,
                 &dev.queue,
-                vello,
                 scenery_render_wgpu::Frame {
                     list: &self.frame_list,
                     background,

@@ -268,16 +268,6 @@ impl Plan {
     pub fn clips(&self) -> &Clips {
         &self.clips
     }
-
-    /// How many Vello runs go through the scratch texture: every one after
-    /// the first run, which Vello draws straight into the target.
-    pub fn scratch_runs(&self) -> usize {
-        self.runs
-            .iter()
-            .skip(1)
-            .filter(|run| matches!(run, Run::Vector(_)))
-            .count()
-    }
 }
 
 /// Whether any two of the items under the mask pushed at `start` overlap

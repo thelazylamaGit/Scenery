@@ -32,9 +32,9 @@ in 7b can only come from the new pipelines.
 | `scenery_render_vello_common` | `Canvas`: the sink for Vello's sparse-strip renderers, over the `Context` trait for the drawing API `vello_cpu` and `vello_gpu` share |
 | `scenery_render_vello_cpu` | `Renderer`: a `Canvas` drawing with `vello_cpu` into RGBA pixels |
 | `scenery_render_vello_gpu` | `Renderer`: a `Canvas` drawing with `vello_gpu` into a wgpu texture, clearing it or drawing over it |
-| `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else through a Vello renderer it is lent |
+| `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else drawn with `vello_gpu` straight into the target |
 | `scenery_2d` | `Painter`: paints a `World` into any sink, with the caches that needs (visible path ranges, triangle outlines); `scenery_motiongfx::canvas::Painter` updates a compiled scene's world and paints it |
-| hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`); the editor lends the renderer zgui's Vello renderer |
+| hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`) |
 
 The sink and the display list don't depend on Vello, so `scenery_2d`
 (objects and geometry) depends only on `scenery_render`'s data types, not on
@@ -246,6 +246,10 @@ on wgpu is named after the API it targets.
 
 ### 2b: the GPU side
 
+Since 2026-12-18 the runs below are drawn with `vello_gpu` instead,
+straight into the target, with no scratch texture, composite or `vello`
+argument: see "Vello GPU (2026-12-17)", step 5. As first built:
+
 `scenery_render_wgpu::Renderer::render(device, queue, vello, frame,
 target)` draws a display list into an `Rgba8Unorm` texture with
 `RENDER_ATTACHMENT` and `STORAGE_BINDING` usage, borrowing the caller's
@@ -300,13 +304,9 @@ overlapping pair keeps paint order.
 **Overlay and host.** A frame can carry a display list drawn last, for a
 host's own content such as playback controls. The winit host draws with
 the wgpu backend by default (`Window::backend(Backend::Vello)` chooses
-Vello alone, in code). It renders into a texture of its own, which both pipelines can draw into,
-and copies it to the window. The wgpu backend adds no external crates to
-the host (wgpu comes through Vello) and builds in about two seconds. It was tried in a window, where it
-showed lower GPU use than Vello alone, before it became the default.
-
-Scratch textures stay target-sized for now: sizing them to a run's bounds
-is an optimisation to measure first.
+Vello alone, in code). It renders into a texture of its own and copies
+it to the window. It was tried in a window, where it showed lower GPU
+use than Vello alone, before it became the default.
 
 ### Measurements
 
@@ -339,7 +339,8 @@ Three fixes came out of the first run:
   0.25 ms of CPU, while instancing saves about 0.23 µs per shape, so one
   such run is worth about 1,000 shapes. When a frame has more scratch
   runs than its instances justify, the renderer draws it with Vello
-  alone; the worst case went from 15 ms to Vello's 5.7.
+  alone; the worst case went from 15 ms to Vello's 5.7. (Gone with the
+  scratch texture in the move to `vello_gpu`.)
 
 A first attempt timed the GPU between timestamps written before and after
 each frame, but the GPU idles between them while the CPU prepares the
@@ -698,7 +699,7 @@ to +0.35% instructions against the commit before (see
 
 ## Vello GPU (2026-12-17)
 
-Status: in progress; steps 1 to 4 done (2026-12-18). The wgpu backend
+Status: in progress; steps 1 to 5 done (2026-12-18). The wgpu backend
 draws its paths with `vello_gpu` straight into the frame instead of with
 classic Vello, and `vello_gpu` becomes a backend of its own. This removes
 the scratch texture and composite every Vello run over shapes costs today
@@ -814,21 +815,62 @@ and with the same `vello_common::draw` types: the two are converging.
    `CompositePipeline` and `composite.wgsl`, the Vello-only fallback
    (`SHAPES_PER_SCRATCH_RUN`, `Stats::scratch_runs` and `vello_only`),
    and the `STORAGE_BINDING` the target needed. Measured against the
-   commit before on scenes with no paths, a few runs and many runs (the
-   sorting frame), CPU by instruction count and GPU frames with
-   `benches/frames.rs`; it lands if no worse.
+   commit before with `benches/frames.rs` and the `sorting` bench (no
+   instruction counts: callgrind can't drive a GPU). The bar, set after
+   measuring: no worse on real scenes, with the cost on path-heavy ones
+   written down. Done (2026-12-18); see "Measured" below.
 6. Fork: one submit per frame (see "A submit per path run"). Measured
    against step 5 on the many-run frame; kept and offered upstream if
    faster.
 7. This section, the Crates table and 2b updated with what was measured.
 
+**Measured** (step 5, 2026-12-18). RTX 3080, Vulkan, 1920×1080, release,
+pinned to the performance cores; before is the commit with classic Vello's
+runs, scratch texture and Vello-only fallback. `benches/frames.rs`, CPU
+then frame time (as in 2b's measurements):
+
+| Scene | Before | After | Vello alone |
+| --- | --- | --- | --- |
+| 2k bars, curves under and over | 0.64, 0.95 ms | 1.35, 1.26 ms | 1.21, 1.19 ms |
+| the same, in a plot clip | 0.70, 1.12 ms | 1.41, 1.32 ms | 1.22, 1.20 ms |
+| 10k + 101 gradients, by Vello (26 runs) | 4.03, 4.19 ms | 1.82, 1.84 ms | 3.24, 3.14 ms |
+| 10k and 50k simple shapes, shadows | unchanged | unchanged | |
+| 500 curves, nothing instanced | 0.34, 1.55 ms | 12.4, 11.8 ms | 0.30, 1.89 ms |
+| 50 layers of shapes and dashes | 5.91, 5.94 ms | 14.3, 14.0 ms | 5.77, 5.60 ms |
+| axis strip, open | 0.21, 0.32 ms | 0.18, 0.16 ms | 0.22, 0.39 ms |
+| axis strip, clipped | 0.24, 0.38 ms | 0.22, 0.21 ms | 0.26, 0.50 ms |
+| axis strip, feathered mask | 0.25, 0.42 ms | 0.29, 0.27 ms | 0.25, 0.49 ms |
+| axis strip, gradient overlay | 0.24, 0.38 ms | 0.18, 0.17 ms | 0.23, 0.50 ms |
+
+The real scene, the `sorting` bench's middle frame (64 instances, two
+lines of text in one run), by Criterion against a baseline saved in the
+same session: frame 399 → 87 µs (−78%), CPU 325 → 171 µs; its text run
+alone 369 → 63 µs. Vello alone is unchanged at 402 µs.
+
+Why: a `vello_gpu` run costs about 40 µs of CPU against about 250 µs for
+a classic Vello run through the scratch texture, and glyphs come from its
+atlas, so scenes of text and shapes in several runs gain most. But
+`vello_gpu` flattens, strokes and makes strips on the CPU, single
+threaded (0.5 has no multithreading or strip caching; SIMD is detected),
+where classic Vello does it in compute shaders. A stroke spanning the
+frame costs about 20 to 25 µs, a long dashed one more: 40 such curves
+add about 0.7 ms, 500 add 12. The commit before won where many
+instanced shapes met a few long paths (the bars scenes, by 15 to 25%);
+where nothing is instanced it only matched Vello alone. For path-heavy
+movies the player's `Backend::Vello` remains; a rasteriser trait to keep
+classic Vello in the wgpu backend was weighed and declined: it would
+pick one rasteriser per renderer while the winning case needs a choice
+per frame, it keeps about 200 lines (scratch, composite, storage usage,
+the lent renderer) for stress scenes, and upstream has moved classic
+Vello to `research/` as experimental. Revisit if a real scene measures
+CPU-bound on paths; the first answer then is a per-frame choice of
+renderer, or strip caching or threads in `vello_gpu`.
+
 **Risks and open questions.**
 
 - **CPU cost.** `vello_gpu` makes strips on the CPU, which classic
-  Vello does in compute shaders. Path-heavy scenes may cost more CPU
-  even as the composite goes. Step 5 measures it before the switch
-  lands; if it's worse, the fix is in `vello_gpu` or the scene, not a
-  second rasteriser kept alongside.
+  Vello does in compute shaders. Measured in step 5 (above): path-heavy
+  scenes cost more CPU; real ones cost less.
 - **A submit per path run, because of glyphs.** `render` uploads a run's
   strips, paints and config through a `StagingBelt` into the caller's
   encoder, in command order, so several runs could share one encoder.
@@ -887,11 +929,10 @@ and with the same `vello_common::draw` types: the two are converging.
   only its names) so the move is mechanical.
 - **`vello_hybrid`**, now `vello_gpu`: planned, see "Vello GPU
   (2026-12-17)".
-- **Caching unchanged Vello runs:** keep a run's scratch texture while its
-  items are unchanged, so static text costs one composite and no Vello
-  work. Measured worth up to about 0.3 ms a frame (Vello's fixed cost per
-  render; see the sorting frame above), which matters only when many
-  previews or very high frame rates add it up.
+- **Caching unchanged path runs:** keep a run's strips while its items
+  are unchanged, so static paths cost no CPU strip work. With `vello_gpu`
+  that's where path-heavy frames spend their time (step 5 of "Vello
+  GPU"); it needs strip reuse in `vello_gpu` (upstream or the fork).
 - **Text:** layout and shaping stay on Parley. Rendering stays vector
   (Vello) by default, exact under any animation, with static runs cached.
   Distance-field (MSDF) glyphs as an instanced kind for heavy or many

@@ -105,6 +105,12 @@ struct Drawer {
 
 impl Drawer {
     fn new(gpu: &Gpu, backend: Backend) -> Self {
+        // Vello writes the frame from a compute shader; the wgpu backend
+        // only renders into it.
+        let storage = match backend {
+            Backend::Vello => wgpu::TextureUsages::STORAGE_BINDING,
+            Backend::Wgpu => wgpu::TextureUsages::empty(),
+        };
         let texture =
             gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("frame"),
@@ -118,7 +124,7 @@ impl Drawer {
                 dimension: wgpu::TextureDimension::D2,
                 format: TARGET_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::STORAGE_BINDING,
+                    | storage,
                 view_formats: &[],
             });
         Self {
@@ -160,7 +166,6 @@ impl Drawer {
                     .render(
                         &gpu.device,
                         &gpu.queue,
-                        &mut gpu.vello,
                         Frame {
                             list,
                             background: BACKGROUND,

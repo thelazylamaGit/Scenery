@@ -5,31 +5,22 @@ use std::fmt;
 
 use peniko::Color;
 use scenery_render::{DisplayList, Item, Sink};
-use scenery_render_vello::Recorder;
-use vello::wgpu;
+use scenery_render_vello_gpu::RenderError;
 
 use crate::clips::UNCLIPPED;
 use crate::instance::Instance;
 use crate::kind::BUILT_IN;
-use crate::pipeline::{
-    CompositePipeline, ShapePipeline, TARGET_FORMAT,
-};
+use crate::pipeline::{ShapePipeline, TARGET_FORMAT};
 use crate::plan::{Plan, Run};
-
-/// How many instanced shapes one Vello run through the scratch texture is
-/// worth: past this, the frame is drawn with Vello alone. Measured on an
-/// RTX 3080: a scratch run costs about 0.25 ms of CPU, and instancing saves
-/// about 0.23 µs per shape against Vello (`docs/render.md`).
-const SHAPES_PER_SCRATCH_RUN: usize = 1_000;
 
 /// What one frame draws.
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
     /// The frame's content.
     pub list: &'a DisplayList,
-    /// The colour the target is cleared to. An opaque one is expected:
-    /// Vello stores straight alpha and the shape pipeline blends
-    /// premultiplied, which agree only where the target is opaque.
+    /// The colour the target is cleared to. An opaque one is expected: it
+    /// is written as given, and both pipelines blend over it as though it
+    /// were premultiplied, which it is only when opaque.
     pub background: Color,
     /// Drawn on top of `list`: a host's own content, such as playback
     /// controls, kept apart so it never changes how `list` is drawn.
@@ -47,8 +38,7 @@ impl fmt::Debug for Frame<'_> {
 }
 
 /// Where a frame is drawn: an `Rgba8Unorm` texture ([`TARGET_FORMAT`])
-/// with `RENDER_ATTACHMENT` and `STORAGE_BINDING` usage, `width × height`
-/// pixels.
+/// with `RENDER_ATTACHMENT` usage, `width × height` pixels.
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {
     /// The texture's view.
@@ -63,8 +53,8 @@ pub struct Target<'a> {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// Vello failed to draw a run of complex content.
-    Vello(vello::Error),
+    /// `vello_gpu` failed to draw a run of complex content.
+    Vello(RenderError),
 }
 
 impl fmt::Display for Error {
@@ -85,75 +75,59 @@ impl StdError for Error {
     }
 }
 
-impl From<vello::Error> for Error {
-    fn from(error: vello::Error) -> Self {
+impl From<RenderError> for Error {
+    fn from(error: RenderError) -> Self {
         Error::Vello(error)
     }
 }
 
 /// Draws display lists on one wgpu device: simple shapes with an instanced
-/// pipeline, everything else with a Vello renderer the caller lends it.
+/// pipeline, everything else with `vello_gpu`, each run straight into the
+/// target in paint order.
 ///
 /// Create one per device and keep it: creating it compiles the pipelines,
-/// and it keeps its buffers and textures between frames.
+/// and it keeps its buffers and glyph caches between frames.
 pub struct Renderer {
     plan: Plan,
     shapes: ShapePipeline,
-    composite: CompositePipeline,
     instances: Option<wgpu::Buffer>,
     tables: Tables,
-    scratch: Option<Scratch>,
-    /// Each Vello run's encoding, kept for its allocations.
-    scene: vello::Scene,
+    /// Draws the runs the shape pipeline can't; made for the first frame
+    /// that has one, as it needs the queue and the frame size.
+    paths: Option<scenery_render_vello_gpu::Renderer>,
     /// The target size the shape pipeline's uniform holds.
     uploaded_size: Option<(u32, u32)>,
-    /// Whether the last frame was drawn by Vello alone.
-    vello_only: bool,
 }
 
-/// How the last frame was split between the shape pipeline and Vello, to
-/// see what a scene costs and why.
+/// How the last frame was split between the shape pipeline and
+/// `vello_gpu`, to see what a scene costs and why.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Stats {
     /// Items the shape pipeline draws, as instances.
     pub instances: usize,
-    /// Items Vello draws.
+    /// Items `vello_gpu` draws.
     pub vector_items: usize,
-    /// Instanced draws: one per stretch of shapes between Vello content.
+    /// Instanced draws: one per stretch of shapes between other content.
     pub shape_runs: usize,
-    /// Vello renders: one per stretch of Vello content between shapes.
+    /// `vello_gpu` renders: one per stretch of other content between
+    /// shapes, each submitted before the next.
     pub vector_runs: usize,
-    /// Vello runs drawn into the scratch texture and composited, because
-    /// shapes lie under them.
-    pub scratch_runs: usize,
-    /// Whether Vello drew the whole frame in one render instead, because
-    /// compositing that many runs would cost more than instancing saves.
-    /// The counts above are still the split that was planned.
-    pub vello_only: bool,
 }
 
 impl fmt::Debug for Renderer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Renderer")
             .field("plan", &self.plan)
-            .field("scratch", &self.scratch.is_some())
+            .field("paths", &self.paths.is_some())
             .finish_non_exhaustive()
     }
 }
 
-/// The texture a Vello run is drawn into before it's composited.
-#[derive(Debug)]
-struct Scratch {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    group: wgpu::BindGroup,
-}
-
 impl Renderer {
-    /// A renderer for `device`, building its pipelines with `cache` if
-    /// given: the same [`wgpu::PipelineCache`] a host passes to Vello, so
-    /// one cache on disk holds both renderers' compiled pipelines.
+    /// A renderer for `device`, building its shape pipeline with `cache`
+    /// if given: the same [`wgpu::PipelineCache`] a host passes to its
+    /// other renderers, so one cache on disk holds all their pipelines.
     #[must_use]
     pub fn new(
         device: &wgpu::Device,
@@ -162,13 +136,10 @@ impl Renderer {
         Self {
             plan: Plan::default(),
             shapes: ShapePipeline::new(device, &BUILT_IN, cache),
-            composite: CompositePipeline::new(device, cache),
             instances: None,
             tables: Tables::default(),
-            scratch: None,
-            scene: vello::Scene::new(),
+            paths: None,
             uploaded_size: None,
-            vello_only: false,
         }
     }
 
@@ -185,50 +156,38 @@ impl Renderer {
             vector_items: self.plan.vector_item_count(),
             shape_runs: runs.len() - vector_runs,
             vector_runs,
-            scratch_runs: self.plan.scratch_runs(),
-            vello_only: self.vello_only,
         }
     }
 
-    /// Draws `frame` into `target`, replacing what it held. Vello runs are
-    /// drawn with `vello`.
+    /// Draws `frame` into `target`, replacing what it held.
     ///
     /// # Errors
     ///
-    /// If Vello fails to draw a run.
+    /// If `vello_gpu` fails to draw a run.
     ///
     /// # Panics
     ///
     /// If `target` isn't the texture [`Target`] describes: wgpu rejects a
     /// texture of another format, size or usage, and panics by default.
+    /// Also if it's wider or taller than 65,535 pixels, which `vello_gpu`
+    /// can't draw (nor can GPUs make such textures).
     pub fn render(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        vello: &mut vello::Renderer,
         frame: Frame<'_>,
         target: Target<'_>,
     ) -> Result<(), Error> {
         self.plan.rebuild(frame.list, target.width, target.height);
-        self.vello_only = self.plan.scratch_runs()
-            * SHAPES_PER_SCRATCH_RUN
-            > self.plan.instances().len();
-        if self.vello_only {
-            return self.render_with_vello(
-                device, queue, vello, frame, target,
-            );
-        }
         self.upload(device, queue, target);
-        // Separate fields, so the plan can be read while the scratch
-        // texture and the scene are written.
+        // Separate fields, so the plan can be read while the paths
+        // renderer is painted into.
         let Self {
             plan,
             shapes,
-            composite,
             instances,
             tables,
-            scratch,
-            scene,
+            paths,
             ..
         } = self;
         let mut draw =
@@ -250,52 +209,20 @@ impl Renderer {
                     );
                 }
                 Run::Vector(range) => {
-                    scene.reset();
-                    let mut recorder = Recorder::new(scene);
-                    replay(
-                        plan,
-                        frame.list,
-                        range.clone(),
-                        &mut recorder,
-                    );
-                    draw.vello(vello, scene, scratch, composite)?;
+                    let paths = draw.paths(paths);
+                    replay(plan, frame.list, range.clone(), paths);
+                    draw.vector(paths)?;
                 }
             }
         }
         if let Some(overlay) = frame.overlay
             && !overlay.is_empty()
         {
-            scene.reset();
-            overlay.replay(&mut Recorder::new(scene));
-            draw.vello(vello, scene, scratch, composite)?;
+            let paths = draw.paths(paths);
+            overlay.replay(paths);
+            draw.vector(paths)?;
         }
         draw.finish();
-        Ok(())
-    }
-
-    /// Draws the whole frame with Vello, overlay included: for frames whose
-    /// Vello content is layered between shapes so much that compositing it
-    /// would cost more than instancing saves.
-    fn render_with_vello(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        vello: &mut vello::Renderer,
-        frame: Frame<'_>,
-        target: Target<'_>,
-    ) -> Result<(), Error> {
-        self.scene.reset();
-        frame.list.replay(&mut Recorder::new(&mut self.scene));
-        if let Some(overlay) = frame.overlay {
-            overlay.replay(&mut Recorder::new(&mut self.scene));
-        }
-        vello.render_to_texture(
-            device,
-            queue,
-            &self.scene,
-            target.view,
-            &vello_params(frame.background, target),
-        )?;
         Ok(())
     }
 
@@ -405,31 +332,31 @@ impl Tables {
 }
 
 /// Replays the items of `plan`'s Vello run `range` from `list` into
-/// `recorder`, inside the clips and masks open around each: a chain's
+/// `sink`, inside the clips and masks open around each: a chain's
 /// layers are pushed where it starts and popped where it ends.
 fn replay(
     plan: &Plan,
     list: &DisplayList,
     range: std::ops::Range<u32>,
-    recorder: &mut Recorder<'_>,
+    sink: &mut impl Sink,
 ) {
     let clips = plan.clips();
     let mut open = UNCLIPPED;
     for item in plan.vector_items(range) {
         if item.clip != open {
-            close(clips.layers(open), list, recorder);
+            close(clips.layers(open), list, sink);
             for &position in clips.layers(item.clip) {
                 list.get(position as usize)
                     .expect("the plan was made from this list")
-                    .replay(recorder);
+                    .replay(sink);
             }
             open = item.clip;
         }
         list.get(item.position as usize)
             .expect("the plan was made from this list")
-            .replay(recorder);
+            .replay(sink);
     }
-    close(clips.layers(open), list, recorder);
+    close(clips.layers(open), list, sink);
 }
 
 /// Pops the clips and masks at display-list `positions`, innermost first:
@@ -437,12 +364,12 @@ fn replay(
 fn close(
     positions: &[u32],
     list: &DisplayList,
-    recorder: &mut Recorder<'_>,
+    sink: &mut impl Sink,
 ) {
     for &position in positions.iter().rev() {
         match list.get(position as usize) {
-            Some(Item::PushMask { .. }) => recorder.pop_mask(),
-            _ => recorder.pop_clip(),
+            Some(Item::PushMask { .. }) => sink.pop_mask(),
+            _ => sink.pop_clip(),
         }
     }
 }
@@ -492,6 +419,10 @@ struct Drawing<'frame> {
     /// Passes recorded since the last submit; made when the first is.
     encoder: Option<wgpu::CommandEncoder>,
     cleared: bool,
+    /// Whether `encoder` holds a `vello_gpu` run, which must be submitted
+    /// before the next is recorded: `vello_gpu` writes new glyphs into its
+    /// atlas straight away, ahead of anything recorded but not submitted.
+    paths_recorded: bool,
 }
 
 impl<'frame> Drawing<'frame> {
@@ -508,6 +439,7 @@ impl<'frame> Drawing<'frame> {
             background,
             encoder: None,
             cleared: false,
+            paths_recorded: false,
         }
     }
 
@@ -525,6 +457,7 @@ impl<'frame> Drawing<'frame> {
         if let Some(encoder) = self.encoder.take() {
             self.queue.submit([encoder.finish()]);
         }
+        self.paths_recorded = false;
     }
 
     /// Clears the target on the first pass, keeps it after.
@@ -555,43 +488,50 @@ impl<'frame> Drawing<'frame> {
         pass.draw(0..4, range);
     }
 
-    /// `scene` drawn by Vello: straight into the target when nothing is
-    /// under it yet, otherwise into the scratch texture and composited.
-    fn vello(
-        &mut self,
-        vello: &mut vello::Renderer,
-        scene: &vello::Scene,
-        scratch: &mut Option<Scratch>,
-        composite: &CompositePipeline,
-    ) -> Result<(), vello::Error> {
-        // Vello submits its own work, so what's recorded so far goes first
-        // to keep the paint order.
-        self.submit();
-        if !self.cleared {
-            self.cleared = true;
-            return vello.render_to_texture(
+    /// The `vello_gpu` renderer in `slot`, made or resized for the
+    /// target, with nothing painted, to paint the next run into.
+    fn paths<'slot>(
+        &self,
+        slot: &'slot mut Option<scenery_render_vello_gpu::Renderer>,
+    ) -> &'slot mut scenery_render_vello_gpu::Renderer {
+        let size = |pixels: u32| {
+            u16::try_from(pixels).expect(
+                "vello_gpu draws targets up to 65,535 pixels a side",
+            )
+        };
+        let (width, height) =
+            (size(self.target.width), size(self.target.height));
+        let paths = slot.get_or_insert_with(|| {
+            scenery_render_vello_gpu::Renderer::new(
                 self.device,
                 self.queue,
-                scene,
-                self.target.view,
-                &vello_params(self.background, self.target),
-            );
+                TARGET_FORMAT,
+                width,
+                height,
+            )
+        });
+        if (paths.width(), paths.height()) == (width, height) {
+            paths.reset();
+        } else {
+            paths.resize(width, height);
         }
-        let scratch =
-            scratch_for(scratch, composite, self.device, self.target);
-        vello.render_to_texture(
-            self.device,
-            self.queue,
-            scene,
-            &scratch.view,
-            &vello_params(Color::TRANSPARENT, self.target),
-        )?;
+        paths
+    }
+
+    /// Records drawing what's painted into `paths` over the target, or
+    /// over the background if nothing is under it yet.
+    fn vector(
+        &mut self,
+        paths: &mut scenery_render_vello_gpu::Renderer,
+    ) -> Result<(), RenderError> {
+        if self.paths_recorded {
+            self.submit();
+        }
+        let background = (!self.cleared).then_some(self.background);
+        self.cleared = true;
         let view = self.target.view;
-        let mut pass =
-            render_pass(self.encoder(), view, wgpu::LoadOp::Load);
-        pass.set_pipeline(&composite.pipeline);
-        pass.set_bind_group(0, &scratch.group, &[]);
-        pass.draw(0..3, 0..1);
+        paths.render(self.encoder(), view, background)?;
+        self.paths_recorded = true;
         Ok(())
     }
 
@@ -604,57 +544,6 @@ impl<'frame> Drawing<'frame> {
         }
         self.submit();
     }
-}
-
-/// The scratch texture in `slot`, made or remade to match `target`'s size.
-fn scratch_for<'slot>(
-    slot: &'slot mut Option<Scratch>,
-    composite: &CompositePipeline,
-    device: &wgpu::Device,
-    target: Target<'_>,
-) -> &'slot Scratch {
-    let fits = slot.as_ref().is_some_and(|scratch| {
-        scratch.texture.width() == target.width
-            && scratch.texture.height() == target.height
-    });
-    if !fits {
-        let texture =
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("scenery scratch"),
-                size: wgpu::Extent3d {
-                    width: target.width,
-                    height: target.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: TARGET_FORMAT,
-                usage: wgpu::TextureUsages::STORAGE_BINDING
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-        let view = texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let group =
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("scenery scratch"),
-                layout: &composite.layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &view,
-                    ),
-                }],
-            });
-        *slot = Some(Scratch {
-            texture,
-            view,
-            group,
-        });
-    }
-    slot.as_ref()
-        .expect("made above when missing or the wrong size")
 }
 
 fn render_pass<'encoder>(
@@ -680,20 +569,8 @@ fn render_pass<'encoder>(
     })
 }
 
-fn vello_params(
-    base_color: Color,
-    target: Target<'_>,
-) -> vello::RenderParams {
-    vello::RenderParams {
-        base_color,
-        width: target.width,
-        height: target.height,
-        antialiasing_method: vello::AaConfig::Area,
-    }
-}
-
 /// `color` as a clear colour. The target's format isn't sRGB, so the
-/// encoded components are written as they are, as Vello writes its base.
+/// encoded components are written as they are, as `vello_gpu` clears.
 fn wgpu_color(color: Color) -> wgpu::Color {
     let [r, g, b, a] = color.components.map(f64::from);
     wgpu::Color { r, g, b, a }

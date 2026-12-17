@@ -1,21 +1,26 @@
 [package]
 name = "scenery_render_wgpu"
-description = "Draws scenery_render frames with instanced wgpu pipelines, and Vello for the rest."
+description = "Draws scenery_render frames with instanced wgpu pipelines, and vello_gpu for the rest."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
 scenery_render = { workspace = true }
-# Records the Vello runs; Vello also supplies wgpu, so both share a version.
-scenery_render_vello = { workspace = true }
-vello = { workspace = true }
+# Draws the runs of everything else, straight into the target.
+scenery_render_vello_gpu = { workspace = true }
+# vello_gpu's version. A host's own wgpu enables the backends.
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 scenery_render = { workspace = true, features = ["test-util"] }
+# The renderer frames are compared and measured against; it also enables
+# wgpu's backends for the tests.
+scenery_render_vello = { workspace = true }
+vello = { workspace = true }
 # The reference renderer, for comparing Vello's masks with its own.
 scenery_render_vello_cpu = { workspace = true }
 pollster = { workspace = true }

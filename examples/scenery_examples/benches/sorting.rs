@@ -288,7 +288,6 @@ impl Drawer {
                 .render(
                     &gpu.device,
                     &gpu.queue,
-                    &mut gpu.vello,
                     Frame {
                         list,
                         background,
