@@ -736,22 +736,23 @@ happens in one place.
   named for the library they share (`scenery_render_vello_common`);
   `_vello_cpu` and `_vello_gpu` are thin over it. Glyph runs, whose
   builders differ in type, go through one trait method.
-- **The rasteriser trait and both implementations live in
-  `scenery_render_wgpu`, and the trait is sealed.** The dependencies run
-  one way: the accelerating backend uses the complete ones (it already
-  depends on `_vello` for its `Recorder`, and adds `_vello_gpu` for its
-  sink), and no complete backend depends on it. Putting the
-  implementations in `_vello` and `_vello_gpu` would make standalone
-  backends depend on the wgpu backend. Sealing it (Rust API guidelines,
-  C-SEALED) keeps its shape private until a third rasteriser, our own,
-  needs it open; a public one would move to a small crate of its own,
-  as anyrender's is. The cost: the wgpu backend always builds both
-  rasterisers. The trait holds what the renderer needs from a
-  rasteriser: a sink to replay a run into (reset per run), drawing that
-  run into the target with the caller's encoder, and whether it can draw
-  over the target. Classic Vello can't, so the scratch texture and
-  composite stay for it, as does the Vello-only fallback, which only
-  rasterisers that composite need.
+- **The rasteriser trait has a small crate of its own,
+  `scenery_render_raster`, as anyrender's has.** It depends on
+  `scenery_render` and wgpu only. `_vello` and `_vello_gpu` implement it;
+  `scenery_render_wgpu` is generic over it and depends on neither, so a
+  host builds only the rasteriser it uses. No backend depends on another:
+  the rasterisers depend on the trait, not on the wgpu backend. The
+  alternatives were worse: both implementations inside the wgpu backend
+  build both rasterisers for every host, and optional features bring
+  back the `cfg` and feature combinations "Crates, not features"
+  removed. The trait holds what the renderer needs from a rasteriser: a
+  sink to replay a run into (reset per run), drawing that run into the
+  target with the caller's encoder, and whether it can draw over the
+  target. Classic Vello can't, so the scratch texture and composite stay
+  in the wgpu backend for it, as does the Vello-only fallback, which only
+  rasterisers that composite need. The classic Vello implementation
+  borrows a `vello::Renderer`, so the editor can still lend zgui's. All
+  three share one wgpu version, as they do today.
 - **The overlay becomes a `DisplayList`.** `Frame::overlay` is a
   `vello::Scene` today, which ties hosts to classic Vello. The player's
   controls (`playback.rs`, `labels.rs`: about 8 fills and strokes) paint
@@ -777,10 +778,13 @@ happens in one place.
    each difference a named tolerance.
 4. The overlay as a `DisplayList`, with the player's controls through the
    `Sink`. Frames unchanged.
-5. The sealed rasteriser trait, with classic Vello as its first
-   implementation: `Renderer` becomes generic, behaviour unchanged, the
-   scratch path used because it can't draw over.
-6. `vello_gpu` as the second implementation: each path run is drawn into
+5. `scenery_render_raster` and its trait, with classic Vello as its
+   first implementation (in `_vello`): `Renderer` becomes generic and
+   drops its own `vello` dependency, behaviour unchanged, the scratch
+   path used because it can't draw over. Hosts pass the Vello
+   implementation where they passed the Vello renderer.
+6. `vello_gpu` as the second implementation (in `_vello_gpu`): each path
+   run is drawn into
    the target with `SrcOver` and submitted, no scratch texture or
    composite. Every run passes `against_vello.rs`.
 7. Costs: CPU by instruction count, GPU frames with `benches/frames.rs`,
