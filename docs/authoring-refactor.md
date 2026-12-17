@@ -1,17 +1,16 @@
 # Simpler property and animation authoring
 
-**Proposal, 2026-12-17.** This roadmap implements the proposed
-[public extension design](authoring-extensions.md). [Current architecture](authoring-architecture.md) documents the
-shipped API. [Animation typestate](animation-typestate.md) covers the timing
-rules, composition syntax and migration budget.
+Follow the [public extension design](authoring-extensions.md) for the
+planned changes. The [current architecture](authoring-architecture.md)
+and [extension guide](extensions.md) describe the shipped API.
+[Animation typestate](animation-typestate.md) covers timing and composition.
 
 ## What should get easier?
 
-A contributor adding a transformable target should describe where its
-transform and opacity live once. Adding a field should require one declaration
-of its name, storage path, type and any exceptional behaviour. An external
-author should be able to ship a component, a preset or an animatable property
-without copying a Scenery macro or importing a private module.
+A contributor should declare each field once per target, with its name,
+storage path, type and any exceptional behaviour. An external author should
+be able to ship a component, a preset or an animatable property without
+copying a Scenery macro or importing a private module.
 
 Keep MotionGfx as the only timeline and evaluator. Keep animation, timing
 markers and derived authoring metadata out of the engine. Preserve arbitrary
@@ -62,65 +61,75 @@ and editor with math and only scenery as a direct dependency. Its headless
 test paints a morph backwards. It does not exercise dependency renaming
 or derives. Check those separately if public macros or derives are added.
 
-### 2. Test the public boundary across the library
+### 2. Establish the baseline before changing signatures
 
-- [x] Map direct, deferred, per-use and prepared changes across canvas,
-  signals, chart views, grids and layout in the [design](authoring-extensions.md).
-- [x] Check that simultaneous whole-position and axis writes on one edit
-  part fail and opposite sides can move independently in the facade fixture.
-- [ ] First commit (about 2–3 files, 100–200 lines). Add a named-series
-  model to the facade tests. Exercise shared lookup, a prepared path with
-  a distinct return and repeated backward samples. Document exactly where
-  a downstream implementation needs private operations for nested animations.
-  Keep the tests runnable with math disabled.
-- [ ] Use the same fixture throughout. For each helper require a built-in
-  consumer and a downstream example using only public imports.
+- [x] Audit the [architecture and migration inventory](authoring-extensions.md)
+  across all nine `object!` callers, manual markers, chart views, grids,
+  signals, layout and the facade. The existing edit test covers conflicting
+  position writes and independent sides.
+- [x] Probe conversion coherence. Preserve the explicit value parameter
+  internally with a default so `Target<Id, Field>` remains ergonomic.
+- [ ] **Next commit, tests only** (1–2 files, roughly 60–120 added lines).
+  Extend [tests/extensions.rs](../tests/extensions.rs) using the current API.
+  Pass a radius target directly into another circle's builder alongside a
+  fixed input. Map it to a derived value, bind another field, index sampled
+  results and seek end, start, midpoint, end. Test generic fill and stroke
+  access. Reuse the existing whole-size versus axis test in
+  `canvas_rectangle.rs` and the facade overlap and meter tests.
+  No new public API in this commit.
+- [ ] Add a second facade fixture for named series (1–2 files, about
+  100–200 lines). Use the public `Step`, `CompileContext::cache` and
+  `lower_prepared_change_with_return`. Verify repeated lookup, missing
+  names with caller location and a distinct return path. Record which
+  child-lowering operations still require private access. Add cloned
+  transition assertions when the factory lands in phase 6.
 
-### 3. Simplify the handwritten field contract
+Run these focused checks before and after each slice from the Scenery root.
+Import only the scenery facade in downstream tests.
 
-- [ ] Pilot associated state, value and behaviour on field markers and
-  a two-parameter typed target. Start with the meter and a built-in field.
-  Preserve runtime properties for dynamic fields and measure target sizes.
-- [ ] Verify mapping, binding, indexing, arithmetic and diagnostics. Check
-  generic models, shadows, background and chart properties before migrating
-  signatures. Keep today's interpolation choices explicit.
+```sh
+cargo test -p scenery --no-default-features --tests
+cargo test -p scenery --no-default-features --features math --tests
+cargo test -p scenery_motiongfx --features math,layout --tests
+cargo clippy -p scenery -p scenery_motiongfx --all-targets --features math,layout -- -D warnings
+cargo fmt -- --check
+```
+
+### 3. Migrate the handwritten field contract
+
+- [ ] Use the meter's two numeric fields and circle radius to validate
+  associated state, value and behaviour. Keep a custom interpolation case.
+  Verify storage access, conversion inference and size before migration.
+- [ ] Switch the field trait, target and existing marker generators together
+  so every intermediate commit builds. Update `target.rs`, `input.rs`,
+  `scene.rs` indexing, `animation.rs` property sources, canvas aliases,
+  selection bounds, chart series forwarding and downstream tests. Leave
+  dynamic `Property` and the MotionGfx evaluator intact. Update rustdoc and
+  the extension guide in the same change. This is a public signature change.
 
 ### 4. Share deferred resolution
 
-- [ ] Implement the resolver and deferred target against named series and
-  text selections. Preserve unused-query cost, equivalent-range identity,
-  source locations and signal sharing. Test missing targets and backward seeks.
-- [ ] Check deferred binding preparation independently. Require cycle and
-  overlap diagnostics before advertising reactive capabilities.
+- [ ] Implement one deferred target against named series and text selection.
+  Preserve unused-query cost, equivalent-range identity, source locations
+  and signal sharing. Test missing targets and backward seeks.
+- [ ] Test reactive preparation independently. Require cycle and overlap
+  diagnostics before exposing deferred mapping or binding.
 
-### 5. Reuse declarations across property families
+### 5. Replace object! with properties!
 
-- [ ] Pilot fill and stroke first, then transforms and independent opacity.
-  Use the same field list mechanism for a third-party group. Test direct
-  and nested paths, concrete getters, reactive setters and custom overrides.
-  Keep behaviour in ordinary trait defaults. Introduce no group-specific
-  implementation macros or mandatory public supertrait.
-- [ ] Test renamed dependencies, macro hygiene, docs and duplicate methods.
-  Compare expanded code and the work required to add a field. The public
-  declaration syntax remains open until this pilot works.
+- [ ] Implement the [explicit declaration syntax](authoring-extensions.md#one-declaration-per-target)
+  with a downstream meter, circle and rectangle. One invocation per target.
+  No public group syntax. Keep the handwritten meter as a comparison.
+  Prove the same generator handles renamed dependencies, local handles,
+  nested paths and multiple declarations without private imports or collisions.
+- [ ] Migrate the remaining batches in the design inventory. Fold selection
+  declarations and edit fields into the same machinery. Delete `object!`,
+  `selection_fields!` and dead helpers. Keep the declaration surface small.
+- [ ] Compare expanded output, getter signatures and generic consumers.
+  Preserve binding and animation overlap detection. `PropertyKey` compares
+  subject, source type and path. Never add a second projection for the same
+  storage under a different key.
 
-[PropertyKey](../crates/scenery_motiongfx/src/bindings.rs) compares subject,
-source type and field path. Preserve canonical paths. An additional projection
-through Transform alongside Appearance can hide overlapping writes. Keep
-selection resolution deferred and edit sides independent.
-
-| Existing machinery | First action |
-| --- | --- |
-| [object!, markers!, getter!, setter!](../crates/scenery_motiongfx/src/canvas/fields.rs) | Keep mechanical generation of named items. Allow a missing path to mean the field name. Preserve docs and binding setters. |
-| shared!, transformable!, selection_fields! | Remove repeated field lists using shared relative paths. Keep storage-specific resolution local. |
-| Math controls! | Keep the small forwarding macro unless a third-party preset actually needs a trait across edit kinds. |
-| Mixed animation lists | Use macro_rules! for expression conversion. Test hygiene, single evaluation, left-to-right order and source locations. |
-| [Engine kind tables](../crates/scenery_2d/src/kinds/mod.rs) | Keep the single storage registry and exhaustive dispatch while the set of built-in kinds is closed. |
-
-Use ordinary functions for calculations and shared lowering. Use trait
-defaults for behaviour built from a small set of required operations.
-Generate identifiers and repeated declarations only where Rust would
-otherwise require spelling them out.
 
 ### 6. Expose reusable animation construction
 
@@ -137,8 +146,8 @@ otherwise require spelling them out.
   [animation construction path](../crates/scenery_motiongfx/src/animate.rs).
   Start with today's explicit continuous and discrete choices. Check
   signals, selection properties, generic transform helpers and runtime
-  properties before changing declaration syntax.
-- [ ] Then test conventional defaults for common values, with an explicit
+  properties against the behaviour chosen in phase 3.
+- [ ] Test the continuous default, with an explicit
   override for a discrete numeric property and a custom interpolation.
   A type may have multiple interpolation implementations. A missing
   implementation should give a clear error. Never silently change behaviour
@@ -147,11 +156,6 @@ otherwise require spelling them out.
   checked refinement for a known continuous property. Avoid requiring a
   downstream crate to implement a foreign trait for a foreign value type.
   Test a local field marker or newtype as the escape hatch.
-
-A default-value trait is optional. Explicit field kinds are enough to start
-typestate. If inference costs more than it saves, retain the annotations.
-Treat adding a required associated type to an existing public trait as a
-breaking change. Prototype a companion trait or an adapter first.
 
 ### 8. Prototype typed builders and composition together
 

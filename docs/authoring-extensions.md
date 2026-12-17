@@ -21,8 +21,9 @@ types on generic models before changing all signatures.
 A field author supplies a canonical path and a behaviour. Have the behaviour
 construct the property from the path so a discrete marker cannot accidentally
 request continuous interpolation. Start with explicit choices, including two
-`f64` fields with different behaviour and a custom interpolator. Add defaults
-only where stable and unambiguous. A new dependency must never change timing.
+`f64` fields with different behaviour and a custom interpolator. Use a fixed
+continuous default in the declaration macro. A new dependency must never
+change timing.
 
 | Operation | Where to implement it once |
 | --- | --- |
@@ -37,71 +38,124 @@ requirements. Preserve concrete getter results. Returning only `impl Animate`
 from an inherent getter hides capabilities callers use. Keep sealed internals
 behind public constructors so downstream authors can use the same operations.
 
-## Reuse declarations across property families
+## One declaration per target
 
-Write the expanded Rust first. A reusable field list is data for generating
-named markers, getters and applicable setters. A trait provides behaviour
-consumers can write against. Only introduce a public trait when generic code
-needs it. Keep `Transformable` movement and fade defaults and `Filled` colour
-helpers. `Fillable` and `Strokable` currently associate markers with node kinds.
-Preserve generic handle access and allow a selection to implement colour
-operations without becoming a node.
+**Decision.** `properties!` replaces `object!` and `selection_fields!`.
+It is the only property declaration authors learn. Keep explicit field lists,
+including the few repeated transform paths. Drop the callback list proposal,
+`property_group!` and the public group registry. Repeated declarations are
+acceptable where they show which fields a target exposes. Repeated
+implementations of binding, timing, lookup or interpolation belong in shared
+Rust code.
 
-Use one declaration mechanism for fill, stroke, transforms and user-defined
-lists. Avoid a separate implementation macro for each family. Single fields
-can be declared directly. Keep opacity independent of the transform list
-because nodes store it separately. A composite can forward to a child handle
-instead of declaring a second path to the same state.
-
-### How a group name resolves
-
-The earlier `properties!` sketches used two invocations of one proposed macro.
-`group` meant "declare a reusable list" and `use Fill` meant "expand that list
-here". Those tokens have no built-in Rust lookup behaviour inside a macro.
-Independent invocations of `macro_rules!` cannot query a table of earlier
-declarations. Drop that syntax from the initial implementation.
-
-For the prototype use ordinary Rust macro imports and a callback. The list
-passes its entries to the generator supplied by the caller. The same generator
-consumes every list. This abbreviated example shows the expansion protocol,
-not a proposed requirement for users to write callbacks.
+The following is the intended syntax for the pilot. It is not shipped.
 
 ```rust,ignore
-// In the crate defining the reusable list.
-#[macro_export]
-macro_rules! transform_fields {
-    ($emit:path, $root:ty $(, $prefix:ident)*) => {
-        $emit! { $root, [$($prefix)*]
-            position_x: f64 => position.x,
-            scale: f64 => scale,
-        }
-    };
+properties!(Rectangle {
+    size: Size,
+    #[getter]
+    width: f64 => size.width,
+    #[getter]
+    height: f64 => size.height,
+    anchor: Vec2,
+    radius: f64,
+    #[canvas(existing_getter)]
+    fill: Color,
+    #[canvas(existing_getter)]
+    #[getter]
+    stroke: Color,
+    #[canvas(existing_getter)]
+    stroke_width: f64,
+    #[discrete]
+    line_cap: Cap,
+    #[discrete]
+    line_join: Join,
+});
+```
+
+The header names the authoring type. For a node, obtain storage from
+`Node2d::Kind` via a local alias. Use `properties!(HandleName => Storage { ... });`
+when the authoring and storage names differ and there is no node mapping.
+The mapping is explicit because a macro cannot inspect trait implementations.
+Resolve the node shorthand in the canvas adapter. Downstream code must be
+able to use the explicit form on a local handle without depending on canvas.
+
+- An omitted path means the field's name. `=>` gives the full relative path.
+  Use the same tokens for the MotionGfx path and any builder write.
+- Unannotated fields use the continuous constructor. `#[discrete]` selects
+  a switch even on a number. Require explicit custom interpolation when
+  needed. A missing interpolator should fail compilation. No type guessing.
+- `#[getter]` omits the automatic builder setter. The returned target can
+  still be animated and bound. Preserve field docs and caller locations.
+- Keep the handwritten field contract usable independently. Generate markers
+  and concrete accessors using the target's existing ID or resolver. Canvas
+  additionally generates setters on `Object<T, M>`. A local handle needs
+  neither a canvas builder nor a stored engine kind. Prove the ID accessor
+  and module naming with two targets in one module before exporting the macro.
+
+### What moves out of object!
+
+[fields.rs](../crates/scenery_motiongfx/src/canvas/fields.rs) currently mixes
+marker generation, getters, setters and opt-in node behaviour. Keep small
+private expansion helpers where necessary. Generate each method once.
+
+| Existing responsibility | Destination and invariant |
+| --- | --- |
+| `markers!`, `getter!`, `setter!` | Shared field expansion. Preserve concrete marker paths and the distinction between a fixed builder write and registering a reactive input. |
+| `Fillable`, `Strokable` | Retain associated markers for generic consumers. Implement the associations explicitly in Rust. Their existing generic handle getters own those names. Suppress duplicate inherent getters in the canvas expansion. |
+| Combined `stroke(color, width)` | Keep the two-argument setter and independent width setter. Use the declared field paths for both writes. Keep cap and join discrete. |
+| Gradient, shadow | Keep separate node storage and opt-in implementations. Test gradient clearing and indexed shadows. Neither is an ordinary field of the shape. |
+| `Transformable`, `Filled` | Keep public behaviour and defaults. Forward through the declared accessors without new supertraits. Retain node opacity outside `Transform`. |
+| `selection_fields!`, edit accessors | Reuse descriptor generation. Query registration and per-edit side lookup stay in their adapters. Keep the paths rooted in `TextSelection` and `Appearance` respectively. |
+| `controls!`, engine kind tables | Retain specialised equation controls and engine dispatch. Neither declares ordinary properties. |
+
+The private `#[canvas(existing_getter)]` flag skips only the inherent getter.
+It still emits the descriptor and any requested builder setter. Never infer a capability from a name like
+`fill` in a downstream model. Keep this detail out of public field semantics.
+The pilot must compile a generic `Handle<T>` with `T: Fillable` consumer as well as
+the concrete rectangle. Avoid a second list of paths in the adapter.
+
+### Migration inventory
+
+The nine current `object!` callers fall into these batches. Ship each batch
+with its tests. Keep the old macro private only during migration and delete
+it and unused helpers with the last caller.
+
+| Batch | Cases to protect |
+| --- | --- |
+| Circle and rectangle | Direct fields, nested size axes, whole/axis conflicts, custom anchor docs, generic colour and stroke getters, gradient and shadow opt-ins |
+| Line, chevron, triangle and path | Endpoint axes, dash arrays, trim and geometry switches, stroke options and builder chaining |
+| Text and math | Different authoring types sharing `TextKind`, layout paths, discrete text attributes, selection diagnostics and equation presets |
+| Camera | Empty declaration. Remove it only after checking public field module re-exports. |
+
+Audit the remaining manual markers in node, shadow, group, layout and FLIP
+code separately. Keep whole-state, dynamic and coordinated changes on their
+appropriate existing paths. Chart series forwarding should reuse the root
+handle. No new marker is needed for the same underlying write.
+
+### Rust conversion constraint
+
+[Input](../crates/scenery_motiongfx/src/input.rs) accepts both fixed values
+through `From<T> for Input<M, T>` and typed targets. A standalone Rust 2024
+probe rejected the naive `From<Target<I, F>> for Input<M, F::Value>` shape
+with E0119. An equality constraint on `F::Value` alone also failed.
+Use this representation for the first in-crate trial.
+
+```rust,ignore
+struct Target<I, F: Field, V = <F as Field>::Value> {
+    id: I,
+    marker: PhantomData<fn() -> (F, V)>,
 }
 ```
 
-```rust,ignore
-// In a consumer with a generator named getters.
-use groups::transform_fields as transform;
+Keep `V` in the conversion's input type and require `F: Field<Value = V>`
+on construction and operations. The probe accepted fixed and target inputs
+with the two-argument spelling and an ID-sized target. This isolated result
+does not establish compatibility with every Scenery bound. Verify real
+`Input`, `From<Target> for Property`, indexing, `Source`, `BindingSource`
+and `PropertySource` implementations together. Preserve ordinary calls such
+as `Circle::new(other.radius())` without conversions.
 
-transform!(getters, Transform);
-transform!(getters, Appearance, transform);
-```
-
-`as transform` renames the imported macro. The last argument in the second
-call is a storage path prefix. Both getters are named `position_x()`.
-The first reads `self.position.x` and the second reads `self.transform.position.x`.
-The prefix changes which memory is accessed. It does not rename a method.
-Likewise a fill list applied under `style` selects `style.fill`.
-
-A standalone two-crate Rust 2024 probe compiled and ran these two calls with
-a getter generator. Pass the bracketed prefix as a single token tree through
-the field repetition, then unpack it per field. The probe only exercised
-lookup, aliasing and nested access. The Scenery pilot must still generate
-typed paths, preserve docs and setter overrides, diagnose collisions, and
-work with a renamed facade dependency and a downstream-defined list.
-Keep the callback machinery out of ordinary field declarations. Export only
-what cross-crate expansion needs. Use hygienic paths and a local handle or
-extension trait when the consumer cannot add inherent methods to a foreign type.
 
 ## Resolve identity separately from animation state
 
@@ -146,7 +200,7 @@ curve from the value at the start of a baked action. Grid zoom and FLIP
 layout can keep coordinated `Step` implementations. Share their timing and
 child-lowering operations where a downstream example requires them.
 
-## First experiment and acceptance
+## Downstream integration test and acceptance
 
 Extend [the facade fixture](../tests/extensions.rs) with a tiny model of named
 series. Reuse one series through two queries and give two occurrences of a
