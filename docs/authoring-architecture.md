@@ -509,10 +509,6 @@ readouts, and response markers synchronized with the balls.
 See the [example guide](../examples/scenery_examples/README.md) for commands.
 Useful comparison cases:
 
-- `procedural_wave_low_level`: custom `VelloDemo` integration and direct Vello
-  drawing without a MotionGfx timeline. A host-extension reference, not the
-  recommended animation-authoring pattern. `timeline_wave` is the orchestrated
-  MotionGfx wave comparison.
 - `moving_square`: direct native property changes.
 - `insertion_sort`: ordinary Rust procedural construction/sorting builds a
   timeline, anchored labels follow bars, and one `all([..])` per pass moves

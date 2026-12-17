@@ -89,13 +89,12 @@ libraries (windowing and input) the plan lists. Build it as its own module
 in the player, free of movie and clock types, and move it into a crate
 (say `scenery_window`) when a second user needs it.
 
-**Low-level Vello drawing stays, apart.** `VelloDemo`, `VelloWinitApp` and
-`labels::draw` come with the `vello` feature and draw with Vello alone.
-The three examples written against them (`insertion_sort_low_level`,
-`procedural_wave_low_level`, `timeline_wave`) are Vello code, so they move
-to their own package, `examples/scenery_vello_examples`, which enables
-`vello`. Movie examples know no backend and stay in one package; their
-backend is a feature, not a copy of the package per backend.
+**Examples know no backend.** Every example plays a movie, so one package
+holds them all and its backend is a feature, not a copy of the package per
+backend. The three that drew with Vello directly through `VelloDemo`
+(`insertion_sort_low_level`, `procedural_wave_low_level`, `timeline_wave`)
+were removed with `VelloDemo`, `VelloWinitApp` and `labels::draw`: they
+demonstrated Vello rather than Scenery.
 
 ## Implementation checklist
 
@@ -130,8 +129,7 @@ backend is a feature, not a copy of the package per backend.
 - [ ] Draw the controls' label in a real font through `Sink::glyphs`,
   laid out with `scenery_text` (drawing-independent: parley, peniko,
   kurbo) and a bundled font, instead of the 5×7 pixel font, so it draws on
-  every backend as text does. `labels.rs` stays only for the low-level
-  examples' `labels::draw`, behind the `vello` feature.
+  every backend as text does, and remove the pixel font.
 
 ### 2. GPU presenter without `vello::util`
 
@@ -181,10 +179,10 @@ backend is a feature, not a copy of the package per backend.
 
 - [ ] Plumb the backend features through the `scenery` facade and
   `scenery_examples`, so an example can be built with any one backend.
-- [ ] Move the three `VelloDemo` examples to
-  `examples/scenery_vello_examples`, which enables `vello`;
-  `scenery_examples` stops enabling it. `bezier_explainer` imports kurbo
-  directly instead of through `vello::kurbo`.
+- [x] Remove the three `VelloDemo` examples, with `VelloDemo`,
+  `VelloWinitApp` and `labels::draw`; `bezier_explainer` takes `Rect` from
+  `canvas` instead of `vello::kurbo`, and `scenery_examples` keeps Vello
+  only as a dev-dependency. Done (2026-12-18).
 - [ ] Later, optional: `scenery_examples` still uses Vello as a test and
   bench reference (`support/fingerprint.rs` and `lissajous_tests.rs`
   fingerprint a `vello::Scene`; the `sorting` bench compares with Vello

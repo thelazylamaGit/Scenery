@@ -10,8 +10,7 @@ default = ["wgpu", "vello", "vello_gpu"]
 # Each a `Backend` of the same name; at least one is needed.
 # Instanced shapes, and `vello_gpu` for the rest (`Backend::Wgpu`).
 wgpu = ["dep:scenery_render_wgpu"]
-# Classic Vello (`Backend::Vello`), and `VelloDemo` for drawing with it
-# directly.
+# Classic Vello (`Backend::Vello`).
 vello = ["dep:vello", "dep:scenery_render_vello"]
 # Everything with `vello_gpu` (`Backend::VelloGpu`).
 vello_gpu = ["dep:scenery_render_vello_gpu"]

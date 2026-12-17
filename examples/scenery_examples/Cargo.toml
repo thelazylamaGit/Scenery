@@ -15,17 +15,18 @@ zgui = ["scenery/editor"]
 [dependencies]
 scenery = { path = "../..", features = ["fundsp", "layout", "time"] }
 scenery_render = { workspace = true }
-scenery_render_vello = { workspace = true }
 scenery_motiongfx = { workspace = true, features = ["fundsp", "layout", "time"] }
 scenery_chart = { workspace = true, features = ["time"] }
 motiongfx = { workspace = true, default-features = true }
 peniko_motiongfx = { workspace = true }
-vello = { workspace = true }
-winit = { workspace = true }
-pollster = { workspace = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }
+# Classic Vello as the reference the headless checks fingerprint and the
+# `sorting` bench compares with.
+scenery_render_vello = { workspace = true }
+vello = { workspace = true }
+pollster = { workspace = true }
 # Fingerprinting vello encodings in the headless checks.
 bytemuck = "1"
 # Capturing frames on the CPU as PNG files in the headless checks.

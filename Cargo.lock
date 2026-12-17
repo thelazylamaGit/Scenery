@@ -3989,7 +3989,6 @@ dependencies = [
  "scenery_render_vello_cpu",
  "scenery_render_wgpu",
  "vello",
- "winit",
 ]
 
 [[package]]

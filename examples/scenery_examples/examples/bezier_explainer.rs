@@ -7,11 +7,10 @@ use motiongfx::prelude::{ease, ms, s};
 use scenery::{PlaybackMode, Window};
 use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
-    Circle, Color, CompiledScene, Handle, Line, Path, Point,
+    Circle, Color, CompiledScene, Handle, Line, Path, Point, Rect,
     Rectangle, Scene, Text,
 };
 use scenery_motiongfx::{Input, all, chain, computed, signal, wait};
-use vello::kurbo::Rect;
 
 const INK: Color = Color::from_rgb8(230, 235, 246);
 const MUTED: Color = Color::from_rgb8(146, 157, 184);

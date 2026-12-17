@@ -50,7 +50,7 @@ Each renderer builds its pipelines on the first frame that needs it:
 `scenery_render_wgpu`'s shape pipeline with `Backend::Wgpu` (and
 `vello_gpu`'s on its first path run), `vello_gpu`'s with
 `Backend::VelloGpu`, and classic Vello's compute pipelines
-(`vello::Renderer::new`) with `Backend::Vello` or a `VelloDemo`. The player
+(`vello::Renderer::new`) with `Backend::Vello`. The player
 builds them all with one `wgpu::PipelineCache`. It loads the cache from disk
 when the device opens and writes it back after a frame that built
 pipelines, only when it grew.
@@ -103,7 +103,7 @@ startup 355.5 ms: instance 107.9 ms, window 21.4 ms, device 212.8 ms, Vello pipe
 - **device:** finding an adapter, opening the device and making the surface,
   including any fallback to later backend groups.
 - **Vello pipelines:** `vello::Renderer::new`, during the first frame,
-  only with `Backend::Vello` or a `VelloDemo`. Before 2026-12-18 it was
+  only with `Backend::Vello`. Before 2026-12-18 it was
   made at startup for every backend.
 - **first frame:** drawing and presenting the first frame. With
   `Backend::Wgpu` this includes building `scenery_render_wgpu`'s pipelines,
@@ -141,8 +141,9 @@ directory's first launch, which filled it.
 After the window lifecycle was separated from Vello (classic Vello made
 only when a frame needs it), warm launches with `Backend::Wgpu`: `lissajous`
 351–376 ms, median 359; `sorting` 352–370, median 353. About 12–18 ms less,
-the classic Vello pipelines no longer built. A `VelloDemo` still builds them,
-in its first frame: 21–22 ms cold, 7–8 warm, as before.
+the classic Vello pipelines no longer built. `Backend::Vello` builds them in
+its first frame: 21–22 ms cold, 7–8 warm, measured with the `VelloDemo`
+examples since removed.
 
 ## Precompiling shaders and pipelines
 

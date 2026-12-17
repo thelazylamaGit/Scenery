@@ -27,12 +27,6 @@ pub(crate) struct PresentFrame<'a> {
     pub list: &'a DisplayList,
     /// Drawn over `list`: the playback controls.
     pub overlay: &'a DisplayList,
-    /// The frame drawn with Vello directly, when `scene_painted`;
-    /// otherwise scratch space for Vello to replay `list` into.
-    #[cfg(feature = "vello")]
-    pub scene: &'a mut vello::Scene,
-    #[cfg(feature = "vello")]
-    pub scene_painted: bool,
 }
 
 /// Draws frames on the GPU into a window's surface, with the backend each
@@ -53,8 +47,11 @@ pub(crate) struct GpuPresenter<'s> {
     pipeline_cache: Option<PipelineCache>,
     /// Whether pipelines were built since the cache was last stored.
     unstored: bool,
+    /// Classic Vello, and the scene it replays each frame into.
     #[cfg(feature = "vello")]
     vello: Option<vello::Renderer>,
+    #[cfg(feature = "vello")]
+    scene: vello::Scene,
     #[cfg(feature = "wgpu")]
     wgpu: Option<scenery_render_wgpu::Renderer>,
     #[cfg(feature = "vello_gpu")]
@@ -101,6 +98,8 @@ impl GpuPresenter<'_> {
             unstored: false,
             #[cfg(feature = "vello")]
             vello: None,
+            #[cfg(feature = "vello")]
+            scene: vello::Scene::new(),
             #[cfg(feature = "wgpu")]
             wgpu: None,
             #[cfg(feature = "vello_gpu")]
@@ -252,12 +251,13 @@ impl GpuPresenter<'_> {
             Drawer::Vello => {
                 use scenery_render_vello::Recorder;
 
-                if !frame.scene_painted {
-                    frame
-                        .list
-                        .replay(&mut Recorder::new(frame.scene));
-                }
-                frame.overlay.replay(&mut Recorder::new(frame.scene));
+                self.scene.reset();
+                frame
+                    .list
+                    .replay(&mut Recorder::new(&mut self.scene));
+                frame
+                    .overlay
+                    .replay(&mut Recorder::new(&mut self.scene));
                 let vello = match &mut self.vello {
                     Some(vello) => vello,
                     None => {
@@ -283,7 +283,7 @@ impl GpuPresenter<'_> {
                 vello.render_to_texture(
                     &gpu.device,
                     &gpu.queue,
-                    frame.scene,
+                    &self.scene,
                     &target.view,
                     &vello::RenderParams {
                         base_color: frame.background,
@@ -379,13 +379,8 @@ impl GpuPresenter<'_> {
     }
 }
 
-/// Which renderer draws `frame`: Vello for content drawn with Vello
-/// directly, otherwise the frame's backend.
+/// Which renderer draws `frame`: its backend's.
 fn drawer(frame: &PresentFrame<'_>) -> Drawer {
-    #[cfg(feature = "vello")]
-    if frame.scene_painted {
-        return Drawer::Vello;
-    }
     match frame.backend {
         #[cfg(feature = "vello")]
         Backend::Vello => Drawer::Vello,

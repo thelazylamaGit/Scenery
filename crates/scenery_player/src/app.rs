@@ -19,7 +19,7 @@ use crate::present::{GpuPresenter, PresentFrame};
 use crate::timing::StartupTiming;
 use crate::{Backend, Error, PlaybackConfig, PlaybackState};
 
-/// What a window shows: a movie, or a demo drawing with Vello itself.
+/// What a window shows: a movie, free of the window and presenter.
 pub(crate) trait Content {
     /// The window's title.
     fn title(&self) -> &str;
@@ -32,15 +32,6 @@ pub(crate) trait Content {
     fn size_changed(&mut self, size: Size);
     /// How long playback runs and what happens at the end.
     fn playback_config(&self) -> PlaybackConfig;
-    /// A window event the controls didn't use; `true` if it changed the
-    /// picture.
-    fn window_event(
-        &mut self,
-        _event: &WindowEvent,
-        _scale_factor: f64,
-    ) -> bool {
-        false
-    }
     /// Paints the frame for `playback.time` into `list`, already cleared.
     fn paint(
         &mut self,
@@ -48,18 +39,6 @@ pub(crate) trait Content {
         scale_factor: f64,
         playback: PlaybackState,
     );
-    /// Draws the frame into `scene`, already cleared, and returns `true`,
-    /// for content drawn with Vello directly; it's then not painted into
-    /// a list. The default draws nothing and returns `false`.
-    #[cfg(feature = "vello")]
-    fn paint_scene(
-        &mut self,
-        _scene: &mut vello::Scene,
-        _scale_factor: f64,
-        _playback: PlaybackState,
-    ) -> bool {
-        false
-    }
 }
 
 /// A window playing `content` with playback controls.
@@ -74,9 +53,6 @@ pub(crate) struct App<'s, C> {
     list: DisplayList,
     /// The playback controls, painted over `list`.
     overlay: DisplayList,
-    /// The frame of content drawn with Vello directly.
-    #[cfg(feature = "vello")]
-    scene: vello::Scene,
     pub(crate) controls: PlaybackControls,
     last_frame: Instant,
     /// Hidden behind other windows. Not every platform reports this.
@@ -117,8 +93,6 @@ impl<C: Content> App<'_, C> {
             window: WindowState::Suspended(None),
             list: DisplayList::new(),
             overlay: DisplayList::new(),
-            #[cfg(feature = "vello")]
-            scene: vello::Scene::new(),
             controls,
             last_frame: Instant::now(),
             occluded: false,
@@ -182,24 +156,7 @@ impl<C: Content> App<'_, C> {
         let playback = self.controls.clock.state();
 
         self.list.clear();
-        #[cfg(feature = "vello")]
-        let scene_painted = {
-            self.scene.reset();
-            self.content.paint_scene(
-                &mut self.scene,
-                scale_factor,
-                playback,
-            )
-        };
-        #[cfg(not(feature = "vello"))]
-        let scene_painted = false;
-        if !scene_painted {
-            self.content.paint(
-                &mut self.list,
-                scale_factor,
-                playback,
-            );
-        }
+        self.content.paint(&mut self.list, scale_factor, playback);
         self.overlay.clear();
         self.controls.draw(
             &mut self.overlay,
@@ -218,10 +175,6 @@ impl<C: Content> App<'_, C> {
                 backend: self.backend,
                 list: &self.list,
                 overlay: &self.overlay,
-                #[cfg(feature = "vello")]
-                scene: &mut self.scene,
-                #[cfg(feature = "vello")]
-                scene_painted,
             },
             self.startup.as_mut(),
         )?;
@@ -327,7 +280,7 @@ impl<C: Content> ApplicationHandler for App<'_, C> {
         if let WindowState::Active(window) = &self.window {
             let scale = window.scale_factor();
             let size = window.inner_size();
-            let consumed = self.controls.handle_event(
+            self.controls.handle_event(
                 &event,
                 scale,
                 Size::new(
@@ -335,9 +288,6 @@ impl<C: Content> ApplicationHandler for App<'_, C> {
                     f64::from(size.height) / scale,
                 ),
             );
-            if !consumed {
-                redraw = self.content.window_event(&event, scale);
-            }
         }
         // A seek, play/pause or loss of focus changes the picture.
         redraw |= self.controls.clock.state() != before;

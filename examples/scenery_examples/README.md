@@ -3,9 +3,7 @@
 `moving_square`, `insertion_sort`, `sorting`, `commit_graph`, `camera_zoom`, `zoom_path`, `sine_unit_circle`, `lissajous`, `simulations`
 and `bezier_explainer` / `radius_area` use the plain native
 authoring API: each builds a list of animations and passes it to
-`scene.compile`. The other comparison scenes retain the low-level MotionGfx API.
-`procedural_wave_low_level` is a custom `VelloDemo` host-extension reference
-using direct Vello drawing with no MotionGfx timeline or authoring API.
+`scene.compile`.
 All share the same play/pause and
 scrubbing controls from `scenery_player`:
 
@@ -16,10 +14,8 @@ scrubbing controls from `scenery_player`:
 | `chart_low_level` | A chart from its parts | A registered `ChartView` as the camera, a plot computed from its domains, `Axis::follow` ticks, `Plot::follow` line and area under the plot's clip, and a custom peak mark on the same plot; pans, zooms both axes and smooth-zooms the bare view |
 | `zoom_path` | D3's van Wijk–Nuij zoom | A shared computed `ZoomView` drives camera position and scale from one progress signal |
 | `lissajous` | Lissajous table | Procedural path construction, reactive reference dots, nested timing, one-time grid intro and a looping curve chapter |
-| `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
 | `insertion_sort` | Canvas Commons sorting | Procedural creation, nested position targets, moving text labels, discrete pass captions |
 | `sorting` | Sorting visualizer | Coloured bars; ten sorting algorithms run at build time, animating each compare, swap and buffer move as it happens; highlights return with `.back()` |
-| `insertion_sort_low_level` | Previous annotated version | Same sorting choreography using raw MotionGfx and Vello calls |
 | `commit_graph` | Canvas Commons commit graph | A reusable circle/ring component, path reveal, staggered back easing, ordinary ring scale/opacity tracks |
 | `moving_square` | Manim `MovingAround` | Typed property handles, sequential translation, fill interpolation, relative scale, and rotation |
 | `camera_zoom` | Manim-style `Zoom` | Parallel camera pan/zoom, a hold, and returning to the original view |
@@ -65,8 +61,7 @@ standard font; it loads no system fonts. Running highs are prepared once,
 and follow lowers to two timeline actions rather than one action per sample.
 
 With the `zgui` feature, the examples that open `Window` run in the
-[zgui editor](../../crates/zgui_editor/README.md) instead of the winit preview
-(the `VelloDemo` ones always use winit):
+[zgui editor](../../crates/zgui_editor/README.md) instead of the winit preview:
 
 ```sh
 cargo run -p scenery_examples --example sorting --features zgui
@@ -126,7 +121,6 @@ using typed rectangle/text handles and `all`:
 
 ```sh
 cargo run -p scenery_examples --example insertion_sort
-cargo run -p scenery_examples --example insertion_sort_low_level
 ```
 
 It uses `[5, 2, 8, 1, 6, 3]`, 64px-wide rounded bars, height `value * 36`,
@@ -151,9 +145,7 @@ The ordinary Rust sorting loop pushes one `all([..])` of bar moves per pass
 onto a list of steps, which is then compiled.
 The example contains only scene creation and choreography; reusable-crate tests
 cover nested properties, anchoring, text changes, rendering caches and seeking.
-Authored Text uses cached real-font shaping. The original annotated low-level
-version retains the legacy immediate lettering and remains as
-`insertion_sort_low_level` for comparisons.
+Authored Text uses cached real-font shaping.
 
 The **sorting** example shuffles `BAR_COUNT` (64) bars with a seeded
 generator, then sorts them with ten algorithms in turn (bubble, selection,
@@ -203,21 +195,6 @@ The `sorting` bench builds, samples and encodes the example:
 ./scripts/bench.ps1 -p scenery_examples --bench sorting -- --save-baseline before
 ```
 
-Run from the workspace root:
-
-```sh
-cargo run -p scenery_examples --example timeline_wave
-```
-
-The **timeline wave** is the small MotionGfx authoring reference. A single
-timeline grows the wave, animates phase/frequency/marker radius together,
-holds, reshapes it, moves it backward, and flattens it. Holds actually stop
-the wave because geometry reads sampled properties, not wall-clock time.
-Its path buffer and styles are created once, and geometry is only updated
-when the sampled time or viewport changes. It uses the existing MotionGfx
-API with no speculative wrappers or macros. The preview duration comes
-from the compiled timeline.
-
 For the larger mathematical explainer:
 
 ```sh
@@ -242,32 +219,6 @@ The shared Winit host provides these controls for **all** examples:
 After a manual seek, playback resumes forward. Losing window focus pauses
 the animation. The Bezier demo automatically reverses at the end;
 Lissajous plays its introduction once and then loops its curve chapter.
-
-The controls are independent of `motiongfx::Timeline`. Each demo receives
-a `PlaybackState` in `rebuild_scene` and uses its absolute `time`. A
-timeline demo calls `set_target_time(playback.time)`; a procedural demo
-can simply evaluate its own math at `playback.time.as_secs_f64()`.
-
-Override `VelloDemo::playback_config` to choose the preview duration and
-mode (`Once`, `Loop`, `PingPong`, or `LoopFrom`). The default is a 30-second
-preview that stops at the end. The range can be any useful test interval;
-it doesn't have to be a timeline's duration. The host reserves a separate
-control strip, so each demo's `size_changed` still describes its drawable
-area and doesn't need to know how the controls are laid out.
-
-For a low-level **custom host integration** using **no MotionGfx timeline**, run:
-
-```sh
-cargo run -p scenery_examples --example procedural_wave_low_level
-```
-
-This implements `VelloDemo` manually to demonstrate how custom drawing can use
-the shared preview controls. It is not the recommended scene-authoring pattern;
-use the authored examples for that, or `timeline_wave` for the orchestrated
-MotionGfx wave comparison. Its wave is a pure function of time, so scrubbing
-reconstructs the picture
-directly. Stateful simulations belong in `scene.simulate` instead, which runs
-them at compile so they can be scrubbed (see the `simulations` example).
 
 Read `examples/bezier_explainer.rs` in order: reusable grid construction,
 signals/computed geometry, object creation, then the timeline. It uses

@@ -1,5 +1,4 @@
-//! A tiny 5x7 pixel font drawn as vector squares, for the preview controls
-//! and the low-level examples. Letters show in uppercase; characters it
+//! A tiny 5x7 pixel font drawn as vector squares, for the preview controls. Letters show in uppercase; characters it
 //! doesn't have show as `?`. Scene `Text` uses real fonts instead.
 
 use kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
@@ -55,27 +54,6 @@ fn glyph(c: char) -> [u8; 7] {
         ':' => [0, 4, 4, 0, 4, 4, 0],
         _ => [14, 17, 1, 2, 4, 0, 4],
     }
-}
-
-/// Draw `text` into a Vello scene with its top-left corner at `origin`,
-/// each pixel `size` units square, in `ink`, transformed by `xf`.
-#[cfg(feature = "vello")]
-pub fn draw(
-    scene: &mut vello::Scene,
-    xf: Affine,
-    origin: Point,
-    text: &str,
-    ink: Color,
-    size: f64,
-) {
-    paint(
-        &mut scenery_render_vello::Recorder::new(scene),
-        xf,
-        origin,
-        text,
-        ink,
-        size,
-    );
 }
 
 /// Paint `text` into any [`Sink`], with its top-left corner at `origin`,

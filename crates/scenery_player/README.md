@@ -16,13 +16,11 @@ each built with the feature of the same name (all three by default).
 `scenery_render_wgpu`'s instanced pipeline and the rest with `vello_gpu`;
 `Backend::VelloGpu` draws everything with `vello_gpu`; `Backend::Vello`
 draws everything with classic Vello. Each renderer is made on the first
-frame that needs it. A build without `vello` leaves classic Vello out, and
-with it `VelloDemo`, `VelloWinitApp` and `labels::draw`.
+frame that needs it. A build without `vello` leaves classic Vello out.
 Which GPU backend opens (Vulkan first, then DX12, then GL), the Vulkan
 pipeline cache and the `SCENERY_STARTUP_TIMING` report are described,
 with how to change them, in [GPU.md](GPU.md).
-A custom `VelloDemo` draws into a `vello::Scene` in `rebuild_scene` and is
-drawn by classic Vello with either backend. Duration comes from the track,
+Duration comes from the track,
 including waits; the current preview requires a nonzero duration.
 
 The existing play/pause and scrub controls are shared with all examples:
@@ -41,9 +39,3 @@ sound itself (scheduling, voices, the device stream) lives in
 `scenery_audio`; this crate only connects its `Player` to the clock. Other hosts
 driving the same `Playback` clock (such as `zgui_editor`) use the public
 `audio::AudioSync` for the same behaviour.
-
-`VelloDemo` and `VelloWinitApp` remain available for custom immediate drawing
-and procedural demonstrations. Their playback clock is independent of an
-animation timeline. No editor or alternate timeline compiler is introduced.
-The legacy `labels::draw` helper is re-exported from the Vello crate's
-temporary lettering renderer; new authored scenes should use `Text` objects.

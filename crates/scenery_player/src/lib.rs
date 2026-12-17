@@ -29,9 +29,6 @@
 //! Window::new("Moving dot", (800.0, 450.0)).run(Dot)?;
 //! # Ok::<(), scenery_player::Error>(())
 //! ```
-//!
-//! For custom drawing with Vello and without a timeline, implement
-//! `VelloDemo` and run it with `VelloWinitApp` (feature `vello`).
 #![warn(missing_docs)]
 use std::error::Error as StdError;
 use std::fmt;
@@ -52,8 +49,6 @@ compile_error!(
 mod app;
 #[cfg(feature = "audio")]
 pub mod audio;
-#[cfg(feature = "vello")]
-mod demo;
 mod gpu;
 pub mod labels;
 pub mod playback;
@@ -61,8 +56,6 @@ mod present;
 mod timing;
 
 use app::{App, Content};
-#[cfg(feature = "vello")]
-pub use demo::{VelloDemo, VelloWinitApp};
 pub use gpu::PIPELINE_CACHE_VARIABLE;
 pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
