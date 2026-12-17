@@ -6,22 +6,20 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
+    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Stroke,
 };
-use peniko::{BlendMode, Color, Compose, Mix};
+use peniko::{BlendMode, Color, FontData};
 use vello_cpu::{
-    Pixmap, PixmapMut, RasterizerSettings, RenderContext,
-    ResetOptions, Resources, TargetInit,
+    CpuGlyphRunBackend, GlyphRunBuilder, PaintType, Pixmap,
+    PixmapMut, RasterizerSettings, RenderContext, ResetOptions,
+    Resources, TargetInit,
 };
 
 use scenery_render::{
-    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Mask, Paint, Shadow, Sink, StrokePaint,
+    ClipShape, Glyph, GlyphRun, Mask, Paint, Shadow, Sink,
+    StrokePaint,
 };
-
-/// Vello's tolerance for flattening curved shapes into path segments, used
-/// here too so both backends draw the same outlines.
-const SHAPE_TOLERANCE: f64 = 0.1;
+use scenery_render_vello_common::{Canvas, Context};
 
 /// Draws frames into pixel buffers on the CPU, with no GPU at all: paint a
 /// frame into it as a [`Sink`], then [`render`](Self::render) it.
@@ -53,14 +51,14 @@ const SHAPE_TOLERANCE: f64 = 0.1;
 /// ```
 #[derive(Debug)]
 pub struct Renderer {
+    canvas: Canvas<Cpu>,
+}
+
+/// `vello_cpu`'s render context and the glyph caches its glyph runs use.
+#[derive(Debug)]
+struct Cpu {
     context: RenderContext,
     resources: Resources,
-    /// Shapes that `vello_cpu` only takes as paths are built here, reusing
-    /// its allocation frame after frame.
-    path: BezPath,
-    /// The masks pushed and not yet popped, innermost last: a mask is
-    /// drawn after its content, when it's popped.
-    masks: Vec<(Affine, Mask)>,
 }
 
 impl Renderer {
@@ -68,40 +66,40 @@ impl Renderer {
     #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
-            context: RenderContext::new(width, height),
-            resources: Resources::new(),
-            path: BezPath::new(),
-            masks: Vec::new(),
+            canvas: Canvas::new(Cpu {
+                context: RenderContext::new(width, height),
+                resources: Resources::new(),
+            }),
         }
     }
 
     /// The frame's width in pixels.
     #[must_use]
     pub fn width(&self) -> u16 {
-        self.context.width()
+        self.canvas.context().context.width()
     }
 
     /// The frame's height in pixels.
     #[must_use]
     pub fn height(&self) -> u16 {
-        self.context.height()
+        self.canvas.context().context.height()
     }
 
     /// Forgets the painted frame, to paint the next one.
     pub fn reset(&mut self) {
-        self.context.reset();
-        self.masks.clear();
+        self.canvas.reset(|cpu| cpu.context.reset());
     }
 
     /// Forgets the painted frame and changes the frame size.
     pub fn resize(&mut self, width: u16, height: u16) {
         // Keeps the memory grown for earlier frames, as frames of the new
         // size are likely to need as much.
-        self.context.reset_with(ResetOptions {
-            size: Some((width, height)),
-            shrink: false,
+        self.canvas.reset(|cpu| {
+            cpu.context.reset_with(ResetOptions {
+                size: Some((width, height)),
+                shrink: false,
+            });
         });
-        self.masks.clear();
     }
 
     /// Draws the painted frame over `background` into `rgba`: premultiplied
@@ -119,10 +117,11 @@ impl Renderer {
                 usize::from(width) * usize::from(height) * 4
             )
         });
-        self.context.flush();
-        self.context.render_with(
+        let Cpu { context, resources } = self.canvas.context_mut();
+        context.flush();
+        context.render_with(
             target,
-            &mut self.resources,
+            resources,
             RasterizerSettings {
                 target_init: TargetInit::Clear(background),
                 ..RasterizerSettings::default()
@@ -136,65 +135,94 @@ impl Renderer {
         self.render(background, pixmap.data_as_u8_slice_mut());
         pixmap
     }
+}
 
-    /// Fills, then strokes, the path in `self.path`.
-    fn paint_path(&mut self, transform: Affine, paint: Paint<'_>) {
+impl Context for Cpu {
+    type GlyphBackend<'a> = CpuGlyphRunBackend<'a>;
+
+    fn set_transform(&mut self, transform: Affine) {
         self.context.set_transform(transform);
-        if let Some(fill) = paint.fill {
-            fill_with(&mut self.context, fill, |context| {
-                context.fill_path(&self.path);
-            });
-        }
-        if let Some(stroke) = paint.stroke {
-            self.set_stroke(stroke);
-            self.context.stroke_path(&self.path);
-        }
     }
 
-    fn set_stroke(&mut self, stroke: StrokePaint<'_>) {
-        self.context.set_paint(stroke.color);
-        self.context.set_stroke(stroke.style.clone());
+    fn set_paint(&mut self, paint: PaintType) {
+        self.context.set_paint(paint);
     }
 
-    /// Puts `rect`'s outline in `self.path`, replacing what it held.
-    fn build_rect(&mut self, rect: Rect) {
-        self.build_path(rect.path_elements(SHAPE_TOLERANCE));
+    fn set_paint_transform(&mut self, transform: Affine) {
+        self.context.set_paint_transform(transform);
     }
 
-    /// Puts `elements` in `self.path`, replacing what it held.
-    fn build_path(
+    fn reset_paint_transform(&mut self) {
+        self.context.reset_paint_transform();
+    }
+
+    fn set_stroke(&mut self, stroke: Stroke) {
+        self.context.set_stroke(stroke);
+    }
+
+    fn fill_path(&mut self, path: &BezPath) {
+        self.context.fill_path(path);
+    }
+
+    fn stroke_path(&mut self, path: &BezPath) {
+        self.context.stroke_path(path);
+    }
+
+    fn fill_rect(&mut self, rect: &Rect) {
+        self.context.fill_rect(rect);
+    }
+
+    fn stroke_rect(&mut self, rect: &Rect) {
+        self.context.stroke_rect(rect);
+    }
+
+    fn fill_blurred_rounded_rect_in(
         &mut self,
-        elements: impl IntoIterator<Item = PathEl>,
+        path: &BezPath,
+        rect: &Rect,
+        radius: f32,
+        std_dev: f32,
+        invert: bool,
     ) {
-        self.path.truncate(0);
-        self.path.extend(elements);
+        self.context.fill_blurred_rounded_rect_in(
+            path, rect, radius, std_dev, invert,
+        );
+    }
+
+    fn push_clip_path(&mut self, path: &BezPath) {
+        self.context.push_clip_path(path);
+    }
+
+    fn push_clip_rect(&mut self, rect: &Rect) {
+        self.context.push_clip_rect(rect);
+    }
+
+    fn pop_clip(&mut self) {
+        self.context.pop_clip();
+    }
+
+    fn push_layer(
+        &mut self,
+        clip: Option<&BezPath>,
+        blend: Option<BlendMode>,
+        opacity: Option<f32>,
+    ) {
+        self.context.push_layer(clip, blend, opacity, None, None);
+    }
+
+    fn pop_layer(&mut self) {
+        self.context.pop_layer();
+    }
+
+    fn glyph_run<'a>(
+        &'a mut self,
+        font: &FontData,
+    ) -> GlyphRunBuilder<'a> {
+        self.context.glyph_run(&mut self.resources, font)
     }
 }
 
-/// Runs `draw` with `fill` as the paint, leaving no paint transform
-/// behind for later items.
-fn fill_with(
-    context: &mut RenderContext,
-    fill: Fill<'_>,
-    draw: impl FnOnce(&mut RenderContext),
-) {
-    match fill {
-        Fill::Solid(color) => {
-            context.set_paint(color);
-            draw(context);
-        }
-        Fill::Gradient {
-            gradient,
-            transform: to_shape,
-        } => {
-            context.set_paint(gradient.clone());
-            context.set_paint_transform(to_shape);
-            draw(context);
-            context.reset_paint_transform();
-        }
-    }
-}
-
+/// Paints into the canvas, which draws with `vello_cpu`.
 impl Sink for Renderer {
     fn rect(
         &mut self,
@@ -202,23 +230,7 @@ impl Sink for Renderer {
         shape: RoundedRect,
         paint: Paint<'_>,
     ) {
-        if shape.radii().as_single_radius() == Some(0.0) {
-            // `vello_cpu`'s rectangle fast path, without building a path.
-            let rect = shape.rect();
-            self.context.set_transform(transform);
-            if let Some(fill) = paint.fill {
-                fill_with(&mut self.context, fill, |context| {
-                    context.fill_rect(&rect);
-                });
-            }
-            if let Some(stroke) = paint.stroke {
-                self.set_stroke(stroke);
-                self.context.stroke_rect(&rect);
-            }
-            return;
-        }
-        self.build_path(shape.path_elements(SHAPE_TOLERANCE));
-        self.paint_path(transform, paint);
+        self.canvas.rect(transform, shape, paint);
     }
 
     fn circle(
@@ -227,8 +239,7 @@ impl Sink for Renderer {
         shape: Circle,
         paint: Paint<'_>,
     ) {
-        self.build_path(shape.path_elements(SHAPE_TOLERANCE));
-        self.paint_path(transform, paint);
+        self.canvas.circle(transform, shape, paint);
     }
 
     fn segment(
@@ -237,14 +248,7 @@ impl Sink for Renderer {
         shape: Line,
         stroke: StrokePaint<'_>,
     ) {
-        self.build_path(shape.path_elements(SHAPE_TOLERANCE));
-        self.paint_path(
-            transform,
-            Paint {
-                fill: None,
-                stroke: Some(stroke),
-            },
-        );
+        self.canvas.segment(transform, shape, stroke);
     }
 
     fn outline(
@@ -253,8 +257,7 @@ impl Sink for Renderer {
         elements: &[PathEl],
         paint: Paint<'_>,
     ) {
-        self.build_path(elements.iter().copied());
-        self.paint_path(transform, paint);
+        self.canvas.outline(transform, elements, paint);
     }
 
     fn path(
@@ -263,16 +266,7 @@ impl Sink for Renderer {
         geometry: &Arc<BezPath>,
         paint: Paint<'_>,
     ) {
-        self.context.set_transform(transform);
-        if let Some(fill) = paint.fill {
-            fill_with(&mut self.context, fill, |context| {
-                context.fill_path(geometry);
-            });
-        }
-        if let Some(stroke) = paint.stroke {
-            self.set_stroke(stroke);
-            self.context.stroke_path(geometry);
-        }
+        self.canvas.path(transform, geometry, paint);
     }
 
     fn glyphs(
@@ -280,57 +274,7 @@ impl Sink for Renderer {
         run: GlyphRun<'_>,
         glyphs: impl Iterator<Item = Glyph> + Clone,
     ) {
-        if let GlyphStyle::Stroke(stroke) = run.style {
-            self.context.set_stroke(stroke.clone());
-        }
-        self.context.set_transform(run.transform);
-        // One colour and glyph transform per draw, so the run is drawn in
-        // stretches of glyphs that share both.
-        let mut rest = glyphs.peekable();
-        loop {
-            let stretch = rest.clone();
-            let Some(first) = rest.next() else { break };
-            let mut len = 1;
-            while rest
-                .next_if(|glyph| {
-                    glyph.color == first.color
-                        && glyph.transform == first.transform
-                })
-                .is_some()
-            {
-                len += 1;
-            }
-            self.context.set_paint(first.color);
-            let mut builder = self
-                .context
-                .glyph_run(&mut self.resources, run.font)
-                .font_size(run.font_size)
-                .normalized_coords(run.normalized_coords)
-                // Vello doesn't hint glyphs; matching it keeps both
-                // backends' text the same shape.
-                .hint(false);
-            // Unlike Vello, this applies the glyph transform in the run's
-            // space, after flipping the outline, so it is passed as is.
-            if first.transform != GlyphTransform::IDENTITY {
-                builder =
-                    builder.glyph_transform(first.transform.affine());
-            }
-            let glyphs =
-                stretch.take(len).map(|glyph| vello_cpu::Glyph {
-                    id: glyph.id,
-                    x: glyph.x,
-                    y: glyph.y,
-                });
-            // A glyph that fails to render (an unreadable outline) is
-            // skipped, as Vello's GPU renderer skips it; the rest of the
-            // run still draws.
-            let _skipped = match run.style {
-                GlyphStyle::Fill => builder.fill_glyphs(glyphs),
-                GlyphStyle::Stroke(_) => {
-                    builder.stroke_glyphs(glyphs)
-                }
-            };
-        }
+        self.canvas.glyphs(run, glyphs);
     }
 
     fn box_shadow(
@@ -339,155 +283,23 @@ impl Sink for Renderer {
         shape: RoundedRect,
         shadow: Shadow,
     ) {
-        let cast = shadow.cast(shape);
-        let inset = cast.inset;
-        self.context.set_transform(transform);
-        self.context.set_paint(cast.color);
-        if cast.std_dev == 0.0 {
-            // A hard shadow is its shape filled, clipped to its side of
-            // the box: inside, the box clips the area around the hole;
-            // outside, the area around the box clips the shape, unless
-            // the shape doesn't reach the box.
-            let cut_out = cast.cut_out();
-            let clipped = inset
-                || cast.shape.rect().overlaps(cast.caster.rect());
-            if inset {
-                self.build_path(
-                    cast.caster.path_elements(SHAPE_TOLERANCE),
-                );
-                self.context.push_clip_path(&self.path);
-                self.build_path(cut_out.elements().iter().copied());
-            } else {
-                if clipped {
-                    self.build_path(
-                        cut_out.elements().iter().copied(),
-                    );
-                    self.context.push_clip_path(&self.path);
-                }
-                self.build_path(
-                    cast.shape.path_elements(SHAPE_TOLERANCE),
-                );
-            }
-            self.context.fill_path(&self.path);
-            if clipped {
-                self.context.pop_clip();
-            }
-            return;
-        }
-        // `vello_cpu` inverts its blurred rectangle for inset shadows, so
-        // each piece is one draw with no layer.
-        for piece in cast.pieces() {
-            self.build_path(piece.area.elements().iter().copied());
-            self.context.fill_blurred_rounded_rect_in(
-                &self.path,
-                &piece.rect,
-                piece.radius as f32,
-                cast.std_dev as f32,
-                inset,
-            );
-        }
+        self.canvas.box_shadow(transform, shape, shadow);
     }
 
     fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {
-        // A clip rather than a clip layer: no layer to composite, and an
-        // axis-aligned rectangle takes `vello_cpu`'s fast path.
-        self.context.set_transform(transform);
-        match shape {
-            ClipShape::RoundedRect(rect)
-                if rect.radii().as_single_radius() == Some(0.0) =>
-            {
-                self.context.push_clip_rect(&rect.rect());
-            }
-            ClipShape::RoundedRect(rect) => {
-                self.build_path(rect.path_elements(SHAPE_TOLERANCE));
-                self.context.push_clip_path(&self.path);
-            }
-            ClipShape::Path(path) => {
-                self.context.push_clip_path(path)
-            }
-        }
+        self.canvas.push_clip(transform, shape);
     }
 
     fn pop_clip(&mut self) {
-        self.context.pop_clip();
+        self.canvas.pop_clip();
     }
 
     fn push_mask(&mut self, transform: Affine, mask: Mask) {
-        if mask.is_clip() {
-            self.push_clip(
-                transform,
-                ClipShape::RoundedRect(mask.edge()),
-            );
-        } else {
-            // A layer of its own, so the mask fades only its content and
-            // not what's under it. An inverted mask shows its content
-            // everywhere outside its bounds, so its layer is unbounded.
-            self.context.set_transform(transform);
-            let clip = if mask.inverted {
-                None
-            } else {
-                self.build_rect(mask.bounds());
-                Some(&self.path)
-            };
-            self.context.push_layer(
-                clip,
-                None,
-                Some(mask.opacity as f32),
-                None,
-                None,
-            );
-        }
-        self.masks.push((transform, mask));
+        self.canvas.push_mask(transform, mask);
     }
 
     fn pop_mask(&mut self) {
-        let Some((transform, mask)) = self.masks.pop() else {
-            return;
-        };
-        if mask.is_clip() {
-            self.context.pop_clip();
-            return;
-        }
-        // Multiplies the content by the mask's coverage, or by what it
-        // leaves when inverted.
-        let compose = if mask.inverted {
-            Compose::DestOut
-        } else {
-            Compose::DestIn
-        };
-        let reach = mask.layer_bounds(transform);
-        self.context.set_transform(transform);
-        self.build_rect(reach);
-        self.context.push_layer(
-            Some(&self.path),
-            Some(BlendMode::new(Mix::Normal, compose)),
-            None,
-            None,
-            None,
-        );
-        self.context.set_paint(Color::WHITE);
-        match mask.soft_edge() {
-            Some(soft) => {
-                self.context
-                    .set_transform(transform * soft.transform);
-                self.build_rect(soft.covering(reach));
-                self.context.fill_blurred_rounded_rect_in(
-                    &self.path,
-                    &soft.rect,
-                    soft.radius as f32,
-                    soft.std_dev as f32,
-                    false,
-                );
-            }
-            None => {
-                self.build_path(
-                    mask.edge().path_elements(SHAPE_TOLERANCE),
-                );
-                self.context.fill_path(&self.path);
-            }
-        }
-        self.context.pop_layer();
-        self.context.pop_layer();
+        self.canvas.pop_mask();
     }
 }
 
@@ -496,8 +308,8 @@ mod tests {
     use peniko::{Blob, FontData};
 
     use super::*;
-    use scenery_render::Feather;
     use scenery_render::test_util::{Glyphs, frame};
+    use scenery_render::{Feather, Fill, GlyphStyle, GlyphTransform};
 
     const BACKGROUND: [u8; 4] = [10, 20, 30, 255];
 

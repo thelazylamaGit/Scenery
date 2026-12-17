@@ -9,7 +9,9 @@ background into a premultiplied RGBA8 buffer (`width × height × 4` bytes).
 `reset` starts the next frame; the renderer keeps its buffers and glyph
 caches. Rectangles, circles and segments are built into one reused path at
 Vello's 0.1 tolerance, sharp rectangles take `vello_cpu`'s rectangle fast
-path, and glyph hinting is off to match Vello.
+path, and glyph hinting is off to match Vello: it draws through
+[`scenery_render_vello_common`](../scenery_render_vello_common/README.md)'s
+`Canvas`.
 
 ```rust
 use kurbo::{Affine, Rect};

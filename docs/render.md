@@ -29,7 +29,8 @@ in 7b can only come from the new pipelines.
 | --- | --- |
 | `scenery_render` | `Sink` and its paint types, `DisplayList` with its public read API (`items`, `Item::replay`); kurbo and peniko only. `test-util` exposes a frame for backend tests |
 | `scenery_render_vello` | `Recorder`: the sink writing into a `vello::Scene` |
-| `scenery_render_vello_cpu` | `Renderer`: the sink drawing with `vello_cpu` into RGBA pixels |
+| `scenery_render_vello_common` | `Canvas`: the sink for Vello's sparse-strip renderers, over the `Context` trait for the drawing API `vello_cpu` and `vello_gpu` share |
+| `scenery_render_vello_cpu` | `Renderer`: a `Canvas` drawing with `vello_cpu` into RGBA pixels |
 | `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else through a Vello renderer it is lent |
 | `scenery_2d` | `Painter`: paints a `World` into any sink, with the caches that needs (visible path ranges, triangle outlines); `scenery_motiongfx::canvas::Painter` updates a compiled scene's world and paints it |
 | hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`); the editor lends the renderer zgui's Vello renderer |
@@ -696,7 +697,7 @@ to +0.35% instructions against the commit before (see
 
 ## Vello GPU (2026-12-17)
 
-Status: in progress; step 1 done (2026-12-17). The wgpu backend draws
+Status: in progress; steps 1 and 2 done (2026-12-18). The wgpu backend draws
 its paths with `vello_gpu` straight into the frame instead of with
 classic Vello, and `vello_gpu` becomes a backend of its own. This
 removes the scratch texture and composite every Vello run over shapes
@@ -719,26 +720,36 @@ plan waited for:
   `set_paint_transform`, `set_stroke`, `fill_path`, `stroke_path`,
   `fill_rect`, `push_clip_path`, `push_clip_rect`, `pop_clip`,
   `push_layer`, `pop_layer`, `fill_blurred_rounded_rect_in`,
-  `glyph_run`), so the CPU backend's sink ports with few changes.
+  `glyph_run`). One sink can drive both.
 
 What it can't do: mask layers (`push_layer` with a `Mask`) and
 destructive per-draw blend modes panic. Neither is used here: our masks
 are layers composited with `DestIn`/`DestOut`, which it accepts. Upstream
 main has since replaced the stateful API with draw descriptors
-(`FillDraw`, `StrokeDraw`; unreleased), and both sinks will move to it.
+(`FillDraw`, `StrokeDraw`; unreleased), in both crates in the same change
+and with the same `vello_common::draw` types: the two are converging.
 
 **Decisions.**
 
-- **A sink per backend, not one shared.** `_vello_gpu` starts from a
-  copy of the CPU backend's sink rather than both sharing one generic
-  over the methods the two crates have in common. Sharing would save
-  about 300 lines but cost a crate, a public trait mirroring the
-  stateful API upstream main has already replaced, a wrapper and `Sink`
-  forwarding in each backend; `vello_gpu` already diverges (no mask
-  layers), and `against_vello.rs` holds the two to the same pixels
-  either way. anyrender and imaging keep their CPU and GPU sinks
-  separate too. A fix to shadows, masks or glyph stretches is made in
-  both; the shared tests catch one that isn't.
+- **One sink for both sparse-strip renderers.**
+  `scenery_render_vello_common` holds a `Context` trait for the drawing
+  methods `vello_cpu` and `vello_gpu` share, and `Canvas`, the `Sink`
+  over it; `_vello_cpu` and `_vello_gpu` each implement `Context` for a
+  wrapper of their renderer and glyph caches (the orphan rule forbids
+  implementing it on their types) and forward `Sink` to their `Canvas`.
+  Glyph runs go through glifo's `GlyphRunBuilder`, which both crates use
+  with their own backend. In lines it's about even with two copied sinks
+  (about 810 against 720 today, 670 against 720 once the descriptor API
+  shrinks the trait to about 8 methods), so lines don't decide it. What
+  does: the sink's logic (shadow cut-outs, mask layers, glyph stretches,
+  fast paths) is written once, and the `Sink` is set to grow (shapes,
+  opacity layers, images, drop shadows), which with copies is each
+  feature written twice and kept identical by hand. Upstream is making
+  the two crates' APIs more alike, not less. Where a backend does differ
+  (images reach the GPU differently), it's a `Context` method. anyrender
+  and imaging keep separate CPU and GPU sinks, but theirs differ in
+  structure already. The cost: a crate and a public trait, and about 160
+  lines of forwarding per backend.
 - **The wgpu backend uses `vello_gpu` only, so no rasteriser trait
   yet.** Classic Vello can't draw over the target; keeping it in the
   wgpu backend would keep the scratch texture, the composite pipeline
@@ -779,13 +790,18 @@ main has since replaced the stateful API with draw descriptors
    becomes `reset_with` (0.5's only breaking change we use). Pixels
    unchanged: the CPU tests and `against_vello.rs` pass as they are.
    Done (2026-12-17).
-2. `scenery_render_vello_gpu`: a sink into `vello_gpu::Scene`, copied
-   from the CPU backend's, and a `Renderer` drawing a display list into a
-   wgpu texture. Passes `against_vello.rs` against Vello CPU, each
-   difference a named tolerance.
-3. The overlay as a `DisplayList`, with the player's controls through the
+2. `scenery_render_vello_common`: the CPU backend's sink moves there as
+   `Canvas`, generic over `Context`; `_vello_cpu` keeps its `Renderer`
+   and pixmap. No behaviour change, and the CPU instruction count must
+   not move (`scripts/callgrind/vello_cpu`). Done (2026-12-18): painting
+   the test frame +0.009%, painting and rendering it +0.006%.
+3. `scenery_render_vello_gpu`: `Context` for `vello_gpu::Scene`, and a
+   `Renderer` drawing a display list into a wgpu texture. Passes
+   `against_vello.rs` against Vello CPU, each difference a named
+   tolerance.
+4. The overlay as a `DisplayList`, with the player's controls through the
    `Sink`. Frames unchanged.
-4. The wgpu backend draws path runs with `vello_gpu`: each into the
+5. The wgpu backend draws path runs with `vello_gpu`: each into the
    target with `SrcOver`, then submitted. Removed: the scratch texture,
    `CompositePipeline` and `composite.wgsl`, the Vello-only fallback
    (`SHAPES_PER_SCRATCH_RUN`, `Stats::scratch_runs` and `vello_only`),
@@ -793,16 +809,16 @@ main has since replaced the stateful API with draw descriptors
    commit before on scenes with no paths, a few runs and many runs (the
    sorting frame), CPU by instruction count and GPU frames with
    `benches/frames.rs`; it lands if no worse.
-5. Fork: one submit per frame (see "A submit per path run"). Measured
-   against step 4 on the many-run frame; kept and offered upstream if
+6. Fork: one submit per frame (see "A submit per path run"). Measured
+   against step 5 on the many-run frame; kept and offered upstream if
    faster.
-6. This section, the Crates table and 2b updated with what was measured.
+7. This section, the Crates table and 2b updated with what was measured.
 
 **Risks and open questions.**
 
 - **CPU cost.** `vello_gpu` makes strips on the CPU, which classic
   Vello does in compute shaders. Path-heavy scenes may cost more CPU
-  even as the composite goes. Step 4 measures it before the switch
+  even as the composite goes. Step 5 measures it before the switch
   lands; if it's worse, the fix is in `vello_gpu` or the scene, not a
   second rasteriser kept alongside.
 - **A submit per path run, because of glyphs.** `render` uploads a run's
@@ -814,8 +830,8 @@ main has since replaced the stateful API with draw descriptors
   buffer is re-uploaded only when the size changes, so an earlier run
   would read the atlas's). Atlas clears and pixmap uploads use
   `queue.write_texture`, which also runs ahead of recorded commands. So
-  step 4 submits each run before the next, as classic Vello's are today:
-  no worse than now. The fork's fix (step 5) records the atlas work into
+  step 5 submits each run before the next, as classic Vello's are today:
+  no worse than now. The fork's fix (step 6) records the atlas work into
   the caller's encoder: `render_to_atlas` without its own encoder and
   submit, and the two `write_texture` calls (`clear_atlas_region` in
   `render/wgpu/mod.rs`, `write_pixmap_to_atlas` in `atlas.rs`) through
@@ -839,7 +855,7 @@ main has since replaced the stateful API with draw descriptors
   each against the same renders submitted apart; and the error path.
   About 40 to 60 lines with the tests. Upstream may still decline it or
   want it shaped differently; if so, the fork keeps it only while it
-  measures faster, and step 4's submit per run remains the fallback.
+  measures faster, and step 5's submit per run remains the fallback.
 - **Alpha.** Both pipelines blend premultiplied, so the "background
   should be opaque" caveat (2b) may go; check with a transparent
   background before saying so.

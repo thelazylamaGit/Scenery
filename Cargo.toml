@@ -50,6 +50,7 @@ scenery_chart = { version = "0.1.0", path = "crates/scenery_chart" }
 scenery_audio = { version = "0.1.0", path = "crates/scenery_audio", default-features = false }
 scenery_render = { version = "0.1.0", path = "crates/scenery_render" }
 scenery_render_vello = { version = "0.1.0", path = "crates/scenery_render_vello" }
+scenery_render_vello_common = { version = "0.1.0", path = "crates/scenery_render_vello_common" }
 scenery_render_vello_cpu = { version = "0.1.0", path = "crates/scenery_render_vello_cpu" }
 scenery_render_wgpu = { version = "0.1.0", path = "crates/scenery_render_wgpu" }
 scenery_player = { version = "0.1.0", path = "crates/scenery_player" }

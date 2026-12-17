@@ -1,0 +1,16 @@
+[package]
+name = "scenery_render_vello_common"
+description = "Draws scenery_render frames with Vello's sparse-strip renderers (vello_cpu, vello_gpu)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scenery_render = { workspace = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+vello_common = { version = "0.5", default-features = false, features = ["std"] }
+glifo = { version = "0.6", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

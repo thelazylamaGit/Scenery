@@ -3784,12 +3784,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_render_vello_common"
+version = "0.1.0"
+dependencies = [
+ "glifo",
+ "kurbo",
+ "peniko",
+ "scenery_render",
+ "vello_common",
+]
+
+[[package]]
 name = "scenery_render_vello_cpu"
 version = "0.1.0"
 dependencies = [
  "kurbo",
  "peniko",
  "scenery_render",
+ "scenery_render_vello_common",
  "vello_cpu",
 ]
 

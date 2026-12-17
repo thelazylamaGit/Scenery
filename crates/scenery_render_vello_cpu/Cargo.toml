@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 scenery_render = { workspace = true }
+scenery_render_vello_common = { workspace = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 vello_cpu = { version = "0.5", default-features = false, features = ["std", "text", "u8_pipeline"] }

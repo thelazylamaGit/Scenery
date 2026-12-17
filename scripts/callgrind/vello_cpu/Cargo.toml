@@ -1,0 +1,17 @@
+[package]
+name = "callgrind-vello-cpu"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+peniko = { workspace = true, features = ["std"] }
+scenery_render = { workspace = true, features = ["test-util"] }
+scenery_render_vello_cpu = { workspace = true }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "vello_cpu"
+harness = false
