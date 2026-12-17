@@ -10,8 +10,8 @@ use kurbo::{
 };
 use peniko::{BlendMode, Color, Compose, Mix};
 use vello_cpu::{
-    Pixmap, PixmapMut, RasterizerSettings, RenderContext, Resources,
-    TargetInit,
+    Pixmap, PixmapMut, RasterizerSettings, RenderContext,
+    ResetOptions, Resources, TargetInit,
 };
 
 use scenery_render::{
@@ -95,7 +95,12 @@ impl Renderer {
 
     /// Forgets the painted frame and changes the frame size.
     pub fn resize(&mut self, width: u16, height: u16) {
-        self.context.reset_and_resize(width, height);
+        // Keeps the memory grown for earlier frames, as frames of the new
+        // size are likely to need as much.
+        self.context.reset_with(ResetOptions {
+            size: Some((width, height)),
+            shrink: false,
+        });
         self.masks.clear();
     }
 

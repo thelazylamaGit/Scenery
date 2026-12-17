@@ -696,11 +696,11 @@ to +0.35% instructions against the commit before (see
 
 ## Vello GPU (2026-12-17)
 
-Status: planned, not started. The wgpu backend draws its paths with
-`vello_gpu` straight into the frame instead of with classic Vello, and
-`vello_gpu` becomes a backend of its own. This removes the scratch
-texture and composite every Vello run over shapes costs today (2b), and
-is the "path rasteriser" of the Direction above.
+Status: in progress; step 1 done (2026-12-17). The wgpu backend draws
+its paths with `vello_gpu` straight into the frame instead of with
+classic Vello, and `vello_gpu` becomes a backend of its own. This
+removes the scratch texture and composite every Vello run over shapes
+costs today (2b), and is the "path rasteriser" of the Direction above.
 
 **What upstream has now.** Upstream renamed `vello_hybrid` to `vello_gpu`
 and moved classic Vello under `research/`. `vello_gpu` 0.5.0 (crates.io,
@@ -774,7 +774,7 @@ happens in one place.
 1. `vello_cpu` 0.4 → 0.5 in `scenery_render_vello_cpu`: `reset_and_resize`
    becomes `reset_with` (0.5's only breaking change we use). Pixels
    unchanged: the CPU tests and `against_vello.rs` pass as they are.
-   About 10 lines.
+   Done (2026-12-17).
 2. `scenery_render_vello_common`: the CPU backend's sink (about 360 of
    `lib.rs`'s 819 lines) moves there, generic over a trait for the
    shared drawing methods; `_vello_cpu` keeps its `Renderer` and pixmap.

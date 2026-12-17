@@ -9,7 +9,7 @@ license.workspace = true
 scenery_render = { workspace = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
-vello_cpu = { version = "0.4", default-features = false, features = ["std", "text", "u8_pipeline"] }
+vello_cpu = { version = "0.5", default-features = false, features = ["std", "text", "u8_pipeline"] }
 
 [dev-dependencies]
 scenery_render = { workspace = true, features = ["test-util"] }
