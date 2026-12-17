@@ -5,8 +5,6 @@
 use kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
 use peniko::Color;
 use scenery_render::{Paint, Sink};
-use scenery_render_vello::Recorder;
-use vello::Scene;
 
 /// Each byte is a row of five pixels, most significant visible bit first.
 fn glyph(c: char) -> [u8; 7] {
@@ -61,18 +59,27 @@ fn glyph(c: char) -> [u8; 7] {
 
 /// Draw `text` into a Vello scene with its top-left corner at `origin`,
 /// each pixel `size` units square, in `ink`, transformed by `xf`.
+#[cfg(feature = "vello")]
 pub fn draw(
-    scene: &mut Scene,
+    scene: &mut vello::Scene,
     xf: Affine,
     origin: Point,
     text: &str,
     ink: Color,
     size: f64,
 ) {
-    paint(&mut Recorder::new(scene), xf, origin, text, ink, size);
+    paint(
+        &mut scenery_render_vello::Recorder::new(scene),
+        xf,
+        origin,
+        text,
+        ink,
+        size,
+    );
 }
 
-/// Paint `text` into any [`Sink`], as [`draw`] does into a Vello scene.
+/// Paint `text` into any [`Sink`], with its top-left corner at `origin`,
+/// each pixel `size` units square, in `ink`, transformed by `xf`.
 pub fn paint(
     sink: &mut impl Sink,
     xf: Affine,

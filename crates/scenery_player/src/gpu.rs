@@ -1,11 +1,8 @@
-//! Which GPU backend the player opens, and the Vulkan pipeline cache it
-//! keeps between runs. The crate's `GPU.md` says why, with measurements,
-//! and how to change either.
+//! Which GPU backend the player opens, the device it opens on it, and the
+//! Vulkan pipeline cache it keeps between runs. The crate's `GPU.md` says
+//! why, with measurements, and how to change them.
 
 use std::path::PathBuf;
-
-use vello::util::{DeviceHandle, RenderContext};
-use vello::wgpu;
 
 /// The environment variable naming the pipeline cache's directory, or
 /// `off` to keep no cache.
@@ -33,22 +30,58 @@ pub(crate) fn backend_tiers() -> Vec<wgpu::Backends> {
         .collect()
 }
 
-/// A render context whose instance holds only `backends`, otherwise set
-/// up as Vello's [`RenderContext::new`] does.
-pub(crate) fn render_context(
-    backends: wgpu::Backends,
-) -> RenderContext {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+/// An instance holding only `backends`, with wgpu's flags and backend
+/// options from the environment (`WGPU_*`).
+pub(crate) fn instance(backends: wgpu::Backends) -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor {
         display: None,
         backends,
         flags: wgpu::InstanceFlags::from_build_config().with_env(),
         memory_budget_thresholds:
             wgpu::MemoryBudgetThresholds::default(),
         backend_options: wgpu::BackendOptions::from_env_or_default(),
-    });
-    RenderContext {
-        instance,
-        devices: Vec::new(),
+    })
+}
+
+/// The adapter frames are drawn on, and the device opened on it.
+pub(crate) struct Gpu {
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+impl Gpu {
+    /// Opens a device on the adapter `instance` offers for `surface`, or
+    /// the one `WGPU_ADAPTER_NAME` or `WGPU_POWER_PREF` asks for. `None`
+    /// if there's none, or it can't open a device.
+    pub(crate) fn open(
+        instance: &wgpu::Instance,
+        surface: &wgpu::Surface<'_>,
+    ) -> Option<Self> {
+        let adapter = pollster::block_on(
+            wgpu::util::initialize_adapter_from_env_or_default(
+                instance,
+                Some(surface),
+            ),
+        )
+        .ok()?;
+        // Optional: Vello clears textures with the first when it can, and
+        // the second keeps compiled pipelines between runs.
+        let wanted = wgpu::Features::CLEAR_TEXTURE
+            | wgpu::Features::PIPELINE_CACHE;
+        let (device, queue) = pollster::block_on(
+            adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("scenery_player"),
+                required_features: adapter.features() & wanted,
+                ..Default::default()
+            }),
+        )
+        .ok()?;
+        Some(Self {
+            adapter,
+            device,
+            queue,
+        })
     }
 }
 
@@ -67,16 +100,16 @@ pub(crate) struct PipelineCache {
 }
 
 impl PipelineCache {
-    /// The cache for `device`'s adapter, with what an earlier run stored.
-    pub(crate) fn load(device: &DeviceHandle) -> Self {
-        if !device
+    /// The cache for `gpu`'s adapter, with what an earlier run stored.
+    pub(crate) fn load(gpu: &Gpu) -> Self {
+        if !gpu
             .device
             .features()
             .contains(wgpu::Features::PIPELINE_CACHE)
         {
             return Self::default();
         }
-        let Some(path) = cache_path(device) else {
+        let Some(path) = cache_path(&gpu.adapter) else {
             return Self::default();
         };
         let data = std::fs::read(&path).ok();
@@ -86,7 +119,7 @@ impl PipelineCache {
         // and driver version first, and with `fallback` a blob the driver
         // rejects means an empty cache rather than an error.
         let cache = unsafe {
-            device.device.create_pipeline_cache(
+            gpu.device.create_pipeline_cache(
                 &wgpu::PipelineCacheDescriptor {
                     label: Some("scenery_player pipelines"),
                     data: data.as_deref(),
@@ -152,11 +185,11 @@ impl PipelineCache {
     }
 }
 
-/// Where `device`'s cache lives: a file named after the adapter, in the
+/// Where `adapter`'s cache lives: a file named after it, in the
 /// directory [`PIPELINE_CACHE_VARIABLE`] names or the user's cache
 /// directory. `None` when the cache is turned off, no directory is known
 /// or the adapter's backend keeps no cache.
-fn cache_path(device: &DeviceHandle) -> Option<PathBuf> {
+fn cache_path(adapter: &wgpu::Adapter) -> Option<PathBuf> {
     let directory = match std::env::var_os(PIPELINE_CACHE_VARIABLE) {
         Some(named) if named == "off" => return None,
         Some(named) => PathBuf::from(named),
@@ -164,8 +197,7 @@ fn cache_path(device: &DeviceHandle) -> Option<PathBuf> {
             user_cache_directory()?.join("scenery").join("pipelines")
         }
     };
-    let key =
-        wgpu::util::pipeline_cache_key(&device.adapter().get_info())?;
+    let key = wgpu::util::pipeline_cache_key(&adapter.get_info())?;
     Some(directory.join(key))
 }
 

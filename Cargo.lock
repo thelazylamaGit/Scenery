@@ -4028,8 +4028,10 @@ dependencies = [
  "scenery_audio",
  "scenery_render",
  "scenery_render_vello",
+ "scenery_render_vello_gpu",
  "scenery_render_wgpu",
  "vello",
+ "wgpu",
  "winit",
 ]
 

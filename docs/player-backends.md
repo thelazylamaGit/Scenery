@@ -107,7 +107,8 @@ behind a `vello` feature and keep drawing with Vello alone.
   presenter, every renderer made on the first frame needing it),
   `demo.rs` (`VelloDemo`, `VelloWinitApp`, whose unused `paint_list` was
   removed). Classic Vello is no longer built for `Backend::Wgpu`: warm
-  startup about 12–18 ms faster (GPU notes).
+  startup about 12–18 ms faster (GPU notes). The `vello` feature came with
+  part 2.
 - [ ] Draw the controls' label in a real font through `Sink::glyphs`,
   laid out with `scenery_text` (drawing-independent: parley, peniko,
   kurbo) and a bundled font, instead of the 5×7 pixel font, so it draws on
@@ -116,17 +117,25 @@ behind a `vello` feature and keep drawing with Vello alone.
 
 ### 2. GPU presenter without `vello::util`
 
-- [ ] Own device, adapter fallback and surface setup instead of
+- [x] Own device, adapter fallback and surface setup instead of
   `vello::util::RenderContext` and `RenderSurface`, and copy to the surface
   with wgpu's `TextureBlitter`. Preserve adapter fallback, resize and
-  resume handling, the pipeline cache and the startup report.
-- [ ] `vello_gpu`'s renderer is already made on the first frame with a
+  resume handling, the pipeline cache and the startup report. Done
+  (2026-12-18): `gpu::Gpu` and `present.rs`; classic Vello is optional
+  (the `vello` feature, with `VelloDemo`, `VelloWinitApp`, `labels::draw`
+  and `Backend::Vello`), and a player without it has no classic Vello in
+  its dependency tree.
+- [x] `vello_gpu`'s renderer is already made on the first frame with a
   path run. Measure that frame separately to catch a playback stall, and
   pass it the pipeline cache if `vello_gpu`'s settings allow
-  (`with_pipeline_cache`).
-
-- [ ] Add a `vello_gpu` feature and `Backend::VelloGpu`, drawing the whole
-  frame with `scenery_render_vello_gpu` through the same presenter.
+  (`with_pipeline_cache`). Done (2026-12-18): both renderers take the
+  cache (`scenery_render_vello_gpu::Renderer::new` gained a `cache`
+  argument); the first frame with text took 27 ms with an empty cache,
+  17 with a warm one, no stall.
+- [x] Add a `vello_gpu` feature and `Backend::VelloGpu`, drawing the whole
+  frame with `scenery_render_vello_gpu` through the same presenter. Done
+  (2026-12-18); features `wgpu`, `vello` and `vello_gpu`, all three by
+  default, at least one required.
 
 ### 3. CPU presenter
 

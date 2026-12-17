@@ -51,6 +51,7 @@ pub(crate) trait Content {
     /// Draws the frame into `scene`, already cleared, and returns `true`,
     /// for content drawn with Vello directly; it's then not painted into
     /// a list. The default draws nothing and returns `false`.
+    #[cfg(feature = "vello")]
     fn paint_scene(
         &mut self,
         _scene: &mut vello::Scene,
@@ -74,6 +75,7 @@ pub(crate) struct App<'s, C> {
     /// The playback controls, painted over `list`.
     overlay: DisplayList,
     /// The frame of content drawn with Vello directly.
+    #[cfg(feature = "vello")]
     scene: vello::Scene,
     pub(crate) controls: PlaybackControls,
     last_frame: Instant,
@@ -115,6 +117,7 @@ impl<C: Content> App<'_, C> {
             window: WindowState::Suspended(None),
             list: DisplayList::new(),
             overlay: DisplayList::new(),
+            #[cfg(feature = "vello")]
             scene: vello::Scene::new(),
             controls,
             last_frame: Instant::now(),
@@ -179,12 +182,17 @@ impl<C: Content> App<'_, C> {
         let playback = self.controls.clock.state();
 
         self.list.clear();
-        self.scene.reset();
-        let scene_painted = self.content.paint_scene(
-            &mut self.scene,
-            scale_factor,
-            playback,
-        );
+        #[cfg(feature = "vello")]
+        let scene_painted = {
+            self.scene.reset();
+            self.content.paint_scene(
+                &mut self.scene,
+                scale_factor,
+                playback,
+            )
+        };
+        #[cfg(not(feature = "vello"))]
+        let scene_painted = false;
         if !scene_painted {
             self.content.paint(
                 &mut self.list,
@@ -210,7 +218,9 @@ impl<C: Content> App<'_, C> {
                 backend: self.backend,
                 list: &self.list,
                 overlay: &self.overlay,
+                #[cfg(feature = "vello")]
                 scene: &mut self.scene,
+                #[cfg(feature = "vello")]
                 scene_painted,
             },
             self.startup.as_mut(),

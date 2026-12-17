@@ -14,8 +14,8 @@ use kurbo::{
 use peniko::{BlendMode, Color, FontData};
 use vello_gpu::{
     ClearSettings, GlyphRunBuilder, GpuGlyphRunBackend, PaintType,
-    RenderOptions, RenderTarget, RenderTargetConfig, ResetOptions,
-    Resources, Scene, TargetInit, TextureBindings,
+    RenderOptions, RenderSettings, RenderTarget, RenderTargetConfig,
+    ResetOptions, Resources, Scene, TargetInit, TextureBindings,
 };
 
 use scenery_render::{
@@ -46,7 +46,8 @@ pub use vello_gpu::RenderError;
 ///     view: &wgpu::TextureView,
 /// ) -> Result<(), scenery_render_vello_gpu::RenderError> {
 ///     let format = wgpu::TextureFormat::Rgba8Unorm;
-///     let mut renderer = Renderer::new(device, queue, format, 64, 48);
+///     let mut renderer =
+///         Renderer::new(device, queue, format, 64, 48, None);
 ///     renderer.rect(
 ///         Affine::IDENTITY,
 ///         Rect::new(8.0, 8.0, 32.0, 24.0).to_rounded_rect(4.0),
@@ -79,7 +80,11 @@ struct Gpu {
 
 impl Renderer {
     /// A renderer for frames `width` × `height` pixels, drawn into
-    /// textures of `format` on `device`.
+    /// textures of `format` on `device`, building its pipelines with
+    /// `cache` if given: the same [`wgpu::PipelineCache`] a host passes to
+    /// its other renderers, so one cache on disk holds all their
+    /// pipelines. A cache needs `wgpu::Features::PIPELINE_CACHE` on the
+    /// device.
     #[must_use]
     pub fn new(
         device: &wgpu::Device,
@@ -87,8 +92,13 @@ impl Renderer {
         format: wgpu::TextureFormat,
         width: u16,
         height: u16,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
-        let (renderer, resources) = vello_gpu::Renderer::new(
+        let mut settings = RenderSettings::default();
+        if let Some(cache) = cache {
+            settings = settings.with_pipeline_cache(cache.clone());
+        }
+        let (renderer, resources) = vello_gpu::Renderer::new_with(
             device,
             queue,
             &RenderTargetConfig {
@@ -96,6 +106,7 @@ impl Renderer {
                 width,
                 height,
             },
+            settings,
         );
         Self {
             canvas: Canvas::new(Gpu {

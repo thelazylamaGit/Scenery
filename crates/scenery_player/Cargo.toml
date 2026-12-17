@@ -1,22 +1,34 @@
 [package]
 name = "scenery_player"
-description = "A Winit window that plays Scenery movies with Vello, with playback controls."
+description = "A Winit window that plays Scenery movies with any scenery_render backend, with playback controls."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [features]
+default = ["wgpu", "vello", "vello_gpu"]
+# Each a `Backend` of the same name; at least one is needed.
+# Instanced shapes, and `vello_gpu` for the rest (`Backend::Wgpu`).
+wgpu = ["dep:scenery_render_wgpu"]
+# Classic Vello (`Backend::Vello`), and `VelloDemo` for drawing with it
+# directly.
+vello = ["dep:vello", "dep:scenery_render_vello"]
+# Everything with `vello_gpu` (`Backend::VelloGpu`).
+vello_gpu = ["dep:scenery_render_vello_gpu"]
 # Play a score (`Window::audio`) through the default output device.
 audio = ["dep:scenery_audio", "scenery_audio/cpal"]
 
 [dependencies]
 scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
-scenery_render_vello = { workspace = true }
-scenery_render_wgpu = { workspace = true }
+scenery_render_vello = { workspace = true, optional = true }
+scenery_render_vello_gpu = { workspace = true, optional = true }
+scenery_render_wgpu = { workspace = true, optional = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
-vello = { workspace = true }
+vello = { workspace = true, optional = true }
+# The renderers' version, with its default backends.
+wgpu = "30"
 winit = { workspace = true }
 pollster = { workspace = true }
 

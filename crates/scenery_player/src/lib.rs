@@ -31,7 +31,7 @@
 //! ```
 //!
 //! For custom drawing with Vello and without a timeline, implement
-//! [`VelloDemo`] and run it with [`VelloWinitApp`].
+//! `VelloDemo` and run it with `VelloWinitApp` (feature `vello`).
 #![warn(missing_docs)]
 use std::error::Error as StdError;
 use std::fmt;
@@ -40,9 +40,19 @@ use kurbo::Size;
 use peniko::Color;
 use scenery_render::{DisplayList, Movie, View};
 
+#[cfg(not(any(
+    feature = "wgpu",
+    feature = "vello",
+    feature = "vello_gpu"
+)))]
+compile_error!(
+    "scenery_player needs a backend: enable `wgpu`, `vello` or `vello_gpu`"
+);
+
 mod app;
 #[cfg(feature = "audio")]
 pub mod audio;
+#[cfg(feature = "vello")]
 mod demo;
 mod gpu;
 pub mod labels;
@@ -51,6 +61,7 @@ mod present;
 mod timing;
 
 use app::{App, Content};
+#[cfg(feature = "vello")]
 pub use demo::{VelloDemo, VelloWinitApp};
 pub use gpu::PIPELINE_CACHE_VARIABLE;
 pub use playback::{
@@ -120,7 +131,7 @@ impl Window {
         self
     }
 
-    /// Draw with `backend` (wgpu by default).
+    /// Draw with `backend` (see [`Backend::default`]).
     #[must_use]
     pub fn backend(mut self, backend: Backend) -> Self {
         self.backend = backend;
@@ -168,21 +179,55 @@ pub enum Error {
     EventLoop(winit::error::EventLoopError),
     /// The window couldn't be created.
     Window(winit::error::OsError),
-    /// Vello couldn't create the GPU surface or its renderer, or draw a
-    /// frame.
+    /// The window's GPU surface couldn't be created.
+    Surface(wgpu::CreateSurfaceError),
+    /// No GPU adapter could draw to the window, or none could open a
+    /// device.
+    NoDevice,
+    /// The window's surface offers neither `Rgba8Unorm` nor `Bgra8Unorm`,
+    /// the formats frames are copied to it in.
+    SurfaceFormat,
+    /// The window is wider or taller than the renderer can draw, in
+    /// physical pixels.
+    FrameTooLarge(u32, u32),
+    /// Classic Vello couldn't create its renderer or draw a frame.
+    #[cfg(feature = "vello")]
     Vello(vello::Error),
     /// The wgpu backend couldn't draw a frame.
+    #[cfg(feature = "wgpu")]
     Render(scenery_render_wgpu::Error),
+    /// `vello_gpu` couldn't draw a frame.
+    #[cfg(feature = "vello_gpu")]
+    VelloGpu(scenery_render_vello_gpu::RenderError),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::EventLoop(_) => "the window's event loop failed",
-            Self::Window(_) => "could not create the window",
-            Self::Vello(_) => "vello failed",
-            Self::Render(_) => "could not draw a frame",
-        })
+        match self {
+            Self::EventLoop(_) => {
+                f.write_str("the window's event loop failed")
+            }
+            Self::Window(_) => f.write_str("could not create the window"),
+            Self::Surface(_) => {
+                f.write_str("could not create the window's GPU surface")
+            }
+            Self::NoDevice => {
+                f.write_str("no GPU adapter can draw to the window")
+            }
+            Self::SurfaceFormat => f.write_str(
+                "the window's surface offers no RGBA8 or BGRA8 format",
+            ),
+            Self::FrameTooLarge(width, height) => write!(
+                f,
+                "the window, {width}x{height} pixels, is too large to draw"
+            ),
+            #[cfg(feature = "vello")]
+            Self::Vello(_) => f.write_str("vello failed"),
+            #[cfg(feature = "wgpu")]
+            Self::Render(_) => f.write_str("could not draw a frame"),
+            #[cfg(feature = "vello_gpu")]
+            Self::VelloGpu(_) => f.write_str("vello_gpu failed"),
+        }
     }
 }
 
@@ -191,8 +236,16 @@ impl StdError for Error {
         match self {
             Self::EventLoop(error) => Some(error),
             Self::Window(error) => Some(error),
+            Self::Surface(error) => Some(error),
+            Self::NoDevice
+            | Self::SurfaceFormat
+            | Self::FrameTooLarge(..) => None,
+            #[cfg(feature = "vello")]
             Self::Vello(error) => Some(error),
+            #[cfg(feature = "wgpu")]
             Self::Render(error) => Some(error),
+            #[cfg(feature = "vello_gpu")]
+            Self::VelloGpu(error) => Some(error),
         }
     }
 }
@@ -207,14 +260,27 @@ impl From<winit::error::OsError> for Error {
         Self::Window(error)
     }
 }
+impl From<wgpu::CreateSurfaceError> for Error {
+    fn from(error: wgpu::CreateSurfaceError) -> Self {
+        Self::Surface(error)
+    }
+}
+#[cfg(feature = "vello")]
 impl From<vello::Error> for Error {
     fn from(error: vello::Error) -> Self {
         Self::Vello(error)
     }
 }
+#[cfg(feature = "wgpu")]
 impl From<scenery_render_wgpu::Error> for Error {
     fn from(error: scenery_render_wgpu::Error) -> Self {
         Self::Render(error)
+    }
+}
+#[cfg(feature = "vello_gpu")]
+impl From<scenery_render_vello_gpu::RenderError> for Error {
+    fn from(error: scenery_render_vello_gpu::RenderError) -> Self {
+        Self::VelloGpu(error)
     }
 }
 
@@ -260,13 +326,34 @@ impl<M: Movie> Content for MovieContent<M> {
     }
 }
 
-/// Which renderer draws the preview.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Which `scenery_render` backend draws the preview. Each is there when
+/// its feature of the same name is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
-    /// Everything with classic Vello, in compute shaders.
-    Vello,
     /// Simple shapes with `scenery_render_wgpu`'s instanced pipeline,
     /// everything else with `vello_gpu`.
-    #[default]
+    #[cfg(feature = "wgpu")]
     Wgpu,
+    /// Everything with classic Vello, in compute shaders.
+    #[cfg(feature = "vello")]
+    Vello,
+    /// Everything with `vello_gpu`.
+    #[cfg(feature = "vello_gpu")]
+    VelloGpu,
+}
+
+impl Default for Backend {
+    /// The first built of `Wgpu`, `VelloGpu` and `Vello`.
+    fn default() -> Self {
+        #[cfg(feature = "wgpu")]
+        return Self::Wgpu;
+        #[cfg(all(not(feature = "wgpu"), feature = "vello_gpu"))]
+        return Self::VelloGpu;
+        #[cfg(all(
+            not(feature = "wgpu"),
+            not(feature = "vello_gpu"),
+            feature = "vello"
+        ))]
+        return Self::Vello;
+    }
 }

@@ -10,11 +10,14 @@ window and paints the movie at the clock's time into a display list each
 frame, with the controls in a second one, whatever draws them. Any animation system can supply the movie;
 MotionGfx scenes do through `scenery_motiongfx::canvas::PaintedScene`.
 
-Two backends draw the preview, chosen in code with `Window::backend`.
+Three backends draw the preview, chosen in code with `Window::backend`,
+each built with the feature of the same name (all three by default).
 `Backend::Wgpu` (the default) draws simple shapes with
 `scenery_render_wgpu`'s instanced pipeline and the rest with `vello_gpu`;
-`Backend::Vello` draws everything with classic Vello. Each renderer is made
-on the first frame that needs it.
+`Backend::VelloGpu` draws everything with `vello_gpu`; `Backend::Vello`
+draws everything with classic Vello. Each renderer is made on the first
+frame that needs it. A build without `vello` leaves classic Vello out, and
+with it `VelloDemo`, `VelloWinitApp` and `labels::draw`.
 Which GPU backend opens (Vulkan first, then DX12, then GL), the Vulkan
 pipeline cache and the `SCENERY_STARTUP_TIMING` report are described,
 with how to change them, in [GPU.md](GPU.md).

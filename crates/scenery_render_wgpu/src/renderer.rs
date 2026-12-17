@@ -95,6 +95,8 @@ pub struct Renderer {
     /// Draws the runs the shape pipeline can't; made for the first frame
     /// that has one, as it needs the queue and the frame size.
     paths: Option<scenery_render_vello_gpu::Renderer>,
+    /// The pipeline cache `paths` is built with.
+    cache: Option<wgpu::PipelineCache>,
     /// The target size the shape pipeline's uniform holds.
     uploaded_size: Option<(u32, u32)>,
 }
@@ -125,9 +127,10 @@ impl fmt::Debug for Renderer {
 }
 
 impl Renderer {
-    /// A renderer for `device`, building its shape pipeline with `cache`
-    /// if given: the same [`wgpu::PipelineCache`] a host passes to its
-    /// other renderers, so one cache on disk holds all their pipelines.
+    /// A renderer for `device`, building its pipelines, `vello_gpu`'s
+    /// included, with `cache` if given: the same [`wgpu::PipelineCache`] a
+    /// host passes to its other renderers, so one cache on disk holds all
+    /// their pipelines.
     #[must_use]
     pub fn new(
         device: &wgpu::Device,
@@ -139,6 +142,7 @@ impl Renderer {
             instances: None,
             tables: Tables::default(),
             paths: None,
+            cache: cache.cloned(),
             uploaded_size: None,
         }
     }
@@ -188,6 +192,7 @@ impl Renderer {
             instances,
             tables,
             paths,
+            cache,
             ..
         } = self;
         let mut draw =
@@ -209,7 +214,7 @@ impl Renderer {
                     );
                 }
                 Run::Vector(range) => {
-                    let paths = draw.paths(paths);
+                    let paths = draw.paths(paths, cache.as_ref());
                     replay(plan, frame.list, range.clone(), paths);
                     draw.vector(paths)?;
                 }
@@ -218,7 +223,7 @@ impl Renderer {
         if let Some(overlay) = frame.overlay
             && !overlay.is_empty()
         {
-            let paths = draw.paths(paths);
+            let paths = draw.paths(paths, cache.as_ref());
             overlay.replay(paths);
             draw.vector(paths)?;
         }
@@ -493,6 +498,7 @@ impl<'frame> Drawing<'frame> {
     fn paths<'slot>(
         &self,
         slot: &'slot mut Option<scenery_render_vello_gpu::Renderer>,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> &'slot mut scenery_render_vello_gpu::Renderer {
         let size = |pixels: u32| {
             u16::try_from(pixels).expect(
@@ -508,6 +514,7 @@ impl<'frame> Drawing<'frame> {
                 TARGET_FORMAT,
                 width,
                 height,
+                cache,
             )
         });
         if (paths.width(), paths.height()) == (width, height) {

@@ -146,8 +146,14 @@ fn ours(
     let texture = target(gpu);
     let view =
         texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut renderer =
-        Renderer::new(&gpu.device, &gpu.queue, FORMAT, WIDTH, HEIGHT);
+    let mut renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        FORMAT,
+        WIDTH,
+        HEIGHT,
+        None,
+    );
     paint(&mut renderer);
     let mut encoder = gpu.device.create_command_encoder(
         &wgpu::CommandEncoderDescriptor::default(),

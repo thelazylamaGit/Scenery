@@ -47,12 +47,13 @@ on setting up DX12 and GL, which then went unused.
 ## Pipeline cache (Vulkan only)
 
 Each renderer builds its pipelines on the first frame that needs it:
-`scenery_render_wgpu`'s shape pipeline with `Backend::Wgpu`, classic
-Vello's compute pipelines (`vello::Renderer::new`) with `Backend::Vello` or
-a `VelloDemo`. The player builds both with one `wgpu::PipelineCache`;
-`vello_gpu`'s pipelines, built when a frame first has a path run, don't use
-it yet. It loads the cache from disk when the device opens and writes it
-back after a frame that built pipelines, only when it grew.
+`scenery_render_wgpu`'s shape pipeline with `Backend::Wgpu` (and
+`vello_gpu`'s on its first path run), `vello_gpu`'s with
+`Backend::VelloGpu`, and classic Vello's compute pipelines
+(`vello::Renderer::new`) with `Backend::Vello` or a `VelloDemo`. The player
+builds them all with one `wgpu::PipelineCache`. It loads the cache from disk
+when the device opens and writes it back after a frame that built
+pipelines, only when it grew.
 wgpu supports this cache only on Vulkan; DX12 and the other backends ignore
 it.
 
@@ -106,7 +107,9 @@ startup 355.5 ms: instance 107.9 ms, window 21.4 ms, device 212.8 ms, Vello pipe
   made at startup for every backend.
 - **first frame:** drawing and presenting the first frame. With
   `Backend::Wgpu` this includes building `scenery_render_wgpu`'s pipelines,
-  and `vello_gpu`'s if the frame has text or other paths.
+  and `vello_gpu`'s if the frame has text or other paths: `lissajous`'s
+  first frame took 27 ms with an empty cache and 17 with a warm one
+  (single launches, 2026-12-18), after `vello_gpu` was given the cache.
 
 The clock starts when the app is created, after winit's event loop is made
 and just before it runs. So the line doesn't count process start, making the
