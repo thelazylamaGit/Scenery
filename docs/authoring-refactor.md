@@ -34,16 +34,16 @@ a style and then overriding its colour is useful. The [timing
 pilot](animation-typestate.md) addresses single-use animation settings
 such as duration. It does not track every property on an object.
 
-A future `outline(color, width)` extension could enforce single assignment
-if the underlying builder tracks both fields. Require both unset and return
-the builder with both set. Then neither `stroke` nor `stroke_width` is
-available, and setting either first rules out `outline`. A helper returning
-the unchanged builder type cannot enforce this. Before adopting such a rule,
-test style overrides, conditional construction, third-party helper signatures
-and compile time. Keep the rule confined to construction so a handle can
-still animate the same fields after insertion.
+Keep `stroke(color, width)` as shorthand for two independent inputs.
+A later object typestate experiment could mark both fields assigned. Leave
+style overrides available during the animation timing pilot.
 
 ## Implementation order
+
+Keep `scenery_2d` storage and MotionGfx evaluation unchanged. The immediate
+goal is a consistent property contract for typed animation callers. Shared
+stroke storage, property groups, new chart models and object typestate are
+outside this migration.
 
 ### 1. Establish the public extension contract
 
@@ -101,13 +101,6 @@ or derives. Check those separately if public macros or derives are added.
   access. Reuse the existing whole-size versus axis test in
   `canvas_rectangle.rs` and the facade overlap and meter tests.
   No new public API in this commit.
-- [ ] Add a second facade fixture for named series (1–2 files, about
-  100–200 lines). Use the public `Step`, `CompileContext::cache` and
-  `lower_prepared_change_with_return`. Verify repeated lookup, missing
-  names with caller location and a distinct return path. Record which
-  child-lowering operations still require private access. Add cloned
-  transition assertions when the factory lands in phase 6.
-
 Run these focused checks before and after each slice from the Scenery root.
 Import only the scenery facade in downstream tests.
 
@@ -131,22 +124,15 @@ cargo fmt -- --check
   dynamic `Property` and the MotionGfx evaluator intact. Update rustdoc and
   the extension guide in the same change. This is a public signature change.
 
-### 4. Share deferred resolution
-
-- [ ] Implement one deferred target against named series and text selection.
-  Preserve unused-query cost, equivalent-range identity, source locations
-  and signal sharing. Test missing targets and backward seeks.
-- [ ] Test reactive preparation independently. Require cycle and overlap
-  diagnostics before exposing deferred mapping or binding.
-
-### 5. Replace object! with properties!
+### 4. Replace object! with properties!
 
 - [ ] Implement the [explicit declaration syntax](authoring-extensions.md#one-declaration-per-target)
   with a downstream meter, circle and rectangle. One invocation per target.
   Generate uniform getters and single-input node setters. Keep the
   handwritten meter as a comparison.
-- [ ] Migrate stroke builders and callers together. Split colour and width,
-  preserve defaults and chart validation, and leave rendering APIs alone.
+- [ ] Repeat ordinary fields locally. Declare `stroke_color: Color => stroke`
+  and `stroke_width: f64`. Keep the two-argument `stroke` builder. Update
+  zero-argument getter calls. Use marker traits for gradients and shadows.
   Move generic access onto receiver traits. Verify the [builder and binding
   rules](authoring-extensions.md#uniform-access-and-the-breaking-changes)
   before exposing rectangle and line axis setters.
@@ -161,16 +147,7 @@ cargo fmt -- --check
   storage under a different key.
 
 
-### 6. Expose reusable animation construction
-
-- [ ] Use a cloned downstream transition and equation edits to test a
-  per-occurrence factory. Verify independent state, scoped timing, child
-  duration, caller diagnostics and custom replacement presets.
-- [ ] Validate prepared changes against chart follow, zoom and custom
-  return paths. Keep specialised grid and layout steps where needed.
-  Check headless frames and setup and sampling costs before broad adoption.
-
-### 7. Enforce field behaviour throughout animation construction
+### 5. Enforce field behaviour throughout animation construction
 
 - [ ] Carry a timing kind from field markers through targets and the
   [animation construction path](../crates/scenery_motiongfx/src/animate.rs).
@@ -187,7 +164,7 @@ cargo fmt -- --check
   downstream crate to implement a foreign trait for a foreign value type.
   Test a local field marker or newtype as the escape hatch.
 
-### 8. Prototype typed builders and composition together
+### 6. Prototype typed builders and composition together
 
 - [ ] Follow the [timing plan](animation-typestate.md). Pilot one continuous
   field, one discrete field, a selection, an equation edit and a group.
@@ -206,6 +183,16 @@ cargo fmt -- --check
   after the pilot. Include charts, layout, audio, signals, selection handles,
   examples, tests and docs. Document which APIs still accept finished
   animations and which return configurable builders.
+
+## Separate extension work after the timing pilot
+
+- [ ] Extract deferred target resolution from text selection with a minimal
+  downstream lookup test. Preserve cache identity, unused queries and errors.
+  Verify reactive preparation separately.
+- [ ] Test a per-use factory against cloned equation edits and a small
+  external preset. Verify timing scope and independent presentation state.
+- [ ] Use existing chart follow and zoom tests for prepared changes and
+  return paths. Keep specialised grid and layout steps where needed.
 
 ## Where a procedural macro might pay off
 

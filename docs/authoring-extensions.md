@@ -51,6 +51,13 @@ Rust code.
 The following is the intended syntax for the pilot. It is not shipped.
 
 ```rust,ignore
+impl Node2d for Rectangle {
+    type Kind = RectangleKind;
+}
+
+impl GradientFillable for Rectangle {}
+impl Shadowed for Rectangle {}
+
 properties!(Rectangle {
     size: Size,
     width: f64 => size.width,
@@ -58,7 +65,7 @@ properties!(Rectangle {
     anchor: Vec2,
     radius: f64,
     fill: Color,
-    stroke: Color,
+    stroke_color: Color => stroke,
     stroke_width: f64,
     #[discrete]
     line_cap: Cap,
@@ -66,6 +73,12 @@ properties!(Rectangle {
     line_join: Join,
 });
 ```
+
+Keep the current engine storage. Repeat fill, stroke colour, width, cap and
+join wherever those fields exist. Reserve empty opt-in traits for features
+that already share storage. Move the existing gradient methods into generic
+implementations for `T: GradientFillable`, following `Shadowed`. Keep
+indexed shadows and node gradients out of the ordinary field list.
 
 The header names the authoring type. For a node, obtain storage from
 `Node2d::Kind` via a local alias. Use `properties!(HandleName => Storage { ... });`
@@ -98,7 +111,7 @@ private expansion helpers where necessary. Generate each method once.
 | --- | --- |
 | `markers!`, `getter!`, `setter!` | Shared field expansion. Preserve concrete marker paths and the distinction between a fixed builder write and registering a reactive input. |
 | Generic fill and stroke access | Remove the overlapping generic inherent getters on `Handle<T>`. Express generic access through traits on handles, forwarding to the generated concrete getters. |
-| Stroke builder | Split `stroke(color, width)` into `stroke(color).stroke_width(width)`. Both inputs remain independently reactive on nodes. Keep cap and join discrete. |
+| Stroke builder | Keep `stroke(color, width)` as a helper composing `stroke_color(color).stroke_width(width)`. Both inputs remain independently reactive on nodes. Keep cap and join discrete. |
 | Gradient, shadow | Keep separate node storage and opt-in implementations. Test gradient clearing and indexed shadows. Neither is an ordinary field of the shape. |
 | `Transformable`, `Filled` | Keep public behaviour and defaults. Forward through the declared accessors without new supertraits. Retain node opacity outside `Transform`. |
 | `selection_fields!`, edit accessors | Reuse descriptor generation. Query registration and per-edit side lookup stay in their adapters. Keep the paths rooted in `TextSelection` and `Appearance` respectively. |
@@ -116,11 +129,11 @@ same receiver. Test direct access without importing a trait and generic
 access through the facade. A downstream field named `fill` gets no special
 behaviour from its spelling.
 
-Migrate the seven stroke-bearing node builders (circle, rectangle, line,
-chevron, triangle, path and text), grid and line-series builders, their
-callers, examples and docs. Keep width validation on specialised builders.
-Inspect each receiver before editing. Engine builders and renderer calls
-have independent contracts. Preserve defaults. A circle starts with a
+Rename the handle getter `stroke()` to `stroke_color()` and migrate those
+callers. Keep two-argument builder calls unchanged, including grid and line
+series. Test the shorthand against the two generated setters for both fixed
+and reactive inputs. The engine field stays named `stroke`.
+ Preserve defaults. A circle starts with a
 transparent stroke of width zero, a line with white of width one. Colour
 alone must never silently modify width.
 
@@ -225,19 +238,15 @@ child-lowering operations where a downstream example requires them.
 
 ## Downstream integration test and acceptance
 
-Extend [the facade fixture](../tests/extensions.rs) with a tiny model of named
-series. Reuse one series through two queries and give two occurrences of a
-cloned transition independent presentation state. Include a prepared zoom
-whose return differs from its forward path. First write down which operations
-the public API permits. `CompileContext::model_mut`, `cache`, `report` and
-prepared lowering are already public. `Animation::lower`, scoped timing
-internals and the sealed change builder currently limit composition. Record
-the exact missing operations before adding a public helper. Keep blocked
-cases as documented expectations until the corresponding slice compiles.
+Use the existing charts, equation edits and text selections as integration
+consumers. Add small cases to [the facade fixture](../tests/extensions.rs)
+for individual public helpers. No second chart model is needed. Keep the
+current specialised steps working through the timing pilot. Extract shared
+resolution and factory APIs separately once a consumer demonstrates the gap.
 
 Compare the same external code with a built-in consumer for each helper.
 Require forward, backward and repeated samples, caller locations, overlap
 errors and unchanged headless frames. Check direct target size, allocations,
 generated code and build costs. Measure setup and sampling separately using
 the [repository guidance](../AGENTS.md). Avoid new per-frame dispatch or
-allocation for direct fields. Defer typestate and derives until this works.
+allocation for direct fields.
