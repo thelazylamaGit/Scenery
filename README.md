@@ -73,7 +73,7 @@ independently or implement `scenery_render::Movie` to play your own animations
 in either the player or the editor.
 
 See the [engine architecture](docs/architecture.md) and
-[animation authoring guide](docs/authoring-architecture.md) for details.
+[animation authoring guide](docs/authoring-architecture.md) for details. See also the [extension guide](docs/extensions.md).
 
 ## Building
 

@@ -24,27 +24,43 @@ compile time and maintenance of new infrastructure in that assessment.
 
 ### 1. Establish the public extension contract
 
-- [ ] Build a small downstream fixture using only documented public imports.
+- [x] Build a small downstream fixture using only documented public imports.
   Start with an integration test. Use a separate consumer manifest when
   checking renamed dependencies, default features and optional derives.
   Record private APIs it would need, explicit generic arguments, conversions
   and lines of hand-written glue. Keep the fixture as a regression test.
-- [ ] Cover a reusable label-and-shape [component](../crates/scenery_motiongfx/src/canvas/component.rs)
+- [x] Cover a reusable label-and-shape [component](../crates/scenery_motiongfx/src/canvas/component.rs)
   exposing handles, a Pop-style extension trait on existing handles, and a
   replacement preset shared by `replace_with` and `replace_all_with`.
   Test a free function and a trait method. Compile with and without math.
-- [ ] Exercise a user-owned model and ID through [WorldObject](../crates/scenery_motiongfx/src/scene.rs),
+- [x] Exercise a user-owned model and ID through [WorldObject](../crates/scenery_motiongfx/src/scene.rs),
   [Field and Target](../crates/scenery_motiongfx/src/target.rs), a reactive
   binding and a custom [Step](../crates/scenery_motiongfx/src/animation.rs).
   Include a discrete number alongside a continuous number. Require useful
   diagnostics at the consumer's call site and direct seeks in both directions.
 
-Publish a short guide with three entry points. Start with functions and
+The [extension guide](extensions.md) covers three entry points. Start with functions and
 extension traits for animation libraries, use components for composite
 visuals, and use custom model storage and steps for specialised data.
 Keep low-level traits out of the everyday prelude unless method lookup
 requires them. Document what authors can implement, what Scenery implements
 for them and which invariants remain internal.
+
+#### Baseline at 9486423
+
+The [facade integration test](../tests/extensions.rs) passes with default
+features disabled both with and without math. The component and trait take
+about 25 lines together. The model, ID, two markers, typed constants and
+fallible step take about 60 lines. No private imports or explicit conversions
+are needed. Each target names four types once. The step converts its target
+with `.property()` and names the model in its context. The canvas prelude
+specialises Scene and Animation, so the custom model uses qualified names.
+The discrete choice still lives inside the marker's property constructor.
+
+The sibling scenery_animation manifest already tests the default player
+and editor with math and only scenery as a direct dependency. Its headless
+test paints a morph backwards. It does not exercise dependency renaming
+or derives. Check those separately if public macros or derives are added.
 
 ### 2. Remove repeated transform declarations in scenery_motiongfx
 
@@ -74,6 +90,28 @@ The same public operation currently has three access paths.
 Ship this as a behaviour-preserving change independently of timing. Avoid
 adding a public supertrait to `Transformable` just to share private code.
 That would impose a new obligation on every external implementation.
+
+#### First implementation slice
+
+- [x] Establish the edit baseline. The facade fixture rejects concurrent
+  position and x changes on the same incoming part. Its slide preset writes
+  x on opposite sides concurrently. Existing canvas_math tests check painted
+  frames and reuse, and canvas_text_selections covers deferred resolution.
+- [ ] Try shared relative paths first (roughly 3 files, 60–100 lines
+  changed across node.rs, math.rs and text.rs). Generate the five transform
+  paths from one list. Handle opacity separately in the expansion because
+  a node stores it outside Transform. Keep the existing marker modules,
+  selection docs and fill. Compare the result with the projection option
+  before adopting it.
+
+[PropertyKey](../crates/scenery_motiongfx/src/bindings.rs) compares subject,
+source type and field path. Adding Transform and f64 projections alongside
+the current Appearance access would allow distinct keys for the same write.
+A projection trial must replace the old route entirely and account for the
+public WorldObject implementation it removes. Relative paths preserve these
+keys and the current return types (Target, SelectionProperty and opaque
+Animate respectively). Keep the existing Transformable defaults and test
+mapping, binding, diagnostics and backward frame equality before merging.
 
 ### 3. Make field behaviour explicit in the type system
 
