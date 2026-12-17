@@ -4112,6 +4112,7 @@ dependencies = [
  "scenery_render_vello_cpu",
  "scenery_render_vello_gpu",
  "scenery_render_wgpu",
+ "scenery_text",
  "softbuffer",
  "vello",
  "wgpu",

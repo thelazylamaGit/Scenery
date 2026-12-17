@@ -25,6 +25,8 @@ audio = ["dep:scenery_audio", "scenery_audio/cpal"]
 [dependencies]
 scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
+# Lays out the controls' label in a bundled font.
+scenery_text = { workspace = true }
 scenery_render_vello = { workspace = true, optional = true }
 scenery_render_vello_cpu = { workspace = true, optional = true }
 scenery_render_vello_gpu = { workspace = true, optional = true }

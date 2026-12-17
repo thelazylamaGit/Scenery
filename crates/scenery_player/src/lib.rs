@@ -55,7 +55,6 @@ mod app;
 pub mod audio;
 #[cfg(gpu)]
 mod gpu;
-pub mod labels;
 pub mod playback;
 mod present;
 mod timing;

@@ -1,6 +1,6 @@
 # Renderer-independent playback
 
-**Status: in progress (revised 2026-12-18); parts 2 to 4 done.** The
+**Status: in progress (revised 2026-12-18); parts 1 to 4 done.** The
 [player](../crates/scenery_player/README.md) offers `Backend::Wgpu`
 (instanced shapes and `vello_gpu`, see [the renderer](render.md)),
 `Backend::VelloGpu` and `Backend::Vello` (classic Vello), all on the GPU.
@@ -126,10 +126,15 @@ demonstrated Vello rather than Scenery.
   removed). Classic Vello is no longer built for `Backend::Wgpu`: warm
   startup about 12–18 ms faster (GPU notes). The `vello` feature came with
   part 2.
-- [ ] Draw the controls' label in a real font through `Sink::glyphs`,
+- [x] Draw the controls' label in a real font through `Sink::glyphs`,
   laid out with `scenery_text` (drawing-independent: parley, peniko,
   kurbo) and a bundled font, instead of the 5×7 pixel font, so it draws on
-  every backend as text does, and remove the pixel font.
+  every backend as text does, and remove the pixel font. Done
+  (2026-12-18): Fira Sans at 13 px with tabular digits; the time readout
+  is laid out again only when its text changes, and the key hints once,
+  shown when they fit beside it rather than past a fixed width.
+  `labels.rs` is gone. Loading the bundled fonts adds a few milliseconds
+  to startup (CPU launches 36–43 ms, from 33–35).
 
 ### 2. GPU presenter without `vello::util`
 
@@ -218,7 +223,25 @@ demonstrated Vello rather than Scenery.
   `examples/scenery_bench`. A `vello_cpu` example run builds no wgpu or
   GPU Vello at all.
 
-### 5. Acceptance checks
+### 5. The editor on the CPU
+
+`zgui_editor` is GPU-only: zgui draws its interface with wgpu, and the
+preview draws with `scenery_render_wgpu` into a zgui surface. Building it
+with `vello_cpu` today still gives the editor on the GPU.
+
+- [ ] Give the editor a backend per feature, as the player has, with
+  `vello_cpu` drawing the whole window on the CPU and presenting through
+  softbuffer. zgui has no CPU renderer yet: its renderers are wgpu
+  ones (`zgui-render-wgpu`, and `zgui-render-vector-coverage` for GPUs
+  without compute shaders), but `zgui-render` is a renderer contract a
+  CPU one could implement, in the zgui fork. The preview would then draw
+  with `scenery_render_vello_cpu` into the same frame. Sized once that
+  contract has been read.
+- [ ] Share the player's presenter (`present.rs`) rather than copying it,
+  if both draw a frame the same way: the point at which it moves into its
+  own crate (`scenery_window`, see the design above).
+
+### 6. Acceptance checks
 
 - [ ] Inspect normal Cargo dependency trees. A `vello_cpu`-only player
   excludes wgpu, `vello_gpu` and classic Vello. A `wgpu`-only or

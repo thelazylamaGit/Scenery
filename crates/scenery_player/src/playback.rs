@@ -1,18 +1,22 @@
-//! The preview's clock and controls. Demos draw from
+//! The preview's clock and controls. Movies are painted at
 //! [`PlaybackState::time`], so seeking works as long as what they draw
 //! depends only on the time.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use kurbo::{
     Affine, BezPath, Circle, Line, Point, Rect, Size, Stroke,
 };
 use peniko::Color;
-use scenery_render::{Paint, Sink, StrokePaint};
+use scenery_render::{
+    Glyph, GlyphRun, GlyphStyle, Paint, Sink, StrokePaint,
+};
+use scenery_text::{
+    FontSystem, LayoutCache, LayoutStyle, PreparedText,
+};
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
-
-use crate::labels;
 
 /// What playback does when it reaches the end.
 #[derive(Clone, Copy, Debug, Default)]
@@ -178,6 +182,17 @@ pub(crate) struct PlaybackControls {
     pub clock: Playback,
     cursor: Option<Point>,
     dragging: bool,
+    /// The label's fonts, the bundled Fira Sans.
+    fonts: FontSystem,
+    /// The label's style: small, with digits of equal width so the time
+    /// doesn't jitter as it changes.
+    style: LayoutStyle,
+    /// The time readout, laid out again only when its text changes.
+    readout: LayoutCache,
+    /// The key hints after it, laid out once.
+    hints: LayoutCache,
+    /// The hints' text, made once so the cache sees the same `Arc`.
+    hints_text: Arc<str>,
 }
 
 impl PlaybackControls {
@@ -188,8 +203,21 @@ impl PlaybackControls {
             clock: Playback::new(config),
             cursor: None,
             dragging: false,
+            fonts: FontSystem::default(),
+            style: LayoutStyle {
+                size: 13.0,
+                tabular_numbers: true,
+                ..LayoutStyle::default()
+            },
+            readout: LayoutCache::default(),
+            hints: LayoutCache::default(),
+            hints_text: Self::HINTS.into(),
         }
     }
+
+    /// The key hints shown after the time, when they fit.
+    const HINTS: &str =
+        "Drag to seek · Space play/pause · Arrows step · Home/End";
 
     fn bar(size: Size) -> Line {
         let y = (size.height - 17.0).max(0.0);
@@ -292,7 +320,12 @@ impl PlaybackControls {
 
     /// Paints the controls along the bottom of a window `size` logical
     /// pixels big, `scale` physical pixels to the logical one.
-    pub fn draw(&self, sink: &mut impl Sink, scale: f64, size: Size) {
+    pub fn draw(
+        &mut self,
+        sink: &mut impl Sink,
+        scale: f64,
+        size: Size,
+    ) {
         let xf = Affine::scale(scale);
         let top = (size.height - Self::HEIGHT).max(0.0);
         let ink = Color::from_rgb8(146, 157, 184);
@@ -308,28 +341,32 @@ impl PlaybackControls {
             fill(Color::from_rgb8(17, 21, 34)),
         );
         let state = self.clock.state();
-        let text = if size.width >= 700.0 {
-            format!(
-                "{:.2} / {:.2} S  -  DRAG SEEK / SPACE PLAY-PAUSE / ARROWS / HOME-END{}",
-                state.time.as_secs_f64(),
-                state.duration.as_secs_f64(),
-                if state.reversing { " / REVERSE" } else { "" }
-            )
-        } else {
-            format!(
-                "{:.2} / {:.2} S",
-                state.time.as_secs_f64(),
-                state.duration.as_secs_f64()
-            )
-        };
-        labels::paint(
-            sink,
-            xf,
-            Point::new(60.0, top + 8.0),
-            &text,
-            ink,
-            1.3,
+        let readout: Arc<str> = format!(
+            "{:.2} / {:.2} s{}",
+            state.time.as_secs_f64(),
+            state.duration.as_secs_f64(),
+            if state.reversing { " · reversing" } else { "" }
+        )
+        .into();
+        let origin = Point::new(60.0, top + 6.0);
+        let readout =
+            self.readout.get(&mut self.fonts, &readout, &self.style);
+        paint_text(sink, xf, origin, readout, ink);
+        let hints_x = origin.x + readout.size.width + 20.0;
+        let hints = self.hints.get(
+            &mut self.fonts,
+            &self.hints_text,
+            &self.style,
         );
+        if hints_x + hints.size.width <= Self::bar(size).p1.x {
+            paint_text(
+                sink,
+                xf,
+                Point::new(hints_x, origin.y),
+                hints,
+                ink.multiply_alpha(0.7),
+            );
+        }
 
         if state.playing {
             for x in [19.0, 28.0] {
@@ -370,6 +407,31 @@ impl PlaybackControls {
             },
         );
         sink.circle(xf, Circle::new(handle, 6.0), fill(accent));
+    }
+}
+
+/// Paints laid-out `text` with its top-left corner at `origin`, in `color`.
+fn paint_text(
+    sink: &mut impl Sink,
+    xf: Affine,
+    origin: Point,
+    text: &PreparedText,
+    color: Color,
+) {
+    let transform = xf * Affine::translate(origin.to_vec2());
+    for run in &text.runs {
+        sink.glyphs(
+            GlyphRun {
+                transform,
+                font: &run.font,
+                font_size: run.font_size,
+                normalized_coords: &run.normalized_coords,
+                style: GlyphStyle::Fill,
+            },
+            run.glyphs.iter().map(|glyph| {
+                Glyph::new(glyph.id, glyph.x, glyph.y, color)
+            }),
+        );
     }
 }
 
