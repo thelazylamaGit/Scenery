@@ -736,14 +736,21 @@ happens in one place.
   named for the library they share (`scenery_render_vello_common`);
   `_vello_cpu` and `_vello_gpu` are thin over it. Glyph runs, whose
   builders differ in type, go through one trait method.
-- **The rasteriser trait lives in `scenery_render_wgpu`; each
-  implementation lives in its rasteriser's crate** (`_vello` for classic
-  Vello, `_vello_gpu`), so the wgpu backend depends on neither and hosts
-  pick one. It holds what the renderer needs from a rasteriser: a sink to
-  replay a run into (reset per run), drawing that run into the target
-  with the caller's encoder, and whether it can draw over the target.
-  Classic Vello can't, so the scratch texture and composite stay in the
-  wgpu backend for it, as does the Vello-only fallback, which only
+- **The rasteriser trait and both implementations live in
+  `scenery_render_wgpu`, and the trait is sealed.** The dependencies run
+  one way: the accelerating backend uses the complete ones (it already
+  depends on `_vello` for its `Recorder`, and adds `_vello_gpu` for its
+  sink), and no complete backend depends on it. Putting the
+  implementations in `_vello` and `_vello_gpu` would make standalone
+  backends depend on the wgpu backend. Sealing it (Rust API guidelines,
+  C-SEALED) keeps its shape private until a third rasteriser, our own,
+  needs it open; a public one would move to a small crate of its own,
+  as anyrender's is. The cost: the wgpu backend always builds both
+  rasterisers. The trait holds what the renderer needs from a
+  rasteriser: a sink to replay a run into (reset per run), drawing that
+  run into the target with the caller's encoder, and whether it can draw
+  over the target. Classic Vello can't, so the scratch texture and
+  composite stay for it, as does the Vello-only fallback, which only
   rasterisers that composite need.
 - **The overlay becomes a `DisplayList`.** `Frame::overlay` is a
   `vello::Scene` today, which ties hosts to classic Vello. The player's
@@ -770,30 +777,45 @@ happens in one place.
    each difference a named tolerance.
 4. The overlay as a `DisplayList`, with the player's controls through the
    `Sink`. Frames unchanged.
-5. The rasteriser trait in `scenery_render_wgpu`, with classic Vello as
-   its first implementation (in `_vello`): `Renderer` becomes generic,
-   behaviour unchanged, the scratch path used because it can't draw over.
-6. `vello_gpu` as the second implementation (in `_vello_gpu`): each path
-   run is drawn into the target with `SrcOver` and submitted, no scratch
-   texture or composite. Every run passes `against_vello.rs`.
-7. Hosts: the player's wgpu backend uses `vello_gpu`; `Backend::Vello`
-   stays the reference. The editor follows only if measured no worse.
-8. Costs: CPU by instruction count, GPU frames with `benches/frames.rs`,
+5. The sealed rasteriser trait, with classic Vello as its first
+   implementation: `Renderer` becomes generic, behaviour unchanged, the
+   scratch path used because it can't draw over.
+6. `vello_gpu` as the second implementation: each path run is drawn into
+   the target with `SrcOver` and submitted, no scratch texture or
+   composite. Every run passes `against_vello.rs`.
+7. Costs: CPU by instruction count, GPU frames with `benches/frames.rs`,
    on scenes with no paths, a few runs and many runs (the sorting frame),
    classic Vello against `vello_gpu`. Then this section, the Crates
    table and 2b are updated with what was measured.
+
+Hosts keep their rasteriser in this phase. The player becomes generic
+over `scenery_render`'s backends in a phase of its own, which is when it
+can choose `vello_gpu`; moving it from one backend to another first would
+be undone by that. The editor stays on the Vello zgui lends it.
 
 **Risks and open questions.**
 
 - **CPU cost.** `vello_gpu` makes strips on the CPU, which classic
   Vello does in compute shaders. Path-heavy scenes may cost more CPU
-  even as the composite goes; step 8 decides the player's default, and
-  either rasteriser stays a choice.
-- **A submit per path run.** `render` stages its data with
-  `queue.write_buffer`, so a second run can't be recorded before the
-  first is submitted. That's cheaper than a scratch run but not free; if
-  it shows up in step 8, staging through the encoder is a small change
-  to offer upstream.
+  even as the composite goes; step 7 measures it, and either rasteriser
+  stays a choice.
+- **A submit per path run, because of glyphs.** `render` uploads a run's
+  strips, paints and config through a `StagingBelt` into the caller's
+  encoder, in command order, so several runs could share one encoder.
+  New glyphs break that: `render_to_atlas` rasterises them with its own
+  encoder and submits at once, ahead of runs already recorded but not
+  submitted, and it writes the resources those runs share (the config
+  buffer is re-uploaded only when the size changes, so an earlier run
+  would read the atlas's). Atlas clears and pixmap uploads use
+  `queue.write_texture`, which also runs ahead of recorded commands. So
+  each run is submitted before the next, as classic Vello's are today:
+  no worse than now. The upstream fix is to record the atlas work into
+  the caller's encoder (`render_to_atlas` without its submit, and the
+  two `write_texture` calls through the staging belt it already has),
+  three call sites in `render/wgpu/mod.rs` and `atlas.rs`. It saves one
+  submit per path run after the first; whether that's worth offering is
+  for step 7's many-run frame to show, and two runs in one encoder with
+  new glyphs is its test.
 - **Alpha.** Both pipelines blend premultiplied, so the "background
   should be opaque" caveat (2b) may go for `vello_gpu`; check with a
   transparent background before saying so.
