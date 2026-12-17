@@ -85,6 +85,10 @@ prepare() {
 import os, re, sys
 path, repo = sys.argv[1], sys.argv[2]
 text = open(path).read()
+# The root package (the `scenery` facade) isn't copied, so the manifest
+# keeps only its workspace.
+text = text[text.index("[workspace]\n"):]
+text = re.sub(r"(?ms)^default-members = \[.*?\]\n", "", text, count=1)
 text = re.sub(r"(?ms)^members = \[.*?\]\n", 'members = ["crates/*", "bench"]\n', text, count=1)
 text = re.sub(r"(?ms)^exclude = \[.*?\]\n", "", text, count=1)
 text = re.sub(r'path = "(\.\./[^"]*)"',
