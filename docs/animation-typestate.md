@@ -12,8 +12,9 @@ Prototype **small typed wrappers for authoring**. Keep the existing animation
 tree behind them. Use inherent methods for single-use settings and a
 `Springable` trait where generic code needs to ask for spring support.
 Convert to one stored type when a group, a scene or a dynamic list accepts
-the animation. Prefer tuples for mixed lists and retain arrays and iterators
-for homogeneous lists. Offer an array macro only if tuples prove awkward.
+the animation. Prefer small declarative macros for mixed lists and retain
+arrays, iterators and ordinary vectors. The [authoring refactor](authoring-refactor.md)
+puts external consumer tests and property capabilities before this migration.
 
 Compare this with a second, smaller API that takes **one timing value at
 construction** and keeps mixed arrays. Decide after migrating real scenes
@@ -131,15 +132,16 @@ to a springable tween.
 
 ## Composition and third-party authors
 
-The proposed mixed composition uses ordinary functions.
+Use a conversion macro for mixed lists. Keep timing errors on the original
+expressions and convert each result once, in order.
 
 ```rust
-scene.compile((
+scene.compile(anims![
     wait(ms(300)),
     circle.fade_in().over(ms(500)),
     circle.scale().to(2.0).spring(spring),
     equation.morph_to(destination).over(ms(900)).back().over(ms(600)),
-))
+])
 ```
 
 Keep arrays, iterators and loops available.
@@ -148,27 +150,26 @@ Keep arrays, iterators and loops available.
 all([a.fade_in().over(ms(100)), b.fade_in().over(ms(250))])
 flow(ms(40), letters.iter().map(|letter| letter.fade_in()))
 
-let mut steps = Animations::new();
+let mut steps = Vec::new();
 for item in items {
-    steps.push(item.fade_in());
-    steps.push(wait(ms(50)));
+    steps.extend(anims![item.fade_in(), wait(ms(50))]);
 }
 scene.compile(steps)
 ```
 
 - Arrays and iterator items need one concrete type, even if every element
   implements `Into<Animation<M>>`. A conditional returning two different
-  stages needs the same treatment. For mixed arrays, test an optional
-  `anims![wait(ms(50)), dot.fade_in()]` that converts each expression
-  exactly once. A plain `Vec<Animation<M>>` would require explicit conversions
-  at mixed pushes. A small `Animations<M>` collector with generic `push`
-  avoids that repetition.
-- Apply one collection interface to `compile`, `try_compile`, `chain`,
-  `all`, `any` and `flow`. Use a distinct inferred dispatch parameter
-  for iterator inputs and each tuple arity. A blanket iterator impl and
-  tuple impls on the same untagged trait risk coherence conflicts. Test
-  empty inputs, nested groups, long tuples and inference with custom models.
+  stages needs explicit conversion inside each branch. For single mixed
+  pushes use a plain `Vec<Animation<M>>` and `.push(step.into())`.
+- Let `compile`, `try_compile`, `chain`, `all`, `any` and `flow` accept
+  `IntoIterator` with items convertible to the stored animation. Test
+  empty inputs, nested groups, long lists and inference with custom models.
   Keep group storage flat and stream top-level input into lowering.
+- Prototype `anims!` using a fully qualified conversion to the stored
+  animation. Forward `all!`, `chain!`, `any!` and `flow!` to their functions
+  only where useful. Test renamed dependencies, trailing commas and
+  rust-analyzer completion inside the macro. Defer tuple implementations
+  and a custom collection unless the pilot shows a concrete gap.
 - Prefer standard `From` conversions for local wrappers. Check inference
   before adding a new conversion trait. Third-party helpers should return
   a named open type like `Tween<M>` or `Group<M>` when callers may configure
@@ -221,7 +222,7 @@ composition remains possible by erasing completed descriptions. Adding
 capability traits improves generic extension points but does not itself
 make the runtime more dynamic.
 
-Marker fields occupy zero bytes. Generic wrappers and tuple impls can
+Marker fields occupy zero bytes. Generic wrappers and macro expansions can
 increase type checking, monomorphisation, binary size and rust-analyzer
 work. The aim is unchanged sampling and no extra per-action allocations.
 Measure before claiming either.

@@ -4,6 +4,9 @@ This note records the current native authoring work as of 2026-11-14. It is a
 handoff for contributors and coding agents, not a commitment to implement every
 future feature below. Update it alongside architectural changes.
 
+The [authoring refactor proposal](authoring-refactor.md) tracks planned
+changes to shared properties, third-party extensions and animation timing.
+
 ## Goal and scope
 
 The immediate goal is readable Rust animation code: explicitly create objects,
