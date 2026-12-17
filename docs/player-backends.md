@@ -1,22 +1,36 @@
 # Renderer-independent playback
 
-**Status: planned (revised 2026-12-18).** The
-[player](../crates/scenery_player/README.md) offers `Backend::Wgpu` (the
-default: instanced shapes and `vello_gpu`, see
-[the renderer](render.md)) and `Backend::Vello` (classic Vello alone).
-Both need a GPU, and the player builds against classic Vello either way:
-its device and surface setup comes from `vello::util`. The controls already
-paint through `scenery_render::Sink`. The
-[CPU renderer](../crates/scenery_render_vello_cpu/README.md) paints into
-memory, but the player can't present that buffer yet.
+**Status: in progress (revised 2026-12-18); parts 1 and 2 done.** The
+[player](../crates/scenery_player/README.md) offers `Backend::Wgpu`
+(instanced shapes and `vello_gpu`, see [the renderer](render.md)),
+`Backend::VelloGpu` and `Backend::Vello` (classic Vello), all on the GPU.
+The [CPU renderer](../crates/scenery_render_vello_cpu/README.md) paints
+into memory, and has only been used off screen so far (tests, headless
+PNGs, the callgrind harness): the player can't present its buffer yet.
 
-The goal: the same movie and controls on any compiled-in
-`scenery_render` backend, chosen when the window opens, including on the CPU with no GPU at all, so an
-example can be launched on a machine without one. Check items as they
+The goal: the same movie and controls with any `scenery_render` backend,
+including on the CPU with no GPU at all, so an example can be launched on
+a machine without one; and a build that holds only what its backend needs. Check items as they
 land and link the relevant tests or commits. Update the choices below when
 prototypes or measurements change them.
 
-## Proposed usage
+## Choosing a backend
+
+**Features choose the backend.** The player has one feature per
+`scenery_render` backend, each building that `Backend`: `wgpu` (the
+default feature), `vello`, `vello_gpu` and `vello_cpu`. A build holds only
+the backends it enables, so running an example on the CPU is a build
+choice:
+
+```sh
+cargo run --example lissajous --no-default-features --features vello_cpu
+```
+
+That build has no wgpu and no GPU Vello. With one backend built, it's the
+one used, with no code. When several are (enabled together, or through
+Cargo's feature unification when two crates in one build enable different
+ones), the first built of `Wgpu`, `VelloGpu`, `Vello` and `VelloCpu` is
+used, and `Window::backend` picks another of them in code:
 
 ```rust
 Window::new("My animation", (1280.0, 720.0))
@@ -24,19 +38,19 @@ Window::new("My animation", (1280.0, 720.0))
     .run(movie)
 ```
 
-Or, for any example with the backend compiled in, without editing it:
-`SCENERY_BACKEND=vello_cpu cargo run --example …` (`wgpu`, `vello`,
-`vello_gpu` or `vello_cpu`; the environment wins over `Window::backend`,
-and naming a backend that isn't compiled in is an error, not a silent
-fallback).
+There's no switch at run time (an earlier draft had `SCENERY_BACKEND`):
+renderers with several backends mostly choose by feature, and choosing at
+run time would mean building backends a program doesn't use. Comparing
+backends without a rebuild can come back as its own opt-in if it proves
+worth it.
 
-One choice per `scenery_render` backend:
+One `Backend` per `scenery_render` backend:
 
 | `Backend` | Painted into | Drawn by | Presented by |
 | --- | --- | --- | --- |
-| `Wgpu` (default) | `DisplayList` (controls as `Frame::overlay`) | `scenery_render_wgpu`: instanced shapes, `vello_gpu` for the rest | wgpu surface |
+| `Wgpu` | `DisplayList` (controls as `Frame::overlay`) | `scenery_render_wgpu`: instanced shapes, `vello_gpu` for the rest | wgpu surface |
 | `Vello` | `DisplayList`, replayed through `Recorder` | `scenery_render_vello`: classic Vello, compute shaders | wgpu surface |
-| `VelloGpu` (proposed) | `DisplayList`, replayed into the renderer | `scenery_render_vello_gpu`: everything with `vello_gpu` | wgpu surface |
+| `VelloGpu` | `DisplayList`, replayed into the renderer | `scenery_render_vello_gpu`: everything with `vello_gpu` | wgpu surface |
 | `VelloCpu` (proposed) | `DisplayList`, replayed into the renderer | `scenery_render_vello_cpu`: no GPU | softbuffer window buffer |
 
 ## Design
@@ -75,9 +89,13 @@ libraries (windowing and input) the plan lists. Build it as its own module
 in the player, free of movie and clock types, and move it into a crate
 (say `scenery_window`) when a second user needs it.
 
-**Low-level Vello drawing stays.** `VelloDemo`, `VelloWinitApp` and
-`labels::draw` (three examples draw straight into a `vello::Scene`) move
-behind a `vello` feature and keep drawing with Vello alone.
+**Low-level Vello drawing stays, apart.** `VelloDemo`, `VelloWinitApp` and
+`labels::draw` come with the `vello` feature and draw with Vello alone.
+The three examples written against them (`insertion_sort_low_level`,
+`procedural_wave_low_level`, `timeline_wave`) are Vello code, so they move
+to their own package, `examples/scenery_vello_examples`, which enables
+`vello`. Movie examples know no backend and stay in one package; their
+backend is a feature, not a copy of the package per backend.
 
 ## Implementation checklist
 
@@ -135,13 +153,18 @@ behind a `vello` feature and keep drawing with Vello alone.
 - [x] Add a `vello_gpu` feature and `Backend::VelloGpu`, drawing the whole
   frame with `scenery_render_vello_gpu` through the same presenter. Done
   (2026-12-18); features `wgpu`, `vello` and `vello_gpu`, all three by
-  default, at least one required.
+  default then, at least one required; part 3 makes `wgpu` alone the
+  default.
 
 ### 3. CPU presenter
 
 - [ ] Add a `vello_cpu` feature and `Backend::VelloCpu`, presenting with
-  softbuffer. A CPU launch skips wgpu initialization, adapter selection,
-  pipeline caches and every GPU renderer.
+  softbuffer (an optional dependency of the player, with that feature
+  only). A CPU launch skips wgpu initialization, adapter selection,
+  pipeline caches and every GPU renderer; a `vello_cpu`-only build has
+  none of them.
+- [ ] The player's default features become `wgpu` alone; what needs
+  another backend enables it.
 - [ ] Reset the renderer, replay the movie and controls at the same sampled
   time, render over the background into premultiplied RGBA8, convert and
   present. Verify channel order and row layout against softbuffer's
@@ -154,16 +177,21 @@ behind a `vello` feature and keep drawing with Vello alone.
   measuring its cost and deciding how a failed GPU launch is reported;
   explicit choices stay predictable.
 
-### 4. Selection and features
+### 4. Features and examples
 
-- [ ] `SCENERY_BACKEND` (`wgpu`, `vello`, `vello_gpu`, `vello_cpu`), over
-  `Window::backend`;
-  an unknown or not-compiled-in backend is an error naming the ones built.
-- [ ] Features in the [manifest](../crates/scenery_player/Cargo.toml):
-  `wgpu` (default), `vello`, `vello_gpu`, `vello_cpu`, `audio`. The default build is
-  unchanged; a single-backend build makes that backend the default.
-  Plumb them through the `scenery` facade and `scenery_examples`, so an
-  example can be built CPU-only.
+- [ ] Plumb the backend features through the `scenery` facade and
+  `scenery_examples`, so an example can be built with any one backend.
+- [ ] Move the three `VelloDemo` examples to
+  `examples/scenery_vello_examples`, which enables `vello`;
+  `scenery_examples` stops enabling it. `bezier_explainer` imports kurbo
+  directly instead of through `vello::kurbo`.
+- [ ] Later, optional: `scenery_examples` still uses Vello as a test and
+  bench reference (`support/fingerprint.rs` and `lissajous_tests.rs`
+  fingerprint a `vello::Scene`; the `sorting` bench compares with Vello
+  alone), and Cargo builds dev-dependencies when it runs an example.
+  Fingerprinting the `DisplayList` and moving the comparison into
+  `scenery_render_wgpu`'s benches would let the examples build without
+  Vello at all.
 
 ### 5. Acceptance checks
 
