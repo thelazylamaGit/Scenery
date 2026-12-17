@@ -699,11 +699,11 @@ to +0.35% instructions against the commit before (see
 
 ## Vello GPU (2026-12-17)
 
-Status: in progress; steps 1 to 5 done (2026-12-18). The wgpu backend
+Status: done (2026-12-18); step 6, the fork, declined. The wgpu backend
 draws its paths with `vello_gpu` straight into the frame instead of with
-classic Vello, and `vello_gpu` becomes a backend of its own. This removes
-the scratch texture and composite every Vello run over shapes costs today
-(2b), and is the "path rasteriser" of the Direction above.
+classic Vello, and `vello_gpu` is a backend of its own. This removed the
+scratch texture and composite every Vello run over shapes cost (2b), and
+is the "path rasteriser" of the Direction above.
 
 **What upstream has now.** Upstream renamed `vello_hybrid` to `vello_gpu`
 and moved classic Vello under `research/`. `vello_gpu` 0.5.0 (crates.io,
@@ -778,7 +778,8 @@ and with the same `vello_common::draw` types: the two are converging.
   strokes) paint through the `Sink` instead, which also lets the Vello
   and CPU backends draw them.
 - **Published crates first; a fork for small upstreamable fixes that
-  measure faster.** A Vello fork, checked out beside Scenery
+  measure faster.** None was needed (step 6 declined), so Scenery uses
+  the published crates. Had one been: a Vello fork, checked out beside Scenery
   (`../vello`), with a branch from `sparse-strips-v0.5.0` holding our
   fixes. Scenery patches every sparse-strips crate to it (`vello_common`,
   `vello_cpu`, `vello_gpu`, `glifo` through `[patch.crates-io]`), so
@@ -819,10 +820,11 @@ and with the same `vello_common::draw` types: the two are converging.
    instruction counts: callgrind can't drive a GPU). The bar, set after
    measuring: no worse on real scenes, with the cost on path-heavy ones
    written down. Done (2026-12-18); see "Measured" below.
-6. Fork: one submit per frame (see "A submit per path run"). Measured
-   against step 5 on the many-run frame; kept and offered upstream if
-   faster.
+6. Fork: one submit per frame (see "A submit per path run"). Declined
+   (2026-12-18): it saves too little, and upstream has since chosen the
+   submit-per-render contract; see that entry.
 7. This section, the Crates table and 2b updated with what was measured.
+   Done with step 5 (2026-12-18).
 
 **Measured** (step 5, 2026-12-18). RTX 3080, Vulkan, 1920×1080, release,
 pinned to the performance cores; before is the commit with classic Vello's
@@ -903,9 +905,29 @@ renderer, or strip caching or threads in `vello_gpu`.
   regardless. Tests: two renders in one encoder, the second rasterising
   new glyphs, and more renders than `max_entry_age` with eviction,
   each against the same renders submitted apart; and the error path.
-  About 40 to 60 lines with the tests. Upstream may still decline it or
-  want it shaped differently; if so, the fork keeps it only while it
-  measures faster, and step 5's submit per run remains the fallback.
+  About 40 to 60 lines with the tests, against 0.5.0.
+
+  Declined (2026-12-18), for three reasons. **Too little to gain:** an
+  extra submit after each run, added to step 5's renderer to measure
+  what the fix would save, cost about 5 µs a run on the 26-run gradients
+  frame (1.84 → 1.98 ms) and about 20 on the 50-layer frame (14.0 →
+  15.4 ms), nothing measurable on two runs, and real scenes have one or
+  two. **Upstream chose the contract:** open PRs on main build on
+  submitting before the next render. #2130 (`render_to_encoder` for
+  classic Vello) copies `vello_gpu`'s contract and says lifting it would
+  need deferring buffer reuse until the GPU is done and recording atlas
+  uploads in the encoder, adding that "nothing needs that yet". #2157
+  evicts cached glyphs under atlas pressure, clearing their slots ahead
+  of the next render, and asks for a submit before the next `render`.
+  **No longer small:** after #2157 the fix would also have to keep
+  every glyph a recorded but unsubmitted render draws from being
+  evicted, tracking renders in flight until the GPU finishes, in code
+  #2164 (WebGPU staging) is also changing. No upstream issue or PR
+  proposes the fix. Scenery meets the contract: it submits before each
+  `vello_gpu` run. Revisit if a real scene has dozens of path runs;
+  then the contribution is an issue giving the use case (several
+  renders sharing an encoder) and these costs, once #2157 and #2164
+  have settled.
 - **Alpha.** Both pipelines blend premultiplied, so the "background
   should be opaque" caveat (2b) may go; check with a transparent
   background before saying so.
@@ -927,12 +949,12 @@ renderer, or strip caching or threads in `vello_gpu`.
   instead of relying on concatenation. The WGSL files are kept
   import-shaped (shared types and helpers only in the prelude, kinds using
   only its names) so the move is mechanical.
-- **`vello_hybrid`**, now `vello_gpu`: planned, see "Vello GPU
+- **`vello_hybrid`**, now `vello_gpu`: done, see "Vello GPU
   (2026-12-17)".
 - **Caching unchanged path runs:** keep a run's strips while its items
   are unchanged, so static paths cost no CPU strip work. With `vello_gpu`
   that's where path-heavy frames spend their time (step 5 of "Vello
-  GPU"); it needs strip reuse in `vello_gpu` (upstream or the fork).
+  GPU"); it needs strip reuse in `vello_gpu`, offered upstream.
 - **Text:** layout and shaping stay on Parley. Rendering stays vector
   (Vello) by default, exact under any animation, with static runs cached.
   Distance-field (MSDF) glyphs as an instanced kind for heavy or many
