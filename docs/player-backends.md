@@ -1,14 +1,18 @@
 # Renderer-independent playback
 
-**Status: planned.** The [player](../crates/scenery_player/README.md)
-currently offers `Backend::Wgpu` and `Backend::Vello`. Both initialize
-Vello; the controls paint through `scenery_render::Sink`. The existing
+**Status: planned (revised 2026-12-18).** The
+[player](../crates/scenery_player/README.md) offers `Backend::Wgpu` (the
+default: instanced shapes and `vello_gpu`, see
+[the renderer](render.md)) and `Backend::Vello` (classic Vello alone).
+Both need a GPU, and the player builds against classic Vello either way:
+its device and surface setup comes from `vello::util`. The controls already
+paint through `scenery_render::Sink`. The
 [CPU renderer](../crates/scenery_render_vello_cpu/README.md) paints into
-memory, but the player cannot yet present that buffer.
+memory, but the player can't present that buffer yet.
 
-The goal is to run the same movie and controls with any enabled renderer.
-Start with a shapes-only movie. CPU playback and shared controls can ship
-independently of [native GPU text](text-animation.md). Check items as they
+The goal: the same movie and controls on any compiled-in backend, chosen
+when the window opens, including on the CPU with no GPU at all, so an
+example can be launched on a machine without one. Check items as they
 land and link the relevant tests or commits. Update the choices below when
 prototypes or measurements change them.
 
@@ -20,18 +24,56 @@ Window::new("My animation", (1280.0, 720.0))
     .run(movie)
 ```
 
-| Selection | Movie and controls | Presentation |
-| --- | --- | --- |
-| Wgpu (current default) | Scenery GPU pipelines with optional lazy Vello fallback | wgpu surface |
-| Vello | Vello GPU recorder | wgpu surface |
-| VelloCpu (proposed) | Scenery's Vello CPU sink | Software window buffer |
+Or, for any example with the backend compiled in, without editing it:
+`SCENERY_BACKEND=cpu cargo run --example …` (`wgpu`, `vello` or `cpu`;
+the environment wins over `Window::backend`, and naming a backend that
+isn't compiled in is an error, not a silent fallback).
 
-Keep one winit event loop, playback clock, input handler, audio sync and
-viewport calculation. Each backend owns its rendering resources and how
-it presents a frame. Match on the selected backend at the frame boundary
-and pass a concrete sink to [Movie::paint](../crates/scenery_render/src/movie.rs).
-The GPU planner needs a display list. CPU playback can paint directly into
-the reusable CPU renderer.
+| Selection | Painted into | Drawn by | Presented by |
+| --- | --- | --- | --- |
+| Wgpu (default) | `DisplayList` (controls as `Frame::overlay`) | `scenery_render_wgpu` | wgpu surface |
+| Vello | `DisplayList`, replayed through `Recorder` | classic Vello | wgpu surface |
+| VelloCpu (proposed) | `DisplayList`, replayed into the renderer | `scenery_render_vello_cpu` | softbuffer window buffer |
+
+## Design
+
+**Painting is the same for every backend; only presenting differs.** Each
+frame the player samples the movie once and paints it, and the controls,
+into display lists, whatever the backend. Its core (event loop, clock,
+input, audio sync, viewport, controls) never names a backend type. A
+private presenter turns the lists into pixels on the window:
+
+- **GPU presenter:** owns the wgpu instance, device, surface and pipeline
+  cache, and draws with `scenery_render_wgpu` or classic Vello into a
+  texture it copies to the surface.
+- **CPU presenter:** owns a softbuffer surface and a
+  `scenery_render_vello_cpu::Renderer`; replays the lists into it, renders
+  over the background, and converts premultiplied RGBA8 to softbuffer's
+  `0RGB` (the background is opaque, so the colour is already composited).
+
+Replaying a list into the CPU renderer or Vello costs one pass over its
+items, small against rasterising them, and keeps one paint path. A
+presenter needs no shared trait at two implementations; an `enum` matched
+at the frame boundary is enough.
+
+**Why the player, not `scenery_render`.** `scenery_render` depends only on
+kurbo and peniko, and its backends draw into what the caller gives them (a
+wgpu texture on the caller's device, pixels in memory). Making devices,
+windows and pixels reach a screen is windowing, which `scenery_render`
+would need winit, wgpu and softbuffer for, and which other hosts (the zgui
+editor draws into a zgui surface) do their own way.
+
+**Not the start of `scenery_ui`.** `scenery_ui` is the future retained UI
+framework ([the plan](scenery-plan.md)). What it, or another host, could
+share with the player is the presenter: a window that shows
+`scenery_render` frames with any backend, one of the policy-free shared
+libraries (windowing and input) the plan lists. Build it as its own module
+in the player, free of movie and clock types, and move it into a crate
+(say `scenery_window`) when a second user needs it.
+
+**Low-level Vello drawing stays.** `VelloDemo`, `VelloWinitApp` and
+`labels::draw` (three examples draw straight into a `vello::Scene`) move
+behind a `vello` feature and keep drawing with Vello alone.
 
 ## Implementation checklist
 
@@ -49,50 +91,65 @@ the reusable CPU renderer.
   `Frame::overlay`, a display list apart from the movie's, so their
   triangle and pixel-font label never change how the movie is drawn.
 - [ ] Separate the [window lifecycle](../crates/scenery_player/src/lib.rs)
-  from Vello-specific types. Pick the backend before creating any GPU
-  instance. Keep custom `VelloDemo` and `VelloWinitApp` support behind the
-  Vello feature for callers that draw directly into a Vello scene.
+  from Vello-specific types: the movie path paints into display lists for
+  every backend, and the presenter is chosen before any GPU instance is
+  created. `VelloDemo` and `VelloWinitApp` move behind the `vello`
+  feature. kurbo and peniko are depended on directly rather than through
+  `vello::`.
 
-### 2. CPU playback
+### 2. GPU presenter without `vello::util`
 
-- [ ] Add a CPU feature and `Backend::VelloCpu`. Evaluate softbuffer with
-  winit for presentation. A CPU-only launch must skip wgpu initialization,
-  adapter selection, GPU pipeline caches and the GPU Vello renderer.
-- [ ] Reset the CPU sink, paint the movie and controls at the same sampled
-  time, render over the background into premultiplied RGBA8, then present.
-  Verify channel order, alpha compositing and row layout against the chosen
-  window format. Reuse buffers and glyph caches between frames.
+- [ ] Own device, adapter fallback and surface setup instead of
+  `vello::util::RenderContext` and `RenderSurface`, and copy to the surface
+  with wgpu's `TextureBlitter`. Preserve adapter fallback, resize and
+  resume handling, the pipeline cache and the startup report.
+- [ ] `vello_gpu`'s renderer is already made on the first frame with a
+  path run. Measure that frame separately to catch a playback stall, and
+  pass it the pipeline cache if `vello_gpu`'s settings allow
+  (`with_pipeline_cache`).
+
+### 3. CPU presenter
+
+- [ ] Add a `cpu` feature and `Backend::VelloCpu`, presenting with
+  softbuffer. A CPU launch skips wgpu initialization, adapter selection,
+  pipeline caches and every GPU renderer.
+- [ ] Reset the renderer, replay the movie and controls at the same sampled
+  time, render over the background into premultiplied RGBA8, convert and
+  present. Verify channel order and row layout against softbuffer's
+  format. Reuse buffers and glyph caches between frames.
 - [ ] Handle zero-size windows, resize, DPI changes and suspend/resume.
-  Surface presentation errors to the caller. Keep explicit backend choices
-  predictable. Consider automatic CPU fallback separately after measuring
-  its costs and defining how to report a failed GPU launch.
+  Surface presentation errors to the caller.
+- [ ] Measure frame time at 1280×720 and 1920×1080 on the examples; if
+  heavy scenes miss 60 fps, measure vello_cpu's `multithreading` feature.
+- [ ] Consider automatic CPU fallback when no adapter is found only after
+  measuring its cost and deciding how a failed GPU launch is reported;
+  explicit choices stay predictable.
 
-### 3. Independent GPU startup
+### 4. Selection and features
 
-- [ ] Move wgpu device, surface and presentation setup into the GPU path.
-  Preserve adapter fallback, resize and resume handling, pipeline caching
-  and startup reporting. Share this setup between GPU backends.
-- [ ] Coordinate with the native entry point and optional Vello dependency
-  in [the renderer plan](text-animation.md). With fallback enabled, create
-  Vello only on the first frame that needs it. Measure that frame separately
-  to catch a playback stall. Without fallback, report unsupported content.
-- [ ] Feature-gate backend dependencies in the [manifest](../crates/scenery_player/Cargo.toml).
-  Preserve the existing default configuration. Make the sole compiled
-  backend the default for single-backend builds.
+- [ ] `SCENERY_BACKEND` (`wgpu`, `vello`, `cpu`), over `Window::backend`;
+  an unknown or not-compiled-in backend is an error naming the ones built.
+- [ ] Features in the [manifest](../crates/scenery_player/Cargo.toml):
+  `wgpu` (default), `vello`, `cpu`, `audio`. The default build is
+  unchanged; a single-backend build makes that backend the default.
+  Plumb them through the `scenery` facade and `scenery_examples`, so an
+  example can be built CPU-only.
 
-### 4. Acceptance checks
+### 5. Acceptance checks
 
 - [ ] Inspect normal Cargo dependency trees. A CPU-only player excludes
-  wgpu and GPU Vello. A native-only wgpu player excludes Vello. Check
-  default, single-backend and combined builds with audio enabled and disabled.
+  wgpu, `vello_gpu` and classic Vello. A wgpu-only player excludes classic
+  Vello (`vello_gpu` is part of the wgpu backend). Check default,
+  single-backend and combined builds with audio enabled and disabled.
 - [ ] Run the same movie on each backend. Verify play/pause, drag seeking,
   keyboard stepping, looping, resizing, display scaling, resume and audio
   sync. Compare the controls and movie at fixed timestamps. Record which
   window and audio checks were actually performed.
-- [ ] Confirm zero Vello GPU initialization or fallback draws for a native
-  shapes-only movie with controls visible, including while paused. Repeat
-  with text once native glyph support lands. Exercise CPU text independently.
+- [ ] Confirm no `vello_gpu` renderer is made for a shapes-only movie
+  with controls visible on the wgpu backend, including while paused
+  (the controls' label is a path today, so this needs it as shapes or
+  glyphs first, or is recorded as a known exception).
 - [ ] Repeat the baseline and report results in the GPU notes, including
-  first-use fallback latency. Report CPU startup separately. Document the
-  supported feature combinations and backend selection in the player README.
-  Treat faster startup as a hypothesis until measured.
+  the first path-run frame. Report CPU startup separately. Document the
+  supported feature combinations and backend selection in the player
+  README. Treat faster startup as a hypothesis until measured.
