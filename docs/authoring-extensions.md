@@ -53,18 +53,12 @@ The following is the intended syntax for the pilot. It is not shipped.
 ```rust,ignore
 properties!(Rectangle {
     size: Size,
-    #[getter]
     width: f64 => size.width,
-    #[getter]
     height: f64 => size.height,
     anchor: Vec2,
     radius: f64,
-    #[canvas(existing_getter)]
     fill: Color,
-    #[canvas(existing_getter)]
-    #[getter]
     stroke: Color,
-    #[canvas(existing_getter)]
     stroke_width: f64,
     #[discrete]
     line_cap: Cap,
@@ -85,8 +79,9 @@ able to use the explicit form on a local handle without depending on canvas.
 - Unannotated fields use the continuous constructor. `#[discrete]` selects
   a switch even on a number. Require explicit custom interpolation when
   needed. A missing interpolator should fail compilation. No type guessing.
-- `#[getter]` omits the automatic builder setter. The returned target can
-  still be animated and bound. Preserve field docs and caller locations.
+- Generate a concrete getter for every declared field. On canvas builders
+  generate a single-input setter per field, including nested fields. Preserve
+  docs and caller locations. A target without a builder needs only getters.
 - Keep the handwritten field contract usable independently. Generate markers
   and concrete accessors using the target's existing ID or resolver. Canvas
   additionally generates setters on `Object<T, M>`. A local handle needs
@@ -102,18 +97,46 @@ private expansion helpers where necessary. Generate each method once.
 | Existing responsibility | Destination and invariant |
 | --- | --- |
 | `markers!`, `getter!`, `setter!` | Shared field expansion. Preserve concrete marker paths and the distinction between a fixed builder write and registering a reactive input. |
-| `Fillable`, `Strokable` | Retain associated markers for generic consumers. Implement the associations explicitly in Rust. Their existing generic handle getters own those names. Suppress duplicate inherent getters in the canvas expansion. |
-| Combined `stroke(color, width)` | Keep the two-argument setter and independent width setter. Use the declared field paths for both writes. Keep cap and join discrete. |
+| Generic fill and stroke access | Remove the overlapping generic inherent getters on `Handle<T>`. Express generic access through traits on handles, forwarding to the generated concrete getters. |
+| Stroke builder | Split `stroke(color, width)` into `stroke(color).stroke_width(width)`. Both inputs remain independently reactive on nodes. Keep cap and join discrete. |
 | Gradient, shadow | Keep separate node storage and opt-in implementations. Test gradient clearing and indexed shadows. Neither is an ordinary field of the shape. |
 | `Transformable`, `Filled` | Keep public behaviour and defaults. Forward through the declared accessors without new supertraits. Retain node opacity outside `Transform`. |
 | `selection_fields!`, edit accessors | Reuse descriptor generation. Query registration and per-edit side lookup stay in their adapters. Keep the paths rooted in `TextSelection` and `Appearance` respectively. |
 | `controls!`, engine kind tables | Retain specialised equation controls and engine dispatch. Neither declares ordinary properties. |
 
-The private `#[canvas(existing_getter)]` flag skips only the inherent getter.
-It still emits the descriptor and any requested builder setter. Never infer a capability from a name like
-`fill` in a downstream model. Keep this detail out of public field semantics.
-The pilot must compile a generic `Handle<T>` with `T: Fillable` consumer as well as
-the concrete rectangle. Avoid a second list of paths in the adapter.
+### Uniform access and the breaking changes
+
+The macro owns the inherent getter. Implement shared operations on the
+receiver that exposes the property. Use the existing `Filled<M>` contract
+for generic colour animations on handles and selections. Give stroke the
+same receiver-based treatment. Use associated output types where generic
+consumers need mapping or binding. Forward explicitly with `Handle::<Circle>::fill(*self)`
+to avoid recursion. Avoid a second trait exposing the same method to the
+same receiver. Test direct access without importing a trait and generic
+access through the facade. A downstream field named `fill` gets no special
+behaviour from its spelling.
+
+Migrate the seven stroke-bearing node builders (circle, rectangle, line,
+chevron, triangle, path and text), grid and line-series builders, their
+callers, examples and docs. Keep width validation on specialised builders.
+Inspect each receiver before editing. Engine builders and renderer calls
+have independent contracts. Preserve defaults. A circle starts with a
+transparent stroke of width zero, a line with white of width one. Colour
+alone must never silently modify width.
+
+Enable `width` and `height` on rectangle builders and `start_x`, `start_y`,
+`end_x` and `end_y` on lines. Test these rules before exposing the setters.
+
+- Fixed writes apply in order. A later exact-path input replaces its
+  predecessor, including a fixed value replacing a binding.
+- Distinct axes can bind independently. A fixed initial state can seed
+  later reactive writes. Simultaneous parent and child bindings must
+  produce the existing overlap diagnostic.
+- [ObjectDefinition](../crates/scenery_motiongfx/src/object.rs) replaces
+  registrations by exact field. A fixed child write after a whole-field
+  binding changes initial state only. The binding still drives the whole
+  value at sample time. Document and test this in both directions. Never
+  silently discard a binding for the other axis.
 
 ### Migration inventory
 

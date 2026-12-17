@@ -119,7 +119,13 @@ cargo fmt -- --check
 
 - [ ] Implement the [explicit declaration syntax](authoring-extensions.md#one-declaration-per-target)
   with a downstream meter, circle and rectangle. One invocation per target.
-  No public group syntax. Keep the handwritten meter as a comparison.
+  Generate uniform getters and single-input node setters. Keep the
+  handwritten meter as a comparison.
+- [ ] Migrate stroke builders and callers together. Split colour and width,
+  preserve defaults and chart validation, and leave rendering APIs alone.
+  Move generic access onto receiver traits. Verify the [builder and binding
+  rules](authoring-extensions.md#uniform-access-and-the-breaking-changes)
+  before exposing rectangle and line axis setters.
   Prove the same generator handles renamed dependencies, local handles,
   nested paths and multiple declarations without private imports or collisions.
 - [ ] Migrate the remaining batches in the design inventory. Fold selection
