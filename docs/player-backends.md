@@ -185,9 +185,9 @@ demonstrated Vello rather than Scenery.
   presenting: `lissajous` at 2145×1271 median 2–7.6 ms (max 8.9) plus
   0.6; `sorting` at 1920×1164 1.4 ms (max 3.8) plus 0.5; `nvidia_stock`
   at 2880×1704 3.9–4.8 ms (max 6.1) plus 1.3; `text_animation` at 1650×834
-  0.8 ms plus 0.3. All well inside 60 fps, so no threads. Startup to the
-  first frame: 33–35 ms, against about 390 ms on the GPU (no instance or
-  device to make).
+  0.8 ms plus 0.3. All well inside 60 fps, so threads stay opt-in.
+  Startup to the first frame: 33–35 ms, against about 390 ms on the GPU
+  (no instance or device to make).
 - [ ] Consider automatic CPU fallback when no adapter is found only after
   measuring its cost and deciding how a failed GPU launch is reported;
   explicit choices stay predictable.
@@ -203,13 +203,14 @@ demonstrated Vello rather than Scenery.
   `VelloWinitApp` and `labels::draw`; `bezier_explainer` takes `Rect` from
   `canvas` instead of `vello::kurbo`, and `scenery_examples` keeps Vello
   only as a dev-dependency. Done (2026-12-18).
-- [ ] Later, optional: `scenery_examples` still uses Vello as a test and
-  bench reference (`support/fingerprint.rs` and `lissajous_tests.rs`
-  fingerprint a `vello::Scene`; the `sorting` bench compares with Vello
-  alone), and Cargo builds dev-dependencies when it runs an example.
-  Fingerprinting the `DisplayList` and moving the comparison into
-  `scenery_render_wgpu`'s benches would let the examples build without
-  Vello at all.
+- [x] Build examples without Vello: Cargo builds dev-dependencies when it
+  runs an example, and the headless checks recorded frames into a
+  `vello::Scene` only to compare and count them. Done (2026-12-18): they
+  record and fingerprint the `DisplayList`, which every backend draws
+  from (same item counts and results), and the `sorting` bench, which
+  draws on the GPU with each renderer, moved to its own package,
+  `examples/scenery_bench`. A `vello_cpu` example run builds no wgpu or
+  GPU Vello at all.
 
 ### 5. Acceptance checks
 

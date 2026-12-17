@@ -26,24 +26,12 @@ scenery_chart = { workspace = true, features = ["time"] }
 motiongfx = { workspace = true, default-features = true }
 peniko_motiongfx = { workspace = true }
 
+# Built for every example run too, so only what the headless checks need;
+# the benchmarks are in `scenery_bench`.
 [dev-dependencies]
-criterion = { version = "0.8", features = ["html_reports"] }
-# Classic Vello as the reference the headless checks fingerprint and the
-# `sorting` bench compares with.
-scenery_render_vello = { workspace = true }
-vello = { workspace = true }
-pollster = { workspace = true }
-# Fingerprinting vello encodings in the headless checks.
-bytemuck = "1"
 # Capturing frames on the CPU as PNG files in the headless checks.
 scenery_render_vello_cpu = { workspace = true }
-# Drawing the sorting scene on the GPU in the `sorting` bench.
-scenery_render_wgpu = { workspace = true }
 png = "0.18"
-
-[[bench]]
-name = "sorting"
-harness = false
 
 [lints]
 workspace = true

@@ -22,8 +22,8 @@
 //! takes, which bounds what a faster sampler can save.
 //!
 //! Run pinned to the performance cores, saving or comparing a baseline:
-//!   ./scripts/bench.ps1 -p scenery_examples --bench sorting -- --save-baseline before
-//!   ./scripts/bench.ps1 -p scenery_examples --bench sorting -- --baseline before
+//!   ./scripts/bench.ps1 -p scenery_bench --bench sorting -- --save-baseline before
+//!   ./scripts/bench.ps1 -p scenery_bench --bench sorting -- --baseline before
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -43,7 +43,7 @@ use vello::peniko::Color;
 use vello::wgpu;
 
 #[allow(dead_code, reason = "only `build_animation` is used here")]
-#[path = "../examples/sorting.rs"]
+#[path = "../../scenery_examples/examples/sorting.rs"]
 mod sorting;
 
 /// Windows per `play` run, and frames per window.

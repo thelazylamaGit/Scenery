@@ -1,0 +1,30 @@
+[package]
+name = "scenery_bench"
+description = "Benchmarks of Scenery on real scenes from the examples, apart from them so running an example builds only its backend."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dev-dependencies]
+scenery = { path = "../..", features = ["fundsp", "layout", "time"] }
+scenery_motiongfx = { workspace = true, features = ["fundsp", "layout", "time"] }
+scenery_render = { workspace = true }
+motiongfx = { workspace = true, default-features = true }
+criterion = { version = "0.8", features = ["html_reports"] }
+# Drawing a frame on the GPU with each GPU renderer.
+scenery_render_vello = { workspace = true }
+scenery_render_wgpu = { workspace = true }
+vello = { workspace = true }
+pollster = { workspace = true }
+# The example's headless checks, compiled with it.
+scenery_render_vello_cpu = { workspace = true }
+png = "0.18"
+
+[[bench]]
+name = "sorting"
+harness = false
+
+[lints]
+workspace = true

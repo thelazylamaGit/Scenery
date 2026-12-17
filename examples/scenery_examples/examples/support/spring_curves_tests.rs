@@ -1,7 +1,9 @@
 //! Compare reused render/cache state with fresh arbitrary-time construction.
 //! This exercises spring runs in both directions and backward seeks together.
+use super::headless::fingerprint;
 use super::*;
 use scenery_motiongfx::canvas::{Painter, Size};
+use scenery_render::DisplayList;
 
 #[test]
 fn spring_balls_and_markers_are_independent_of_seek_history() {
@@ -19,7 +21,7 @@ fn spring_balls_and_markers_are_independent_of_seek_history() {
     let second = ms(500) + run + HOLD;
     let return_times =
         [ms(400), ms(100), ms(250)].map(|offset| second + offset);
-    let mut return_transforms = Vec::new();
+    let mut return_frames = Vec::new();
     for time in [
         ms(0),
         ms(750),
@@ -33,45 +35,22 @@ fn spring_balls_and_markers_are_independent_of_seek_history() {
         duration.mul_f64(0.8),
     ] {
         animation.sample(time);
-        let mut actual = vello::Scene::new();
-        painter.paint(
-            &mut animation,
-            view,
-            &mut scenery_render_vello::Recorder::new(&mut actual),
-        );
+        let mut actual = DisplayList::new();
+        painter.paint(&mut animation, view, &mut actual);
         if return_times.contains(&time) {
-            return_transforms
-                .push(actual.encoding().transforms.clone());
+            return_frames.push(fingerprint::of(&actual));
         }
         let mut fresh = build_animation();
         fresh.sample(time);
-        let mut expected = vello::Scene::new();
-        Painter::default().paint(
-            &mut fresh,
-            view,
-            &mut scenery_render_vello::Recorder::new(&mut expected),
-        );
-        assert!(actual.encoding().n_paths > 0);
+        let mut expected = DisplayList::new();
+        Painter::default().paint(&mut fresh, view, &mut expected);
+        assert!(!actual.is_empty());
         assert_eq!(
-            actual.encoding().path_data,
-            expected.encoding().path_data
-        );
-        assert_eq!(
-            actual.encoding().draw_data,
-            expected.encoding().draw_data
-        );
-        assert_eq!(
-            actual.encoding().transforms,
-            expected.encoding().transforms
-        );
-        assert_eq!(
-            actual.encoding().styles,
-            expected.encoding().styles
+            fingerprint::of(&actual),
+            fingerprint::of(&expected)
         );
     }
     // The balls and markers move during the return trip.
-    assert_eq!(return_transforms.len(), 3);
-    assert!(
-        return_transforms.windows(2).all(|pair| pair[0] != pair[1])
-    );
+    assert_eq!(return_frames.len(), 3);
+    assert!(return_frames.windows(2).all(|pair| pair[0] != pair[1]));
 }

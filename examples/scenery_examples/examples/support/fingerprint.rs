@@ -1,9 +1,11 @@
-//! A fingerprint of everything a `vello::Scene` encodes, so two renderers
-//! can be shown to produce the same frames without a GPU: equal encodings
-//! rasterise to equal pixels.
+//! A fingerprint of everything a frame's `DisplayList` holds, so a change
+//! to authoring or painting can be shown to paint the same frames: every
+//! backend draws a frame from its list alone.
 
 use std::fmt::Write as _;
 use std::hash::Hasher;
+
+use scenery_render::{DisplayList, Item};
 
 /// FNV-1a: stable across runs and platforms, unlike `DefaultHasher`.
 struct Fnv(u64);
@@ -20,59 +22,33 @@ impl Hasher for Fnv {
     }
 }
 
-/// Hashes every stream of the scene's encoding. Fonts are identified by
-/// their bytes rather than their blob id, which depends on load order.
-pub fn of(scene: &vello::Scene) -> u64 {
-    let encoding = scene.encoding();
+/// Hashes every item in paint order. Fonts are identified by their bytes
+/// rather than their blob id, which depends on load order.
+pub fn of(list: &DisplayList) -> u64 {
     let mut hasher = Fnv(0xcbf2_9ce4_8422_2325);
-    hasher.write(bytemuck::cast_slice(&encoding.path_tags));
-    hasher.write(bytemuck::cast_slice(&encoding.path_data));
-    hasher.write(bytemuck::cast_slice(&encoding.draw_tags));
-    hasher.write(bytemuck::cast_slice(&encoding.draw_data));
-    hasher.write(bytemuck::cast_slice(&encoding.transforms));
-    hasher.write(bytemuck::cast_slice(&encoding.styles));
-    let resources = &encoding.resources;
     let mut text = String::new();
-    write!(
-        text,
-        "{:?}{:?}{:?}{}",
-        resources.glyphs,
-        resources.normalized_coords,
-        resources.color_stops,
-        resources.patches.len(),
-    )
-    .unwrap();
-    for run in &resources.glyph_runs {
-        let font = run.font.data.data();
-        write!(
-            text,
-            "|{}:{:?}:{}:{:?}:{:?}:{:?}:{}:{:?}:{:?}:{:?}:{:?}:{:?}:{:?}",
-            font.len(),
-            &font[..font.len().min(64)],
-            run.font.index,
-            run.transform,
-            run.glyph_transform,
-            run.brush_transform,
-            run.font_size,
-            run.font_embolden,
-            run.hint,
-            run.normalized_coords,
-            run.glyphs,
-            run.stream_offsets,
-            run.style,
-        )
-        .unwrap();
+    for item in list.items() {
+        text.clear();
+        match item {
+            Item::Glyphs { run, glyphs } => {
+                let font = run.font.data.data();
+                write!(
+                    text,
+                    "glyphs {}:{:?}:{}:{:?}:{}:{:?}:{:?}:{:?}",
+                    font.len(),
+                    &font[..font.len().min(64)],
+                    run.font.index,
+                    run.transform,
+                    run.font_size,
+                    run.normalized_coords,
+                    run.style,
+                    glyphs,
+                )
+            }
+            item => write!(text, "{item:?}"),
+        }
+        .expect("writing to a string can't fail");
+        hasher.write(text.as_bytes());
     }
-    write!(
-        text,
-        "{} {} {} {} {}",
-        encoding.n_paths,
-        encoding.n_path_segments,
-        encoding.n_clips,
-        encoding.n_open_clips,
-        encoding.flags
-    )
-    .unwrap();
-    hasher.write(text.as_bytes());
     hasher.finish()
 }

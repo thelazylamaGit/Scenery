@@ -4,20 +4,19 @@
 //!
 //! Two optional outputs, each written to `<dir>/<example>…`:
 //!
-//! - `MGFX_FINGERPRINTS=<dir>`: a fingerprint of each frame's Vello
-//!   encoding at many times, so a change to the renderer can be checked to
-//!   draw the same frames.
+//! - `MGFX_FINGERPRINTS=<dir>`: a fingerprint of each frame's display
+//!   list at many times, so a change to authoring or painting can be
+//!   checked to paint the same frames.
 //! - `MGFX_CAPTURE=<dir>`: a few frames drawn on the CPU as PNG files, to
 //!   look at without a window or a GPU.
 use std::path::Path;
 use std::time::Duration;
 
 use scenery_motiongfx::canvas::{CompiledScene, PaintedScene, Size};
-use scenery_render::{Movie, View};
-use scenery_render_vello::Recorder;
+use scenery_render::{DisplayList, Movie, View};
 
 #[path = "fingerprint.rs"]
-mod fingerprint;
+pub mod fingerprint;
 
 const SIZE: Size = Size::new(1280.0, 720.0);
 
@@ -29,12 +28,12 @@ pub fn check(animation: CompiledScene) {
         canvas: SIZE,
         scale_factor: 1.0,
     };
-    let mut scene = vello::Scene::new();
+    let mut list = DisplayList::new();
     for time in
         [Duration::ZERO, end / 2, end, end / 3, Duration::ZERO]
     {
-        scene.reset();
-        movie.paint(time, view, &mut Recorder::new(&mut scene));
+        list.clear();
+        movie.paint(time, view, &mut list);
     }
     if let Some(dir) = std::env::var_os("MGFX_FINGERPRINTS") {
         fingerprints(&mut movie, view, Path::new(&dir));
@@ -59,15 +58,15 @@ fn fingerprints(movie: &mut impl Movie, view: View, dir: &Path) {
     let forwards = (0..=48).map(|step| end * step / 48);
     let jumps = [7, 31, 2, 45, 19, 0, 38, 11, 48, 23]
         .map(|step| end * step / 48);
-    let mut scene = vello::Scene::new();
+    let mut list = DisplayList::new();
     let mut lines = String::new();
     for time in forwards.chain(jumps) {
-        scene.reset();
-        movie.paint(time, view, &mut Recorder::new(&mut scene));
+        list.clear();
+        movie.paint(time, view, &mut list);
         lines += &format!(
             "{} {:016x}\n",
             time.as_nanos(),
-            fingerprint::of(&scene)
+            fingerprint::of(&list)
         );
     }
     let path = dir.join(format!("{}.txt", example_name()));

@@ -427,7 +427,7 @@ Reading the table:
   write looks up its pipeline. That is separate from C1 and worth its own
   look.
 
-**Real scenes** ([examples/scenery_examples/benches/sorting.rs](../examples/scenery_examples/benches/sorting.rs)):
+**Real scenes** ([examples/scenery_bench/benches/sorting.rs](../examples/scenery_bench/benches/sorting.rs)):
 `CompiledScene::sample` (timeline plus bindings), and the CPU side of Vello
 encoding.
 

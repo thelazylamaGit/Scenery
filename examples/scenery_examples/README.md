@@ -196,10 +196,11 @@ passes the scene's score to the host).
 Every bar is still an ordinary rectangle with its own animations, so its
 cost grows with the number of bars and changes. It is the starting
 point and the measuring stick for [large scenes](../../docs/large-scenes.md).
-The `sorting` bench builds, samples and encodes the example:
+The `sorting` bench, in [scenery_bench](../scenery_bench), builds, samples
+and encodes the example:
 
 ```sh
-./scripts/bench.ps1 -p scenery_examples --bench sorting -- --save-baseline before
+./scripts/bench.ps1 -p scenery_bench --bench sorting -- --save-baseline before
 ```
 
 For the larger mathematical explainer:
@@ -263,7 +264,7 @@ Each example's headless check can also write what it draws, to compare
 renderers or look at frames without a window or a GPU:
 
 ```sh
-# A fingerprint of each frame's Vello encoding at 59 times per example.
+# A fingerprint of each frame's display list at 59 times per example.
 MGFX_FINGERPRINTS=<dir> cargo test -p scenery_examples --examples
 # Four frames per example drawn on the CPU, as PNG files.
 MGFX_CAPTURE=<dir> cargo test -p scenery_examples --examples
@@ -276,8 +277,8 @@ session (`Remove-Item Env:MGFX_CAPTURE` clears it):
 $env:MGFX_CAPTURE = "<dir>"; cargo test -p scenery_examples --examples
 ```
 
-The preview window draws with the wgpu backend by default; an example
-chooses Vello alone in code with `Window::backend(Backend::Vello)`.
+The preview window draws with the wgpu backend by default; the features
+above choose another.
 
 The existing, more elaborate Lissajous table is also available:
 
