@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use vello::Scene;
+use scenery_render::{Paint, Sink, StrokePaint};
 use vello::kurbo::{
     Affine, BezPath, Circle, Line, Point, Rect, Size, Stroke,
 };
-use vello::peniko::{Color, Fill};
+use vello::peniko::Color;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -290,17 +290,22 @@ impl PlaybackControls {
         false
     }
 
-    pub fn draw(&self, scene: &mut Scene, scale: f64, size: Size) {
+    /// Paints the controls along the bottom of a window `size` logical
+    /// pixels big, `scale` physical pixels to the logical one.
+    pub fn draw(&self, sink: &mut impl Sink, scale: f64, size: Size) {
         let xf = Affine::scale(scale);
         let top = (size.height - Self::HEIGHT).max(0.0);
         let ink = Color::from_rgb8(146, 157, 184);
         let accent = Color::from_rgb8(72, 222, 194);
-        scene.fill(
-            Fill::NonZero,
+        let fill = |color: Color| Paint {
+            fill: Some(color.into()),
+            stroke: None,
+        };
+        sink.rect(
             xf,
-            Color::from_rgb8(17, 21, 34),
-            None,
-            &Rect::new(0.0, top, size.width, size.height),
+            Rect::new(0.0, top, size.width, size.height)
+                .to_rounded_rect(0.0),
+            fill(Color::from_rgb8(17, 21, 34)),
         );
         let state = self.clock.state();
         let text = if size.width >= 700.0 {
@@ -317,8 +322,8 @@ impl PlaybackControls {
                 state.duration.as_secs_f64()
             )
         };
-        labels::draw(
-            scene,
+        labels::paint(
+            sink,
             xf,
             Point::new(60.0, top + 8.0),
             &text,
@@ -328,12 +333,11 @@ impl PlaybackControls {
 
         if state.playing {
             for x in [19.0, 28.0] {
-                scene.fill(
-                    Fill::NonZero,
+                sink.rect(
                     xf,
-                    accent,
-                    None,
-                    &Rect::new(x, top + 18.0, x + 5.0, top + 36.0),
+                    Rect::new(x, top + 18.0, x + 5.0, top + 36.0)
+                        .to_rounded_rect(0.0),
+                    fill(accent),
                 );
             }
         } else {
@@ -342,27 +346,30 @@ impl PlaybackControls {
             triangle.line_to((20.0, top + 37.0));
             triangle.line_to((35.0, top + 27.0));
             triangle.close_path();
-            scene.fill(Fill::NonZero, xf, accent, None, &triangle);
+            sink.outline(xf, triangle.elements(), fill(accent));
         }
         let bar = Self::bar(size);
         let progress =
             state.time.as_secs_f64() / state.duration.as_secs_f64();
         let handle = bar.p0 + (bar.p1 - bar.p0) * progress;
-        scene.stroke(&Stroke::new(3.0), xf, ink, None, &bar);
-        scene.stroke(
-            &Stroke::new(3.0),
+        let line = Stroke::new(3.0);
+        sink.segment(
             xf,
-            accent,
-            None,
-            &Line::new(bar.p0, handle),
+            bar,
+            StrokePaint {
+                style: &line,
+                color: ink,
+            },
         );
-        scene.fill(
-            Fill::NonZero,
+        sink.segment(
             xf,
-            accent,
-            None,
-            &Circle::new(handle, 6.0),
+            Line::new(bar.p0, handle),
+            StrokePaint {
+                style: &line,
+                color: accent,
+            },
         );
+        sink.circle(xf, Circle::new(handle, 6.0), fill(accent));
     }
 }
 

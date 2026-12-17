@@ -2,7 +2,7 @@
 
 **Status: planned.** The [player](../crates/scenery_player/README.md)
 currently offers `Backend::Wgpu` and `Backend::Vello`. Both initialize
-Vello and use a Vello overlay for the controls. The existing
+Vello; the controls paint through `scenery_render::Sink`. The existing
 [CPU renderer](../crates/scenery_render_vello_cpu/README.md) paints into
 memory, but the player cannot yet present that buffer.
 
@@ -42,11 +42,12 @@ the reusable CPU renderer.
   release launches with the same movie, window size, adapter and driver.
   Separate cold and warm pipeline caches. Record median time to first
   presentation and individual setup phases.
-- [ ] Draw [controls](../crates/scenery_player/src/playback.rs) through
+- [x] Draw [controls](../crates/scenery_player/src/playback.rs) through
   `scenery_render::Sink` after the movie, outside its clips. Preserve the
   logical viewport, control hit regions and display scaling. Use rectangles,
-  segments and circles. Ensure the paused play icon also has a native
-  representation so its triangle never forces a Vello fallback.
+  segments and circles. Done (2026-12-18): the wgpu backend draws them as
+  `Frame::overlay`, a display list apart from the movie's, so their
+  triangle and pixel-font label never change how the movie is drawn.
 - [ ] Separate the [window lifecycle](../crates/scenery_player/src/lib.rs)
   from Vello-specific types. Pick the backend before creating any GPU
   instance. Keep custom `VelloDemo` and `VelloWinitApp` support behind the

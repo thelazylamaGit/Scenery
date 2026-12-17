@@ -378,6 +378,8 @@ pub struct VelloWinitApp<'s, D: VelloDemo> {
     shapes: Option<WgpuState>,
     /// The frame's display list, for the wgpu backend.
     frame_list: DisplayList,
+    /// The playback controls, drawn over `frame_list`.
+    overlay: DisplayList,
     controls: PlaybackControls,
     last_frame: Instant,
     /// Hidden behind other windows. Not every platform reports this.
@@ -497,6 +499,7 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             backend: Backend::default(),
             shapes: None,
             frame_list: DisplayList::new(),
+            overlay: DisplayList::new(),
             controls,
             last_frame: Instant::now(),
             occluded: false,
@@ -583,8 +586,8 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
 
         let playback = self.controls.clock.state();
         self.frame_list.clear();
-        // The wgpu backend draws a demo's display list, when it paints one,
-        // under the demo's Vello drawing; otherwise everything is Vello.
+        // The wgpu backend draws a demo's display list, when it paints
+        // one; a demo drawn only into a Vello scene is drawn by Vello.
         let listed = self.backend == Backend::Wgpu
             && self.demo.paint_list(
                 &mut self.frame_list,
@@ -598,14 +601,24 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
                 playback,
             );
         }
-        self.controls.draw(
-            &mut self.scene,
-            scale_factor,
-            Size::new(
-                size.width as f64 / scale_factor,
-                size.height as f64 / scale_factor,
-            ),
+        let window_size = Size::new(
+            size.width as f64 / scale_factor,
+            size.height as f64 / scale_factor,
         );
+        self.overlay.clear();
+        if listed {
+            self.controls.draw(
+                &mut self.overlay,
+                scale_factor,
+                window_size,
+            );
+        } else {
+            self.controls.draw(
+                &mut Recorder::new(&mut self.scene),
+                scale_factor,
+                window_size,
+            );
+        }
 
         let dev = &self.context.devices[surface.dev_id];
         let texture = match surface.surface.get_current_texture() {
@@ -640,54 +653,50 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
         let vello = self.renderer.as_mut().expect(
             "the renderer is created when the window resumes",
         );
-        let drawn = match self.backend {
-            Backend::Vello => {
-                vello.render_to_texture(
-                    &dev.device,
-                    &dev.queue,
-                    &self.scene,
-                    &surface.target_view,
-                    &RenderParams {
-                        base_color: background,
-                        width,
-                        height,
-                        antialiasing_method: AaConfig::Area,
-                    },
-                )?;
-                &surface.target_view
-            }
-            Backend::Wgpu => {
-                // Made in the first frame, so its pipelines are in the
-                // cache written after it.
-                let cache = self
-                    .pipeline_cache
-                    .as_ref()
-                    .and_then(PipelineCache::handle);
-                let shapes = self.shapes.get_or_insert_with(|| {
-                    WgpuState::new(&dev.device, cache.as_ref())
-                });
-                shapes.fit_target(&dev.device, width, height);
-                let WgpuState { renderer, target } = shapes;
-                let (_, view) = target
-                    .as_ref()
-                    .expect("fitted to the surface above");
-                renderer.render(
-                    &dev.device,
-                    &dev.queue,
-                    vello,
-                    scenery_render_wgpu::Frame {
-                        list: &self.frame_list,
-                        background,
-                        overlay: Some(&self.scene),
-                    },
-                    scenery_render_wgpu::Target {
-                        view,
-                        width,
-                        height,
-                    },
-                )?;
-                view
-            }
+        let drawn = if !listed {
+            vello.render_to_texture(
+                &dev.device,
+                &dev.queue,
+                &self.scene,
+                &surface.target_view,
+                &RenderParams {
+                    base_color: background,
+                    width,
+                    height,
+                    antialiasing_method: AaConfig::Area,
+                },
+            )?;
+            &surface.target_view
+        } else {
+            // Made in the first frame, so its pipelines are in the
+            // cache written after it.
+            let cache = self
+                .pipeline_cache
+                .as_ref()
+                .and_then(PipelineCache::handle);
+            let shapes = self.shapes.get_or_insert_with(|| {
+                WgpuState::new(&dev.device, cache.as_ref())
+            });
+            shapes.fit_target(&dev.device, width, height);
+            let WgpuState { renderer, target } = shapes;
+            let (_, view) =
+                target.as_ref().expect("fitted to the surface above");
+            renderer.render(
+                &dev.device,
+                &dev.queue,
+                vello,
+                scenery_render_wgpu::Frame {
+                    list: &self.frame_list,
+                    background,
+                    overlay: Some(&self.overlay),
+                },
+                scenery_render_wgpu::Target {
+                    view,
+                    width,
+                    height,
+                },
+            )?;
+            view
         };
 
         let mut enc = dev.device.create_command_encoder(

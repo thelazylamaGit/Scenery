@@ -31,9 +31,9 @@ pub struct Frame<'a> {
     /// Vello stores straight alpha and the shape pipeline blends
     /// premultiplied, which agree only where the target is opaque.
     pub background: Color,
-    /// Drawn on top of `list` by Vello: content a host records with Vello
-    /// directly, such as playback controls.
-    pub overlay: Option<&'a vello::Scene>,
+    /// Drawn on top of `list`: a host's own content, such as playback
+    /// controls, kept apart so it never changes how `list` is drawn.
+    pub overlay: Option<&'a DisplayList>,
 }
 
 impl fmt::Debug for Frame<'_> {
@@ -263,9 +263,11 @@ impl Renderer {
             }
         }
         if let Some(overlay) = frame.overlay
-            && !overlay.encoding().is_empty()
+            && !overlay.is_empty()
         {
-            draw.vello(vello, overlay, scratch, composite)?;
+            scene.reset();
+            overlay.replay(&mut Recorder::new(scene));
+            draw.vello(vello, scene, scratch, composite)?;
         }
         draw.finish();
         Ok(())
@@ -285,7 +287,7 @@ impl Renderer {
         self.scene.reset();
         frame.list.replay(&mut Recorder::new(&mut self.scene));
         if let Some(overlay) = frame.overlay {
-            self.scene.append(overlay, None);
+            overlay.replay(&mut Recorder::new(&mut self.scene));
         }
         vello.render_to_texture(
             device,

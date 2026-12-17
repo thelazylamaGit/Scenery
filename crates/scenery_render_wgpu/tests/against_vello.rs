@@ -1093,8 +1093,7 @@ fn each_shape_alone() {
     }
 }
 
-/// A host's own Vello content, such as playback controls, draws over the
-/// frame.
+/// A host's own content, such as playback controls, draws over the frame.
 #[test]
 fn an_overlay_draws_on_top() {
     let Some(mut gpu) = gpu() else {
@@ -1103,9 +1102,9 @@ fn an_overlay_draws_on_top() {
     };
     let mut list = DisplayList::new();
     shapes(&mut list);
-    let mut overlay = vello::Scene::new();
+    let mut overlay = DisplayList::new();
     let bar = Stroke::new(6.0);
-    scenery_render_vello::Recorder::new(&mut overlay).segment(
+    overlay.segment(
         Affine::IDENTITY,
         Line::new((0.0, 100.0), (320.0, 100.0)),
         StrokePaint {
@@ -1138,7 +1137,8 @@ fn an_overlay_draws_on_top() {
     let theirs = target(&gpu.device);
     let mut scene = vello::Scene::new();
     list.replay(&mut scenery_render_vello::Recorder::new(&mut scene));
-    scene.append(&overlay, None);
+    overlay
+        .replay(&mut scenery_render_vello::Recorder::new(&mut scene));
     gpu.vello
         .render_to_texture(
             &gpu.device,

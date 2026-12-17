@@ -2,9 +2,11 @@
 //! and the low-level examples. Letters show in uppercase; characters it
 //! doesn't have show as `?`. Scene `Text` uses real fonts instead.
 
+use scenery_render::{Paint, Sink};
+use scenery_render_vello::Recorder;
 use vello::Scene;
 use vello::kurbo::{Affine, BezPath, Point, Rect, Shape, Size};
-use vello::peniko::{Color, Fill};
+use vello::peniko::Color;
 
 /// Each byte is a row of five pixels, most significant visible bit first.
 fn glyph(c: char) -> [u8; 7] {
@@ -57,8 +59,8 @@ fn glyph(c: char) -> [u8; 7] {
     }
 }
 
-/// Draw `text` with its top-left corner at `origin`, each pixel `size`
-/// units square, in `ink`, transformed by `xf`.
+/// Draw `text` into a Vello scene with its top-left corner at `origin`,
+/// each pixel `size` units square, in `ink`, transformed by `xf`.
 pub fn draw(
     scene: &mut Scene,
     xf: Affine,
@@ -67,14 +69,27 @@ pub fn draw(
     ink: Color,
     size: f64,
 ) {
+    paint(&mut Recorder::new(scene), xf, origin, text, ink, size);
+}
+
+/// Paint `text` into any [`Sink`], as [`draw`] does into a Vello scene.
+pub fn paint(
+    sink: &mut impl Sink,
+    xf: Affine,
+    origin: Point,
+    text: &str,
+    ink: Color,
+    size: f64,
+) {
     let (path, _) = layout(text);
-    scene.fill(
-        Fill::NonZero,
+    sink.outline(
         xf * Affine::translate(origin.to_vec2())
             * Affine::scale(size),
-        ink,
-        None,
-        &path,
+        path.elements(),
+        Paint {
+            fill: Some(ink.into()),
+            stroke: None,
+        },
     );
 }
 

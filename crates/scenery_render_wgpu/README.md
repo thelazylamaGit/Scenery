@@ -24,8 +24,8 @@ Vello items get the chain's clip layers. A turned clip sends the shapes
 inside it to Vello. A mask's soft edge is computed in the shader too
 (Vello's blurred rounded rectangle, ported), unless its items overlap
 where it fades them, which only Vello's layers fade as one group. Items off the frame or outside their clip are
-skipped, and a frame can carry a Vello overlay drawn last (a host's
-controls).
+skipped, and a frame can carry an overlay display list drawn last (a
+host's controls).
 
 `Renderer::render(device, queue, vello, frame, target)` draws into an
 `Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` and
