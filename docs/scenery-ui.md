@@ -198,6 +198,13 @@ same `Style`:
   interned by content, so a thousand identical buttons share one; a
   node's animated values live in its own override column (zgui's repaint
   path), never in the shared style.
+- **Radii are per corner** from the start, as CSS's
+  `border-top-left-radius` and Tailwind's `rounded-tl-*`, with
+  `rounded_*` setting all four. They paint as kurbo's `RoundedRect`,
+  which the display list already carries with four radii, so Vello and
+  Vello CPU draw them today; the wgpu backend's instanced rectangles hold
+  one radius and draw per-corner boxes through Vello until they hold four
+  (see [render.md](render.md#open)).
 - **States** as partial refinements: `.hover(..)`, `.active(..)`,
   `.focus_visible(..)`, `.disabled(..)`, plus `.dark(..)` for the colour
   scheme. No selectors and no cascade: a style is resolved from the node's
@@ -297,6 +304,21 @@ and run-time stylesheets. Rejected for `scenery_ui`:
 their text, style or the fonts change, and painted through `Sink::glyphs`
 as scene text is. One `FontSystem` per `Ui`. Editable text is the
 `text-input` feature, after the MVP.
+
+How glyphs are drawn is the renderer's text method
+([scenery-plan.md](scenery-plan.md)), not the UI's. UI text is small,
+static and axis-aligned, which suits a **bitmap glyph atlas** on the
+wgpu backend: glyphs rasterised once per size (with hinting, so 11–14 px
+text is crisp) by swash or skrifa, packed with etagere and drawn as
+instanced quads. That is what zgui does (`zgui-atlas`,
+`zgui-render-wgpu`), and what browsers, GPUI and glyphon do. Not MSDF:
+at UI sizes distance fields look softer than hinted bitmaps and can't
+hint; their strength, text sharp under scale and rotation, is what Slug
+covers for scene text, exactly. If a case for MSDF appears (heavy
+zoomed text with no Slug yet), `fdsm` is the pure-Rust generator, with a
+skrifa importer (`fdsm-skrifa`). The CPU backends draw glyphs
+themselves and need none of this. The atlas is render work after the
+MVP: until then UI text draws as scene text does.
 
 ### Input, focus and keyboard
 
@@ -586,14 +608,19 @@ is measured (below) before the next.
   2026-12-18); node record,
   links, flags; `View`, `Text` and `Custom` kinds; builder; `Ui` with
   `frame`; headless test harness.
-- [ ] 2. **Layout, text and paint** (1,000–1,500): cephal over the tree;
-  text nodes; per-node recordings, frame assembly, damage; the `Movie`
+- [ ] 2. **Layout, text and paint** (1,000–1,500): cephal over the tree,
+  modelled on zgui's engine layer (`zgui-layout`'s `tree/engine.rs` and
+  `key.rs`: keys pass as `NodeId`s unchanged, the node's kind decides
+  leaf or container, a `NodeCache` per node) without its inline layer;
+  cephal's `block` and `flex` features; text nodes measured through
+  `scenery_text`, as scenery_2d's adapter measures them; per-node recordings, frame assembly, damage; the `Movie`
   node. The player hosts a `Ui` and shows the movie through it, with its
   current controls unchanged.
 - [ ] 3. **Input** (1,000–1,500): `ui-events` in, hit testing with bounds
   pruning, bubbling, capture, interaction state, focus and tab order,
   key handlers; the player converts winit events with `ui-events-winit`.
-- [ ] 4. **Styles** (1,500–2,500): `Style`, interning, state refinements,
+- [ ] 4. **Styles** (1,500–2,500): `Style` (per-corner radii included),
+  interning, state refinements,
   Tailwind-style methods, tokens and themes (the editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
   the `hot-reload` feature.
@@ -678,6 +705,10 @@ Not in the MVP, in a rough order of what a fuller editor needs first:
     application undo and redo), **right-to-left layout** and
     **internationalisation.**
 11. **The DSL.**
+
+Render work the UI benefits from, tracked in [render.md](render.md): the
+bitmap glyph atlas ([text](#text)) and four radii in the wgpu backend's
+rectangle instances.
 
 With these, `scenery_ui` is a full-featured toolkit; the MVP is its core
 and the editor's widgets.

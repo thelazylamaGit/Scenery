@@ -690,10 +690,16 @@ to +0.35% instructions against the commit before (see
 ### Open
 
 - A target for the whole list (`card.shadows()`), beside `card.shadow(i)`.
-- Per-corner radii: the wgpu backend draws them for shadows (in the
-  shader) but not for fills and outlines, which `Instance::rect` sends to
-  Vello (an instance holds one radius). No Scenery object authors them
-  yet, so this only matters once `Rectangle` gets per-corner radii.
+- Per-corner radii: the display list already carries them (kurbo's
+  `RoundedRect`), and Vello and Vello CPU draw them; the wgpu backend
+  draws them for shadows (in the shader) but sends fills and outlines to
+  Vello, since `Instance::rect` holds one radius. Planned, in order:
+  `scenery_ui`'s styles author them (step 4, correct on every backend
+  through that fallback); `Instance::rect` holds four radii, measured for
+  the instance's size; `Mask` takes `RoundedRectRadii` instead of one
+  radius; scenery_2d's `Rectangle` and `Clip` take per-corner radii, with
+  `Interpolation` for `RoundedRectRadii` in the fork's `peniko_motiongfx`
+  (it already interpolates them inside `RoundedRect`).
 - Drop shadows (a filter over a group, with blur) and superellipse
   corners, as above.
 
@@ -961,7 +967,10 @@ renderer, or strip caching or threads in `vello_gpu`.
   Distance-field (MSDF) glyphs as an instanced kind for heavy or many
   small animated labels, sharp at any scale or rotation, with per-glyph
   animation as per-instance transforms; measured against Vello at typical
-  sizes first. Bitmap atlases suit static UI text, which is zgui's.
+  sizes first. Bitmap atlases suit static UI text, which is zgui's:
+  `scenery_ui` text uses one on wgpu (see
+  [scenery-ui.md](scenery-ui.md#text)); with Slug planned for scene text,
+  MSDF waits for a measured case.
 - Layers with their own camera and projection, composed in order (one
   layer draws straight to the target); a future 3D layer is one more
   pipeline.
