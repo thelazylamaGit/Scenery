@@ -400,6 +400,46 @@ fixed now so it needs no rework later:
   DevTools Protocol, to reuse Chrome's own front end, is possible in
   principle but maps poorly onto a tree that isn't a DOM; not planned.
 
+### Ownership and borrowing
+
+Rust UIs get slow when the tree is built of owning pointers, as in C++:
+`Rc<RefCell<Node>>` children and `Weak` parents mean a reference count
+changed on every link followed, a run-time borrow check on every access,
+nodes scattered over the heap, and cycles through callbacks that leak.
+`scenery_ui` doesn't build trees that way. Rules for the core:
+
+- **The tree is data.** The `Ui` owns the arena; links are `Copy` keys.
+  No `Rc`, `Weak` or `RefCell` in the tree. Following a link is a chunk
+  lookup and a generation check, as cheap as a pointer and with better
+  locality; a stale key fails to resolve instead of reading freed memory.
+- **Split borrows.** Node records, kind columns, styles and layout results
+  are separate fields, so a pass borrows only what it writes.
+- **Contexts.** A widget method gets `&mut self` and a context allowing
+  only what its pass may do (Masonry's design); it never reaches the rest
+  of the tree directly.
+- **Take, call, put back.** A custom widget's box or a handler's closure
+  is moved out of its slot, called with the context, and returned: a
+  move, not an allocation.
+- **Queue, then apply.** Handlers record structural changes (insert,
+  remove, focus) as commands applied after dispatch (zgui's
+  `EventSink`), which also fixes the order they take effect in.
+- **Flags in `Cell`s.** Dirty and state bits are `Cell`s of `Copy` data
+  or atomics (zgui's cell discipline): no run-time borrow checks, and safe
+  to read from worker threads.
+- **Closures capture handles, not the `Ui`.** Handlers take a context
+  argument; signals are `Copy` handles into `reactive_graph`'s arena,
+  freed with their node's owner.
+- **`unsafe` stays in the arena,** for stable addresses, with property
+  tests and Miri. Bounds and generation checks stay unless a measured hot
+  loop needs them gone.
+- **Builders erase their types** once a node is made, so passes aren't
+  instantiated per widget type; virtual calls are only for custom widgets.
+
+The borrow checker pushes toward the phased structure (handlers, flush,
+passes) that incremental UIs need anyway, and `Send` and `Sync` make
+parallel passes safe to write. Any cost these patterns add shows in the
+instruction counts from step 2 on.
+
 ### Threading
 
 Single-threaded passes first. The storage allows parallel passes later
