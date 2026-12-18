@@ -6,8 +6,8 @@ boundaries or the hosts, and
 [docs/authoring-redesign.md](docs/authoring-redesign.md) before changing how
 animations are authored and compiled. [docs/render.md](docs/render.md),
 [docs/scenery-2d.md](docs/scenery-2d.md), [docs/layout.md](docs/layout.md),
-[docs/audio.md](docs/audio.md) and [docs/scenery-ui.md](docs/scenery-ui.md)
-hold the engine's design records. Crate READMEs explain individual APIs;
+[docs/audio.md](docs/audio.md), [docs/scenery-ui.md](docs/scenery-ui.md)
+and [docs/svg.md](docs/svg.md) hold the engine's design records. Crate READMEs explain individual APIs;
 example source is the reference for working usage.
 
 ## Project direction
