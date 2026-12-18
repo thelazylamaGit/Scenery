@@ -33,7 +33,8 @@ root handle too if callers need to animate the group later.
    unit struct suffices. Implement both accessors of `WorldObject` so they
    resolve the same object. Use `authoring::Scene::<Meter>::new()` for a
    default model or `with_model` for an existing value.
-2. Implement `Field` on a local marker. Set `State`, `Value` and `Behaviour`,
+2. Declare getters with `properties!` as shown below, or implement `Field`
+   on a local marker. Set `State`, `Value` and `Behaviour`,
    then implement `path()` with the canonical MotionGfx path. Replace old
    `Target<Id, State, Value, Marker>` annotations with `Target<Id, Marker>`.
    Choose `Continuous` for ordinary numbers, `Discrete` for switches or
@@ -47,6 +48,36 @@ root handle too if callers need to animate the group later.
    `lower_fallible_change`. Use `lower_prepared_change` for a custom path.
    Wrap the step with `Animation::from_step`. Mark forwarding constructors
    with `#[track_caller]` to preserve the author's location.
+
+### Declare fields on a local handle
+
+The [facade fixture](../tests/extensions.rs) uses this pattern with a
+local ID, model and interpolation strategy.
+
+```rust,ignore
+use scenery::{authoring::PropertyHandle, properties};
+
+struct Gauge(Id);
+impl PropertyHandle for Gauge {
+    type Id = Id;
+    fn property_id(&self) -> Id { self.0 }
+}
+
+properties!(Gauge => Meter {
+    level: f64,
+    #[interpolate(Logarithmic)]
+    frequency: f64,
+    #[discrete]
+    mode: f64,
+});
+```
+
+`gauge.frequency()` returns `Target<Id, fields::frequency::Marker>`.
+Use `level: f64 => meter.level` for a nested path. For a second declaration
+in this module, choose another namespace with
+`properties!(mod panel_fields; Readout => Panel { level: f64 => meter.level });`.
+Getters and markers are private by default. Write `pub Gauge => Meter`
+to expose them from a library with public state, ID and strategy types.
 
 The example meter uses three numeric fields. Its frequency uses a local
 `Interpolation<Logarithmic> for f64` implementation for positive endpoints.

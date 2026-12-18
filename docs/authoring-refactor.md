@@ -161,14 +161,14 @@ cargo fmt -- --check
 
 ### 5B. Replace object! and selection_fields! with properties!
 
-- [ ] Implement the [explicit declaration syntax](authoring-extensions.md#one-declaration-per-target)
-  with a downstream meter, circle and rectangle. One invocation per target.
-  Generate uniform getters and single-input node setters. Keep the
-  handwritten meter as a comparison.
-- [ ] Generate descriptors once for ordinary, `#[discrete]` and
-  `#[interpolate(I)]` fields. Reuse the internal expansion for marker-only
-  callers. Check renamed imports, nested paths and local handles. Verify the
-  generated meter matches the handwritten phase 3 fixture.
+- [x] 5B.1. Implement `properties!(Handle => State { ... })` for local
+  handles. Test ordinary, `#[discrete]` and `#[interpolate(I)]` markers,
+  nested paths, renamed imports and two handles in one module. Compare
+  bindings, overlap identity and seeks against the handwritten meter.
+- [ ] 5B.2. Implement the [canvas declaration](authoring-extensions.md#one-declaration-per-target)
+  with leading `impl Capability;` entries for Circle and Rectangle. Generate
+  getters and single-input node setters. Preserve the whole `radii` path and
+  all four corner paths. Reuse descriptor expansion for marker-only callers.
 - [ ] Implement [capability expansion](authoring-extensions.md#capability-expansion-and-storage)
   in the canvas adapter. Compile-fail test unknown names, duplicate opt-ins
   and missing supertraits. Check cap removal on rectangles and triangles.

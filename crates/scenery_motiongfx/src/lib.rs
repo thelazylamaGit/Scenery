@@ -33,6 +33,10 @@ pub use animation::{
 };
 mod macros;
 mod object;
+mod properties;
+#[doc(hidden)]
+pub use motiongfx as __motiongfx;
+pub use properties::PropertyHandle;
 mod scene;
 pub use input::{Input, PreparedInput};
 pub use object::ObjectDefinition;

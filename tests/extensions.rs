@@ -232,6 +232,113 @@ const LEVEL: Target<Id, Level> = Target::new(Id);
 const MODE: Target<Id, Mode> = Target::new(Id);
 const FREQUENCY: Target<Id, Frequency> = Target::new(Id);
 
+mod generated {
+    use super::{Id, Meter};
+    use gfx::authoring::{PropertyHandle, Target};
+    use gfx::prelude::*;
+    use gfx::properties as declare;
+    use scenery as gfx;
+
+    struct Gauge(Id);
+    impl PropertyHandle for Gauge {
+        type Id = Id;
+        fn property_id(&self) -> Id {
+            self.0
+        }
+    }
+
+    declare!(Gauge => Meter {
+        level: f64,
+        /// Interpolate positive frequencies geometrically.
+        #[interpolate(super::Logarithmic)]
+        frequency: f64,
+        #[discrete]
+        mode: f64,
+    });
+
+    struct Panel {
+        meter: Meter,
+    }
+    struct Readout;
+    impl PropertyHandle for Readout {
+        type Id = Id;
+        fn property_id(&self) -> Id {
+            Id
+        }
+    }
+    declare!(mod panel_fields; Readout => Panel {
+        level: f64 => meter.level,
+    });
+
+    #[test]
+    fn nested_field_uses_the_declared_path() {
+        use gfx::authoring::Field;
+        let path = panel_fields::level::Marker::path();
+        let mut panel = Panel {
+            meter: Meter::default(),
+        };
+        *path.lens.get_mut(&mut panel) = 7.;
+        assert_eq!(panel.meter.level, 7.);
+    }
+
+    #[test]
+    fn generated_fields_bind_and_detect_overlapping_handwritten_writes()
+     {
+        let gauge = Gauge(Id);
+        let mut scene = gfx::authoring::Scene::<Meter>::new();
+        scene.bind(
+            gauge.mode(),
+            gauge.level().map(|v| v * 2.),
+            |v| v,
+        );
+        let mut movie = scene.compile([super::LEVEL.set(3.)]);
+        movie.sample(ms(0));
+        assert_eq!(movie[gauge.mode()], 6.);
+        let scene = gfx::authoring::Scene::<Meter>::new();
+        let result = scene.try_compile([all([
+            gauge.level().to(1.),
+            super::LEVEL.to(2.),
+        ])]);
+        assert!(
+            matches!(result, Err(gfx::authoring::CompileError::Animation(errors))
+            if matches!(errors[0].kind, gfx::authoring::AnimationErrorKind::Overlap { .. }))
+        );
+    }
+
+    #[test]
+    fn generated_fields_match_handwritten_targets() {
+        let gauge = Gauge(Id);
+        let level: Target<Id, fields::level::Marker> = gauge.level();
+        let nested: Target<Id, panel_fields::level::Marker> =
+            Readout.level();
+        assert_eq!(size_of_val(&nested), size_of::<Id>());
+        let mut scene = gfx::authoring::Scene::with_model(Meter {
+            level: 1.,
+            frequency: 1.,
+            mode: 1.,
+        });
+        scene.defaults(ms(100), ease::linear);
+        let mut movie = scene.compile([all([
+            level.to(100.),
+            gauge.frequency().to(100.),
+            gauge.mode().to(100.),
+        ])]);
+        for (time, linear, geometric, mode) in [
+            (100, 100., 100., 100.),
+            (50, 50.5, 10., 1.),
+            (0, 1., 1., 1.),
+            (50, 50.5, 10., 1.),
+        ] {
+            movie.sample(ms(time));
+            assert_eq!(movie[super::LEVEL], linear);
+            assert!(
+                (movie[super::FREQUENCY] - geometric).abs() < 1e-10
+            );
+            assert_eq!(movie[super::MODE], mode);
+        }
+    }
+}
+
 #[test]
 fn typed_targets_store_only_the_subject_id() {
     assert_eq!(size_of::<Target<u32, Frequency>>(), size_of::<u32>());

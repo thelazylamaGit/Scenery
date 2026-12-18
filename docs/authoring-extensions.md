@@ -36,7 +36,7 @@ author should only need to implement the interpolation function once.
 For example, a downstream meter can use the same `f64` for all three cases.
 
 ```rust,ignore
-properties!(Meter {
+properties!(MeterHandle => Meter {
     level: f64,
     #[interpolate(Logarithmic)]
     frequency: f64,
@@ -53,7 +53,7 @@ the generated marker for each supported value. Numbers used by built-in
 fields use `()`, geometry and colour use `Peniko`, and canvas-specific
 implementations share the public `CanvasInterp` marker. Handwritten fields
 can use an explicit local marker without implementing the default trait.
-The proposed attribute syntax above remains part of phase 5B.
+Phase 5B.1 implements these attributes for independent handles.
 
 Field behaviour chooses the path. Easing and springs supply progress.
 Decide how an interpolator handles progress outside [0, 1] before promising
@@ -76,11 +76,9 @@ behind public constructors so downstream authors can use the same operations.
 ## One declaration per target
 
 **Decision.** `properties!` replaces `object!` and `selection_fields!`.
-List built-in canvas capabilities once in the header and object-specific
-fields once in the body. Omit the colon when there are no capabilities.
-The plus sign borrows Rust's trait-bound notation. Here the list requests
-implementations, whereas Rust bounds require implementations to exist.
-Order has no effect. Keep the independent handle form below.
+List built-in canvas capabilities as `impl` entries before object-specific
+fields. Each entry requests a trait implementation. Order has no effect.
+The independent handle form is available through `scenery::properties`.
 
 The following is the intended syntax for the pilot. It is not shipped.
 
@@ -89,9 +87,13 @@ impl Node2d for Rectangle {
     type Kind = RectangleKind;
 }
 
-properties!(Rectangle:
-    Fillable + GradientFillable + Strokable + LineJoins + Shadowable
-{
+properties!(Rectangle {
+    impl Fillable;
+    impl GradientFillable;
+    impl Strokable;
+    impl LineJoins;
+    impl Shadowable;
+
     size: Size,
     width: f64 => size.width,
     height: f64 => size.height,
@@ -148,8 +150,8 @@ able to use the explicit form on a local handle without depending on canvas.
 - Keep the handwritten field contract usable independently. Generate markers
   and concrete accessors using the target's existing ID or resolver. Canvas
   additionally generates setters on `Object<T, M>`. A local handle needs
-  neither a canvas builder nor a stored engine kind. Prove the ID accessor
-  and module naming with two targets in one module before exporting the macro.
+  neither a canvas builder nor a stored engine kind. The facade fixture
+  verifies `PropertyHandle` and separate marker namespaces in one module.
 
 ### Declaration generation and component placement
 

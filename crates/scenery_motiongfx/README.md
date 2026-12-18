@@ -302,6 +302,11 @@ The former `SelectionProperty<T, F>` is now
 
 ## Fields and targets
 
+Implement `PropertyHandle` for a local handle and declare its getters with
+`properties!(Gauge => Meter { level: f64, #[discrete] mode: f64 });`.
+Use `#[interpolate(MyStrategy)]` for a field-specific MotionGfx strategy.
+See the [extension guide](../../docs/extensions.md#declare-fields-on-a-local-handle).
+
 `Property<I, S, T>` stores a subject ID, a typed field path and how the
 field interpolates: smoothly, or discretely (jumping to the target at the
 end, for text content and caps/joins). Built-in model fields instead expose

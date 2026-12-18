@@ -162,7 +162,10 @@ methods, so authoring stays free of graphics types.
    handles. Actions, bindings and springs use existing preparation/playback;
    generic runtime paths keep Property. This is a storage reduction, not a
    measured frame-time/build-time improvement. Index/scene safety rules remain.
-   Field declarations live beside their owning objects (`circle.rs`, `line.rs`,
+   Local handles implement `PropertyHandle` and can use `properties!` to
+   generate named markers and concrete target getters. The macro expands
+   into the same `Field` contract as handwritten markers.
+   Canvas declarations live beside their owning objects (`circle.rs`, `line.rs`,
    `text.rs`, etc.). The canvas `object!` macro in `fields.rs` delegates to
    `markers!` in `node.rs`. Each marker defines a canonical path and associated
    state, value and behaviour. Smooth fields select a MotionGfx marker through

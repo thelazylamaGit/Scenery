@@ -12,6 +12,7 @@ pub use scenery_motiongfx as authoring;
 #[cfg(feature = "audio")]
 pub use scenery_motiongfx::audio;
 pub use scenery_motiongfx::canvas;
+pub use scenery_motiongfx::properties;
 pub use scenery_render as render;
 
 #[cfg(feature = "player")]
