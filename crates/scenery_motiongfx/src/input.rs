@@ -315,14 +315,13 @@ impl<M: 'static, T: Clone + PartialEq + ThreadSafe> Source<World<M>>
 impl<
     M: 'static,
     I: SubjectId,
-    S: 'static,
     T: Clone + PartialEq + ThreadSafe,
-    F: crate::Field<S, T>,
-> From<crate::Target<I, S, T, F>> for Input<M, T>
+    F: crate::Field<Value = T>,
+> From<crate::Target<I, F, T>> for Input<M, T>
 where
-    World<M>: SubjectSource<I, S>,
+    World<M>: SubjectSource<I, F::State>,
 {
-    fn from(value: crate::Target<I, S, T, F>) -> Self {
+    fn from(value: crate::Target<I, F, T>) -> Self {
         Self::mapped(value, std::convert::identity)
     }
 }

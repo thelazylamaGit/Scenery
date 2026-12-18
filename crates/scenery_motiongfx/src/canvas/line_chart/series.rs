@@ -1,10 +1,10 @@
 //! Series data and appearance, materialised as ordinary paths.
+use crate::canvas::node::fields;
 use crate::canvas::{
     AnimatedPlot, Chevron, Circle, Color, Gradient, Group, Handle,
     LegendEntry, Model2d, NodeId, Path, Point, Rect, Spawn, Tip,
     Triangle, animated_chart::SeriesTips, scale::PlotScale,
 };
-use crate::canvas::{Transform, node::fields};
 use crate::{Computed, Target, World};
 use kurbo::BezPath;
 use scenery_2d::TipShape;
@@ -272,21 +272,15 @@ impl SeriesTip {
         self.id
     }
     /// Its uniform scale; 1 is the size it was built with.
-    pub fn scale(
-        self,
-    ) -> Target<NodeId, Transform, f64, fields::scale::Marker> {
+    pub fn scale(self) -> Target<NodeId, fields::scale::Marker> {
         Target::new(self.id)
     }
     /// 0 (invisible) to 1 (opaque); objects under it are multiplied by it.
-    pub fn opacity(
-        self,
-    ) -> Target<NodeId, f64, f64, fields::opacity::Marker> {
+    pub fn opacity(self) -> Target<NodeId, fields::opacity::Marker> {
         Target::new(self.id)
     }
     /// Whether the tip, and everything under it, is in the scene.
-    pub fn active(
-        self,
-    ) -> Target<NodeId, bool, bool, fields::active::Marker> {
+    pub fn active(self) -> Target<NodeId, fields::active::Marker> {
         Target::new(self.id)
     }
 }

@@ -1,9 +1,12 @@
 //! A library consumer using only the scenery facade.
 use scenery::authoring::{
-    self, CompileContext, Field, Property, Step, Target, Timing,
-    World, WorldObject,
+    self, CompileContext, Continuous, Discrete, Field, Step, Target,
+    Timing, World, WorldObject,
 };
-use scenery::motiongfx::{path, prelude::TrackFragment};
+use scenery::motiongfx::{
+    path,
+    prelude::{Interpolation, Path as FieldPath, TrackFragment},
+};
 use scenery::prelude::*;
 
 struct Badge {
@@ -48,7 +51,8 @@ fn component_handles_work_with_local_traits() {
 #[test]
 fn direct_and_mapped_inputs_follow_a_bound_radius_across_seeks() {
     let mut scene = Scene::new();
-    let radius = signal(10.0);
+    // This crate also implements Interpolation<Logarithmic> for f64.
+    let radius = Signal::new::<()>(10.0);
     let source = scene.add(Circle::new(&radius));
     let ring = scene.add(
         Circle::new(source.radius())
@@ -131,6 +135,7 @@ fn one_preset_serves_both_replacement_modes() {
 #[derive(Clone, Default)]
 struct Meter {
     level: f64,
+    frequency: f64,
     mode: f64,
 }
 
@@ -149,21 +154,80 @@ impl WorldObject<Id, Meter> for Meter {
 }
 
 struct Level;
-impl Field<Meter, f64> for Level {
-    fn property<I: Copy>(id: I) -> Property<I, Meter, f64> {
-        Property::new(id, path!(Meter.level))
+impl Field for Level {
+    type State = Meter;
+    type Value = f64;
+    type Behaviour = Continuous;
+
+    fn path() -> FieldPath<Meter, f64> {
+        path!(Meter.level)
     }
 }
 
 struct Mode;
-impl Field<Meter, f64> for Mode {
-    fn property<I: Copy>(id: I) -> Property<I, Meter, f64> {
-        Property::discrete(id, path!(Meter.mode))
+impl Field for Mode {
+    type State = Meter;
+    type Value = f64;
+    type Behaviour = Discrete;
+
+    fn path() -> FieldPath<Meter, f64> {
+        path!(Meter.mode)
     }
 }
 
-const LEVEL: Target<Id, Meter, f64, Level> = Target::new(Id);
-const MODE: Target<Id, Meter, f64, Mode> = Target::new(Id);
+struct Logarithmic;
+impl Interpolation<Logarithmic> for f64 {
+    fn interp(a: &Self, b: &Self, t: f32) -> Self {
+        a * (b / a).powf(f64::from(t))
+    }
+}
+
+struct Frequency;
+impl Field for Frequency {
+    type State = Meter;
+    type Value = f64;
+    type Behaviour = Continuous<Logarithmic>;
+
+    fn path() -> FieldPath<Meter, f64> {
+        path!(Meter.frequency)
+    }
+}
+
+const LEVEL: Target<Id, Level> = Target::new(Id);
+const MODE: Target<Id, Mode> = Target::new(Id);
+const FREQUENCY: Target<Id, Frequency> = Target::new(Id);
+
+#[test]
+fn typed_targets_store_only_the_subject_id() {
+    assert_eq!(size_of::<Target<u32, Frequency>>(), size_of::<u32>());
+    assert_eq!(size_of::<Target<u64, Mode>>(), size_of::<u64>());
+}
+
+#[test]
+fn numeric_fields_keep_their_own_interpolation_across_seeks() {
+    let mut scene = authoring::Scene::with_model(Meter {
+        level: 1.,
+        frequency: 1.,
+        mode: 1.,
+    });
+    scene.defaults(ms(100), ease::linear);
+    let mut movie = scene.compile([all([
+        LEVEL.to(100.),
+        FREQUENCY.to(100.),
+        MODE.to(100.),
+    ])]);
+    for (time, linear, geometric, mode) in [
+        (100, 100., 100., 100.),
+        (50, 50.5, 10., 1.),
+        (0, 1., 1., 1.),
+        (50, 50.5, 10., 1.),
+    ] {
+        movie.sample(ms(time));
+        assert_eq!(movie[LEVEL], linear);
+        assert!((movie[FREQUENCY] - geometric).abs() < 1e-10);
+        assert_eq!(movie[MODE], mode);
+    }
+}
 
 struct Raise(f64);
 impl Step<Meter> for Raise {

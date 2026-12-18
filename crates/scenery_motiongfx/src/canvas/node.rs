@@ -87,12 +87,8 @@ impl<M: Model2d> WorldObject<NodeId, M> for GradientFill {
 pub(crate) type GradientFill = Option<Arc<Gradient>>;
 
 /// A filled object's gradient, as its handle's `gradient()` returns.
-pub(crate) type GradientTarget = Target<
-    NodeId,
-    GradientFill,
-    GradientFill,
-    fields::gradient::Marker,
->;
+pub(crate) type GradientTarget =
+    Target<NodeId, fields::gradient::Marker>;
 
 impl<T: Node2d, M: Model2d> Object<T, M> {
     /// The `gradient` setter of filled kinds. The world stores gradients
@@ -129,6 +125,8 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
 // Declares field markers whose state is `$state`, in `pub mod $name`s.
 // `$method` is `new` (smooth) or `discrete`.
 macro_rules! markers {
+    (@behaviour new $value:ty) => { $crate::Continuous<<$value as $crate::DefaultInterpolation>::Marker> };
+    (@behaviour discrete $value:ty) => { $crate::Discrete };
     ($state:ty; $($name:ident: $value:ty => $method:ident($($path:tt)+);)*) => {
         $(
         #[doc = concat!("The `", stringify!($name), "` field.")]
@@ -138,9 +136,12 @@ macro_rules! markers {
             #[doc = concat!("Identifies the `", stringify!($name), "` field.")]
             #[derive(Debug)]
             pub struct Marker;
-            impl $crate::Field<$state, $value> for Marker {
-                fn property<I: Copy>(id: I) -> $crate::Property<I, $state, $value> {
-                    $crate::Property::$method(id, motiongfx::path!($($path)+))
+            impl $crate::Field for Marker {
+                type State = $state;
+                type Value = $value;
+                type Behaviour = $crate::canvas::node::markers!(@behaviour $method $value);
+                fn path() -> motiongfx::prelude::Path<Self::State, Self::Value> {
+                    motiongfx::path!($($path)+)
                 }
             }
         }
@@ -168,7 +169,7 @@ pub mod fields {
 }
 
 /// A field of a node's transform.
-type TransformField<V, F> = Target<NodeId, Transform, V, F>;
+type TransformField<F> = Target<NodeId, F>;
 
 /// Methods of every node's handle.
 impl<T: Node2d> Handle<T> {
@@ -176,44 +177,40 @@ impl<T: Node2d> Handle<T> {
     /// frame under a parent.
     pub fn position(
         self,
-    ) -> TransformField<Point, fields::position::Marker> {
+    ) -> TransformField<fields::position::Marker> {
         Target::new(self.id.into())
     }
     /// The position's x.
     pub fn position_x(
         self,
-    ) -> TransformField<f64, fields::position_x::Marker> {
+    ) -> TransformField<fields::position_x::Marker> {
         Target::new(self.id.into())
     }
     /// The position's y (up is positive).
     pub fn position_y(
         self,
-    ) -> TransformField<f64, fields::position_y::Marker> {
+    ) -> TransformField<fields::position_y::Marker> {
         Target::new(self.id.into())
     }
     /// The uniform scale; 1 is normal size.
-    pub fn scale(self) -> TransformField<f64, fields::scale::Marker> {
+    pub fn scale(self) -> TransformField<fields::scale::Marker> {
         Target::new(self.id.into())
     }
     /// The rotation in radians, counterclockwise.
     pub fn rotation(
         self,
-    ) -> TransformField<f64, fields::rotation::Marker> {
+    ) -> TransformField<fields::rotation::Marker> {
         Target::new(self.id.into())
     }
     /// 0 (invisible) to 1 (opaque); children are multiplied by it.
-    pub fn opacity(
-        self,
-    ) -> Target<NodeId, f64, f64, fields::opacity::Marker> {
+    pub fn opacity(self) -> Target<NodeId, fields::opacity::Marker> {
         Target::new(self.id.into())
     }
     /// Whether the object, and everything under it, is in the scene.
     /// Unlike an opacity of 0, an inactive object costs nothing: it isn't
     /// drawn, and isn't recomputed when its parent moves. It keeps its
     /// data, so coming back is cheap too.
-    pub fn active(
-        self,
-    ) -> Target<NodeId, bool, bool, fields::active::Marker> {
+    pub fn active(self) -> Target<NodeId, fields::active::Marker> {
         Target::new(self.id.into())
     }
     /// Put the object and everything under it in the scene, or take them
@@ -378,20 +375,19 @@ pub(crate) use transformable;
 transformable!(copy [T: Node2d] Handle<T>);
 
 /// A field of node `T`'s kind.
-type KindField<T, V, F> =
-    Target<Id<<T as Node2d>::Kind>, <T as Node2d>::Kind, V, F>;
+type KindField<T, F> = Target<Id<<T as Node2d>::Kind>, F>;
 
 /// Objects with a fill colour: closed shapes and text. Their handles have
 /// `fill()`, and `fill_to(..)` and `set_fill(..)` from [`Filled`].
 pub trait Fillable: Node2d {
     /// Marker for the fill field.
-    type Fill: Field<Self::Kind, Color>;
+    type Fill: Field<State = Self::Kind, Value = Color>;
 }
 
 /// Methods of every [`Fillable`] object's handle.
 impl<T: Fillable> Handle<T> {
     /// The fill colour.
-    pub fn fill(self) -> KindField<T, Color, T::Fill> {
+    pub fn fill(self) -> KindField<T, T::Fill> {
         Target::new(self.id)
     }
 }
@@ -427,19 +423,19 @@ impl<T: Fillable, M: Model2d> Filled<M> for Handle<T> {
 /// have `stroke()` and `stroke_width()`.
 pub trait Strokable: Node2d {
     /// Marker for the stroke colour field.
-    type Stroke: Field<Self::Kind, Color>;
+    type Stroke: Field<State = Self::Kind, Value = Color>;
     /// Marker for the stroke width field.
-    type StrokeWidth: Field<Self::Kind, f64>;
+    type StrokeWidth: Field<State = Self::Kind, Value = f64>;
 }
 
 /// Methods of every [`Strokable`] object's handle.
 impl<T: Strokable> Handle<T> {
     /// The outline colour.
-    pub fn stroke(self) -> KindField<T, Color, T::Stroke> {
+    pub fn stroke(self) -> KindField<T, T::Stroke> {
         Target::new(self.id)
     }
     /// The outline width in canvas units.
-    pub fn stroke_width(self) -> KindField<T, f64, T::StrokeWidth> {
+    pub fn stroke_width(self) -> KindField<T, T::StrokeWidth> {
         Target::new(self.id)
     }
 }

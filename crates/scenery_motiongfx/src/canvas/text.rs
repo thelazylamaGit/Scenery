@@ -7,7 +7,7 @@ use super::{
 use crate::{
     Animate, Animation, AnimationError, AnimationErrorKind,
     CompileContext, Field, Input, Property, Step, Timing, World,
-    WorldObject, animation::Change,
+    WorldObject, animation::Change, target::ResolveField,
 };
 use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
 use std::{
@@ -17,11 +17,7 @@ use std::{
 
 type TextKind = scenery_2d::Text;
 
-/// The interpolation marker for `scenery_text`'s types, which the orphan
-/// rule requires since neither the trait nor the types are this crate's.
-enum TextInterp {}
-
-impl Interpolation<TextInterp> for FontWeight {
+impl Interpolation<super::CanvasInterp> for FontWeight {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         let (a, b) = (a.value(), b.value());
         Self::new(a + (b - a) * f64::from(t))
@@ -274,7 +270,7 @@ impl<T, F> Clone for SelectionProperty<T, F> {
 }
 
 impl TextSelectionHandle {
-    fn property<T, F: Field<TextSelection, T>>(
+    fn property<T, F: Field<State = TextSelection, Value = T>>(
         &self,
     ) -> SelectionProperty<T, F> {
         SelectionProperty {
@@ -415,7 +411,9 @@ impl<T: Node2d<Kind = TextKind>> Handle<T> {
     }
 }
 
-impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
+impl<T, F: Field<State = TextSelection, Value = T>>
+    SelectionProperty<T, F>
+{
     /// The selection as a property, selecting it in its text the first
     /// time.
     fn resolve<M: Model2d>(
@@ -476,7 +474,7 @@ impl<M, T, F> crate::animate::sealed::Build<M>
 where
     M: Model2d,
     T: Clone + ThreadSafe,
-    F: Field<TextSelection, T>,
+    F: Field<State = TextSelection, Value = T>,
 {
     type Value = T;
     fn build<A>(self, target: Change<T, A>) -> Animation<M>
@@ -529,7 +527,7 @@ impl<M, T, F, A> Step<M> for SelectionStep<T, F, A>
 where
     M: Model2d,
     T: Clone + ThreadSafe,
-    F: Field<TextSelection, T>,
+    F: Field<State = TextSelection, Value = T>,
     A: Fn(&T) -> T + Clone + ThreadSafe,
 {
     fn lower(

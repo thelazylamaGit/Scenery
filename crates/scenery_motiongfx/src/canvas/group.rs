@@ -149,12 +149,12 @@ impl<M: Model2d> Object<Group, M> {
         value: Input<M, V>,
         field: UntypedField,
         set: fn(&mut Canvas, NodeId, V),
-        target: fn(Handle<Group>) -> Target<NodeId, S, V, F>,
+        target: fn(Handle<Group>) -> Target<NodeId, F>,
     ) -> Self
     where
         S: 'static,
         V: Clone + Default + PartialEq + ThreadSafe,
-        F: Field<S, V> + 'static,
+        F: Field<State = S, Value = V> + 'static,
         crate::World<M>: SubjectSource<NodeId, S>,
     {
         self.on_insert(field, move |scene: &mut Scene<M>, group| {
@@ -218,12 +218,7 @@ impl<M: Model2d> Object<Group, M> {
     }
 }
 
-/// The interpolation marker for `scenery_render`'s mask types, which the
-/// orphan rule requires since neither the trait nor the types are this
-/// crate's.
-enum MaskInterp {}
-
-impl Interpolation<MaskInterp> for Feather {
+impl Interpolation<super::CanvasInterp> for Feather {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         let t = f64::from(t);
         Feather::xy(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
@@ -242,9 +237,7 @@ fn clip_of(canvas: &mut Canvas, id: NodeId) -> &mut Clip {
 impl Handle<Group> {
     /// The clip rectangle, in the group's own space. Only a group built
     /// with [`clip`](Object::clip) has one to animate.
-    pub fn clip(
-        self,
-    ) -> Target<NodeId, Clip, Rect, fields::clip::Marker> {
+    pub fn clip(self) -> Target<NodeId, fields::clip::Marker> {
         Target::new(self.id.into())
     }
 
@@ -252,7 +245,7 @@ impl Handle<Group> {
     /// [`clip`](Object::clip) has one to animate.
     pub fn clip_radius(
         self,
-    ) -> Target<NodeId, Clip, f64, fields::clip_radius::Marker> {
+    ) -> Target<NodeId, fields::clip_radius::Marker> {
         Target::new(self.id.into())
     }
 
@@ -260,7 +253,7 @@ impl Handle<Group> {
     /// with [`mask`](Object::mask) has one to animate.
     pub fn mask_rect(
         self,
-    ) -> Target<NodeId, Mask, Rect, fields::mask_rect::Marker> {
+    ) -> Target<NodeId, fields::mask_rect::Marker> {
         Target::new(self.id.into())
     }
 
@@ -268,8 +261,7 @@ impl Handle<Group> {
     /// [`mask`](Object::mask) has one to animate.
     pub fn mask_feather(
         self,
-    ) -> Target<NodeId, Mask, Feather, fields::mask_feather::Marker>
-    {
+    ) -> Target<NodeId, fields::mask_feather::Marker> {
         Target::new(self.id.into())
     }
 
@@ -278,8 +270,7 @@ impl Handle<Group> {
     /// to animate.
     pub fn mask_expansion(
         self,
-    ) -> Target<NodeId, Mask, f64, fields::mask_expansion::Marker>
-    {
+    ) -> Target<NodeId, fields::mask_expansion::Marker> {
         Target::new(self.id.into())
     }
 
@@ -287,7 +278,7 @@ impl Handle<Group> {
     /// built with [`mask`](Object::mask) has one to animate.
     pub fn mask_opacity(
         self,
-    ) -> Target<NodeId, Mask, f64, fields::mask_opacity::Marker> {
+    ) -> Target<NodeId, fields::mask_opacity::Marker> {
         Target::new(self.id.into())
     }
 
@@ -295,12 +286,7 @@ impl Handle<Group> {
     /// [`clip_path`](Object::clip_path) has one to change.
     pub fn clip_path(
         self,
-    ) -> Target<
-        NodeId,
-        ClipPath,
-        Arc<BezPath>,
-        fields::clip_path::Marker,
-    > {
+    ) -> Target<NodeId, fields::clip_path::Marker> {
         Target::new(self.id.into())
     }
 }

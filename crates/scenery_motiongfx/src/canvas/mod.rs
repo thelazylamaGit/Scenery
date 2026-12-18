@@ -129,6 +129,23 @@ mod line_chart;
 #[cfg(feature = "math")]
 pub mod math;
 mod node;
+
+/// MotionGfx marker for interpolation supplied by the canvas adapter.
+#[derive(Debug)]
+pub enum CanvasInterp {}
+
+macro_rules! defaults {
+    ($marker:ty; $($value:ty),+) => {
+        $(impl crate::DefaultInterpolation for $value {
+            type Marker = $marker;
+        })+
+    };
+}
+
+defaults!(peniko_motiongfx::Peniko; Point, Vec2, Size, Rect, Color);
+defaults!(CanvasInterp; Feather, Shadow, FontWeight);
+#[cfg(feature = "layout")]
+defaults!(CanvasInterp; Layout, Insets, scenery_2d::LayoutShift);
 mod object;
 mod paint;
 mod path;

@@ -24,8 +24,8 @@ use crate::animation::{
 };
 use crate::{
     Animation, AnimationError, AnimationErrorKind, CompileContext,
-    CompiledScene, Field, Property, Step, Timing, World, WorldObject,
-    lower_change, lower_prepared_change,
+    CompiledScene, Property, Step, Timing, World, WorldObject,
+    lower_change, lower_prepared_change, target::ResolveField,
 };
 
 /// A change of a node's whole layout, animated as FLIP.
@@ -696,10 +696,7 @@ fn drawn_box(
     Some(DrawnBox { offset, size })
 }
 
-/// The interpolation marker for shifts, which the orphan rule requires.
-enum ShiftInterp {}
-
-impl Interpolation<ShiftInterp> for LayoutShift {
+impl Interpolation<super::CanvasInterp> for LayoutShift {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         let t = f64::from(t);
         LayoutShift {

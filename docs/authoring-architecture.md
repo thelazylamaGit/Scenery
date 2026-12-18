@@ -151,7 +151,7 @@ methods, so authoring stays free of graphics types.
    Fixed styles/defaults are initial state. Reactive setters retain typed inputs.
    Adding endpoint shapes produces a typed `LineWithTips` construction wrapper.
    Its handle exposes ordinary line properties and the concrete shape handles.
-2. Built-in field targets use `Target<I,S,T,F>` and zero-sized field markers.
+2. Built-in field targets use `Target<I, F>` and zero-sized field markers.
    A target stores its object ID; field accessors/interpolation are supplied by
    the marker type when expanded into the general `Property` representation.
    Object handles themselves now store just one ID; getter methods construct
@@ -163,9 +163,10 @@ methods, so authoring stays free of graphics types.
    generic runtime paths keep Property. This is a storage reduction, not a
    measured frame-time/build-time improvement. Index/scene safety rules remain.
    Field declarations live beside their owning objects (`circle.rs`, `line.rs`,
-   `text.rs`, etc.); the shared declaration macro is in `properties.rs`.
-   `fields.rs` only re-exports those definitions for existing public paths.
-   Triangle/Chevron have separate object files and share the `wedge.rs` helper.
+   `text.rs`, etc.). The canvas `object!` macro in `fields.rs` delegates to
+   `markers!` in `node.rs`. Each marker defines a canonical path and associated
+   state, value and behaviour. Smooth fields select a MotionGfx marker through
+   `DefaultInterpolation`. Discrete fields switch at the end of the change.
    Marker types describe field identity, not typestate transitions. `PhantomData`
    stores no marker value or object reference; actual object IDs still take space.
    `scene.add(description)` stores the object once, registers driven fields,

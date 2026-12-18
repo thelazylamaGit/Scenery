@@ -8,31 +8,116 @@ use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
 use std::marker::PhantomData;
 
-/// A field known at compile time, such as a circle's radius. Implemented
-/// by empty marker types that model crates declare for each field.
-pub trait Field<S, T>: Send + Sync + 'static {
-    /// The field of object `id`.
-    fn property<I: Copy>(id: I) -> Property<I, S, T>;
+/// Selects MotionGfx's interpolation marker for an ordinary field of this type.
+///
+/// Use [`Continuous<I>`](Continuous) directly to override the default.
+pub trait DefaultInterpolation: Interpolation<Self::Marker> {
+    /// The marker used by [`Property::new`].
+    type Marker: 'static;
 }
+
+impl DefaultInterpolation for f64 {
+    type Marker = ();
+}
+
+/// A field interpolated by MotionGfx's [`Interpolation<I>`](Interpolation).
+#[derive(Debug)]
+pub struct Continuous<I = ()>(PhantomData<fn() -> I>);
+
+/// A field that switches values at the end of a change.
+#[derive(Debug)]
+pub enum Discrete {}
+
+mod sealed {
+    pub trait Sealed {}
+    impl<I> Sealed for super::Continuous<I> {}
+    impl Sealed for super::Discrete {}
+}
+
+/// Constructs a field's runtime property using its declared behaviour.
+///
+/// Choose [`Continuous`] or [`Discrete`] on the [`Field`] marker.
+pub trait Behaviour<T>: sealed::Sealed + 'static {
+    /// Attach this behaviour to a field path.
+    fn property<I: Copy, S>(
+        id: I,
+        path: Path<S, T>,
+    ) -> Property<I, S, T>;
+}
+
+impl<T: Interpolation<M>, M: 'static> Behaviour<T> for Continuous<M> {
+    fn property<I: Copy, S>(
+        id: I,
+        path: Path<S, T>,
+    ) -> Property<I, S, T> {
+        Property::new::<M>(id, path)
+    }
+}
+
+impl<T: Clone> Behaviour<T> for Discrete {
+    fn property<I: Copy, S>(
+        id: I,
+        path: Path<S, T>,
+    ) -> Property<I, S, T> {
+        Property::discrete(id, path)
+    }
+}
+
+/// Identifies one field of a stored object, such as a circle's radius.
+///
+/// # Examples
+///
+/// ```
+/// use motiongfx::{path, prelude::Path};
+/// use scenery_motiongfx::{Continuous, Field, Target};
+///
+/// struct Meter { level: f64 }
+/// struct Level;
+/// impl Field for Level {
+///     type State = Meter;
+///     type Value = f64;
+///     type Behaviour = Continuous;
+///
+///     fn path() -> Path<Meter, f64> { path!(Meter.level) }
+/// }
+///
+/// let level = Target::<u32, Level>::new(0);
+/// let property = level.property();
+/// ```
+pub trait Field: Send + Sync + 'static {
+    /// The object looked up by ID.
+    type State: 'static;
+    /// The value read or animated.
+    type Value;
+    /// How the field changes between values.
+    type Behaviour: Behaviour<Self::Value>;
+    /// The canonical path used for reading, binding and detecting overlaps.
+    fn path() -> Path<Self::State, Self::Value>;
+}
+
+// A blanket implementation keeps path resolution consistent for every field.
+pub(crate) trait ResolveField: Field {
+    fn property<I: Copy>(
+        id: I,
+    ) -> Property<I, Self::State, Self::Value> {
+        Self::Behaviour::property(id, Self::path())
+    }
+}
+impl<F: Field> ResolveField for F {}
 
 /// One field of one object, like [`Property`], but storing only the
 /// object's ID: the field is part of the type (`F`). Object handles return
 /// these, e.g. `circle.radius()`.
 #[must_use = "a field does nothing until animated (`.to(..)`) or followed"]
-pub struct Target<I, S, T, F> {
+// Keeping the value in the type disambiguates target and fixed Input conversions.
+pub struct Target<I, F: Field<Value = T>, T = <F as Field>::Value> {
     id: I,
     // `fn() -> ..` names the types without owning values of them, so a
     // `Target` is `Copy`, `Send` and `Sync` whatever they are.
-    #[expect(
-        clippy::type_complexity,
-        reason = "a marker type; naming it would add nothing"
-    )]
-    marker: PhantomData<fn() -> (S, T, F)>,
+    marker: PhantomData<fn() -> (T, F)>,
 }
 /// Shows the object ID and the field's type name.
-impl<I: std::fmt::Debug, S, T, F> std::fmt::Debug
-    for Target<I, S, T, F>
-{
+impl<I: std::fmt::Debug, F: Field> std::fmt::Debug for Target<I, F> {
     fn fmt(
         &self,
         f: &mut std::fmt::Formatter<'_>,
@@ -43,13 +128,13 @@ impl<I: std::fmt::Debug, S, T, F> std::fmt::Debug
             .finish()
     }
 }
-impl<I: Copy, S, T, F> Copy for Target<I, S, T, F> {}
-impl<I: Copy, S, T, F> Clone for Target<I, S, T, F> {
+impl<I: Copy, F: Field> Copy for Target<I, F> {}
+impl<I: Copy, F: Field> Clone for Target<I, F> {
     fn clone(&self) -> Self {
         *self
     }
 }
-impl<I: Copy, S, T, F: Field<S, T>> Target<I, S, T, F> {
+impl<I: Copy, F: Field> Target<I, F> {
     /// The field `F` of object `id`.
     pub const fn new(id: I) -> Self {
         Self {
@@ -62,7 +147,7 @@ impl<I: Copy, S, T, F: Field<S, T>> Target<I, S, T, F> {
         self.id
     }
     /// The same field as a [`Property`].
-    pub fn property(self) -> Property<I, S, T> {
+    pub fn property(self) -> Property<I, F::State, F::Value> {
         F::property(self.id)
     }
     /// A value calculated from this field, for other objects to follow.
@@ -80,62 +165,60 @@ impl<I: Copy, S, T, F: Field<S, T>> Target<I, S, T, F> {
 }
 /// Animating the field through [`Animate`](crate::Animate), like a
 /// [`Property`].
-impl<M, I, S, T, F> crate::animate::sealed::Build<M>
-    for Target<I, S, T, F>
+impl<M, I, F> crate::animate::sealed::Build<M> for Target<I, F>
 where
     M: 'static,
     I: SubjectId,
-    S: Clone + ThreadSafe,
-    T: Clone + ThreadSafe,
-    F: Field<S, T>,
-    World<M>: SubjectSource<I, S>,
+    F: Field,
+    F::State: Clone + ThreadSafe,
+    F::Value: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, F::State>,
 {
-    type Value = T;
+    type Value = F::Value;
     fn build<A>(
         self,
-        change: crate::animation::Change<T, A>,
+        change: crate::animation::Change<F::Value, A>,
     ) -> Animation<M>
     where
-        A: Fn(&T) -> T + Clone + ThreadSafe,
+        A: Fn(&F::Value) -> F::Value + Clone + ThreadSafe,
     {
         crate::animation::change(self, change)
     }
 }
 
-impl<I, S, T, F> Target<I, S, T, F>
+impl<I, F> Target<I, F>
 where
     I: SubjectId,
-    S: Clone + ThreadSafe,
-    T: Clone + ThreadSafe,
-    F: Field<S, T>,
+    F: Field,
+    F::State: Clone + ThreadSafe,
+    F::Value: Clone + ThreadSafe,
 {
     /// Animate a point or vector to `(x, y)`.
     #[track_caller]
     pub fn to_xy<M: 'static>(self, x: f64, y: f64) -> Animation<M>
     where
-        T: From<(f64, f64)>,
-        World<M>: SubjectSource<I, S>,
+        F::Value: From<(f64, f64)>,
+        World<M>: SubjectSource<I, F::State>,
     {
-        self.to(T::from((x, y)))
+        self.to(F::Value::from((x, y)))
     }
 }
-impl<I: Copy, S, T, F: Field<S, T>> From<Target<I, S, T, F>>
-    for Property<I, S, T>
+impl<I: Copy, F: Field> From<Target<I, F>>
+    for Property<I, F::State, F::Value>
 {
-    fn from(target: Target<I, S, T, F>) -> Self {
+    fn from(target: Target<I, F>) -> Self {
         target.property()
     }
 }
-impl<W, I, S, T, F> Source<W> for Target<I, S, T, F>
+impl<W, I, F> Source<W> for Target<I, F>
 where
     I: SubjectId,
-    S: 'static,
-    T: Clone + PartialEq + ThreadSafe,
-    F: Field<S, T>,
-    W: SubjectSource<I, S>,
+    F: Field,
+    F::Value: Clone + PartialEq + ThreadSafe,
+    W: SubjectSource<I, F::State>,
 {
-    type Value = T;
-    type Prepared = Property<I, S, T>;
+    type Value = F::Value;
+    type Prepared = Property<I, F::State, F::Value>;
     type Owned = Self;
     fn owned(&self) -> Self {
         *self
@@ -148,26 +231,25 @@ where
         self.property()
     }
 }
-impl<W, I, S, T, F> BindingSource<W> for Target<I, S, T, F>
+impl<W, I, F> BindingSource<W> for Target<I, F>
 where
     I: SubjectId,
-    S: 'static,
-    T: Clone + PartialEq + ThreadSafe,
-    F: Field<S, T>,
-    W: SubjectSource<I, S>,
+    F: Field,
+    F::Value: Clone + PartialEq + ThreadSafe,
+    W: SubjectSource<I, F::State>,
 {
-    type Value = T;
+    type Value = F::Value;
     fn read(
         &self,
         world: &W,
         values: &crate::bindings::DerivedValues,
-    ) -> Option<T> {
+    ) -> Option<F::Value> {
         self.property().read(world, values)
     }
     fn dependencies(
         &self,
     ) -> Vec<crate::bindings::BindingDependency> {
-        <Property<I, S, T> as BindingSource<W>>::dependencies(
+        <Property<I, F::State, F::Value> as BindingSource<W>>::dependencies(
             &self.property(),
         )
     }

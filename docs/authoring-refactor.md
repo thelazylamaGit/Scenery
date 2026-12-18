@@ -113,15 +113,15 @@ cargo fmt -- --check
 
 ### 3. Migrate the handwritten field contract
 
-- [ ] Start with the [interpolation contract](authoring-extensions.md#interpolation-selection).
+- [x] Start with the [interpolation contract](authoring-extensions.md#interpolation-selection).
   Couple field paths to `Continuous<I>` or `Discrete` and reuse MotionGfx
   `Interpolation<I>`. Exercise ordinary, custom and discrete `f64` fields
   in the handwritten facade meter. Check target size, conversions, marker
   visibility and ambiguity when a downstream strategy exists.
-- [ ] Evaluate a default-marker association on numbers, colours and shadows.
-  Record the choice before generating declarations. Keep runtime properties
-  and the existing prepared-change functions available.
-- [ ] Switch the field trait, target and existing marker generators together
+- [x] Use `DefaultInterpolation` for generated fields and explicit
+  `Continuous<I>` for custom strategies. Retain runtime properties and
+  the existing prepared-change functions.
+- [x] Switch the field trait, target and existing marker generators together
   so every intermediate commit builds. Update `target.rs`, `input.rs`,
   `scene.rs` indexing, `animation.rs` property sources, canvas aliases,
   selection bounds, chart series forwarding and downstream tests. Leave

@@ -62,7 +62,10 @@ pub use source::{Computed, Source, computed};
 pub use spring::{
     Spring, SpringCurve, SpringError, SpringSample, SpringValue,
 };
-pub use target::{Field, Target};
+pub use target::{
+    Behaviour, Continuous, DefaultInterpolation, Discrete, Field,
+    Target,
+};
 
 /// Duration and ease for changes that don't set their own; see
 /// [`Scene::defaults`].

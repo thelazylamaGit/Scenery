@@ -24,7 +24,7 @@ impl Layoutable for Group {}
 impl Layoutable for Rectangle {}
 
 /// A field of a node's layout.
-pub type LayoutField<V, F> = Target<NodeId, Layout, V, F>;
+pub type LayoutField<F> = Target<NodeId, F>;
 
 /// A node's whole layout, as [`Handle::layout`] returns it: animating
 /// it moves each node from its old box to its new one (FLIP), and its
@@ -36,7 +36,7 @@ pub struct LayoutTarget {
 }
 
 /// The whole layout as an ordinary field.
-type WholeLayout = LayoutField<Layout, fields::layout::Marker>;
+type WholeLayout = LayoutField<fields::layout::Marker>;
 
 impl LayoutTarget {
     fn id(self) -> NodeId {
@@ -433,38 +433,33 @@ impl<T: Node2d> Handle<T> {
 /// The values of one node's layout, from [`Handle::layout`].
 impl LayoutTarget {
     /// Space between neighbouring children, in canvas units.
-    pub fn gap(self) -> LayoutField<f64, fields::gap::Marker> {
+    pub fn gap(self) -> LayoutField<fields::gap::Marker> {
         Target::new(self.id())
     }
 
     /// Space between the node's edges and its children.
-    pub fn padding(
-        self,
-    ) -> LayoutField<Insets, fields::padding::Marker> {
+    pub fn padding(self) -> LayoutField<fields::padding::Marker> {
         Target::new(self.id())
     }
 
     /// As an item, its share of the space left (`flex-grow`).
-    pub fn grow(self) -> LayoutField<f64, fields::grow::Marker> {
+    pub fn grow(self) -> LayoutField<fields::grow::Marker> {
         Target::new(self.id())
     }
 
     /// As an item, its share of the space given up (`flex-shrink`).
-    pub fn shrink(self) -> LayoutField<f64, fields::shrink::Marker> {
+    pub fn shrink(self) -> LayoutField<fields::shrink::Marker> {
         Target::new(self.id())
     }
 
     /// The direction children are placed in, if any: it switches rather
     /// than blends.
-    pub fn direction(
-        self,
-    ) -> LayoutField<Option<Direction>, fields::direction::Marker>
-    {
+    pub fn direction(self) -> LayoutField<fields::direction::Marker> {
         Target::new(self.id())
     }
 
     /// Whether children wrap: it switches rather than blends.
-    pub fn wrap(self) -> LayoutField<bool, fields::wrap::Marker> {
+    pub fn wrap(self) -> LayoutField<fields::wrap::Marker> {
         Target::new(self.id())
     }
 
@@ -472,7 +467,7 @@ impl LayoutTarget {
     /// than blends.
     pub fn align_items(
         self,
-    ) -> LayoutField<Align, fields::align_items::Marker> {
+    ) -> LayoutField<fields::align_items::Marker> {
         Target::new(self.id())
     }
 
@@ -480,7 +475,7 @@ impl LayoutTarget {
     /// blends.
     pub fn justify_content(
         self,
-    ) -> LayoutField<Justify, fields::justify_content::Marker> {
+    ) -> LayoutField<fields::justify_content::Marker> {
         Target::new(self.id())
     }
 
@@ -488,7 +483,7 @@ impl LayoutTarget {
     /// switches rather than blends.
     pub fn align_self(
         self,
-    ) -> LayoutField<Option<Align>, fields::align_self::Marker> {
+    ) -> LayoutField<fields::align_self::Marker> {
         Target::new(self.id())
     }
 }
@@ -519,13 +514,8 @@ impl<M: Model2d> WorldObject<NodeId, M> for Layout {
     }
 }
 
-/// The interpolation marker for layouts and their padding, which the
-/// orphan rule requires since neither the trait nor the types are this
-/// crate's.
-enum LayoutInterp {}
-
 /// Each side interpolates.
-impl Interpolation<LayoutInterp> for Insets {
+impl Interpolation<super::CanvasInterp> for Insets {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         let t = f64::from(t);
         let lerp = |a: f64, b: f64| a + (b - a) * t;
@@ -540,15 +530,16 @@ impl Interpolation<LayoutInterp> for Insets {
 
 /// The numbers interpolate; direction, wrapping and alignment switch
 /// halfway, as CSS switches values it can't blend.
-impl Interpolation<LayoutInterp> for Layout {
+impl Interpolation<super::CanvasInterp> for Layout {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
         let switched = if t < 0.5 { a } else { b };
         Layout {
             gap: lerp(a.gap, b.gap),
-            padding: <Insets as Interpolation<LayoutInterp>>::interp(
-                &a.padding, &b.padding, t,
-            ),
+            padding:
+                <Insets as Interpolation<super::CanvasInterp>>::interp(
+                    &a.padding, &b.padding, t,
+                ),
             grow: lerp(a.grow, b.grow),
             shrink: lerp(a.shrink, b.shrink),
             ..*switched

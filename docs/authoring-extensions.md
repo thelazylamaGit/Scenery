@@ -48,13 +48,12 @@ properties!(Meter {
 Test a positive geometric interpolation from 1 to 100 at linear halfway
 (10 versus 50.5 for the ordinary field). Repeat after a backward seek.
 An unqualified `Property::new` can become ambiguous when a second marker
-exists. Pin known defaults in generated code. In phase 3 evaluate a
-default-marker association for common values against explicit selections.
-Adopt it only if it saves boilerplate without ambiguous inference or orphan
-rule problems. An explicit local marker must work for a foreign value.
-Check public visibility too. Private types such as `ShadowInterp` cannot
-leak through public associated types. Give required markers a public path
-and documentation before exposing them.
+exists. Pin known defaults in generated code. Phase 3 uses `DefaultInterpolation` to pin
+the generated marker for each supported value. Numbers used by built-in
+fields use `()`, geometry and colour use `Peniko`, and canvas-specific
+implementations share the public `CanvasInterp` marker. Handwritten fields
+can use an explicit local marker without implementing the default trait.
+The proposed attribute syntax above remains part of phase 5B.
 
 Field behaviour chooses the path. Easing and springs supply progress.
 Decide how an interpolator handles progress outside [0, 1] before promising
@@ -235,22 +234,11 @@ handle. No new marker is needed for the same underlying write.
 through `From<T> for Input<M, T>` and typed targets. A standalone Rust 2024
 probe rejected the naive `From<Target<I, F>> for Input<M, F::Value>` shape
 with E0119. An equality constraint on `F::Value` alone also failed.
-Use this representation for the first in-crate trial.
-
-```rust,ignore
-struct Target<I, F: Field, V = <F as Field>::Value> {
-    id: I,
-    marker: PhantomData<fn() -> (F, V)>,
-}
-```
-
-Keep `V` in the conversion's input type and require `F: Field<Value = V>`
-on construction and operations. The probe accepted fixed and target inputs
-with the two-argument spelling and an ID-sized target. This isolated result
-does not establish compatibility with every Scenery bound. Verify real
-`Input`, `From<Target> for Property`, indexing, `Source`, `BindingSource`
-and `PropertySource` implementations together. Preserve ordinary calls such
-as `Circle::new(other.radius())` without conversions.
+The implementation keeps a defaulted value parameter constrained to
+`F: Field<Value = T>`. The `Input` conversion names that parameter explicitly
+so coherence checking can distinguish the two conversions. Callers write
+`Target<I, F>`. The facade fixture checks ID-sized targets, indexing, direct
+builder inputs, mapping, binding and three behaviours on the same value type.
 
 
 ## Resolve identity separately from animation state

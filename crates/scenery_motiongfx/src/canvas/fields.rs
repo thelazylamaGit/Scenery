@@ -1,5 +1,5 @@
 //! Field markers, which name the type of each field a handle returns, such
-//! as `Target<Id<scenery_2d::Circle>, scenery_2d::Circle, f64,
+//! as `Target<Id<scenery_2d::Circle>,
 //! circle::radius::Marker>` for `circle.radius()`. Declared next to each
 //! object, from one list per object.
 
@@ -94,8 +94,6 @@ macro_rules! shared {
                 self,
             ) -> $crate::Target<
                 scenery_2d::NodeId,
-                Option<std::sync::Arc<$crate::canvas::Gradient>>,
-                Option<std::sync::Arc<$crate::canvas::Gradient>>,
                 $crate::canvas::fields::node::gradient::Marker,
             > {
                 $crate::Target::new(self.id.into())
@@ -161,7 +159,7 @@ macro_rules! getter {
             #[doc = concat!("The object's `", stringify!($name), "`, to animate (`.to(..)`) or for other objects to follow.")]
             pub fn $name(
                 self,
-            ) -> $crate::Target<scenery_2d::Id<$kind>, $kind, $value, fields::$name::Marker> {
+            ) -> $crate::Target<scenery_2d::Id<$kind>, fields::$name::Marker> {
                 $crate::Target::new(self.id)
             }
         }

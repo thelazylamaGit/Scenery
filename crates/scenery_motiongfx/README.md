@@ -291,15 +291,14 @@ it, so `.back()` works on custom steps with nothing more. Text selections in
 `Property<I, S, T>` stores a subject ID, a typed field path and how the
 field interpolates: smoothly, or discretely (jumping to the target at the
 end, for text content and caps/joins). Built-in model fields instead expose
-`Target<I, S, T, F>`: a zero-sized `Field` marker identifies the accessor, so
-each target stores only its subject ID and expands to a `Property` when
-compiled. Runtime-selected paths still use `Property`; compact targets
-convert with `.into()` or `.property()`.
+`Target<I, F>`. Each `Field` supplies its `State`, `Value`, `Behaviour` and
+canonical `path()`. The target stores only its subject ID. Use `.property()`
+or `.into()` for the runtime representation.
 
-`PhantomData<fn() -> (S, T, F)>` records the subject/value/field types without
-owning values of those types or storing runtime accessor pointers. Model crates
-keep marker declarations beside the owning objects; their shared macros only
-remove repetitive definitions.
+For a handwritten field choose `Continuous` for standard numeric interpolation,
+`Continuous<I>` for a MotionGfx `Interpolation<I>` implementation, or `Discrete`
+for a switch. Built-in field declarations use `DefaultInterpolation::Marker`
+for smooth values. See the [extension guide](../../docs/extensions.md).
 
 This crate has no Vello, Winit, or scene-document dependency. Custom Rust
 subject types can expose their own typed `Property` fields.

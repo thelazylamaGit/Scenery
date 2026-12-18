@@ -860,17 +860,17 @@ where
     }
 }
 
-impl<I, S, T, F> PropertySource for Target<I, S, T, F>
+impl<I, F> PropertySource for Target<I, F>
 where
     I: SubjectId,
-    S: Clone + ThreadSafe,
-    T: Clone + ThreadSafe,
-    F: Field<S, T>,
+    F::State: Clone + ThreadSafe,
+    F::Value: Clone + ThreadSafe,
+    F: Field,
 {
     type Id = I;
-    type Source = S;
-    type Value = T;
-    fn property(self) -> Property<I, S, T> {
+    type Source = F::State;
+    type Value = F::Value;
+    fn property(self) -> Property<I, F::State, F::Value> {
         Target::property(self)
     }
 }

@@ -894,18 +894,17 @@ impl<M: 'static> std::fmt::Debug for CompiledScene<M> {
 ///
 /// If the field's object isn't in this scene, as happens with a handle
 /// from another scene.
-impl<M, I, S, T, F> std::ops::Index<crate::Target<I, S, T, F>>
+impl<M, I, F> std::ops::Index<crate::Target<I, F>>
     for CompiledScene<M>
 where
     M: 'static,
     I: SubjectId,
-    S: 'static,
-    F: crate::Field<S, T>,
-    World<M>: SubjectSource<I, S>,
+    F: crate::Field,
+    World<M>: SubjectSource<I, F::State>,
 {
-    type Output = T;
+    type Output = F::Value;
     #[track_caller]
-    fn index(&self, target: crate::Target<I, S, T, F>) -> &T {
+    fn index(&self, target: crate::Target<I, F>) -> &F::Value {
         &self[target.property()]
     }
 }

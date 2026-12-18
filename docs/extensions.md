@@ -33,9 +33,12 @@ root handle too if callers need to animate the group later.
    unit struct suffices. Implement both accessors of `WorldObject` so they
    resolve the same object. Use `authoring::Scene::<Meter>::new()` for a
    default model or `with_model` for an existing value.
-2. Implement `Field` on a local marker per field. Choose `Property::new`
-   for interpolation or `Property::discrete` for switches, even when both
-   store numbers. Use one canonical path per field so overlap checks work.
+2. Implement `Field` on a local marker. Set `State`, `Value` and `Behaviour`,
+   then implement `path()` with the canonical MotionGfx path. Replace old
+   `Target<Id, State, Value, Marker>` annotations with `Target<Id, Marker>`.
+   Choose `Continuous` for ordinary numbers, `Discrete` for switches or
+   `Continuous<I>` for your own MotionGfx interpolation marker. For a
+   built-in default use `Continuous<<T as DefaultInterpolation>::Marker>`.
    A typed `Target` supplies animation, mapping and binding support.
    Use `.set()` for a switch. A bound field follows its source, so drive
    the source during that scene.
@@ -44,6 +47,13 @@ root handle too if callers need to animate the group later.
    `lower_fallible_change`. Use `lower_prepared_change` for a custom path.
    Wrap the step with `Animation::from_step`. Mark forwarding constructors
    with `#[track_caller]` to preserve the author's location.
+
+The example meter uses three numeric fields. Its frequency uses a local
+`Interpolation<Logarithmic> for f64` implementation for positive endpoints.
+This leaves generated fields on their declared defaults. In the same crate
+raw constructors that rely on marker inference can become ambiguous.
+Use `Signal::new::<()>(10.0)` or `Property::new::<()>(id, path)` to
+select ordinary numeric interpolation explicitly.
 
 Scenery resolves selections and edit instances during compilation.
 MotionGfx bakes and samples the tracks. Custom storage alone adds no

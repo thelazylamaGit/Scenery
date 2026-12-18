@@ -28,10 +28,10 @@ pub struct ShadowId {
 }
 
 /// A field of one of an object's shadows.
-pub type ShadowField<V, F> = Target<ShadowId, Shadow, V, F>;
+pub type ShadowField<F> = Target<ShadowId, F>;
 
 /// One of an object's shadows, whole, as [`Handle::shadow`] returns it.
-pub type ShadowTarget = ShadowField<Shadow, fields::shadow::Marker>;
+pub type ShadowTarget = ShadowField<fields::shadow::Marker>;
 
 impl<T: Shadowed, M: Model2d> Object<T, M> {
     /// Cast `shadows`, CSS's `box-shadow` list: each one the object's shape
@@ -132,30 +132,30 @@ impl ShadowTarget {
     /// An inset shadow shows along the inner edges it moves away from, so
     /// one moved down (negative y) lies along the top edge, as light from
     /// above catches it.
-    pub fn offset(self) -> ShadowField<Vec2, fields::offset::Marker> {
+    pub fn offset(self) -> ShadowField<fields::offset::Marker> {
         Target::new(self.id())
     }
 
     /// How far its edge blurs: twice its Gaussian's standard deviation,
     /// as in CSS.
-    pub fn blur(self) -> ShadowField<f64, fields::blur::Marker> {
+    pub fn blur(self) -> ShadowField<fields::blur::Marker> {
         Target::new(self.id())
     }
 
     /// How far it grows past the object before it blurs (into it, if
     /// inset; shrinks, if negative).
-    pub fn spread(self) -> ShadowField<f64, fields::spread::Marker> {
+    pub fn spread(self) -> ShadowField<fields::spread::Marker> {
         Target::new(self.id())
     }
 
     /// Its colour.
-    pub fn color(self) -> ShadowField<Color, fields::color::Marker> {
+    pub fn color(self) -> ShadowField<fields::color::Marker> {
         Target::new(self.id())
     }
 
     /// Whether it's inside the object rather than outside: it switches
     /// rather than blends, so set it (`.set(true)`).
-    pub fn inset(self) -> ShadowField<bool, fields::inset::Marker> {
+    pub fn inset(self) -> ShadowField<fields::inset::Marker> {
         Target::new(self.id())
     }
 }
@@ -205,14 +205,10 @@ fn out_of_range(id: ShadowId, count: usize) -> ! {
     )
 }
 
-/// The interpolation marker for [`Shadow`], which the orphan rule
-/// requires since neither the trait nor the type is this crate's.
-enum ShadowInterp {}
-
 /// Each value interpolates, the colour as fills do. A shadow can't be
 /// partly inset, so between an inset and an outer one, as CSS does, the
 /// whole shadow switches halfway rather than blending.
-impl Interpolation<ShadowInterp> for Shadow {
+impl Interpolation<super::CanvasInterp> for Shadow {
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         if a.inset != b.inset {
             return if t < 0.5 { *a } else { *b };
