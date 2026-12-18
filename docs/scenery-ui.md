@@ -100,6 +100,7 @@ and tests drive the UI headlessly.
 | `reactive` | yes | Signals and closure properties (`reactive_graph`, behind our own wrapper) |
 | `a11y` | yes | The AccessKit projection |
 | `widgets` | yes | The built-in widgets (button, slider, popover, menu, …) |
+| `hot-reload` | no | Watch stylesheets and restyle on change; development only ([below](#hot-reload)) |
 | `text-input` | later | Editable text, IME, selection, clipboard |
 
 Without `reactive`, properties are set through handles; everything else
@@ -161,7 +162,9 @@ that allows only what it may do (a paint context can't mark layout dirty).
 
 ### Styles
 
-Typed values, with CSS semantics and Tailwind-style method names:
+Typed values, with CSS semantics, written either with Tailwind-style
+methods or as CSS text ([stylesheets](#stylesheets)); both produce the
+same `Style`:
 
 - **`Style`** groups layout (display, flex, grid, size, spacing), box
   (background, border, radius, shadow, opacity, transform) and text
@@ -173,9 +176,10 @@ Typed values, with CSS semantics and Tailwind-style method names:
   `.focus_visible(..)`, `.disabled(..)`, plus `.dark(..)` for the colour
   scheme. No selectors and no cascade: a style is resolved from the node's
   own data, so restyling one node never matches against others.
-- **Classes are values:** a reusable style is a `Style` (or a function
-  returning one), applied with `.style(..)`; later calls override earlier
-  ones, as Tailwind's utility order does.
+- **Classes:** a reusable style is a `Style` value (or a function
+  returning one) applied with `.style(..)`, or a class from a stylesheet
+  applied with `.class("..")`; later ones override earlier ones, as
+  Tailwind's utility order does.
 - **Tokens and themes:** colours, spacing, radii and fonts are named
   tokens resolved at style time; changing the theme or the system's colour
   scheme marks styles dirty. The editor's dark and light palettes move
@@ -183,6 +187,83 @@ Typed values, with CSS semantics and Tailwind-style method names:
 - **Inheritance** only for text properties, as CSS's inherited properties.
 - **Units:** Tailwind's spacing scale (`p_4()` is 16 px) and explicit
   values (`p(px(6.0))`, `w(pct(50.0))`, `rem`), in logical pixels.
+
+#### Stylesheets
+
+CSS text, so declarations can be copied from the web and design tools,
+parsed with `cssparser` (the standalone parser Stylo itself uses) into
+the typed `Style`:
+
+```css
+/* controls.css */
+.chip {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 12px;
+  background: var(--surface);
+}
+.chip:hover { background: var(--surface-hover); }
+.chip:focus-visible { outline: 2px solid var(--accent); }
+```
+
+- **Declarations** work as written for every supported property; the
+  supported set is documented and grows as needed.
+- **Selectors are limited to the node itself:** a class, optionally with
+  state pseudo-classes (`:hover`, `:active`, `:focus-visible`,
+  `:disabled`), and `:root` for tokens. Tokens are custom properties
+  (`var(--surface)`), set by the theme. Combinators (descendant, child,
+  sibling), `:has` and `:nth-child` aren't supported: a style is still
+  resolved from the node's own data, never by matching against others,
+  so there is no invalidation engine. Scoped classes on components
+  replace structural selectors.
+- **Anything unsupported is reported,** naming the property or selector,
+  rather than silently ignored: a compile error for stylesheets parsed at
+  build time, a warning for those loaded at run time.
+- **Including one:** `include_css!("controls.css")` parses the file at
+  compile time and generates the typed styles as Rust code, so release
+  binaries contain no parser and no CSS text and do no parsing at
+  startup.
+
+#### Hot reload
+
+Development only, behind the `hot-reload` feature:
+
+1. `include_css!` also records each file's path and its classes.
+2. The `Ui` watches those files (the `notify` crate).
+3. A changed file is parsed again at run time; each class's new `Style`
+   replaces the old one in the table of shared styles.
+4. Nodes using a changed class are marked style-dirty and a frame is
+   requested: the change shows without rebuilding or restarting, and the
+   application keeps its state.
+
+Release builds pay nothing: the watcher and the run-time parser are
+compiled out, and nodes refer to shared styles by ID in every build
+anyway (identical styles are shared), so swapping the entry behind an ID
+adds no indirection. Styles written as Rust methods are code and need a
+rebuild; keeping a component's look in its stylesheet and its structure in
+Rust is what makes it reloadable. Reloading Rust code itself is a separate,
+development-only tool (Dioxus's `subsecond` hot-patching) and isn't
+planned.
+
+#### Why not Stylo
+
+zgui styles with Stylo, Firefox's engine, which gives full CSS: the
+cascade, every selector, `calc`, media and container queries, keyframes,
+and run-time stylesheets. Rejected for `scenery_ui`:
+
+- **Size and build:** `stylo` 0.19 is about 133,000 lines, `zgui-style`
+  pulls in 176 external crates, and Stylo's build script runs Python and
+  Mako templates to generate its property code, so every build machine
+  needs Python.
+- **Architecture:** parallel selector matching shapes the whole document
+  (zgui's `zgui-dom` says so): word-sized handles, cell-only fields and
+  atomics, interned names, and an invalidation engine to work out what a
+  change reaches.
+- **Its value is compatibility with CSS you don't control** (web pages,
+  existing stylesheets; a renderer for arbitrary web content, as Dioxus's
+  Blitz is). In `scenery_ui` all CSS is ours, so the subset above gives
+  most of the benefit (copied declarations, plain CSS files, hot reload)
+  without the engine.
 
 ### Text
 
@@ -402,9 +483,10 @@ is measured (below) before the next.
 - [ ] 3. **Input** (1,000–1,500): `ui-events` in, hit testing with bounds
   pruning, bubbling, capture, interaction state, focus and tab order,
   key handlers; the player converts winit events with `ui-events-winit`.
-- [ ] 4. **Styles** (1,000–1,500): `Style`, interning, state refinements,
+- [ ] 4. **Styles** (1,500–2,500): `Style`, interning, state refinements,
   Tailwind-style methods, tokens and themes (the editor's palettes),
-  text inheritance.
+  text inheritance; stylesheets through `cssparser` and `include_css!`;
+  the `hot-reload` feature.
 - [ ] 5. **Reactivity** (400–700): the `reactive` wrapper, closure
   properties, `show`, `each`, owners disposed with nodes.
 - [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
@@ -423,7 +505,7 @@ is measured (below) before the next.
 - [ ] 11. **Remove `zgui_editor`** and the zgui fork; the facade's
   `editor` feature selects the player's; docs updated.
 
-About 10,000–15,000 lines in all, most of it the framework rather than
+About 10,000–16,000 lines in all, most of it the framework rather than
 the editor.
 
 ### Measurement
@@ -453,7 +535,12 @@ redraw is where it saves most.
   sibling links.
 - **Style storage:** interned shared styles plus per-node overrides, as
   zgui; measure intern lookups against plain per-node styles at editor
-  size before committing.
+  size before committing. Hot reload relies on styles being referred to
+  by ID, so plain per-node styles would need classes kept as IDs anyway.
+- **One parsing path or two:** development builds could parse stylesheets
+  at run time from the start instead of at compile time, which keeps
+  `include_css!` simpler, but then development and release behave a
+  little differently.
 - **Text input** (`text-input`), drag and drop, and clipboard are after
   the MVP; zgui's `zgui-edit` is the reference.
 
