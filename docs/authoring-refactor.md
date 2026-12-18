@@ -113,9 +113,14 @@ cargo fmt -- --check
 
 ### 3. Migrate the handwritten field contract
 
-- [ ] Use the meter's two numeric fields and circle radius to validate
-  associated state, value and behaviour. Keep a custom interpolation case.
-  Verify storage access, conversion inference and size before migration.
+- [ ] Start with the [interpolation contract](authoring-extensions.md#interpolation-selection).
+  Couple field paths to `Continuous<I>` or `Discrete` and reuse MotionGfx
+  `Interpolation<I>`. Exercise ordinary, custom and discrete `f64` fields
+  in the handwritten facade meter. Check target size, conversions, marker
+  visibility and ambiguity when a downstream strategy exists.
+- [ ] Evaluate a default-marker association on numbers, colours and shadows.
+  Record the choice before generating declarations. Keep runtime properties
+  and the existing prepared-change functions available.
 - [ ] Switch the field trait, target and existing marker generators together
   so every intermediate commit builds. Update `target.rs`, `input.rs`,
   `scene.rs` indexing, `animation.rs` property sources, canvas aliases,
@@ -123,20 +128,34 @@ cargo fmt -- --check
   dynamic `Property` and the MotionGfx evaluator intact. Update rustdoc and
   the extension guide in the same change. This is a public signature change.
 
-### 4. Replace object! with properties!
+### 4. Share deferred resolution
+
+- [ ] Extract the common resolve-and-lower operation from text selections.
+  Preserve field behaviour before the target ID is known. Test cache identity,
+  unused queries, caller errors and a minimal downstream lookup. Verify
+  reactive preparation separately. Leave equation presentation slots alone.
+
+### 5A. Align stroke names
+
+- [ ] Rename the seven engine kinds' colour field and the handle getter to
+  `stroke_color`. Migrate path references, painting, tests and callers in
+  one commit. Preserve storage layout, defaults and `stroke(color, width)`.
+
+### 5B. Replace object! and selection_fields! with properties!
 
 - [ ] Implement the [explicit declaration syntax](authoring-extensions.md#one-declaration-per-target)
   with a downstream meter, circle and rectangle. One invocation per target.
   Generate uniform getters and single-input node setters. Keep the
   handwritten meter as a comparison.
-- [ ] Repeat ordinary fields locally. Declare `stroke_color: Color => stroke`
-  and `stroke_width: f64`. Keep the two-argument `stroke` builder. Update
-  zero-argument getter calls. Use marker traits for gradients and shadows.
-  Move generic access onto receiver traits. Verify the [builder and binding
-  rules](authoring-extensions.md#uniform-access-and-the-breaking-changes)
-  before exposing rectangle and line axis setters.
-  Prove the same generator handles renamed dependencies, local handles,
-  nested paths and multiple declarations without private imports or collisions.
+- [ ] Generate descriptors once for ordinary, `#[discrete]` and
+  `#[interpolate(I)]` fields. Reuse the internal expansion for marker-only
+  callers. Check renamed imports, nested paths and local handles. Verify the
+  generated meter matches the handwritten phase 3 fixture.
+- [ ] Repeat ordinary fields locally. Move generic access to receiver traits,
+  keep gradient and shadow opt-ins, and verify [binding rules](authoring-extensions.md#uniform-access-and-the-breaking-changes).
+- [ ] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
+  against direct object setters in `canvas_components.rs`. Keep `map_root`
+  and the four forwarding defaults. Only the root owns the bindings.
 - [ ] Migrate the remaining batches in the design inventory. Fold selection
   declarations and edit fields into the same machinery. Delete `object!`,
   `selection_fields!` and dead helpers. Keep the declaration surface small.
@@ -146,7 +165,7 @@ cargo fmt -- --check
   storage under a different key.
 
 
-### 5. Enforce field behaviour throughout animation construction
+### 6. Enforce field behaviour throughout animation construction
 
 - [ ] Carry a timing kind from field markers through targets and the
   [animation construction path](../crates/scenery_motiongfx/src/animate.rs).
@@ -163,7 +182,7 @@ cargo fmt -- --check
   downstream crate to implement a foreign trait for a foreign value type.
   Test a local field marker or newtype as the escape hatch.
 
-### 6. Prototype typed builders and composition together
+### 7. Prototype typed builders and composition together
 
 - [ ] Follow the [timing plan](animation-typestate.md). Pilot one continuous
   field, one discrete field, a selection, an equation edit and a group.
@@ -183,11 +202,16 @@ cargo fmt -- --check
   examples, tests and docs. Document which APIs still accept finished
   animations and which return configurable builders.
 
+- [ ] During the pilot evaluate a per-animation `.interpolate::<I>()`
+  override on a continuous change before type erasure. Check custom
+  strategies, return timing and extrapolation. Treat `.interpolate_with`
+  for non-capturing functions as optional. Neither blocks timing checks.
+
 ## Separate extension work after the timing pilot
 
-- [ ] Extract deferred target resolution from text selection with a minimal
-  downstream lookup test. Preserve cache identity, unused queries and errors.
-  Verify reactive preparation separately.
+- [ ] Consider an ergonomic prepared-path constructor only where chart or
+  downstream code repeats setup. Prepare once during baking and reuse the
+  existing MotionGfx sampler.
 - [ ] Test a per-use factory against cloned equation edits and a small
   external preset. Verify timing scope and independent presentation state.
 - [ ] Use existing chart follow and zoom tests for prepared changes and

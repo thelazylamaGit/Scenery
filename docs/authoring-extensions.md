@@ -18,12 +18,48 @@ stores the ID and a zero-sized marker. Resolve it to the existing
 Keep runtime properties for dynamically chosen fields. Test the associated
 types on generic models before changing all signatures.
 
-A field author supplies a canonical path and a behaviour. Have the behaviour
-construct the property from the path so a discrete marker cannot accidentally
-request continuous interpolation. Start with explicit choices, including two
-`f64` fields with different behaviour and a custom interpolator. Use a fixed
-continuous default in the declaration macro. A new dependency must never
-change timing.
+### Interpolation selection
+
+A handwritten field supplies a canonical path and an associated behaviour.
+Centralise construction from that path. A field must not be able to claim
+continuous timing and independently return a discrete property.
+
+| Field behaviour | Construction | Use |
+| --- | --- | --- |
+| `Continuous<()>` (abbreviated `Continuous`) | `Property::new::<()>` | Ordinary numbers |
+| `Continuous<I>` | `Property::new::<I>` where the value implements MotionGfx `Interpolation<I>` | Peniko colours, shadows, a local strategy on a foreign value |
+| `Discrete` | `Property::discrete` | Switches including numeric modes |
+
+`I` selects the existing MotionGfx implementation. Keep the interpolation
+math there and use the current runtime property representation. A field
+author should only need to implement the interpolation function once.
+For example, a downstream meter can use the same `f64` for all three cases.
+
+```rust,ignore
+properties!(Meter {
+    level: f64,
+    #[interpolate(Logarithmic)]
+    frequency: f64,
+    #[discrete]
+    mode: f64,
+});
+```
+
+Test a positive geometric interpolation from 1 to 100 at linear halfway
+(10 versus 50.5 for the ordinary field). Repeat after a backward seek.
+An unqualified `Property::new` can become ambiguous when a second marker
+exists. Pin known defaults in generated code. In phase 3 evaluate a
+default-marker association for common values against explicit selections.
+Adopt it only if it saves boilerplate without ambiguous inference or orphan
+rule problems. An explicit local marker must work for a foreign value.
+Check public visibility too. Private types such as `ShadowInterp` cannot
+leak through public associated types. Give required markers a public path
+and documentation before exposing them.
+
+Field behaviour chooses the path. Easing and springs supply progress.
+Decide how an interpolator handles progress outside [0, 1] before promising
+spring support. Keep runtime function-based properties and prepared chart
+paths available. They need not acquire a static marker.
 
 | Operation | Where to implement it once |
 | --- | --- |
@@ -65,7 +101,7 @@ properties!(Rectangle {
     anchor: Vec2,
     radius: f64,
     fill: Color,
-    stroke_color: Color => stroke,
+    stroke_color: Color,
     stroke_width: f64,
     #[discrete]
     line_cap: Cap,
@@ -101,6 +137,30 @@ able to use the explicit form on a local handle without depending on canvas.
   neither a canvas builder nor a stored engine kind. Prove the ID accessor
   and module naming with two targets in one module before exporting the macro.
 
+### Declaration generation and component placement
+
+Today `object!` calls `markers!` for descriptors and adds canvas getters,
+setters and trait implementations. `selection_fields!` also calls `markers!`.
+In phase 3 keep all three working with the new field contract. In phase 5B
+`properties!` replaces both higher-level declarations. Factor marker generation
+into one internal expansion used by that macro and by descriptor-only cases
+such as FLIP bookkeeping. Retire the standalone `markers!` spelling once
+those callers migrate. Never generate a builder just to obtain a marker.
+
+[Component](../crates/scenery_motiongfx/src/canvas/component.rs) owns no
+second set of placement fields. Its four default methods call `map_root`
+and forward to [Object](../crates/scenery_motiongfx/src/canvas/object.rs).
+Only the object setter selects a `Spawn` path and registers the input.
+Keep this boundary for `ComponentDefinition`, `Legend` and `LineChart`.
+The wrapper supplies one ownership-preserving `map_root` implementation.
+Keep the four short defaults explicit unless another wrapper repeats them.
+Do not generate targets for the component or require a new placement trait.
+
+Test direct and component placement with fixed and reactive inputs, a later
+override and backward samples. Check that children retain their own local
+transforms. Placement before insertion is distinct from animation through
+the returned root handle after insertion.
+
 ### What moves out of object!
 
 [fields.rs](../crates/scenery_motiongfx/src/canvas/fields.rs) currently mixes
@@ -132,7 +192,7 @@ behaviour from its spelling.
 Rename the handle getter `stroke()` to `stroke_color()` and migrate those
 callers. Keep two-argument builder calls unchanged, including grid and line
 series. Test the shorthand against the two generated setters for both fixed
-and reactive inputs. The engine field stays named `stroke`.
+and reactive inputs. Rename the seven engine colour fields to `stroke_color` in phase 5A.
  Preserve defaults. A circle starts with a
 transparent stroke of width zero, a line with white of width one. Colour
 alone must never silently modify width.
@@ -241,8 +301,8 @@ child-lowering operations where a downstream example requires them.
 Use the existing charts, equation edits and text selections as integration
 consumers. Add small cases to [the facade fixture](../tests/extensions.rs)
 for individual public helpers. No second chart model is needed. Keep the
-current specialised steps working through the timing pilot. Extract shared
-resolution and factory APIs separately once a consumer demonstrates the gap.
+current specialised steps working through the timing pilot. Use text selection to validate
+deferred resolution in phase 4. Defer factory APIs until a consumer needs them.
 
 Compare the same external code with a built-in consumer for each helper.
 Require forward, backward and repeated samples, caller locations, overlap
