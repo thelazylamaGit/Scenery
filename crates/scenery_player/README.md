@@ -27,6 +27,18 @@ with how to change them, in [GPU.md](GPU.md).
 Duration comes from the track,
 including waits; the current preview requires a nonzero duration.
 
+The window is laid out as a `scenery_ui` tree: the movie is painted into
+a movie node above the space the controls take, clipped to its box.
+
+With the `capture` feature, `Window::capture(movie, times, scale, dir)`
+draws the whole window (movie, layout and controls, through the same
+code the window uses) paused at each time, on the CPU, into PNG files: no
+window, display or GPU. Setting `SCENERY_CAPTURE=<dir>` makes
+`Window::run` do that instead of opening a window, at the start, a third,
+two thirds and the end, or at `SCENERY_CAPTURE_TIMES` (seconds, `0,1.5`),
+`SCENERY_CAPTURE_SCALE` physical pixels to the logical one (default 1).
+Without the feature, `run` refuses rather than opening a window.
+
 The existing play/pause and scrub controls are shared with all examples:
 Space toggles playback, the bottom bar supports click/drag seeking, arrows
 step by 250ms, and Home/End seek to the endpoints. Seeking pauses playback.

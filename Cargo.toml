@@ -17,6 +17,9 @@ vello = ["player", "scenery_player/vello"]
 vello_gpu = ["player", "scenery_player/vello_gpu"]
 vello_cpu = ["player", "scenery_player/vello_cpu"]
 vello_cpu_multithreading = ["vello_cpu", "scenery_player/vello_cpu_multithreading"]
+# Draw the player's frames into PNG files, with no window or GPU
+# (`SCENERY_CAPTURE`; see scenery_player).
+capture = ["player", "scenery_player/capture"]
 editor = ["wgpu", "dep:zgui_editor"]
 math = ["scenery_motiongfx/math"]
 layout = ["scenery_motiongfx/layout"]

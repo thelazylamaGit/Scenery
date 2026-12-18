@@ -277,6 +277,16 @@ session (`Remove-Item Env:MGFX_CAPTURE` clears it):
 $env:MGFX_CAPTURE = "<dir>"; cargo test -p scenery_examples --examples
 ```
 
+Those draw the movie alone. To draw an example's whole window (its
+layout and controls too, through the player's own code), run it with
+the `capture` feature and `SCENERY_CAPTURE`; it writes PNG files and
+exits without opening a window (see `scenery_player`'s README for the
+times and scale):
+
+```sh
+SCENERY_CAPTURE=<dir> cargo run -p scenery_examples --example moving_square --features capture
+```
+
 The preview window draws with the wgpu backend by default; the features
 above choose another.
 

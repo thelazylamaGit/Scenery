@@ -21,6 +21,9 @@ vello_cpu = ["dep:scenery_render_vello_cpu", "dep:softbuffer", "dep:bytemuck"]
 vello_cpu_multithreading = ["vello_cpu", "scenery_render_vello_cpu/multithreading"]
 # Play a score (`Window::audio`) through the default output device.
 audio = ["dep:scenery_audio", "scenery_audio/cpal"]
+# Draw a window's frames into PNG files with no window or GPU
+# (`Window::capture`, or `SCENERY_CAPTURE` with `Window::run`).
+capture = ["dep:scenery_render_vello_cpu", "dep:png"]
 
 [dependencies]
 scenery_audio = { workspace = true, optional = true }
@@ -34,6 +37,7 @@ scenery_render_vello_cpu = { workspace = true, optional = true }
 scenery_render_vello_gpu = { workspace = true, optional = true }
 scenery_render_wgpu = { workspace = true, optional = true }
 bytemuck = { version = "1", optional = true }
+png = { version = "0.18", optional = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 pollster = { workspace = true, optional = true }

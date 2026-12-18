@@ -34,6 +34,8 @@
 #![warn(missing_docs)]
 use std::error::Error as StdError;
 use std::fmt;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use kurbo::Size;
 use peniko::Color;
@@ -53,6 +55,9 @@ compile_error!(
 mod app;
 #[cfg(feature = "audio")]
 pub mod audio;
+#[cfg(feature = "capture")]
+mod capture;
+mod frame;
 #[cfg(gpu)]
 mod gpu;
 pub mod playback;
@@ -66,6 +71,20 @@ pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
 };
 pub use timing::STARTUP_TIMING_VARIABLE;
+
+/// The environment variable that makes [`Window::run`] draw frames into
+/// PNG files in the directory it names instead of opening a window: see
+/// [`Window::capture`]. Needs the `capture` feature.
+pub const CAPTURE_VARIABLE: &str = "SCENERY_CAPTURE";
+
+/// With [`CAPTURE_VARIABLE`], the times to draw, in seconds, separated by
+/// commas (`0,1.5,3`). By default the start, a third, two thirds and the
+/// end.
+pub const CAPTURE_TIMES_VARIABLE: &str = "SCENERY_CAPTURE_TIMES";
+
+/// With [`CAPTURE_VARIABLE`], physical pixels per logical pixel (`2` for
+/// a high-density display). By default 1.
+pub const CAPTURE_SCALE_VARIABLE: &str = "SCENERY_CAPTURE_SCALE";
 
 /// A preview window for a [`Movie`]. Playback runs for the movie's
 /// duration.
@@ -138,11 +157,23 @@ impl Window {
 
     /// Open the window and play `movie` until the window is closed.
     ///
+    /// With [`CAPTURE_VARIABLE`] set, draws frames into PNG files
+    /// instead, as [`capture`](Self::capture) does, at the times
+    /// [`CAPTURE_TIMES_VARIABLE`] gives and the scale
+    /// [`CAPTURE_SCALE_VARIABLE`] gives, prints their paths, and returns
+    /// without opening a window.
+    ///
     /// # Errors
     ///
     /// If the event loop, window, surface or renderer can't be created,
-    /// or a frame can't be drawn.
+    /// or a frame can't be drawn. With [`CAPTURE_VARIABLE`] set, as
+    /// [`capture`](Self::capture), or if the other capture variables
+    /// can't be read, or the player was built without its `capture`
+    /// feature.
     pub fn run(self, movie: impl Movie) -> Result<(), Error> {
+        if let Some(dir) = std::env::var_os(CAPTURE_VARIABLE) {
+            return self.capture_from_env(movie, PathBuf::from(dir));
+        }
         let event_loop = winit::event_loop::EventLoop::new()?;
         #[cfg(feature = "audio")]
         let audio = self.score.and_then(|score| {
@@ -168,6 +199,92 @@ impl Window {
         event_loop.run_app(&mut app)?;
         app.failed.map_or(Ok(()), Err)
     }
+}
+
+impl Window {
+    /// Draws the window, `scale_factor` physical pixels to the logical
+    /// one, at its starting size, paused at each of `times`, into PNG
+    /// files in `dir` (made if missing), named from the title and the
+    /// time's index: `moving-square-0.png`. Returns their paths.
+    ///
+    /// Everything a window shows is drawn, controls included, through the
+    /// same layout and painting; frames are drawn on the CPU, so no
+    /// window, display or GPU is needed.
+    ///
+    /// # Errors
+    ///
+    /// If the frame is too large to draw, or a file can't be written.
+    #[cfg(feature = "capture")]
+    pub fn capture(
+        self,
+        movie: impl Movie,
+        times: &[Duration],
+        scale_factor: f64,
+        dir: impl AsRef<std::path::Path>,
+    ) -> Result<Vec<PathBuf>, Error> {
+        capture::capture(
+            &mut MovieContent {
+                movie,
+                title: self.title,
+                canvas: self.canvas,
+                playback_mode: self.playback_mode,
+            },
+            times,
+            scale_factor,
+            dir.as_ref(),
+            &capture::file_name(self.title),
+        )
+    }
+
+    /// [`capture`](Self::capture), as the capture variables ask.
+    fn capture_from_env(
+        self,
+        movie: impl Movie,
+        dir: PathBuf,
+    ) -> Result<(), Error> {
+        let scale = match std::env::var(CAPTURE_SCALE_VARIABLE) {
+            Err(_) => 1.0,
+            Ok(value) => value
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|scale| scale.is_finite() && *scale > 0.0)
+                .ok_or(Error::CaptureSetting(
+                    CAPTURE_SCALE_VARIABLE,
+                    value,
+                ))?,
+        };
+        let end = movie.duration();
+        let times = match std::env::var(CAPTURE_TIMES_VARIABLE) {
+            Err(_) => vec![Duration::ZERO, end / 3, end * 2 / 3, end],
+            Ok(value) => parse_times(&value).ok_or(
+                Error::CaptureSetting(CAPTURE_TIMES_VARIABLE, value),
+            )?,
+        };
+        #[cfg(feature = "capture")]
+        {
+            for path in self.capture(movie, &times, scale, dir)? {
+                println!("{}", path.display());
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "capture"))]
+        {
+            let _ = (movie, times, scale, dir);
+            Err(Error::CaptureUnavailable)
+        }
+    }
+}
+
+/// Seconds separated by commas, each finite and not negative.
+fn parse_times(value: &str) -> Option<Vec<Duration>> {
+    value
+        .split(',')
+        .map(|part| {
+            let seconds = part.trim().parse::<f64>().ok()?;
+            Duration::try_from_secs_f64(seconds).ok()
+        })
+        .collect()
 }
 
 /// Why the player stopped before its window was closed.
@@ -205,6 +322,13 @@ pub enum Error {
     /// be made, resized or shown.
     #[cfg(feature = "vello_cpu")]
     CpuSurface(softbuffer::SoftBufferError),
+    /// A captured frame, or its directory, couldn't be written there.
+    Capture(PathBuf, std::io::Error),
+    /// A capture variable (named) holds a value that can't be read.
+    CaptureSetting(&'static str, String),
+    /// [`CAPTURE_VARIABLE`] is set, but the player was built without its
+    /// `capture` feature.
+    CaptureUnavailable,
 }
 
 impl fmt::Display for Error {
@@ -240,6 +364,17 @@ impl fmt::Display for Error {
             Self::CpuSurface(_) => {
                 f.write_str("could not show the frame in the window")
             }
+            Self::Capture(path, _) => {
+                write!(f, "could not write {}", path.display())
+            }
+            Self::CaptureSetting(name, value) => {
+                write!(f, "{name} can't be read: {value:?}")
+            }
+            Self::CaptureUnavailable => write!(
+                f,
+                "{CAPTURE_VARIABLE} is set, but the player was built \
+                 without its `capture` feature"
+            ),
         }
     }
 }
@@ -262,6 +397,10 @@ impl StdError for Error {
             Self::VelloGpu(error) => Some(error),
             #[cfg(feature = "vello_cpu")]
             Self::CpuSurface(error) => Some(error),
+            Self::Capture(_, error) => Some(error),
+            Self::CaptureSetting(..) | Self::CaptureUnavailable => {
+                None
+            }
         }
     }
 }
@@ -384,5 +523,25 @@ impl Default for Backend {
         return Self::Vello;
         #[cfg(not(gpu))]
         return Self::VelloCpu;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_times_are_seconds_separated_by_commas() {
+        assert_eq!(
+            parse_times("0, 1.5,3"),
+            Some(vec![
+                Duration::ZERO,
+                Duration::from_millis(1500),
+                Duration::from_secs(3),
+            ])
+        );
+        assert_eq!(parse_times("1,-2"), None);
+        assert_eq!(parse_times("1,,2"), None);
+        assert_eq!(parse_times("soon"), None);
     }
 }
