@@ -166,6 +166,8 @@ cargo fmt -- --check
 - [ ] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
   against direct object setters in `canvas_components.rs`. Keep `map_root`
   and the four forwarding defaults. Only the root owns the bindings.
+- [ ] Add [scene-free text parts](authoring-extensions.md#scene-free-text-parts)
+  for fixed text, preserving lazy registration and math group identity.
 - [ ] Migrate the remaining batches in the design inventory. Fold selection
   declarations and edit fields into the same machinery. Delete `object!`,
   `selection_fields!` and dead helpers. Keep the declaration surface small.

@@ -262,6 +262,44 @@ Preserve both the query location and the failing animation location.
 Signals register through the same slot table as bindings. Their interpolation
 belongs to the signal instance, so they supply a runtime property directly.
 
+### Scene-free text parts
+
+Recommended API for fixed starting content, tested in a temporary facade prototype.
+
+```rust,ignore
+let (title, parts) = scene.add(Text::new("Make words move.").font_size(72.).with_parts());
+let letters = parts.letters();
+let words = parts.words();
+let emphasis = title.select("move");
+```
+
+Use an insertion adapter returning a normal handle and a `TextParts` value
+that holds the ID and shares the initial `Arc<str>`. This keeps scene
+indexing, parenting, generic presets and component fields working directly.
+A wrapper with `Deref` worked for method calls but would require explicit
+access to the underlying handle in generic code. The prototype measured
+8 bytes for the handle and 24 for the parts value on the tested 64-bit build.
+These are observations, not public size guarantees.
+
+Split only on request using the existing Unicode segmentation rules. Return
+ordinary vectors for indexing, reverse iteration and reuse. Replace the
+scene-taking split methods. Reject a bound content input at insertion with
+a caller diagnostic. The builder's stored string can be stale or empty when
+a binding supplies content. Parts describe the fixed initial source only.
+
+Keep selection paint registration lazy. A temporary renderer test confirmed
+that an unused registered range can mask later parent fill changes. In the
+facade prototype, collecting 1,000 letters and animating one produced one
+engine selection, as with the scene-taking API. Avoid a heap query per
+letter by storing known ranges inline, retaining the diagnostic location.
+Compare allocation counts and animation size before adopting that storage
+change. Share the resolved range identity with literal selectors.
+
+Retain math's explicit groups, visible term matching and per-edit state.
+Splitting raw LaTeX into graphemes would expose control sequences. A facade
+test confirmed that `part(0)` and `select("x")` for the same grouped term
+share one selection across a replacement and backward seeks.
+
 ### Deferred bindings
 
 Keep deferred fields animation-only. The only built-in resolver is
