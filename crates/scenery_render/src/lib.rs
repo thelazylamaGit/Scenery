@@ -43,6 +43,7 @@ mod shadow;
 mod sink;
 #[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
+mod transformed;
 
 pub use display_list::{DisplayList, Item};
 pub use mask::{Feather, Mask, SoftEdge, SoftPiece};
@@ -53,3 +54,4 @@ pub use sink::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
     Paint, Sink, StrokePaint,
 };
+pub use transformed::Transformed;
