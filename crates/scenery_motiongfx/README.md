@@ -283,8 +283,13 @@ wrapping it with `Animation::from_step`. During `compile`, `Step::lower`
 receives a `CompileContext<M>`, which gives model access, construction-only
 caches and `report(error)`; steps resolve their target, then call
 `lower_change` or `lower_prepared_change`, which also record how to return
-it, so `.back()` works on custom steps with nothing more. Text selections in
-`canvas` work this way.
+it, so `.back()` works on custom steps with nothing more.
+
+When only the object ID depends on the scene, implement `ResolveTarget<M>`
+on the query and return `DeferredTarget<Query, Field>` from its accessors.
+The shared step handles changes and errors. Text selections use this API.
+The former `SelectionProperty<T, F>` is now
+`DeferredTarget<TextSelectionHandle, F>`.
 
 ## Fields and targets
 

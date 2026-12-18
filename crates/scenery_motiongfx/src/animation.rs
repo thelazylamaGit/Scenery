@@ -832,21 +832,22 @@ pub fn event<M: 'static, E: Send + Sync + 'static>(
     Animation(Node::Event(Arc::new(payload), length))
 }
 
-/// Identifies a property compactly and rebuilds its full description when
-/// compiled. A field [`Target`] is just an object ID, so steps built from
-/// handles store 8 bytes instead of a whole [`Property`].
-pub(crate) trait PropertySource:
-    Copy + Send + Sync + 'static
-{
+pub(crate) type PropertyResult<I, S, T> =
+    Result<Property<I, S, T>, AnimationErrorKind>;
+
+/// Reconstruct a property only when its animation is used. Immediate
+/// targets store just an ID, while queries and signals register here.
+pub(crate) trait PropertySource<M>: ThreadSafe {
     type Id: SubjectId;
     type Source: Clone + ThreadSafe;
     type Value: Clone + ThreadSafe;
-    fn property(
-        self,
-    ) -> Property<Self::Id, Self::Source, Self::Value>;
+    fn resolve_property(
+        &self,
+        context: &mut CompileContext<'_, M>,
+    ) -> PropertyResult<Self::Id, Self::Source, Self::Value>;
 }
 
-impl<I, S, T> PropertySource for Property<I, S, T>
+impl<M, I, S, T> PropertySource<M> for Property<I, S, T>
 where
     I: SubjectId,
     S: Clone + ThreadSafe,
@@ -855,12 +856,15 @@ where
     type Id = I;
     type Source = S;
     type Value = T;
-    fn property(self) -> Self {
-        self
+    fn resolve_property(
+        &self,
+        _: &mut CompileContext<'_, M>,
+    ) -> Result<Self, AnimationErrorKind> {
+        Ok(*self)
     }
 }
 
-impl<I, F> PropertySource for Target<I, F>
+impl<M, I, F> PropertySource<M> for Target<I, F>
 where
     I: SubjectId,
     F::State: Clone + ThreadSafe,
@@ -870,8 +874,11 @@ where
     type Id = I;
     type Source = F::State;
     type Value = F::Value;
-    fn property(self) -> Property<I, F::State, F::Value> {
-        Target::property(self)
+    fn resolve_property(
+        &self,
+        _: &mut CompileContext<'_, M>,
+    ) -> PropertyResult<I, F::State, F::Value> {
+        Ok(self.property())
     }
 }
 
@@ -910,15 +917,15 @@ impl<T: std::fmt::Debug, F> std::fmt::Debug for Change<T, F> {
 pub(crate) type NoCalculation<T> = fn(&T) -> T;
 
 /// An object-field change: the field and what it changes to.
-struct PropertyStep<P: PropertySource, F> {
+struct PropertyStep<P, T, F> {
     source: P,
-    target: Change<P::Value, F>,
+    target: Change<T, F>,
 }
 
-impl<M, P, F> Step<M> for PropertyStep<P, F>
+impl<M, P, F> Step<M> for PropertyStep<P, P::Value, F>
 where
     M: 'static,
-    P: PropertySource,
+    P: PropertySource<M>,
     F: Fn(&P::Value) -> P::Value + Clone + ThreadSafe,
     World<M>: SubjectSource<P::Id, P::Source>,
 {
@@ -927,12 +934,16 @@ where
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment {
-        self.target.lower(context, self.source.property(), timing)
+        match self.source.resolve_property(context) {
+            Ok(property) => {
+                self.target.lower(context, property, timing)
+            }
+            Err(kind) => report(context, timing, kind),
+        }
     }
 }
 
-/// A change of `source` to `target`. Shared by [`Property`] and
-/// [`Target`] methods.
+/// Build a change without resolving its source until compilation.
 #[track_caller]
 pub(crate) fn change<M, P, F>(
     source: P,
@@ -940,7 +951,7 @@ pub(crate) fn change<M, P, F>(
 ) -> Animation<M>
 where
     M: 'static,
-    P: PropertySource,
+    P: PropertySource<M>,
     F: Fn(&P::Value) -> P::Value + Clone + ThreadSafe,
     World<M>: SubjectSource<P::Id, P::Source>,
 {

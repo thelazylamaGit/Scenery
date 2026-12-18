@@ -130,10 +130,13 @@ cargo fmt -- --check
 
 ### 4. Share deferred resolution
 
-- [ ] Extract the common resolve-and-lower operation from text selections.
+- [x] Extract the common resolve-and-lower operation from text selections.
   Preserve field behaviour before the target ID is known. Test cache identity,
   unused queries, caller errors and a minimal downstream lookup. Verify
   reactive preparation separately. Leave equation presentation slots alone.
+  Text selections use `DeferredTarget`. Signals share the same property step
+  and retain their registry. A deferred animation can drive an existing
+  binding. Direct deferred sources and destinations remain unsupported.
 
 ### 5A. Align stroke names
 

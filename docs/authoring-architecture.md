@@ -556,7 +556,12 @@ paint associations are cached, and what to revisit with future dynamic effects.
 
 Typed literal/byte-range selections animate fill, opacity, position, scale and
 rotation without independent draw nodes. `text.select("word")`, `select_nth` and
-`select_range` now return deferred descriptions; only used selections register while lowering actions.
+`select_range` return deferred descriptions. Only used selections register
+while lowering actions. `TextSelectionHandle` implements `ResolveTarget<M>`
+and each accessor returns `DeferredTarget<TextSelectionHandle, F>`.
+The shared property step resolves the source, reports any error at the
+animation site and lowers the change. Signals use the same step with
+their existing registry so bindings and animations address the same slot.
 `text.letters(&scene)` and `text.words(&scene)` split the content in the scene
 when called and return arrays of these range selections, so ordinary iterators,
 `flow` and indexing stagger and pick parts; the scene argument is needed because

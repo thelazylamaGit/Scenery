@@ -63,8 +63,8 @@ pub use spring::{
     Spring, SpringCurve, SpringError, SpringSample, SpringValue,
 };
 pub use target::{
-    Behaviour, Continuous, DefaultInterpolation, Discrete, Field,
-    Target,
+    Behaviour, Continuous, DefaultInterpolation, DeferredTarget,
+    Discrete, Field, ResolveTarget, Target,
 };
 
 /// Duration and ease for changes that don't set their own; see

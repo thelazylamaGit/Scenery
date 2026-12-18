@@ -251,17 +251,20 @@ builder inputs, mapping, binding and three behaviours on the same value type.
 | Temporary for one compilation | Selection lookup, layout planning | Existing typed `CompileContext::cache` |
 | Depends on the baked starting value | Chart follow, smooth zoom, custom path | Prepared change with explicit return handling |
 
-**Deferred targets.** Pilot `ResolveTarget<M>` with associated ID and error
+**Deferred targets.** Phase 4 introduced `ResolveTarget<M>` with associated ID and error
 types and a fallible `resolve(&self, &mut CompileContext)` operation.
-`DeferredTarget<Resolver, Field>` supplies the shared animation construction
-and caller diagnostics currently repeated in selection-specific steps.
+`DeferredTarget<Resolver, Field>` uses the same internal `PropertyStep` as
+immediate fields, runtime properties and signals. The step reports errors
+at the animation site. The resolver retains query-specific context.
 Resolve only used queries. The resolver decides what to cache. Distinct
 selectors for the same range must converge on the same canonical ID.
 Preserve both the query location and the failing animation location.
-Check signal registration against this pattern without changing how signals
-are shared between bindings and animations.
+Signals register through the same slot table as bindings. Their interpolation
+belongs to the signal instance, so they supply a runtime property directly.
 
-Deferred mapping and binding need a separate preparation test. Resolve early
+The facade meter verifies that animating a deferred field updates existing
+bindings across seeks. `Scene::bind` registers sources before lowering, so a
+deferred query cannot yet serve as a source or destination. Resolve early
 enough to register dependencies and detect cycles, overlapping writes and
 missing objects. Animation lowering alone cannot supply these guarantees.
 Keep these operations unavailable until the binding plan can support them.

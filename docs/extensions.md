@@ -55,6 +55,28 @@ raw constructors that rely on marker inference can become ambiguous.
 Use `Signal::new::<()>(10.0)` or `Property::new::<()>(id, path)` to
 select ordinary numeric interpolation explicitly.
 
+## When a field's object is known only at compile time
+
+Implement `ResolveTarget<M>` on your query. Its `resolve` method returns
+the canonical object ID or a typed error. For example, the [meter
+fixture](../tests/extensions.rs) looks up a named meter and animates its
+frequency using the same field marker as the direct handle.
+
+```rust,ignore
+let frequency = DeferredTarget::<_, Frequency>::new(MeterByName("main"));
+let change = frequency.to(100.).over(ms(500));
+```
+
+Only animations included in the scene run the lookup. Equivalent queries
+must return the same ID for overlap detection. Use `context.cache` for
+expensive lookups shared within a compilation. Include the query location
+in your error if it matters. Scenery records the animation location and
+retains the concrete error for downcasting.
+
+A deferred animation can drive a field that existing bindings follow.
+Use a concrete target for `.map()` and `scene.bind()` because sources
+register before animation queries resolve.
+
 Scenery resolves selections and edit instances during compilation.
 MotionGfx bakes and samples the tracks. Custom storage alone adds no
 drawing code. Compose existing canvas objects for visible output.

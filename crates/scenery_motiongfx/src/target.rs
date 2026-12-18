@@ -105,6 +105,131 @@ pub(crate) trait ResolveField: Field {
 }
 impl<F: Field> ResolveField for F {}
 
+/// Looks up an object's ID when an animation is compiled.
+///
+/// Implement this for a query whose answer depends on the scene. Return
+/// the same ID for queries that address the same object so that overlapping
+/// changes are detected. Use [`crate::CompileContext::cache`] for expensive
+/// lookups that can be shared within one compilation.
+pub trait ResolveTarget<M>: ThreadSafe {
+    /// The object's canonical identifier.
+    type Id: SubjectId;
+    /// The concrete error retained by [`crate::AnimationErrorKind::Target`].
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    /// Find or register the object in this scene.
+    ///
+    /// # Errors
+    ///
+    /// Return the reason the query could not identify an object.
+    fn resolve(
+        &self,
+        context: &mut crate::CompileContext<'_, M>,
+    ) -> Result<Self::Id, Self::Error>;
+}
+
+/// An animatable field whose object is known only at compilation.
+///
+/// The resolver supplies identity and the [`Field`] supplies the path and
+/// interpolation. Only used animations resolve, never individual samples.
+/// Bindings require a concrete target when their source is registered.
+///
+/// # Examples
+///
+/// ```
+/// use scenery_motiongfx::{DeferredTarget, canvas::{Text, Scene, selection_fields}};
+/// let mut scene = Scene::new();
+/// let text = scene.add(Text::new("hello"));
+/// let word = text.select("hello");
+/// use scenery_motiongfx::Animate;
+/// let opacity = DeferredTarget::<_, selection_fields::opacity::Marker>::new(word);
+/// scene.compile([opacity.to(0.5)]);
+/// ```
+#[must_use = "a deferred field does nothing until animated"]
+pub struct DeferredTarget<R, F: Field> {
+    resolver: R,
+    marker: PhantomData<fn() -> F>,
+}
+
+impl<R, F: Field> DeferredTarget<R, F> {
+    /// Animate field `F` of the object identified by `resolver`.
+    pub const fn new(resolver: R) -> Self {
+        Self {
+            resolver,
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<R: Clone, F: Field> Clone for DeferredTarget<R, F> {
+    fn clone(&self) -> Self {
+        Self::new(self.resolver.clone())
+    }
+}
+
+impl<R: std::fmt::Debug, F: Field> std::fmt::Debug
+    for DeferredTarget<R, F>
+{
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("DeferredTarget")
+            .field("resolver", &self.resolver)
+            .field("field", &std::any::type_name::<F>())
+            .finish()
+    }
+}
+
+impl<M, R, F> crate::animation::PropertySource<M>
+    for DeferredTarget<R, F>
+where
+    R: ResolveTarget<M>,
+    F: Field,
+    F::State: Clone + ThreadSafe,
+    F::Value: Clone + ThreadSafe,
+{
+    type Id = R::Id;
+    type Source = F::State;
+    type Value = F::Value;
+
+    fn resolve_property(
+        &self,
+        context: &mut crate::CompileContext<'_, M>,
+    ) -> crate::animation::PropertyResult<R::Id, F::State, F::Value>
+    {
+        self.resolver.resolve(context).map(F::property).map_err(
+            |error| {
+                crate::AnimationErrorKind::Target(
+                    std::sync::Arc::new(error),
+                )
+            },
+        )
+    }
+}
+
+impl<M, R, F> crate::animate::sealed::Build<M>
+    for DeferredTarget<R, F>
+where
+    M: 'static,
+    R: ResolveTarget<M>,
+    F: Field,
+    F::State: Clone + ThreadSafe,
+    F::Value: Clone + ThreadSafe,
+    World<M>: SubjectSource<R::Id, F::State>,
+{
+    type Value = F::Value;
+    fn build<A>(
+        self,
+        change: crate::animation::Change<F::Value, A>,
+    ) -> Animation<M>
+    where
+        A: Fn(&F::Value) -> F::Value + Clone + ThreadSafe,
+    {
+        crate::animation::change(self, change)
+    }
+}
+
 /// One field of one object, like [`Property`], but storing only the
 /// object's ID: the field is part of the type (`F`). Object handles return
 /// these, e.g. `circle.radius()`.

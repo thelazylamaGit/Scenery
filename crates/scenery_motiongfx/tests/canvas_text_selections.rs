@@ -35,6 +35,33 @@ fn occurrence_and_range_queries_reuse_registered_paint_state() {
 }
 
 #[test]
+fn only_used_queries_resolve_and_errors_keep_both_locations() {
+    let mut scene = Scene::new();
+    let title = scene.add(Text::new("hello"));
+    let _unused: scenery_motiongfx::canvas::Animation =
+        title.select("ignored").opacity().to(0.);
+    let query_line = line!() + 1;
+    let missing = title.select("missing");
+    let change_line = line!() + 1;
+    let change = missing.opacity().to(0.);
+    let Err(CompileError::Animation(errors)) =
+        scene.try_compile([change])
+    else {
+        panic!("expected a missing selection");
+    };
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].location.line(), change_line);
+    let AnimationErrorKind::Target(error) = &errors[0].kind else {
+        panic!("expected a target error");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains(&format!("{}:{query_line}:", file!()))
+    );
+}
+
+#[test]
 fn invalid_used_queries_return_helpful_preparation_errors() {
     for query in ["missing", ""] {
         let mut scene = Scene::new();

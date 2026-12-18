@@ -2,17 +2,15 @@
 //! parts to animate on their own.
 use super::{
     Color, FontStyle, FontWeight, Handle, Model2d, Node2d, Object,
-    Point, SelectionError, Spawn, TextAlign, TextRange,
+    SelectionError, Spawn, TextAlign, TextRange,
 };
 use crate::{
-    Animate, Animation, AnimationError, AnimationErrorKind,
-    CompileContext, Field, Input, Property, Step, Timing, World,
-    WorldObject, animation::Change, target::ResolveField,
+    Animate, Animation, CompileContext, DeferredTarget, Input,
+    ResolveTarget, World, WorldObject,
 };
-use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
+use motiongfx::prelude::Interpolation;
 use std::{
-    collections::HashMap, marker::PhantomData, ops::Range,
-    panic::Location, sync::Arc, time::Duration,
+    collections::HashMap, ops::Range, panic::Location, sync::Arc,
 };
 
 type TextKind = scenery_2d::Text;
@@ -150,8 +148,8 @@ macro_rules! selection_fields {
                 $(#[$doc])*
                 pub fn $name(
                     &self,
-                ) -> SelectionProperty<$value, selection_fields::$name::Marker> {
-                    self.property()
+                ) -> DeferredTarget<Self, selection_fields::$name::Marker> {
+                    DeferredTarget::new(self.clone())
                 }
             )*
         }
@@ -239,46 +237,6 @@ struct Selections(HashMap<Arc<Query>, SelectionId>);
 pub struct TextSelectionHandle {
     query: Arc<Query>,
     location: &'static Location<'static>,
-}
-
-/// The fill or opacity of a [`TextSelectionHandle`], to animate.
-pub struct SelectionProperty<T, F> {
-    query: Arc<Query>,
-    location: &'static Location<'static>,
-    marker: PhantomData<fn() -> (T, F)>,
-}
-impl<T, F> std::fmt::Debug for SelectionProperty<T, F> {
-    fn fmt(
-        &self,
-        f: &mut std::fmt::Formatter<'_>,
-    ) -> std::fmt::Result {
-        f.debug_struct("SelectionProperty")
-            .field("query", &self.query)
-            .field("location", &self.location)
-            .finish()
-    }
-}
-
-impl<T, F> Clone for SelectionProperty<T, F> {
-    fn clone(&self) -> Self {
-        Self {
-            query: self.query.clone(),
-            location: self.location,
-            marker: PhantomData,
-        }
-    }
-}
-
-impl TextSelectionHandle {
-    fn property<T, F: Field<State = TextSelection, Value = T>>(
-        &self,
-    ) -> SelectionProperty<T, F> {
-        SelectionProperty {
-            query: self.query.clone(),
-            location: self.location,
-            marker: PhantomData,
-        }
-    }
 }
 
 impl<T: Node2d<Kind = TextKind>> Handle<T> {
@@ -411,22 +369,18 @@ impl<T: Node2d<Kind = TextKind>> Handle<T> {
     }
 }
 
-impl<T, F: Field<State = TextSelection, Value = T>>
-    SelectionProperty<T, F>
-{
-    /// The selection as a property, selecting it in its text the first
-    /// time.
-    fn resolve<M: Model2d>(
+impl<M: Model2d> ResolveTarget<M> for TextSelectionHandle {
+    type Id = SelectionId;
+    type Error = SelectionTargetError;
+
+    fn resolve(
         &self,
         context: &mut CompileContext<'_, M>,
-    ) -> Result<
-        Property<SelectionId, TextSelection, T>,
-        SelectionTargetError,
-    > {
+    ) -> Result<SelectionId, SelectionTargetError> {
         if let Some(&id) =
             context.cache::<Selections>().0.get(&self.query)
         {
-            return Ok(F::property(id));
+            return Ok(id);
         }
         let Some(text) =
             context.model().canvas().get(self.query.text)
@@ -464,27 +418,7 @@ impl<T, F: Field<State = TextSelection, Value = T>>
             .cache::<Selections>()
             .0
             .insert(self.query.clone(), id);
-        Ok(F::property(id))
-    }
-}
-
-/// Animating the selection's field through [`Animate`].
-impl<M, T, F> crate::animate::sealed::Build<M>
-    for SelectionProperty<T, F>
-where
-    M: Model2d,
-    T: Clone + ThreadSafe,
-    F: Field<State = TextSelection, Value = T>,
-{
-    type Value = T;
-    fn build<A>(self, target: Change<T, A>) -> Animation<M>
-    where
-        A: Fn(&T) -> T + Clone + ThreadSafe,
-    {
-        Animation::from_step(SelectionStep {
-            property: self,
-            target,
-        })
+        Ok(id)
     }
 }
 
@@ -515,37 +449,3 @@ impl std::fmt::Display for SelectionTargetError {
 }
 
 impl std::error::Error for SelectionTargetError {}
-
-/// A selection change. The selection resolves against the text content
-/// when the scene compiles; failures are reported with this location.
-struct SelectionStep<T, F, A> {
-    property: SelectionProperty<T, F>,
-    target: Change<T, A>,
-}
-
-impl<M, T, F, A> Step<M> for SelectionStep<T, F, A>
-where
-    M: Model2d,
-    T: Clone + ThreadSafe,
-    F: Field<State = TextSelection, Value = T>,
-    A: Fn(&T) -> T + Clone + ThreadSafe,
-{
-    fn lower(
-        &self,
-        context: &mut CompileContext<'_, M>,
-        timing: &Timing,
-    ) -> TrackFragment {
-        match self.property.resolve(context) {
-            Ok(property) => {
-                self.target.lower(context, property, timing)
-            }
-            Err(error) => {
-                context.report(AnimationError {
-                    location: timing.location(),
-                    kind: AnimationErrorKind::Target(Arc::new(error)),
-                });
-                TrackFragment::silent(Duration::ZERO)
-            }
-        }
-    }
-}

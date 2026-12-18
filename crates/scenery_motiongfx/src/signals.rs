@@ -115,10 +115,7 @@ where
     where
         A: Fn(&T) -> T + Clone + ThreadSafe,
     {
-        Animation::from_step(SignalStep {
-            signal: self.clone(),
-            target,
-        })
+        crate::animation::change(self.clone(), target)
     }
 }
 
@@ -208,33 +205,17 @@ where
     }
 }
 
-/// A change to a signal. The signal gets its slot in the scene when the
-/// scene compiles, so signals can be created without a scene.
-struct SignalStep<T, F> {
-    signal: Signal<T>,
-    target: Change<T, F>,
-}
-impl<M, T, F> crate::Step<M> for SignalStep<T, F>
-where
-    M: 'static,
-    T: Clone + ThreadSafe,
-    F: Fn(&T) -> T + Clone + ThreadSafe,
+impl<M: 'static, T: Clone + ThreadSafe>
+    crate::animation::PropertySource<M> for Signal<T>
 {
-    fn lower(
+    type Id = SignalId;
+    type Source = T;
+    type Value = T;
+
+    fn resolve_property(
         &self,
         context: &mut crate::CompileContext<'_, M>,
-        timing: &crate::Timing,
-    ) -> TrackFragment {
-        let property = self.property(context);
-        self.target.lower(context, property, timing)
-    }
-}
-impl<T: Clone + ThreadSafe, F> SignalStep<T, F> {
-    /// The signal's slot in the scene being compiled, as a property.
-    fn property<M>(
-        &self,
-        context: &mut crate::CompileContext<'_, M>,
-    ) -> Property<SignalId, T, T> {
-        context.register_signal(&self.signal)
+    ) -> crate::animation::PropertyResult<SignalId, T, T> {
+        Ok(context.register_signal(self))
     }
 }

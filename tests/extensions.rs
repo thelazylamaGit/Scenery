@@ -1,7 +1,7 @@
 //! A library consumer using only the scenery facade.
 use scenery::authoring::{
-    self, CompileContext, Continuous, Discrete, Field, Step, Target,
-    Timing, World, WorldObject,
+    self, CompileContext, Continuous, DeferredTarget, Discrete,
+    Field, ResolveTarget, Step, Target, Timing, World, WorldObject,
 };
 use scenery::motiongfx::{
     path,
@@ -227,6 +227,90 @@ fn numeric_fields_keep_their_own_interpolation_across_seeks() {
         assert!((movie[FREQUENCY] - geometric).abs() < 1e-10);
         assert_eq!(movie[MODE], mode);
     }
+}
+
+// A consumer can supply a lookup without implementing a custom Step.
+#[derive(Clone, Copy)]
+struct MeterByName(&'static str);
+
+impl ResolveTarget<Meter> for MeterByName {
+    type Id = Id;
+    type Error = std::io::Error;
+
+    fn resolve(
+        &self,
+        context: &mut CompileContext<'_, Meter>,
+    ) -> Result<Id, Self::Error> {
+        if self.0 != "main" {
+            return Err(std::io::Error::other(self.0));
+        }
+        let slot = context.cache::<Option<Id>>();
+        Ok(*slot.get_or_insert(Id))
+    }
+}
+
+#[test]
+fn deferred_fields_keep_their_behaviour_and_drive_registered_bindings()
+ {
+    let mut scene = authoring::Scene::with_model(Meter {
+        frequency: 1.,
+        ..Meter::default()
+    });
+    scene.defaults(ms(100), ease::linear);
+    scene.bind(LEVEL, FREQUENCY, |value| value * 2.);
+    let frequency =
+        DeferredTarget::<_, Frequency>::new(MeterByName("main"));
+    let mode = DeferredTarget::<_, Mode>::new(MeterByName("main"));
+    let _unused =
+        DeferredTarget::<_, Level>::new(MeterByName("missing"))
+            .to(5.);
+    let mut movie =
+        scene.compile([all([frequency.to(100.), mode.to(1.)])]);
+    for (t, level, mode) in
+        [(100, 200., 1.), (0, 2., 0.), (50, 20., 0.)]
+    {
+        movie.sample(ms(t));
+        assert!((movie[LEVEL] - level).abs() < 1e-10);
+        assert_eq!(movie[MODE], mode);
+    }
+}
+
+#[test]
+fn deferred_and_direct_writes_share_one_identity() {
+    let field = DeferredTarget::<_, Level>::new(MeterByName("main"));
+    let Err(authoring::CompileError::Animation(errors)) =
+        authoring::Scene::<Meter>::new()
+            .try_compile([all([field.to(1.), LEVEL.to(2.)])])
+    else {
+        panic!("expected overlapping writes")
+    };
+    assert!(matches!(
+        errors[0].kind,
+        authoring::AnimationErrorKind::Overlap { .. }
+    ));
+}
+
+#[test]
+fn a_failed_lookup_retains_the_error_and_animation_site() {
+    let field =
+        DeferredTarget::<_, Level>::new(MeterByName("unknown"));
+    let line = line!() + 1;
+    let change = field.offset(1.);
+    let Err(authoring::CompileError::Animation(errors)) =
+        authoring::Scene::<Meter>::new().try_compile([change])
+    else {
+        panic!("expected a failed lookup")
+    };
+    let authoring::AnimationErrorKind::Target(error) =
+        &errors[0].kind
+    else {
+        panic!("expected a target error");
+    };
+    assert_eq!(errors[0].location.line(), line);
+    assert_eq!(
+        error.downcast_ref::<std::io::Error>().unwrap().to_string(),
+        "unknown"
+    );
 }
 
 struct Raise(f64);

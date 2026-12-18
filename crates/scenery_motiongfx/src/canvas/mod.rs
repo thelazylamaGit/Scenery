@@ -201,8 +201,8 @@ pub use scenery_2d::{Align, Direction, Justify, Layout};
 pub use shadow::{ShadowField, ShadowId, ShadowTarget, Shadowed};
 pub use style::ApplyStyle;
 pub use text::{
-    SelectionId, SelectionProperty, SelectionTargetError, Text,
-    TextSelection, TextSelectionHandle, TextStyle,
+    SelectionId, SelectionTargetError, Text, TextSelection,
+    TextSelectionHandle, TextStyle, selection_fields,
 };
 pub use triangle::Triangle;
 
