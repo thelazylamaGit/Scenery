@@ -180,19 +180,24 @@ cargo fmt -- --check
 - [x] 5B.3a. [Probe deferred property registration](authoring-extensions.md#deferred-bindings)
   and audit animation and source implementations. Reading a selection can
   affect paint in the naive implementation.
-- [ ] 5B.3b. Separate passive selection reads from paint activation. Preserve
-  overlap order, initial content semantics and lazy canonical identity.
-- [ ] 5B.3c. Integrate fallible source and destination registration with the
-  existing binding API. Check direct and deferred costs and seeking.
-- [ ] 5B.3d. Strengthen ordinary property guarantees and share reactive
-  operations. Verify generic consumers without imposing readability on zoom
-  operations or animation on computed values.
+- [ ] 5B.3b. Start with [paint regression tests and performance baselines](authoring-extensions.md#selection-inheritance-and-performance-checks).
+  Fix fill inheritance for text and math independently of selection lookup.
+  Verify delayed overrides, overlapping ranges and backward seeking.
+- [ ] 5B.3c. Resolve selection readers and writers through ordinary inputs,
+  computed sources and `scene.bind`. Preserve diagnostics and canonical IDs.
+  Compare direct and deferred costs against the baseline.
+- [ ] 5B.3d. Verify one generic fill preset and a reactive helper through
+  the facade for both shapes and selections. Strengthen the ordinary fill
+  contract without requiring every animation operation to be a source.
+  Resume macro migration once these examples and performance checks pass.
 - [ ] 5B.4. Share descriptor expansion with marker-only callers, selections
   and edit fields. Delete `selection_fields!` and dead helpers.
 - [ ] Compare expanded output, getter signatures and generic consumers.
   Preserve binding and animation overlap detection. `PropertyKey` compares
   subject, source type and path. Never add a second projection for the same
   storage under a different key.
+- [ ] Consolidate duplicated reactive operations such as `.map()` after
+  the macro migration. Preserve inference and the direct registration path.
 
 
 ### 6. Enforce field behaviour throughout animation construction

@@ -310,7 +310,7 @@ steps. These counts do not measure elapsed time or total memory.
 Keep registration lazy. A renderer probe showed that an unused registered
 selection can mask later parent fill changes. Resolve equivalent literal and
 range queries to the same selection. Test that animating one out of 1,000
-letters registers one selection. Keep the existing binding decision from 4B.
+letters registers one selection. See [deferred bindings](#deferred-bindings) for the next step.
 Byte offsets alone do not identify a writable presentation slot.
 
 Retain math's explicit groups, visible term matching and per-edit state.
@@ -346,14 +346,45 @@ slots have separate lifetimes.
   order can also change which overlapping selection wins. Check both text
   and math rendering before shipping.
 
-#### Recommended implementation order
+#### Selection inheritance and performance checks
 
-1. Separate selection identity from paint participation. A read alone must
-   never override paint or reorder existing writers. Preserve ordering by
-   first activation for overlapping painted ranges, even if readers were
-   registered in reverse order. Read local selection state, consistent
-   with existing property reads. Document the initial fill snapshot and
-   local opacity separately from the final composited glyph colour.
+Start 5B.3b with regression scenes and a baseline before changing storage.
+Test the colours emitted to the paint sink. Inspecting selection state alone
+misses the renderer's choice of which colour wins.
+
+- Animate a blue title to red while a word only scales or fades. That word
+  must follow the title. Verify the same behaviour for math, retaining
+  primitive colours where supplied. A read must have no visual effect.
+- Start a word fill animation after the title changes. Start from the
+  inherited colour at that instant. Seek before the override and verify
+  inheritance resumes. Compare a direct seek with forward playback.
+- An explicit fill equal to the parent's current colour still overrides
+  future changes. Track whether a writer is active independently of colour
+  equality. Preserve the existing last-registered precedence among explicit
+  overrides, counting writers only. Test nested and partially overlapping
+  ranges with readers registered in either order.
+- Share the rule for selecting the winning explicit fill across text spans
+  and math primitives. Retain their existing coverage traversals, local
+  transform composition and multiplied opacity. Leave node storage and
+  general style inheritance alone. A single range can cover differently
+  coloured spans. Do not assume a range has one composited pixel colour.
+  Define the single-value read and animation start for mixed ranges before
+  enabling those cases. Verify parent-driven fill changes and dependencies.
+
+Use the authoring and scenery_2d harnesses under `scripts/callgrind`.
+Add focused cases for ordinary direct bindings, plain text, one used letter
+out of 1,000, dense selections and overlapping word and letter overrides.
+Use `ab.sh` against the pre-change revision with identical inputs. Separate
+setup and registration, forward sampling, backward seeking and painting.
+Record type sizes and allocations alongside instruction counts. Check for
+extra selection lookups during sampling and extra passes over glyphs.
+Investigate increases by function before accepting a change. For new
+behaviour use equivalent concrete bindings as a comparison where possible.
+
+#### Remaining implementation order
+
+1. Establish the paint and seek semantics above, then separate range
+   identity from explicit fill activation. Keep unused queries lazy.
 2. Resolve on first use with mutable model access. Keep scene-free queries
    and lazy allocation. Share the canonical range lookup between registration
    and animation lowering. Limit the resolver's requirements to model access
