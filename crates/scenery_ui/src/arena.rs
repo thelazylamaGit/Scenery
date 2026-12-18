@@ -10,10 +10,13 @@
 //! arena's identity. A key to a removed value, or from another arena,
 //! resolves to nothing rather than to whatever took its place.
 //!
-//! Removal is deferred: [`Arena::remove`] makes a value unreachable at
-//! once, but it is dropped, and its slot offered again, only at
-//! [`Arena::recycle`], called once at the end of a frame. So within a frame
-//! a key never comes to name a different value. The design follows zgui's
+//! Removal is deferred: [`Arena::remove`] takes a value out of the live
+//! set at once, but it is dropped, and its slot offered again, only at
+//! [`Arena::recycle`], called once at the end of a frame. Until then
+//! [`Arena::get_removed`] and [`Arena::removed`] still read it, so passes
+//! later in the frame can learn what went (the area to repaint, the
+//! accessibility nodes to drop), and within a frame a key never comes to
+//! name a different value. The design follows zgui's
 //! `zgui-arena`; the storage is safe Rust.
 
 use std::fmt;
@@ -101,7 +104,8 @@ enum State<T> {
     /// Never used, or recycled: free to take.
     Vacant,
     Occupied(T),
-    /// Removed this frame: unreachable, dropped at the next recycle.
+    /// Removed this frame: no longer live, still readable, dropped at the
+    /// next recycle.
     Removed(T),
     /// Every generation used up; never handed out again, so no old key
     /// can come to name a new value.
@@ -236,9 +240,34 @@ impl<T> Arena<T> {
         self.get(key).is_some()
     }
 
-    /// Makes the value `key` names unreachable. It is dropped, and its
-    /// slot reused, at the next [`recycle`](Self::recycle). Returns
-    /// whether there was a live value.
+    /// The value `key` names if it was removed since the last
+    /// [`recycle`](Self::recycle).
+    #[must_use]
+    pub fn get_removed(&self, key: Key<T>) -> Option<&T> {
+        match &self.find(key)?.state {
+            State::Removed(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Every value removed since the last [`recycle`](Self::recycle) and
+    /// its key, in the order they were removed.
+    pub fn removed(&self) -> impl Iterator<Item = (Key<T>, &T)> {
+        self.removed.iter().map(|&index| {
+            let slot = self.slot(index).expect("removed slots exist");
+            let State::Removed(value) = &slot.state else {
+                unreachable!(
+                    "listed slots stay removed until recycle"
+                );
+            };
+            (Key::new(self.id, index, slot.generation), value)
+        })
+    }
+
+    /// Takes the value `key` names out of the live set. It stays readable
+    /// through [`get_removed`](Self::get_removed) until the next
+    /// [`recycle`](Self::recycle), which drops it and reuses its slot.
+    /// Returns whether there was a live value.
     pub fn remove(&mut self, key: Key<T>) -> bool {
         if !self.contains(key) {
             return false;
@@ -328,10 +357,19 @@ mod tests {
         assert!(arena.remove(a));
         assert!(!arena.remove(a), "already removed");
         assert_eq!(arena.get(a), None);
+        assert_eq!(
+            arena.get_removed(a),
+            Some(&"a"),
+            "readable this frame"
+        );
         // Not reused within the frame: a new value gets a new slot.
         let b = arena.insert("b");
         assert_ne!(a.index(), b.index());
+        assert_eq!(arena.removed().collect::<Vec<_>>(), [(a, &"a")]);
+        assert_eq!(arena.get_removed(b), None, "b is live");
         arena.recycle();
+        assert_eq!(arena.get_removed(a), None);
+        assert_eq!(arena.removed().count(), 0);
         let c = arena.insert("c");
         assert_eq!(
             c.index(),
@@ -441,6 +479,11 @@ mod tests {
         }
         for key in dead {
             assert_eq!(arena.get(key), None);
+        }
+        // What was removed since the last recycle reads back as removed.
+        for (key, value) in arena.removed() {
+            assert_eq!(arena.get_removed(key), Some(value));
+            assert!(!model.contains_key(&key));
         }
         let listed: HashMap<_, _> =
             arena.iter().map(|(key, value)| (key, *value)).collect();
