@@ -1,0 +1,441 @@
+//! A frame's passes over what changed, and painting a window.
+
+use kurbo::{Point, Rect, Size};
+use scenery_render::{DisplayList, Sink};
+
+use super::Ui;
+use crate::flags::Flags;
+use crate::layout::{Dirty, Inputs};
+use crate::node::{Kind, NodeId};
+use crate::paint::{
+    MovieSlot, Place, push_clip, record_box, replay_at, snapped_rect,
+};
+use crate::style::{Display, Overflow};
+use crate::widget::PaintCx;
+
+/// The passes' working lists, kept for their allocations.
+#[derive(Default)]
+pub(super) struct Work {
+    /// Nodes with dirty bits this frame, and their bits.
+    dirty: Vec<(NodeId, Flags)>,
+    /// A walk's nodes still to visit.
+    stack: Vec<NodeId>,
+    /// What layout is asked to redo.
+    layout: Vec<Dirty>,
+    /// Each window's roots and the size they fill.
+    roots: Vec<(NodeId, Size)>,
+    /// Nodes whose box layout moved or resized.
+    moved: Vec<NodeId>,
+    /// Nodes to place again, with their depth.
+    compose: Vec<(u32, NodeId)>,
+    /// Nodes to record again.
+    paint: Vec<NodeId>,
+    /// Where a node records before its recording is kept: a node that
+    /// draws nothing then allocates nothing.
+    recording: DisplayList,
+}
+
+impl Ui {
+    /// Brings everything up to date with the changes since the last
+    /// frame, doing only the work they need: lays out what changed size
+    /// or content, places what moved, records what changed appearance,
+    /// and works out each window's [`damage`](Self::damage). Then drops
+    /// what was removed, and offers its slots to new nodes.
+    ///
+    /// A frame with no changes does nothing but check.
+    pub fn frame(&mut self) {
+        self.pass = self.pass.wrapping_add(1).max(1);
+        let mut work = std::mem::take(&mut self.work);
+        for window in &mut self.windows {
+            std::mem::swap(&mut window.damage, &mut window.pending);
+            window.pending.clear();
+        }
+        if self.fonts.revision() != self.font_revision {
+            self.font_revision = self.fonts.revision();
+            self.mark_texts();
+        }
+
+        self.collect_dirty(&mut work);
+        self.run_layout(&mut work);
+        self.compose(&mut work);
+        self.record(&mut work);
+        self.damage_removed();
+
+        for window in &mut self.windows {
+            let area =
+                Rect::from_origin_size(Point::ZERO, window.size);
+            window.damage.clip(area);
+        }
+        self.nodes.recycle();
+        self.texts.recycle();
+        self.widgets.recycle();
+        self.work = work;
+    }
+
+    /// Marks every text node to be measured and drawn again, as after
+    /// the fonts changed.
+    fn mark_texts(&mut self) {
+        let mut texts = std::mem::take(&mut self.scratch);
+        texts.extend(
+            self.nodes
+                .iter()
+                .filter(|(_, node)| {
+                    matches!(node.kind, Kind::Text(_))
+                })
+                .map(|(key, _)| NodeId(key)),
+        );
+        for &id in &texts {
+            self.mark(id, Flags::LAYOUT | Flags::PAINT);
+        }
+        texts.clear();
+        self.scratch = texts;
+    }
+
+    /// Lists every node with dirty bits, and clears them, walking only
+    /// into subtrees marked as having some.
+    fn collect_dirty(&mut self, work: &mut Work) {
+        work.dirty.clear();
+        work.stack.clear();
+        work.stack.extend(self.roots());
+        while let Some(id) = work.stack.pop() {
+            let node =
+                self.nodes.get(id.0).expect("linked nodes are live");
+            let flags =
+                node.remove_flags(Flags::DIRTY | Flags::DIRTY_BELOW);
+            let dirty = flags & Flags::DIRTY;
+            if dirty != Flags::NONE {
+                work.dirty.push((id, dirty));
+            }
+            if flags.contains(Flags::DIRTY_BELOW) {
+                work.stack.extend(self.children(id));
+            }
+        }
+    }
+
+    fn run_layout(&mut self, work: &mut Work) {
+        work.layout.clear();
+        work.layout.extend(work.dirty.iter().filter_map(
+            |&(id, flags)| {
+                flags
+                    .intersects(Flags::STYLE | Flags::LAYOUT)
+                    .then_some(Dirty {
+                        id,
+                        restyled: flags.contains(Flags::STYLE),
+                    })
+            },
+        ));
+        work.moved.clear();
+        if work.layout.is_empty() {
+            return;
+        }
+        work.roots.clear();
+        for window in &self.windows {
+            work.roots.push((window.content, window.size));
+            work.roots.push((window.overlay, window.size));
+        }
+        self.layout.run(
+            Inputs {
+                nodes: &self.nodes,
+                styles: &self.styles,
+                texts: &mut self.texts,
+                widgets: &mut self.widgets,
+                fonts: &mut self.fonts,
+            },
+            &work.layout,
+            &work.roots,
+            &mut work.moved,
+        );
+    }
+
+    /// Places every node whose box moved, or that moved in the tree, and
+    /// everything below it; damages what it drew where it was and where
+    /// it is, and lists those whose size changed to record again.
+    fn compose(&mut self, work: &mut Work) {
+        work.compose.clear();
+        work.paint.clear();
+        let candidates = work.moved.iter().copied().chain(
+            work.dirty
+                .iter()
+                .filter(|(_, flags)| flags.contains(Flags::TRANSFORM))
+                .map(|&(id, _)| id),
+        );
+        for id in candidates {
+            if self.contains(id) {
+                work.compose.push((self.depth(id), id));
+            }
+        }
+        // Parents first, so each subtree is placed once, from a placed
+        // parent.
+        work.compose.sort_unstable_by_key(|&(depth, _)| depth);
+        let mut compose = std::mem::take(&mut work.compose);
+        for &(_, top) in &compose {
+            if self.places[top.slot()].composed == self.pass {
+                continue;
+            }
+            work.stack.clear();
+            work.stack.push(top);
+            while let Some(id) = work.stack.pop() {
+                self.place(id, &mut work.paint);
+                work.stack.extend(self.children(id));
+            }
+        }
+        compose.clear();
+        work.compose = compose;
+    }
+
+    /// How many ancestors `id` has.
+    fn depth(&self, id: NodeId) -> u32 {
+        let mut depth = 0;
+        let mut at = self.parent(id);
+        while let Some(parent) = at {
+            depth += 1;
+            at = self.parent(parent);
+        }
+        depth
+    }
+
+    /// Places `id` from its parent's place and its layout.
+    fn place(&mut self, id: NodeId, repaint: &mut Vec<NodeId>) {
+        let slot = id.slot();
+        let parent = self.parent(id);
+        let (origin, window) = match parent {
+            Some(parent) => {
+                let place = &self.places[parent.slot()];
+                let location = self.layout.get(slot).location;
+                let offset =
+                    (f64::from(location.x), f64::from(location.y));
+                (place.origin + offset, place.window)
+            }
+            None => {
+                let window = self
+                    .windows
+                    .iter()
+                    .position(|w| w.content == id || w.overlay == id)
+                    .expect("a node without a parent is a root");
+                (Point::ZERO, window as u32)
+            }
+        };
+        let size = self.layout.get(slot).size;
+        let size =
+            Size::new(f64::from(size.width), f64::from(size.height));
+        let scale = self.windows[window as usize].scale;
+        let rect = snapped_rect(origin, size, scale);
+
+        let place = &self.places[slot];
+        let placed_before = place.composed != 0;
+        let changed = !placed_before
+            || place.rect != rect
+            || place.window != window;
+        if changed && placed_before && place.draws {
+            let area = place.area();
+            self.windows[place.window as usize].damage.add(area);
+        }
+        let resized =
+            !placed_before || place.rect.size() != rect.size();
+        let place = &mut self.places[slot];
+        place.origin = origin;
+        place.rect = rect;
+        place.window = window;
+        place.composed = self.pass;
+        if changed && place.draws {
+            let area = place.area();
+            self.windows[window as usize].damage.add(area);
+        }
+        // What a box draws depends on its size; a movie is drawn each
+        // frame by its host.
+        if resized {
+            repaint.push(id);
+        }
+    }
+
+    /// Records again what each changed node draws, damaging its old and
+    /// new areas.
+    fn record(&mut self, work: &mut Work) {
+        let Work {
+            dirty,
+            paint,
+            recording: list,
+            ..
+        } = work;
+        paint.extend(
+            dirty
+                .iter()
+                .filter(|(_, flags)| flags.contains(Flags::PAINT))
+                .map(|&(id, _)| id),
+        );
+        for &id in paint.iter() {
+            let Some(node) = self.nodes.get(id.0) else {
+                continue;
+            };
+            let kind = node.kind;
+            let slot = id.slot();
+            let place = &self.places[slot];
+            if place.recorded == self.pass {
+                continue;
+            }
+            let window = place.window as usize;
+            if place.draws {
+                self.windows[window].damage.add(place.area());
+            }
+
+            let size = place.rect.size();
+            list.clear();
+            let mut ink = Rect::ZERO;
+            let mut draws = false;
+            if size.width > 0.0 && size.height > 0.0 {
+                record_box(&self.styles[slot], size, list);
+                let layout = self.layout.get(slot);
+                match kind {
+                    Kind::Text(key) => {
+                        let inset = |a: f32, b: f32| f64::from(a + b);
+                        let origin = Point::new(
+                            inset(
+                                layout.border.left,
+                                layout.padding.left,
+                            ),
+                            inset(
+                                layout.border.top,
+                                layout.padding.top,
+                            ),
+                        );
+                        let width = size.width
+                            - origin.x
+                            - inset(
+                                layout.border.right,
+                                layout.padding.right,
+                            );
+                        let text = self
+                            .texts
+                            .get_mut(key)
+                            .expect("a live text node has its text");
+                        ink = text.paint(
+                            &mut self.fonts,
+                            origin,
+                            width.max(0.0),
+                            list,
+                        );
+                    }
+                    Kind::Custom(key) => {
+                        let widget =
+                            self.widgets.get_mut(key).expect(
+                                "a live custom node has its widget",
+                            );
+                        widget.paint(
+                            &mut PaintCx {
+                                size,
+                                fonts: &mut self.fonts,
+                            },
+                            list,
+                        );
+                    }
+                    Kind::View => {}
+                    Kind::Movie => draws = true,
+                }
+                draws |= !list.is_empty();
+            }
+            // Swapped in, so each keeps its allocations for next time.
+            match &mut self.recordings[slot] {
+                Some(kept) => std::mem::swap(kept.as_mut(), list),
+                None if list.is_empty() => {}
+                None => {
+                    self.recordings[slot] =
+                        Some(Box::new(std::mem::take(list)));
+                }
+            }
+            let place = &mut self.places[slot];
+            place.ink = ink;
+            place.draws = draws;
+            place.recorded = self.pass;
+            if draws {
+                let area = place.area();
+                self.windows[window].damage.add(area);
+            }
+        }
+    }
+
+    /// Damages where each node removed this frame drew.
+    fn damage_removed(&mut self) {
+        for (key, _) in self.nodes.removed() {
+            let place = &self.places[key.index() as usize];
+            if place.draws && place.composed != 0 {
+                self.windows[place.window as usize]
+                    .damage
+                    .add(place.area());
+            }
+        }
+    }
+
+    /// Paints `window` into `sink`, as the last [`frame`](Self::frame)
+    /// left it: its content, then its overlay, each node's recording
+    /// replayed at its place, in physical pixels.
+    ///
+    /// Each movie node is handed to `movie` with its place, inside a clip
+    /// to its box, for the host to paint its movie with: wrap `sink` in a
+    /// [`Transformed`](scenery_render::Transformed) with
+    /// [`MovieSlot::transform`], and give the movie a
+    /// [`View`](scenery_render::View) of [`MovieSlot::viewport`].
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    pub fn paint<S: Sink>(
+        &self,
+        window: super::WindowId,
+        sink: &mut S,
+        mut movie: impl FnMut(MovieSlot, &mut S),
+    ) {
+        let state = self.window(window);
+        for root in [state.content, state.overlay] {
+            self.paint_node(root, state.scale, sink, &mut movie);
+        }
+    }
+
+    fn paint_node<S: Sink>(
+        &self,
+        id: NodeId,
+        scale: f64,
+        sink: &mut S,
+        movie: &mut dyn FnMut(MovieSlot, &mut S),
+    ) {
+        let slot = id.slot();
+        let style = &self.styles[slot];
+        if style.display == Display::None {
+            return;
+        }
+        let place: &Place = &self.places[slot];
+        if let Some(recording) = &self.recordings[slot]
+            && !recording.is_empty()
+        {
+            replay_at(recording, place.rect, scale, sink);
+        }
+        let node =
+            self.nodes.get(id.0).expect("linked nodes are live");
+        if let Kind::Movie = node.kind
+            && !place.rect.is_zero_area()
+        {
+            push_clip(style, place.rect, scale, sink);
+            movie(
+                MovieSlot {
+                    node: id,
+                    rect: place.rect,
+                    scale_factor: scale,
+                },
+                sink,
+            );
+            sink.pop_clip();
+        }
+        if node.first_child.is_none() {
+            return;
+        }
+        let clip = style.overflow == Overflow::Hidden;
+        if clip {
+            push_clip(style, place.rect, scale, sink);
+        }
+        for child in self.children(id) {
+            self.paint_node(child, scale, sink, movie);
+        }
+        if clip {
+            sink.pop_clip();
+        }
+    }
+}

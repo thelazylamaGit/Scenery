@@ -1,0 +1,344 @@
+//! What a node looks like and how it is laid out, once its style is
+//! resolved: [`BoxStyle`] for every node, [`TextStyle`] for text.
+//!
+//! These are the computed values the passes read. For now they are set
+//! directly ([`View::style`](crate::View::style),
+//! [`Ui::set_style`](crate::Ui::set_style)); the style system (CSS
+//! properties, states, tokens and inheritance) will compute them instead,
+//! so the passes don't change when it arrives.
+
+use std::sync::Arc;
+
+use kurbo::RoundedRectRadii;
+use peniko::Color;
+
+/// A length that may be left to layout: CSS's `auto`, pixels or a
+/// percentage of the containing block.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Dimension {
+    /// Sized by its content or its container.
+    #[default]
+    Auto,
+    /// Logical pixels.
+    Px(f64),
+    /// A fraction of the containing block's size: `0.5` is 50%.
+    Percent(f64),
+}
+
+/// Four lengths in logical pixels, one per side, in CSS's order.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Edges {
+    /// The top side.
+    pub top: f64,
+    /// The right side.
+    pub right: f64,
+    /// The bottom side.
+    pub bottom: f64,
+    /// The left side.
+    pub left: f64,
+}
+
+impl Edges {
+    /// Nothing on any side.
+    pub const ZERO: Self = Self::all(0.0);
+
+    /// `value` on every side.
+    #[must_use]
+    pub const fn all(value: f64) -> Self {
+        Self {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+
+    /// `vertical` on the top and bottom, `horizontal` on the left and
+    /// right.
+    #[must_use]
+    pub const fn symmetric(vertical: f64, horizontal: f64) -> Self {
+        Self {
+            top: vertical,
+            right: horizontal,
+            bottom: vertical,
+            left: horizontal,
+        }
+    }
+}
+
+/// How a box lays out its children, as CSS's `display`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Display {
+    /// Children stacked down the page, each as wide as the box.
+    #[default]
+    Block,
+    /// Children along a line, as a flexbox.
+    Flex,
+    /// No box at all: the node and everything below it take no space
+    /// and draw nothing.
+    None,
+}
+
+/// The direction of a flex container's main axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlexDirection {
+    /// Left to right.
+    #[default]
+    Row,
+    /// Top to bottom.
+    Column,
+    /// Right to left.
+    RowReverse,
+    /// Bottom to top.
+    ColumnReverse,
+}
+
+/// Whether a flex container's items wrap onto more lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlexWrap {
+    /// One line; items shrink or overflow.
+    #[default]
+    NoWrap,
+    /// As many lines as the items need.
+    Wrap,
+}
+
+/// Where items sit across a container's line, as CSS's `align-items`
+/// and `align-self`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    /// At the start of the cross axis.
+    Start,
+    /// Centred.
+    Center,
+    /// At the end.
+    End,
+    /// Stretched to fill the line.
+    Stretch,
+    /// Lined up by their first baselines.
+    Baseline,
+}
+
+/// How a container spreads its items along the main axis, as CSS's
+/// `justify-content`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Justify {
+    /// Packed at the start.
+    Start,
+    /// Packed in the middle.
+    Center,
+    /// Packed at the end.
+    End,
+    /// The first and last at the edges, the rest evenly between.
+    SpaceBetween,
+    /// Equal space around each item.
+    SpaceAround,
+    /// Equal space between items and the edges.
+    SpaceEvenly,
+}
+
+/// What happens to content that doesn't fit, as CSS's `overflow`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Overflow {
+    /// Drawn outside the box.
+    #[default]
+    Visible,
+    /// Cut off at the box's padding edge, following its corners.
+    Hidden,
+}
+
+/// A node's box: its layout and what it paints behind its content.
+///
+/// Every field is CSS's property of the same name, with CSS's initial
+/// value as the default, except `box-sizing`, which is always
+/// `border-box` (sizes include padding and border), as most UI
+/// frameworks and resets make it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoxStyle {
+    /// How it lays out its children.
+    pub display: Display,
+    /// A flex container's main axis.
+    pub flex_direction: FlexDirection,
+    /// Whether a flex container's items wrap.
+    pub flex_wrap: FlexWrap,
+    /// Where items sit across the line; `None` is CSS's `normal`
+    /// (stretch).
+    pub align_items: Option<Align>,
+    /// Where this item sits across its line, over its container's
+    /// `align_items`.
+    pub align_self: Option<Align>,
+    /// How items spread along the main axis; `None` is `normal` (start).
+    pub justify_content: Option<Justify>,
+    /// How much of a flex line's spare space this item takes.
+    pub flex_grow: f64,
+    /// How much this item gives up when a flex line is too full.
+    pub flex_shrink: f64,
+    /// This item's size along the main axis before growing or
+    /// shrinking.
+    pub flex_basis: Dimension,
+    /// Its width.
+    pub width: Dimension,
+    /// Its height.
+    pub height: Dimension,
+    /// The least width it may have.
+    pub min_width: Dimension,
+    /// The least height it may have.
+    pub min_height: Dimension,
+    /// The most width it may have.
+    pub max_width: Dimension,
+    /// The most height it may have.
+    pub max_height: Dimension,
+    /// Space outside its border.
+    pub margin: Edges,
+    /// Space inside its border, around its content.
+    pub padding: Edges,
+    /// Its border's widths.
+    pub border_width: Edges,
+    /// Space between a container's columns.
+    pub column_gap: f64,
+    /// Space between a container's rows.
+    pub row_gap: f64,
+    /// Whether content outside the box is drawn.
+    pub overflow: Overflow,
+    /// The colour behind its content, if any.
+    pub background: Option<Color>,
+    /// Its border's colour.
+    pub border_color: Color,
+    /// Its corners' radii, fitted to its size as CSS fits them.
+    pub border_radius: RoundedRectRadii,
+}
+
+impl BoxStyle {
+    /// CSS's initial values, the default.
+    pub const INITIAL: Self = Self {
+        display: Display::Block,
+        flex_direction: FlexDirection::Row,
+        flex_wrap: FlexWrap::NoWrap,
+        align_items: None,
+        align_self: None,
+        justify_content: None,
+        flex_grow: 0.0,
+        flex_shrink: 1.0,
+        flex_basis: Dimension::Auto,
+        width: Dimension::Auto,
+        height: Dimension::Auto,
+        min_width: Dimension::Auto,
+        min_height: Dimension::Auto,
+        max_width: Dimension::Auto,
+        max_height: Dimension::Auto,
+        margin: Edges::ZERO,
+        padding: Edges::ZERO,
+        border_width: Edges::ZERO,
+        column_gap: 0.0,
+        row_gap: 0.0,
+        overflow: Overflow::Visible,
+        background: None,
+        border_color: Color::TRANSPARENT,
+        border_radius: RoundedRectRadii {
+            top_left: 0.0,
+            top_right: 0.0,
+            bottom_right: 0.0,
+            bottom_left: 0.0,
+        },
+    };
+
+    /// Whether this paints anything behind content: a background or a
+    /// border.
+    #[must_use]
+    pub fn paints(&self) -> bool {
+        let Edges {
+            top,
+            right,
+            bottom,
+            left,
+        } = self.border_width;
+        self.background.is_some_and(|c| c.components[3] > 0.0)
+            || (self.border_color.components[3] > 0.0
+                && top.max(right).max(bottom).max(left) > 0.0)
+    }
+}
+
+impl Default for BoxStyle {
+    fn default() -> Self {
+        Self::INITIAL
+    }
+}
+
+/// Whether text wraps to fit its box, as CSS's `white-space`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WhiteSpace {
+    /// Lines break between words where the box is too narrow.
+    #[default]
+    Normal,
+    /// One line, however narrow the box.
+    NoWrap,
+}
+
+/// Lines' alignment in their box, as CSS's `text-align`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlign {
+    /// Along the start (left) edge.
+    #[default]
+    Start,
+    /// Centred.
+    Center,
+    /// Along the end (right) edge.
+    End,
+}
+
+/// How a text node's text is set: the properties CSS inherits for text.
+///
+/// Each text node keeps its own; the style system will fill it by
+/// inheritance from the node's ancestors.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextStyle {
+    /// The font family; unknown names fall back to the bundled Fira
+    /// Sans.
+    pub font_family: Arc<str>,
+    /// The font size in logical pixels.
+    pub font_size: f64,
+    /// The weight, 1 to 1000; 400 is normal, 700 bold.
+    pub font_weight: f64,
+    /// Whether it's italic.
+    pub italic: bool,
+    /// The distance between baselines, as a multiple of the font size.
+    pub line_height: f64,
+    /// Extra space after each character, in logical pixels.
+    pub letter_spacing: f64,
+    /// Whether digits are all one width (`font-variant-numeric:
+    /// tabular-nums`), so changing numbers don't shift their
+    /// neighbours.
+    pub tabular_nums: bool,
+    /// Where lines sit in the box.
+    pub text_align: TextAlign,
+    /// Whether lines wrap.
+    pub white_space: WhiteSpace,
+    /// The text's colour.
+    pub color: Color,
+}
+
+impl TextStyle {
+    /// The weight of normal text.
+    pub const NORMAL: f64 = 400.0;
+    /// The weight of bold text.
+    pub const BOLD: f64 = 700.0;
+}
+
+impl Default for TextStyle {
+    /// 14 px Fira Sans in black, as a starting point until themes set
+    /// it.
+    fn default() -> Self {
+        Self {
+            font_family: "Fira Sans".into(),
+            font_size: 14.0,
+            font_weight: Self::NORMAL,
+            italic: false,
+            line_height: 1.3,
+            letter_spacing: 0.0,
+            tabular_nums: false,
+            text_align: TextAlign::Start,
+            white_space: WhiteSpace::Normal,
+            color: Color::BLACK,
+        }
+    }
+}

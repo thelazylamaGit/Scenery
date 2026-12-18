@@ -62,6 +62,7 @@ scenery_render_vello_cpu = { version = "0.1.0", path = "crates/scenery_render_ve
 scenery_render_vello_gpu = { version = "0.1.0", path = "crates/scenery_render_vello_gpu" }
 scenery_render_wgpu = { version = "0.1.0", path = "crates/scenery_render_wgpu" }
 scenery_player = { version = "0.1.0", path = "crates/scenery_player", default-features = false }
+scenery_ui = { version = "0.1.0", path = "crates/scenery_ui" }
 zgui_editor = { version = "0.1.0", path = "crates/zgui_editor" }
 
 # MotionGfx authoring on Scenery

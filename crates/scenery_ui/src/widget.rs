@@ -2,13 +2,18 @@
 
 use std::any::Any;
 
+use kurbo::Size;
+use scenery_render::DisplayList;
+use scenery_text::FontSystem;
+
 /// A node that draws and behaves by its own code, for what boxes and text
 /// can't express (a timeline's track, a curve editor). Made with
 /// [`custom`](crate::custom); reached again with
 /// [`Ui::widget`](crate::Ui::widget).
 ///
-/// Measuring, painting, input and accessibility arrive as optional methods
-/// with the passes that call them; a widget implements only what it needs.
+/// Every method is optional: a widget implements only what it needs.
+/// Input and accessibility arrive as methods with the passes that call
+/// them.
 pub trait Widget: Any {
     /// A short name for the widget in outlines and, later, the inspector:
     /// by default its type's name without the path.
@@ -16,6 +21,105 @@ pub trait Widget: Any {
         let path = std::any::type_name::<Self>();
         let base = path.split('<').next().unwrap_or(path);
         base.rsplit("::").next().unwrap_or(base)
+    }
+
+    /// The size of its content (inside its padding and border) for the
+    /// space `available`. Asked only when its style leaves a size to
+    /// layout; the answer for each question is kept until the widget is
+    /// marked for layout again. By default it has no content of its own.
+    fn measure(
+        &mut self,
+        cx: &mut MeasureCx<'_>,
+        available: Available,
+    ) -> Size {
+        let _ = (cx, available);
+        Size::ZERO
+    }
+
+    /// Records what it draws into `list`, in its own space: the origin
+    /// at its border box's top-left, in logical pixels. Called when it is
+    /// first shown, when its size changes, and when it asks to be painted
+    /// again; the recording is kept and replayed in between. Its box's
+    /// background and border are painted before it.
+    fn paint(
+        &mut self,
+        cx: &mut PaintCx<'_>,
+        list: &mut DisplayList,
+    ) {
+        let _ = (cx, list);
+    }
+}
+
+/// The space a widget is measured in, along one axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Space {
+    /// This many logical pixels.
+    Definite(f64),
+    /// As little as its content can take: the min-content size.
+    MinContent,
+    /// As much as its content would like: the max-content size.
+    MaxContent,
+}
+
+/// The space a widget is measured in. A size layout has already fixed
+/// arrives as [`Space::Definite`], and the widget's answer on that axis
+/// is replaced by it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Available {
+    /// Across.
+    pub width: Space,
+    /// Down.
+    pub height: Space,
+}
+
+/// What a widget may use while it is measured.
+pub struct MeasureCx<'a> {
+    pub(crate) fonts: &'a mut FontSystem,
+}
+
+impl MeasureCx<'_> {
+    /// The fonts, to lay out text the widget measures.
+    pub fn fonts(&mut self) -> &mut FontSystem {
+        self.fonts
+    }
+}
+
+impl std::fmt::Debug for MeasureCx<'_> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("MeasureCx").finish_non_exhaustive()
+    }
+}
+
+/// What a widget may use while it paints.
+pub struct PaintCx<'a> {
+    pub(crate) size: Size,
+    pub(crate) fonts: &'a mut FontSystem,
+}
+
+impl PaintCx<'_> {
+    /// The size of its border box, as layout left it.
+    #[must_use]
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    /// The fonts, to lay out text the widget paints.
+    pub fn fonts(&mut self) -> &mut FontSystem {
+        self.fonts
+    }
+}
+
+impl std::fmt::Debug for PaintCx<'_> {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("PaintCx")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
     }
 }
 

@@ -6,6 +6,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# Block and flex layout, driven through its tree traits; see layout.rs.
+cephal = { workspace = true, features = ["block", "flex"] }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+scenery_render = { workspace = true }
+scenery_text = { workspace = true }
 
 [lints]
 workspace = true

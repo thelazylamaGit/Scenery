@@ -50,8 +50,29 @@ impl<T> Key<T> {
         }
     }
 
-    fn index(self) -> u32 {
+    /// The slot the key names: an index for tables kept beside the
+    /// arena, one entry per slot.
+    #[must_use]
+    pub fn index(self) -> u32 {
         self.raw.get() as u32
+    }
+
+    /// The key as 64 bits, for a layout engine or other code that names
+    /// things by an opaque integer.
+    #[must_use]
+    pub fn to_bits(self) -> u64 {
+        self.raw.get()
+    }
+
+    /// The key [`to_bits`](Self::to_bits) gave; `None` for bits no key
+    /// has (a zero generation).
+    #[must_use]
+    pub fn from_bits(bits: u64) -> Option<Self> {
+        let key = Self {
+            raw: NonZeroU64::new(bits)?,
+            marker: PhantomData,
+        };
+        (key.generation() != 0).then_some(key)
     }
 
     fn generation(self) -> u16 {

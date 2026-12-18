@@ -19,22 +19,33 @@
 //! ui.frame();
 //! ```
 //!
+//! [`Ui::frame`] lays the trees out (through cephal), places nodes in
+//! their windows and records what changed nodes draw, each node keeping
+//! its recording until it changes; [`Ui::paint`] then draws a window into
+//! any `scenery_render` sink, and [`Ui::damage`] says what changed.
+//!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
-//! sets out; layout, paint, input and styles come next.
+//! sets out; input, styles and reactivity come next.
 #![warn(missing_docs)]
 
 pub mod arena;
 mod element;
 mod flags;
 pub mod harness;
+mod layout;
 mod node;
+mod paint;
+pub mod style;
+mod text;
 mod ui;
 mod widget;
 
 pub use element::{
-    Custom, Element, IntoNode, Text, View, custom, text, view,
+    Custom, Element, IntoNode, Movie, Text, View, custom, movie,
+    text, view,
 };
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
+pub use paint::{Damage, MovieSlot};
 pub use ui::{TreeError, Ui, WindowId};
-pub use widget::Widget;
+pub use widget::{Available, MeasureCx, PaintCx, Space, Widget};

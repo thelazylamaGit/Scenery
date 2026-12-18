@@ -1,11 +1,11 @@
 //! Node identity, and the record every node keeps.
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::arena::Key;
 use crate::flags::Flags;
+use crate::text::TextData;
 use crate::widget::Widget;
 
 /// A node in a [`Ui`](crate::Ui): 8 bytes, `Copy`, and 8 as an `Option`
@@ -15,6 +15,27 @@ use crate::widget::Widget;
 /// nothing: never a node made later, and never a node of another `Ui`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeId(pub(crate) Key<Node>);
+
+impl NodeId {
+    /// The node's key as the 64 bits cephal names it by: keys pass to
+    /// layout unchanged.
+    pub(crate) fn to_bits(self) -> u64 {
+        self.0.to_bits()
+    }
+
+    /// The node cephal named by `bits`, from [`to_bits`](Self::to_bits).
+    pub(crate) fn from_bits(bits: u64) -> Self {
+        Self(
+            Key::from_bits(bits)
+                .expect("cephal names only our nodes"),
+        )
+    }
+
+    /// The node's slot in the arena: its index in the per-node columns.
+    pub(crate) fn slot(self) -> usize {
+        self.0.index() as usize
+    }
+}
 
 impl fmt::Debug for NodeId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -31,6 +52,8 @@ pub enum NodeKind {
     Text,
     /// A [`Widget`] of the application's own.
     Custom,
+    /// A box the host draws a movie into, such as a player's preview.
+    Movie,
 }
 
 /// A node's kind, with the key to its data in that kind's column.
@@ -39,6 +62,7 @@ pub(crate) enum Kind {
     View,
     Text(Key<TextData>),
     Custom(Key<Box<dyn Widget>>),
+    Movie,
 }
 
 impl Kind {
@@ -47,13 +71,14 @@ impl Kind {
             Self::View => NodeKind::View,
             Self::Text(_) => NodeKind::Text,
             Self::Custom(_) => NodeKind::Custom,
+            Self::Movie => NodeKind::Movie,
         }
     }
-}
 
-/// What a text node holds.
-pub(crate) struct TextData {
-    pub(crate) content: Arc<str>,
+    /// Whether it may hold children.
+    pub(crate) fn holds_children(self) -> bool {
+        matches!(self, Self::View)
+    }
 }
 
 /// What every node has: its links, its kind and its flags. Plain data, so
@@ -96,6 +121,13 @@ impl Node {
     pub(crate) fn insert_flags(&self, flags: Flags) -> Flags {
         Flags::from_bits(
             self.flags.fetch_or(flags.bits(), Ordering::Relaxed),
+        )
+    }
+
+    /// Clears `flags`, and returns the flags as they were.
+    pub(crate) fn remove_flags(&self, flags: Flags) -> Flags {
+        Flags::from_bits(
+            self.flags.fetch_and(!flags.bits(), Ordering::Relaxed),
         )
     }
 }

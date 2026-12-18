@@ -2,13 +2,17 @@
 
 use std::fmt::Write;
 
+use kurbo::{Rect, Size};
+use scenery_render::DisplayList;
+
 use crate::element::IntoNode;
 use crate::node::{NodeId, NodeKind};
 use crate::ui::{Ui, WindowId};
 
-/// A [`Ui`] with one window, driven by hand: mount nodes, run frames and
-/// read the trees back as an [outline](Self::outline). Needs no window
-/// system and no GPU.
+/// A [`Ui`] with one window, driven by hand: mount nodes, run frames,
+/// read the trees back as an [outline](Self::outline), and where nodes
+/// were put and what the window paints. Needs no window system and no
+/// GPU.
 ///
 /// ```
 /// use scenery_ui::harness::Harness;
@@ -71,6 +75,31 @@ impl Harness {
         self.ui.frame();
     }
 
+    /// Sets the window's drawing area, in logical pixels, at a scale
+    /// factor of one.
+    pub fn resize(&mut self, size: Size) {
+        self.ui.set_viewport(self.window, size, 1.0);
+    }
+
+    /// Where the last frame put `id`'s border box.
+    ///
+    /// # Panics
+    ///
+    /// If `id` was removed.
+    #[must_use]
+    pub fn rect(&self, id: NodeId) -> Rect {
+        self.ui.rect(id).expect("the node is live")
+    }
+
+    /// What the window paints, as the last frame left it, with no movie
+    /// painted in movie nodes.
+    #[must_use]
+    pub fn paint(&self) -> DisplayList {
+        let mut list = DisplayList::new();
+        self.ui.paint(self.window, &mut list, |_, _| {});
+        list
+    }
+
     /// The window's trees, one node a line, indented by depth: its content
     /// under `window`, then its overlay under `overlay`.
     #[must_use]
@@ -104,6 +133,9 @@ impl Harness {
                 let name =
                     self.ui.widget_name(id).unwrap_or_default();
                 writeln!(out, "{:indent$}custom {name}", "")
+            }
+            Some(NodeKind::Movie) => {
+                writeln!(out, "{:indent$}movie", "")
             }
             None => return,
         };

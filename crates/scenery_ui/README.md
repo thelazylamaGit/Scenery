@@ -20,4 +20,16 @@ Built so far (step 1, the core):
 - `harness::Harness`: one window, no event loop or GPU, and an outline of
   the trees for tests.
 
-Next: layout, text and paint (step 2).
+Step 2, layout, text and paint:
+
+- Layout through cephal (block and flex), its tree traits over the arena;
+  text measured through `scenery_text`.
+- `style::BoxStyle` and `style::TextStyle`: computed styles, set directly
+  until the style system computes them.
+- Compose (places snapped to device pixels), per-node recordings kept
+  until they change, damage per window, and `Ui::paint` assembling a
+  window into any sink.
+- `movie()`: a box the host paints a movie into; `Widget::measure` and
+  `Widget::paint` for custom nodes.
+
+Next: input (step 3).

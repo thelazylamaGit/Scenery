@@ -4,11 +4,21 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
+use kurbo::{Rect, Size};
+use scenery_render::DisplayList;
+use scenery_text::FontSystem;
+
 use crate::arena::Arena;
 use crate::element::{Element, ElementKind, IntoNode};
 use crate::flags::Flags;
-use crate::node::{Kind, Node, NodeId, NodeKind, TextData};
+use crate::layout::LayoutState;
+use crate::node::{Kind, Node, NodeId, NodeKind};
+use crate::paint::{Damage, Place};
+use crate::style::{BoxStyle, TextStyle};
+use crate::text::TextData;
 use crate::widget::Widget;
+
+mod frame;
 
 /// A user interface: every node of every window, in one arena, linked into
 /// trees.
@@ -17,24 +27,53 @@ use crate::widget::Widget;
 /// popovers, menus and tooltips (CSS's top layer). Nodes are put in with
 /// [`mount`](Self::mount), moved with [`append`](Self::append) and
 /// [`insert_before`](Self::insert_before), keeping their state, and taken
-/// out with [`remove`](Self::remove). [`frame`](Self::frame) ends a frame.
+/// out with [`remove`](Self::remove).
+///
+/// [`frame`](Self::frame) brings everything up to date, doing only the
+/// work changes since the last frame need: layout, placing nodes in
+/// their windows, recording what changed nodes draw, and working out
+/// each window's [`damage`](Self::damage). [`paint`](Self::paint) then
+/// draws a window.
 pub struct Ui {
     nodes: Arena<Node>,
     texts: Arena<TextData>,
     widgets: Arena<Box<dyn Widget>>,
     windows: Vec<Window>,
+    /// Every node's box style, by slot.
+    styles: Vec<BoxStyle>,
+    layout: LayoutState,
+    /// Where every node is and what it drew, by slot.
+    places: Vec<Place>,
+    /// What each node draws, in its own space, by slot; `None` for nodes
+    /// that draw nothing.
+    recordings: Vec<Option<Box<DisplayList>>>,
+    fonts: FontSystem,
+    /// The fonts' revision when text was last measured.
+    font_revision: u64,
+    /// Counts frames, to compose each subtree once a frame.
+    pass: u32,
     /// Reused by removals, which list a subtree before taking it out.
     scratch: Vec<NodeId>,
+    /// Reused by each frame's passes.
+    work: frame::Work,
 }
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WindowId(NodeId);
 
-#[derive(Clone, Copy)]
 struct Window {
     content: NodeId,
     overlay: NodeId,
+    /// The drawing area, in logical pixels.
+    size: Size,
+    /// Physical pixels per logical pixel.
+    scale: f64,
+    /// What changed in the last frame.
+    damage: Damage,
+    /// What changed since, outside the passes (a new size), for the next
+    /// frame's damage.
+    pending: Damage,
 }
 
 /// Why a change to a [`Ui`]'s trees was refused. A refused change changes
@@ -48,7 +87,8 @@ pub enum TreeError {
     Root,
     /// The change would put a node inside itself.
     Cycle,
-    /// The new parent is a text or custom node, which hold no children.
+    /// The new parent isn't a view: text, custom and movie nodes hold
+    /// no children.
     Leaf,
 }
 
@@ -58,7 +98,7 @@ impl fmt::Display for TreeError {
             Self::Dead => "the node was removed or is from another Ui",
             Self::Root => "a window's roots can't be moved, removed or given siblings",
             Self::Cycle => "a node can't be put inside itself",
-            Self::Leaf => "text and custom nodes hold no children",
+            Self::Leaf => "only views hold children",
         })
     }
 }
@@ -79,27 +119,206 @@ impl Ui {
     /// A UI with no windows.
     #[must_use]
     pub fn new() -> Self {
+        let fonts = FontSystem::default();
         Self {
             nodes: Arena::new(),
             texts: Arena::new(),
             widgets: Arena::new(),
             windows: Vec::new(),
+            styles: Vec::new(),
+            layout: LayoutState::default(),
+            places: Vec::new(),
+            recordings: Vec::new(),
+            font_revision: fonts.revision(),
+            fonts,
+            pass: 0,
             scratch: Vec::new(),
+            work: frame::Work::default(),
         }
     }
 
-    /// Adds a window: an empty content root and an empty overlay.
+    /// Adds a window: an empty content root and an empty overlay, both
+    /// filling a drawing area of 800 × 600 logical pixels until
+    /// [`set_viewport`](Self::set_viewport) says otherwise.
     pub fn add_window(&mut self) -> WindowId {
         let content = self.add_root();
         let overlay = self.add_root();
-        self.windows.push(Window { content, overlay });
+        self.windows.push(Window {
+            content,
+            overlay,
+            size: Size::new(800.0, 600.0),
+            scale: 1.0,
+            damage: Damage::default(),
+            pending: Damage::default(),
+        });
         WindowId(content)
     }
 
     fn add_root(&mut self) -> NodeId {
         let mut node = Node::new(Kind::View, Flags::DIRTY);
         node.is_root = true;
-        NodeId(self.nodes.insert(node))
+        let id = NodeId(self.nodes.insert(node));
+        self.reset_columns(id, BoxStyle::INITIAL);
+        id
+    }
+
+    /// Readies the per-node columns for the node just made as `id`.
+    fn reset_columns(&mut self, id: NodeId, style: BoxStyle) {
+        let slot = id.slot();
+        if self.styles.len() <= slot {
+            self.styles.resize(slot + 1, BoxStyle::INITIAL);
+            self.places.resize_with(slot + 1, Place::default);
+            self.recordings.resize_with(slot + 1, || None);
+        }
+        self.styles[slot] = style;
+        self.places[slot] = Place::default();
+        // An old recording's allocations are reused by the next.
+        if let Some(recording) = &mut self.recordings[slot] {
+            recording.clear();
+        }
+        self.layout.reset(slot);
+    }
+
+    fn window(&self, window: WindowId) -> &Window {
+        self.windows
+            .iter()
+            .find(|w| w.content == window.0)
+            .expect("the window is from this Ui")
+    }
+
+    fn window_mut(&mut self, window: WindowId) -> &mut Window {
+        self.windows
+            .iter_mut()
+            .find(|w| w.content == window.0)
+            .expect("the window is from this Ui")
+    }
+
+    /// Sets `window`'s drawing area: `size` in logical pixels, drawn at
+    /// `scale_factor` physical pixels per logical one. Its roots fill it,
+    /// and the next frame lays them out again and damages all of it.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    pub fn set_viewport(
+        &mut self,
+        window: WindowId,
+        size: Size,
+        scale_factor: f64,
+    ) {
+        let state = self.window_mut(window);
+        let rescaled = state.scale != scale_factor;
+        if state.size == size && !rescaled {
+            return;
+        }
+        state.size = size;
+        state.scale = scale_factor;
+        state.pending.add(Rect::from_origin_size((0.0, 0.0), size));
+        let (content, overlay) = (state.content, state.overlay);
+        for root in [content, overlay] {
+            self.mark(root, Flags::STYLE | Flags::LAYOUT);
+            // Every edge snaps to a new grid at a new scale.
+            if rescaled {
+                self.mark_subtree(root, Flags::TRANSFORM);
+            }
+        }
+    }
+
+    /// `window`'s drawing area in logical pixels, and its scale factor.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    #[must_use]
+    pub fn viewport(&self, window: WindowId) -> (Size, f64) {
+        let state = self.window(window);
+        (state.size, state.scale)
+    }
+
+    /// What changed in `window` in the last [`frame`](Self::frame): the
+    /// area to draw again. Empty when nothing did.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    #[must_use]
+    pub fn damage(&self, window: WindowId) -> &Damage {
+        &self.window(window).damage
+    }
+
+    /// The fonts text is set in. Fonts registered here measure and draw
+    /// from the next frame on.
+    pub fn fonts_mut(&mut self) -> &mut FontSystem {
+        &mut self.fonts
+    }
+
+    /// Where `id`'s border box was put in its window by the last
+    /// [`frame`](Self::frame), in logical pixels; `None` if it was
+    /// removed. Zero-sized until a frame lays it out.
+    #[must_use]
+    pub fn rect(&self, id: NodeId) -> Option<Rect> {
+        self.contains(id).then(|| self.places[id.slot()].rect)
+    }
+
+    /// `id`'s box style, if it's live.
+    #[must_use]
+    pub fn style(&self, id: NodeId) -> Option<&BoxStyle> {
+        self.contains(id).then(|| &self.styles[id.slot()])
+    }
+
+    /// Changes `id`'s box style with `change`. Returns whether `id` is
+    /// live. The next frame lays it out again only if what layout reads
+    /// changed.
+    pub fn set_style(
+        &mut self,
+        id: NodeId,
+        change: impl FnOnce(&mut BoxStyle),
+    ) -> bool {
+        if !self.contains(id) {
+            return false;
+        }
+        let style = &mut self.styles[id.slot()];
+        let before = style.clone();
+        change(style);
+        if *style != before {
+            self.mark(id, Flags::STYLE | Flags::PAINT);
+        }
+        true
+    }
+
+    /// A text node's text style.
+    #[must_use]
+    pub fn text_style(&self, id: NodeId) -> Option<&TextStyle> {
+        let Kind::Text(key) = self.nodes.get(id.0)?.kind else {
+            return None;
+        };
+        Some(&self.texts.get(key)?.style)
+    }
+
+    /// Changes a text node's text style with `change`. Returns whether
+    /// `id` is a live text node. The next frame measures the text again
+    /// only if what its layout reads changed.
+    pub fn set_text_style(
+        &mut self,
+        id: NodeId,
+        change: impl FnOnce(&mut TextStyle),
+    ) -> bool {
+        let Some(Kind::Text(key)) =
+            self.nodes.get(id.0).map(|n| n.kind)
+        else {
+            return false;
+        };
+        let Some(text) = self.texts.get_mut(key) else {
+            return false;
+        };
+        let mut style = text.style.clone();
+        change(&mut style);
+        match text.set_style(style) {
+            Some(true) => self.mark(id, Flags::LAYOUT | Flags::PAINT),
+            Some(false) => self.mark(id, Flags::PAINT),
+            None => {}
+        }
+        true
     }
 
     /// The windows, in the order they were added.
@@ -245,7 +464,7 @@ impl Ui {
         let Some(text) = self.texts.get_mut(key) else {
             return false;
         };
-        text.content = content.into();
+        text.set_content(content.into());
         self.mark(
             id,
             Flags::LAYOUT | Flags::PAINT | Flags::ACCESSIBILITY,
@@ -300,6 +519,17 @@ impl Ui {
         live
     }
 
+    /// Sets `flags` on `id` and everything below it.
+    fn mark_subtree(&mut self, id: NodeId, flags: Flags) {
+        let mut below = std::mem::take(&mut self.scratch);
+        below.extend(self.descendants(id));
+        for &node in &below {
+            self.mark(node, flags);
+        }
+        below.clear();
+        self.scratch = below;
+    }
+
     /// Sets `flags` on `id` and [`DIRTY_BELOW`](Flags::DIRTY_BELOW) on its
     /// ancestors, stopping at one that already has it.
     fn mark(&self, id: NodeId, flags: Flags) {
@@ -343,15 +573,20 @@ impl Ui {
 
     /// Makes `element`'s nodes, linked to each other but not to the tree.
     fn build(&mut self, element: Element) -> NodeId {
-        let Element { kind, children } = element;
+        let Element {
+            kind,
+            style,
+            children,
+        } = element;
         let kind = match kind {
             ElementKind::View => Kind::View,
-            ElementKind::Text(content) => {
-                Kind::Text(self.texts.insert(TextData { content }))
-            }
+            ElementKind::Text(content, text_style) => Kind::Text(
+                self.texts.insert(TextData::new(content, text_style)),
+            ),
             ElementKind::Custom(widget) => {
                 Kind::Custom(self.widgets.insert(widget))
             }
+            ElementKind::Movie => Kind::Movie,
         };
         let flags = if children.is_empty() {
             Flags::DIRTY
@@ -359,6 +594,7 @@ impl Ui {
             Flags::DIRTY | Flags::DIRTY_BELOW
         };
         let id = NodeId(self.nodes.insert(Node::new(kind, flags)));
+        self.reset_columns(id, style);
         for child in children {
             let child = self.build(child);
             self.link(id, child, None);
@@ -434,7 +670,7 @@ impl Ui {
         for &doomed in &doomed {
             let kind = self.node_mut(doomed).kind;
             match kind {
-                Kind::View => {}
+                Kind::View | Kind::Movie => {}
                 Kind::Text(key) => {
                     self.texts.remove(key);
                 }
@@ -452,19 +688,11 @@ impl Ui {
         Ok(())
     }
 
-    /// Ends a frame: drops what was removed during it, and offers its
-    /// slots to new nodes. The passes (style, layout, paint) join it as
-    /// they are built.
-    pub fn frame(&mut self) {
-        self.nodes.recycle();
-        self.texts.recycle();
-        self.widgets.recycle();
-    }
-
     fn check_parent(&self, parent: NodeId) -> Result<(), TreeError> {
-        match self.node(parent)?.kind {
-            Kind::View => Ok(()),
-            Kind::Text(_) | Kind::Custom(_) => Err(TreeError::Leaf),
+        if self.node(parent)?.kind.holds_children() {
+            Ok(())
+        } else {
+            Err(TreeError::Leaf)
         }
     }
 
