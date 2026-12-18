@@ -200,11 +200,9 @@ same `Style`:
   path), never in the shared style.
 - **Radii are per corner** from the start, as CSS's
   `border-top-left-radius` and Tailwind's `rounded-tl-*`, with
-  `rounded_*` setting all four. They paint as kurbo's `RoundedRect`,
-  which the display list already carries with four radii. Every backend
-  draws them as boxes, never paths: the gaps where one radius is kept
-  (wgpu rectangles and clips, masks, scenery_2d) close before step 2
-  ([render.md](render.md#per-corner-radii-planned)).
+  `rounded_*` setting all four. They paint as `scenery_render`'s
+  `RoundedBox`, fitted as CSS fits them, which every backend draws as a
+  box, never a path ([render.md](render.md#per-corner-radii-2026-12-19)).
 - **States** as partial refinements: `.hover(..)`, `.active(..)`,
   `.focus_visible(..)`, `.disabled(..)`, plus `.dark(..)` for the colour
   scheme. No selectors and no cascade: a style is resolved from the node's
@@ -610,9 +608,9 @@ is measured (below) before the next.
   Only views hold children (text and custom nodes are layout's leaves),
   and tree changes on stale keys are refused with a `TreeError`, since
   handlers will often hold keys to nodes already gone.
-- [ ] Between 1 and 2: **per-corner radii on every backend and in
-  scenery_2d** ([render.md](render.md#per-corner-radii-planned)), so
-  step 2's painter targets four radii. A hard blocker for step 4.
+- [x] Between 1 and 2: **per-corner radii on every backend and in
+  scenery_2d** ([render.md](render.md#per-corner-radii-2026-12-19)), so
+  step 2's painter targets four radii.
 - [ ] 2. **Layout, text and paint** (1,000–1,500): cephal over the tree,
   modelled on zgui's engine layer (`zgui-layout`'s `tree/engine.rs` and
   `key.rs`: keys pass as `NodeId`s unchanged, the node's kind decides
@@ -712,8 +710,8 @@ Not in the MVP, in a rough order of what a fuller editor needs first:
 11. **The DSL.**
 
 Render work the UI benefits from, tracked in [render.md](render.md): the
-bitmap glyph atlas ([text](#text)). Per-corner radii come before step 2,
-above.
+bitmap glyph atlas ([text](#text)). Per-corner radii, which came before
+step 2, are done.
 
 With these, `scenery_ui` is a full-featured toolkit; the MVP is its core
 and the editor's widgets.

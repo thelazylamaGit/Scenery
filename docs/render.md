@@ -50,14 +50,14 @@ borrowed stroke:
 
 | Sink call | Geometry | Vello draws it as |
 | --- | --- | --- |
-| `rect` | `RoundedRect` | the same `RoundedRect` |
+| `rect` | `RoundedBox` (a rectangle and four radii, fitted as CSS fits them) | its path |
 | `circle` | `Circle` | the same `Circle` |
 | `segment` | `Line` (a line's shaft) | the same `Line` |
 | `outline` | path elements (triangles, chevrons) | the element slice |
 | `path` | shared `Arc<BezPath>` | the path |
 | `glyphs` | font, size, coordinates, glyphs | a glyph run |
-| `push_clip`, `pop_clip` | `ClipShape` (a rounded rectangle or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance unless it's a path |
-| `box_shadow` | the casting `RoundedRect` and a `Shadow`, inset or not | a blurred rounded rectangle in an area with the box cut out; inset, in a `DestOut` layer (see "Box shadows") |
+| `push_clip`, `pop_clip` | `ClipShape` (a `RoundedBox` or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance unless it's a path |
+| `box_shadow` | the casting `RoundedBox` and a `Shadow`, inset or not | a blurred rounded rectangle in an area with the box cut out; inset, in a `DestOut` layer (see "Box shadows") |
 | `push_mask`, `pop_mask` | `Mask` (a rounded rectangle softened by a `Feather`), fading the items between them as one group | two layers, the second composing a blurred rectangle with `DestIn` (see "Masks") |
 
 Vello flattens curved shapes and dashes with tolerances that depend on the
@@ -136,8 +136,8 @@ Painter ──paint──▶ impl Sink ─┬─ scenery_render_vello::Recorder 
                               └─ scenery_render_vello_cpu::Renderer → RGBA pixels  no GPU
 ```
 
-- `Sink` takes kurbo's shape types (`RoundedRect`, `Circle`, `Line`,
-  element slices, shared `Arc<BezPath>`) and borrowed paint, so each
+- `Sink` takes kurbo's shape types (`Circle`, `Line`, element slices,
+  shared `Arc<BezPath>`) and our `RoundedBox` and borrowed paint, so each
   backend gets exactly what the painter knows, the Vello recorder copies
   nothing, and the display list's stroke table stays its own detail.
   Static dispatch only: `Painter` is generic over the sink.
@@ -187,7 +187,8 @@ Painter ──paint──▶ impl Sink ─┬─ scenery_render_vello::Recorder 
    2a, done: the plan, on the CPU and unit-tested (`gpu::plan`,
    `gpu::instance`). One shape pipeline draws all three kinds, picking
    the distance function by a kind tag, so neighbouring simple shapes of
-   different kinds share one draw. An instance is 60 bytes: the transform
+   different kinds share one draw. An instance is 60 bytes (72 since
+   per-corner radii, which replaced the one radius): the transform
    as `f32` coefficients, four geometry values, a corner radius, a stroke
    width, fill and stroke colours packed as Vello packs them
    (premultiplied RGBA8), and the kind with its ends. Drawn exactly, so
@@ -446,6 +447,9 @@ rectangle three deviations past the mask's bounds (its edge grown by half
 the feather), whose hard edge then cuts it. `Mask::soft_edge` and
 `Mask::bounds` give every backend the same geometry. Corners blur as
 rounded, approximately under unequal feathers and squared on a hard axis.
+Different corner radii blur as four quarters about the mask's centre,
+each one blurred rectangle with its own radius (`SoftEdge::pieces`), as
+shadows do; wgpu's shader picks each pixel's corner instead.
 
 **Vello and Vello CPU compose layers.** `push_mask` opens a layer clipped
 to the mask's bounds (unbounded when inverted), with the mask's opacity;
@@ -560,10 +564,9 @@ the spread, corners growing with it except sharp ones, which stay sharp
 inside the box casting it, so a translucent or unfilled box doesn't show
 its own shadow through it. An inset shadow paints the box minus a blurred
 hole, the box offset and shrunk by the spread, and stays within the box;
-a spread past half the box closes the hole. Corners are per corner,
-circular, as kurbo's `RoundedRect` holds them: rectangles have one radius
-today, and per-corner radii and CSS's `corner-shape` superellipses are
-later changes the design leaves room for.
+a spread past half the box closes the hole. Corners are per corner and
+circular (see "Per-corner radii"); CSS's `corner-shape` superellipses
+are a later change the design leaves room for.
 
 A sink gets `box_shadow(transform, shape, shadow)`: the casting box and
 the shadow, which says which side it's on. It's a required method, as masks were:
@@ -631,7 +634,7 @@ wgpu backend (under a path clip, say) looks like a Vello shadow.
 
 Few objects have shadows, so they live in an optional set, as gradients
 and masks do, not in the kind rows: a world without them pays nothing,
-and the rectangle row stays 88 bytes. A node's shadows are a list, as
+and the rectangle row stayed 88 bytes (112 since per-corner radii). A node's shadows are a list, as
 CSS's `box-shadow` and GPUI's are (`World::set_shadows`, a
 `Box<[Shadow]>` per node): any number, inset or not, the first on top.
 The painter draws a rectangle's or circle's outer shadows before it and
@@ -690,11 +693,10 @@ to +0.35% instructions against the commit before (see
 ### Open
 
 - A target for the whole list (`card.shadows()`), beside `card.shadow(i)`.
-- Per-corner radii everywhere: see the next section.
 - Drop shadows (a filter over a group, with blur) and superellipse
   corners, as above.
 
-## Per-corner radii (planned)
+## Per-corner radii (2026-12-19)
 
 Every rounded box takes four radii, as CSS's `border-radius` does, and
 every backend draws them the way it draws one: a box with different
@@ -710,84 +712,74 @@ corners is still a box, never a path handed to Vello.
   as GPUI's; elliptical ones (`border-radius: 40px / 10px`), which zgui
   takes from Stylo, would change this type and aren't planned.
 - **Shape: our own `RoundedBox`** in `scenery_render`, a `Rect` and its
-  radii, in place of kurbo's `RoundedRect` in `Sink::rect`, `ClipShape`,
-  `Sink::box_shadow` and `Mask`. kurbo caps each radius at half the
+  radii, in `Sink::rect`, `ClipShape`, `Sink::box_shadow` and
+  `Mask::edge`. kurbo's `RoundedRect` caps each radius at half the
   shorter side; CSS instead scales all four down by one factor, only
   where two corners on a side would overlap, so a 100 by 30 tab with
   `rounded-t-full` has top corners of 30 in CSS and 15 in kurbo.
-  `RoundedBox`'s constructor fits radii CSS's way, and it implements
-  `kurbo::Shape`, so the Vello backends draw its path and hit tests use
-  `contains`. It is also where `corner-shape` superellipses go later, as
-  one more field, which kurbo has no room for.
+  `RoundedBox::new` fits radii CSS's way, and the box implements
+  `kurbo::Shape` with a path iterator that allocates nothing, so the
+  Vello backends draw its path and hit tests use `contains`. It is also
+  where `corner-shape` superellipses go later, as one more field, which
+  kurbo has no room for.
+- **Names are as seen.** scenery_2d's nodes are y-up and painted through
+  a flip, but the flip only moves the rectangle (`Clip::y_down` negates
+  its y range); the radii are named for the corners on screen, so
+  nothing swaps.
+
+### Drawing
+
 - **wgpu:** instances hold four `f32` radii (60 to 72 bytes; four `f16`s
-  in 8 bytes only if the benches show the size matters), and the box
-  shader picks a point's corner by quadrant, the function GPUI's quad
-  uses and zgui extends, already in `shadow.wgsl` as `corner_radius`.
-  Clip entries hold four radii the same way. One path, not a fast path
-  for uniform corners: the pick is two compares and selects per pixel,
-  the same for every pixel of an instance, and zero corners still take
-  the sharp branch, while a second pipeline would split batches wherever
-  the two alternate. GPUI, zgui and Skia's Graphite draw every rounded
-  rectangle with one analytic shader; Skia's older backend split
-  "simple" from "complex" ones only because its analytic shaders
-  couldn't do the latter.
-- **y-up spaces:** scenery_2d's nodes are y-up and painted through a flip
-  (`Clip::y_down`), so "top left" is the corner at the top on screen:
-  the flip swaps top and bottom radii.
+  in 8 bytes only if the benches show the size matters), and clip
+  entries hold four radii the same way. `rounded_corners` in
+  `shape.wgsl` takes the sharp box's distance and, for each corner whose
+  square the point is in, the distance from that corner's circle; with
+  CSS-fit radii two corners' squares can overlap (a tab's top corners on
+  a short box), and taking the larger keeps it exact there, where
+  picking one corner by quadrant, as GPUI's quad does, would not. One
+  path, not a fast path for uniform corners: the work is the same for
+  every pixel of an instance, and zero corners still take the sharp
+  branch, while a second pipeline would split batches wherever the two
+  alternate. GPUI, zgui and Skia's Graphite draw every rounded rectangle
+  with one analytic shader; Skia's older backend split "simple" from
+  "complex" ones only because its analytic shaders couldn't do the
+  latter. Shadows and soft clips pick their corner's blur terms by
+  quadrant.
+- **Blurs approximate past half the box.** Vello's blurred rounded
+  rectangle takes one radius at most half the shorter side, so shadows
+  and soft masks with uneven corners draw as four quarters, and every
+  backend blurs with `RoundedBox::limited_radii` (each radius capped at
+  half the shorter side) so they agree. They differ from the hard shape
+  only where the CSS fit leaves a radius larger than that; the hard
+  edges (the box, its clip, a shadow's cut-out) use the fitted radii.
+- **Checks:** `against_vello.rs` has a `corners` scene (uneven, a CSS
+  tab, a leaf, turned and outlined boxes), a clip, a soft mask and a hard
+  mask with uneven corners, all within the usual limits (the corners
+  scene: mean 0.25 of 255, no pixel wrong); the shared test frame that
+  `against_vello_cpu.rs` draws has a tab, an uneven clip and an uneven
+  soft mask.
 
-### Changes, by crate
+### Authoring
 
-- [ ] **`scenery_render`:** `RoundedBox` (new, with the CSS fit and its
-  tests); `sink.rs`, `display_list.rs`, `shadow.rs`, `mask.rs` (`Mask`
-  takes radii; `SoftEdge` blurs per corner by quarters, as shadows do),
-  `test_util.rs`.
-- [ ] **Backends:** `scenery_render_vello`, `_vello_common`,
-  `_vello_cpu`, `_vello_gpu` take `RoundedBox` (paths, as now);
-  `scenery_render_wgpu`'s `instance.rs`, `clips.rs`, `shadows.rs`,
-  `plan.rs` and `shaders/rect.wgsl` draw four radii analytically, and
-  `lib.rs`'s "rectangles with one corner radius" goes.
-- [ ] **`scenery_2d`:** `Rectangle::radius` and `Clip::radius` become
-  `RoundedRectRadii`; `kinds/rectangle.rs`, `clip.rs`, `paint/shapes.rs`,
-  `paint/clips.rs`, `paint/fixed.rs`, `world/properties.rs`, `math.rs`.
-- [ ] **`scenery_motiongfx`:** `canvas/rectangle.rs` and
-  `canvas/group.rs` fields, `canvas/input.rs` conversions, and the
-  tests that read radii.
-- [ ] **The fork:** `Interpolation` for `RoundedRectRadii` in
-  `peniko_motiongfx`, beside the `RoundedRect` impl that already
-  interpolates the four radii (offerable upstream).
-- [ ] **Callers:** `scenery_player`'s controls, `zgui_editor`'s timeline
-  (until it goes), the examples and benches that build rounded boxes.
-- [ ] **Conformance:** per-corner and CSS-fit scenes in
-  `against_vello.rs` and `against_vello_cpu.rs`.
-
-### Authoring (proposed)
-
-`scenery_motiongfx` keeps one setter taking any radii, so today's code
-is unchanged:
+`scenery_motiongfx` keeps one setter taking any radii, so code with one
+radius is unchanged:
 
 ```rust
-// All four, as today.
+// All four.
 Rectangle::new(200.0, 120.0).radius(12.0)
 // Per corner, in CSS's order: top left, top right, bottom right, bottom left.
 Rectangle::new(200.0, 120.0).radius((12.0, 12.0, 0.0, 0.0))
-// A signal of one radius still drives all four.
+// A signal (or computed value, or property) of one radius drives all four.
 Rectangle::new(200.0, 120.0).radius(&corner)
 ```
 
 `rect.radius()` targets all four (`.to(0.0)` or `.to((0.0, 0.0, 24.0,
 24.0))`), and `rect.top_left_radius()` and its three siblings target one
-corner, so corners can animate on their own timings. Groups' clips get
-the same pair: `.clip_radius(..)`, `card.clip_radius()` and
-`card.clip_top_left_radius()` and siblings. `compiled[rect.radius()]` is
-a `RoundedRectRadii`.
-
-**When:** as one change, after `scenery_ui`'s step 1 and before its
-step 2, so the UI's painter is written against `RoundedBox` from the
-start. Its hard deadline is step 4, whose styles author per-corner
-radii; nothing in the UI goes through scenery_2d, so the scenery_2d and
-authoring parts don't block it, but they land in the same change so the
-gap closes everywhere at once. Roughly 1,000–1,500 lines with tests,
-over about 30 files, most of them the mechanical swap from `RoundedRect`.
+corner, so corners can animate on their own timings. Groups' clips have
+the same: `.clip_radius(..)`, `card.clip_radius()`, and
+`card.clip_top_left_radius()` and its siblings. `compiled[rect.radius()]`
+is a `RoundedRectRadii`; the fork's `peniko_motiongfx` interpolates and
+springs it. scenery_2d's `Rectangle` row grew from 88 to 112 bytes.
 
 ## Vello GPU (2026-12-17)
 

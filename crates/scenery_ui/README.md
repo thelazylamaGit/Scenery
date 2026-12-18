@@ -20,4 +20,4 @@ Built so far (step 1, the core):
 - `harness::Harness`: one window, no event loop or GPU, and an outline of
   the trees for tests.
 
-Next: layout, text and paint (step 2), after per-corner radii.
+Next: layout, text and paint (step 2).
