@@ -45,7 +45,7 @@ fn one_preset_colours_components_nodes_and_selections() {
     movie.sample(ms(0));
     assert_eq!(movie[badge.dot.fill()], YELLOW);
     assert_eq!(movie[card.fill()], YELLOW);
-    assert_eq!(movie[badge.label].selections()[0].fill, YELLOW);
+    assert_eq!(movie[badge.label].selections()[0].fill, Some(YELLOW));
 }
 
 trait Pop {

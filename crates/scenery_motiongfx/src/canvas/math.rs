@@ -67,7 +67,7 @@ impl<M: Model2d> Object<Math, M> {
             TextRange::new(text.content.clone(), range)
                 .expect("matched source"),
         );
-        text.selection_mut(index).fill = color;
+        text.selection_mut(index).fill = Some(color);
         self
     }
 }

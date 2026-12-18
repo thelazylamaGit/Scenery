@@ -122,7 +122,7 @@ fn a_selection_has_its_own_colour_and_opacity() {
     let (mut world, text) = world_with(Text::new("one two"));
     let two = select(&mut world, text, "two");
     let selection = world[text].selection_mut(two);
-    selection.fill = ORANGE;
+    selection.fill = Some(ORANGE);
     selection.opacity = 0.5;
     world.update();
     let glyphs = glyphs(&world);
@@ -144,7 +144,7 @@ fn a_hidden_selection_leaves_its_glyphs_out() {
 fn a_selection_applies_only_to_the_content_it_was_made_from() {
     let (mut world, text) = world_with(Text::new("one two"));
     let two = select(&mut world, text, "two");
-    world[text].selection_mut(two).fill = ORANGE;
+    world[text].selection_mut(two).fill = Some(ORANGE);
     world[text].content = "one too".into();
     world.update();
     assert!(glyphs(&world).iter().all(|g| g.color == Color::WHITE));
@@ -187,13 +187,32 @@ fn a_selection_turns_and_scales_about_its_centre() {
 }
 
 #[test]
-fn overlapping_selections_multiply_nest_and_take_the_latest_colour() {
+fn passive_selections_follow_fill_and_explicit_colour_can_be_cleared()
+{
+    let (mut world, text) = world_with(Text::new("ab"));
+    let first = select(&mut world, text, "a");
+    let second = select(&mut world, text, "b");
+    world[text].selection_mut(first).opacity = 0.5;
+    world[text].selection_mut(second).fill = Some(Color::WHITE);
+    world[text].fill = ORANGE;
+    world.update();
+    let painted = glyphs(&world);
+    assert_eq!(painted[0].color, ORANGE.with_alpha(0.5));
+    assert_eq!(painted[1].color, Color::WHITE);
+    world[text].selection_mut(second).fill = None;
+    world.update();
+    assert_eq!(glyphs(&world)[1].color, ORANGE);
+}
+
+#[test]
+fn overlapping_selections_multiply_nest_and_take_the_latest_explicit_colour()
+ {
     let (mut world, text) = world_with(Text::new("word"));
     let word = select(&mut world, text, "word");
     let letter = select(&mut world, text, "o");
     {
         let word = world[text].selection_mut(word);
-        word.fill = ORANGE;
+        word.fill = Some(ORANGE);
         word.opacity = 0.5;
         word.transform.position = (100.0, 0.0).into();
     }
@@ -208,9 +227,9 @@ fn overlapping_selections_multiply_nest_and_take_the_latest_colour() {
         glyphs(&world)
     };
     let glyphs = glyphs(&world);
-    // The word's colour on its other letters; the letter made later wins.
+    // The letter has its own opacity and transform but inherits the word's fill.
     assert_eq!(glyphs[0].color, ORANGE.with_alpha(0.5));
-    assert_eq!(glyphs[1].color, Color::WHITE.with_alpha(0.25));
+    assert_eq!(glyphs[1].color, ORANGE.with_alpha(0.25));
     // The letter scales about its own centre, then moves with the word.
     assert!((glyphs[0].x - (plain[0].x + 100.0)).abs() < 1e-3);
     assert_eq!(
@@ -219,6 +238,21 @@ fn overlapping_selections_multiply_nest_and_take_the_latest_colour() {
     );
     let fixed = 2.0 * plain[1].x - (glyphs[1].x - 100.0);
     assert!(plain[1].x < fixed && fixed < plain[1].x + 20.0);
+}
+
+#[test]
+fn only_explicit_fills_compete_on_partially_overlapping_ranges() {
+    let (mut world, text) = world_with(Text::new("abcd"));
+    let left = select(&mut world, text, "abc");
+    let right = select(&mut world, text, "cd");
+    let _passive = select(&mut world, text, "c");
+    world[text].selection_mut(right).fill = Some(Color::BLACK);
+    world[text].selection_mut(left).fill = Some(ORANGE);
+    world.update();
+    let painted = glyphs(&world);
+    assert_eq!(painted[1].color, ORANGE);
+    assert_eq!(painted[2].color, Color::BLACK);
+    assert_eq!(painted[3].color, Color::BLACK);
 }
 
 #[test]

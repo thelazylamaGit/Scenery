@@ -84,6 +84,24 @@ fn compiled(count: usize) -> CompiledScene {
     compile(objects(count))
 }
 
+fn letters(count: usize) -> CompiledScene {
+    let mut scene = Scene::new();
+    let (title, parts) = scene.add(Text::new("a".repeat(1_000)).with_letters());
+    scene.compile([
+        title.fill().to(Color::BLACK).over(ms(100)),
+        all(parts.iter().take(count).map(|letter| {
+            letter.fill().to(Color::WHITE).over(ms(100))
+        })),
+    ])
+}
+
+#[library_benchmark]
+#[bench::sparse(1)]
+#[bench::dense(1_000)]
+fn compile_letters(count: usize) -> CompiledScene {
+    black_box(letters(count))
+}
+
 #[library_benchmark]
 #[bench::circles_1k(1_000)]
 #[bench::circles_10k(10_000)]
@@ -99,6 +117,7 @@ fn setup_compile(objects: Objects) -> CompiledScene {
 }
 
 #[library_benchmark]
+#[bench::letters_1k(setup = letters, args = (1_000))]
 #[bench::circles_1k(setup = compiled, args = (1_000))]
 #[bench::circles_10k(setup = compiled, args = (10_000))]
 fn sample_forward(mut scene: CompiledScene) -> CompiledScene {
@@ -110,6 +129,7 @@ fn sample_forward(mut scene: CompiledScene) -> CompiledScene {
 }
 
 #[library_benchmark]
+#[bench::letters_1k(setup = letters, args = (1_000))]
 #[bench::circles_1k(setup = compiled, args = (1_000))]
 #[bench::circles_10k(setup = compiled, args = (10_000))]
 fn seek_backward(mut scene: CompiledScene) -> CompiledScene {
@@ -122,5 +142,5 @@ fn seek_backward(mut scene: CompiledScene) -> CompiledScene {
     scene
 }
 
-library_benchmark_group!(name = authoring; benchmarks = setup_objects, setup_compile, sample_forward, seek_backward);
+library_benchmark_group!(name = authoring; benchmarks = setup_objects, setup_compile, compile_letters, sample_forward, seek_backward);
 main!(library_benchmark_groups = authoring);

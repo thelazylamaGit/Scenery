@@ -177,6 +177,8 @@ pub struct CompileContext<'a, M> {
     /// Passes over the baked scene that steps need, run after the
     /// scene's own plans.
     pub(crate) plans: Vec<Plan<M>>,
+    /// Optional baking order for properties that inherit their first value.
+    pub(crate) bake: Option<Bake<M>>,
     /// Names for fields that are a whole value (an empty field path),
     /// by the value's type, for overlap errors.
     pub(crate) whole_fields: Vec<(TypeId, &'static str)>,
@@ -325,6 +327,10 @@ fn resolve_cues(
     }
     (markers.into_boxed_slice(), events.into_boxed_slice())
 }
+type Bake<M> =
+    fn(&mut CompiledScene<M>, &Registry) -> Option<FinishBake<M>>;
+type FinishBake<M> =
+    Box<dyn FnOnce(&mut CompiledScene<M>, &Registry)>;
 type Prepare<M> = Box<dyn FnOnce(&mut Scene<M>) + Send + Sync>;
 pub(crate) type Plan<M> =
     Box<dyn FnOnce(&mut CompiledScene<M>) + Send + Sync>;
@@ -742,6 +748,7 @@ impl<M: 'static> Scene<M> {
             springs: Default::default(),
             returns: None,
             plans: Vec::new(),
+            bake: None,
             whole_fields: Vec::new(),
             #[cfg(feature = "layout")]
             children: None,
@@ -764,6 +771,7 @@ impl<M: 'static> Scene<M> {
             mut errors,
             actions,
             cued,
+            bake,
             plans,
             whole_fields,
             ..
@@ -774,16 +782,9 @@ impl<M: 'static> Scene<M> {
             return Err(CompileError::Animation(errors));
         }
         let (markers, events) = resolve_cues(track.cues(), cued);
-        let mut timeline = builder.compile(track);
+        let timeline = builder.compile(track);
         let bindings =
             self.bindings.prepare(&self.world, &timeline)?;
-        timeline.bake_actions(&registry, &self.world);
-        if let Some(bake_errors) = bake_errors {
-            errors.extend(bake_errors.take());
-            if !errors.is_empty() {
-                return Err(CompileError::Animation(errors));
-            }
-        }
         let mut animation = CompiledScene {
             world: self.world,
             timeline,
@@ -791,8 +792,31 @@ impl<M: 'static> Scene<M> {
             markers,
             events,
         };
+        let finish_bake = if let Some(bake) = bake {
+            bake(&mut animation, &registry)
+        } else {
+            animation
+                .timeline
+                .bake_actions(&registry, &animation.world);
+            None
+        };
+        if let Some(bake_errors) = &bake_errors {
+            errors.extend(bake_errors.take());
+            if !errors.is_empty() {
+                return Err(CompileError::Animation(errors));
+            }
+        }
         animation
             .run_simulations(self.simulations, self.simulation_rate);
+        if let Some(finish) = finish_bake {
+            finish(&mut animation, &registry);
+            if let Some(bake_errors) = bake_errors {
+                errors.extend(bake_errors.take());
+                if !errors.is_empty() {
+                    return Err(CompileError::Animation(errors));
+                }
+            }
+        }
         if !(self.planning.is_empty() && plans.is_empty()) {
             for plan in self.planning.into_iter().chain(plans) {
                 plan(&mut animation);
@@ -954,6 +978,68 @@ impl<M: 'static> CompiledScene<M> {
     pub(crate) fn model_mut(&mut self) -> &mut M {
         self.world.model_mut()
     }
+    // Only a sequence whose initial value depends on another animated
+    // property needs to wait. Sample once per distinct activation time.
+    pub(crate) fn bake_inherited<I: SubjectId, S: 'static>(
+        &mut self,
+        registry: &Registry,
+        inherits: fn(&World<M>, I) -> bool,
+        restore: fn(&mut World<M>, I),
+    ) -> Option<FinishBake<M>> {
+        let track = &self.timeline.tracks()[0];
+        let mut pending = Vec::new();
+        for (sequence, (key, span)) in
+            track.sequences_spans().iter().enumerate()
+        {
+            if key.field().source_id() != TypeId::of::<S>()
+                || key.subject_id().type_id() != TypeId::of::<I>()
+            {
+                continue;
+            }
+            let Some(&id) = self
+                .timeline
+                .action_table()
+                .get_id::<I>(&key.subject_id().uid())
+            else {
+                continue;
+            };
+            if let Some(first) = track.clips(*span).first()
+                && inherits(&self.world, id)
+            {
+                pending.push((first.start, sequence, id, *key));
+            }
+        }
+        if pending.is_empty() {
+            self.timeline.bake_actions(registry, &self.world);
+            return None;
+        }
+        let skipped: std::collections::HashSet<_> =
+            pending.iter().map(|p| p.3).collect();
+        self.timeline.bake_actions_where(
+            registry,
+            &self.world,
+            |key| !skipped.contains(key),
+        );
+        pending.sort_unstable_by_key(|p| p.0);
+        // Simulation-driven inputs need their histories before the first
+        // inherited colour is sampled.
+        Some(Box::new(move |scene, registry| {
+            for group in pending.chunk_by(|a, b| a.0 == b.0) {
+                scene.sample(group[0].0);
+                for &(_, sequence, id, _) in group {
+                    scene.timeline.bake_sequence(
+                        registry,
+                        &scene.world,
+                        0,
+                        sequence,
+                        move |world| restore(world, id),
+                    );
+                }
+            }
+            scene.bindings.invalidate();
+        }))
+    }
+
     /// How long the animation runs.
     pub fn duration(&self) -> Duration {
         self.timeline.tracks()[0].duration()

@@ -67,14 +67,14 @@ pub struct Text {
 ///
 /// Where selections overlap (a word and its letters), opacities
 /// multiply and transforms nest, the longer selection outside the
-/// shorter; the colour is the most recently made selection's.
+/// shorter; the latest selection with an explicit fill supplies the colour.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selection {
     #[cfg(feature = "math")]
     pub(crate) primitives: Vec<usize>,
     range: TextRange,
-    /// Colour of the selected part; starts as the text's fill.
-    pub fill: Color,
+    /// Override the underlying colour. Leave unset to inherit it as it changes.
+    pub fill: Option<Color>,
     /// Opacity, multiplied by the text's own.
     pub opacity: f64,
     /// Moves, turns and scales the selected part about its own centre,
@@ -83,6 +83,24 @@ pub struct Selection {
 }
 
 impl Selection {
+    // Coverage is ordered by range length for transforms. Paint precedence
+    // follows selection order instead, and only explicit colours compete.
+    pub(crate) fn apply_paint(
+        &self,
+        index: usize,
+        latest: &mut Option<usize>,
+        color: &mut Color,
+        opacity: &mut f64,
+    ) {
+        if let Some(fill) = self.fill
+            && latest.is_none_or(|previous| index > previous)
+        {
+            *color = fill;
+            *latest = Some(index);
+        }
+        *opacity *= self.opacity.clamp(0., 1.);
+    }
+
     pub(crate) fn movement(
         &self,
         centre: Point,
@@ -209,7 +227,7 @@ impl Text {
 
     /// Selects `range`, returning its index among
     /// [`selections`](Self::selections). Selecting a range again returns
-    /// the existing selection. A new one starts with the text's fill,
+    /// the existing selection. A new one inherits its colour and has
     /// full opacity and no transform.
     pub fn select(&mut self, range: TextRange) -> usize {
         if let Some(index) =
@@ -224,7 +242,7 @@ impl Text {
                 .as_ref()
                 .map_or_else(Vec::new, |m| m.select(range.range())),
             range,
-            fill: self.fill,
+            fill: None,
             opacity: 1.0,
             transform: Transform::IDENTITY,
         });

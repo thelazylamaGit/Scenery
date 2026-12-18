@@ -607,11 +607,12 @@ impl Equation {
                     if s.primitives.binary_search(&id).is_err() {
                         continue;
                     }
-                    if latest.is_none_or(|j| i > j) {
-                        color = s.fill;
-                        latest = Some(i);
-                    }
-                    opacity *= s.opacity.clamp(0., 1.);
+                    s.apply_paint(
+                        i,
+                        &mut latest,
+                        &mut color,
+                        &mut opacity,
+                    );
                     if s.transform != Transform::IDENTITY {
                         transform *= s.movement(centre).0;
                     }

@@ -120,6 +120,54 @@ impl SelectionId {
 /// The paint of one selected part of a text.
 pub type TextSelection = scenery_2d::Selection;
 
+// Only writing the colour materialises an override. Accessing the
+// selection's transform or opacity must leave the underlying paint alone.
+impl<M: Model2d> WorldObject<SelectionId, M> for Color {
+    fn get(world: &World<M>, id: SelectionId) -> Option<&Self> {
+        let text = world.model().canvas().get(id.text)?;
+        let selection = text.selections().get(id.index)?;
+        if let Some(fill) = &selection.fill {
+            return Some(fill);
+        }
+        // A range has one animation value. Only overrides covering the
+        // entire range can supply that value, even across mixed glyphs.
+        let range = selection.range().range();
+        let inherited = text.selections()[..id.index]
+            .iter()
+            .rev()
+            .find_map(|s| {
+                let fill = s.fill.as_ref()?;
+                let outer = s.range().range();
+                (outer.start <= range.start
+                    && outer.end >= range.end
+                    && s.range().source()
+                        == selection.range().source())
+                .then_some(fill)
+            });
+        Some(inherited.unwrap_or(&text.fill))
+    }
+
+    fn get_mut(
+        world: &mut World<M>,
+        id: SelectionId,
+    ) -> Option<&mut Self> {
+        let text = world.model_mut().canvas_mut().get_mut(id.text)?;
+        let base = text.fill;
+        (id.index < text.selections().len()).then(|| {
+            text.selection_mut(id.index).fill.get_or_insert(base)
+        })
+    }
+}
+
+impl TextSelectionHandle {
+    /// Override the selected colour independently of the surrounding text.
+    pub fn fill(
+        &self,
+    ) -> DeferredTarget<Self, selection_fields::fill::Marker> {
+        DeferredTarget::new(self.clone())
+    }
+}
+
 impl<M: Model2d> WorldObject<SelectionId, M> for TextSelection {
     fn get(world: &World<M>, id: SelectionId) -> Option<&Self> {
         world
@@ -147,6 +195,7 @@ macro_rules! selection_fields {
         /// The animatable fields of [`TextSelection`]s.
         pub mod selection_fields {
             use super::{Color, TextSelection};
+            crate::canvas::node::markers!(Color; fill: Color => new(Color););
             use kurbo::Point;
             crate::canvas::node::markers!(TextSelection;
                 $($name: $value => new(TextSelection.$($path)+);)*);
@@ -165,8 +214,6 @@ macro_rules! selection_fields {
 }
 
 selection_fields! {
-    /// The selection's colour; it starts as the text's fill.
-    fill: Color => (fill);
     /// The selection's opacity, multiplied by the text's own.
     opacity: f64 => (opacity);
     /// How far the selection is moved from where layout put it, in the
@@ -458,6 +505,22 @@ impl<M: Model2d> ResolveTarget<M> for TextSelectionHandle {
         &self,
         context: &mut CompileContext<'_, M>,
     ) -> Result<SelectionId, SelectionTargetError> {
+        context.bake = Some(|scene, registry| {
+            scene.bake_inherited::<SelectionId, Color>(
+                registry,
+                |world, id| {
+                    world.model().canvas()[id.text].selections()
+                        [id.index]
+                        .fill
+                        .is_none()
+                },
+                |world, id| {
+                    world.model_mut().canvas_mut()[id.text]
+                        .selection_mut(id.index)
+                        .fill = None
+                },
+            )
+        });
         if let Some(&id) =
             context.cache::<Selections>().0.get(&self.query)
         {

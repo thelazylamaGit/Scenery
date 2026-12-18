@@ -221,3 +221,66 @@ fn letters_move_on_their_own_and_return_on_backward_seeks() {
     let first = &compiled[title].selections()[0].transform;
     assert_eq!((first.scale, first.rotation), (1.0, 0.0));
 }
+
+#[test]
+fn a_letter_starts_from_its_word_and_releases_on_rewind() {
+    let mut scene = Scene::new();
+    scene.defaults(ms(100), ease::linear);
+    let text = scene.add(Text::new("ab").fill(colors::WHITE));
+    let word = text.select("ab");
+    let letter = text.select("b");
+    let mut movie = scene.compile([
+        word.fill().to(colors::BLUE),
+        letter.fill().to_with(|base| {
+            assert_eq!(base.to_rgba8(), colors::BLUE.to_rgba8());
+            colors::RED
+        }),
+        letter.fill().to(colors::WHITE),
+    ]);
+    for time in [200, 50, 100, 300, 0] {
+        movie.sample(ms(time));
+        let fill = movie[text].selections()[1].fill;
+        match time {
+            50 | 0 => assert!(fill.is_none()),
+            100 => assert_eq!(
+                fill.unwrap().to_rgba8(),
+                colors::BLUE.to_rgba8()
+            ),
+            200 => assert_eq!(
+                fill.unwrap().to_rgba8(),
+                colors::RED.to_rgba8()
+            ),
+            _ => assert_eq!(
+                fill.unwrap().to_rgba8(),
+                colors::WHITE.to_rgba8()
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_delayed_override_captures_a_reactive_fill_only_once() {
+    let mut scene = Scene::new();
+    scene.defaults(ms(100), ease::linear);
+    let color = scenery_motiongfx::signal(colors::WHITE);
+    let text = scene.add(Text::new("one two").fill(&color));
+    let calls =
+        std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = calls.clone();
+    let mut movie = scene.compile([
+        color.to(colors::BLUE),
+        text.select("one").fill().to_with(move |start| {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(start.to_rgba8(), colors::BLUE.to_rgba8());
+            colors::RED
+        }),
+    ]);
+    for time in [200, 0, 150, 50] {
+        movie.sample(ms(time));
+        assert_eq!(
+            movie[text].selections()[0].fill.is_some(),
+            time >= 100
+        );
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+}

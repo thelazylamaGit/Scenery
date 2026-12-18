@@ -102,6 +102,20 @@ fn painted(world: World) -> (World, Painter, DisplayList) {
     (world, painter, list)
 }
 
+fn text_scene(count: usize) -> (World, Painter, DisplayList) {
+    use scenery_2d::{Text, scenery_text::TextRange};
+    let mut world = World::new();
+    let text = world.add(Text::new("a".repeat(1_000)));
+    let content = world[text].content.clone();
+    for index in 0..count {
+        let range = TextRange::new(content.clone(), index..index + 1).unwrap();
+        let slot = world[text].select(range);
+        world[text].selection_mut(slot).opacity = 0.5;
+    }
+    world.update();
+    painted(world)
+}
+
 fn flat_10k() -> (World, Painter, DisplayList) {
     painted(flat(10_000).0)
 }
@@ -123,6 +137,9 @@ fn active_1k_of_100k() -> (World, Painter, DisplayList) {
 }
 
 #[library_benchmark]
+#[bench::text_plain(setup = text_scene, args = (0))]
+#[bench::text_sparse(setup = text_scene, args = (1))]
+#[bench::text_dense(setup = text_scene, args = (1_000))]
 #[bench::flat_10k(setup = flat_10k)]
 #[bench::nested_10k(setup = nested_10k)]
 #[bench::active_1k_of_100k(setup = active_1k_of_100k)]

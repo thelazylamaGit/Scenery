@@ -32,8 +32,7 @@ fn anchor(align: TextAlign, width: f64) -> f64 {
 enum Layer {
     /// The outline, behind the fill, in the text's stroke colour.
     Outline,
-    /// The letters, in the fill colour of the latest selection covering
-    /// each.
+    /// The letters, including explicit selection colours.
     Fill,
 }
 
@@ -140,30 +139,34 @@ fn layer_with(
 ) {
     let painted = text.spans(index).iter().flat_map(|span| {
         let covering = text.covering(span);
-        let color = match (layer, covering.iter().max()) {
-            (Layer::Outline, _) => text.stroke_color,
-            (Layer::Fill, Some(&latest)) => {
-                text.selection_at(latest).0.fill
-            }
-            (Layer::Fill, None) => text.fill,
-        };
-        let selected: f64 = covering
-            .iter()
-            .map(|&at| {
-                text.selection_at(at).0.opacity.clamp(0.0, 1.0)
-            })
-            .product();
+        let mut color = text.fill;
+        let mut latest = None;
+        let mut selected = 1.;
+        for &index in covering {
+            text.selections()[index as usize].apply_paint(
+                index as usize,
+                &mut latest,
+                &mut color,
+                &mut selected,
+            );
+        }
+        if matches!(layer, Layer::Outline) {
+            color = text.stroke_color;
+        }
         let color = color.with_alpha(
             color.components[3] * (opacity * selected) as f32,
         );
-        glyphs[span.glyphs.clone()]
-            .iter()
-            .filter(move |_| color.components[3] > 0.0)
-            .map(move |glyph| {
-                let painted =
-                    Glyph::new(glyph.id, glyph.x, glyph.y, color);
-                map(painted, covering)
-            })
+        // Every glyph in a span shares the same opacity.
+        let visible = if color.components[3] > 0.0 {
+            &glyphs[span.glyphs.clone()]
+        } else {
+            &[]
+        };
+        visible.iter().map(move |glyph| {
+            let painted =
+                Glyph::new(glyph.id, glyph.x, glyph.y, color);
+            map(painted, covering)
+        })
     });
     if painted.clone().next().is_some() {
         sink.glyphs(run, painted);

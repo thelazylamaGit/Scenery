@@ -3,7 +3,9 @@
 use kurbo::Affine;
 use motiongfx::prelude::{ease, ms};
 use scenery_motiongfx::canvas::{
-    Painter, colors::YELLOW, prelude::*,
+    Painter,
+    colors::{BLUE, YELLOW},
+    prelude::*,
 };
 use scenery_render::{DisplayList, Glyph, Item, View};
 
@@ -368,4 +370,41 @@ fn custom_morph_can_keep_the_old_operator_stationary() {
     assert_eq!(moved.0, plus.0);
     assert_eq!(frame(&mut movie, 1150).glyphs.len(), 5);
     assert_eq!(frame(&mut movie, 1300).glyphs.len(), 7);
+}
+
+#[test]
+fn moving_a_part_keeps_the_equations_animated_fill() {
+    let mut scene = Scene::new();
+    scene.defaults(ms(100), ease::linear);
+    let eq = scene.add(Math::latex(["a", "+", "b"]).fill(BLUE));
+    let mut movie = scene.compile([all([
+        eq.part(0).position_y().to(10.),
+        eq.fill().to(YELLOW),
+    ])]);
+    for time in [100, 0, 50] {
+        let f = frame(&mut movie, time);
+        assert_eq!(f.glyphs.len(), 3);
+        assert!(
+            f.glyphs.iter().all(|(_, g)| g.color == movie[eq].fill)
+        );
+    }
+}
+
+#[test]
+fn delayed_selection_fill_starts_from_the_inherited_colour() {
+    let mut scene = Scene::new();
+    scene.defaults(ms(100), ease::linear);
+    let eq = scene.add(Math::latex(["a", "+", "b"]).fill(BLUE));
+    let mut movie = scene
+        .compile([eq.fill().to(YELLOW), eq.part(0).fill().to(BLUE)]);
+    for time in [50, 100, 200, 50] {
+        let f = frame(&mut movie, time);
+        let expected =
+            if time == 200 { BLUE } else { movie[eq].fill };
+        assert_eq!(
+            f.glyphs[0].1.color.to_rgba8(),
+            expected.to_rgba8(),
+            "{time}"
+        );
+    }
 }
