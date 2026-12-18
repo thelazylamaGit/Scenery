@@ -389,6 +389,29 @@ for the atlas.
   root, skipping any subtree whose bounds miss and respecting clips;
   `pointer_events(None)` opts a node out, as CSS's. Exact shapes
   (rounded corners, paths) use kurbo's `contains` on the node's shape.
+- **Hit bounds, as Masonry's:** compose gives each node bounds covering
+  its border box and its descendants' (border boxes, not ink: shadows
+  aren't hit, as in CSS), kept up to date only where subtrees moved. They
+  must include descendants because a child can reach outside its parent
+  (negative margins, overflow), and a test that pruned by the parent's
+  box would miss it. Walking the tree gives paint order and clips for
+  free.
+  - *Not gpui's* hitboxes registered while painting: they assume every
+    element paints every frame, and ours keep recordings.
+  - *Not zgui's* index (`zgui-layout/src/fragment/hit/index.rs`): an
+    R-tree per coordinate system, with paint-order keys, clip chains and
+    rebuilds once a quarter of it has changed. It costs log n whatever
+    the tree's shape, but rebuilds order and clipping the tree already
+    gives us, in far more code.
+  - *The weak case* is a parent with thousands of direct children: the
+    test is linear in them. Dense content such as a track's keyframes
+    is one custom node testing its own items. Everything goes through
+    `Ui::hit_test(window, point)`, so a spatial index for wide parents
+    can be added later without changing the API.
+  - *From zgui:* a generation counter, so a pointer that hasn't moved is
+    tested again only after places changed.
+  - *Measured* in `scripts/callgrind/ui` at editor size and on a parent
+    with 10,000 children.
 - **Dispatch phases:** as the W3C's: capture (root to target), then
   target, then bubble (target to root), with `stop_propagation` and
   `prevent_default`. Most handlers bubble; capture is there from the
