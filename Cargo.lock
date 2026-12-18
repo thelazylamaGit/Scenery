@@ -4208,6 +4208,7 @@ name = "scenery_ui"
 version = "0.1.0"
 dependencies = [
  "cephal",
+ "hashbrown 0.17.1",
  "kurbo",
  "peniko",
  "scenery_render",

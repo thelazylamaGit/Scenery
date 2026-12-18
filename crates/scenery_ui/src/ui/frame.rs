@@ -136,6 +136,7 @@ impl Ui {
         self.layout.run(
             Inputs {
                 nodes: &self.nodes,
+                store: &mut self.store,
                 styles: &self.styles,
                 texts: &mut self.texts,
                 widgets: &mut self.widgets,
@@ -283,7 +284,11 @@ impl Ui {
             let mut ink = Rect::ZERO;
             let mut draws = false;
             if size.width > 0.0 && size.height > 0.0 {
-                record_box(&self.styles[slot], size, list);
+                record_box(
+                    self.store.get(self.styles[slot]),
+                    size,
+                    list,
+                );
                 let layout = self.layout.get(slot);
                 match kind {
                     Kind::Text(key) => {
@@ -398,7 +403,7 @@ impl Ui {
         movie: &mut dyn FnMut(MovieSlot, &mut S),
     ) {
         let slot = id.slot();
-        let style = &self.styles[slot];
+        let style = self.store.get(self.styles[slot]);
         if style.display == Display::None {
             return;
         }

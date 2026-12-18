@@ -36,6 +36,7 @@ mod layout;
 mod node;
 mod paint;
 pub mod style;
+mod style_store;
 mod text;
 mod ui;
 mod widget;

@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 # Block and flex layout, driven through its tree traits; see layout.rs.
 cephal = { workspace = true, features = ["block", "flex"] }
+# Interned styles keep their hashes, so the table never rehashes a key.
+hashbrown = { version = "0.17.1", default-features = false }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 scenery_render = { workspace = true }

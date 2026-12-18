@@ -712,8 +712,8 @@ is measured (below) before the next.
   pruning, bubbling, capture, interaction state, focus and tab order,
   key handlers; the player converts winit events with `ui-events-winit`.
 - [ ] 4. **Styles** (1,500–2,500): the property table and `Style`
-  (CSS properties, per-corner radii included), interning, state
-  refinements, shorthands over them (their syntax iterated on the
+  (CSS properties, per-corner radii included), classes over the
+  interned styles step 2 keeps, state refinements, shorthands over them (their syntax iterated on the
   player's controls), tokens and themes (the
   editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
@@ -756,17 +756,24 @@ redraw is where it saves most.
 
 Budgets from step 2 (2026-12-19), `scripts/callgrind/ui`: an editor-sized
 tree of 503 nodes (a movie above 100 flex rows, each a label, a swatch, a
-value and a spacer) at 1280 × 800.
+value and a spacer) at 1280 × 800. The second column is after styles
+were interned (the same day).
 
-| Case | Instructions |
-| --- | --- |
-| Idle frame | 1,235 |
-| Playing movie (its box damaged, nothing else) | 1,725 |
-| A swatch's colour (paint only) | 15,083 |
-| A value's text, same width | 91,705 |
-| A new window size (everything laid out and placed) | 3,273,430 |
-| Assembling the window from recordings | 722,867 |
-| Building the tree and its first frame | 31,808,900 |
+| Case | Instructions | Interned |
+| --- | --- | --- |
+| Idle frame | 1,235 | 1,214 |
+| Playing movie (its box damaged, nothing else) | 1,725 | 1,690 |
+| A swatch's colour (paint only) | 15,083 | 17,489 |
+| A value's text, same width | 91,705 | 91,225 |
+| A new window size (everything laid out and placed) | 3,273,430 | 2,398,795 |
+| Assembling the window from recordings | 722,867 | 727,631 |
+| Building the tree and its first frame | 31,808,900 | 30,580,963 |
+
+Interning makes a resize 27% cheaper: the roots' styles, and every style
+with no percentage, carry cephal's `StylePlan`, so their lengths resolve
+once rather than on each question. A colour the tree hasn't used before
+costs a new entry (its cephal style and plan, built once); assembly
+looks each node's style up in the store.
 
 Text shaping is most of the text change and of building. Assembly copies
 every recording into the frame (about 1,400 instructions a node here,
@@ -784,9 +791,16 @@ frames.
   there. Each window's two roots fill its viewport.
 - **Styles:** computed `BoxStyle` (every node) and `TextStyle` (text
   nodes, the per-node text slot), set directly for now; step 4 computes
-  them, so the passes don't change. A style change relays out only if
-  cephal's copy of it changed. About 900 bytes a node across the columns
-  (each style twice: ours and cephal's); step 4's interning shares them.
+  them, so the passes don't change. Each distinct `BoxStyle` is
+  interned once (`style_store.rs`), with its cephal style, what cephal
+  derives from it, its container kind and its `StylePlan`, reference
+  counted and freed by the last node to let go; a node holds a 4-byte
+  ID. cephal's `LayoutTree::style` returns a stored `cephal::Style`, so
+  some store is needed; interning makes it one per distinct style, as
+  zgui's layout store and cephal's own `StyleTable` do. A window's root
+  holds a second entry, its style with the window's size. A style change
+  relays out only if the cephal styles differ. About 300 bytes a node
+  across the columns, down from 900.
 - **Text:** measured on one line (max-content), wrapped to a width only
   when it doesn't fit, and at its narrowest (min-content) once per
   change. Lines line up with each other in the block; the block lines up
@@ -868,10 +882,10 @@ and the editor's widgets.
 
 - **`ui-events` versions:** 0.3 today; check its winit adapter matches
   the workspace's winit before step 3.
-- **Style storage:** interned shared styles plus per-node overrides, as
-  zgui; measure intern lookups against plain per-node styles at editor
-  size before committing. Hot reload relies on styles being referred to
-  by ID, so plain per-node styles would need classes kept as IDs anyway.
+- **Style overrides:** computed styles are interned (step 2); whether
+  step 4 keeps per-node overrides beside a class's style, as zgui does,
+  or interns each node's computed result whole, is measured then. Hot
+  reload relies on classes being referred to by ID either way.
 - **One parsing path or two:** development builds could parse stylesheets
   at run time from the start instead of at compile time, which keeps
   `include_css!` simpler, but then development and release behave a

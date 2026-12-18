@@ -12,6 +12,7 @@
 use cephal::compute::leaf::{
     compute_empty_leaf_layout, compute_leaf_layout,
 };
+use cephal::compute::plan::StylePlan;
 use cephal::compute::{
     compute_child_layout, compute_root_layout_incremental,
 };
@@ -39,16 +40,15 @@ use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
     FlexWrap, Justify, Overflow,
 };
+use crate::style_store::{StyleId, StyleStore};
 use crate::text::{TextData, Width};
 use crate::widget::{Available, MeasureCx, Space, Widget};
 
 /// What layout keeps for each node.
 pub(crate) struct LaidOut {
-    /// The node's style as cephal reads it.
-    style: Style,
-    /// What cephal derives from `style` for each question, worked out
-    /// once per style, as cephal's own tree keeps it.
-    dependency: CSize<bool>,
+    /// The style layout reads: the node's own, or for a window's root,
+    /// one that fills the window. Held for as long as it's here.
+    style: StyleId,
     cache: NodeCache,
     /// cephal's scheduling flags.
     flags: u8,
@@ -56,19 +56,6 @@ pub(crate) struct LaidOut {
     pub(crate) layout: Layout,
     /// The out-of-flow boxes it placed, as cephal records them.
     absolute: Option<Box<AbsoluteContext>>,
-}
-
-impl Default for LaidOut {
-    fn default() -> Self {
-        Self {
-            style: Style::DEFAULT,
-            dependency: Style::DEFAULT.parent_size_dependency(),
-            cache: NodeCache::default(),
-            flags: 0,
-            layout: Layout::with_order(0),
-            absolute: None,
-        }
-    }
 }
 
 /// Every node's layout, and cephal's scheduler.
@@ -84,7 +71,8 @@ pub(crate) struct LayoutState {
 /// What a pass reads and writes besides layout's own state.
 pub(crate) struct Inputs<'a> {
     pub(crate) nodes: &'a Arena<Node>,
-    pub(crate) styles: &'a [BoxStyle],
+    pub(crate) store: &'a mut StyleStore,
+    pub(crate) styles: &'a [StyleId],
     pub(crate) texts: &'a mut Arena<TextData>,
     pub(crate) widgets: &'a mut Arena<Box<dyn Widget>>,
     pub(crate) fonts: &'a mut FontSystem,
@@ -94,19 +82,41 @@ pub(crate) struct Inputs<'a> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Dirty {
     pub(crate) id: NodeId,
-    /// Its style changed: rebuild cephal's copy, and if that changed,
-    /// lay out its parent too.
+    /// Its style changed: if what layout reads changed, lay out its
+    /// parent too.
     pub(crate) restyled: bool,
 }
 
 impl LayoutState {
-    /// A fresh entry for the node just made in `slot`.
-    pub(crate) fn reset(&mut self, slot: usize) {
-        if self.entries.len() <= slot {
-            self.entries.resize_with(slot + 1, LaidOut::default);
+    /// A fresh entry for the node just made in `slot`, styled `style`,
+    /// which the entry holds.
+    pub(crate) fn reset(&mut self, slot: usize, style: StyleId) {
+        let entry = LaidOut {
+            style,
+            cache: NodeCache::default(),
+            flags: 0,
+            layout: Layout::with_order(0),
+            absolute: None,
+        };
+        if let Some(old) = self.entries.get_mut(slot) {
+            *old = entry;
         } else {
-            self.entries[slot] = LaidOut::default();
+            assert_eq!(
+                self.entries.len(),
+                slot,
+                "slots fill in order"
+            );
+            self.entries.push(entry);
         }
+    }
+
+    /// Lets go of what the removed node in `slot` held.
+    pub(crate) fn release(
+        &mut self,
+        slot: usize,
+        store: &mut StyleStore,
+    ) {
+        store.release(self.entries[slot].style);
     }
 
     /// The layout of the node in `slot`.
@@ -127,6 +137,7 @@ impl LayoutState {
         self.pass = self.pass.wrapping_add(1).max(1);
         let Inputs {
             nodes,
+            store,
             styles,
             texts,
             widgets,
@@ -135,6 +146,7 @@ impl LayoutState {
         let mut tree = Tree {
             nodes,
             entries: &mut self.entries,
+            store,
             texts,
             widgets,
             fonts,
@@ -148,15 +160,33 @@ impl LayoutState {
             };
             let slot = id.slot();
             if restyled {
-                let root_size = roots
+                let own = styles[slot];
+                let style = match roots
                     .iter()
                     .find(|(root, _)| *root == id)
-                    .map(|&(_, size)| size);
-                let style = engine_style(&styles[slot], root_size);
-                let entry = &mut tree.entries[slot];
-                if entry.style != style {
-                    entry.dependency = style.parent_size_dependency();
-                    entry.style = style;
+                {
+                    // A root fills its window whatever its style says.
+                    Some(&(_, size)) => {
+                        tree.store.intern(&BoxStyle {
+                            width: Dimension::Px(size.width),
+                            height: Dimension::Px(size.height),
+                            margin: Edges::ZERO,
+                            ..tree.store.get(own).clone()
+                        })
+                    }
+                    None => {
+                        tree.store.hold(own);
+                        own
+                    }
+                };
+                let before = std::mem::replace(
+                    &mut tree.entries[slot].style,
+                    style,
+                );
+                let relayout = tree.store.engine(before)
+                    != tree.store.engine(style);
+                tree.store.release(before);
+                if relayout {
                     // As cephal's own tree does for an edit it can't
                     // narrow down: the node, and the container placing
                     // it.
@@ -203,12 +233,8 @@ fn node_id(id: EngineId) -> NodeId {
     NodeId::from_bits(id.into())
 }
 
-/// cephal's style for a node styled `style`; a window's root fills the
-/// window, `root_size`.
-pub(crate) fn engine_style(
-    style: &BoxStyle,
-    root_size: Option<Size>,
-) -> Style {
+/// cephal's style for a node styled `style`.
+pub(crate) fn engine_style(style: &BoxStyle) -> Style {
     let mut out = Style::DEFAULT;
     out.display = match style.display {
         Display::Block => CDisplay::Block,
@@ -265,13 +291,6 @@ pub(crate) fn engine_style(
         x: overflow,
         y: overflow,
     };
-    if let Some(size) = root_size {
-        out.size = CSize {
-            width: CDimension::length(size.width as f32),
-            height: CDimension::length(size.height as f32),
-        };
-        out.margin = cephal::Rect::splat(LengthPercentageAuto::ZERO);
-    }
     out
 }
 
@@ -330,6 +349,7 @@ fn justify(justify: Justify) -> AlignContent {
 struct Tree<'a> {
     nodes: &'a Arena<Node>,
     entries: &'a mut [LaidOut],
+    store: &'a mut StyleStore,
     texts: &'a mut Arena<TextData>,
     widgets: &'a mut Arena<Box<dyn Widget>>,
     fonts: &'a mut FontSystem,
@@ -412,7 +432,12 @@ impl LayoutTree for Tree<'_> {
 
     #[inline]
     fn style(&self, node: EngineId) -> &Style {
-        &self.entry(node).style
+        self.store.engine(self.entry(node).style)
+    }
+
+    #[inline]
+    fn style_plan(&self, node: EngineId) -> Option<&StylePlan> {
+        self.store.plan(self.entry(node).style)
     }
 
     /// From what each style worked out once, not the style on every
@@ -421,15 +446,15 @@ impl LayoutTree for Tree<'_> {
     #[inline]
     fn query_meta(&self, node: EngineId) -> QueryMeta {
         let record = self.node(node);
-        let entry = self.entry(node);
+        let style = self.entry(node).style;
         let leaf = self.first_child(record).is_none();
         QueryMeta {
-            hidden: entry.style.generates_no_box(),
+            hidden: self.store.engine(style).generates_no_box(),
             cheap_leaf: leaf
                 && matches!(record.kind, Kind::View | Kind::Movie),
-            dependency: entry.dependency,
+            dependency: self.store.dependency(style),
             kind: match record.kind {
-                _ if !leaf => EngineKind::of_container(&entry.style),
+                _ if !leaf => self.store.container(style),
                 // Text and empty boxes measure the same whatever the
                 // height available.
                 Kind::View | Kind::Movie | Kind::Text(_) => {

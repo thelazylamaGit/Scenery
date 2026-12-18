@@ -15,6 +15,7 @@ use crate::layout::LayoutState;
 use crate::node::{Kind, Node, NodeId, NodeKind};
 use crate::paint::{Damage, Place};
 use crate::style::{BoxStyle, TextStyle};
+use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
 use crate::widget::Widget;
 
@@ -39,8 +40,10 @@ pub struct Ui {
     texts: Arena<TextData>,
     widgets: Arena<Box<dyn Widget>>,
     windows: Vec<Window>,
+    /// Every distinct box style, once.
+    store: StyleStore,
     /// Every node's box style, by slot.
-    styles: Vec<BoxStyle>,
+    styles: Vec<StyleId>,
     layout: LayoutState,
     /// Where every node is and what it drew, by slot.
     places: Vec<Place>,
@@ -125,6 +128,7 @@ impl Ui {
             texts: Arena::new(),
             widgets: Arena::new(),
             windows: Vec::new(),
+            store: StyleStore::new(),
             styles: Vec::new(),
             layout: LayoutState::default(),
             places: Vec::new(),
@@ -158,25 +162,29 @@ impl Ui {
         let mut node = Node::new(Kind::View, Flags::DIRTY);
         node.is_root = true;
         let id = NodeId(self.nodes.insert(node));
-        self.reset_columns(id, BoxStyle::INITIAL);
+        self.reset_columns(id, &BoxStyle::INITIAL);
         id
     }
 
     /// Readies the per-node columns for the node just made as `id`.
-    fn reset_columns(&mut self, id: NodeId, style: BoxStyle) {
+    fn reset_columns(&mut self, id: NodeId, style: &BoxStyle) {
         let slot = id.slot();
         if self.styles.len() <= slot {
-            self.styles.resize(slot + 1, BoxStyle::INITIAL);
+            // Placeholders, held by nothing: each is replaced below
+            // before it's read.
+            self.styles.resize(slot + 1, self.store.initial());
             self.places.resize_with(slot + 1, Place::default);
             self.recordings.resize_with(slot + 1, || None);
         }
+        let style = self.store.intern(style);
         self.styles[slot] = style;
         self.places[slot] = Place::default();
         // An old recording's allocations are reused by the next.
         if let Some(recording) = &mut self.recordings[slot] {
             recording.clear();
         }
-        self.layout.reset(slot);
+        self.store.hold(style);
+        self.layout.reset(slot, style);
     }
 
     fn window(&self, window: WindowId) -> &Window {
@@ -263,7 +271,8 @@ impl Ui {
     /// `id`'s box style, if it's live.
     #[must_use]
     pub fn style(&self, id: NodeId) -> Option<&BoxStyle> {
-        self.contains(id).then(|| &self.styles[id.slot()])
+        self.contains(id)
+            .then(|| self.store.get(self.styles[id.slot()]))
     }
 
     /// Changes `id`'s box style with `change`. Returns whether `id` is
@@ -277,10 +286,13 @@ impl Ui {
         if !self.contains(id) {
             return false;
         }
-        let style = &mut self.styles[id.slot()];
-        let before = style.clone();
-        change(style);
-        if *style != before {
+        let slot = id.slot();
+        let before = self.styles[slot];
+        let mut style = self.store.get(before).clone();
+        change(&mut style);
+        if style != *self.store.get(before) {
+            self.styles[slot] = self.store.intern(&style);
+            self.store.release(before);
             self.mark(id, Flags::STYLE | Flags::PAINT);
         }
         true
@@ -594,7 +606,7 @@ impl Ui {
             Flags::DIRTY | Flags::DIRTY_BELOW
         };
         let id = NodeId(self.nodes.insert(Node::new(kind, flags)));
-        self.reset_columns(id, style);
+        self.reset_columns(id, &style);
         for child in children {
             let child = self.build(child);
             self.link(id, child, None);
@@ -678,6 +690,8 @@ impl Ui {
                     self.widgets.remove(key);
                 }
             }
+            self.store.release(self.styles[doomed.slot()]);
+            self.layout.release(doomed.slot(), &mut self.store);
             self.nodes.remove(doomed.0);
         }
         doomed.clear();
@@ -804,6 +818,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::style::Dimension;
     use crate::{custom, text, view};
 
     fn new_ui() -> (Ui, NodeId) {
@@ -955,6 +970,54 @@ mod tests {
         ui.frame();
         assert_eq!(Rc::strong_count(&held), 1);
         assert_eq!(ui.nodes.len(), 2, "the window's two roots");
+    }
+
+    #[test]
+    fn nodes_share_styles_and_the_last_to_go_frees_one() {
+        let (mut ui, root) = new_ui();
+        ui.frame();
+        // The initial style, and the two roots' window-filling one.
+        let before = ui.store.len();
+        let red = |v: crate::View| {
+            v.style(|s| s.background = Some(peniko::Color::WHITE))
+        };
+        let panel = ui
+            .mount(
+                root,
+                red(view()).child(red(view())).child(red(view())),
+            )
+            .unwrap();
+        ui.frame();
+        assert_eq!(
+            ui.store.len(),
+            before + 1,
+            "one entry for all three"
+        );
+
+        let first = ui.children(panel).next().unwrap();
+        ui.set_style(first, |s| s.flex_grow = 1.0);
+        ui.frame();
+        assert_eq!(ui.store.len(), before + 2);
+        ui.set_style(first, |s| s.flex_grow = 0.0);
+        ui.frame();
+        assert_eq!(ui.store.len(), before + 1, "back to sharing");
+
+        ui.remove(panel).unwrap();
+        ui.frame();
+        assert_eq!(ui.store.len(), before);
+    }
+
+    #[test]
+    fn a_window_root_fills_the_window_through_its_own_style() {
+        let (mut ui, root) = new_ui();
+        ui.set_style(root, |s| s.width = Dimension::Px(10.0));
+        ui.frame();
+        assert_eq!(
+            ui.style(root).unwrap().width,
+            Dimension::Px(10.0),
+            "what was asked for is kept"
+        );
+        assert_eq!(ui.rect(root).unwrap().width(), 800.0);
     }
 
     #[derive(Debug, PartialEq)]
