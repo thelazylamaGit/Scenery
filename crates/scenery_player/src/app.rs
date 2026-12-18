@@ -1,6 +1,5 @@
 //! The window, its event loop and playback, whatever draws the frames:
-//! [`App`] lays the window out as a `scenery_ui` tree, samples its
-//! [`Content`] into the tree's movie node each frame, and hands the
+//! [`App`] has its [`Frame`] draw [`Content`] each frame, and hands the
 //! display lists to the presenter.
 
 use std::sync::Arc;
@@ -8,15 +7,14 @@ use std::time::{Duration, Instant};
 
 use kurbo::Size;
 use peniko::Color;
-use scenery_render::{DisplayList, Sink, Transformed};
-use scenery_ui::style::{Dimension, Display, FlexDirection};
-use scenery_ui::{Flags, NodeId, Ui, WindowId, movie, view};
+use scenery_render::Sink;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::Window as WinitWindow;
 
+use crate::frame::Frame;
 use crate::playback::PlaybackControls;
 use crate::present::{PresentFrame, Presenter};
 use crate::timing::StartupTiming;
@@ -50,15 +48,8 @@ pub(crate) struct App<C> {
     /// Draws the frames into the window.
     presenter: Presenter,
     window: WindowState,
-    /// The window's layout: the movie above the space the controls take.
-    ui: Ui,
-    ui_window: WindowId,
-    /// The node the movie is painted in.
-    screen: NodeId,
-    /// The frame's content, painted each frame.
-    list: DisplayList,
-    /// The playback controls, painted over `list`.
-    overlay: DisplayList,
+    /// The window's layout, and what it was last drawn into.
+    frame: Frame,
     pub(crate) controls: PlaybackControls,
     last_frame: Instant,
     /// Hidden behind other windows. Not every platform reports this.
@@ -89,16 +80,11 @@ impl<C: Content> App<C> {
             PlaybackControls::new(content.playback_config());
         let mut startup = StartupTiming::from_env();
         let presenter = Presenter::new(backend, startup.as_mut());
-        let (ui, ui_window, screen) = layout();
         Self {
             content,
             presenter,
             window: WindowState::Suspended(None),
-            ui,
-            ui_window,
-            screen,
-            list: DisplayList::new(),
-            overlay: DisplayList::new(),
+            frame: Frame::new(),
             controls,
             last_frame: Instant::now(),
             occluded: false,
@@ -158,43 +144,14 @@ impl<C: Content> App<C> {
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
-        let scale_factor = window.scale_factor();
-        let playback = self.controls.clock.state();
-
-        // A frame is drawn only when the picture may have changed.
-        self.ui.mark_dirty(self.screen, Flags::PAINT);
-        self.ui.frame();
-        self.list.clear();
-        let content = &mut self.content;
-        self.ui.paint(
-            self.ui_window,
-            &mut self.list,
-            |slot, sink| {
-                content.paint(
-                    &mut Transformed::new(sink, slot.transform()),
-                    slot.viewport(),
-                    slot.scale_factor,
-                    playback,
-                );
-            },
-        );
-        self.overlay.clear();
-        self.controls.draw(
-            &mut self.overlay,
-            scale_factor,
-            Size::new(
-                f64::from(size.width) / scale_factor,
-                f64::from(size.height) / scale_factor,
-            ),
-        );
-
+        self.frame.draw(&mut self.content, &mut self.controls);
         let presented = self.presenter.present(
             &PresentFrame {
                 width: size.width,
                 height: size.height,
                 background: self.content.background(),
-                list: &self.list,
-                overlay: &self.overlay,
+                list: &self.frame.list,
+                overlay: &self.frame.overlay,
             },
             self.startup.as_mut(),
         )?;
@@ -213,7 +170,7 @@ impl<C: Content> App<C> {
             f64::from(size.width) / scale_factor,
             f64::from(size.height) / scale_factor,
         );
-        self.ui.set_viewport(self.ui_window, logical, scale_factor);
+        self.frame.resize(logical, scale_factor);
         self.controls.resized();
         self.last_frame = Instant::now();
     }
@@ -277,30 +234,6 @@ impl<C: Content> App<C> {
         self.request_redraw();
         Ok(())
     }
-}
-
-/// The window as a UI: a column of the movie, taking what's left, above
-/// the space the playback controls are drawn in.
-fn layout() -> (Ui, WindowId, NodeId) {
-    let mut ui = Ui::new();
-    let window = ui.add_window();
-    let root = ui.content(window);
-    ui.set_style(root, |s| {
-        s.display = Display::Flex;
-        s.flex_direction = FlexDirection::Column;
-    });
-    let screen = ui
-        .mount(root, movie().style(|s| s.flex_grow = 1.0))
-        .expect("the root holds children");
-    ui.mount(
-        root,
-        view().style(|s| {
-            s.height = Dimension::Px(PlaybackControls::HEIGHT);
-            s.flex_shrink = 0.0;
-        }),
-    )
-    .expect("the root holds children");
-    (ui, window, screen)
 }
 
 impl<C: Content> ApplicationHandler for App<C> {
