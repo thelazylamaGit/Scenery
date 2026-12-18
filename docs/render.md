@@ -690,18 +690,53 @@ to +0.35% instructions against the commit before (see
 ### Open
 
 - A target for the whole list (`card.shadows()`), beside `card.shadow(i)`.
-- Per-corner radii: the display list already carries them (kurbo's
-  `RoundedRect`), and Vello and Vello CPU draw them; the wgpu backend
-  draws them for shadows (in the shader) but sends fills and outlines to
-  Vello, since `Instance::rect` holds one radius. Planned, in order:
-  `scenery_ui`'s styles author them (step 4, correct on every backend
-  through that fallback); `Instance::rect` holds four radii, measured for
-  the instance's size; `Mask` takes `RoundedRectRadii` instead of one
-  radius; scenery_2d's `Rectangle` and `Clip` take per-corner radii, with
-  `Interpolation` for `RoundedRectRadii` in the fork's `peniko_motiongfx`
-  (it already interpolates them inside `RoundedRect`).
+- Per-corner radii everywhere: see the next section.
 - Drop shadows (a filter over a group, with blur) and superellipse
   corners, as above.
+
+## Per-corner radii (planned)
+
+Every rounded box takes four radii, as CSS's `border-radius` does, and
+every backend draws them the way it draws one: a box with different
+corners is still a box, never a path handed to Vello. The display list
+already carries them (its items take kurbo's `RoundedRect`), and Vello
+and Vello CPU draw them; the gaps are the places that keep one radius:
+
+- [ ] **wgpu rectangles:** `Instance::rect` holds one `radius` and
+  refuses others (`as_single_radius()?` in `instance.rs`), so fills and
+  outlines with different corners go to Vello. The instance holds four
+  and the shader picks a corner's radius by quadrant (the usual rounded
+  box distance), fills and strokes alike; measure the instance's size
+  (16 more bytes, or four `f16`s in 8) against the sorting and charts
+  benches.
+- [ ] **wgpu clips:** analytic rounded clips take one radius
+  (`clips.rs`), others fall back to a mask; the clip entry holds four,
+  in the same shader function.
+- [ ] **Masks:** `Mask::radius` and `SoftEdge::radius` are one radius
+  (`mask.edge()` builds uniform radii; `soft_edge` reads `top_left`).
+  `Mask` takes `RoundedRectRadii`, with a one-radius constructor kept;
+  feathered edges with different corners blur as shadows do, by quarters.
+- [x] **Shadows:** per corner already (`ShadowPiece`s by quarter, and in
+  the wgpu shader).
+- [ ] **scenery_2d:** `Rectangle::radius` and `Clip::radius` become
+  `RoundedRectRadii`; `radius(r)` and `with_radius(r)` keep setting all
+  four, and new setters take four.
+- [ ] **Authoring:** `scenery_motiongfx`'s rectangle and clip fields
+  (`radius()`, `clip_radius()`) animate the four radii, with a
+  per-corner setter; this needs `Interpolation` for `RoundedRectRadii`
+  in the fork's `peniko_motiongfx`, a few lines beside its
+  `RoundedRect` impl, which already interpolates them (offerable
+  upstream).
+- [ ] **Docs:** the wgpu crate's "rectangles with one corner radius"
+  (`lib.rs`) and the conformance scenes gain per-corner cases on every
+  backend.
+
+**When:** as one change, after `scenery_ui`'s step 1 and before its
+step 2, so the UI's painter is written against four radii from the
+start. Its hard deadline is step 4, whose styles author per-corner
+radii; nothing in the UI goes through scenery_2d, so the scenery_2d and
+authoring parts don't block it, but they land in the same change so the
+gap closes everywhere at once. Roughly 500–900 lines with tests.
 
 ## Vello GPU (2026-12-17)
 

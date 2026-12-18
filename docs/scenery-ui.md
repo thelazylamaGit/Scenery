@@ -201,10 +201,10 @@ same `Style`:
 - **Radii are per corner** from the start, as CSS's
   `border-top-left-radius` and Tailwind's `rounded-tl-*`, with
   `rounded_*` setting all four. They paint as kurbo's `RoundedRect`,
-  which the display list already carries with four radii, so Vello and
-  Vello CPU draw them today; the wgpu backend's instanced rectangles hold
-  one radius and draw per-corner boxes through Vello until they hold four
-  (see [render.md](render.md#open)).
+  which the display list already carries with four radii. Every backend
+  draws them as boxes, never paths: the gaps where one radius is kept
+  (wgpu rectangles and clips, masks, scenery_2d) close before step 2
+  ([render.md](render.md#per-corner-radii-planned)).
 - **States** as partial refinements: `.hover(..)`, `.active(..)`,
   `.focus_visible(..)`, `.disabled(..)`, plus `.dark(..)` for the colour
   scheme. No selectors and no cascade: a style is resolved from the node's
@@ -608,6 +608,9 @@ is measured (below) before the next.
   2026-12-18); node record,
   links, flags; `View`, `Text` and `Custom` kinds; builder; `Ui` with
   `frame`; headless test harness.
+- [ ] Between 1 and 2: **per-corner radii on every backend and in
+  scenery_2d** ([render.md](render.md#per-corner-radii-planned)), so
+  step 2's painter targets four radii. A hard blocker for step 4.
 - [ ] 2. **Layout, text and paint** (1,000–1,500): cephal over the tree,
   modelled on zgui's engine layer (`zgui-layout`'s `tree/engine.rs` and
   `key.rs`: keys pass as `NodeId`s unchanged, the node's kind decides
@@ -707,8 +710,8 @@ Not in the MVP, in a rough order of what a fuller editor needs first:
 11. **The DSL.**
 
 Render work the UI benefits from, tracked in [render.md](render.md): the
-bitmap glyph atlas ([text](#text)) and four radii in the wgpu backend's
-rectangle instances.
+bitmap glyph atlas ([text](#text)). Per-corner radii come before step 2,
+above.
 
 With these, `scenery_ui` is a full-featured toolkit; the MVP is its core
 and the editor's widgets.
