@@ -192,9 +192,18 @@ impl Plan {
         };
         self.per_layer.clear();
         self.per_layer.resize(last as usize + 1, [0; 2]);
+        // Whether the instances were staged in layer order already, as
+        // they are when shapes don't interleave with Vello content: then
+        // the staged buffer is the result, with nothing to fill or copy.
+        let mut in_order = true;
+        let mut instance_layer = 0;
         for placed in &self.placed {
             let kind = match placed.slot {
-                Slot::Instance(_) => 0,
+                Slot::Instance(_) => {
+                    in_order &= placed.layer >= instance_layer;
+                    instance_layer = placed.layer;
+                    0
+                }
                 Slot::Vector(_) => 1,
             };
             self.per_layer[placed.layer as usize][kind] += 1;
@@ -214,13 +223,19 @@ impl Plan {
             instances += shapes;
             vectors += vello;
         }
-        self.instances
-            .resize(instances as usize, Instance::default());
+        if in_order {
+            // `staged` is cleared before the next frame fills it.
+            std::mem::swap(&mut self.instances, &mut self.staged);
+        } else {
+            self.instances
+                .resize(instances as usize, Instance::default());
+        }
         self.vector_items
             .resize(vectors as usize, VectorItem::default());
         for placed in &self.placed {
             let next = &mut self.per_layer[placed.layer as usize];
             match placed.slot {
+                Slot::Instance(_) if in_order => {}
                 Slot::Instance(staged) => {
                     self.instances[next[0] as usize] =
                         self.staged[staged as usize];
