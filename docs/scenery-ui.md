@@ -86,6 +86,24 @@ accessibility, animation, scrolling and editing all depend on.
 
 ## Architecture
 
+**A retained tree with data-oriented storage, not an ECS.** Nodes live in
+one arena, linked into trees (parent, children, siblings), and passes walk
+those trees over dirty nodes. Data every node has (links, flags, layout
+results) sits in the node record; data only some kinds have sits in
+columns by kind. That is the shape of zgui and Masonry, with storage laid
+out like `scenery_2d`'s.
+
+Why not an ECS, as `bevy_ui` is (nodes as entities with components,
+systems for layout and rendering): a UI's work is tree work. Child order,
+inserting and removing subtrees, bubbling events up the parents, focus
+order, overlays and accessibility all walk the tree, which an ECS keeps as
+`Parent` and `Children` components on the side and walks by lookups.
+Interaction state that changes on every hover would move entities between
+archetypes if it were components, or be ad hoc flags if not. An ECS shines
+at many similar entities processed uniformly; a UI is few nodes, changed
+sparsely, mostly in tree order. The canvas, which is the many-similar-
+objects workload, already has its own world (`scenery_2d`).
+
 ### Crates and features
 
 `scenery_ui` depends on `scenery_render`, `scenery_text`, cephal, kurbo,
@@ -101,6 +119,7 @@ and tests drive the UI headlessly.
 | `a11y` | yes | The AccessKit projection |
 | `widgets` | yes | The built-in widgets (button, slider, popover, menu, …) |
 | `hot-reload` | no | Watch stylesheets and restyle on change; development only ([below](#hot-reload)) |
+| `devtools` | no | The inspector and its instrumentation; development only ([below](#developer-tools)) |
 | `text-input` | later | Editable text, IME, selection, clipboard |
 
 Without `reactive`, properties are set through handles; everything else
@@ -130,9 +149,14 @@ its controls; without it, it keeps the minimal controls.
   [widget](#custom-widgets)). Components are functions that build these,
   so they cost nothing at run time: most of a UI is plain boxes and text,
   never a virtual call.
-- **Overlay roots:** popovers, menus and tooltips live in a second root
-  painted after the main one and hit-tested before it, anchored to a node
-  (CSS's top layer).
+- **Roots:** one arena per `Ui`, with several roots: one per window, and
+  overlay layers above each (popovers, menus, tooltips: CSS's top layer),
+  painted after and hit-tested before what they cover, anchored to a node.
+  A subtree moves between roots, windows included, by changing its parent,
+  keeping its state, signals and focus: the basis for docking and
+  tear-off windows.
+- **Order within a parent:** tree order, with an optional `z_index` that
+  sorts siblings when the frame is assembled; no global stacking contexts.
 
 ### Passes
 
@@ -278,8 +302,16 @@ as scene text is. One `FontSystem` per `Ui`. Editable text is the
   root, skipping any subtree whose bounds miss and respecting clips;
   `pointer_events(None)` opts a node out, as CSS's. Exact shapes
   (rounded corners, paths) use kurbo's `contains` on the node's shape.
+- **Dispatch phases:** as the W3C's: capture (root to target), then
+  target, then bubble (target to root), with `stop_propagation` and
+  `prevent_default`. Most handlers bubble; capture is there from the
+  start, as adding a phase later changes when existing handlers run.
 - **Pointer capture:** a node that takes the pointer on press receives
   its moves and release until it lets go; losing it sends `Cancel`.
+- **Event types** cover mouse, pen and touch (`ui-events`), text input
+  and IME composition (the focused node reports its caret rectangle, for
+  the IME window), and drag and drop, even where the MVP handles only
+  some, so later widgets add handlers rather than change the dispatch.
 - **Focus:** tab order follows the tree; `focusable(true)`, focus traps
   for popovers, `focus-visible` only after keyboard navigation. Enter and
   Space press the focused button.
@@ -332,6 +364,41 @@ the CPU backend presents only damaged rectangles
 (softbuffer's `present_with_damage`), the biggest win for an idle editor
 on the CPU. GPU backends redraw whole frames at first, and scissor to
 damage later if measured worth it.
+
+### Developer tools
+
+Behind the `devtools` feature, off by default, so regular builds contain
+none of it. A Chrome-style inspector:
+
+- **Elements:** the node tree, with each node's kind, debug name (from
+  the component that built it, recorded with `#[track_caller]`), classes,
+  state flags and handlers; picking a node by hovering the window.
+- **Styles:** each node's resolved style, every property with where it
+  came from (stylesheet and line, or the Rust call site), editable live
+  through the same path hot reload uses.
+- **Layout:** the box model overlaid on the window (content, padding,
+  border, margin), flex and grid lines.
+- **Rendering:** damage rectangles flashed per frame, each node's
+  recording and how often it was re-recorded.
+- **Performance:** each frame's pass timings and the nodes each pass
+  touched, as a timeline.
+- **Accessibility:** the AccessKit tree as a screen reader sees it.
+
+The architecture supports it well, as a retained tree with stable IDs,
+typed styles and named passes is what an inspector reads. Two things are
+fixed now so it needs no rework later:
+
+- **Provenance:** with `devtools`, a style records each property's origin
+  next to its value. Without it the field doesn't exist, so it costs
+  nothing.
+- **An inspector API as messages** (query the tree, read a node, set a
+  property, subscribe to changes and frame reports), not direct calls
+  from a panel. The first panel is a window in the same process built with
+  `scenery_ui` itself, its roots marked so it never inspects itself;
+  the same messages can later cross a socket to inspect an application
+  from outside, or one that has stopped responding. Speaking Chrome's
+  DevTools Protocol, to reuse Chrome's own front end, is possible in
+  principle but maps poorly onto a tree that isn't a DOM; not planned.
 
 ### Threading
 
@@ -522,6 +589,55 @@ GPU), against budgets set when step 2 lands:
 
 The CPU backend's presented area per frame is checked too, since partial
 redraw is where it saves most.
+
+## Decisions fixed now
+
+Built later, but shaping the core, so decided before step 1 to avoid
+rework:
+
+| Later feature | What the core does from the start |
+| --- | --- |
+| Docking, tear-off and multiple windows | One arena, several roots; subtrees move between them with their state |
+| Scrolling containers | Scroll offsets applied in the compose pass, so scrolling never re-runs layout (zgui's design); clips per node |
+| Virtualized lists and trees | Constant-time insert and remove; keyed `each` reuses nodes; a widget may create children as it is laid out |
+| Text input and IME | Text and composition events dispatched to the focused node; a caret rectangle query for the IME window |
+| Drag and drop | Drag events in the dispatch from the start; overlay layers for drag previews and drop zones |
+| Custom title bars | Nodes can mark a window region (caption, resize edge, window button) that the host maps to the platform's window hit testing |
+| Developer tools | Debug names, style provenance and pass reports behind `devtools`; an inspector API as messages |
+| Several monitors | Scale factor per root (per window), not per `Ui` |
+| Parallel passes | Stable addresses and `Sync`-safe node records |
+
+## Beyond the MVP
+
+Not in the MVP, in a rough order of what a fuller editor needs first:
+
+1. **Scrolling containers:** scroll views, scrollbars, momentum and
+   overscroll (zgui's `zgui-scroll` as reference).
+2. **Resizable panels:** a splitter widget, capturing the pointer and
+   setting its panes' flex basis; small on the MVP core.
+3. **Inspector widgets:** checkbox, toggle, dropdown, tabs, number fields
+   dragged to change, colour picker, curve editor.
+4. **Tooltips and context menus,** on the popover.
+5. **Text input** (`text-input`): editing, selection, IME, clipboard.
+6. **Lists, trees and tables,** virtualized.
+7. **Developer tools** (`devtools`), from the first stable core onwards:
+   they pay for themselves while building everything else.
+8. **Multiple windows,** then **docking:** a layout of splits and tabs,
+   with drag and drop and drop-zone previews; tear-off panels become
+   windows.
+9. **Custom title bars:** the window without the OS frame, with drag and
+   resize regions. Per platform: Windows 11's snap-layout menu on the
+   maximise button needs Windows' own hit testing (`WM_NCHITTEST`), which
+   winit doesn't expose; Wayland asks for client-side decorations
+   differently.
+10. **Images** (loading and decoding for `Image` nodes), **drag and drop
+    with the OS,** **commands** (shortcut maps, a command palette,
+    application undo and redo), **right-to-left layout** and
+    **internationalisation.**
+11. **The DSL.**
+
+With these, `scenery_ui` is a full-featured toolkit; the MVP is its core
+and the editor's widgets.
 
 ## Open questions
 
