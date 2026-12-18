@@ -264,36 +264,35 @@ belongs to the signal instance, so they supply a runtime property directly.
 
 ### Scene-free text parts
 
-Recommended API for fixed starting content, tested in a temporary facade prototype.
+Phase 4C targets this API for fixed initial content.
 
 ```rust,ignore
-let (title, parts) = scene.add(Text::new("Make words move.").font_size(72.).with_parts());
-let letters = parts.letters();
-let words = parts.words();
+let (title, letters, words) = scene.add(
+    Text::new("Make words move.").font_size(72.).with_letters().with_words(),
+);
 let emphasis = title.select("move");
 ```
 
-Use an insertion adapter returning a normal handle and a `TextParts` value
-that holds the ID and shares the initial `Arc<str>`. This keeps scene
-indexing, parenting, generic presets and component fields working directly.
-A wrapper with `Deref` worked for method calls but would require explicit
-access to the underlying handle in generic code. The prototype measured
-8 bytes for the handle and 24 for the parts value on the tested 64-bit build.
-These are observations, not public size guarantees.
+Each request adds one collection to the output tuple in call order.
+Use the existing insertion path and keep the ordinary title handle. Split
+only requested collections during insertion. Reject a bound content input
+with a caller diagnostic because the builder's stored string can be stale.
+The earlier temporary prototype retained a source snapshot. This design
+instead borrows the initial string only while segmenting it.
 
-Split only on request using the existing Unicode segmentation rules. Return
-ordinary vectors for indexing, reverse iteration and reuse. Replace the
-scene-taking split methods. Reject a bound content input at insertion with
-a caller diagnostic. The builder's stored string can be stale or empty when
-a binding supplies content. Parts describe the fixed initial source only.
+Use Unicode grapheme and word boundaries. Skip whitespace-only graphemes
+and preserve the existing word rules. Share byte-range iterators with
+`scenery_text` so bulk segmentation avoids constructing a temporary
+`TextRange` and cloning the source Arc for every item. Store the text ID
+and byte range inline with the query location. Return contiguous collections
+supporting indexing and reverse iteration. Collect in one pass per requested
+split and check whether shrinking to boxed slices pays for any reallocation.
 
-Keep selection paint registration lazy. A temporary renderer test confirmed
-that an unused registered range can mask later parent fill changes. In the
-facade prototype, collecting 1,000 letters and animating one produced one
-engine selection, as with the scene-taking API. Avoid a heap query per
-letter by storing known ranges inline, retaining the diagnostic location.
-Compare allocation counts and animation size before adopting that storage
-change. Share the resolved range identity with literal selectors.
+Keep registration lazy. A renderer probe showed that an unused registered
+selection can mask later parent fill changes. Resolve equivalent literal and
+range queries to the same selection. Test that animating one out of 1,000
+letters registers one selection. Keep the existing binding decision from 4B.
+Byte offsets alone do not identify a writable presentation slot.
 
 Retain math's explicit groups, visible term matching and per-edit state.
 Splitting raw LaTeX into graphemes would expose control sequences. A facade

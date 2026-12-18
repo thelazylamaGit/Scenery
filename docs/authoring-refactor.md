@@ -143,7 +143,15 @@ cargo fmt -- --check
 - [x] Investigate [deferred bindings](authoring-extensions.md#deferred-bindings).
   The separate callback API was removed. Only revisit this when deferred
   fields can use ordinary `.map()` and `scene.bind(...)` without introducing
-  extra work for direct targets. Proceed to 5A.
+  extra work for direct targets. Proceed to 4C.
+
+### 4C. Split fixed text during insertion
+
+- [ ] Implement [scene-free text parts](authoring-extensions.md#scene-free-text-parts)
+  with the existing field accessors. Verify single and combined requests,
+  Unicode ranges, duplicate words, lazy registration and backward seeks.
+- [ ] Migrate examples and callers. Check allocation counts and handle sizes
+  on long text. Carry the resulting accessors into 5B.
 
 ### 5A. Align stroke names
 
@@ -166,8 +174,6 @@ cargo fmt -- --check
 - [ ] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
   against direct object setters in `canvas_components.rs`. Keep `map_root`
   and the four forwarding defaults. Only the root owns the bindings.
-- [ ] Add [scene-free text parts](authoring-extensions.md#scene-free-text-parts)
-  for fixed text, preserving lazy registration and math group identity.
 - [ ] Migrate the remaining batches in the design inventory. Fold selection
   declarations and edit fields into the same machinery. Delete `object!`,
   `selection_fields!` and dead helpers. Keep the declaration surface small.
