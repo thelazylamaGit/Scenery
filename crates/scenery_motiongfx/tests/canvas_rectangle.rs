@@ -96,3 +96,48 @@ fn children_hang_off_the_anchor_point() {
     assert_eq!(origin, Point::new(100.0, 0.0));
     assert_eq!(compiled[label.position()], Point::new(0.0, -10.0));
 }
+
+#[test]
+fn nested_setters_replace_only_the_exact_binding() {
+    use scenery_motiongfx::canvas::Line;
+    let mut scene = Scene::new();
+    let size = signal(Size::new(21., 32.));
+    let x = signal(4.);
+    let y = signal(8.);
+    let rect = scene.add(
+        Rectangle::new(1., 2.)
+            .size(&size)
+            .width(9.)
+            .radius(2.)
+            .top_left_radius(&x)
+            .top_left_radius(5.),
+    );
+    let line = scene.add(
+        Line::new(Point::ZERO, Point::ZERO).start_x(&x).start_y(&y),
+    );
+    let other =
+        scene.add(Rectangle::new(1., 2.).width(&x).size((10., 12.)));
+    let mut compiled = scene.compile([x.to(7.).over(ms(100))]);
+    for (time, value) in [(100, 7.), (0, 4.)] {
+        compiled.sample(ms(time));
+        assert_eq!(compiled[rect.size()], Size::new(21., 32.));
+        assert_eq!(compiled[rect.top_left_radius()], 5.);
+        assert_eq!(compiled[rect.bottom_right_radius()], 2.);
+        assert_eq!(compiled[line.start()], Point::new(value, 8.));
+        assert_eq!(compiled[other.size()], Size::new(value, 12.));
+    }
+}
+
+#[test]
+fn nested_setters_reject_competing_size_bindings() {
+    let mut scene = Scene::new();
+    let size = signal(Size::new(21., 32.));
+    let width = signal(4.);
+    scene.add(Rectangle::new(1., 2.).size(&size).width(&width));
+    assert!(matches!(
+        scene.try_compile([]),
+        Err(CompileError::Binding(
+            scenery_motiongfx::BindingError::ConflictingWriters(_)
+        ))
+    ));
+}

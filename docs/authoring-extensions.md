@@ -80,7 +80,7 @@ List built-in canvas capabilities as `impl` entries before object-specific
 fields. Each entry requests a trait implementation. Order has no effect.
 The independent handle form is available through `scenery::properties`.
 
-The following is the intended syntax for the pilot. It is not shipped.
+The private canvas adapter uses this form for Rectangle.
 
 ```rust,ignore
 impl Node2d for Rectangle {
@@ -120,7 +120,7 @@ This avoids reopening the module or running separate capability passes.
 | `Strokable` | Inline. Emit `stroke_color`, `stroke_width`, their associations and the combined builder. |
 | `LineCaps`, `LineJoins` | Inline. Each emits its own discrete field and requires `Strokable`. |
 | `GradientFillable` | Shared node storage keyed by node ID. Emit an empty opt-in requiring `Fillable`. |
-| `Shadowable` | Shared node storage with indexed shadows. Rename `Shadowed` and emit an empty opt-in. |
+| `Shadowable` | Shared node storage with indexed shadows. Emit an empty opt-in. |
 
 Inline rules invoke the same field generator as local declarations. Shared
 storage rules reuse generic methods and existing descriptors. No inference
@@ -155,13 +155,9 @@ able to use the explicit form on a local handle without depending on canvas.
 
 ### Declaration generation and component placement
 
-Today `object!` calls `markers!` for descriptors and adds canvas getters,
-setters and trait implementations. `selection_fields!` also calls `markers!`.
-In phase 3 keep all three working with the new field contract. In phase 5B
-`properties!` replaces both higher-level declarations. Factor marker generation
-into one internal expansion used by that macro and by descriptor-only cases
-such as FLIP bookkeeping. Retire the standalone `markers!` spelling once
-those callers migrate. Never generate a builder just to obtain a marker.
+The nine canvas declarations use the private `properties!` adapter.
+It shares the public macro's field expansion. Selection and descriptor-only
+callers still use `markers!`. Migrate those separately. Never generate a builder just to obtain a marker.
 
 [Component](../crates/scenery_motiongfx/src/canvas/component.rs) owns no
 second set of placement fields. Its four default methods call `map_root`
@@ -189,24 +185,25 @@ private expansion helpers where necessary. Generate each method once.
 | Generic fill and stroke access | Remove the overlapping generic inherent getters on `Handle<T>`. Express generic access through traits on handles, forwarding to the generated concrete getters. |
 | Stroke builder | Keep `stroke(color, width)` as a helper composing `stroke_color(color).stroke_width(width)`. Both inputs remain independently reactive on nodes. Keep cap and join discrete. |
 | Gradient, shadow | Keep separate node storage and opt-in implementations. Test gradient clearing and indexed shadows. Neither is an ordinary field of the shape. |
-| `Transformable`, `Filled` | Keep public behaviour and defaults. Forward through the declared accessors without new supertraits. Retain node opacity outside `Transform`. |
+| `Transformable`, `Fillable` | Keep public behaviour and defaults. Forward through the declared accessors without new supertraits. Retain node opacity outside `Transform`. |
 | `selection_fields!`, edit accessors | Reuse descriptor generation. Query registration and per-edit side lookup stay in their adapters. Keep the paths rooted in `TextSelection` and `Appearance` respectively. |
 | `controls!`, engine kind tables | Retain specialised equation controls and engine dispatch. Neither declares ordinary properties. |
 
 ### Uniform access and the breaking changes
 
 The macro owns the inherent getter. Implement shared operations on the
-receiver that exposes the property. Use the existing `Filled<M>` contract
-for generic colour animations on handles and selections. Give stroke the
-same receiver-based treatment. Use associated output types where generic
-consumers need mapping or binding. Forward explicitly with `Handle::<Circle>::fill(*self)`
+receiver that exposes the property. One `Fillable<M>` replaces the old marker trait and
+`Filled<M>`. Handles, text selections and downstream components can all
+provide an animatable fill. A generic binding additionally needs a readable
+source and a concrete destination target. See `tests/extensions.rs` for
+both cases. Stroke follows the same receiver convention. Forward explicitly with `Handle::<Circle>::fill(*self)`
 to avoid recursion. Avoid a second trait exposing the same method to the
 same receiver. Test direct access without importing a trait and generic
 access through the facade. A downstream field named `fill` gets no special
 behaviour from its spelling.
 
 Phase 5A renamed the seven engine colour fields and the handle getter to
-`stroke_color`. The `Strokable` marker is now `StrokeColor`. Node builders
+`stroke_color`. `Strokable<M>` exposes both stroke targets. Node builders
 compose the two setters in `stroke(color, width)`. Grid and line series
 retain their combined builders. A circle starts with a
 transparent stroke of width zero, a line with white of width one. Colour
@@ -228,9 +225,7 @@ Enable `width` and `height` on rectangle builders and `start_x`, `start_y`,
 
 ### Migration inventory
 
-The nine current `object!` callers fall into these batches. Ship each batch
-with its tests. Keep the old macro private only during migration and delete
-it and unused helpers with the last caller.
+All nine canvas declarations have migrated. The old `object!` macro is gone.
 
 | Batch | Cases to protect |
 | --- | --- |

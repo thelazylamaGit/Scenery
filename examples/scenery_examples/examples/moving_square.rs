@@ -7,7 +7,7 @@ use scenery_motiongfx::canvas::{
     CompiledScene, Rectangle, Scene,
     colors::{BLUE, ORANGE},
 };
-use scenery_motiongfx::canvas::{Filled, Transformable};
+use scenery_motiongfx::canvas::{Fillable, Transformable};
 
 fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();

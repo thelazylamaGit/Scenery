@@ -20,8 +20,11 @@ impl Chevron {
     }
 }
 
-// Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Chevron, ChevronKind [stroke, stroke_options];
-    set size: f64 => new(size);
-    set angle: f64 => new(angle);
-);
+super::fields::properties!(Chevron {
+    impl Strokable;
+    impl LineCaps;
+    impl LineJoins;
+
+    size: f64,
+    angle: f64,
+});

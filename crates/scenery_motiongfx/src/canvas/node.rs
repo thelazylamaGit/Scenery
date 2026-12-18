@@ -8,7 +8,7 @@ use super::{
     Transform,
 };
 use crate::Animate;
-use crate::{Animation, Field, Input, Target, World, WorldObject};
+use crate::{Animation, Input, Target, World, WorldObject};
 use scenery_2d::{Id, Kind, NodeId};
 
 /// Every kind's objects, stored in the 2D world under their kind's IDs.
@@ -90,13 +90,29 @@ pub(crate) type GradientFill = Option<Arc<Gradient>>;
 pub(crate) type GradientTarget =
     Target<NodeId, fields::gradient::Marker>;
 
-impl<T: Node2d, M: Model2d> Object<T, M> {
-    /// The `gradient` setter of filled kinds. The world stores gradients
-    /// apart from the kind, so it is written when the object is added.
-    pub(crate) fn fill_gradient(
+/// A filled handle with a gradient stored separately on its node.
+pub trait GradientFillable: Fillable {}
+
+impl<T: Node2d> Handle<T>
+where
+    Self: GradientFillable,
+{
+    /// The gradient overriding this object's solid colour.
+    pub fn gradient(self) -> GradientTarget {
+        Target::new(self.id.into())
+    }
+}
+
+impl<T: Node2d, M: Model2d> Object<T, M>
+where
+    Handle<T>: GradientFillable,
+{
+    /// Fill with a gradient in local coordinates, a source, or `None` to clear it.
+    pub fn gradient(
         mut self,
-        gradient: Input<M, GradientFill>,
+        gradient: impl Into<Input<M, GradientFill>>,
     ) -> Self {
+        let gradient = gradient.into();
         let field = motiongfx::path!(GradientFill).field.untyped();
         self.on_insert(field, move |scene, handle| {
             let id = NodeId::from(handle.id);
@@ -373,32 +389,12 @@ pub(crate) use transformable;
 
 transformable!(copy [T: Node2d] Handle<T>);
 
-/// A field of node `T`'s kind.
-type KindField<T, F> = Target<Id<<T as Node2d>::Kind>, F>;
-
-/// Objects with a fill colour: closed shapes and text. Their handles have
-/// `fill()`, and `fill_to(..)` and `set_fill(..)` from [`Filled`].
-pub trait Fillable: Node2d {
-    /// Marker for the fill field.
-    type Fill: Field<State = Self::Kind, Value = Color>;
-}
-
-/// Methods of every [`Fillable`] object's handle.
-impl<T: Fillable> Handle<T> {
+/// A handle, selection or component with an animatable fill colour.
+pub trait Fillable<M: 'static = scenery_2d::World> {
+    /// Concrete colour target exposed by this receiver.
+    type Fill: Animate<M, Value = Color>;
     /// The fill colour.
-    pub fn fill(self) -> KindField<T, T::Fill> {
-        Target::new(self.id)
-    }
-}
-
-/// What objects and text selections with a fill colour share: the fill,
-/// and the changes built from it. Implemented by the [`Handle`] of every
-/// [`Fillable`] object and by
-/// [`TextSelectionHandle`](super::TextSelectionHandle). In the canvas
-/// prelude.
-pub trait Filled<M: Model2d> {
-    /// The fill colour.
-    fn fill(&self) -> impl Animate<M, Value = Color>;
+    fn fill(&self) -> Self::Fill;
 
     /// Animate the fill colour to `color`.
     #[track_caller]
@@ -412,29 +408,30 @@ pub trait Filled<M: Model2d> {
     }
 }
 
-impl<T: Fillable, M: Model2d> Filled<M> for Handle<T> {
-    fn fill(&self) -> impl Animate<M, Value = Color> {
-        Self::fill(*self)
-    }
-}
-
-/// Objects with an outline: shapes, lines, paths and text. Their handles
-/// have `stroke_color()` and `stroke_width()`.
-pub trait Strokable: Node2d {
-    /// Marker for the stroke colour field.
-    type StrokeColor: Field<State = Self::Kind, Value = Color>;
-    /// Marker for the stroke width field.
-    type StrokeWidth: Field<State = Self::Kind, Value = f64>;
-}
-
-/// Methods of every [`Strokable`] object's handle.
-impl<T: Strokable> Handle<T> {
+/// A receiver with independently animatable stroke colour and width.
+pub trait Strokable<M: 'static = scenery_2d::World> {
+    /// The colour target.
+    type StrokeColor: Animate<M, Value = Color>;
+    /// The width target.
+    type StrokeWidth: Animate<M, Value = f64>;
     /// The outline colour.
-    pub fn stroke_color(self) -> KindField<T, T::StrokeColor> {
-        Target::new(self.id)
-    }
-    /// The outline width in canvas units.
-    pub fn stroke_width(self) -> KindField<T, T::StrokeWidth> {
-        Target::new(self.id)
-    }
+    fn stroke_color(&self) -> Self::StrokeColor;
+    /// The outline width.
+    fn stroke_width(&self) -> Self::StrokeWidth;
+}
+
+/// A stroke with configurable ends.
+pub trait LineCaps<M: 'static = scenery_2d::World>:
+    Strokable<M>
+{
+    /// How open stroke ends and dash ends are drawn.
+    fn line_cap(&self) -> impl Animate<M, Value = super::Cap>;
+}
+
+/// A stroke with configurable corners.
+pub trait LineJoins<M: 'static = scenery_2d::World>:
+    Strokable<M>
+{
+    /// How connected segments meet.
+    fn line_join(&self) -> impl Animate<M, Value = super::Join>;
 }

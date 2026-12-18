@@ -48,19 +48,26 @@ impl<M: 'static> From<f64> for Input<M, FontWeight> {
     }
 }
 
-// Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Text, TextKind [fill, stroke];
-    set content: Arc<str> => discrete(content);
-    set font_size: f64 => new(layout.size);
-    set font_family: Arc<str> => discrete(layout.family);
-    set font_weight: FontWeight => new(layout.weight);
-    set font_style: FontStyle => discrete(layout.style);
-    set line_height: f64 => new(layout.line_height);
-    set letter_spacing: f64 => new(layout.letter_spacing);
-    set tabular_numbers: bool => discrete(layout.tabular_numbers);
-    set wrap_width: f64 => new(layout.wrap_width);
-    set align: TextAlign => discrete(layout.align);
-);
+super::fields::properties!(Text {
+    impl Fillable;
+    impl Strokable;
+
+    #[discrete]
+    content: Arc<str>,
+    font_size: f64 => layout.size,
+    #[discrete]
+    font_family: Arc<str> => layout.family,
+    font_weight: FontWeight => layout.weight,
+    #[discrete]
+    font_style: FontStyle => layout.style,
+    line_height: f64 => layout.line_height,
+    letter_spacing: f64 => layout.letter_spacing,
+    #[discrete]
+    tabular_numbers: bool => layout.tabular_numbers,
+    wrap_width: f64 => layout.wrap_width,
+    #[discrete]
+    align: TextAlign => layout.align,
+});
 
 super::style::partial_style!(Text, TextStyle;
     font_size: f64, fill: Color, opacity: f64, align: TextAlign,
@@ -82,8 +89,9 @@ impl Handle<Text> {
 
 // Moving, fading and colouring the selection like an object.
 super::node::transformable!(ref [] TextSelectionHandle);
-impl<M: Model2d> super::Filled<M> for TextSelectionHandle {
-    fn fill(&self) -> impl Animate<M, Value = Color> {
+impl<M: Model2d> super::Fillable<M> for TextSelectionHandle {
+    type Fill = DeferredTarget<Self, selection_fields::fill::Marker>;
+    fn fill(&self) -> Self::Fill {
         Self::fill(self)
     }
 }

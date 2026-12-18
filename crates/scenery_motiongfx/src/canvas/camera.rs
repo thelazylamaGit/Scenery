@@ -44,4 +44,4 @@ impl Camera {
 }
 
 // No fields of its own: a camera's transform is every node's.
-super::fields::object!(Camera, CameraKind;);
+super::fields::properties!(Camera {});

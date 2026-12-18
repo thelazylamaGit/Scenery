@@ -22,9 +22,11 @@ impl Node2d for Math {
     type Kind = TextKind;
 }
 
-super::fields::object!(Math, TextKind [fill];
-    set font_size: f64 => new(layout.size);
-);
+super::fields::properties!(Math {
+    impl Fillable;
+
+    font_size: f64 => layout.size,
+});
 
 impl Math {
     /// Typeset one expression, optionally given as an array of groups.

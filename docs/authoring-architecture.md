@@ -166,8 +166,8 @@ methods, so authoring stays free of graphics types.
    generate named markers and concrete target getters. The macro expands
    into the same `Field` contract as handwritten markers.
    Canvas declarations live beside their owning objects (`circle.rs`, `line.rs`,
-   `text.rs`, etc.). The canvas `object!` macro in `fields.rs` delegates to
-   `markers!` in `node.rs`. Each marker defines a canonical path and associated
+   `text.rs`, etc.). The private canvas `properties!` adapter in `fields.rs`
+   shares descriptor generation with the public `properties!` macro. Each marker defines a canonical path and associated
    state, value and behaviour. Smooth fields select a MotionGfx marker through
    `DefaultInterpolation`. Discrete fields switch at the end of the change.
    Marker types describe field identity, not typestate transitions. `PhantomData`
@@ -409,9 +409,8 @@ renderers only draw it, and children added with `add_to` hang off the anchor poi
 It is on rectangles only: lines and paths have no box to take fractions of, so
 it is not part of `Transform`. Pivoting about an outside point uses a parent.
 
-Lines, paths, triangles, chevrons and rectangles expose typed `line_cap` (`Cap`)
-and `line_join` (`Join`)
-properties with round defaults, reactive inputs and discrete timeline changes.
+Lines, paths and chevrons expose `line_cap` (`Cap`). These shapes,
+triangles and rectangles expose `line_join` (`Join`). Both are properties with round defaults, reactive inputs and discrete timeline changes.
 These configure Kurbo stroke styles; they do not round filled geometry.
 Triangle `.radius(...)` rounds its actual filled/stroked boundary, independently
 of stroke joins. Open chevrons round their stroke with caps/joins and have no

@@ -41,7 +41,7 @@ impl Path {
     /// Grid lines `spacing` apart across `size`, counted from the origin
     /// corner, with a border: one path however many lines, so a dense
     /// grid costs one object. For a grid matching plotted values, see
-    /// [`Axes::grid`](super::Axes::grid).
+    /// [`Axes::grid`](crate::canvas::Axes::grid).
     ///
     /// # Panics
     ///
@@ -126,18 +126,25 @@ fn quadratic(start: Point, control: Point, end: Point) -> BezPath {
     geometry
 }
 
-// Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Path, PathKind [fill, gradient, stroke, stroke_options];
+super::fields::properties!(Path {
+    impl Fillable;
+    impl GradientFillable;
+    impl Strokable;
+    impl LineCaps;
+    impl LineJoins;
+
     /// Set where the visible part starts, from 0 (the path's start) to 1
     /// (its end): fixed, or a source to follow.
-    set start: f64 => new(start);
+    start: f64,
     /// Set where the visible part ends, from 0 (the path's start) to 1
     /// (its end, the default): fixed, or a source to follow.
-    set end: f64 => new(end);
+    end: f64,
     /// Set how `start` and `end` measure progress along the path: each
     /// segment an equal share (the default), distance along it, or
-    /// horizontal position. [`Axes`](super::Axes) plots and data lines
+    /// horizontal position. [`Axes`](crate::canvas::Axes) plots and data lines
     /// use [`Trim::X`], so their drawn end keeps pace with x.
-    set trim_by: Trim => discrete(trim_by);
-    set geometry: Arc<BezPath> => discrete(geometry);
-);
+    #[discrete]
+    trim_by: Trim,
+    #[discrete]
+    geometry: Arc<BezPath>,
+});

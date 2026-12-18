@@ -402,7 +402,7 @@ fn card(fill: Color) -> Object<Rectangle> {
 }
 
 // Inline: flat methods, from a `Layoutable` capability trait (as
-// `Fillable` and `Shadowed` give fill and shadows), writing into the
+// `Fillable` and `Shadowable` give fill and shadows), writing into the
 // node's layout.
 let group = scene.add(Group::new().flex_row().gap(20.0).padding(20.0));
 

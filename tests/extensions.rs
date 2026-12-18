@@ -22,6 +22,32 @@ fn badge(label: &'static str) -> impl Component<Output = Badge> {
     })
 }
 
+impl<M: Model2d> Fillable<M> for Badge {
+    type Fill = <Handle<Circle> as Fillable<M>>::Fill;
+    fn fill(&self) -> Self::Fill {
+        self.dot.fill()
+    }
+}
+
+#[test]
+fn one_preset_colours_components_nodes_and_selections() {
+    fn highlight(target: &impl Fillable) -> Animation {
+        target.set_fill(YELLOW)
+    }
+    let mut scene = Scene::new();
+    let badge = scene.add(badge("Go"));
+    let card = scene.add(Rectangle::new(30., 10.));
+    let mut movie = scene.compile([all([
+        highlight(&badge),
+        highlight(&card),
+        highlight(&badge.label.select("Go")),
+    ])]);
+    movie.sample(ms(0));
+    assert_eq!(movie[badge.dot.fill()], YELLOW);
+    assert_eq!(movie[card.fill()], YELLOW);
+    assert_eq!(movie[badge.label].selections()[0].fill, YELLOW);
+}
+
 trait Pop {
     fn pop(self) -> Animation;
 }
@@ -93,11 +119,22 @@ fn stroke_color_preserves_width_and_matches_the_shorthand() {
     );
 }
 
-fn match_outline<F: Fillable, S: Strokable>(
-    scene: &mut Scene,
+fn match_outline<M: Model2d, F: Node2d, S: Node2d, C, W>(
+    scene: &mut authoring::Scene<M>,
     swatch: Handle<F>,
     shape: Handle<S>,
-) {
+) where
+    Handle<F>: Fillable<M>,
+    <Handle<F> as Fillable<M>>::Fill:
+        authoring::Source<World<M>, Value = Color>,
+    Handle<S>: Strokable<
+            M,
+            StrokeColor = scenery::canvas::fields::KindField<S, C>,
+            StrokeWidth = scenery::canvas::fields::KindField<S, W>,
+        >,
+    C: Field<State = S::Kind, Value = Color>,
+    W: Field<State = S::Kind, Value = f64>,
+{
     scene.bind(
         shape.stroke_color(),
         swatch.fill(),

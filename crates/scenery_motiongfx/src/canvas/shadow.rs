@@ -12,7 +12,7 @@ use crate::{Input, Target, World, WorldObject};
 /// Objects that cast box shadows: rectangles and circles. Give them a list
 /// with [`shadow`](Object::shadow), and animate each by its index,
 /// whole or one value at a time: `card.shadow(0).blur().to(24.0)`.
-pub trait Shadowed: Node2d {}
+pub trait Shadowable: Node2d {}
 
 /// One of an object's box shadows: the subject a shadow target animates,
 /// as [`Handle::shadow`] makes it. The object's list is set when it's
@@ -33,7 +33,7 @@ pub type ShadowField<F> = Target<ShadowId, F>;
 /// One of an object's shadows, whole, as [`Handle::shadow`] returns it.
 pub type ShadowTarget = ShadowField<fields::shadow::Marker>;
 
-impl<T: Shadowed, M: Model2d> Object<T, M> {
+impl<T: Shadowable, M: Model2d> Object<T, M> {
     /// Cast `shadows`, CSS's `box-shadow` list: each one the object's shape
     /// offset, grown by its spread and blurred, outside the object or,
     /// [`inset`](Shadow::inset), inside it, over its fill and under its
@@ -106,8 +106,8 @@ fn shadow_index(index: usize) -> u32 {
     u32::try_from(index).expect("a shadow index fits in a u32")
 }
 
-/// Methods of every [`Shadowed`] object's handle.
-impl<T: Shadowed> Handle<T> {
+/// Methods of every [`Shadowable`] object's handle.
+impl<T: Shadowable> Handle<T> {
     /// The shadow at `index` in the object's list, to animate whole
     /// (`.to(..)`, every value interpolating) or for other objects to
     /// follow; its values are its [`offset`](ShadowTarget::offset),
@@ -228,7 +228,7 @@ impl Interpolation<super::CanvasInterp> for Shadow {
     }
 }
 
-/// The animatable fields of each of a [`Shadowed`] object's shadows.
+/// The animatable fields of each of a [`Shadowable`] object's shadows.
 pub mod fields {
     use super::{Color, Shadow, Vec2};
     crate::canvas::node::markers!(Shadow;

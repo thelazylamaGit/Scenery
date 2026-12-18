@@ -60,7 +60,7 @@ pub use scenery_2d::{
 ///
 /// ```
 /// use motiongfx::prelude::ms;
-/// use scenery_motiongfx::canvas::{Circle, Filled, Scene, colors};
+/// use scenery_motiongfx::canvas::{Circle, Fillable, Scene, colors};
 /// use scenery_motiongfx::Animate;
 ///
 /// let mut scene = Scene::new();
@@ -192,14 +192,17 @@ pub use line_chart::{
     ChartAxis, ChartFollowError, Follow, IntoLineSeries, LineChart,
     LineChartHandle, LineSeries, LineSeriesHandle, SeriesTip,
 };
-pub use node::{Fillable, Filled, Strokable, Transformable};
+pub use node::{
+    Fillable, GradientFillable, LineCaps, LineJoins, Strokable,
+    Transformable,
+};
 pub use object::{Object, Spawn};
 pub use paint::{PaintedScene, Painter};
 pub use path::Path;
 pub use rectangle::Rectangle;
 #[cfg(feature = "layout")]
 pub use scenery_2d::{Align, Direction, Justify, Layout};
-pub use shadow::{ShadowField, ShadowId, ShadowTarget, Shadowed};
+pub use shadow::{ShadowField, ShadowId, ShadowTarget, Shadowable};
 pub use style::ApplyStyle;
 pub use text::{
     SelectionId, SelectionTargetError, SplitText, Text,
@@ -213,12 +216,13 @@ pub mod prelude {
     pub use super::{Align, Insets, Justify, Layout, Layoutable};
     pub use super::{
         Animation, BezPath, Camera, Cap, ChartAxis, Chevron, Circle,
-        Color, CompiledScene, Component, Feather, Fillable, Filled,
-        FontStyle, FontWeight, Gradient, Group, Handle, Join, Legend,
-        Line, LineChart, LineSeries, Mask, Model2d, Node2d, Path,
-        Point, Rect, Rectangle, RoundedRectRadii, Scene, Shadow,
-        Shadowed, Size, Strokable, Text, TextAlign, TextStyle, Tip,
-        Transformable, Triangle, Trim, Vec2, component,
+        Color, CompiledScene, Component, Feather, Fillable,
+        FontStyle, FontWeight, Gradient, GradientFillable, Group,
+        Handle, Join, Legend, Line, LineCaps, LineChart, LineJoins,
+        LineSeries, Mask, Model2d, Node2d, Path, Point, Rect,
+        Rectangle, RoundedRectRadii, Scene, Shadow, Shadowable, Size,
+        Strokable, Text, TextAlign, TextStyle, Tip, Transformable,
+        Triangle, Trim, Vec2, component,
     };
     #[cfg(feature = "math")]
     pub use super::{

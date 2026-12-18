@@ -307,7 +307,7 @@ fn rectangle_with(
     let stroke = styled(
         rectangle.stroke_color,
         rectangle.stroke_width,
-        rectangle.line_cap,
+        Cap::Round,
         rectangle.line_join,
         opacity,
     );
@@ -465,7 +465,7 @@ pub(super) fn triangle(
     let stroke = styled(
         triangle.stroke_color,
         triangle.stroke_width,
-        triangle.line_cap,
+        Cap::Round,
         triangle.line_join,
         opacity,
     );

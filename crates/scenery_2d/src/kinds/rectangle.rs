@@ -1,6 +1,6 @@
 //! [`Rectangle`]: rectangles, optionally with rounded corners.
 
-use kurbo::{Cap, Join, Rect, RoundedRectRadii, Size, Vec2};
+use kurbo::{Join, Rect, RoundedRectRadii, Size, Vec2};
 use peniko::Color;
 
 /// A rectangle, placed by its node's transform at its
@@ -20,8 +20,6 @@ pub struct Rectangle {
     pub stroke_color: Color,
     /// Outline width in canvas units.
     pub stroke_width: f64,
-    /// How stroke ends and dash ends are drawn.
-    pub line_cap: Cap,
     /// How stroke corners are drawn.
     pub line_join: Join,
     /// Corner radii in canvas units, named as seen (top is up), in CSS's
@@ -39,7 +37,6 @@ impl Default for Rectangle {
             fill: Color::WHITE,
             stroke_color: Color::TRANSPARENT,
             stroke_width: 0.0,
-            line_cap: Cap::Round,
             line_join: Join::Round,
             radii: RoundedRectRadii::from_single_radius(0.0),
         }

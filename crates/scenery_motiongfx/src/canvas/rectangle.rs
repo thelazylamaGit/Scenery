@@ -34,25 +34,30 @@ impl Rectangle {
     }
 }
 
-// Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Rectangle, RectangleKind [fill, gradient, shadow, stroke, stroke_options];
-    set size: Size => new(size);
-    get width: f64 => new(size.width);
-    get height: f64 => new(size.height);
+super::fields::properties!(Rectangle {
+    impl Fillable;
+    impl GradientFillable;
+    impl Shadowable;
+    impl Strokable;
+    impl LineJoins;
+
+    size: Size,
+    width: f64 => size.width,
+    height: f64 => size.height,
     /// Set the anchor: the point of the rectangle its position marks and
     /// it turns and scales about, as a fraction of its half-size, such as
-    /// [`anchor::BOTTOM`](super::anchor::BOTTOM); or a signal, computed
+    /// [`anchor::BOTTOM`](crate::canvas::anchor::BOTTOM); or a signal, computed
     /// value or property for it to follow. Children hang off this point.
-    set anchor: Vec2 => new(anchor);
+    anchor: Vec2,
     /// Round the corners: one radius for all four, a `(top_left,
     /// top_right, bottom_right, bottom_left)` tuple as seen on screen, or
     /// a source to follow. Radii too large for the rectangle shrink
     /// together, as CSS's `border-radius` does. Animate them with
     /// `rect.radius()`, or one corner with its own, such as
     /// `rect.top_left_radius()`.
-    set radius: RoundedRectRadii => new(radii);
-    get top_left_radius: f64 => new(radii.top_left);
-    get top_right_radius: f64 => new(radii.top_right);
-    get bottom_right_radius: f64 => new(radii.bottom_right);
-    get bottom_left_radius: f64 => new(radii.bottom_left);
-);
+    radius: RoundedRectRadii => radii,
+    top_left_radius: f64 => radii.top_left,
+    top_right_radius: f64 => radii.top_right,
+    bottom_right_radius: f64 => radii.bottom_right,
+    bottom_left_radius: f64 => radii.bottom_left,
+});

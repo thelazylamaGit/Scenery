@@ -20,168 +20,118 @@ pub use super::text::fields as text;
 pub use super::text::selection_fields as text_selection;
 pub use super::triangle::fields as triangle;
 
-// Declares every animatable field of one node object, once. `$kind` is a
-// plain name for the object's `scenery_2d` kind; each entry is
-//
-//     set radius: f64 => new(radius);
-//
-// with the field's path within the kind. `set` also generates a builder
-// setter (`Circle::new(..).radius(..)`); `get` only the field and its
-// handle getter, for fields set through another setter, such as `width`
-// through `size`. Doc comments on a `set` entry replace the setter's
-// default docs. `new` fields interpolate; `discrete` ones jump.
-//
-// The optional `[..]` lists the fields the kind shares with others, which
-// generic code reaches through traits: `fill` (`Fillable`), `gradient`,
-// `stroke` (`Strokable`, and the setter `.stroke(color, width)`) and
-// `stroke_options` (`line_cap` and `line_join`) and `shadow`
-// (`Shadowed`). Each adds its fields,
-// setters and trait impl, so a kind can't have one without the others.
-//
-// It also gives the kind's handle a getter for each field of its own.
-macro_rules! object {
-    ($marker:ident, $kind:ident $([$($shared:ident),* $(,)?])?;
-        $($(#[$attr:meta])* $set:ident $name:ident: $value:ty => $method:ident($($path:tt)+);)*) => {
-        #[doc = concat!("The animatable fields of [`", stringify!($marker), "`]s.")]
+// Collect leading opt-ins before parsing the field list. One module owns
+// all markers, including fields supplied by capabilities.
+macro_rules! properties {
+    ($node:ident { $($body:tt)* }) => {
+        $crate::canvas::fields::properties!(@node $node [] $($body)*);
+    };
+    (@node $node:ident [$($caps:ident)*] impl $cap:ident; $($rest:tt)*) => {
+        $crate::canvas::fields::properties!(@node $node [$($caps)* $cap] $($rest)*);
+    };
+    (@node $node:ident [$($caps:ident)*] $($fields:tt)*) => {
+        #[doc = concat!("The animatable fields of `", stringify!($node), "`.")]
         pub mod fields {
-            #[allow(unused_imports, reason = "used by some fields only")]
+            #[allow(unused_imports)]
             use super::*;
-            $crate::canvas::node::markers!($kind;
-                $($name: $value => $method($kind.$($path)+);)*);
-            $($($crate::canvas::fields::shared!(@markers $shared $kind);)*)?
+            $($crate::canvas::fields::capability!($node, $caps);)*
+            $crate::canvas::fields::node_fields!($node; $($fields)*);
         }
-        $($crate::canvas::fields::setter!($set [$(#[$attr])*] $marker $name: $value => ($($path)+));)*
-        $($crate::canvas::fields::getter!($marker $kind $name: $value);)*
-        $($($crate::canvas::fields::shared!(@impls $shared $marker $kind);)*)?
     };
 }
-pub(crate) use object;
+pub(crate) use properties;
 
-// The fields of one shared group in `object!`'s `[..]`: `@markers` declares
-// them inside the kind's `fields` module, `@impls` adds the setters, the
-// trait impl and any getters no trait provides.
-macro_rules! shared {
-    (@markers fill $kind:ident) => {
-        $crate::canvas::node::markers!($kind;
-            fill: $crate::canvas::Color => new($kind.fill););
+macro_rules! node_fields {
+    ($node:ident; $(
+        $(#[$attr:ident $(= $doc:literal)? $(($strategy:ty))?])*
+        $name:ident: $value:ty $(=> $first:ident $(.$rest:ident)*)?
+    ),* $(,)?) => {
+        $(
+            $crate::canvas::fields::node_fields!(@path $node $name: $value,
+                [$($(#[doc = $doc])?)*]
+                [$(#[$attr $(= $doc)? $(($strategy))?])*] $($first $(.$rest)*)?);
+        )*
     };
-    (@impls fill $marker:ident $kind:ident) => {
-        $crate::canvas::fields::setter!(set [] $marker fill: $crate::canvas::Color => (fill));
-        impl $crate::canvas::Fillable for $marker {
-            type Fill = fields::fill::Marker;
+    (@path $node:ident $name:ident: $value:ty, $docs:tt $attrs:tt) => {
+        $crate::canvas::fields::node_fields!(@path $node $name: $value, $docs $attrs $name);
+    };
+    (@path $node:ident $name:ident: $value:ty, [$($docs:tt)*] $attrs:tt $($path:tt)+) => {
+        #[doc = concat!("The `", stringify!($name), "` field.")]
+        pub mod $name {
+            /// Identifies this field in a typed target.
+            #[derive(Debug)]
+            pub struct Marker;
         }
-    };
-    // Stored per node, so its marker is every node's.
-    (@markers gradient $kind:ident) => {};
-    (@impls gradient $marker:ident $kind:ident) => {
-        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$marker, M> {
-            /// Fill with a gradient instead of the fill colour: a
-            /// [`Gradient`](crate::canvas::Gradient), `None` for the colour
-            /// again, or a source to follow. Its points are in the object's
-            /// own canvas units, y up, with its position at the origin, so
-            /// it moves, turns and scales with the object.
-            pub fn gradient(
-                self,
-                gradient: impl Into<$crate::Input<M, Option<std::sync::Arc<$crate::canvas::Gradient>>>>,
-            ) -> Self {
-                self.fill_gradient(gradient.into())
-            }
-        }
-        impl $crate::canvas::Handle<$marker> {
-            /// The object's gradient, to set (`.set(..)`) or for other
-            /// objects to follow.
-            pub fn gradient(
-                self,
-            ) -> $crate::Target<
-                scenery_2d::NodeId,
-                $crate::canvas::fields::node::gradient::Marker,
-            > {
-                $crate::Target::new(self.id.into())
-            }
-        }
-    };
-    // Stored per node, with every shadowed kind's markers.
-    (@markers shadow $kind:ident) => {};
-    (@impls shadow $marker:ident $kind:ident) => {
-        impl $crate::canvas::Shadowed for $marker {}
-    };
-    (@markers stroke $kind:ident) => {
-        $crate::canvas::node::markers!($kind;
-            stroke_color: $crate::canvas::Color => new($kind.stroke_color);
-            stroke_width: f64 => new($kind.stroke_width););
-    };
-    (@impls stroke $marker:ident $kind:ident) => {
-        $crate::canvas::fields::setter!(set [] $marker stroke_color: $crate::canvas::Color => (stroke_color));
-        $crate::canvas::fields::setter!(set [] $marker stroke_width: f64 => (stroke_width));
-        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$marker, M> {
-            /// Set the outline colour and width (fixed values or sources).
-            pub fn stroke(
-                self,
-                color: impl Into<$crate::Input<M, $crate::canvas::Color>>,
-                width: impl Into<$crate::Input<M, f64>>,
-            ) -> Self {
-                self.stroke_color(color).stroke_width(width)
-            }
-        }
-        impl $crate::canvas::Strokable for $marker {
-            type StrokeColor = fields::stroke_color::Marker;
-            type StrokeWidth = fields::stroke_width::Marker;
-        }
-    };
-    (@markers stroke_options $kind:ident) => {
-        $crate::canvas::node::markers!($kind;
-            line_cap: $crate::canvas::Cap => discrete($kind.line_cap);
-            line_join: $crate::canvas::Join => discrete($kind.line_join););
-    };
-    (@impls stroke_options $marker:ident $kind:ident) => {
-        $crate::canvas::fields::setter!(set [
-            /// How open stroke ends and dash ends are drawn: butt, square
-            /// or round (the default). Closed outlines have no ends.
-        ] $marker line_cap: $crate::canvas::Cap => (line_cap));
-        $crate::canvas::fields::setter!(set [
-            /// How stroke corners are drawn: miter, bevel or round (the
-            /// default). The fill keeps its sharp corners.
-        ] $marker line_join: $crate::canvas::Join => (line_join));
-        $crate::canvas::fields::getter!($marker $kind line_cap: $crate::canvas::Cap);
-        $crate::canvas::fields::getter!($marker $kind line_join: $crate::canvas::Join);
-    };
-}
-pub(crate) use shared;
-
-// The handle getter for one field of `object!`.
-macro_rules! getter {
-    ($marker:ident $kind:ident $name:ident: $value:ty) => {
-        impl $crate::canvas::Handle<$marker> {
-            #[doc = concat!("The object's `", stringify!($name), "`, to animate (`.to(..)`) or for other objects to follow.")]
-            pub fn $name(
-                self,
-            ) -> $crate::Target<scenery_2d::Id<$kind>, fields::$name::Marker> {
+        $crate::properties!(@field $name::Marker, <$node as $crate::canvas::Node2d>::Kind,
+            $name: $value, $attrs $($path)+);
+        impl $crate::canvas::Handle<$node> {
+            #[doc = concat!("The object's `", stringify!($name), "` field.")]
+            pub fn $name(self) -> $crate::canvas::fields::KindField<$node, $name::Marker> {
                 $crate::Target::new(self.id)
             }
         }
-    };
-}
-pub(crate) use getter;
-
-// One builder setter for a `set` entry of `object!`; nothing for `get`.
-macro_rules! setter {
-    (get [$($attr:tt)*] $($rest:tt)*) => {};
-    (set [] $marker:ident $name:ident: $value:ty => ($($path:tt)+)) => {
-        $crate::canvas::fields::setter!(set [
-            #[doc = concat!("Set `", stringify!($name), "`: a fixed value, or a signal, computed value or property for it to follow.")]
-        ] $marker $name: $value => ($($path)+));
-    };
-    (set [$($attr:tt)+] $marker:ident $name:ident: $value:ty => ($($path:tt)+)) => {
-        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$marker, M> {
-            $($attr)+
+        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$node, M> {
+            #[doc = concat!("Set `", stringify!($name), "` from a value or source.")]
+            $($docs)*
             pub fn $name(self, value: impl Into<$crate::Input<M, $value>>) -> Self {
-                self.property(
-                    value,
-                    motiongfx::path!($crate::canvas::Spawn::<$marker>.kind.$($path)+),
-                    |handle| handle.$name().into(),
-                )
+                self.property(value,
+                    motiongfx::path!($crate::canvas::Spawn::<$node>.kind.$($path)+),
+                    |handle| handle.$name().into())
             }
         }
     };
 }
-pub(crate) use setter;
+pub(crate) use node_fields;
+
+/// A typed field stored directly on a node's kind.
+pub type KindField<T, F> =
+    crate::Target<scenery_2d::Id<<T as super::Node2d>::Kind>, F>;
+
+// Shared node storage needs only an opt-in. Inline storage uses the
+// same generator as local fields and forwards traits to concrete getters.
+macro_rules! capability {
+    ($node:ident, Shadowable) => { impl $crate::canvas::Shadowable for $node {} };
+    ($node:ident, GradientFillable) => {
+        impl $crate::canvas::GradientFillable for $crate::canvas::Handle<$node> {}
+    };
+    ($node:ident, Fillable) => {
+        $crate::canvas::fields::node_fields!($node; fill: $crate::canvas::Color);
+        impl<M: $crate::canvas::Model2d> $crate::canvas::Fillable<M> for $crate::canvas::Handle<$node> {
+            type Fill = $crate::canvas::fields::KindField<$node, fill::Marker>;
+            fn fill(&self) -> Self::Fill { Self::fill(*self) }
+        }
+    };
+    ($node:ident, Strokable) => {
+        $crate::canvas::fields::node_fields!($node;
+            stroke_color: $crate::canvas::Color, stroke_width: f64);
+        impl<M: $crate::canvas::Model2d> $crate::canvas::Strokable<M> for $crate::canvas::Handle<$node> {
+            type StrokeColor = $crate::canvas::fields::KindField<$node, stroke_color::Marker>;
+            type StrokeWidth = $crate::canvas::fields::KindField<$node, stroke_width::Marker>;
+            fn stroke_color(&self) -> Self::StrokeColor { Self::stroke_color(*self) }
+            fn stroke_width(&self) -> Self::StrokeWidth { Self::stroke_width(*self) }
+        }
+        impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$node, M> {
+            /// Set the outline colour and width from values or sources.
+            pub fn stroke(self, color: impl Into<$crate::Input<M, $crate::canvas::Color>>,
+                width: impl Into<$crate::Input<M, f64>>) -> Self {
+                self.stroke_color(color).stroke_width(width)
+            }
+        }
+    };
+    ($node:ident, LineCaps) => {
+        $crate::canvas::fields::node_fields!($node; #[discrete] line_cap: $crate::canvas::Cap);
+        impl<M: $crate::canvas::Model2d> $crate::canvas::LineCaps<M> for $crate::canvas::Handle<$node> {
+            fn line_cap(&self) -> impl $crate::Animate<M, Value = $crate::canvas::Cap> { Self::line_cap(*self) }
+        }
+    };
+    ($node:ident, LineJoins) => {
+        $crate::canvas::fields::node_fields!($node; #[discrete] line_join: $crate::canvas::Join);
+        impl<M: $crate::canvas::Model2d> $crate::canvas::LineJoins<M> for $crate::canvas::Handle<$node> {
+            fn line_join(&self) -> impl $crate::Animate<M, Value = $crate::canvas::Join> { Self::line_join(*self) }
+        }
+    };
+    ($node:ident, $unknown:ident) => {
+        compile_error!(concat!("unknown canvas capability: ", stringify!($unknown)));
+    };
+}
+pub(crate) use capability;

@@ -165,20 +165,20 @@ cargo fmt -- --check
   handles. Test ordinary, `#[discrete]` and `#[interpolate(I)]` markers,
   nested paths, renamed imports and two handles in one module. Compare
   bindings, overlap identity and seeks against the handwritten meter.
-- [ ] 5B.2. Implement the [canvas declaration](authoring-extensions.md#one-declaration-per-target)
+- [x] 5B.2. Implement the [canvas declaration](authoring-extensions.md#one-declaration-per-target)
   with leading `impl Capability;` entries for Circle and Rectangle. Generate
   getters and single-input node setters. Preserve the whole `radii` path and
-  all four corner paths. Reuse descriptor expansion for marker-only callers.
-- [ ] Implement [capability expansion](authoring-extensions.md#capability-expansion-and-storage)
+  all four corner paths. All nine canvas declarations now use the adapter.
+- [x] 5B.3. Implement [capability expansion](authoring-extensions.md#capability-expansion-and-storage)
   in the canvas adapter. Compile-fail test unknown names, duplicate opt-ins
   and missing supertraits. Check cap removal on rectangles and triangles.
-  Move generic access to receiver traits and verify [binding rules](authoring-extensions.md#uniform-access-and-the-breaking-changes).
+  Compiler probes rejected all four invalid cases. `Fillable<M>` replaces
+  both the marker trait and `Filled<M>`. Move generic access to receiver traits and verify [binding rules](authoring-extensions.md#uniform-access-and-the-breaking-changes).
 - [ ] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
   against direct object setters in `canvas_components.rs`. Keep `map_root`
   and the four forwarding defaults. Only the root owns the bindings.
-- [ ] Migrate the remaining batches in the design inventory. Fold selection
-  declarations and edit fields into the same machinery. Delete `object!`,
-  `selection_fields!` and dead helpers. Keep the declaration surface small.
+- [ ] 5B.4. Share descriptor expansion with marker-only callers, selections
+  and edit fields. Delete `selection_fields!` and dead helpers.
 - [ ] Compare expanded output, getter signatures and generic consumers.
   Preserve binding and animation overlap detection. `PropertyKey` compares
   subject, source type and path. Never add a second projection for the same

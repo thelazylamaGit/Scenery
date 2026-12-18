@@ -646,7 +646,7 @@ with the object, as CSS's do under transforms. A list's length is fixed
 when it's set: `World::shadows_mut` gives a slice, so animation changes
 values, never how many there are.
 
-`scenery_motiongfx` gives rectangles and circles (the `Shadowed` trait)
+`scenery_motiongfx` gives rectangles and circles (the `Shadowable` trait)
 `.shadow([..])`, the list, each shadow a fixed value or a source to
 follow. `card.shadow(i)` is a target for one of them, whole (every value
 interpolating, as CSS transitions `box-shadow`) or by value: `.offset()`,

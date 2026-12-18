@@ -43,21 +43,25 @@ impl<M: Model2d> Object<Line, M> {
     }
 }
 
-// Animatable fields: `new` ones interpolate, `discrete` ones jump.
-super::fields::object!(Line, LineKind [stroke, stroke_options];
-    set start: Point => new(start);
-    set end: Point => new(end);
+super::fields::properties!(Line {
+    impl Strokable;
+    impl LineCaps;
+    impl LineJoins;
+
+    start: Point,
+    end: Point,
     /// Set how much of the line is drawn, from 0 (none) to 1 (all, the
     /// default), starting at `start`: fixed, or a source to follow.
-    set reveal: f64 => new(reveal);
+    reveal: f64,
     /// Set the dash pattern, alternating dash and gap lengths (empty for
     /// a solid line): fixed, or a source to follow.
-    set line_dash: Arc<[f64]> => discrete(line_dash);
-    set dash_offset: f64 => new(dash_offset);
-    set start_offset: f64 => new(start_offset);
-    set end_offset: f64 => new(end_offset);
-    get start_x: f64 => new(start.x);
-    get start_y: f64 => new(start.y);
-    get end_x: f64 => new(end.x);
-    get end_y: f64 => new(end.y);
-);
+    #[discrete]
+    line_dash: Arc<[f64]>,
+    dash_offset: f64,
+    start_offset: f64,
+    end_offset: f64,
+    start_x: f64 => start.x,
+    start_y: f64 => start.y,
+    end_x: f64 => end.x,
+    end_y: f64 => end.y,
+});

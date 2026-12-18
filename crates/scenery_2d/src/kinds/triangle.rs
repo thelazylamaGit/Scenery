@@ -1,6 +1,6 @@
 //! [`Triangle`]: filled arrowheads, optionally with rounded corners.
 
-use kurbo::{Cap, Join};
+use kurbo::Join;
 use peniko::Color;
 
 /// A filled triangle pointing along its node's +x axis, its tip at the
@@ -21,8 +21,6 @@ pub struct Triangle {
     pub stroke_color: Color,
     /// Outline width in canvas units.
     pub stroke_width: f64,
-    /// How stroke ends are drawn.
-    pub line_cap: Cap,
     /// How stroke corners are drawn.
     pub line_join: Join,
 }
@@ -36,7 +34,6 @@ impl Default for Triangle {
             fill: Color::WHITE,
             stroke_color: Color::TRANSPARENT,
             stroke_width: 0.0,
-            line_cap: Cap::Round,
             line_join: Join::Round,
         }
     }
