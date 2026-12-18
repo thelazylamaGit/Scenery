@@ -262,12 +262,37 @@ Preserve both the query location and the failing animation location.
 Signals register through the same slot table as bindings. Their interpolation
 belongs to the signal instance, so they supply a runtime property directly.
 
-The facade meter verifies that animating a deferred field updates existing
-bindings across seeks. `Scene::bind` registers sources before lowering, so a
-deferred query cannot yet serve as a source or destination. Resolve early
-enough to register dependencies and detect cycles, overlapping writes and
-missing objects. Animation lowering alone cannot supply these guarantees.
-Keep these operations unavailable until the binding plan can support them.
+### Deferred bindings
+
+Phase 4 tested a deferred animation driving a **direct** binding source.
+In the [meter fixture](../tests/extensions.rs), `FREQUENCY` already has an ID
+when `scene.bind(LEVEL, FREQUENCY, ...)` runs. Only the animation needs a
+lookup. Phase 4B investigates what happens when the binding itself needs one.
+
+These are proposed use cases. Each line is a separate experiment.
+
+```rust,ignore
+scene.bind(circle.opacity(), word.opacity(), |v| v);
+let inverted = word.opacity().map(|v| 1.0 - v);
+scene.bind(word.opacity(), circle.opacity(), |v| v);
+```
+
+Today `Scene::bind` registers the source immediately and takes a destination
+convertible to a concrete property. A query needs a `CompileContext` that
+exists later. Binding validation happens after baking. Investigate resolving
+pending binding queries during compilation with the same model and cache
+as animation queries, before dependency and write validation. Check when
+builders and computed inputs need their initial values before moving any
+registration. Keep immediate sources and signal sharing working as today.
+
+Start with a binding that is the only use of a query. Verify that an unused
+query registers nothing and a missing target identifies the query and binding
+sites. Then use equivalent text selectors in a binding and an animation.
+They must refer to the same selection, including for cycle and overlapping
+write checks. Preserve the order of overlapping text ranges. Resolve once
+per canonical object where possible, with no query lookup during sampling.
+
+### Specialised animations after the timing pilot
 
 **Per-use factories.** Let a public constructor run a fallible closure during
 lowering, allocate model-owned state and return an ordinary child animation.
@@ -292,8 +317,8 @@ child-lowering operations where a downstream example requires them.
 Use the existing charts, equation edits and text selections as integration
 consumers. Add small cases to [the facade fixture](../tests/extensions.rs)
 for individual public helpers. No second chart model is needed. Keep the
-current specialised steps working through the timing pilot. Use text selection to validate
-deferred resolution in phase 4. Defer factory APIs until a consumer needs them.
+current specialised steps working through the timing pilot. Validate deferred
+bindings with both text selections and the downstream meter.
 
 Compare the same external code with a built-in consumer for each helper.
 Require forward, backward and repeated samples, caller locations, overlap

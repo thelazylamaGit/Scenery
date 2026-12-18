@@ -138,6 +138,19 @@ cargo fmt -- --check
   and retain their registry. A deferred animation can drive an existing
   binding. Direct deferred sources and destinations remain unsupported.
 
+### 4B. Investigate deferred binding sources and destinations
+
+- [ ] Start with the [facade meter](../tests/extensions.rs). Replace the
+  direct source of an existing binding with a deferred lookup of the same
+  field. Compare samples after forward, backward and repeated seeks.
+- [ ] Trace registration through `Source::register`, `Scene::bind` and
+  `Scene::try_compile`. Prototype [shared resolution](authoring-extensions.md#deferred-bindings)
+  for sources first, then check `.map()` and destinations independently.
+- [ ] Record which operations the binding plan can support before phase 5B.
+  Preserve identity, diagnostics and lazy registration. Keep ordinary
+  targets on their existing path. A capability that needs wider changes
+  can stay unavailable with the reason documented.
+
 ### 5A. Align stroke names
 
 - [ ] Rename the seven engine kinds' colour field and the handle getter to
@@ -214,9 +227,10 @@ cargo fmt -- --check
 
 - [ ] Consider an ergonomic prepared-path constructor only where chart or
   downstream code repeats setup. Prepare once during baking and reuse the
-  existing MotionGfx sampler.
+  existing MotionGfx sampler. Keep fitting and following data in charts.
 - [ ] Test a per-use factory against cloned equation edits and a small
-  external preset. Verify timing scope and independent presentation state.
+  external preset. Share child lowering, timing scope and error reporting.
+  Verify independent presentation state and keep matching and reflow in math.
 - [ ] Use existing chart follow and zoom tests for prepared changes and
   return paths. Keep specialised grid and layout steps where needed.
 
