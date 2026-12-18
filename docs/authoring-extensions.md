@@ -320,21 +320,74 @@ share one selection across a replacement and backward seeks.
 
 ### Deferred bindings
 
-Keep deferred fields animation-only. The only built-in resolver is
-`TextSelectionHandle`, including text ranges, words, letters and math parts.
-Signals already use the standard binding machinery through their registry.
+Support deferred properties through ordinary builder inputs, `.map()`,
+`computed()` and `scene.bind()`. This is a design target. Today only
+animation lowering resolves a `DeferredTarget`. The only built-in resolver
+is `TextSelectionHandle`, including math parts. Equation edit presentation
+slots have separate lifetimes.
 
-`Scene::bind` registers readers and records dependencies immediately.
-Computed values register their inputs recursively. Selection IDs become
-available later during animation lowering. A prototype resolved queries in
-a separate callback before binding validation, but required a second binding
-API and a callback queue on every scene builder. We removed both.
+#### What the investigation established
 
-Revisit this only through ordinary `.map()` and `scene.bind(...)` syntax.
-Preserve lazy lookup, canonical identity, cycle and overlap validation,
-caller diagnostics and the direct path for ordinary fields. A deferred
-animation can still drive an existing binding registered with a concrete
-target, as demonstrated by the facade meter.
+- `Source::register` already has mutable world access. It runs during scene
+  construction, including recursively inside computed inputs. It returns
+  a prepared reader immediately. `BindingPlan::prepare` validates the graph
+  later, after animation lowering. Moving validation alone cannot fix lookup.
+- A temporary Rust probe resolved a selection opacity source at registration
+  and returned the existing concrete `Property` reader. A computed circle
+  opacity followed the animation through end, start and midpoint. Literal
+  and byte-range queries shared one slot, an unused query created none,
+  and a manually resolved destination completed a cycle that validation
+  rejected. This exercised valid lookups only. No new syntax or runtime
+  changes shipped with the probe.
+- The same probe showed why simply calling `Text::select` on read is unsafe
+  for presentation. A blue title animated to red retained blue in the
+  read-only selection. The renderer chooses the newest covering selection's
+  fill. Even an opacity reader would therefore affect paint. Registration
+  order can also change which overlapping selection wins. Check both text
+  and math rendering before shipping.
+
+#### Recommended implementation order
+
+1. Separate selection identity from paint participation. A read alone must
+   never override paint or reorder existing writers. Preserve ordering by
+   first activation for overlapping painted ranges, even if readers were
+   registered in reverse order. Read local selection state, consistent
+   with existing property reads. Document the initial fill snapshot and
+   local opacity separately from the final composited glyph colour.
+2. Resolve on first use with mutable model access. Keep scene-free queries
+   and lazy allocation. Share the canonical range lookup between registration
+   and animation lowering. Limit the resolver's requirements to model access
+   and scoped caching where possible. Check content edits between registration
+   and compilation against the starting-content contract before adopting
+   early resolution. If lookup must wait, defer only the affected registrations.
+3. Propagate registration failures through nested readers to `try_compile`
+   with the original query and caller. Never fabricate an ID or panic on a
+   missing word. Adapt the destination side of `Scene::bind` to resolve
+   against the scene. Its current `Into<Property<...>>` has no world access.
+   Use the existing concrete reader, writer and dependency keys after lookup.
+   Keep direct targets on their current path. The earlier public callback API
+   and per-scene deferred queue were removed and should stay removed.
+4. Test source-only, destination-only and mixed uses, duplicate ranges,
+   missing selections, cycles, conflicting writers, overlap with animations,
+   backwards seeks and the external consumer. Compare allocations, type sizes
+   and instruction counts for direct properties and many used and unused
+   letters. Include registration and sampling separately. No performance
+   improvement or parity has been measured yet.
+
+#### Property guarantees
+
+Keep `Source` for readable values and `Animate` for building changes.
+Computed values and sample time are read-only. `Zoom`, `SmoothZoom` and
+`GridZoom` build specialised changes, sometimes coordinating multiple domains.
+Their underlying properties are the reactive data. Also, source values
+currently require `PartialEq` for change detection while animation values
+do not. A global supertrait would tighten custom value requirements.
+
+Guarantee both capabilities on ordinary property accessors once supported.
+Start with `Fillable<M>::Fill` and require the same colour type for both.
+Verify generic presets and reactive helpers without extra bounds at call
+sites. Test writable destinations separately. A readable source alone
+does not establish write access.
 
 ### Specialised animations after the timing pilot
 

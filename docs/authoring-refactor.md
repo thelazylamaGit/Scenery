@@ -138,12 +138,12 @@ cargo fmt -- --check
   and retain their registry. A deferred animation can drive an existing
   binding. Direct deferred sources and destinations remain unsupported.
 
-### 4B. Keep deferred fields animation-only
+### 4B. Retire the separate deferred binding prototype
 
 - [x] Investigate [deferred bindings](authoring-extensions.md#deferred-bindings).
   The separate callback API was removed. Only revisit this when deferred
   fields can use ordinary `.map()` and `scene.bind(...)` without introducing
-  extra work for direct targets. Proceed to 4C.
+  extra work for direct targets. See the follow-up in 5B.3a.
 
 ### 4C. Split fixed text during insertion
 
@@ -177,6 +177,16 @@ cargo fmt -- --check
 - [ ] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
   against direct object setters in `canvas_components.rs`. Keep `map_root`
   and the four forwarding defaults. Only the root owns the bindings.
+- [x] 5B.3a. [Probe deferred property registration](authoring-extensions.md#deferred-bindings)
+  and audit animation and source implementations. Reading a selection can
+  affect paint in the naive implementation.
+- [ ] 5B.3b. Separate passive selection reads from paint activation. Preserve
+  overlap order, initial content semantics and lazy canonical identity.
+- [ ] 5B.3c. Integrate fallible source and destination registration with the
+  existing binding API. Check direct and deferred costs and seeking.
+- [ ] 5B.3d. Strengthen ordinary property guarantees and share reactive
+  operations. Verify generic consumers without imposing readability on zoom
+  operations or animation on computed values.
 - [ ] 5B.4. Share descriptor expansion with marker-only callers, selections
   and edit fields. Delete `selection_fields!` and dead helpers.
 - [ ] Compare expanded output, getter signatures and generic consumers.
