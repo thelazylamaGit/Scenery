@@ -1,0 +1,472 @@
+# Scenery UI
+
+**Status: designed (2026-12-18), not started.** `scenery_ui` is Scenery's
+retained UI framework. Its first user is
+[`scenery_player`](../crates/scenery_player/README.md), which grows the
+features of [`zgui_editor`](../crates/zgui_editor/README.md) on it; the
+editor and the zgui fork are then removed. This replaces the
+"zgui now, `scenery_ui` later" order in [scenery-plan.md](scenery-plan.md)
+and the editor-on-the-CPU step in [player-backends.md](player-backends.md).
+
+Goals, in order:
+
+1. **Retained and incremental:** a small change does small work, and an
+   idle window does none.
+2. **Every `scenery_render` backend,** the CPU included, from the first
+   frame: the UI paints into the same display list as the movie.
+3. **A pleasant API:** CSS and Tailwind names for styles, a builder now,
+   a DSL later; custom components as plain functions and custom widgets
+   through one small trait.
+4. **Lighter than zgui:** typed styles instead of a CSS cascade, and
+   features for what a program doesn't need.
+5. **Accessible by construction:** every node has a role and a label from
+   the start.
+
+API in this document is **proposed**: none of it exists yet, and names
+change as it is built.
+
+## Survey
+
+Read from each project's documentation and source (2026-12-18); see
+[References](#references).
+
+| | zgui | Masonry (Xilem's widget layer) | Xilem | GPUI (Zed) | Floem (Lapce) |
+| --- | --- | --- | --- | --- | --- |
+| Tree | One document arena of generic elements; addresses never move | Retained tree of widgets, each a Rust type | View values diffed against Masonry's tree | Element tree rebuilt every drawn frame; state kept in entities | Retained view tree built once |
+| Styling | Stylo: CSS sheets, selectors, cascade | Properties: local, layered with selectors, widget defaults | Masonry's | Tailwind-like `Styled` methods, partial `StyleRefinement`s | Builder closures, classes, state styles, transitions |
+| Reactivity | Fine-grained signals (`reactive_graph`) writing node attributes | None; the app driver mutates widgets | Rebuild views, diff | `cx.notify()`, then rebuild the tree | Fine-grained signals updating views in place |
+| Layout | Own CSS engine (box and fragment trees) over cephal | Widgets measure and place children | Masonry's | Taffy | Taffy |
+| Paint | Own display list; damage regions; partial redraw | A scene per widget, stitched in order | Masonry's | Batched primitives (quads, sprites, paths) | Vello or others |
+| Hit testing | Fragment index from layout | A widget's bounds include its children's, so a miss skips the subtree | Masonry's | Hitboxes registered while painting | Per view |
+| Accessibility | AccessKit, projected from the document, changed nodes only | An AccessKit node per widget, its own pass | Masonry's | AccessKit (newer) | Partial |
+| Size | About 600,000 lines in 60 crates | Mid-sized | Small on Masonry | Large, inside Zed | Mid-sized |
+
+### What each gets right, and what we take
+
+- **zgui** is a browser engine. Much of its machinery serves CSS
+  conformance: Stylo's parallel selector matching is why its document is
+  a word-sized-handle arena with a cell discipline, and CSS's box model is
+  why layout keeps element, box and fragment trees. We take its
+  *runtime* discipline, not its document model:
+  - frames requested only by document changes, input, finished work or
+    deadlines, folded into one, and an idle loop that sleeps;
+  - animation in three tiers: repaint only, placement only, or full
+    restyle, so a hover fade never re-lays-out;
+  - damage regions and partial redraw;
+  - the AccessKit projection that sends only changed nodes;
+  - the stable-address arena and its end-of-frame recycling;
+  - the reactive rules (one UI thread, owners for everything, work only
+    at a per-frame flush).
+- **Masonry** has the tree shape we want: widgets are Rust types in a
+  retained tree, processed by named passes (events, then rewrite passes
+  such as layout and compose, then paint and accessibility), with pointer
+  capture, disabled and "stashed" subtrees, and bounding-box pruning for
+  hit testing. We take its pass structure, its contexts that limit what
+  each pass may do, and its hit testing.
+- **GPUI** has the API people like: `div().flex().gap_2().bg(..)` and
+  `.hover(|s| ..)` refinements. We take its method naming and partial
+  style refinements. We don't take its per-frame rebuild of the element
+  tree: it trades retained work for simplicity, the opposite of goal 1.
+- **Floem** shows signals updating a retained tree in place, with no
+  virtual DOM and no diffing: a closure property becomes an effect that
+  sets one node's field. We take that model for reactivity; Xilem's
+  view-diffing is the alternative we don't take, as it diffs on every
+  change.
+
+### Is zgui the right base?
+
+For the frame loop, damage, animation tiers and accessibility: yes, and we
+follow it closely. For the tree, styles and layout: no. A native toolkit
+with typed styles doesn't need a DOM, a cascade or the three-level box
+model; Masonry's widget tree, styled through GPUI's API and driven by
+Floem's fine-grained signals, does the same job with far less. Forking
+zgui was considered and rejected: the parts we'd replace (Stylo, its
+display list and renderers) are the spine that layout, input,
+accessibility, animation, scrolling and editing all depend on.
+
+## Architecture
+
+### Crates and features
+
+`scenery_ui` depends on `scenery_render`, `scenery_text`, cephal, kurbo,
+peniko and `motiongfx_interp` (easing and springs), and not on winit or
+any GPU API. Input arrives as `ui-events` types (W3C-modelled pointer
+and keyboard events, with a winit adapter, `ui-events-winit`, used by
+Masonry), so the player converts winit's events with an existing crate
+and tests drive the UI headlessly.
+
+| Feature | Default | What it adds |
+| --- | --- | --- |
+| `reactive` | yes | Signals and closure properties (`reactive_graph`, behind our own wrapper) |
+| `a11y` | yes | The AccessKit projection |
+| `widgets` | yes | The built-in widgets (button, slider, popover, menu, …) |
+| `text-input` | later | Editable text, IME, selection, clipboard |
+
+Without `reactive`, properties are set through handles; everything else
+works the same. The player gains an `editor` feature for the timeline and
+its controls; without it, it keeps the minimal controls.
+
+### The node tree
+
+- **Storage:** a chunked arena with stable addresses, as zgui's: chunks
+  are allocated whole and never move, so a `&Node` stays valid while
+  others are inserted, and passes can later hand nodes to worker threads.
+  Keys are 8 bytes (slot, generation, arena identity), with a niche so
+  `Option<NodeId>` is 8 bytes too. Removal is deferred to the end of the
+  frame, so a key never changes meaning within one. Implemented in
+  `scenery_ui`, adapted from `zgui-arena` (Apache-2.0, credited in the
+  file) rather than depended on through the fork.
+- **Links:** parent, first child, last child, previous and next sibling,
+  so inserting, removing and reordering are constant time.
+- **Node record:** plain data and flags only (no `RefCell`), so a node is
+  safe to read from several threads; anything else lives in side columns
+  by kind. One flags word holds the dirty bits (style, layout, transform,
+  paint, accessibility) and the interaction state (hover, active, focus,
+  focus-visible, disabled).
+- **Node kinds** are few and stored as data, not trait objects: `View`
+  (a box, like `div`), `Text`, `Image`, `Movie` (a `scenery_render::Movie`
+  painted in place: the player's preview), and `Custom` (a boxed
+  [widget](#custom-widgets)). Components are functions that build these,
+  so they cost nothing at run time: most of a UI is plain boxes and text,
+  never a virtual call.
+- **Overlay roots:** popovers, menus and tooltips live in a second root
+  painted after the main one and hit-tested before it, anchored to a node
+  (CSS's top layer).
+
+### Passes
+
+Run by `Ui::frame`, only over dirty nodes, in this order:
+
+1. **Input:** hit test, update interaction state, dispatch handlers
+   (bubbling from the target to the root; `stop_propagation`).
+2. **Reactive flush** (`reactive`): run effects woken by handlers or
+   timers; they set node properties and mark dirty bits.
+3. **Style:** resolve each dirty node's style from its base style, its
+   state refinements and the theme's tokens; inherit text properties.
+4. **Layout:** cephal over the tree (block, flexbox and grid,
+   incremental), with text measured through `scenery_text`.
+5. **Compose:** world transforms and clip and hit bounds (a node's bounds
+   include its descendants', as Masonry's), top-down; scrolling and
+   placement-only animation stop here.
+6. **Paint:** each dirty node re-records its own `DisplayList`; the frame
+   is assembled by replaying recordings in paint order into the window's
+   display list. A frame's damage is the union of changed nodes' old and
+   new bounds.
+7. **Accessibility** (`a11y`): changed nodes projected into an AccessKit
+   `TreeUpdate`.
+
+A pass may request work from a later one; a request for an earlier one
+reruns from there, with a cap, as Masonry does. Each pass gets a context
+that allows only what it may do (a paint context can't mark layout dirty).
+
+### Styles
+
+Typed values, with CSS semantics and Tailwind-style method names:
+
+- **`Style`** groups layout (display, flex, grid, size, spacing), box
+  (background, border, radius, shadow, opacity, transform) and text
+  (font, size, weight, colour, line height) properties. Shared styles are
+  interned by content, so a thousand identical buttons share one; a
+  node's animated values live in its own override column (zgui's repaint
+  path), never in the shared style.
+- **States** as partial refinements: `.hover(..)`, `.active(..)`,
+  `.focus_visible(..)`, `.disabled(..)`, plus `.dark(..)` for the colour
+  scheme. No selectors and no cascade: a style is resolved from the node's
+  own data, so restyling one node never matches against others.
+- **Classes are values:** a reusable style is a `Style` (or a function
+  returning one), applied with `.style(..)`; later calls override earlier
+  ones, as Tailwind's utility order does.
+- **Tokens and themes:** colours, spacing, radii and fonts are named
+  tokens resolved at style time; changing the theme or the system's colour
+  scheme marks styles dirty. The editor's dark and light palettes move
+  here.
+- **Inheritance** only for text properties, as CSS's inherited properties.
+- **Units:** Tailwind's spacing scale (`p_4()` is 16 px) and explicit
+  values (`p(px(6.0))`, `w(pct(50.0))`, `rem`), in logical pixels.
+
+### Text
+
+`Text` nodes keep a `scenery_text::LayoutCache`: laid out again only when
+their text, style or the fonts change, and painted through `Sink::glyphs`
+as scene text is. One `FontSystem` per `Ui`. Editable text is the
+`text-input` feature, after the MVP.
+
+### Input, focus and keyboard
+
+- **Hit testing:** front to back over the overlay root, then the main
+  root, skipping any subtree whose bounds miss and respecting clips;
+  `pointer_events(None)` opts a node out, as CSS's. Exact shapes
+  (rounded corners, paths) use kurbo's `contains` on the node's shape.
+- **Pointer capture:** a node that takes the pointer on press receives
+  its moves and release until it lets go; losing it sends `Cancel`.
+- **Focus:** tab order follows the tree; `focusable(true)`, focus traps
+  for popovers, `focus-visible` only after keyboard navigation. Enter and
+  Space press the focused button.
+- **Shortcuts:** key handlers on any node, bubbling as pointer events do;
+  the root's catch application-wide keys (the editor's J/K/L map).
+
+### Reactivity
+
+Behind the `reactive` feature, wrapping `reactive_graph` (Leptos's
+engine) with zgui's rules: one UI thread runs effects, every effect and
+signal has an owner disposed with its node, and effects run only at the
+frame's flush.
+
+- **Closure properties:** any property takes a value or a closure:
+  `.text(move || clock.timecode())`. The closure becomes an effect that
+  sets that node's field and marks its dirty bit: no diffing, no rebuild.
+- **Control flow:** `show(cond, ..)` and keyed `each(items, key, ..)`
+  insert and remove nodes as their signals change.
+- **Two-way binding:** widgets take signals: `slider(volume)`.
+- **Without the feature:** a `NodeId` handle and `ui.set(..)` methods do
+  the same by hand.
+
+### Animation
+
+zgui's three tiers, chosen per property: colour and opacity transitions
+repaint only; transform transitions recompose only; anything else
+restyles and re-lays-out. Transitions are declared on styles
+(`.transition_colors(ms(150))`), with `motiongfx_interp`'s easings and
+springs. A running animation marks the node animating, which keeps frames
+coming; when none are, the window sleeps. UI animation runs forward on the
+clock; seekable animation stays in MotionGfx.
+
+### Accessibility
+
+Every node has a role and a label; built-in widgets set theirs, and
+components pass labels through (`icon_button(..).label("Play")`).
+Actions come from registered handlers (a click handler means a `Click`
+action). The projection sends only changed nodes, with relations
+(`labelled_by`, `controls`, popup ownership) checked before they're
+written. The player connects it through `accesskit_winit`. AccessKit
+actions are dispatched as ordinary events, so a screen reader's "press"
+and a click run the same code.
+
+### Paint and the player
+
+The UI paints into the `DisplayList` the player presents, and the movie
+is a `Movie` node painted in place, inside its clip: one frame, one
+backend, no texture copy between them. Damage flows to the presenter:
+the CPU backend presents only damaged rectangles
+(softbuffer's `present_with_damage`), the biggest win for an idle editor
+on the CPU. GPU backends redraw whole frames at first, and scissor to
+damage later if measured worth it.
+
+### Threading
+
+Single-threaded passes first. The storage allows parallel passes later
+(stable addresses, no `RefCell` in nodes, per-node recordings), and the
+candidates are, in order of likely payoff: re-recording dirty nodes'
+paint, laying out many text nodes, and laying out independent subtrees.
+Each goes parallel only above a node count measured to be worth the cost
+of splitting the work.
+
+## API
+
+Proposed, to show the shape; not final. Builder methods take values or
+closures (`IntoProp`).
+
+A component is a function:
+
+```rust
+fn transport(clock: Clock) -> impl IntoNode {
+    row()
+        .items_center()
+        .gap_1()
+        .child(
+            icon_button(icons::START)
+                .label("Go to start")
+                .on_click(move |_| clock.seek_to_start()),
+        )
+        .child(
+            icon_button(move || {
+                if clock.playing() { icons::PAUSE } else { icons::PLAY }
+            })
+            .label(move || if clock.playing() { "Pause" } else { "Play" })
+            .on_click(move |_| clock.toggle()),
+        )
+        .child(text(move || clock.timecode()).font_mono().tabular_nums())
+}
+```
+
+Styling follows Tailwind's names with CSS's meaning:
+
+```rust
+fn chip() -> Style {
+    Style::new().px_2().py_0p5().rounded_full().text_xs()
+}
+
+button("1x")
+    .style(chip())
+    .bg(tokens::SURFACE)
+    .text_color(tokens::TEXT)
+    .hover(|s| s.bg(tokens::SURFACE_HOVER))
+    .active(|s| s.bg(tokens::SURFACE_ACTIVE))
+    .focus_visible(|s| s.outline_2().outline_color(tokens::ACCENT))
+    .transition_colors(ms(120))
+```
+
+A popover owns its open state and anchors to its trigger:
+
+```rust
+let open = signal(false);
+icon_button(icons::SPEAKER)
+    .label("Volume")
+    .on_click(move |_| open.update(|o| *o = !*o))
+    .popover(open, Placement::Top, move || {
+        slider(volume).w(px(140.0)).label("Volume")
+    })
+```
+
+### Custom widgets
+
+For what boxes and text can't express (the timeline's track), one trait,
+every method optional but `paint`:
+
+```rust
+struct Track {
+    view: TimelineView,
+    clock: Clock,
+}
+
+impl Widget for Track {
+    fn measure(&mut self, cx: &mut MeasureCx, available: Size) -> Size {
+        Size::new(available.width, 64.0)
+    }
+    fn paint(&mut self, cx: &mut PaintCx, list: &mut DisplayList) {
+        // Ruler, lane and playhead, in the node's local space.
+    }
+    fn pointer(&mut self, cx: &mut EventCx, event: &PointerEvent) {
+        // Press: capture and scrub. Wheel: scroll or zoom.
+    }
+    fn accessibility(&self, cx: &mut AccessCx) {
+        cx.role(Role::Slider).label("Playhead").value(self.clock.timecode());
+    }
+}
+
+custom(Track::new(clock)).w_full()
+```
+
+Paint records into a `DisplayList` rather than `impl Sink`, so the trait
+stays object-safe; the list is the node's cached recording, kept until
+the widget asks to repaint (`cx.request_paint()` from an event or
+effect). A custom widget reads its style (`cx.style()`) and tokens like
+any node.
+
+### The DSL, later
+
+The builder is the API the DSL compiles to, so nothing is lost by
+starting with it. The DSL, a procedural macro in `.rs` files modelled on
+Svelte (see [scenery-plan.md](scenery-plan.md)), comes after the MVP,
+with scoped styles parsed at build time into the same `Style` values.
+
+## MVP: the player at editor parity
+
+The editor's features, from its [README](../crates/zgui_editor/README.md),
+are the acceptance list:
+
+- Transport buttons (start, previous frame, play/pause, next frame, end);
+  an `MM:SS:FF` timecode and frame counter at 60 fps.
+- A speed menu (0.1x to 4x) whose trigger turns amber away from 1x; sound
+  follows speed as tempo.
+- A volume popover with a perceptual slider, shown only with audio and
+  sound events, disabled with a reason when no device opens; M mutes.
+- The track: ruler with labels about 72 px apart, lane and playhead;
+  exact scrubbing; Ctrl or Alt+wheel zoom around the pointer down to four
+  frames across, wheel scrolling; a navigator bar while zoomed; paging
+  when the playhead leaves the view; autoscroll when dragging past the
+  ends, faster further out.
+- Keys: Space and K play and pause even with a button focused; J and L
+  shuttle (2x, 4x, 8x), K held with J or L steps a frame; arrows step a
+  frame (a second with Shift); Home and End; `=` and `-` zoom, `\` fits.
+- Narrow widths drop the frame counter (below 720 px), total time (560)
+  and start and end buttons (440) rather than wrapping.
+- Dark, light and system colour schemes from tokens.
+- The editor's headless interaction tests, ported.
+
+And beyond the editor: every backend (the CPU included), accessibility,
+and the player's audio sync and startup unchanged.
+
+### Steps
+
+Sizes are rough, in lines including tests. Each step lands on its own and
+is measured (below) before the next.
+
+- [ ] 1. **Core** (1,500–2,000): `scenery_ui` crate; arena, node record,
+  links, flags; `View`, `Text` and `Custom` kinds; builder; `Ui` with
+  `frame`; headless test harness.
+- [ ] 2. **Layout, text and paint** (1,000–1,500): cephal over the tree;
+  text nodes; per-node recordings, frame assembly, damage; the `Movie`
+  node. The player hosts a `Ui` and shows the movie through it, with its
+  current controls unchanged.
+- [ ] 3. **Input** (1,000–1,500): `ui-events` in, hit testing with bounds
+  pruning, bubbling, capture, interaction state, focus and tab order,
+  key handlers; the player converts winit events with `ui-events-winit`.
+- [ ] 4. **Styles** (1,000–1,500): `Style`, interning, state refinements,
+  Tailwind-style methods, tokens and themes (the editor's palettes),
+  text inheritance.
+- [ ] 5. **Reactivity** (400–700): the `reactive` wrapper, closure
+  properties, `show`, `each`, owners disposed with nodes.
+- [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
+  projection, `accesskit_winit` in the player.
+- [ ] 7. **Widgets** (1,500–2,000): label, button and icon button
+  (the editor's icon paths), slider, popover and menu on the overlay
+  root, with focus traps and dismissal (outside press, Escape).
+- [ ] 8. **Animation** (500–800): transitions in the three tiers, timers,
+  frames requested only while animating.
+- [ ] 9. **The player's controls on `scenery_ui`** (500–800): today's
+  controls rebuilt; the editor's clock (direction, speed, shuttle, tempo)
+  moved into the player.
+- [ ] 10. **Editor parity** (2,000–3,000): the list above, behind the
+  player's `editor` feature; the editor's timeline logic (viewport,
+  ruler spacing, timecode) moved over; its interaction tests ported.
+- [ ] 11. **Remove `zgui_editor`** and the zgui fork; the facade's
+  `editor` feature selects the player's; docs updated.
+
+About 10,000–15,000 lines in all, most of it the framework rather than
+the editor.
+
+### Measurement
+
+By instruction count with callgrind on the headless harness (no window, no
+GPU), against budgets set when step 2 lands:
+
+- an idle frame does no work;
+- a hover change restyles and repaints one node;
+- a playing frame of the editor re-records only the playhead, the track's
+  lane and the timecode text;
+- building the editor's tree, and one full frame of it;
+- hit testing at the editor's node count.
+
+The CPU backend's presented area per frame is checked too, since partial
+redraw is where it saves most.
+
+## Open questions
+
+- **`ui-events` versions:** 0.3 today; check its winit adapter matches
+  the workspace's winit before step 3.
+- **Damage in `scenery_render`:** recordings and replay exist, damage
+  regions don't. Decide in step 2 whether damage lives in the UI (it knows
+  what changed) and the presenter only clips to it.
+- **cephal's tree traits:** `scenery_2d` implements them over its own
+  tree; check whether that adapter's shape carries over to an arena with
+  sibling links.
+- **Style storage:** interned shared styles plus per-node overrides, as
+  zgui; measure intern lookups against plain per-node styles at editor
+  size before committing.
+- **Text input** (`text-input`), drag and drop, and clipboard are after
+  the MVP; zgui's `zgui-edit` is the reference.
+
+## References
+
+- zgui: the fork at `../zgui`, module docs of `zgui-arena`, `zgui-dom`,
+  `zgui-runtime`, `zgui-input`, `zgui-anim`, `zgui-a11y`, `zgui-scene`,
+  `zgui-scroll` and `zgui-reactive`.
+- Masonry: [crate docs](https://docs.rs/masonry/latest/masonry/),
+  [pass system](https://docs.rs/masonry_core/latest/masonry_core/doc/internals_01_pass_system/index.html),
+  [concepts](https://docs.rs/masonry_core/latest/masonry_core/doc/internals_02_masonry_concepts/index.html).
+- GPUI: [crate docs](https://docs.rs/gpui/latest/gpui/),
+  [GPUI Kit element guide](https://gpui-kit.com/docs/element/).
+- Floem: [crate docs](https://docs.rs/floem/latest/floem/).
+- [`ui-events`](https://docs.rs/ui-events/latest/ui_events/),
+  [cephal](https://docs.rs/cephal/latest/cephal/).

@@ -225,6 +225,11 @@ demonstrated Vello rather than Scenery.
 
 ### 5. The editor on the CPU
 
+Superseded (2026-12-18): the player gains the editor's features on
+`scenery_ui` ([scenery-ui.md](scenery-ui.md)), which paints through
+`scenery_render` and so runs on every backend; `zgui_editor` is then
+removed. Kept for the record:
+
 `zgui_editor` is GPU-only: zgui draws its interface with wgpu, and the
 preview draws with `scenery_render_wgpu` into a zgui surface. Building it
 with `vello_cpu` today still gives the editor on the GPU.

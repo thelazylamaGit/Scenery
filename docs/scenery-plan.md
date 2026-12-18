@@ -452,10 +452,10 @@ Designed in [layout.md](layout.md), which wins where the two differ.
   sample, deterministic for backward seeks. Unchanged.
 - `BindingPlan` gains "layout" as a node in its order, so a `computed` that
   reads a laid-out size runs after layout.
-- UI (future): push-based fine-grained reactivity with effects and owned
-  cleanup. Chosen when `scenery_ui` starts; `reactive_graph` (from Leptos)
-  is the lead candidate, to be checked for weight and executor needs then.
-  Only `scenery_ui` would depend on it.
+- UI: push-based fine-grained reactivity with effects and owned cleanup:
+  `reactive_graph` (from Leptos) behind `scenery_ui`'s own wrapper and its
+  `reactive` feature ([scenery-ui.md](scenery-ui.md)). Only `scenery_ui`
+  depends on it.
 - The two meet at the world: UI writes columns, the editor's inspector reads
   sampled values from the world.
 
@@ -687,16 +687,18 @@ time, not a starting point.
 
 Decided order:
 
-1. **Now:** build the canvas side (`scenery_2d`, `scenery_render`,
-   `scenery_motiongfx`). GUI is zgui: `zgui_editor` stays on zgui and shows
-   the canvas through `zgui-wgpu`'s surface element, which exists to show
-   textures from another wgpu renderer.
-2. **Later:** our own `scenery_ui`. Stylo-free and lighter overall. It takes
-   a lot from zgui's design (the document arena, animation tiers, retained
-   pipeline, marks renderer, partial redraw), reuses Scenery's shared crates
-   (`scenery_text`, `scenery_render`, `scenery_winit`, easing and springs),
-   and is authored through the builder API and the custom Svelte-inspired
-   DSL. The editor moves to it only once it covers what the editor needs.
+1. **Until now:** the canvas side (`scenery_2d`, `scenery_render`,
+   `scenery_motiongfx`) was built first, with zgui for the GUI:
+   `zgui_editor` shows the canvas in a zgui window.
+2. **Now (revised 2026-12-18):** our own `scenery_ui`, built with the
+   player as its first user, designed in [scenery-ui.md](scenery-ui.md).
+   It takes zgui's runtime discipline (frame requests, animation tiers,
+   damage, the AccessKit projection, the stable-address arena), Masonry's
+   widget tree and passes, GPUI's Tailwind-style API and Floem's
+   fine-grained signals; it has no DOM and no cascade, and paints through
+   `scenery_render`, so every backend, the CPU included, draws it. The
+   player reaches the editor's features on it, and `zgui_editor` and the
+   zgui fork are then removed. The builder API comes first, the DSL after.
 
 Why not zgui for motion graphics as well: every animated object would be a
 document element carrying records built for parallel selector matching and
@@ -815,7 +817,8 @@ evaluates.
 | 14 | Not started; designed in [layout.md](layout.md) | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
 | 15 | Not started | Cameras on the timeline: switch the active camera at a point in time, and animate the view from one camera to another | `scenery_2d`, integration | A switch lands exactly on its time when seeking either way; a transition blends position, rotation and zoom; `camera_zoom` uses both |
 | 16 | Not started | A world-position source: read an object's position in world space, through its parents, as a binding or animation input | `scenery_2d`, integration | Follows parents' transforms; matches `update`'s world transforms; bindings that read it rerun when an ancestor moves |
-| later | Not started | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
+| later | Not started | World serialisation and `motiongfx_scene` rework | | Separate plans |
+| UI | Designed in [scenery-ui.md](scenery-ui.md) | `scenery_ui`, with the player at the editor's features on it; the DSL after | `scenery_ui`, player | Editor parity on every backend; `zgui_editor` and the zgui fork removed |
 
 Phases 9–11 are done: the examples author with `scenery_motiongfx::canvas`
 on `scenery_2d` and `motiongfx_2d` is removed (measurements in
