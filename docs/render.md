@@ -781,6 +781,14 @@ the same: `.clip_radius(..)`, `card.clip_radius()`, and
 is a `RoundedRectRadii`; the fork's `peniko_motiongfx` interpolates and
 springs it. scenery_2d's `Rectangle` row grew from 88 to 112 bytes.
 
+**Costs.** Against the commit before, by instruction count
+(`scripts/callgrind/scenery_2d`): painting 10,000 flat nodes +2.3%
+(about nine instructions a rectangle, the fit and four radii scaled
+instead of one), 1,000 active of 100,000 +3.8%, nested 10,000 −0.6%;
+the larger row costs updates of 10,000 of 100,000 +1.8% and the small
+propagation cases up to +2.2%; seeking, churn and the large propagation
+cases are unchanged.
+
 ## Vello GPU (2026-12-17)
 
 Status: done (2026-12-18); step 6, the fork, declined. The wgpu backend
