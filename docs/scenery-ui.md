@@ -604,10 +604,12 @@ and the player's audio sync and startup unchanged.
 Sizes are rough, in lines including tests. Each step lands on its own and
 is measured (below) before the next.
 
-- [ ] 1. **Core** (1,500–2,000): `scenery_ui` crate and arena (done
-  2026-12-18); node record,
-  links, flags; `View`, `Text` and `Custom` kinds; builder; `Ui` with
-  `frame`; headless test harness.
+- [x] 1. **Core** (1,500–2,000; done 2026-12-18, about 2,100): `scenery_ui`
+  crate and arena; node record, links, flags; `View`, `Text` and
+  `Custom` kinds; builder; `Ui` with `frame`; headless test harness.
+  Only views hold children (text and custom nodes are layout's leaves),
+  and tree changes on stale keys are refused with a `TreeError`, since
+  handlers will often hold keys to nodes already gone.
 - [ ] Between 1 and 2: **per-corner radii on every backend and in
   scenery_2d** ([render.md](render.md#per-corner-radii-planned)), so
   step 2's painter targets four radii. A hard blocker for step 4.

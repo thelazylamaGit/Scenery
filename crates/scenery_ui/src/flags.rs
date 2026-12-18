@@ -1,0 +1,143 @@
+//! The bits every node keeps: what needs redoing, and its interaction
+//! state.
+
+use std::fmt;
+use std::ops::{BitAnd, BitOr, BitOrAssign};
+
+/// A set of node flags: the work a node is waiting for, and its
+/// interaction state. Read one with [`Ui::flags`](crate::Ui::flags).
+///
+/// Dirty bits are set by changes and cleared by the pass that redoes the
+/// work; [`DIRTY_BELOW`](Self::DIRTY_BELOW) lets a pass skip every subtree
+/// with nothing to do.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Flags(u32);
+
+impl Flags {
+    /// No flags.
+    pub const NONE: Self = Self(0);
+    /// Its style needs resolving.
+    pub const STYLE: Self = Self(1 << 0);
+    /// Its size or its children's places may have changed.
+    pub const LAYOUT: Self = Self(1 << 1);
+    /// Its world transform, clip or bounds need recomputing.
+    pub const TRANSFORM: Self = Self(1 << 2);
+    /// Its recording needs redrawing.
+    pub const PAINT: Self = Self(1 << 3);
+    /// What assistive technology sees of it changed.
+    pub const ACCESSIBILITY: Self = Self(1 << 4);
+    /// Every dirty bit.
+    pub const DIRTY: Self = Self(
+        Self::STYLE.0
+            | Self::LAYOUT.0
+            | Self::TRANSFORM.0
+            | Self::PAINT.0
+            | Self::ACCESSIBILITY.0,
+    );
+    /// Some node below it has a dirty bit set.
+    pub const DIRTY_BELOW: Self = Self(1 << 5);
+    /// The pointer is over it.
+    pub const HOVER: Self = Self(1 << 8);
+    /// It is being pressed.
+    pub const ACTIVE: Self = Self(1 << 9);
+    /// It has keyboard focus.
+    pub const FOCUS: Self = Self(1 << 10);
+    /// It has focus that should show, as CSS's `:focus-visible`.
+    pub const FOCUS_VISIBLE: Self = Self(1 << 11);
+    /// It ignores input.
+    pub const DISABLED: Self = Self(1 << 12);
+
+    const NAMES: [(Self, &'static str); 11] = [
+        (Self::STYLE, "STYLE"),
+        (Self::LAYOUT, "LAYOUT"),
+        (Self::TRANSFORM, "TRANSFORM"),
+        (Self::PAINT, "PAINT"),
+        (Self::ACCESSIBILITY, "ACCESSIBILITY"),
+        (Self::DIRTY_BELOW, "DIRTY_BELOW"),
+        (Self::HOVER, "HOVER"),
+        (Self::ACTIVE, "ACTIVE"),
+        (Self::FOCUS, "FOCUS"),
+        (Self::FOCUS_VISIBLE, "FOCUS_VISIBLE"),
+        (Self::DISABLED, "DISABLED"),
+    ];
+
+    /// The flags as bits.
+    #[must_use]
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub(crate) const fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+
+    /// Whether every flag in `other` is set.
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Whether any flag in `other` is set.
+    #[must_use]
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    /// These flags without those in `other`.
+    #[must_use]
+    pub const fn difference(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+}
+
+impl BitOr for Flags {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl BitOrAssign for Flags {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+}
+
+impl BitAnd for Flags {
+    type Output = Self;
+
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+
+impl fmt::Debug for Flags {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut set = f.debug_set();
+        for (flag, name) in Self::NAMES {
+            if self.contains(flag) {
+                set.entry(&format_args!("{name}"));
+            }
+        }
+        set.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dirty_is_the_five_dirty_bits() {
+        assert!(Flags::DIRTY.contains(Flags::LAYOUT | Flags::PAINT));
+        assert!(
+            !Flags::DIRTY
+                .intersects(Flags::DIRTY_BELOW | Flags::HOVER)
+        );
+        assert_eq!(
+            format!("{:?}", Flags::PAINT | Flags::HOVER),
+            "{PAINT, HOVER}"
+        );
+    }
+}

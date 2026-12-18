@@ -1,0 +1,119 @@
+//! Node identity, and the record every node keeps.
+
+use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::arena::Key;
+use crate::flags::Flags;
+use crate::widget::Widget;
+
+/// A node in a [`Ui`](crate::Ui): 8 bytes, `Copy`, and 8 as an `Option`
+/// too.
+///
+/// An ID names its node until the node is removed, and after that names
+/// nothing: never a node made later, and never a node of another `Ui`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NodeId(pub(crate) Key<Node>);
+
+impl fmt::Debug for NodeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("NodeId").field(&self.0).finish()
+    }
+}
+
+/// What a node is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NodeKind {
+    /// A box that holds other nodes, as HTML's `div`.
+    View,
+    /// A run of text.
+    Text,
+    /// A [`Widget`] of the application's own.
+    Custom,
+}
+
+/// A node's kind, with the key to its data in that kind's column.
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    View,
+    Text(Key<TextData>),
+    Custom(Key<Box<dyn Widget>>),
+}
+
+impl Kind {
+    pub(crate) fn public(self) -> NodeKind {
+        match self {
+            Self::View => NodeKind::View,
+            Self::Text(_) => NodeKind::Text,
+            Self::Custom(_) => NodeKind::Custom,
+        }
+    }
+}
+
+/// What a text node holds.
+pub(crate) struct TextData {
+    pub(crate) content: Arc<str>,
+}
+
+/// What every node has: its links, its kind and its flags. Plain data, so
+/// passes can read nodes from several threads later; what only some kinds
+/// have lives in their columns.
+pub(crate) struct Node {
+    pub(crate) parent: Option<NodeId>,
+    pub(crate) first_child: Option<NodeId>,
+    pub(crate) last_child: Option<NodeId>,
+    pub(crate) prev_sibling: Option<NodeId>,
+    pub(crate) next_sibling: Option<NodeId>,
+    pub(crate) kind: Kind,
+    /// Atomic so a pass holding the tree shared, on any thread, can mark
+    /// work. Relaxed throughout: the frame's passes run one after another,
+    /// and that ordering is what readers rely on.
+    flags: AtomicU32,
+    /// Whether this is one of a window's roots, which never move.
+    pub(crate) is_root: bool,
+}
+
+impl Node {
+    pub(crate) fn new(kind: Kind, flags: Flags) -> Self {
+        Self {
+            parent: None,
+            first_child: None,
+            last_child: None,
+            prev_sibling: None,
+            next_sibling: None,
+            kind,
+            flags: AtomicU32::new(flags.bits()),
+            is_root: false,
+        }
+    }
+
+    pub(crate) fn flags(&self) -> Flags {
+        Flags::from_bits(self.flags.load(Ordering::Relaxed))
+    }
+
+    /// Sets `flags`, and returns the flags as they were.
+    pub(crate) fn insert_flags(&self, flags: Flags) -> Flags {
+        Flags::from_bits(
+            self.flags.fetch_or(flags.bits(), Ordering::Relaxed),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_fits_a_cache_line() {
+        assert_eq!(size_of::<NodeId>(), 8);
+        assert_eq!(size_of::<Option<NodeId>>(), 8);
+        assert!(size_of::<Node>() <= 64, "{}", size_of::<Node>());
+    }
+
+    #[test]
+    fn nodes_can_be_read_from_other_threads() {
+        fn sync<T: Sync + Send>() {}
+        sync::<Node>();
+    }
+}

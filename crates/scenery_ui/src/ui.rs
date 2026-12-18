@@ -1,0 +1,961 @@
+//! The [`Ui`]: its nodes, its windows, and the changes made to its trees.
+
+use std::any::Any;
+use std::fmt;
+use std::sync::Arc;
+
+use crate::arena::Arena;
+use crate::element::{Element, ElementKind, IntoNode};
+use crate::flags::Flags;
+use crate::node::{Kind, Node, NodeId, NodeKind, TextData};
+use crate::widget::Widget;
+
+/// A user interface: every node of every window, in one arena, linked into
+/// trees.
+///
+/// Each window has two roots: its content, and an overlay above it for
+/// popovers, menus and tooltips (CSS's top layer). Nodes are put in with
+/// [`mount`](Self::mount), moved with [`append`](Self::append) and
+/// [`insert_before`](Self::insert_before), keeping their state, and taken
+/// out with [`remove`](Self::remove). [`frame`](Self::frame) ends a frame.
+pub struct Ui {
+    nodes: Arena<Node>,
+    texts: Arena<TextData>,
+    widgets: Arena<Box<dyn Widget>>,
+    windows: Vec<Window>,
+    /// Reused by removals, which list a subtree before taking it out.
+    scratch: Vec<NodeId>,
+}
+
+/// A window of a [`Ui`], from [`Ui::add_window`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowId(NodeId);
+
+#[derive(Clone, Copy)]
+struct Window {
+    content: NodeId,
+    overlay: NodeId,
+}
+
+/// Why a change to a [`Ui`]'s trees was refused. A refused change changes
+/// nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeError {
+    /// A node named was removed, or is from another `Ui`.
+    Dead,
+    /// The change would move or remove a window's root, or put a node
+    /// beside one.
+    Root,
+    /// The change would put a node inside itself.
+    Cycle,
+    /// The new parent is a text or custom node, which hold no children.
+    Leaf,
+}
+
+impl fmt::Display for TreeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Dead => "the node was removed or is from another Ui",
+            Self::Root => "a window's roots can't be moved, removed or given siblings",
+            Self::Cycle => "a node can't be put inside itself",
+            Self::Leaf => "text and custom nodes hold no children",
+        })
+    }
+}
+
+impl std::error::Error for TreeError {}
+
+/// What a moved node and its old and new parents need redone.
+const MOVED: Flags = Flags::from_bits(
+    Flags::LAYOUT.bits()
+        | Flags::TRANSFORM.bits()
+        | Flags::PAINT.bits(),
+);
+const CHILDREN_CHANGED: Flags = Flags::from_bits(
+    Flags::LAYOUT.bits() | Flags::ACCESSIBILITY.bits(),
+);
+
+impl Ui {
+    /// A UI with no windows.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            nodes: Arena::new(),
+            texts: Arena::new(),
+            widgets: Arena::new(),
+            windows: Vec::new(),
+            scratch: Vec::new(),
+        }
+    }
+
+    /// Adds a window: an empty content root and an empty overlay.
+    pub fn add_window(&mut self) -> WindowId {
+        let content = self.add_root();
+        let overlay = self.add_root();
+        self.windows.push(Window { content, overlay });
+        WindowId(content)
+    }
+
+    fn add_root(&mut self) -> NodeId {
+        let mut node = Node::new(Kind::View, Flags::DIRTY);
+        node.is_root = true;
+        NodeId(self.nodes.insert(node))
+    }
+
+    /// The windows, in the order they were added.
+    pub fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
+        self.windows.iter().map(|window| WindowId(window.content))
+    }
+
+    /// The root of `window`'s content.
+    #[must_use]
+    pub fn content(&self, window: WindowId) -> NodeId {
+        window.0
+    }
+
+    /// The root of `window`'s overlay, painted above its content.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    #[must_use]
+    pub fn overlay(&self, window: WindowId) -> NodeId {
+        self.windows
+            .iter()
+            .find(|w| w.content == window.0)
+            .expect("the window is from this Ui")
+            .overlay
+    }
+
+    /// Every root in paint order: each window's content, then its overlay.
+    pub fn roots(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.windows
+            .iter()
+            .flat_map(|window| [window.content, window.overlay])
+    }
+
+    fn node(&self, id: NodeId) -> Result<&Node, TreeError> {
+        self.nodes.get(id.0).ok_or(TreeError::Dead)
+    }
+
+    /// The live node `id` names, for links already checked.
+    fn node_mut(&mut self, id: NodeId) -> &mut Node {
+        self.nodes.get_mut(id.0).expect("linked nodes are live")
+    }
+
+    /// Whether `id` names a live node of this `Ui`.
+    #[must_use]
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.nodes.contains(id.0)
+    }
+
+    /// What `id` is, if it's live.
+    #[must_use]
+    pub fn kind(&self, id: NodeId) -> Option<NodeKind> {
+        Some(self.nodes.get(id.0)?.kind.public())
+    }
+
+    /// `id`'s flags, if it's live.
+    #[must_use]
+    pub fn flags(&self, id: NodeId) -> Option<Flags> {
+        Some(self.nodes.get(id.0)?.flags())
+    }
+
+    /// The node `id` is in; `None` for roots and removed nodes.
+    #[must_use]
+    pub fn parent(&self, id: NodeId) -> Option<NodeId> {
+        self.nodes.get(id.0)?.parent
+    }
+
+    /// `id`'s children, in order; none if it was removed.
+    pub fn children(
+        &self,
+        id: NodeId,
+    ) -> impl Iterator<Item = NodeId> + '_ {
+        let mut next =
+            self.nodes.get(id.0).and_then(|node| node.first_child);
+        std::iter::from_fn(move || {
+            let child = next?;
+            next = self
+                .nodes
+                .get(child.0)
+                .and_then(|node| node.next_sibling);
+            Some(child)
+        })
+    }
+
+    /// `id` and everything below it, parents before children (preorder);
+    /// nothing if it was removed. Walks the links, with no stack.
+    pub fn descendants(
+        &self,
+        id: NodeId,
+    ) -> impl Iterator<Item = NodeId> + '_ {
+        let mut next = self.contains(id).then_some(id);
+        std::iter::from_fn(move || {
+            let current = next?;
+            next = self.preorder_after(id, current);
+            Some(current)
+        })
+    }
+
+    /// The node after `current` in a preorder walk of `top`'s subtree.
+    fn preorder_after(
+        &self,
+        top: NodeId,
+        current: NodeId,
+    ) -> Option<NodeId> {
+        let mut node = self.nodes.get(current.0)?;
+        if let Some(child) = node.first_child {
+            return Some(child);
+        }
+        let mut at = current;
+        loop {
+            if at == top {
+                return None;
+            }
+            if let Some(sibling) = node.next_sibling {
+                return Some(sibling);
+            }
+            at = node.parent?;
+            node = self.nodes.get(at.0)?;
+        }
+    }
+
+    /// The text a text node shows.
+    #[must_use]
+    pub fn text(&self, id: NodeId) -> Option<&str> {
+        let Kind::Text(key) = self.nodes.get(id.0)?.kind else {
+            return None;
+        };
+        Some(&self.texts.get(key)?.content)
+    }
+
+    /// Makes a text node show `content`. Returns whether `id` is a live
+    /// text node.
+    pub fn set_text(
+        &mut self,
+        id: NodeId,
+        content: impl Into<Arc<str>>,
+    ) -> bool {
+        let Some(Kind::Text(key)) =
+            self.nodes.get(id.0).map(|n| n.kind)
+        else {
+            return false;
+        };
+        let Some(text) = self.texts.get_mut(key) else {
+            return false;
+        };
+        text.content = content.into();
+        self.mark(
+            id,
+            Flags::LAYOUT | Flags::PAINT | Flags::ACCESSIBILITY,
+        );
+        true
+    }
+
+    /// The widget a custom node holds, if it is a `W`.
+    #[must_use]
+    pub fn widget<W: Widget>(&self, id: NodeId) -> Option<&W> {
+        let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
+            return None;
+        };
+        let widget: &dyn Any = &**self.widgets.get(key)?;
+        widget.downcast_ref()
+    }
+
+    /// The widget a custom node holds, if it is a `W`, to change. Marks
+    /// the node to be painted again; mark other work it needs with
+    /// [`mark_dirty`](Self::mark_dirty).
+    pub fn widget_mut<W: Widget>(
+        &mut self,
+        id: NodeId,
+    ) -> Option<&mut W> {
+        let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
+            return None;
+        };
+        let widget: &dyn Any = &**self.widgets.get(key)?;
+        if !widget.is::<W>() {
+            return None;
+        }
+        self.mark(id, Flags::PAINT);
+        let widget: &mut dyn Any =
+            &mut **self.widgets.get_mut(key)?;
+        widget.downcast_mut()
+    }
+
+    /// The name of the widget a custom node holds.
+    #[must_use]
+    pub fn widget_name(&self, id: NodeId) -> Option<&'static str> {
+        let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
+            return None;
+        };
+        Some(self.widgets.get(key)?.name())
+    }
+
+    /// Marks work `id` needs: the dirty bits of `flags` (others are
+    /// ignored). Returns whether `id` is live.
+    pub fn mark_dirty(&self, id: NodeId, flags: Flags) -> bool {
+        let live = self.contains(id);
+        self.mark(id, flags & Flags::DIRTY);
+        live
+    }
+
+    /// Sets `flags` on `id` and [`DIRTY_BELOW`](Flags::DIRTY_BELOW) on its
+    /// ancestors, stopping at one that already has it.
+    fn mark(&self, id: NodeId, flags: Flags) {
+        let Some(node) = self.nodes.get(id.0) else {
+            return;
+        };
+        node.insert_flags(flags);
+        let mut parent = node.parent;
+        while let Some(id) = parent {
+            let node =
+                self.nodes.get(id.0).expect("parents are live");
+            if node
+                .insert_flags(Flags::DIRTY_BELOW)
+                .contains(Flags::DIRTY_BELOW)
+            {
+                break;
+            }
+            parent = node.parent;
+        }
+    }
+
+    /// Makes the node `element` describes, and its children, as `parent`'s
+    /// last child. Returns its ID.
+    ///
+    /// # Errors
+    ///
+    /// [`Dead`](TreeError::Dead) if `parent` was removed;
+    /// [`Leaf`](TreeError::Leaf) if it's a text or custom node.
+    pub fn mount(
+        &mut self,
+        parent: NodeId,
+        element: impl IntoNode,
+    ) -> Result<NodeId, TreeError> {
+        self.check_parent(parent)?;
+        let id = self.build(element.into_element());
+        self.link(parent, id, None);
+        self.mark(id, Flags::DIRTY);
+        self.mark(parent, CHILDREN_CHANGED);
+        Ok(id)
+    }
+
+    /// Makes `element`'s nodes, linked to each other but not to the tree.
+    fn build(&mut self, element: Element) -> NodeId {
+        let Element { kind, children } = element;
+        let kind = match kind {
+            ElementKind::View => Kind::View,
+            ElementKind::Text(content) => {
+                Kind::Text(self.texts.insert(TextData { content }))
+            }
+            ElementKind::Custom(widget) => {
+                Kind::Custom(self.widgets.insert(widget))
+            }
+        };
+        let flags = if children.is_empty() {
+            Flags::DIRTY
+        } else {
+            Flags::DIRTY | Flags::DIRTY_BELOW
+        };
+        let id = NodeId(self.nodes.insert(Node::new(kind, flags)));
+        for child in children {
+            let child = self.build(child);
+            self.link(id, child, None);
+        }
+        id
+    }
+
+    /// Moves `child`, with everything below it, to be `parent`'s last
+    /// child. Its state and its ID are kept: this is how subtrees move
+    /// between parents, and from a window's content to its overlay or to
+    /// another window.
+    ///
+    /// # Errors
+    ///
+    /// [`Dead`](TreeError::Dead) if either was removed;
+    /// [`Root`](TreeError::Root) if `child` is a root;
+    /// [`Cycle`](TreeError::Cycle) if `parent` is `child` or below it;
+    /// [`Leaf`](TreeError::Leaf) if `parent` is a text or custom node.
+    pub fn append(
+        &mut self,
+        parent: NodeId,
+        child: NodeId,
+    ) -> Result<(), TreeError> {
+        self.check_move(parent, child)?;
+        self.move_to(parent, child, None);
+        Ok(())
+    }
+
+    /// Moves `child`, with everything below it, to just before `sibling`,
+    /// as [`append`](Self::append) moves it. Before itself, it stays.
+    ///
+    /// # Errors
+    ///
+    /// As [`append`](Self::append), with [`Root`](TreeError::Root) also if
+    /// `sibling` is a root.
+    pub fn insert_before(
+        &mut self,
+        sibling: NodeId,
+        child: NodeId,
+    ) -> Result<(), TreeError> {
+        let node = self.node(sibling)?;
+        if node.is_root {
+            return Err(TreeError::Root);
+        }
+        let parent = node
+            .parent
+            .expect("a live node that isn't a root has a parent");
+        self.check_move(parent, child)?;
+        if sibling != child {
+            self.move_to(parent, child, Some(sibling));
+        }
+        Ok(())
+    }
+
+    /// Takes `id`, and everything below it, out of the tree: their IDs
+    /// name nothing from now on. Their data is dropped at the end of the
+    /// frame ([`frame`](Self::frame)), so a handler can remove its own
+    /// node, and later passes can still learn what went.
+    ///
+    /// # Errors
+    ///
+    /// [`Dead`](TreeError::Dead) if it was already removed;
+    /// [`Root`](TreeError::Root) if it's a root.
+    pub fn remove(&mut self, id: NodeId) -> Result<(), TreeError> {
+        let node = self.node(id)?;
+        if node.is_root {
+            return Err(TreeError::Root);
+        }
+        let parent = node.parent;
+        self.unlink(id);
+        let mut doomed = std::mem::take(&mut self.scratch);
+        doomed.extend(self.descendants(id));
+        for &doomed in &doomed {
+            let kind = self.node_mut(doomed).kind;
+            match kind {
+                Kind::View => {}
+                Kind::Text(key) => {
+                    self.texts.remove(key);
+                }
+                Kind::Custom(key) => {
+                    self.widgets.remove(key);
+                }
+            }
+            self.nodes.remove(doomed.0);
+        }
+        doomed.clear();
+        self.scratch = doomed;
+        if let Some(parent) = parent {
+            self.mark(parent, CHILDREN_CHANGED);
+        }
+        Ok(())
+    }
+
+    /// Ends a frame: drops what was removed during it, and offers its
+    /// slots to new nodes. The passes (style, layout, paint) join it as
+    /// they are built.
+    pub fn frame(&mut self) {
+        self.nodes.recycle();
+        self.texts.recycle();
+        self.widgets.recycle();
+    }
+
+    fn check_parent(&self, parent: NodeId) -> Result<(), TreeError> {
+        match self.node(parent)?.kind {
+            Kind::View => Ok(()),
+            Kind::Text(_) | Kind::Custom(_) => Err(TreeError::Leaf),
+        }
+    }
+
+    fn check_move(
+        &self,
+        parent: NodeId,
+        child: NodeId,
+    ) -> Result<(), TreeError> {
+        self.check_parent(parent)?;
+        if self.node(child)?.is_root {
+            return Err(TreeError::Root);
+        }
+        let mut at = Some(parent);
+        while let Some(id) = at {
+            if id == child {
+                return Err(TreeError::Cycle);
+            }
+            at = self.node(id)?.parent;
+        }
+        Ok(())
+    }
+
+    /// Moves a checked `child` under `parent`, before `before` or last.
+    fn move_to(
+        &mut self,
+        parent: NodeId,
+        child: NodeId,
+        before: Option<NodeId>,
+    ) {
+        let old = self.node_mut(child).parent;
+        self.unlink(child);
+        self.link(parent, child, before);
+        if let Some(old) = old {
+            self.mark(old, CHILDREN_CHANGED);
+        }
+        self.mark(parent, CHILDREN_CHANGED);
+        self.mark(child, MOVED);
+    }
+
+    /// Links a parentless `child` under `parent`, before `before` (one of
+    /// `parent`'s children) or last.
+    fn link(
+        &mut self,
+        parent: NodeId,
+        child: NodeId,
+        before: Option<NodeId>,
+    ) {
+        let prev = match before {
+            Some(before) => self.node_mut(before).prev_sibling,
+            None => self.node_mut(parent).last_child,
+        };
+        let node = self.node_mut(child);
+        node.parent = Some(parent);
+        node.prev_sibling = prev;
+        node.next_sibling = before;
+        match prev {
+            Some(prev) => {
+                self.node_mut(prev).next_sibling = Some(child)
+            }
+            None => self.node_mut(parent).first_child = Some(child),
+        }
+        match before {
+            Some(before) => {
+                self.node_mut(before).prev_sibling = Some(child)
+            }
+            None => self.node_mut(parent).last_child = Some(child),
+        }
+    }
+
+    /// Takes `child` out of its parent's children, keeping its own.
+    fn unlink(&mut self, child: NodeId) {
+        let node = self.node_mut(child);
+        let (Some(parent), prev, next) = (
+            node.parent.take(),
+            node.prev_sibling.take(),
+            node.next_sibling.take(),
+        ) else {
+            return;
+        };
+        match prev {
+            Some(prev) => self.node_mut(prev).next_sibling = next,
+            None => self.node_mut(parent).first_child = next,
+        }
+        match next {
+            Some(next) => self.node_mut(next).prev_sibling = prev,
+            None => self.node_mut(parent).last_child = prev,
+        }
+    }
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Debug for Ui {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ui")
+            .field("nodes", &self.nodes.len())
+            .field("windows", &self.windows.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::{custom, text, view};
+
+    fn new_ui() -> (Ui, NodeId) {
+        let mut ui = Ui::new();
+        let window = ui.add_window();
+        let root = ui.content(window);
+        (ui, root)
+    }
+
+    fn children(ui: &Ui, id: NodeId) -> Vec<NodeId> {
+        ui.children(id).collect()
+    }
+
+    #[test]
+    fn mount_builds_children_in_order() {
+        let (mut ui, root) = new_ui();
+        let row = ui
+            .mount(
+                root,
+                view().child("a").child(text("b")).child(view()),
+            )
+            .unwrap();
+        let kids = children(&ui, row);
+        assert_eq!(kids.len(), 3);
+        assert_eq!(ui.text(kids[0]), Some("a"));
+        assert_eq!(ui.text(kids[1]), Some("b"));
+        assert_eq!(ui.kind(kids[2]), Some(NodeKind::View));
+        assert_eq!(ui.parent(kids[1]), Some(row));
+        assert_eq!(ui.parent(row), Some(root));
+        assert_eq!(ui.parent(root), None);
+    }
+
+    #[test]
+    fn descendants_are_in_preorder() {
+        let (mut ui, root) = new_ui();
+        let top = ui
+            .mount(
+                root,
+                view().child(view().child("a").child("b")).child("c"),
+            )
+            .unwrap();
+        let texts: Vec<_> = ui
+            .descendants(top)
+            .filter_map(|id| ui.text(id))
+            .collect();
+        assert_eq!(texts, ["a", "b", "c"]);
+        assert_eq!(ui.descendants(top).count(), 5);
+        // A subtree's walk stays inside it.
+        let first = ui.children(top).next().unwrap();
+        assert_eq!(ui.descendants(first).count(), 3);
+    }
+
+    #[test]
+    fn moving_keeps_ids_and_data_across_roots() {
+        let mut ui = Ui::new();
+        let window = ui.add_window();
+        let (content, overlay) =
+            (ui.content(window), ui.overlay(window));
+        let menu = ui.mount(content, view().child("Open")).unwrap();
+        ui.append(overlay, menu).unwrap();
+        assert_eq!(children(&ui, content), []);
+        assert_eq!(children(&ui, overlay), [menu]);
+        let item = ui.children(menu).next().unwrap();
+        assert_eq!(ui.text(item), Some("Open"));
+
+        let other = ui.add_window();
+        ui.append(ui.content(other), menu).unwrap();
+        assert_eq!(ui.parent(menu), Some(ui.content(other)));
+        assert_eq!(ui.roots().count(), 4);
+    }
+
+    #[test]
+    fn insert_before_reorders_siblings() {
+        let (mut ui, root) = new_ui();
+        let a = ui.mount(root, "a").unwrap();
+        let b = ui.mount(root, "b").unwrap();
+        let c = ui.mount(root, "c").unwrap();
+        ui.insert_before(a, c).unwrap();
+        assert_eq!(children(&ui, root), [c, a, b]);
+        ui.insert_before(b, b).unwrap();
+        assert_eq!(children(&ui, root), [c, a, b]);
+        ui.insert_before(b, c).unwrap();
+        assert_eq!(children(&ui, root), [a, c, b]);
+    }
+
+    #[test]
+    fn refused_changes_say_why_and_change_nothing() {
+        let (mut ui, root) = new_ui();
+        let outer = ui.mount(root, view().child(view())).unwrap();
+        let inner = ui.children(outer).next().unwrap();
+        let label = ui.mount(root, "label").unwrap();
+
+        assert_eq!(ui.append(inner, outer), Err(TreeError::Cycle));
+        assert_eq!(ui.append(outer, outer), Err(TreeError::Cycle));
+        assert_eq!(ui.append(label, inner), Err(TreeError::Leaf));
+        assert_eq!(ui.mount(label, "x"), Err(TreeError::Leaf));
+        assert_eq!(ui.append(outer, root), Err(TreeError::Root));
+        assert_eq!(
+            ui.insert_before(root, label),
+            Err(TreeError::Root)
+        );
+        assert_eq!(ui.remove(root), Err(TreeError::Root));
+
+        ui.remove(label).unwrap();
+        assert_eq!(ui.remove(label), Err(TreeError::Dead));
+        assert_eq!(ui.append(outer, label), Err(TreeError::Dead));
+        assert_eq!(ui.mount(label, "x"), Err(TreeError::Dead));
+
+        let mut other = Ui::new();
+        let window = other.add_window();
+        assert_eq!(
+            ui.append(other.content(window), inner),
+            Err(TreeError::Dead)
+        );
+        assert_eq!(children(&ui, root), [outer]);
+        assert_eq!(children(&ui, outer), [inner]);
+    }
+
+    struct Held(#[allow(dead_code)] Rc<()>);
+    impl Widget for Held {}
+
+    #[test]
+    fn removal_takes_the_subtree_and_drops_it_at_the_frame_end() {
+        let (mut ui, root) = new_ui();
+        let held = Rc::new(());
+        let panel = ui
+            .mount(
+                root,
+                view()
+                    .child("title")
+                    .child(custom(Held(Rc::clone(&held)))),
+            )
+            .unwrap();
+        let below: Vec<_> = ui.descendants(panel).collect();
+        ui.remove(panel).unwrap();
+        assert!(below.iter().all(|&id| !ui.contains(id)));
+        assert_eq!(children(&ui, root), []);
+        // Readable for the rest of the frame, for damage and accessibility.
+        assert!(
+            below
+                .iter()
+                .all(|&id| ui.nodes.get_removed(id.0).is_some())
+        );
+        assert_eq!(
+            Rc::strong_count(&held),
+            2,
+            "kept until the frame ends"
+        );
+        ui.frame();
+        assert_eq!(Rc::strong_count(&held), 1);
+        assert_eq!(ui.nodes.len(), 2, "the window's two roots");
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Counter(u32);
+    impl Widget for Counter {}
+
+    #[test]
+    fn widgets_are_reached_by_type() {
+        let (mut ui, root) = new_ui();
+        let id = ui.mount(root, custom(Counter(1))).unwrap();
+        ui.frame();
+        assert_eq!(ui.widget::<Counter>(id), Some(&Counter(1)));
+        assert_eq!(ui.widget::<Held>(id).map(|_| ()), None);
+        assert_eq!(ui.widget_name(id), Some("Counter"));
+        ui.widget_mut::<Counter>(id).unwrap().0 = 2;
+        assert_eq!(ui.widget::<Counter>(id), Some(&Counter(2)));
+        assert!(ui.flags(id).unwrap().contains(Flags::PAINT));
+    }
+
+    #[test]
+    fn set_text_changes_only_text_nodes() {
+        let (mut ui, root) = new_ui();
+        let label = ui.mount(root, "old").unwrap();
+        assert!(ui.set_text(label, "new"));
+        assert_eq!(ui.text(label), Some("new"));
+        assert!(!ui.set_text(root, "no"));
+    }
+
+    #[test]
+    fn marks_reach_up_until_an_ancestor_already_knows() {
+        let (mut ui, root) = new_ui();
+        let deep = ui
+            .mount(root, view().child(view().child("leaf")))
+            .unwrap();
+        let middle = ui.children(deep).next().unwrap();
+        let leaf = ui.children(middle).next().unwrap();
+        for id in [root, deep, middle] {
+            assert!(
+                ui.flags(id).unwrap().contains(Flags::DIRTY_BELOW)
+            );
+        }
+        assert!(ui.flags(leaf).unwrap().contains(Flags::DIRTY));
+
+        // Without passes to clear them yet, a fresh UI shows the stop.
+        let (mut ui, root) = new_ui();
+        let a = ui.mount(root, view()).unwrap();
+        assert!(ui.mark_dirty(a, Flags::PAINT | Flags::HOVER));
+        let flags = ui.flags(a).unwrap();
+        assert!(flags.contains(Flags::PAINT));
+        assert!(
+            !flags.contains(Flags::HOVER),
+            "only dirty bits are marked"
+        );
+        assert!(ui.flags(root).unwrap().contains(Flags::DIRTY_BELOW));
+    }
+
+    /// The tree as plain maps, to check the linked one against.
+    #[derive(Default)]
+    struct Model {
+        parent: HashMap<NodeId, Option<NodeId>>,
+        children: HashMap<NodeId, Vec<NodeId>>,
+        views: Vec<NodeId>,
+    }
+
+    impl Model {
+        fn add(
+            &mut self,
+            parent: Option<NodeId>,
+            id: NodeId,
+            view: bool,
+        ) {
+            self.parent.insert(id, parent);
+            self.children.insert(id, Vec::new());
+            if let Some(parent) = parent {
+                self.children.get_mut(&parent).unwrap().push(id);
+            }
+            if view {
+                self.views.push(id);
+            }
+        }
+
+        fn within(&self, id: NodeId, top: NodeId) -> bool {
+            let mut at = Some(id);
+            while let Some(node) = at {
+                if node == top {
+                    return true;
+                }
+                at = self.parent[&node];
+            }
+            false
+        }
+
+        fn detach(&mut self, id: NodeId) {
+            if let Some(parent) = self.parent[&id] {
+                self.children
+                    .get_mut(&parent)
+                    .unwrap()
+                    .retain(|&c| c != id);
+            }
+        }
+
+        fn drop_subtree(&mut self, id: NodeId) {
+            for child in self.children.remove(&id).unwrap() {
+                self.drop_subtree(child);
+            }
+            self.parent.remove(&id);
+            self.views.retain(|&v| v != id);
+        }
+    }
+
+    /// Random mounts, moves and removals agree with the model.
+    #[test]
+    fn agrees_with_a_model() {
+        let mut state = 0x2545_F491_4F6C_DD1D_u64;
+        let mut next = move |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % n as u64) as usize
+        };
+        let mut ui = Ui::new();
+        let mut model = Model::default();
+        for _ in 0..2 {
+            let window = ui.add_window();
+            model.add(None, ui.content(window), true);
+            model.add(None, ui.overlay(window), true);
+        }
+        for step in 0..4_000 {
+            let nodes: Vec<NodeId> =
+                model.parent.keys().copied().collect();
+            let any = nodes[next(nodes.len())];
+            let other = nodes[next(nodes.len())];
+            let parent = model.views[next(model.views.len())];
+            match next(10) {
+                0..=3 => {
+                    let view = next(2) == 0;
+                    let element = if view {
+                        view_element()
+                    } else {
+                        "leaf".into_element()
+                    };
+                    let id = ui.mount(parent, element).unwrap();
+                    model.add(Some(parent), id, view);
+                }
+                4 | 5 => {
+                    let expected = if model.parent[&any].is_none() {
+                        Err(TreeError::Root)
+                    } else if model.within(parent, any) {
+                        Err(TreeError::Cycle)
+                    } else {
+                        Ok(())
+                    };
+                    assert_eq!(ui.append(parent, any), expected);
+                    if expected.is_ok() {
+                        model.detach(any);
+                        model
+                            .children
+                            .get_mut(&parent)
+                            .unwrap()
+                            .push(any);
+                        model.parent.insert(any, Some(parent));
+                    }
+                }
+                6 | 7 => {
+                    let result = ui.insert_before(other, any);
+                    let Some(sibling_parent) = model.parent[&other]
+                    else {
+                        assert_eq!(result, Err(TreeError::Root));
+                        continue;
+                    };
+                    let expected =
+                        if !model.views.contains(&sibling_parent) {
+                            Err(TreeError::Leaf)
+                        } else if model.parent[&any].is_none() {
+                            Err(TreeError::Root)
+                        } else if model.within(sibling_parent, any) {
+                            Err(TreeError::Cycle)
+                        } else {
+                            Ok(())
+                        };
+                    assert_eq!(result, expected);
+                    if expected.is_ok() && any != other {
+                        model.detach(any);
+                        let siblings = model
+                            .children
+                            .get_mut(&sibling_parent)
+                            .unwrap();
+                        let at = siblings
+                            .iter()
+                            .position(|&s| s == other)
+                            .unwrap();
+                        siblings.insert(at, any);
+                        model
+                            .parent
+                            .insert(any, Some(sibling_parent));
+                    }
+                }
+                8 => {
+                    if model.parent[&any].is_none() {
+                        assert_eq!(
+                            ui.remove(any),
+                            Err(TreeError::Root)
+                        );
+                    } else {
+                        ui.remove(any).unwrap();
+                        model.detach(any);
+                        model.drop_subtree(any);
+                    }
+                }
+                _ => ui.frame(),
+            }
+            if step % 50 == 0 {
+                check(&ui, &model);
+            }
+        }
+        check(&ui, &model);
+    }
+
+    fn view_element() -> Element {
+        view().into_element()
+    }
+
+    fn check(ui: &Ui, model: &Model) {
+        assert_eq!(ui.nodes.len(), model.parent.len());
+        for (&id, &parent) in &model.parent {
+            assert_eq!(ui.parent(id), parent);
+            assert_eq!(children(ui, id), model.children[&id]);
+            let last = ui.nodes.get(id.0).unwrap().last_child;
+            assert_eq!(last, model.children[&id].last().copied());
+        }
+    }
+}
