@@ -129,13 +129,15 @@ its controls; without it, it keeps the minimal controls.
 ### The node tree
 
 - **Storage:** a chunked arena with stable addresses, as zgui's: chunks
-  are allocated whole and never move, so a `&Node` stays valid while
-  others are inserted, and passes can later hand nodes to worker threads.
-  Keys are 8 bytes (slot, generation, arena identity), with a niche so
-  `Option<NodeId>` is 8 bytes too. Removal is deferred to the end of the
-  frame, so a key never changes meaning within one. Implemented in
-  `scenery_ui`, adapted from `zgui-arena` (Apache-2.0, credited in the
-  file) rather than depended on through the fork.
+  are allocated whole and never move, so a node stays at one address
+  while others are inserted, and passes can later hand nodes to worker
+  threads. Keys are 8 bytes (slot, generation, arena identity), with a
+  niche so `Option<NodeId>` is 8 bytes too. Removal is deferred to the end
+  of the frame, so a key never changes meaning within one. Done
+  (2026-12-18, `scenery_ui::arena`): zgui's design in safe Rust, a `Vec`
+  of boxed chunks rather than `zgui-arena`'s uninitialised blocks. Reading
+  while the arena grows, from other threads, would need zgui's
+  `UnsafeCell` blocks; that waits for parallel passes that need it.
 - **Links:** parent, first child, last child, previous and next sibling,
   so inserting, removing and reordering are constant time.
 - **Node record:** plain data and flags only (no `RefCell`), so a node is
@@ -580,7 +582,8 @@ and the player's audio sync and startup unchanged.
 Sizes are rough, in lines including tests. Each step lands on its own and
 is measured (below) before the next.
 
-- [ ] 1. **Core** (1,500–2,000): `scenery_ui` crate; arena, node record,
+- [ ] 1. **Core** (1,500–2,000): `scenery_ui` crate and arena (done
+  2026-12-18); node record,
   links, flags; `View`, `Text` and `Custom` kinds; builder; `Ui` with
   `frame`; headless test harness.
 - [ ] 2. **Layout, text and paint** (1,000–1,500): cephal over the tree;

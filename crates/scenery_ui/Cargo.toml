@@ -1,0 +1,11 @@
+[package]
+name = "scenery_ui"
+description = "A retained UI framework for Scenery, drawn through scenery_render with any backend."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
