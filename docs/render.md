@@ -723,7 +723,14 @@ corners is still a box, never a path handed to Vello.
   in 8 bytes only if the benches show the size matters), and the box
   shader picks a point's corner by quadrant, the function GPUI's quad
   uses and zgui extends, already in `shadow.wgsl` as `corner_radius`.
-  Clip entries hold four radii the same way.
+  Clip entries hold four radii the same way. One path, not a fast path
+  for uniform corners: the pick is two compares and selects per pixel,
+  the same for every pixel of an instance, and zero corners still take
+  the sharp branch, while a second pipeline would split batches wherever
+  the two alternate. GPUI, zgui and Skia's Graphite draw every rounded
+  rectangle with one analytic shader; Skia's older backend split
+  "simple" from "complex" ones only because its analytic shaders
+  couldn't do the latter.
 - **y-up spaces:** scenery_2d's nodes are y-up and painted through a flip
   (`Clip::y_down`), so "top left" is the corner at the top on screen:
   the flip swaps top and bottom radii.
