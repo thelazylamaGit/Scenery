@@ -55,8 +55,7 @@ fn a_signal_flash_decays_from_its_start() {
 #[test]
 fn staggered_letters_wait_hidden_and_below_for_their_turn() {
     let mut scene = Scene::new();
-    let title = scene.add(Text::new("abc"));
-    let letters = title.letters(&scene);
+    let (title, letters) = scene.add(Text::new("abc").with_letters());
     scene.defaults(s(1), ease::linear);
     let mut compiled = scene.compile([flow(
         s(1),

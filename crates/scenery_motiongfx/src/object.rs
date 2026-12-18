@@ -70,6 +70,13 @@ impl<T: Insert<Scene<M>>, M: 'static> ObjectDefinition<T, M> {
     pub fn state_mut(&mut self) -> &mut T {
         &mut self.state
     }
+    pub(crate) fn is_bound(
+        &self,
+        field: motiongfx::field_path::field::UntypedField,
+    ) -> bool {
+        self.bindings.iter().any(|(key, _)| *key == Some(field))
+    }
+
     /// Run `register` with the scene and the object's handle when the
     /// object is added, for example to bind a field to a signal. Replaces
     /// any earlier hook for `field`; each added copy of the definition runs

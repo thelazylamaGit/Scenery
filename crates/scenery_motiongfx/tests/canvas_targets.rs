@@ -31,9 +31,16 @@ fn built_in_targets_store_only_object_ids() {
     assert_eq!(size_of::<Handle<Triangle>>(), id);
     assert_eq!(size_of::<Handle<Chevron>>(), id);
     assert_eq!(size_of::<Handle<Camera>>(), id);
+    // A selection carries its query inline. Accessing a field must
+    // add no storage beyond that query and its caller location.
+    let part = text.select_range(0..1);
     assert_eq!(
-        size_of::<TextSelectionHandle>(),
-        2 * size_of::<usize>()
+        size_of_val(&part.opacity()),
+        size_of::<TextSelectionHandle>()
+    );
+    assert_eq!(
+        size_of_val(&part.fill()),
+        size_of::<TextSelectionHandle>()
     );
 }
 

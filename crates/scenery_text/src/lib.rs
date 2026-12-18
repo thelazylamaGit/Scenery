@@ -113,19 +113,37 @@ impl TextRange {
     /// Each user-perceived character of `source` (grapheme cluster),
     /// spaces included, in order: "é" and an emoji stay whole.
     pub fn letters(source: &Arc<str>) -> impl Iterator<Item = Self> {
-        source.grapheme_indices(true).map(|(start, letter)| Self {
+        Self::letter_ranges(source).map(|range| Self {
             source: Arc::clone(source),
-            range: start..start + letter.len(),
+            range,
         })
+    }
+
+    /// Byte ranges of extended grapheme clusters, including whitespace.
+    pub fn letter_ranges(
+        source: &str,
+    ) -> impl Iterator<Item = Range<usize>> + '_ {
+        source
+            .grapheme_indices(true)
+            .map(|(at, s)| at..at + s.len())
     }
 
     /// Each word of `source`, by Unicode word boundaries, without the
     /// spaces and punctuation between them.
     pub fn words(source: &Arc<str>) -> impl Iterator<Item = Self> {
-        source.unicode_word_indices().map(|(start, word)| Self {
+        Self::word_ranges(source).map(|range| Self {
             source: Arc::clone(source),
-            range: start..start + word.len(),
+            range,
         })
+    }
+
+    /// Byte ranges of Unicode words, excluding intervening punctuation and spaces.
+    pub fn word_ranges(
+        source: &str,
+    ) -> impl Iterator<Item = Range<usize>> + '_ {
+        source
+            .unicode_word_indices()
+            .map(|(at, s)| at..at + s.len())
     }
 
     /// The text this range selects from.

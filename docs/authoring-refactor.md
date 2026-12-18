@@ -147,10 +147,10 @@ cargo fmt -- --check
 
 ### 4C. Split fixed text during insertion
 
-- [ ] Implement [scene-free text parts](authoring-extensions.md#scene-free-text-parts)
+- [x] Implement [scene-free text parts](authoring-extensions.md#scene-free-text-parts)
   with the existing field accessors. Verify single and combined requests,
   Unicode ranges, duplicate words, lazy registration and backward seeks.
-- [ ] Migrate examples and callers. Check allocation counts and handle sizes
+- [x] Migrate examples and callers. Check allocation counts and handle sizes
   on long text. Carry the resulting accessors into 5B.
 
 ### 5A. Align stroke names

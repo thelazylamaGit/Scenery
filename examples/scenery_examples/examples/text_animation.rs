@@ -16,17 +16,17 @@ fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
     // Fira Sans is embedded by default. Register other font files on the
     // renderer before using their family names; no OS font install is needed.
-    let title = scene.add(
+    let (_, letters, words) = scene.add(
         Text::new("Make words move.")
             .font_size(72.0)
             .font_weight(FontWeight::BOLD)
             .align(TextAlign::Center)
-            .position((0.0, 30.0)),
+            .position((0.0, 30.0))
+            .with_letters()
+            .with_words(),
     );
     // Arrays of selections, split from the content above: 14 letters
     // (spaces left out) and 3 words. Letters inside a word move with it.
-    let letters = title.letters(&scene);
-    let words = title.words(&scene);
     let move_word = &words[2];
 
     scene.compile([

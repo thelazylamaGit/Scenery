@@ -264,7 +264,7 @@ belongs to the signal instance, so they supply a runtime property directly.
 
 ### Scene-free text parts
 
-Phase 4C targets this API for fixed initial content.
+Phase 4C introduced this API for fixed initial content.
 
 ```rust,ignore
 let (title, letters, words) = scene.add(
@@ -285,8 +285,16 @@ and preserve the existing word rules. Share byte-range iterators with
 `scenery_text` so bulk segmentation avoids constructing a temporary
 `TextRange` and cloning the source Arc for every item. Store the text ID
 and byte range inline with the query location. Return contiguous collections
-supporting indexing and reverse iteration. Collect in one pass per requested
-split and check whether shrinking to boxed slices pays for any reallocation.
+supporting indexing and reverse iteration. Each split collects into a boxed slice in
+one pass, allowing a final shrink during construction.
+
+A temporary counting allocator around `scene.add` in a fresh default-feature
+debug scene counted 17, 23 and 27 allocation or reallocation calls for
+10, 1,000 and 10,000 ASCII letters respectively, including scene storage.
+On the tested 64-bit build the inline handle occupied 40 bytes by default
+and 48 with math enabled. The previous 16-byte handle had a separate heap
+query. Inline storage increases the size of fields captured by animation
+steps. These counts do not measure elapsed time or total memory.
 
 Keep registration lazy. A renderer probe showed that an unused registered
 selection can mask later parent fill changes. Resolve equivalent literal and

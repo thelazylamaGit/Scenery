@@ -35,6 +35,48 @@ fn occurrence_and_range_queries_reuse_registered_paint_state() {
 }
 
 #[test]
+fn reversed_splits_keep_graphemes_and_repeated_words_distinct() {
+    let mut scene = Scene::new();
+    let (title, words, letters) = scene.add(
+        Text::new("e\u{301} e\u{301} 👩‍🚀")
+            .with_words()
+            .with_letters(),
+    );
+    assert_eq!((words.len(), letters.len()), (2, 3));
+    let movie = scene.compile([
+        words[1].opacity().to(0.),
+        letters[1].scale().to(2.),
+        letters[2].opacity().to(0.),
+    ]);
+    let parts = movie[title].selections();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].range().range(), 4..7);
+    assert_eq!(parts[1].range().range(), 8..19);
+}
+
+#[test]
+fn unused_parts_do_not_register_paint() {
+    let mut scene = Scene::new();
+    let (title, letters) =
+        scene.add(Text::new("a".repeat(1000)).with_letters());
+    let (empty, words) = scene.add(Text::new(" ! ").with_words());
+    assert!(words.is_empty());
+    let movie = scene.compile([letters[999].opacity().to(0.)]);
+    assert_eq!(movie[title].selections().len(), 1);
+    assert!(movie[empty].selections().is_empty());
+}
+
+#[test]
+#[should_panic(expected = "splitting text requires fixed content")]
+fn split_rejects_bound_content() {
+    let mut scene = Scene::new();
+    let content = scenery_motiongfx::Signal::discrete(
+        std::sync::Arc::<str>::from("dynamic"),
+    );
+    scene.add(Text::new(&content).with_words());
+}
+
+#[test]
 fn only_used_queries_resolve_and_errors_keep_both_locations() {
     let mut scene = Scene::new();
     let title = scene.add(Text::new("hello"));
@@ -124,9 +166,9 @@ fn deferred_selection_springs_use_core_sampling() {
 #[test]
 fn letters_and_words_split_the_starting_content() {
     let mut scene = Scene::new();
-    let title = scene.add(Text::new("Café, don't 👋!"));
-    let letters = title.letters(&scene);
-    let words = title.words(&scene);
+    let (title, letters, words) = scene.add(
+        Text::new("Café, don't 👋!").with_letters().with_words(),
+    );
     let mut compiled = scene.compile([
         all(letters.iter().map(|letter| letter.opacity().to(0.0))),
         all(words.iter().map(|word| word.opacity().to(0.0))),
@@ -153,8 +195,7 @@ fn letters_and_words_split_the_starting_content() {
 #[test]
 fn letters_move_on_their_own_and_return_on_backward_seeks() {
     let mut scene = Scene::new();
-    let title = scene.add(Text::new("ab"));
-    let letters = title.letters(&scene);
+    let (title, letters) = scene.add(Text::new("ab").with_letters());
     scene.defaults(s(1), ease::linear);
     let mut compiled = scene.compile([flow(
         s(1),

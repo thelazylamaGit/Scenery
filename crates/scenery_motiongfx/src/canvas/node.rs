@@ -269,8 +269,7 @@ impl<T: Node2d> Handle<T> {
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(10.0));
-/// let title = scene.add(Text::new("Hi"));
-/// let letters = title.letters(&scene);
+/// let (_, letters) = scene.add(Text::new("Hi").with_letters());
 /// scene.compile([
 ///     dot.fade_in(),
 ///     flow(ms(40), letters.iter().map(|letter| {

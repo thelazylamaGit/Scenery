@@ -33,6 +33,13 @@ impl<T: Node2d, M: Model2d> Object<T, M> {
     pub(crate) fn new(state: Spawn<T>) -> Self {
         Self(ObjectDefinition::new(state))
     }
+    pub(super) fn is_bound<V: 'static>(
+        &self,
+        path: Path<Spawn<T>, V>,
+    ) -> bool {
+        self.0.is_bound(path.field.untyped())
+    }
+
     pub(crate) fn on_insert(
         &mut self,
         field: motiongfx::field_path::field::UntypedField,

@@ -175,12 +175,12 @@ selection_fields! {
     rotation: f64 => (transform.rotation);
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Selector {
     #[cfg(feature = "math")]
     Part(usize),
     Literal {
-        needle: String,
+        needle: Arc<str>,
         occurrence: usize,
     },
     Range(Range<usize>),
@@ -220,7 +220,7 @@ impl Selector {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Query {
     text: scenery_2d::Id<TextKind>,
     selector: Selector,
@@ -228,14 +228,14 @@ struct Query {
 
 /// Each query resolved while compiling.
 #[derive(Default)]
-struct Selections(HashMap<Arc<Query>, SelectionId>);
+struct Selections(HashMap<Query, SelectionId>);
 
 /// Part of a text to animate, from `text.select(..)`. The text is searched
 /// when the scene compiles, and only if an animation uses the selection;
 /// `compile` reports a selection that isn't found, with its line.
 #[derive(Clone, Debug)]
 pub struct TextSelectionHandle {
-    query: Arc<Query>,
+    query: Query,
     location: &'static Location<'static>,
 }
 
@@ -275,95 +275,168 @@ impl Handle<super::Math> {
         self.selection(Selector::Part(index))
     }
 }
-impl Handle<Text> {
-    /// Each letter of the text's content in `scene`, in order, to animate
-    /// letter by letter; spaces and other whitespace are left out. A
-    /// letter is what a reader sees as one character, so "é" or an emoji
-    /// is one letter.
-    ///
-    /// The content is split now, so set it before calling this; content
-    /// that follows a signal has none to split until the scene compiles.
-    /// Only letters an animation uses become selections.
+/// Text that returns selections alongside its handle when inserted.
+/// Finish styling before calling [`Object::with_letters`] or [`Object::with_words`].
+#[must_use = "add the text to a scene to get its selections"]
+pub struct SplitText<
+    M: Model2d,
+    const LETTERS_FIRST: bool,
+    const BOTH: bool = false,
+>(Object<Text, M>);
+
+impl<M: Model2d, const L: bool, const B: bool> Clone
+    for SplitText<M, L, B>
+{
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<M: Model2d, const L: bool, const B: bool> std::fmt::Debug
+    for SplitText<M, L, B>
+{
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_tuple("SplitText").field(&self.0).finish()
+    }
+}
+
+impl<M: Model2d> Object<Text, M> {
+    /// Return the text handle and its non-whitespace grapheme clusters.
+    /// Request both splits to receive them in call order.
     ///
     /// # Panics
     ///
-    /// If the text is not in `scene`.
+    /// If the text content is bound to a source.
     ///
     /// # Examples
     ///
     /// ```
-    /// use motiongfx::prelude::ms;
     /// use scenery_motiongfx::canvas::prelude::*;
-    ///
     /// let mut scene = Scene::new();
-    /// let title = scene.add(Text::new("Hi you"));
-    /// let letters = title.letters(&scene);
+    /// let (title, letters, words) = scene.add(
+    ///     Text::new("Hi you").with_letters().with_words(),
+    /// );
     /// assert_eq!(letters.len(), 5);
-    /// scene.compile([flow(
-    ///     ms(40),
-    ///     letters.iter().map(|letter| {
-    ///         all([
-    ///             letter.opacity().to(1.0).over(ms(300)),
-    ///             letter.position_y().offset(-20.0).over(ms(300)),
-    ///         ])
-    ///     }),
-    /// )]);
+    /// scene.compile([words[1].fade_in(), letters[0].shift_y(10.)]);
     /// ```
     #[track_caller]
-    pub fn letters<M: Model2d>(
-        self,
-        scene: &crate::Scene<M>,
-    ) -> Vec<TextSelectionHandle> {
-        let content = self.starting_content(scene);
-        TextRange::letters(&content)
-            .filter(|letter| {
-                !content[letter.range()].trim_start().is_empty()
-            })
-            .map(|letter| {
-                self.selection(Selector::Range(letter.range()))
-            })
-            .collect()
+    pub fn with_letters(self) -> SplitText<M, true> {
+        self.split()
     }
-    /// Each word of the text's content in `scene`, in order, to animate
-    /// word by word; the spaces and punctuation between words are left
-    /// out. Words are split at Unicode word boundaries, so "don't" is one
-    /// word.
-    ///
-    /// The content is split now, as [`letters`](Self::letters) explains.
+
+    /// Return the text handle and its Unicode words, excluding spaces
+    /// and punctuation between words. See [`Self::with_letters`].
     ///
     /// # Panics
     ///
-    /// If the text is not in `scene`.
+    /// If the text content is bound to a source.
     #[track_caller]
-    pub fn words<M: Model2d>(
-        self,
-        scene: &crate::Scene<M>,
-    ) -> Vec<TextSelectionHandle> {
-        let content = self.starting_content(scene);
-        TextRange::words(&content)
-            .map(|word| self.selection(Selector::Range(word.range())))
-            .collect()
+    pub fn with_words(self) -> SplitText<M, false> {
+        self.split()
     }
+
     #[track_caller]
-    fn starting_content<M: Model2d>(
-        self,
-        scene: &crate::Scene<M>,
-    ) -> Arc<str> {
-        let text =
-            scene.model().canvas().get(self.id).unwrap_or_else(
-                || panic!("text {:?} is not in this scene", self.id),
-            );
-        Arc::clone(&text.content)
+    fn split<const L: bool>(self) -> SplitText<M, L> {
+        assert!(
+            !self.is_bound(motiongfx::path!(
+                Spawn::<Text>.kind.content
+            )),
+            "splitting text requires fixed content"
+        );
+        SplitText(self)
     }
 }
+
+impl<M: Model2d> SplitText<M, true> {
+    /// Also return words after the letters.
+    pub fn with_words(self) -> SplitText<M, true, true> {
+        SplitText(self.0)
+    }
+}
+
+impl<M: Model2d> SplitText<M, false> {
+    /// Also return letters after the words.
+    pub fn with_letters(self) -> SplitText<M, false, true> {
+        SplitText(self.0)
+    }
+}
+
+type Parts = Box<[TextSelectionHandle]>;
+
+impl Handle<Text> {
+    fn parts(
+        self,
+        source: &str,
+        letters: bool,
+        location: &'static Location<'static>,
+    ) -> Parts {
+        let select = |range| TextSelectionHandle {
+            query: Query {
+                text: self.id,
+                selector: Selector::Range(range),
+            },
+            location,
+        };
+        if letters {
+            TextRange::letter_ranges(source)
+                .filter(|r| {
+                    !source[r.clone()].trim_start().is_empty()
+                })
+                .map(select)
+                .collect()
+        } else {
+            TextRange::word_ranges(source).map(select).collect()
+        }
+    }
+}
+
+impl<M: Model2d, const L: bool> crate::Insert<crate::Scene<M>>
+    for SplitText<M, L>
+{
+    type Output = (Handle<Text>, Parts);
+    #[track_caller]
+    fn insert(
+        self,
+        scene: &mut crate::Scene<M>,
+        parent: Option<super::NodeId>,
+    ) -> Self::Output {
+        let title = self.0.insert(scene, parent);
+        let source = &scene.model().canvas()[title.id].content;
+        (title, title.parts(source, L, Location::caller()))
+    }
+}
+
+impl<M: Model2d, const L: bool> crate::Insert<crate::Scene<M>>
+    for SplitText<M, L, true>
+{
+    type Output = (Handle<Text>, Parts, Parts);
+    #[track_caller]
+    fn insert(
+        self,
+        scene: &mut crate::Scene<M>,
+        parent: Option<super::NodeId>,
+    ) -> Self::Output {
+        let title = self.0.insert(scene, parent);
+        let source = &scene.model().canvas()[title.id].content;
+        (
+            title,
+            title.parts(source, L, Location::caller()),
+            title.parts(source, !L, Location::caller()),
+        )
+    }
+}
+
 impl<T: Node2d<Kind = TextKind>> Handle<T> {
     #[track_caller]
     fn selection(self, selector: Selector) -> TextSelectionHandle {
         TextSelectionHandle {
-            query: Arc::new(Query {
+            query: Query {
                 text: self.id,
                 selector,
-            }),
+            },
             location: Location::caller(),
         }
     }

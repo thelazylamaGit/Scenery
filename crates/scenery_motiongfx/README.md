@@ -229,6 +229,11 @@ to `compile` runs in order, like `chain`.
   value before it begins, so parts of a staggered entrance wait at their
   start: `flow(ms(40), letters.iter().map(|l| l.opacity().from(0.0)))`.
   Later ones jump to their start when they begin.
+- Split fixed text at insertion with
+  `let (title, letters, words) = scene.add(Text::new("Hi you").with_letters().with_words());`
+  Request either split or both after styling. The boxed slices follow request
+  order. Only animated selections register paint state. Bound content cannot
+  be split because its initial value is unavailable at insertion.
 - Objects and text selections share `Transformable`: `position`, `scale`,
   `rotation` and `opacity`, and the moves built from them, `shift(x, y)`,
   `shift_x`, `shift_y`, `scale_by`, `rotate`, `fade_in()` and

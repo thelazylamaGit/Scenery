@@ -562,10 +562,11 @@ and each accessor returns `DeferredTarget<TextSelectionHandle, F>`.
 The shared property step resolves the source, reports any error at the
 animation site and lowers the change. Signals use the same step with
 their existing registry so bindings and animations address the same slot.
-`text.letters(&scene)` and `text.words(&scene)` split the content in the scene
-when called and return arrays of these range selections, so ordinary iterators,
-`flow` and indexing stagger and pick parts; the scene argument is needed because
-a handle is only an ID. Lowering
+Call `.with_letters()` or `.with_words()` on fixed text before insertion.
+These replace the scene-taking handle methods. Insertion borrows the stored
+string and returns the handle followed by boxed slices in request order.
+Known ranges store byte offsets inline. Literal selectors share an `Arc<str>`
+for the search string. Lowering
 receives a CompileContext with model access, signal registration and
 construction-only typed memoization. These registration maps drop before playback.
 Missing/invalid queries report CompileError::Animation with query/source/call location
