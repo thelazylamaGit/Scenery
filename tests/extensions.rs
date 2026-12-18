@@ -313,6 +313,65 @@ fn a_failed_lookup_retains_the_error_and_animation_site() {
     );
 }
 
+#[test]
+fn deferred_meter_binding_reads_a_direct_animation() {
+    let mut scene = authoring::Scene::<Meter>::new();
+    scene.defaults(ms(100), ease::linear);
+    scene.bind_deferred(|bindings| {
+        let meter = MeterByName("main");
+        let level = bindings
+            .resolve(DeferredTarget::<_, Level>::new(meter))?;
+        let mode = bindings
+            .resolve(DeferredTarget::<_, Mode>::new(meter))?;
+        bindings.bind(mode, level.map(|v| v * 2.), |v| v + 1.);
+        Ok(())
+    });
+    let mut movie = scene.compile([LEVEL.to(10.)]);
+    for (t, mode) in [(50, 11.), (100, 21.), (0, 1.), (50, 11.)] {
+        movie.sample(ms(t));
+        assert_eq!(movie[MODE], mode);
+    }
+}
+
+#[test]
+fn deferred_lookup_runs_only_during_compilation() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    struct Counted(Arc<AtomicUsize>);
+    impl ResolveTarget<Meter> for Counted {
+        type Id = Id;
+        type Error = std::convert::Infallible;
+
+        fn resolve(
+            &self,
+            _: &mut CompileContext<'_, Meter>,
+        ) -> Result<Id, Self::Error> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(Id)
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let field =
+        DeferredTarget::<_, Level>::new(Counted(calls.clone()));
+    let mut scene = authoring::Scene::<Meter>::new();
+    scene.bind_deferred(move |bindings| {
+        let source = bindings.resolve(field)?;
+        bindings.bind(MODE, source, |v| v);
+        Ok(())
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    let mut movie = scene.compile([LEVEL.to(1.).over(ms(100))]);
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    for t in [100, 0, 50, 50, 0] {
+        movie.sample(ms(t));
+        assert_eq!(movie[MODE], movie[LEVEL]);
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
 struct Raise(f64);
 impl Step<Meter> for Raise {
     fn lower(

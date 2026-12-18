@@ -264,33 +264,24 @@ belongs to the signal instance, so they supply a runtime property directly.
 
 ### Deferred bindings
 
-Phase 4 tested a deferred animation driving a **direct** binding source.
-In the [meter fixture](../tests/extensions.rs), `FREQUENCY` already has an ID
-when `scene.bind(LEVEL, FREQUENCY, ...)` runs. Only the animation needs a
-lookup. Phase 4B investigates what happens when the binding itself needs one.
+Phase 4B added `Scene::bind_deferred`. Ordinary `Source::register` needs a
+prepared reader immediately. Computed values recursively register inputs,
+and the plan records concrete dependencies and destinations at registration.
+A placeholder ID would give validation the wrong identity.
 
-These are proposed use cases. Each line is a separate experiment.
+Instead, queue only the callbacks that explicitly request deferred bindings.
+After animation lowering, run them in insertion order with the same model and
+query cache. This preserves the registration order of animated text ranges.
+Each `bindings.resolve(field)?` returns a regular typed target. Reuse it
+for mapping, reading or writing. See the [extension guide](extensions.md).
+The binding plan validates against the compiled timeline before action baking.
+Queries that fail report the registration site and retain the resolver error.
 
-```rust,ignore
-scene.bind(circle.opacity(), word.opacity(), |v| v);
-let inverted = word.opacity().map(|v| 1.0 - v);
-scene.bind(word.opacity(), circle.opacity(), |v| v);
-```
-
-Today `Scene::bind` registers the source immediately and takes a destination
-convertible to a concrete property. A query needs a `CompileContext` that
-exists later. Binding validation happens after baking. Investigate resolving
-pending binding queries during compilation with the same model and cache
-as animation queries, before dependency and write validation. Check when
-builders and computed inputs need their initial values before moving any
-registration. Keep immediate sources and signal sharing working as today.
-
-Start with a binding that is the only use of a query. Verify that an unused
-query registers nothing and a missing target identifies the query and binding
-sites. Then use equivalent text selectors in a binding and an animation.
-They must refer to the same selection, including for cycle and overlapping
-write checks. Preserve the order of overlapping text ranges. Resolve once
-per canonical object where possible, with no query lookup during sampling.
+The scene builder holds one extra vector, empty until used. Each registration
+stores a boxed callback, which may register several bindings. Neither the
+queue nor the query cache survives compilation. The facade meter test counts
+resolver calls across seeks. Direct `.map()` on an unresolved query, builder
+inputs and `bind_mut` are outside this API.
 
 ### Specialised animations after the timing pilot
 

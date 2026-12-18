@@ -42,7 +42,8 @@ pub use scenery_2d::Insert;
 mod values;
 pub use scene::{
     BindMutTargets, BindMutWriter, CompileContext, CompileError,
-    CompiledScene, Event, Scene, World, WorldObject,
+    CompiledScene, DeferredBindings, Event, Scene, World,
+    WorldObject,
 };
 pub use values::SampleTime;
 mod signals;

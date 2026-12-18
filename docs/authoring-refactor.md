@@ -138,18 +138,15 @@ cargo fmt -- --check
   and retain their registry. A deferred animation can drive an existing
   binding. Direct deferred sources and destinations remain unsupported.
 
-### 4B. Investigate deferred binding sources and destinations
+### 4B. Resolve binding sources and destinations during compilation
 
-- [ ] Start with the [facade meter](../tests/extensions.rs). Replace the
-  direct source of an existing binding with a deferred lookup of the same
-  field. Compare samples after forward, backward and repeated seeks.
-- [ ] Trace registration through `Source::register`, `Scene::bind` and
-  `Scene::try_compile`. Prototype [shared resolution](authoring-extensions.md#deferred-bindings)
-  for sources first, then check `.map()` and destinations independently.
-- [ ] Record which operations the binding plan can support before phase 5B.
-  Preserve identity, diagnostics and lazy registration. Keep ordinary
-  targets on their existing path. A capability that needs wider changes
-  can stay unavailable with the reason documented.
+- [x] Exercise a deferred meter source, mapping and a deferred destination
+  in the [facade fixture](../tests/extensions.rs). Count lookups across seeks.
+- [x] Add [scoped resolution](authoring-extensions.md#deferred-bindings)
+  through `Scene::bind_deferred`. Verify selection identity, caller locations,
+  cycles and animated destinations. Retain eager registration for ordinary inputs.
+- [x] Keep phase 5B accessors returning typed targets. Deferred fields need
+  explicit resolution before mapping or binding. No generator flags are needed.
 
 ### 5A. Align stroke names
 
