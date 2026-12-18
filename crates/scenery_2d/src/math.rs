@@ -4,7 +4,9 @@ use crate::{Text, Transform};
 use kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use peniko::Color;
 use scenery_math::{Geometry, MathStyle, PreparedMath, layout};
-use scenery_render::{Glyph, GlyphRun, GlyphStyle, Paint, Sink};
+use scenery_render::{
+    Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink,
+};
 use std::{ops::Range, sync::Arc};
 
 /// One LaTeX expression, optionally partitioned into units of motion.
@@ -643,7 +645,7 @@ impl Equation {
                 ),
                 Draw::Rule => sink.rect(
                     transform,
-                    bounds.size().to_rect().to_rounded_rect(0.),
+                    RoundedBox::sharp(bounds.size().to_rect()),
                     paint,
                 ),
                 Draw::Path(path) => sink.path(transform, path, paint),

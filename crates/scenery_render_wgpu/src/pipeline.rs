@@ -91,7 +91,7 @@ impl ShapePipeline {
             0 => Float32x4,
             1 => Float32x2,
             2 => Float32x4,
-            3 => Float32,
+            3 => Float32x4,
             4 => Float32,
             5 => Uint32,
             6 => Uint32,
@@ -189,16 +189,16 @@ mod tests {
     fn attributes_match_the_instance_layout() {
         assert_eq!(offset_of!(Instance, transform), 0);
         assert_eq!(offset_of!(Instance, geometry), 24);
-        assert_eq!(offset_of!(Instance, radius), 40);
-        assert_eq!(offset_of!(Instance, stroke_width), 44);
-        assert_eq!(offset_of!(Instance, fill), 48);
-        assert_eq!(offset_of!(Instance, stroke), 52);
-        assert_eq!(offset_of!(Instance, shape), 56);
+        assert_eq!(offset_of!(Instance, radii), 40);
+        assert_eq!(offset_of!(Instance, stroke_width), 56);
+        assert_eq!(offset_of!(Instance, fill), 60);
+        assert_eq!(offset_of!(Instance, stroke), 64);
+        assert_eq!(offset_of!(Instance, shape), 68);
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4,
             1 => Float32x2,
             2 => Float32x4,
-            3 => Float32,
+            3 => Float32x4,
             4 => Float32,
             5 => Uint32,
             6 => Uint32,
@@ -208,6 +208,6 @@ mod tests {
             .iter()
             .map(|attribute| attribute.offset)
             .collect();
-        assert_eq!(offsets, [0, 16, 24, 40, 44, 48, 52, 56]);
+        assert_eq!(offsets, [0, 16, 24, 40, 56, 60, 64, 68]);
     }
 }

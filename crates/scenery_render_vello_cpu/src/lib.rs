@@ -5,9 +5,7 @@
 
 use std::sync::Arc;
 
-use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Stroke,
-};
+use kurbo::{Affine, BezPath, Circle, Line, PathEl, Rect, Stroke};
 use peniko::{BlendMode, Color, FontData};
 use vello_cpu::{
     CpuGlyphRunBackend, GlyphRunBuilder, PaintType, Pixmap,
@@ -16,8 +14,8 @@ use vello_cpu::{
 };
 
 use scenery_render::{
-    ClipShape, Glyph, GlyphRun, Mask, Paint, Shadow, Sink,
-    StrokePaint,
+    ClipShape, Glyph, GlyphRun, Mask, Paint, RoundedBox, Shadow,
+    Sink, StrokePaint,
 };
 use scenery_render_vello_common::{Canvas, Context};
 
@@ -34,12 +32,12 @@ use scenery_render_vello_common::{Canvas, Context};
 /// use kurbo::{Affine, Rect};
 /// use peniko::Color;
 /// use scenery_render_vello_cpu::Renderer;
-/// use scenery_render::{Paint, Sink};
+/// use scenery_render::{Paint, RoundedBox, Sink};
 ///
 /// let mut renderer = Renderer::new(4, 4);
 /// renderer.rect(
 ///     Affine::IDENTITY,
-///     Rect::new(0.0, 0.0, 2.0, 4.0).to_rounded_rect(0.0),
+///     RoundedBox::new(Rect::new(0.0, 0.0, 2.0, 4.0), 0.0),
 ///     Paint {
 ///         fill: Some(Color::WHITE.into()),
 ///         stroke: None,
@@ -228,7 +226,7 @@ impl Sink for Renderer {
     fn rect(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         paint: Paint<'_>,
     ) {
         self.canvas.rect(transform, shape, paint);
@@ -281,7 +279,7 @@ impl Sink for Renderer {
     fn box_shadow(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         shadow: Shadow,
     ) {
         self.canvas.box_shadow(transform, shape, shadow);
@@ -349,7 +347,7 @@ mod tests {
                 .with_stops([Color::BLACK, Color::WHITE]);
         renderer.rect(
             Affine::translate((10.0, 10.0)),
-            RoundedRect::new(0.0, 0.0, 40.0, 40.0, 0.0),
+            RoundedBox::new(Rect::new(0.0, 0.0, 40.0, 40.0), 0.0),
             Paint {
                 fill: Some(Fill::Gradient {
                     gradient: &fade,
@@ -374,7 +372,8 @@ mod tests {
             fill: Some(Color::WHITE.into()),
             stroke: None,
         };
-        let square = RoundedRect::new(0.0, 0.0, 40.0, 40.0, 0.0);
+        let square =
+            RoundedBox::new(Rect::new(0.0, 0.0, 40.0, 40.0), 0.0);
         // The clip's own transform places it: its left half of the
         // square, 20 wide.
         renderer.push_clip(
@@ -402,10 +401,12 @@ mod tests {
             fill: Some(Color::WHITE.into()),
             stroke: None,
         };
-        let square = RoundedRect::new(0.0, 0.0, 64.0, 64.0, 0.0);
+        let square =
+            RoundedBox::new(Rect::new(0.0, 0.0, 64.0, 64.0), 0.0);
         renderer.push_clip(
             Affine::IDENTITY,
-            RoundedRect::new(0.0, 0.0, 30.0, 30.0, 12.0).into(),
+            RoundedBox::new(Rect::new(0.0, 0.0, 30.0, 30.0), 12.0)
+                .into(),
         );
         renderer.rect(Affine::IDENTITY, square, white);
         renderer.pop_clip();
@@ -438,7 +439,10 @@ mod tests {
         renderer.push_mask(transform, mask);
         renderer.rect(
             Affine::IDENTITY,
-            RoundedRect::new(0.0, 0.0, f64::from(width), 40.0, 0.0),
+            RoundedBox::new(
+                Rect::new(0.0, 0.0, f64::from(width), 40.0),
+                0.0,
+            ),
             Paint {
                 fill: Some(Color::WHITE.into()),
                 stroke: None,
@@ -530,7 +534,8 @@ mod tests {
             fill: Some(color.into()),
             stroke: None,
         };
-        let all = RoundedRect::new(0.0, 0.0, 100.0, 40.0, 0.0);
+        let all =
+            RoundedBox::new(Rect::new(0.0, 0.0, 100.0, 40.0), 0.0);
         renderer.rect(
             Affine::IDENTITY,
             all,

@@ -3,12 +3,10 @@
 
 use std::sync::Arc;
 
-use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
-};
+use kurbo::{Affine, BezPath, Circle, Line, PathEl, Stroke};
 use scenery_render::{
-    ClipShape, Glyph, GlyphRun, GlyphStyle, Mask, Paint, Shadow,
-    Sink, StrokePaint,
+    ClipShape, Glyph, GlyphRun, GlyphStyle, Mask, Paint, RoundedBox,
+    Shadow, Sink, StrokePaint,
 };
 
 /// The stroke a fixed object's outlines are rewritten into, kept between
@@ -95,7 +93,7 @@ impl<S: Sink> Sink for FixedStrokes<'_, S> {
     fn rect(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         paint: Paint<'_>,
     ) {
         let (sink, paint) = self.paint(transform, paint);
@@ -176,7 +174,7 @@ impl<S: Sink> Sink for FixedStrokes<'_, S> {
     fn box_shadow(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         shadow: Shadow,
     ) {
         self.sink.box_shadow(transform, shape, shadow);

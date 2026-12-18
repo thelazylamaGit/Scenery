@@ -3,9 +3,13 @@
 
 use std::borrow::Cow;
 
-use kurbo::{Affine, Cap, Join, Point, RoundedRect, Stroke, Vec2};
+use kurbo::{
+    Affine, Cap, Join, Point, Rect, RoundedRectRadii, Stroke, Vec2,
+};
 use peniko::{Color, Gradient};
-use scenery_render::{Fill, Paint, Shadow, Sink, StrokePaint};
+use scenery_render::{
+    Fill, Paint, RoundedBox, Shadow, Sink, StrokePaint,
+};
 
 use crate::geometry::{self, Geometry};
 use crate::{Chevron, Circle, Rectangle, Transform, Triangle};
@@ -198,7 +202,7 @@ fn shadow_in(
 fn shadowed<'p, S: Sink>(
     sink: &mut S,
     transform: Affine,
-    caster: RoundedRect,
+    caster: RoundedBox,
     paint: Paint<'p>,
     shadows: &[Shadow],
     scale: f64,
@@ -307,9 +311,10 @@ fn rectangle_with(
         rectangle.line_join,
         opacity,
     );
-    let shape = rectangle
-        .local_rect(local.scale)
-        .to_rounded_rect(rectangle.radius * local.scale.abs());
+    let shape = RoundedBox::new(
+        rectangle.local_rect(local.scale),
+        scaled(rectangle.radii, local.scale.abs()),
+    );
     let fill = rectangle.fill;
     // The shape is drawn y down and already scaled.
     let interior = Interior::new(
@@ -415,7 +420,7 @@ fn circle_with(
         shadowed(
             sink,
             transform,
-            RoundedRect::new(-r, -r, r, r, r),
+            RoundedBox::new(Rect::new(-r, -r, r, r), r),
             paint,
             shadows,
             1.0,
@@ -520,4 +525,14 @@ pub(super) fn chevron(
             }),
         },
     );
+}
+
+/// `radii`, each times `scale`.
+fn scaled(radii: RoundedRectRadii, scale: f64) -> RoundedRectRadii {
+    RoundedRectRadii::new(
+        radii.top_left * scale,
+        radii.top_right * scale,
+        radii.bottom_right * scale,
+        radii.bottom_left * scale,
+    )
 }

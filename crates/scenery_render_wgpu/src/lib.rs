@@ -56,7 +56,7 @@ pub use renderer::{Error, Frame, Renderer, Stats, Target};
 use scenery_render::Item;
 
 /// Whether the shape pipeline draws `item`, rather than `vello_gpu`: rectangles
-/// with one corner radius, circles, segments and box shadows, unless
+/// with any corner radii, circles, segments and box shadows, unless
 /// dashed, stroked in a way it can't draw exactly, or filled with a
 /// gradient it can't draw (a radial one between two centres).
 #[must_use]

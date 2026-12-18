@@ -24,7 +24,7 @@ use kurbo::{
 use peniko::{Blob, Color, FontData, Gradient};
 use scenery_render::{
     DisplayList, Feather, Fill, Glyph, GlyphRun, GlyphStyle, Mask,
-    Paint, Shadow, Sink, StrokePaint,
+    Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
@@ -279,12 +279,10 @@ fn bars(count: usize) -> DisplayList {
         let y = 1040.0 - row as f64 * 52.0;
         list.rect(
             Affine::translate((x, y)),
-            Rect::new(0.0, -height, width * 0.8, 0.0)
-                .to_rounded_rect(if index % 3 == 0 {
-                    3.0
-                } else {
-                    0.0
-                }),
+            RoundedBox::new(
+                Rect::new(0.0, -height, width * 0.8, 0.0),
+                if index % 3 == 0 { 3.0 } else { 0.0 },
+            ),
             Paint {
                 fill: Some(hue(index).into()),
                 stroke: Some(StrokePaint {
@@ -327,8 +325,10 @@ fn shapes(count: usize) -> DisplayList {
         match index % 3 {
             0 => list.rect(
                 at,
-                Rect::new(-size, -size * 0.6, size, size * 0.6)
-                    .to_rounded_rect(size * 0.2),
+                RoundedBox::new(
+                    Rect::new(-size, -size * 0.6, size, size * 0.6),
+                    size * 0.2,
+                ),
                 Paint {
                     fill: Some(hue(index).into()),
                     stroke: Some(StrokePaint {
@@ -389,7 +389,7 @@ fn gradient_cards(count: usize, instanced: bool) -> DisplayList {
     let mut list = DisplayList::new();
     list.rect(
         Affine::IDENTITY,
-        Rect::new(0.0, 0.0, 1920.0, 1080.0).to_rounded_rect(0.0),
+        RoundedBox::new(Rect::new(0.0, 0.0, 1920.0, 1080.0), 0.0),
         paint(&gradient),
     );
     let shapes = shapes(count);
@@ -404,7 +404,7 @@ fn gradient_cards(count: usize, instanced: bool) -> DisplayList {
         );
         list.rect(
             Affine::translate((x, y)),
-            Rect::new(0.0, 0.0, 120.0, 60.0).to_rounded_rect(8.0),
+            RoundedBox::new(Rect::new(0.0, 0.0, 120.0, 60.0), 8.0),
             paint(&gradient),
         );
     }
@@ -433,7 +433,7 @@ fn shadowed_cards(count: usize, inset: bool) -> DisplayList {
         );
         let at = Affine::translate((x, y));
         let shape =
-            Rect::new(0.0, 0.0, 36.0, 30.0).to_rounded_rect(6.0);
+            RoundedBox::new(Rect::new(0.0, 0.0, 36.0, 30.0), 6.0);
         if !inset {
             list.box_shadow(at, shape, shadow);
         }
@@ -475,8 +475,10 @@ fn alternating(pairs: usize) -> DisplayList {
             * Affine::rotate(index as f64 * 0.05);
         list.rect(
             at,
-            Rect::new(-400.0, -200.0, 400.0, 200.0)
-                .to_rounded_rect(0.0),
+            RoundedBox::new(
+                Rect::new(-400.0, -200.0, 400.0, 200.0),
+                0.0,
+            ),
             fill(hue(index).with_alpha(0.3)),
         );
         list.circle(
@@ -515,9 +517,11 @@ fn turned_clip_bars(count: usize, radius: f64) -> DisplayList {
     let mut list = DisplayList::new();
     list.push_clip(
         Affine::translate((960.0, 540.0)) * Affine::rotate(0.05),
-        Rect::new(-900.0, -500.0, 900.0, 500.0)
-            .to_rounded_rect(radius)
-            .into(),
+        RoundedBox::new(
+            Rect::new(-900.0, -500.0, 900.0, 500.0),
+            radius,
+        )
+        .into(),
     );
     bars(count).replay(&mut list);
     list.pop_clip();
@@ -612,7 +616,7 @@ fn axis_strip(edge: StripEdge) -> DisplayList {
                     ]);
             list.rect(
                 Affine::IDENTITY,
-                plot.to_rounded_rect(0.0),
+                RoundedBox::new(plot, 0.0),
                 Paint {
                     fill: Some(Fill::Gradient {
                         gradient: &ends,

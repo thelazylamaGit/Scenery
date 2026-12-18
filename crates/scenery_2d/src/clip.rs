@@ -3,20 +3,22 @@
 
 use std::sync::Arc;
 
-use kurbo::{BezPath, Rect, RoundedRect};
-use scenery_render::Mask;
+use kurbo::{BezPath, Rect, RoundedRectRadii};
+use scenery_render::{Mask, RoundedBox};
 
 /// Limits what a node and everything under it draw to a rectangle, with
-/// round corners if `radius` isn't zero, in the node's own space: y up,
-/// with its position at the origin. It moves, turns and scales with the
+/// round corners where its radii aren't zero, in the node's own space: y
+/// up, with its position at the origin. It moves, turns and scales with the
 /// node. Nested clips intersect. Set one with
 /// [`World::set_clip`](crate::World::set_clip).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Clip {
     /// The area drawn, in the node's own space.
     pub rect: Rect,
-    /// The corners' radius, limited to half the shorter side.
-    pub radius: f64,
+    /// The corners' radii, named as seen (top is up): one radius, or four
+    /// in CSS's order (top left, top right, bottom right, bottom left),
+    /// fitted to the rectangle as CSS fits them (see [`RoundedBox`]).
+    pub radii: RoundedRectRadii,
 }
 
 impl Clip {
@@ -25,21 +27,29 @@ impl Clip {
     pub fn new(rect: impl Into<Rect>) -> Self {
         Self {
             rect: rect.into(),
-            radius: 0.0,
+            radii: RoundedRectRadii::from_single_radius(0.0),
         }
     }
 
-    /// This clip with corners of `radius`.
+    /// This clip with corners of `radii`: one radius, or four in CSS's
+    /// order.
     #[must_use]
-    pub fn with_radius(self, radius: f64) -> Self {
-        Self { radius, ..self }
+    pub fn with_radius(
+        self,
+        radii: impl Into<RoundedRectRadii>,
+    ) -> Self {
+        Self {
+            radii: radii.into(),
+            ..self
+        }
     }
 
-    /// The rounded rectangle in the y-down space the node's world
-    /// transform maps from, for painting.
-    pub(crate) fn y_down(&self) -> RoundedRect {
+    /// The box in the y-down space the node's world transform maps from,
+    /// for painting. The radii are named as seen, so flipping the
+    /// rectangle keeps each on its corner.
+    pub(crate) fn y_down(&self) -> RoundedBox {
         let Rect { x0, y0, x1, y1 } = self.rect;
-        Rect::new(x0, -y1, x1, -y0).to_rounded_rect(self.radius)
+        RoundedBox::new(Rect::new(x0, -y1, x1, -y0), self.radii)
     }
 }
 
@@ -66,7 +76,7 @@ impl ClipPath {
 #[derive(Clone, Debug)]
 pub(crate) enum Area {
     /// In the y-down space the node's world transform maps from.
-    RoundedRect(RoundedRect),
+    RoundedBox(RoundedBox),
     /// In the node's own y-up space.
     Path(Arc<BezPath>),
     /// In the y-down space the node's world transform maps from.
@@ -74,7 +84,8 @@ pub(crate) enum Area {
 }
 
 /// `mask`, given in a node's own y-up space, in the y-down space the
-/// node's world transform maps from, for painting.
+/// node's world transform maps from, for painting. Its radii are named as
+/// seen, so they stay with their corners.
 pub(crate) fn mask_y_down(mask: &Mask) -> Mask {
     let Rect { x0, y0, x1, y1 } = mask.rect;
     Mask {

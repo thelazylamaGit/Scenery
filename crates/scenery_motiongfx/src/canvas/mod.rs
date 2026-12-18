@@ -34,7 +34,8 @@
 //! placement setters change the root's description.
 
 pub use kurbo::{
-    Affine, BezPath, Cap, Join, Point, Rect, Size, Vec2,
+    Affine, BezPath, Cap, Join, Point, Rect, RoundedRectRadii, Size,
+    Vec2,
 };
 pub use peniko::{Color, Gradient};
 
@@ -142,7 +143,7 @@ macro_rules! defaults {
     };
 }
 
-defaults!(peniko_motiongfx::Peniko; Point, Vec2, Size, Rect, Color);
+defaults!(peniko_motiongfx::Peniko; Point, Vec2, Size, Rect, RoundedRectRadii, Color);
 defaults!(CanvasInterp; Feather, Shadow, FontWeight);
 #[cfg(feature = "layout")]
 defaults!(CanvasInterp; Layout, Insets, scenery_2d::LayoutShift);
@@ -215,9 +216,9 @@ pub mod prelude {
         Color, CompiledScene, Component, Feather, Fillable, Filled,
         FontStyle, FontWeight, Gradient, Group, Handle, Join, Legend,
         Line, LineChart, LineSeries, Mask, Model2d, Node2d, Path,
-        Point, Rect, Rectangle, Scene, Shadow, Shadowed, Size,
-        Strokable, Text, TextAlign, TextStyle, Tip, Transformable,
-        Triangle, Trim, Vec2, component,
+        Point, Rect, Rectangle, RoundedRectRadii, Scene, Shadow,
+        Shadowed, Size, Strokable, Text, TextAlign, TextStyle, Tip,
+        Transformable, Triangle, Trim, Vec2, component,
     };
     #[cfg(feature = "math")]
     pub use super::{

@@ -4,11 +4,11 @@
 //! items, but layering reorders items, so each item instead carries the
 //! chain of clips open around it. The shape pipeline clips to an entry in
 //! a table: a screen rectangle, which every clip aligned with the screen
-//! narrows, and at most one box at any angle, with round corners or not,
+//! narrows, and at most one box at any angle, with a radius per corner,
 //! which may be a mask's: softened by its blurred rectangle, inverted and
-//! faded. Any other chain (a path clip, a box with uneven corners, or a
-//! second turned box or mask) can only be drawn by Vello, so its items go
-//! to Vello, which pushes the chain's clips and masks around them.
+//! faded. Any other chain (a path clip, or a second turned box or mask)
+//! can only be drawn by Vello, so its items go to Vello, which pushes the
+//! chain's clips and masks around them.
 //!
 //! The shader masks each shape on its own, not the group, which looks the
 //! same unless items overlap where the mask fades them; the plan sends
@@ -17,8 +17,8 @@
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
-use kurbo::{Affine, Rect, RoundedRect, Shape as _, Vec2};
-use scenery_render::{ClipShape, Mask, SoftEdge};
+use kurbo::{Affine, Rect, Shape as _, Vec2};
+use scenery_render::{ClipShape, Mask, RoundedBox, SoftEdge};
 
 /// A chain no clip is open in: chain 0, table entry 0.
 pub(crate) const UNCLIPPED: u32 = 0;
@@ -51,20 +51,27 @@ pub(crate) struct Entry {
     /// The map from pixels into the box's space, centred on the box, as
     /// kurbo's coefficients `[a, b, c, d, e, f]`, padded to two `vec4`s.
     pub to_box: [f32; 8],
-    /// The box's half width and height and its corner radius, then 1 if
-    /// there is a box.
+    /// The box's half width and height, unused, then 1 if there is a box.
     pub shape: [f32; 4],
+    /// The box's corner radii, fitted: top left, top right, bottom right,
+    /// bottom left (y down).
+    pub radii: [f32; 4],
     /// A mask's blurred rectangle, centred on the box, in its own space:
-    /// its half size less the corner's reach, the corner's reach, and the
-    /// exponent of the corner's curve (see [`soft_edge`]).
+    /// its half size, then unused (see [`soft_edge`]).
     pub blur: [f32; 4],
+    /// Each corner's reach into the blurred rectangle, in the radii's
+    /// order.
+    pub reach: [f32; 4],
+    /// The exponent of each corner's curve.
+    pub exponent: [f32; 4],
+    /// The blur's peak at each corner.
+    pub peak: [f32; 4],
     /// The stretch from the box's space into the blur's along x and y, one
     /// over the blur's standard deviation, and its rectangle's shorter
     /// side.
     pub soft: [f32; 4],
-    /// The blur's peak, whether the mask is inverted (1) or not (0), its
-    /// opacity, and whether it's blurred (1) or not (0). A clip is `[0, 0,
-    /// 1, 0]`.
+    /// Unused, whether the mask is inverted (1) or not (0), its opacity,
+    /// and whether it's blurred (1) or not (0). A clip is `[0, 0, 1, 0]`.
     pub paint: [f32; 4],
 }
 
@@ -75,7 +82,11 @@ impl Entry {
         rect: [-1e9, -1e9, 1e9, 1e9],
         to_box: [0.0; 8],
         shape: [0.0; 4],
+        radii: [0.0; 4],
         blur: [0.0; 4],
+        reach: [0.0; 4],
+        exponent: [0.0; 4],
+        peak: [0.0; 4],
         soft: [0.0; 4],
         paint: CLIP_PAINT,
     };
@@ -154,17 +165,15 @@ impl Clips {
         let parent = self.current;
         let outer = &self.chains[parent as usize];
         let reach = match shape {
-            ClipShape::RoundedRect(rect) => rect.rect(),
+            ClipShape::RoundedBox(rect) => rect.rect(),
             ClipShape::Path(path) => path.bounding_box(),
         };
         let bounds = outer
             .bounds
             .intersect(transform.transform_rect_bbox(reach));
         let screen_rect = match shape {
-            ClipShape::RoundedRect(rect)
-                if aligned(transform)
-                    && rect.radii().as_single_radius()
-                        == Some(0.0) =>
+            ClipShape::RoundedBox(rect)
+                if aligned(transform) && rect.is_sharp() =>
             {
                 Some(rect.rect())
             }
@@ -180,7 +189,7 @@ impl Clips {
                         rect: table_rect(bounds),
                         ..outer
                     }),
-                    (None, ClipShape::RoundedRect(rect))
+                    (None, ClipShape::RoundedBox(rect))
                         if !outer.has_box() =>
                     {
                         boxed(outer, transform, rect)
@@ -208,7 +217,7 @@ impl Clips {
             self.push(
                 position,
                 transform,
-                ClipShape::RoundedRect(mask.edge()),
+                ClipShape::RoundedBox(mask.edge()),
             );
             return;
         }
@@ -290,14 +299,13 @@ impl Clips {
 }
 
 /// `outer` narrowed by `rect` drawn through `transform`, or `None` if the
-/// shader can't draw the box: uneven corners, or no inverse.
+/// transform has no inverse.
 fn boxed(
     outer: Entry,
     transform: Affine,
-    rect: RoundedRect,
+    rect: RoundedBox,
 ) -> Option<Entry> {
-    let radius = rect.radii().as_single_radius()?;
-    let shape = rect.rect().abs();
+    let shape = rect.rect();
     let centre = shape.center().to_vec2();
     let to_box = Affine::translate(-centre) * transform.inverse();
     if !to_box.is_finite() {
@@ -305,11 +313,17 @@ fn boxed(
     }
     let [a, b, c, d, e, f] = to_box.as_coeffs().map(|v| v as f32);
     let half = Vec2::new(shape.width(), shape.height()) * 0.5;
-    // kurbo limits a radius to half the shorter side.
-    let radius = radius.min(half.x).min(half.y);
+    let r = rect.radii();
     Some(Entry {
         to_box: [a, b, c, d, e, f, 0.0, 0.0],
-        shape: [half.x as f32, half.y as f32, radius as f32, 1.0],
+        shape: [half.x as f32, half.y as f32, 0.0, 1.0],
+        radii: [
+            r.top_left,
+            r.top_right,
+            r.bottom_right,
+            r.bottom_left,
+        ]
+        .map(|r| r as f32),
         paint: CLIP_PAINT,
         ..outer
     })
@@ -325,7 +339,7 @@ fn masked(
 ) -> Option<Entry> {
     let soft = mask.soft_edge();
     let shape = match soft {
-        Some(_) => mask.bounds().to_rounded_rect(0.0),
+        Some(_) => RoundedBox::sharp(mask.bounds()),
         None => mask.edge(),
     };
     let boxed = boxed(outer, transform, shape)?;
@@ -337,60 +351,78 @@ fn masked(
             ..boxed
         });
     };
-    let (blur, terms, peak) = soft_edge(soft);
+    let blurred = soft_edge(soft);
     Some(Entry {
-        blur,
-        soft: terms,
-        paint: [peak, inverted, opacity, 1.0],
+        blur: blurred.blur,
+        reach: blurred.reach,
+        exponent: blurred.exponent,
+        peak: blurred.peak,
+        soft: blurred.soft,
+        paint: [0.0, inverted, opacity, 1.0],
         ..boxed
     })
 }
 
+/// The terms of a soft edge that don't depend on the pixel.
+#[derive(Debug, Default)]
+struct Blurred {
+    blur: [f32; 4],
+    reach: [f32; 4],
+    exponent: [f32; 4],
+    peak: [f32; 4],
+    soft: [f32; 4],
+}
+
 /// The terms of Vello's blurred rounded rectangle that don't depend on
-/// the pixel, for the shader's `soft_edge`: [`Entry::blur`],
-/// [`Entry::soft`] and the peak. Ported from Vello's `fine.wgsl`
-/// (Apache-2.0 OR MIT), after
+/// the pixel, per corner, for the shader's `soft_edge`, which takes the
+/// terms of the corner in the pixel's quarter. Ported from Vello's
+/// `fine.wgsl` (Apache-2.0 OR MIT), after
 /// <https://raphlinus.github.io/graphics/2020/04/21/blurred-rounded-rects.html>,
-/// so both backends draw the same edge.
-fn soft_edge(soft: SoftEdge) -> ([f32; 4], [f32; 4], f32) {
+/// so the backends draw the same edge, Vello's a quarter at a time
+/// ([`SoftEdge::pieces`]).
+fn soft_edge(soft: SoftEdge) -> Blurred {
     let (width, height) = (soft.rect.width(), soft.rect.height());
     let std_dev = soft.std_dev.max(1e-5);
     let inverse = 1.0 / std_dev;
     let min_edge = width.min(height);
     let radius_max = 0.5 * min_edge;
-    let r0 = soft.radius.hypot(std_dev * 1.15).min(radius_max);
-    let r1 = soft.radius.hypot(std_dev * 2.0).min(radius_max);
     // An empty rectangle covers nothing; Vello's terms would divide by
-    // zero.
-    if r0 <= 0.0 {
-        return ([0.0; 4], [1.0, 1.0, 0.0, 0.0], 0.0);
+    // zero. A zero peak draws nothing.
+    if radius_max <= 0.0 {
+        return Blurred {
+            soft: [1.0, 1.0, 0.0, 0.0],
+            ..Blurred::default()
+        };
     }
-    let exponent = 2.0 * r1 / r0;
     // Pull in the long end, making the shape less eccentric.
     let gauss = |side: f64| (-(0.5 * inverse * side).powi(2)).exp();
     let delta = 1.25 * std_dev * (gauss(width) - gauss(height));
-    let width = width + delta.min(0.0);
-    let height = height - delta.max(0.0);
-    let peak = 0.5
-        * erf7(
-            inverse * 0.5 * (width.max(height) - 0.5 * soft.radius),
-        );
+    let (width, height) =
+        (width + delta.min(0.0), height - delta.max(0.0));
+    let r = soft.radii;
+    let corners =
+        [r.top_left, r.top_right, r.bottom_right, r.bottom_left];
+    let mut blurred = Blurred::default();
+    for (i, radius) in corners.into_iter().enumerate() {
+        let r0 = radius.hypot(std_dev * 1.15).min(radius_max);
+        let r1 = radius.hypot(std_dev * 2.0).min(radius_max);
+        blurred.reach[i] = r1 as f32;
+        blurred.exponent[i] = (2.0 * r1 / r0) as f32;
+        blurred.peak[i] = (0.5
+            * erf7(
+                inverse * 0.5 * (width.max(height) - 0.5 * radius),
+            )) as f32;
+    }
     let [a, _, _, d, ..] = soft.transform.as_coeffs();
-    (
-        [
-            (width * 0.5 - r1) as f32,
-            (height * 0.5 - r1) as f32,
-            r1 as f32,
-            exponent as f32,
-        ],
-        [
-            (1.0 / a) as f32,
-            (1.0 / d) as f32,
-            inverse as f32,
-            min_edge as f32,
-        ],
-        peak as f32,
-    )
+    blurred.blur =
+        [(width * 0.5) as f32, (height * 0.5) as f32, 0.0, 0.0];
+    blurred.soft = [
+        (1.0 / a) as f32,
+        (1.0 / d) as f32,
+        inverse as f32,
+        min_edge as f32,
+    ];
+    blurred
 }
 
 /// Vello's approximation of the error function.
@@ -455,16 +487,16 @@ mod tests {
         clips.push(
             1,
             turned,
-            Rect::new(0.0, 0.0, 40.0, 20.0)
-                .to_rounded_rect(30.0)
+            RoundedBox::new(Rect::new(0.0, 0.0, 40.0, 20.0), 30.0)
                 .into(),
         );
         let chain = clips.current().1;
         assert!(!chain.exact);
         let entry = clips.table()[usize::from(chain.entry.unwrap())];
         assert_eq!(entry.rect, [0.0, 0.0, 100.0, 100.0]);
-        // Centred, and the radius limited to half the shorter side.
-        assert_eq!(entry.shape, [20.0, 10.0, 10.0, 1.0]);
+        // Centred, and the radii fitted to the box.
+        assert_eq!(entry.shape, [20.0, 10.0, 0.0, 1.0]);
+        assert_eq!(entry.radii, [10.0; 4]);
         let [a, b, c, d, e, f, ..] = entry.to_box.map(f64::from);
         let to_box = Affine::new([a, b, c, d, e, f]);
         let centre = turned * kurbo::Point::new(20.0, 10.0);
@@ -480,12 +512,45 @@ mod tests {
             [usize::from(clips.current().1.entry.unwrap())];
         assert_eq!(inner.rect, [50.0, 0.0, 80.0, 30.0]);
         assert_eq!(inner.shape, entry.shape);
+        assert_eq!(inner.radii, entry.radii);
         // A second box is Vello's, and so is anything inside it.
         clips.push(3, turned, outer.into());
         assert_eq!(clips.current().1.entry, None);
         assert_eq!(clips.layers(clips.current().0), [0, 1, 2, 3]);
         clips.push(4, Affine::IDENTITY, outer.into());
         assert_eq!(clips.current().1.entry, None);
+    }
+
+    #[test]
+    fn uneven_corners_are_the_shaders_too() {
+        let mut clips = Clips::default();
+        clips.push(
+            0,
+            Affine::rotate(0.2),
+            RoundedBox::new(
+                Rect::new(0.0, 0.0, 40.0, 20.0),
+                (100.0, 100.0, 0.0, 0.0),
+            )
+            .into(),
+        );
+        let entry = clips.table()
+            [usize::from(clips.current().1.entry.unwrap())];
+        assert_eq!(entry.radii, [20.0, 20.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_soft_edge_has_terms_per_corner() {
+        let mask = Mask::rounded_rect(
+            Rect::new(0.0, 0.0, 100.0, 50.0),
+            (10.0, 0.0, 20.0, 0.0),
+        )
+        .feather(8.0);
+        let blurred = soft_edge(mask.soft_edge().unwrap());
+        // A rounder corner reaches further, with a gentler curve.
+        assert!(blurred.reach[2] > blurred.reach[0]);
+        assert!(blurred.reach[0] > blurred.reach[1]);
+        assert_eq!(blurred.reach[1], blurred.reach[3]);
+        assert_eq!(blurred.blur[..2], [50.0, 25.0]);
     }
 
     #[test]

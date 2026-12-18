@@ -3,14 +3,12 @@
 
 use std::sync::Arc;
 
-use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
-};
+use kurbo::{Affine, BezPath, Circle, Line, PathEl, Stroke};
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, Mask, Paint,
-    Shadow, Sink, StrokePaint,
+    RoundedBox, Shadow, Sink, StrokePaint,
 };
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
@@ -72,7 +70,7 @@ pub enum Item<'a> {
         /// From the shape's space to the target's pixels.
         transform: Affine,
         /// The rectangle.
-        shape: &'a RoundedRect,
+        shape: &'a RoundedBox,
         /// Its fill and outline.
         paint: Paint<'a>,
     },
@@ -124,7 +122,7 @@ pub enum Item<'a> {
         /// From the box's space to the target's pixels.
         transform: Affine,
         /// The box casting it.
-        shape: &'a RoundedRect,
+        shape: &'a RoundedBox,
         /// The shadow.
         shadow: &'a Shadow,
     },
@@ -202,7 +200,7 @@ impl Item<'_> {
 /// A clip's shape as the list keeps it: a path shared, not copied.
 #[derive(Debug, Clone)]
 enum StoredClip {
-    RoundedRect(RoundedRect),
+    RoundedBox(RoundedBox),
     Path(Arc<BezPath>),
 }
 
@@ -247,7 +245,7 @@ struct Span {
 #[derive(Debug, Clone, Copy)]
 struct RectItem {
     transform: Affine,
-    shape: RoundedRect,
+    shape: RoundedBox,
     paint: StoredPaint,
 }
 
@@ -282,7 +280,7 @@ struct PathItem {
 #[derive(Debug, Clone, Copy)]
 struct ShadowItem {
     transform: Affine,
-    shape: RoundedRect,
+    shape: RoundedBox,
     shadow: Shadow,
 }
 
@@ -487,8 +485,8 @@ impl DisplayList {
                 Item::PushClip {
                     transform: *transform,
                     shape: match shape {
-                        StoredClip::RoundedRect(rect) => {
-                            ClipShape::RoundedRect(*rect)
+                        StoredClip::RoundedBox(rect) => {
+                            ClipShape::RoundedBox(*rect)
                         }
                         StoredClip::Path(path) => {
                             ClipShape::Path(path)
@@ -570,7 +568,7 @@ impl Sink for DisplayList {
     fn rect(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         paint: Paint<'_>,
     ) {
         let paint = self.store(paint);
@@ -686,7 +684,7 @@ impl Sink for DisplayList {
     fn box_shadow(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         shadow: Shadow,
     ) {
         self.order.push(Entry::BoxShadow(next_index(&self.shadows)));
@@ -700,8 +698,8 @@ impl Sink for DisplayList {
     fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {
         self.order.push(Entry::PushClip(next_index(&self.clips)));
         let shape = match shape {
-            ClipShape::RoundedRect(rect) => {
-                StoredClip::RoundedRect(rect)
+            ClipShape::RoundedBox(rect) => {
+                StoredClip::RoundedBox(rect)
             }
             ClipShape::Path(path) => {
                 StoredClip::Path(Arc::clone(path))
@@ -737,7 +735,7 @@ mod tests {
     struct Log(Vec<String>);
 
     impl Sink for Log {
-        fn rect(&mut self, t: Affine, s: RoundedRect, p: Paint<'_>) {
+        fn rect(&mut self, t: Affine, s: RoundedBox, p: Paint<'_>) {
             self.0.push(format!("rect {t:?} {s:?} {p:?}"));
         }
         fn circle(&mut self, t: Affine, s: Circle, p: Paint<'_>) {
@@ -773,7 +771,7 @@ mod tests {
         fn box_shadow(
             &mut self,
             t: Affine,
-            s: RoundedRect,
+            s: RoundedBox,
             shadow: Shadow,
         ) {
             self.0.push(format!("box_shadow {t:?} {s:?} {shadow:?}"));

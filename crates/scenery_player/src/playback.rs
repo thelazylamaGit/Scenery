@@ -10,7 +10,7 @@ use kurbo::{
 };
 use peniko::Color;
 use scenery_render::{
-    Glyph, GlyphRun, GlyphStyle, Paint, Sink, StrokePaint,
+    Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink, StrokePaint,
 };
 use scenery_text::{
     FontSystem, LayoutCache, LayoutStyle, PreparedText,
@@ -336,8 +336,12 @@ impl PlaybackControls {
         };
         sink.rect(
             xf,
-            Rect::new(0.0, top, size.width, size.height)
-                .to_rounded_rect(0.0),
+            RoundedBox::sharp(Rect::new(
+                0.0,
+                top,
+                size.width,
+                size.height,
+            )),
             fill(Color::from_rgb8(17, 21, 34)),
         );
         let state = self.clock.state();
@@ -372,8 +376,12 @@ impl PlaybackControls {
             for x in [19.0, 28.0] {
                 sink.rect(
                     xf,
-                    Rect::new(x, top + 18.0, x + 5.0, top + 36.0)
-                        .to_rounded_rect(0.0),
+                    RoundedBox::sharp(Rect::new(
+                        x,
+                        top + 18.0,
+                        x + 5.0,
+                        top + 36.0,
+                    )),
                     fill(accent),
                 );
             }

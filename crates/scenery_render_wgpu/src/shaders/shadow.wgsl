@@ -9,14 +9,15 @@
 // antialiased in the shape's own space, as the other kinds' edges are.
 //
 // Geometry: the blurred shape `[x0, y0, x1, y1]`, the shadow's for an
-// outer shadow, the hole for an inset one. Radius: the blur's standard
-// deviation, zero for a hard edge. Corner: 1 if inset. Data: the shadow's
-// record.
+// outer shadow, the hole for an inset one. First radius: the blur's
+// standard deviation, zero for a hard edge. Corner: 1 if inset. Data: the
+// shadow's record.
 
 // The rest of a shadow, per instance (see `shadows::Record`).
 struct ShadowRecord {
     // The blurred shape's corner radii: top left, top right, bottom
-    // right, bottom left (y down).
+    // right, bottom left (y down), each within half its shorter side, so a
+    // corner stays in its quarter.
     radii: vec4<f32>,
     // The box casting the shadow, `[x0, y0, x1, y1]`, and its radii.
     caster: vec4<f32>,
@@ -38,20 +39,11 @@ fn quad_shadow(s: Shape) -> Quad {
         low = min(caster.xy, caster.zw);
         high = max(caster.xy, caster.zw);
     } else {
-        let reach = vec2(SHADOW_REACH * s.radius);
+        let reach = vec2(SHADOW_REACH * s.radii.x);
         low = min(s.geometry.xy, s.geometry.zw) - reach;
         high = max(s.geometry.xy, s.geometry.zw) + reach;
     }
     return Quad(low, vec2(high.x - low.x, 0.0), vec2(0.0, high.y - low.y));
-}
-
-// The radius of the corner of `radii` in `p`'s quarter of a box centred
-// at the origin (y down).
-fn corner_radius(p: vec2<f32>, radii: vec4<f32>) -> f32 {
-    if p.x < 0.0 {
-        return select(radii.w, radii.x, p.y < 0.0);
-    }
-    return select(radii.z, radii.y, p.y < 0.0);
 }
 
 // An approximation of the error function, per component.
@@ -102,7 +94,7 @@ fn coverage_shadow(p: vec2<f32>, s: Shape, f: Footprint) -> Coverage {
     let caster_centre = (record.caster.xy + record.caster.zw) * 0.5;
     let caster_half = abs(record.caster.zw - record.caster.xy) * 0.5;
     let from_caster = p - caster_centre;
-    let caster = rounded_box(from_caster, caster_half, corner_radius(from_caster, record.caster_radii));
+    let caster = rounded_corners(from_caster, caster_half, record.caster_radii);
     let inside = edge(caster.distance, caster.normal, f);
     // Settled before the blur's error functions and exponentials.
     if select(inside >= 1.0, inside <= 0.0, inset) {
@@ -112,13 +104,12 @@ fn coverage_shadow(p: vec2<f32>, s: Shape, f: Footprint) -> Coverage {
     let centre = (s.geometry.xy + s.geometry.zw) * 0.5;
     let half = abs(s.geometry.zw - s.geometry.xy) * 0.5;
     let local = p - centre;
-    let radius = corner_radius(local, record.radii);
     var alpha: f32;
-    if s.radius <= 0.0 {
-        let shape = rounded_box(local, half, radius);
+    if s.radii.x <= 0.0 {
+        let shape = rounded_corners(local, half, record.radii);
         alpha = edge(shape.distance, shape.normal, f);
     } else {
-        alpha = shadow_blur(local, half, radius, s.radius);
+        alpha = shadow_blur(local, half, quadrant(local, record.radii), s.radii.x);
     }
     if inset {
         alpha = (1.0 - alpha) * inside;

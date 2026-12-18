@@ -70,9 +70,9 @@ impl Clips {
             if position < span.positions.end {
                 let world = screen * span.world;
                 match &span.area {
-                    Area::RoundedRect(rect) => sink.push_clip(
+                    Area::RoundedBox(rect) => sink.push_clip(
                         world,
-                        ClipShape::RoundedRect(*rect),
+                        ClipShape::RoundedBox(*rect),
                     ),
                     Area::Path(path) => {
                         sink.push_clip(

@@ -1,5 +1,7 @@
 //! [`Rectangle`]: rectangles, optionally with rounded corners.
-use super::{Model2d, Node2d, Object, Size, Spawn, Vec2};
+use super::{
+    Model2d, Node2d, Object, RoundedRectRadii, Size, Spawn, Vec2,
+};
 
 type RectangleKind = scenery_2d::Rectangle;
 
@@ -42,5 +44,15 @@ super::fields::object!(Rectangle, RectangleKind [fill, gradient, shadow, stroke,
     /// [`anchor::BOTTOM`](super::anchor::BOTTOM); or a signal, computed
     /// value or property for it to follow. Children hang off this point.
     set anchor: Vec2 => new(anchor);
-    set radius: f64 => new(radius);
+    /// Round the corners: one radius for all four, a `(top_left,
+    /// top_right, bottom_right, bottom_left)` tuple as seen on screen, or
+    /// a source to follow. Radii too large for the rectangle shrink
+    /// together, as CSS's `border-radius` does. Animate them with
+    /// `rect.radius()`, or one corner with its own, such as
+    /// `rect.top_left_radius()`.
+    set radius: RoundedRectRadii => new(radii);
+    get top_left_radius: f64 => new(radii.top_left);
+    get top_right_radius: f64 => new(radii.top_right);
+    get bottom_right_radius: f64 => new(radii.bottom_right);
+    get bottom_left_radius: f64 => new(radii.bottom_left);
 );

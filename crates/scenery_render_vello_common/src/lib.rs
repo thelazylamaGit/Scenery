@@ -10,15 +10,14 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
-    Stroke,
+    Affine, BezPath, Circle, Line, PathEl, Rect, Shape, Stroke,
 };
 use peniko::{BlendMode, Color, Compose, FontData, Mix};
 use vello_common::paint::PaintType;
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Mask, Paint, Shadow, Sink, StrokePaint,
+    Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
 
 /// Vello's tolerance for flattening curved shapes into path segments, used
@@ -194,10 +193,10 @@ impl<C: Context> Sink for Canvas<C> {
     fn rect(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         paint: Paint<'_>,
     ) {
-        if shape.radii().as_single_radius() == Some(0.0) {
+        if shape.is_sharp() {
             // The rectangle fast path, without building a path.
             let rect = shape.rect();
             self.context.set_transform(transform);
@@ -331,7 +330,7 @@ impl<C: Context> Sink for Canvas<C> {
     fn box_shadow(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         shadow: Shadow,
     ) {
         let cast = shadow.cast(shape);
@@ -388,12 +387,10 @@ impl<C: Context> Sink for Canvas<C> {
         // axis-aligned rectangle takes the rectangle fast path.
         self.context.set_transform(transform);
         match shape {
-            ClipShape::RoundedRect(rect)
-                if rect.radii().as_single_radius() == Some(0.0) =>
-            {
+            ClipShape::RoundedBox(rect) if rect.is_sharp() => {
                 self.context.push_clip_rect(&rect.rect());
             }
-            ClipShape::RoundedRect(rect) => {
+            ClipShape::RoundedBox(rect) => {
                 self.build_path(rect.path_elements(SHAPE_TOLERANCE));
                 self.context.push_clip_path(&self.path);
             }
@@ -411,7 +408,7 @@ impl<C: Context> Sink for Canvas<C> {
         if mask.is_clip() {
             self.push_clip(
                 transform,
-                ClipShape::RoundedRect(mask.edge()),
+                ClipShape::RoundedBox(mask.edge()),
             );
         } else {
             // A layer of its own, so the mask fades only its content and
@@ -461,14 +458,16 @@ impl<C: Context> Sink for Canvas<C> {
             Some(soft) => {
                 self.context
                     .set_transform(transform * soft.transform);
-                self.build_rect(soft.covering(reach));
-                self.context.fill_blurred_rounded_rect_in(
-                    &self.path,
-                    &soft.rect,
-                    soft.radius as f32,
-                    soft.std_dev as f32,
-                    false,
-                );
+                for piece in soft.pieces(soft.covering(reach)) {
+                    self.build_rect(piece.area);
+                    self.context.fill_blurred_rounded_rect_in(
+                        &self.path,
+                        &soft.rect,
+                        piece.radius as f32,
+                        soft.std_dev as f32,
+                        false,
+                    );
+                }
             }
             None => {
                 self.build_path(

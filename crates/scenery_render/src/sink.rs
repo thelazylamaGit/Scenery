@@ -7,7 +7,7 @@ use kurbo::{
 };
 use peniko::{Color, FontData, Gradient};
 
-use crate::{Mask, Shadow};
+use crate::{Mask, RoundedBox, Shadow};
 
 /// Receives a frame's items in paint order. Each backend implements it in
 /// its own form: [`DisplayList`](crate::DisplayList) records the frame,
@@ -18,11 +18,12 @@ use crate::{Mask, Shadow};
 /// kind its own way. Painters are generic over the sink, so calls are
 /// statically dispatched; the trait is not meant for `dyn Sink`.
 pub trait Sink {
-    /// A rectangle, possibly with rounded corners.
+    /// A rectangle, possibly with rounded corners, each of its own
+    /// radius.
     fn rect(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         paint: Paint<'_>,
     );
 
@@ -72,7 +73,7 @@ pub trait Sink {
     fn box_shadow(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         shadow: Shadow,
     );
 
@@ -96,20 +97,26 @@ pub trait Sink {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ClipShape<'a> {
     /// A rectangle, with rounded corners if its radii aren't zero.
-    RoundedRect(RoundedRect),
+    RoundedBox(RoundedBox),
     /// Any path, its inside by the non-zero rule.
     Path(&'a Arc<BezPath>),
 }
 
 impl From<Rect> for ClipShape<'_> {
     fn from(rect: Rect) -> Self {
-        Self::RoundedRect(rect.to_rounded_rect(0.0))
+        Self::RoundedBox(RoundedBox::sharp(rect))
+    }
+}
+
+impl From<RoundedBox> for ClipShape<'_> {
+    fn from(rect: RoundedBox) -> Self {
+        Self::RoundedBox(rect)
     }
 }
 
 impl From<RoundedRect> for ClipShape<'_> {
     fn from(rect: RoundedRect) -> Self {
-        Self::RoundedRect(rect)
+        Self::RoundedBox(rect.into())
     }
 }
 

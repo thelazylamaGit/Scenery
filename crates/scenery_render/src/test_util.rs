@@ -4,14 +4,13 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Point, Rect, RoundedRect,
-    Stroke,
+    Affine, BezPath, Circle, Line, PathEl, Point, Rect, Stroke,
 };
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
     Feather, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Mask,
-    Paint, Shadow, Sink, StrokePaint,
+    Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
 
 /// Whether [`frame`] paints a glyph run. Some backends parse the font
@@ -26,7 +25,8 @@ pub enum Glyphs {
 
 /// Paints one of every kind of item, with colour and gradient fills, plain
 /// and dashed strokes, rotation, scale, outer and inset shadows, a clip and
-/// a feathered mask.
+/// a feathered mask, with boxes whose corners differ, one fitted as CSS
+/// fits them.
 pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     let outline = Stroke::new(2.0);
     let dashed = Stroke::new(1.5).with_dashes(0.5, [4.0, 2.0]);
@@ -38,7 +38,8 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
         }),
     };
     let spin = Affine::translate((40.0, 30.0)) * Affine::rotate(0.4);
-    let card = Rect::new(-10.0, -5.0, 10.0, 5.0).to_rounded_rect(2.0);
+    let card =
+        RoundedBox::new(Rect::new(-10.0, -5.0, 10.0, 5.0), 2.0);
     // The card casts a blurred shadow, and has a hard inset one, with
     // different corners, between its fill and its outline.
     sink.box_shadow(
@@ -59,17 +60,26 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     );
     sink.box_shadow(
         spin,
-        RoundedRect::from_rect(card.rect(), (4.0, 2.0, 0.0, 2.0)),
+        RoundedBox::new(card.rect(), (4.0, 2.0, 0.0, 2.0)),
         Shadow::new(Color::WHITE).offset((0.0, 1.0)).inset(),
     );
     sink.rect(spin, card, Paint { fill: None, ..both });
     sink.rect(
         Affine::IDENTITY,
-        RoundedRect::from_rect(Rect::new(0.0, 0.0, 8.0, 8.0), 0.0),
+        RoundedBox::sharp(Rect::new(0.0, 0.0, 8.0, 8.0)),
         Paint {
             fill: Some(Color::BLACK.into()),
             stroke: None,
         },
+    );
+    // A tab fully rounded on top: its corners fit to its height.
+    sink.rect(
+        Affine::translate((50.0, 4.0)),
+        RoundedBox::new(
+            Rect::new(0.0, 0.0, 24.0, 8.0),
+            (1e3, 1e3, 0.0, 0.0),
+        ),
+        both,
     );
     sink.circle(spin, Circle::new(Point::ZERO, 7.5), both);
     sink.segment(
@@ -106,7 +116,11 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     // corners rounded.
     sink.push_clip(
         spin,
-        Rect::new(0.0, -5.0, 10.0, 25.0).to_rounded_rect(3.0).into(),
+        RoundedBox::new(
+            Rect::new(0.0, -5.0, 10.0, 25.0),
+            (3.0, 0.0, 3.0, 6.0),
+        )
+        .into(),
     );
     let fade = Gradient::new_linear((0.0, 0.0), (0.0, 1.0))
         .with_stops([Color::WHITE, Color::TRANSPARENT]);
@@ -126,14 +140,17 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
     // its width.
     sink.push_mask(
         spin,
-        Mask::rect(Rect::new(-12.0, -6.0, 12.0, 6.0))
-            .feather(Feather::xy(8.0, 0.0))
-            .opacity(0.8),
+        Mask::rounded_rect(
+            Rect::new(-12.0, -6.0, 12.0, 6.0),
+            (4.0, 0.0, 2.0, 0.0),
+        )
+        .feather(Feather::xy(8.0, 0.0))
+        .opacity(0.8),
     );
     sink.circle(spin, Circle::new(Point::ZERO, 9.0), both);
     sink.rect(
         spin,
-        Rect::new(-14.0, -2.0, 14.0, 2.0).to_rounded_rect(0.0),
+        RoundedBox::sharp(Rect::new(-14.0, -2.0, 14.0, 2.0)),
         Paint {
             fill: Some(Color::WHITE.into()),
             stroke: None,

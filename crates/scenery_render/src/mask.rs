@@ -1,7 +1,9 @@
 //! [`Mask`] and [`Feather`]: a soft-edged window that fades what's drawn
 //! within it.
 
-use kurbo::{Affine, Rect, RoundedRect, RoundedRectRadii};
+use kurbo::{Affine, Rect, RoundedRectRadii};
+
+use crate::RoundedBox;
 
 /// The width an edge softens over, per axis: the full width of the soft
 /// band, centred on the edge, as After Effects measures a mask's feather.
@@ -95,8 +97,9 @@ impl From<f64> for Feather {
 pub struct Mask {
     /// The rectangle shown, before [`expansion`](Self::expansion).
     pub rect: Rect,
-    /// Its corners' radius, limited to half the shorter side.
-    pub radius: f64,
+    /// Its corners' radii (y down), fitted to it as CSS fits them (see
+    /// [`RoundedBox`]).
+    pub radii: RoundedRectRadii,
     /// How far its edges soften.
     pub feather: Feather,
     /// How far its edges move out (in, if negative) from `rect`, corners
@@ -115,13 +118,16 @@ impl Mask {
         Self::rounded_rect(rect, 0.0)
     }
 
-    /// Shows only what's within `rect` with corners of `radius`, with hard
-    /// edges.
+    /// Shows only what's within `rect` with corners of `radii` (one radius,
+    /// or four in CSS's order), with hard edges.
     #[must_use]
-    pub fn rounded_rect(rect: impl Into<Rect>, radius: f64) -> Self {
+    pub fn rounded_rect(
+        rect: impl Into<Rect>,
+        radii: impl Into<RoundedRectRadii>,
+    ) -> Self {
         Self {
             rect: rect.into(),
-            radius,
+            radii: radii.into(),
             feather: Feather::NONE,
             expansion: 0.0,
             opacity: 1.0,
@@ -164,10 +170,11 @@ impl Mask {
     /// Where the mask's edge is: `rect` moved out by the expansion. Hard
     /// edges cut here, and soft ones are half shown here.
     #[must_use]
-    pub fn edge(&self) -> RoundedRect {
+    pub fn edge(&self) -> RoundedBox {
+        let fitted = RoundedBox::new(self.rect, self.radii);
         crate::shadow::grow(
-            self.rect,
-            RoundedRectRadii::from_single_radius(self.radius),
+            fitted.rect(),
+            fitted.radii(),
             self.expansion,
         )
     }
@@ -245,10 +252,17 @@ impl Mask {
         );
         let shape = edge.rect().inflate(grow_x, grow_y);
         let to_blur = Affine::scale_non_uniform(sx, sy);
+        let radii = edge.limited_radii();
+        let scale = sx.min(sy);
         Some(SoftEdge {
             transform: to_blur.inverse(),
             rect: to_blur.transform_rect_bbox(shape),
-            radius: edge.radii().top_left * sx.min(sy),
+            radii: RoundedRectRadii::new(
+                radii.top_left * scale,
+                radii.top_right * scale,
+                radii.bottom_right * scale,
+                radii.bottom_left * scale,
+            ),
             std_dev,
         })
     }
@@ -263,8 +277,9 @@ pub struct SoftEdge {
     pub transform: Affine,
     /// The rectangle blurred, in the blur's space.
     pub rect: Rect,
-    /// Its corners' radius, in the blur's space.
-    pub radius: f64,
+    /// Its corners' radii, in the blur's space, each within half its
+    /// shorter side (the edge's [limited radii](RoundedBox::limited_radii)).
+    pub radii: RoundedRectRadii,
     /// The blur's standard deviation, in the blur's space.
     pub std_dev: f64,
 }
@@ -276,6 +291,54 @@ impl SoftEdge {
     pub fn covering(&self, rect: Rect) -> Rect {
         self.transform.inverse().transform_rect_bbox(rect)
     }
+
+    /// The blurred rounded rectangles to draw over `covering`, a box in the
+    /// blur's space ([`covering`](Self::covering)), for a backend whose
+    /// blur takes one radius, as Vello's does: one when the corners are
+    /// alike, else one per quarter of `covering` about the rectangle's
+    /// centre, each with its own corner's radius.
+    pub fn pieces(
+        &self,
+        covering: Rect,
+    ) -> impl Iterator<Item = SoftPiece> {
+        let r = self.radii;
+        let centre = self.rect.center();
+        let (cx, cy) = (
+            centre.x.clamp(covering.x0, covering.x1),
+            centre.y.clamp(covering.y0, covering.y1),
+        );
+        let Rect { x0, y0, x1, y1 } = covering;
+        let pieces = match r.as_single_radius() {
+            Some(radius) => [
+                Some(SoftPiece {
+                    area: covering,
+                    radius,
+                }),
+                None,
+                None,
+                None,
+            ],
+            None => [
+                (Rect::new(x0, y0, cx, cy), r.top_left),
+                (Rect::new(cx, y0, x1, cy), r.top_right),
+                (Rect::new(cx, cy, x1, y1), r.bottom_right),
+                (Rect::new(x0, cy, cx, y1), r.bottom_left),
+            ]
+            .map(|(area, radius)| Some(SoftPiece { area, radius })),
+        };
+        pieces.into_iter().flatten()
+    }
+}
+
+/// One blurred rounded rectangle of a soft edge, from
+/// [`SoftEdge::pieces`]: the edge's rectangle blurred with `radius`,
+/// drawn within `area`, both in the blur's space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoftPiece {
+    /// Where it's drawn.
+    pub area: Rect,
+    /// The corners' radius.
+    pub radius: f64,
 }
 
 #[cfg(test)]
@@ -297,6 +360,34 @@ mod tests {
         assert_eq!(
             sharp.expansion(-40.0).edge().rect(),
             Rect::new(50.0, 25.0, 50.0, 25.0)
+        );
+    }
+
+    #[test]
+    fn uneven_soft_corners_are_four_quarters() {
+        let mask = Mask::rounded_rect(
+            Rect::new(0.0, 0.0, 100.0, 50.0),
+            (10.0, 0.0, 20.0, 0.0),
+        )
+        .feather(8.0);
+        let soft = mask.soft_edge().unwrap();
+        let covering = soft.covering(mask.bounds());
+        let pieces: Vec<_> = soft.pieces(covering).collect();
+        let radii: Vec<f64> =
+            pieces.iter().map(|p| p.radius).collect();
+        assert_eq!(radii, [10.0, 0.0, 20.0, 0.0]);
+        let area: f64 = pieces.iter().map(|p| p.area.area()).sum();
+        assert!((area - covering.area()).abs() < 1e-9);
+        // Alike corners are one piece over all of it.
+        let even = Mask::rounded_rect(mask.rect, 6.0).feather(8.0);
+        let soft = even.soft_edge().unwrap();
+        let pieces: Vec<_> = soft.pieces(covering).collect();
+        assert_eq!(
+            pieces,
+            [SoftPiece {
+                area: covering,
+                radius: 6.0
+            }]
         );
     }
 

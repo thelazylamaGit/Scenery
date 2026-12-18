@@ -11,13 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kurbo::{
-    Affine, BezPath, Cap, Circle, Join, Line, Point, Rect,
-    RoundedRect, Stroke,
+    Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
 };
 use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
 use scenery_render::{
-    ClipShape, DisplayList, Feather, Fill, Mask, Paint, Shadow, Sink,
-    StrokePaint,
+    ClipShape, DisplayList, Feather, Fill, Mask, Paint, RoundedBox,
+    Shadow, Sink, StrokePaint,
 };
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
@@ -295,8 +294,10 @@ fn shapes(list: &mut DisplayList) {
             * Affine::rotate(0.15 * index as f64);
         list.rect(
             spin,
-            Rect::new(-24.0, -16.0, 24.0, 16.0)
-                .to_rounded_rect(radius),
+            RoundedBox::new(
+                Rect::new(-24.0, -16.0, 24.0, 16.0),
+                radius,
+            ),
             Paint {
                 fill: Some(orange.into()),
                 stroke: Some(StrokePaint {
@@ -338,6 +339,79 @@ fn shapes(list: &mut DisplayList) {
             },
         );
     }
+}
+
+/// Boxes with a radius per corner: uneven, turned and outlined; a tab whose
+/// top corners the CSS fit makes as tall as it is; and opposite corners
+/// whose squares overlap.
+fn corners(list: &mut DisplayList) {
+    let miter = Stroke::new(3.0).with_join(Join::Miter);
+    let round = Stroke::new(3.0).with_join(Join::Round);
+    let orange = Color::from_rgb8(255, 134, 47);
+    let blue = Color::from_rgba8(80, 160, 255, 200);
+    let white = Color::WHITE;
+    list.rect(
+        Affine::translate((60.0, 60.0)) * Affine::rotate(-0.2),
+        RoundedBox::new(
+            Rect::new(-26.0, -14.0, 26.0, 14.0),
+            (12.0, 2.0, 8.0, 0.0),
+        ),
+        Paint {
+            fill: Some(blue.into()),
+            stroke: Some(StrokePaint {
+                style: &miter,
+                color: white,
+            }),
+        },
+    );
+    list.rect(
+        Affine::translate((160.0, 60.0)),
+        RoundedBox::new(
+            Rect::new(-30.0, -10.0, 30.0, 10.0),
+            (100.0, 100.0, 0.0, 0.0),
+        ),
+        Paint {
+            fill: Some(orange.into()),
+            stroke: Some(StrokePaint {
+                style: &round,
+                color: white,
+            }),
+        },
+    );
+    // Opposite corners whose squares overlap.
+    list.rect(
+        Affine::translate((260.0, 60.0)),
+        RoundedBox::new(
+            Rect::new(-20.0, -20.0, 20.0, 20.0),
+            (30.0, 0.0, 30.0, 0.0),
+        ),
+        fill(white),
+    );
+    // Turned and stretched, and the same tab upside down, outlined only.
+    list.rect(
+        Affine::translate((90.0, 145.0))
+            * Affine::rotate(0.5)
+            * Affine::scale_non_uniform(1.6, 0.9),
+        RoundedBox::new(
+            Rect::new(-25.0, -18.0, 25.0, 18.0),
+            (4.0, 16.0, 4.0, 16.0),
+        ),
+        fill(orange),
+    );
+    list.rect(
+        Affine::translate((220.0, 145.0)),
+        RoundedBox::new(
+            Rect::new(-40.0, -15.0, 40.0, 15.0),
+            (0.0, 0.0, 100.0, 100.0),
+        ),
+        Paint {
+            fill: None,
+            stroke: Some(StrokePaint {
+                style: &miter,
+                color: blue,
+            }),
+        },
+    );
 }
 
 /// Content only Vello draws, under and over the shapes: a dashed segment
@@ -413,7 +487,7 @@ fn clipped(list: &mut DisplayList) {
     );
     list.rect(
         Affine::IDENTITY,
-        Rect::new(100.0, 60.0, 200.0, 160.0).to_rounded_rect(0.0),
+        RoundedBox::new(Rect::new(100.0, 60.0, 200.0, 160.0), 0.0),
         fill(Color::from_rgba8(255, 255, 255, 180)),
     );
     list.pop_clip();
@@ -432,9 +506,11 @@ fn clipped(list: &mut DisplayList) {
         Affine::translate((55.0, 160.0))
             * Affine::rotate(-0.3)
             * Affine::scale_non_uniform(1.5, 1.0),
-        Rect::new(-30.0, -25.0, 30.0, 25.0)
-            .to_rounded_rect(14.0)
-            .into(),
+        RoundedBox::new(
+            Rect::new(-30.0, -25.0, 30.0, 25.0),
+            (20.0, 4.0, 14.0, 0.0),
+        )
+        .into(),
     );
     list.push_clip(
         Affine::IDENTITY,
@@ -442,7 +518,7 @@ fn clipped(list: &mut DisplayList) {
     );
     list.rect(
         Affine::IDENTITY,
-        Rect::new(0.0, 110.0, 140.0, 200.0).to_rounded_rect(0.0),
+        RoundedBox::new(Rect::new(0.0, 110.0, 140.0, 200.0), 0.0),
         fill(Color::from_rgb8(80, 160, 255)),
     );
     list.pop_clip();
@@ -479,7 +555,7 @@ fn masked(list: &mut DisplayList) {
     let group = |list: &mut DisplayList, at: Affine| {
         list.rect(
             at,
-            Rect::new(-34.0, -20.0, 34.0, 20.0).to_rounded_rect(0.0),
+            RoundedBox::new(Rect::new(-34.0, -20.0, 34.0, 20.0), 0.0),
             fill(orange),
         );
         list.circle(at, Circle::new(Point::ZERO, 3.0), fill(blue));
@@ -498,7 +574,12 @@ fn masked(list: &mut DisplayList) {
             30.0,
             Mask::rect(window).feather(Feather::xy(24.0, 8.0)),
         ),
-        (280.0, 30.0, Mask::rounded_rect(window, 6.0).feather(12.0)),
+        (
+            280.0,
+            30.0,
+            Mask::rounded_rect(window, (12.0, 0.0, 6.0, 2.0))
+                .feather(8.0),
+        ),
         (
             40.0,
             90.0,
@@ -521,6 +602,14 @@ fn masked(list: &mut DisplayList) {
         group(list, at(x, y));
         list.pop_mask();
     }
+    // Hard, with uneven corners, turned: the shader's box.
+    list.push_mask(
+        at(280.0, 150.0) * Affine::rotate(0.3),
+        Mask::rounded_rect(window, (14.0, 2.0, 14.0, 2.0))
+            .opacity(0.8),
+    );
+    group(list, at(280.0, 150.0) * Affine::rotate(0.3));
+    list.pop_mask();
     // Turned and scaled.
     let turned =
         at(280.0, 90.0) * Affine::rotate(0.5) * Affine::scale(0.8);
@@ -619,7 +708,7 @@ fn gradients(list: &mut DisplayList) {
     .with_stops([Color::WHITE, orange]);
     let outline = Stroke::new(3.0);
     let rect =
-        Rect::new(-30.0, -20.0, 30.0, 20.0).to_rounded_rect(6.0);
+        RoundedBox::new(Rect::new(-30.0, -20.0, 30.0, 20.0), 6.0);
     let shapes: [(&Gradient, Affine); 3] = [
         (&linear, Affine::IDENTITY),
         (&linear, Affine::rotate(0.5)),
@@ -697,14 +786,13 @@ fn shadowed(list: &mut DisplayList) {
     let dark = Color::from_rgba8(0, 0, 0, 170);
     let glow = Color::from_rgb8(255, 134, 47);
     let card =
-        Rect::new(-26.0, -16.0, 26.0, 16.0).to_rounded_rect(8.0);
-    let tab =
-        RoundedRect::from_rect(card.rect(), (14.0, 4.0, 0.0, 8.0));
+        RoundedBox::new(Rect::new(-26.0, -16.0, 26.0, 16.0), 8.0);
+    let tab = RoundedBox::new(card.rect(), (14.0, 4.0, 0.0, 8.0));
     let at = |x: f64, y: f64| Affine::translate((x, y));
     let outlined = Stroke::new(2.0);
     let draw = |list: &mut DisplayList,
                 at: Affine,
-                shape: RoundedRect,
+                shape: RoundedBox,
                 fill_color: Option<Color>,
                 outer: Option<Shadow>,
                 inner: Option<Shadow>| {
@@ -805,7 +893,7 @@ fn shadowed(list: &mut DisplayList) {
             }),
         },
     );
-    let chip = Rect::new(-6.0, -6.0, 6.0, 6.0).to_rounded_rect(3.0);
+    let chip = RoundedBox::new(Rect::new(-6.0, -6.0, 6.0, 6.0), 3.0);
     draw(
         list,
         at(115.0, 160.0),
@@ -815,7 +903,7 @@ fn shadowed(list: &mut DisplayList) {
         None,
     );
     let dot =
-        Rect::new(-16.0, -16.0, 16.0, 16.0).to_rounded_rect(16.0);
+        RoundedBox::new(Rect::new(-16.0, -16.0, 16.0, 16.0), 16.0);
     list.box_shadow(at(190.0, 160.0), dot, lift);
     list.circle(
         at(190.0, 160.0),
@@ -909,6 +997,11 @@ fn check_within(
 #[test]
 fn shapes_match_vello() {
     check("shapes", shapes, MEAN);
+}
+
+#[test]
+fn per_corner_boxes_match_vello() {
+    check("corners", corners, MEAN);
 }
 
 #[test]
@@ -1023,7 +1116,7 @@ fn a_gradient_tilts_with_an_uneven_scale() {
     list.rect(
         Affine::translate((x, y))
             * Affine::scale_non_uniform(1.0, squash),
-        Rect::new(-30.0, -20.0, 30.0, 20.0).to_rounded_rect(0.0),
+        RoundedBox::new(Rect::new(-30.0, -20.0, 30.0, 20.0), 0.0),
         Paint {
             fill: Some(Fill::Gradient {
                 gradient: &gradient,

@@ -1,7 +1,9 @@
 use kurbo::Affine;
 use peniko::Color;
 use scenery_math::{Geometry, MathStyle, PreparedMath, layout};
-use scenery_render::{Glyph, GlyphRun, GlyphStyle, Paint, Sink};
+use scenery_render::{
+    Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink,
+};
 use scenery_render_vello_cpu::Renderer;
 
 fn display(src: &str) -> PreparedMath {
@@ -130,7 +132,7 @@ fn paint(eq: &PreparedMath, sink: &mut impl Sink) {
                     .map(|g| Glyph::new(g.id, g.x, g.y, color)),
             ),
             Geometry::Rect(r) => {
-                sink.rect(transform, r.to_rounded_rect(0.), paint)
+                sink.rect(transform, RoundedBox::sharp(*r), paint)
             }
             Geometry::Path(p) => sink.path(transform, p, paint),
         }

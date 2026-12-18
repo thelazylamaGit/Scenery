@@ -11,7 +11,7 @@ use kurbo::{Affine, Circle, Rect, Stroke};
 use peniko::{Blob, Color, FontData, Gradient};
 use scenery_render::test_util::{Glyphs, frame};
 use scenery_render::{
-    Feather, Fill, Mask, Paint, Shadow, Sink, StrokePaint,
+    Feather, Fill, Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
 use scenery_render_vello_gpu::Renderer;
 
@@ -269,12 +269,12 @@ fn shapes(sink: &mut impl Sink) {
     };
     sink.rect(
         Affine::IDENTITY,
-        Rect::new(10.0, 10.0, 70.0, 50.0).to_rounded_rect(0.0),
+        RoundedBox::new(Rect::new(10.0, 10.0, 70.0, 50.0), 0.0),
         fill,
     );
     sink.rect(
         Affine::translate((110.0, 30.0)) * Affine::rotate(0.5),
-        Rect::new(-30.0, -15.0, 30.0, 15.0).to_rounded_rect(8.0),
+        RoundedBox::new(Rect::new(-30.0, -15.0, 30.0, 15.0), 8.0),
         both,
     );
     sink.circle(
@@ -286,7 +286,7 @@ fn shapes(sink: &mut impl Sink) {
         .with_stops([Color::from_rgb8(255, 0, 128), Color::WHITE]);
     sink.rect(
         Affine::IDENTITY,
-        Rect::new(80.0, 70.0, 150.0, 110.0).to_rounded_rect(6.0),
+        RoundedBox::new(Rect::new(80.0, 70.0, 150.0, 110.0), 6.0),
         Paint {
             fill: Some(Fill::Gradient {
                 gradient: &fade,
@@ -301,7 +301,7 @@ fn shapes(sink: &mut impl Sink) {
 /// Blurred shadows, outer and inset, and a feathered mask.
 fn effects(sink: &mut impl Sink) {
     let card =
-        Rect::new(-30.0, -20.0, 30.0, 20.0).to_rounded_rect(8.0);
+        RoundedBox::new(Rect::new(-30.0, -20.0, 30.0, 20.0), 8.0);
     let at = Affine::translate((50.0, 50.0));
     let fill = Paint {
         fill: Some(Color::from_rgb8(240, 240, 250).into()),

@@ -4,7 +4,10 @@ use std::sync::Arc;
 use motiongfx::field_path::field::UntypedField;
 use motiongfx::prelude::{Interpolation, SubjectSource, ThreadSafe};
 
-use super::{BezPath, Handle, Model2d, Node2d, Object, Rect, Spawn};
+use super::{
+    BezPath, Handle, Model2d, Node2d, Object, Rect, RoundedRectRadii,
+    Spawn,
+};
 use crate::{Field, Input, Scene, Target, World, WorldObject};
 use scenery_2d::{Clip, ClipPath, Feather, Mask, NodeId};
 
@@ -76,9 +79,13 @@ impl<M: Model2d> Object<Group, M> {
         )
     }
 
-    /// Round the corners of the group's [`clip`](Self::clip) to `radius`:
-    /// fixed, or a source to follow. Animate it with
-    /// [`clip_radius`](Handle::clip_radius).
+    /// Round the corners of the group's [`clip`](Self::clip): one radius
+    /// for all four, a `(top_left, top_right, bottom_right, bottom_left)`
+    /// tuple as seen on screen, or a source to follow. Radii too large
+    /// for the clip shrink together, as CSS's `border-radius` does.
+    /// Animate them with [`clip_radius`](Handle::clip_radius), or one
+    /// corner with its own, such as
+    /// [`clip_top_left_radius`](Handle::clip_top_left_radius).
     ///
     /// ```
     /// use scenery_motiongfx::canvas::prelude::*;
@@ -87,19 +94,20 @@ impl<M: Model2d> Object<Group, M> {
     /// let card = scene.add(
     ///     Group::new()
     ///         .clip(Rect::new(0.0, 0.0, 200.0, 100.0))
-    ///         .clip_radius(12.0),
+    ///         .clip_radius((12.0, 12.0, 0.0, 0.0)),
     /// );
     /// let compiled = scene.compile([]);
-    /// assert_eq!(compiled[card.clip_radius()], 12.0);
+    /// assert_eq!(compiled[card.clip_top_left_radius()], 12.0);
+    /// assert_eq!(compiled[card.clip_bottom_left_radius()], 0.0);
     /// ```
     pub fn clip_radius(
         self,
-        radius: impl Into<Input<M, f64>>,
+        radius: impl Into<Input<M, RoundedRectRadii>>,
     ) -> Self {
         self.clip_part(
             radius.into(),
-            motiongfx::path!(Clip.radius).field.untyped(),
-            |canvas, id, radius| clip_of(canvas, id).radius = radius,
+            motiongfx::path!(Clip.radii).field.untyped(),
+            |canvas, id, radii| clip_of(canvas, id).radii = radii,
             Handle::clip_radius,
         )
     }
@@ -241,11 +249,40 @@ impl Handle<Group> {
         Target::new(self.id.into())
     }
 
-    /// The clip's corner radius. Only a group built with
-    /// [`clip`](Object::clip) has one to animate.
+    /// The clip's four corner radii. Only a group built with
+    /// [`clip`](Object::clip) has them to animate.
     pub fn clip_radius(
         self,
     ) -> Target<NodeId, fields::clip_radius::Marker> {
+        Target::new(self.id.into())
+    }
+
+    /// The clip's top left corner radius, as seen on screen.
+    pub fn clip_top_left_radius(
+        self,
+    ) -> Target<NodeId, fields::clip_top_left_radius::Marker> {
+        Target::new(self.id.into())
+    }
+
+    /// The clip's top right corner radius, as seen on screen.
+    pub fn clip_top_right_radius(
+        self,
+    ) -> Target<NodeId, fields::clip_top_right_radius::Marker> {
+        Target::new(self.id.into())
+    }
+
+    /// The clip's bottom right corner radius, as seen on screen.
+    pub fn clip_bottom_right_radius(
+        self,
+    ) -> Target<NodeId, fields::clip_bottom_right_radius::Marker>
+    {
+        Target::new(self.id.into())
+    }
+
+    /// The clip's bottom left corner radius, as seen on screen.
+    pub fn clip_bottom_left_radius(
+        self,
+    ) -> Target<NodeId, fields::clip_bottom_left_radius::Marker> {
         Target::new(self.id.into())
     }
 
@@ -339,10 +376,17 @@ impl<M: Model2d> WorldObject<NodeId, M> for ClipPath {
 /// The animatable fields of [`Group`]s beyond every node's: a group's
 /// kind holds no data, and its clips and mask are stored apart.
 pub mod fields {
-    use super::{Arc, BezPath, Clip, ClipPath, Feather, Mask, Rect};
+    use super::{
+        Arc, BezPath, Clip, ClipPath, Feather, Mask, Rect,
+        RoundedRectRadii,
+    };
     crate::canvas::node::markers!(Clip;
         clip: Rect => new(Clip.rect);
-        clip_radius: f64 => new(Clip.radius);
+        clip_radius: RoundedRectRadii => new(Clip.radii);
+        clip_top_left_radius: f64 => new(Clip.radii.top_left);
+        clip_top_right_radius: f64 => new(Clip.radii.top_right);
+        clip_bottom_right_radius: f64 => new(Clip.radii.bottom_right);
+        clip_bottom_left_radius: f64 => new(Clip.radii.bottom_left);
     );
     crate::canvas::node::markers!(Mask;
         mask_rect: Rect => new(Mask.rect);

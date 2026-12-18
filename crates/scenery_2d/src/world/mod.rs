@@ -447,7 +447,7 @@ impl World {
             }
         };
         out.extend(self.clips.iter().map(|(slot, clip)| {
-            span(slot, Area::RoundedRect(clip.y_down()))
+            span(slot, Area::RoundedBox(clip.y_down()))
         }));
         out.extend(self.clip_paths.iter().map(|(slot, clip)| {
             span(slot, Area::Path(Arc::clone(&clip.path)))

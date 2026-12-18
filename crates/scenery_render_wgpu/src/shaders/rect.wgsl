@@ -1,5 +1,6 @@
-// A box with one corner radius: rectangles, and circles and segments as
-// boxes (see `instance.rs`). Geometry: `[x0, y0, x1, y1]`.
+// A box with a radius per corner: rectangles, and circles and segments as
+// boxes (see `instance.rs`). Geometry: `[x0, y0, x1, y1]`. Radii fitted
+// on the CPU, as CSS fits them (`RoundedBox`).
 
 fn quad_rect(s: Shape) -> Quad {
     let half_stroke = s.stroke_width * 0.5;
@@ -13,12 +14,10 @@ fn coverage_rect(p: vec2<f32>, s: Shape, f: Footprint) -> Coverage {
     let half = abs(s.geometry.zw - s.geometry.xy) * 0.5;
     let local = p - centre;
     let half_stroke = s.stroke_width * 0.5;
-    // kurbo limits a radius to half the shorter side.
-    let radius = min(s.radius, min(half.x, half.y));
     let x = vec2(1.0, 0.0);
     let y = vec2(0.0, 1.0);
-    if radius > 0.0 {
-        let outline = rounded_box(local, half, radius);
+    if any(s.radii > vec4(0.0)) {
+        let outline = rounded_corners(local, half, s.radii);
         let d = outline.distance;
         let n = outline.normal;
         // The band between the outline offset outwards and inwards.

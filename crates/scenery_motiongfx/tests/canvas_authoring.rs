@@ -411,6 +411,11 @@ fn a_group_clip_is_fixed_followed_or_animated() {
         );
         assert_eq!(
             compiled[fixed.clip_radius()],
+            RoundedRectRadii::from(1.0 + width * 0.02),
+            "at {time} ms"
+        );
+        assert_eq!(
+            compiled[fixed.clip_bottom_left_radius()],
             1.0 + width * 0.02,
             "at {time} ms"
         );
@@ -756,4 +761,42 @@ fn text_style_animation_and_content_changes_are_seekable() {
     {
         assert!((a - b).abs() < 1e-6);
     }
+}
+
+#[test]
+fn rectangle_corners_are_set_together_or_animated_one_at_a_time() {
+    let mut scene = Scene::new();
+    let corner = signal(4.0);
+    let tab = scene
+        .add(Rectangle::new(80.0, 40.0).radius((8.0, 8.0, 0.0, 0.0)));
+    let card = scene.add(Rectangle::new(80.0, 40.0));
+    let follower =
+        scene.add(Rectangle::new(80.0, 40.0).radius(&corner));
+    let mut compiled = scene.compile([all([
+        tab.bottom_left_radius()
+            .to(6.0)
+            .over(s(1))
+            .ease(ease::linear),
+        card.radius()
+            .to((0.0, 10.0, 20.0, 30.0))
+            .over(s(1))
+            .ease(ease::linear),
+        corner.to(12.0).over(s(1)).ease(ease::linear),
+    ])]);
+    compiled.sample(ms(500));
+    assert_eq!(
+        compiled[tab.radius()],
+        RoundedRectRadii::new(8.0, 8.0, 0.0, 3.0)
+    );
+    assert_eq!(compiled[card.top_right_radius()], 5.0);
+    assert_eq!(
+        compiled[follower.radius()],
+        RoundedRectRadii::from(8.0)
+    );
+    compiled.sample(ms(0));
+    assert_eq!(compiled[card.radius()], RoundedRectRadii::from(0.0));
+    assert_eq!(
+        compiled[follower.radius()],
+        RoundedRectRadii::from(4.0)
+    );
 }

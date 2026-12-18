@@ -313,7 +313,12 @@ fn faded_overlap(
     let to_mask = transform.inverse();
     let edge = mask.edge();
     let bounds = mask.bounds();
-    let inset = edge.radii().top_left;
+    let radii = edge.radii();
+    let inset = radii
+        .top_left
+        .max(radii.top_right)
+        .max(radii.bottom_right)
+        .max(radii.bottom_left);
     let core = Rect::new(
         2.0 * edge.rect().x0 - bounds.x0 + inset,
         2.0 * edge.rect().y0 - bounds.y0 + inset,
@@ -358,7 +363,9 @@ mod tests {
     use kurbo::{Affine, BezPath, Circle, Line, Point, Stroke};
     use peniko::{Blob, Color, FontData};
     use scenery_render::test_util::{Glyphs, frame};
-    use scenery_render::{ClipShape, Mask, Paint, Sink, StrokePaint};
+    use scenery_render::{
+        ClipShape, Mask, Paint, RoundedBox, Sink, StrokePaint,
+    };
 
     use super::*;
 
@@ -489,7 +496,7 @@ mod tests {
         list.push_mask(at, mask);
         list.rect(
             at,
-            Rect::new(-60.0, -30.0, 60.0, 30.0).to_rounded_rect(0.0),
+            RoundedBox::new(Rect::new(-60.0, -30.0, 60.0, 30.0), 0.0),
             filled(Color::WHITE),
         );
         list.circle(
@@ -523,7 +530,11 @@ mod tests {
         assert_eq!(entry.paint[1..], [0.0, 1.0, 1.0]);
         // Half the error function, which the shader's difference of two
         // doubles: a wide rectangle peaks at one.
-        assert!(entry.paint[0] > 0.499, "peak {}", entry.paint[0]);
+        assert!(
+            entry.peak.iter().all(|&peak| peak > 0.499),
+            "peaks {:?}",
+            entry.peak
+        );
     }
 
     #[test]

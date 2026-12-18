@@ -629,7 +629,7 @@ fn a_clip_is_placed_in_its_nodes_own_space() {
     let list = paint(&world);
     let Some(Item::PushClip {
         transform,
-        shape: ClipShape::RoundedRect(shape),
+        shape: ClipShape::RoundedBox(shape),
     }) = list.items().next()
     else {
         panic!("a rectangle clip first");
@@ -674,7 +674,7 @@ fn a_clip_rounds_its_corners_and_a_clip_path_intersects_it() {
     );
     let mut items = list.items();
     let Some(Item::PushClip {
-        shape: ClipShape::RoundedRect(rect),
+        shape: ClipShape::RoundedBox(rect),
         ..
     }) = items.next()
     else {
@@ -1154,4 +1154,39 @@ fn box_shadows_go_around_the_fill_and_fall_y_up_with_their_object() {
     assert_eq!(kinds(&world), ["rect", "shadow", "circle"]);
     world.remove(dot);
     assert_eq!(world.shadows(dot), None);
+}
+
+#[test]
+fn corners_keep_their_names_through_the_y_flip() {
+    let radii = kurbo::RoundedRectRadii::new(1.0, 2.0, 3.0, 0.5);
+    let mut world = World::new();
+    let group = world.add(Group);
+    world.set_clip(
+        group,
+        Some(
+            Clip::new(kurbo::Rect::new(0.0, 0.0, 10.0, 8.0))
+                .with_radius(radii),
+        ),
+    );
+    world.add_to(group, Rectangle::new(10.0, 8.0).radius(radii));
+    world.update();
+    let list = paint(&world);
+    let mut items = list.items();
+    let Some(Item::PushClip {
+        shape: ClipShape::RoundedBox(clip),
+        ..
+    }) = items.next()
+    else {
+        panic!("the clip first");
+    };
+    // Names are as seen, and canvas y up only moves the box.
+    assert_eq!(clip.radii(), radii);
+    let Some(Item::Rect {
+        transform, shape, ..
+    }) = items.next()
+    else {
+        panic!("then the rectangle");
+    };
+    assert_eq!(shape.radii(), radii);
+    assert!(transform.as_coeffs()[3] > 0.0, "drawn without a flip");
 }

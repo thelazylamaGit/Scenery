@@ -1,11 +1,11 @@
 //! [`Rectangle`]: rectangles, optionally with rounded corners.
 
-use kurbo::{Cap, Join, Rect, Size, Vec2};
+use kurbo::{Cap, Join, Rect, RoundedRectRadii, Size, Vec2};
 use peniko::Color;
 
 /// A rectangle, placed by its node's transform at its
-/// [`anchor`](Self::anchor). Scale changes its size and corner radius but
-/// not its stroke width.
+/// [`anchor`](Self::anchor), with a radius per corner. Scale changes its
+/// size and corner radii but not its stroke width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rectangle {
     /// Width and height in canvas units.
@@ -24,8 +24,11 @@ pub struct Rectangle {
     pub line_cap: Cap,
     /// How stroke corners are drawn.
     pub line_join: Join,
-    /// Corner radius in canvas units; 0 for sharp corners.
-    pub radius: f64,
+    /// Corner radii in canvas units, named as seen (top is up), in CSS's
+    /// order: top left, top right, bottom right, bottom left; 0 for a
+    /// sharp corner. Fitted to the size as CSS fits them when drawn (see
+    /// `scenery_render::RoundedBox`).
+    pub radii: RoundedRectRadii,
 }
 
 impl Default for Rectangle {
@@ -38,7 +41,7 @@ impl Default for Rectangle {
             stroke_width: 0.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
-            radius: 0.0,
+            radii: RoundedRectRadii::from_single_radius(0.0),
         }
     }
 }
@@ -69,10 +72,14 @@ impl Rectangle {
         }
     }
 
-    /// With corners rounded to `radius`.
+    /// With corners rounded to `radii`: one radius for all four, or four
+    /// in CSS's order (top left, top right, bottom right, bottom left).
     #[must_use]
-    pub fn radius(self, radius: f64) -> Self {
-        Self { radius, ..self }
+    pub fn radius(self, radii: impl Into<RoundedRectRadii>) -> Self {
+        Self {
+            radii: radii.into(),
+            ..self
+        }
     }
 
     /// The rectangle in its own coordinates at `scale`, placed so its

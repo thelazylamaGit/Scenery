@@ -1,10 +1,10 @@
 //! [`Shadow`]: a box's shadow as CSS's `box-shadow` draws it, and the
 //! geometry backends draw it from.
 
-use kurbo::{
-    PathEl, Point, Rect, RoundedRect, RoundedRectRadii, Vec2,
-};
+use kurbo::{PathEl, Point, Rect, RoundedRectRadii, Vec2};
 use peniko::Color;
+
+use crate::RoundedBox;
 
 /// A box's shadow, with CSS's `box-shadow` values: the box's shape moved
 /// by `offset`, grown by `spread` and blurred by `blur`, in `color`, drawn
@@ -19,13 +19,13 @@ use peniko::Color;
 /// ```
 /// use kurbo::{Rect, Vec2};
 /// use peniko::Color;
-/// use scenery_render::Shadow;
+/// use scenery_render::{RoundedBox, Shadow};
 ///
 /// // A card lifted off the page: 8 units down, softened over 24.
 /// let lift = Shadow::new(Color::BLACK.with_alpha(0.3))
 ///     .offset((0.0, 8.0))
 ///     .blur(24.0);
-/// let card = Rect::new(0.0, 0.0, 200.0, 120.0).to_rounded_rect(12.0);
+/// let card = RoundedBox::new(Rect::new(0.0, 0.0, 200.0, 120.0), 12.0);
 /// let cast = lift.cast(card);
 /// // A blur radius of 24 is a Gaussian of standard deviation 12.
 /// assert_eq!(cast.std_dev, 12.0);
@@ -143,7 +143,7 @@ impl Shadow {
     /// This shadow cast by `caster`: the geometry every backend draws it
     /// from.
     #[must_use]
-    pub fn cast(&self, caster: RoundedRect) -> CastShadow {
+    pub fn cast(&self, caster: RoundedBox) -> CastShadow {
         let spread = if self.spread.is_finite() {
             self.spread
         } else {
@@ -174,7 +174,7 @@ pub(crate) fn grow(
     rect: Rect,
     radii: RoundedRectRadii,
     by: f64,
-) -> RoundedRect {
+) -> RoundedBox {
     let rect = rect.abs();
     let grown = rect.inflate(by, by);
     let shape = if grown.width() < 0.0 || grown.height() < 0.0 {
@@ -189,7 +189,7 @@ pub(crate) fn grow(
             0.0
         }
     };
-    RoundedRect::from_rect(
+    RoundedBox::new(
         shape,
         RoundedRectRadii::new(
             corner(radii.top_left),
@@ -210,9 +210,9 @@ pub(crate) fn grow(
 pub struct CastShadow {
     /// The shape blurred: the shadow's for an outer shadow, the hole for
     /// an inset one.
-    pub shape: RoundedRect,
+    pub shape: RoundedBox,
     /// The box casting the shadow.
-    pub caster: RoundedRect,
+    pub caster: RoundedBox,
     /// The blur's standard deviation; zero for a hard edge.
     pub std_dev: f64,
     /// The colour, opacity included.
@@ -264,14 +264,16 @@ impl CastShadow {
     /// takes one circular radius, as Vello's does: one when the shape's
     /// corners are alike, else one per quarter of the caster, each with
     /// its own corner's radius (exact while the blur is small next to the
-    /// box).
+    /// box). Quarters round their corners with the
+    /// [limited radii](RoundedBox::limited_radii), so a corner the CSS fit
+    /// left wider than half the shorter side is drawn that wide.
     ///
     /// An outer shadow's pieces paint the blur within their area. An inset
     /// shadow's pieces are the hole: a backend paints the caster less
     /// them, and their areas, the caster or its quarters, cover it.
     pub fn pieces(&self) -> impl Iterator<Item = ShadowPiece> + '_ {
-        let radii = self.shape.radii();
-        let single = radii.as_single_radius();
+        let single = self.shape.single_radius();
+        let radii = self.shape.limited_radii();
         let quarters: &[Option<Corner>] = match single {
             Some(_) => &[None],
             None => &[
@@ -299,19 +301,26 @@ impl CastShadow {
     /// caster's centre.
     fn area(&self, quarter: Option<Corner>) -> ShadowArea {
         let mut area = ShadowArea::default();
+        let caster = match quarter {
+            None => self.caster,
+            Some(_) => RoundedBox::new(
+                self.caster.rect(),
+                self.caster.limited_radii(),
+            ),
+        };
         if self.inset {
-            area.push(&rounded(self.caster, quarter), true);
+            area.push(&rounded(caster, quarter), true);
             return area;
         }
         let reach = self.reach();
         let outer = match quarter {
             None => reach,
             Some(corner) => {
-                corner.quarter(reach, self.caster.center())
+                corner.quarter(reach, self.caster.rect().center())
             }
         };
         area.push(&rounded(plain(outer), None), true);
-        area.push(&rounded(self.caster, quarter), false);
+        area.push(&rounded(caster, quarter), false);
         area
     }
 
@@ -424,9 +433,9 @@ impl Turn {
     }
 }
 
-/// `rect` as a rounded rectangle with sharp corners.
-fn plain(rect: Rect) -> RoundedRect {
-    RoundedRect::from_rect(rect, 0.0)
+/// `rect` as a box with sharp corners.
+fn plain(rect: Rect) -> RoundedBox {
+    RoundedBox::sharp(rect)
 }
 
 /// A closed contour's turns, clockwise (y down).
@@ -436,9 +445,10 @@ struct Turns {
 }
 
 /// The contour of `shape`, or of its quarter at `quarter` about its
-/// centre (kurbo keeps each radius within half the shorter side, so a
-/// corner's arc stays within its quarter).
-fn rounded(shape: RoundedRect, quarter: Option<Corner>) -> Turns {
+/// centre, whose radii must then be within half the shorter side, so a
+/// corner's arc stays within its quarter. Whole, any fitted radii draw:
+/// two corners' arcs on one side never overlap.
+fn rounded(shape: RoundedBox, quarter: Option<Corner>) -> Turns {
     let rect = shape.rect();
     let radii = shape.radii();
     // A corner's turn: from its arc's end on the edge before it,
@@ -560,8 +570,8 @@ mod tests {
 
     use super::*;
 
-    fn card() -> RoundedRect {
-        Rect::new(0.0, 0.0, 100.0, 60.0).to_rounded_rect(10.0)
+    fn card() -> RoundedBox {
+        RoundedBox::new(Rect::new(0.0, 0.0, 100.0, 60.0), 10.0)
     }
 
     /// Whether `point` is inside `area` by the non-zero rule.
@@ -587,7 +597,7 @@ mod tests {
             Rect::new(-14.0, -12.0, 122.0, 84.0)
         );
         let sharp =
-            Rect::new(0.0, 0.0, 10.0, 10.0).to_rounded_rect(0.0);
+            RoundedBox::sharp(Rect::new(0.0, 0.0, 10.0, 10.0));
         assert_eq!(shadow.cast(sharp).shape.radii().top_left, 0.0);
     }
 
@@ -647,10 +657,8 @@ mod tests {
         assert_eq!(pieces[0].radius, 10.0);
         assert_eq!(pieces[0].area, shadow.cast(card()).cut_out());
 
-        let tab = RoundedRect::from_rect(
-            card().rect(),
-            RoundedRectRadii::new(10.0, 20.0, 0.0, 0.0),
-        );
+        let tab =
+            RoundedBox::new(card().rect(), (10.0, 20.0, 0.0, 0.0));
         let cast = shadow.cast(tab);
         let pieces: Vec<_> = cast.pieces().collect();
         let radii: Vec<f64> =
@@ -677,11 +685,27 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_cut_out_follows_corners_wider_than_half_the_box() {
+        // The CSS fit gives this card top corners of 50, past half its
+        // height (30), meeting in the middle of the top.
+        let tab =
+            RoundedBox::new(card().rect(), (1e3, 1e3, 0.0, 0.0));
+        assert_eq!(tab.radii().top_left, 50.0);
+        let cast = Shadow::new(Color::BLACK).spread(4.0).cast(tab);
+        let area = cast.cut_out();
+        // Past the top left arc, where a radius of 30 would still be in
+        // the box: outside the tab, so shadowed.
+        assert!(inside(&area, Point::new(2.0, 20.0)));
+        assert!(!inside(&area, Point::new(50.0, 40.0)));
+        // Quarters use the limited radii: half the grown shape's height.
+        let pieces: Vec<_> = cast.pieces().collect();
+        assert_eq!(pieces[0].radius, 34.0);
+    }
+
+    #[test]
     fn inset_quarters_cover_the_caster() {
-        let tab = RoundedRect::from_rect(
-            card().rect(),
-            RoundedRectRadii::new(10.0, 20.0, 0.0, 5.0),
-        );
+        let tab =
+            RoundedBox::new(card().rect(), (10.0, 20.0, 0.0, 5.0));
         let cast = Shadow::new(Color::BLACK)
             .offset((0.0, 2.0))
             .blur(8.0)

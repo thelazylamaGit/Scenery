@@ -177,7 +177,8 @@ mod tests {
     fn rows_stay_small() {
         // Paint only some shapes have, such as gradients, lives in the
         // world's node sets rather than here; tips, which only lines and
-        // paths have, are boxed.
+        // paths have, are boxed. A rectangle's four corner radii are 24
+        // bytes more than one radius.
         assert_eq!(
             [
                 size_of::<Rectangle>(),
@@ -186,7 +187,7 @@ mod tests {
                 size_of::<Path>(),
                 size_of::<Line>(),
             ],
-            [88, 48, 72, 88, 128]
+            [112, 48, 72, 88, 128]
         );
     }
 }

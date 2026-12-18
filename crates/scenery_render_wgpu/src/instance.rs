@@ -2,18 +2,19 @@
 //! shapes it can draw exactly.
 //!
 //! Every simple shape is a rounded box, as GPUI's quad is: a rectangle as
-//! itself, a circle as a square whose corner radius is half its size, and a
-//! segment as a box along it, filled with the stroke's colour, whose corner
-//! radius is half its width for round caps. Positions and directions go into
+//! itself, with a radius per corner, a circle as a square whose corner
+//! radius is half its size, and a segment as a box along it, filled with
+//! the stroke's colour, whose corner radius is half its width for round
+//! caps. Positions and directions go into
 //! the instance's transform, so the shader only ever draws boxes.
 
 use bytemuck::{Pod, Zeroable};
-use kurbo::{
-    Affine, Cap, Circle, Join, Line, Rect, RoundedRect, Stroke,
-};
+use kurbo::{Affine, Cap, Circle, Join, Line, Rect, Stroke};
 use peniko::Color;
 
-use scenery_render::{Fill, Item, Paint, Shadow, StrokePaint};
+use scenery_render::{
+    Fill, Item, Paint, RoundedBox, Shadow, StrokePaint,
+};
 
 use crate::gradients::Gradients;
 use crate::shadows::Shadows;
@@ -31,8 +32,10 @@ pub(crate) struct Instance {
     pub transform: [f32; 6],
     /// The box, `[x0, y0, x1, y1]`.
     pub geometry: [f32; 4],
-    /// The box's corner radius.
-    pub radius: f32,
+    /// The box's corner radii, as `RoundedBox` fits them: top left, top
+    /// right, bottom right, bottom left (y down). A shadow holds its blur's
+    /// standard deviation in the first.
+    pub radii: [f32; 4],
     /// The stroke's width in the box's space; zero when not stroked.
     pub stroke_width: f32,
     /// The fill, premultiplied RGBA8 with red in the low byte; zero when
@@ -49,7 +52,7 @@ pub(crate) struct Instance {
 /// Set in [`Instance::shape`] when `fill` is a gradient record.
 pub(crate) const GRADIENT_FILL: u32 = 1 << 15;
 
-const _: () = assert!(size_of::<Instance>() == 60);
+const _: () = assert!(size_of::<Instance>() == 72);
 
 /// Which distance function draws an instance. Simple shapes are all boxes;
 /// later kinds (stars, arcs, custom shapes) get their own tags.
@@ -118,25 +121,28 @@ impl Instance {
         }
     }
 
-    /// `shape` as a box, or `None` if the pipeline can't draw it exactly:
-    /// corners of different radii, a gradient it can't draw, a dashed
-    /// outline, or a sharp corner joined other than mitered or rounded.
+    /// `shape` as a box, with a radius per corner, or `None` if the
+    /// pipeline can't draw it exactly: a gradient it can't draw, a dashed
+    /// outline, or a sharp box's corners joined other than mitered or
+    /// rounded.
     pub fn rect(
         transform: Affine,
-        shape: &RoundedRect,
+        shape: &RoundedBox,
         paint: Paint<'_>,
         gradients: &mut Gradients,
     ) -> Option<Self> {
-        let radius = shape.radii().as_single_radius()?;
         let corner = match paint.stroke {
-            // A rounded corner is a smooth curve, so the join never shows.
-            Some(stroke) if radius == 0.0 => corner(stroke.style)?,
+            // A rounded corner is a smooth curve, so the join never shows;
+            // a box with any rounded corner draws the others' strokes
+            // mitered.
+            Some(stroke) if shape.is_sharp() => corner(stroke.style)?,
             _ => Corner::Sharp,
         };
+        let r = shape.radii();
         Self::new(
             transform,
             shape.rect(),
-            radius,
+            [r.top_left, r.top_right, r.bottom_right, r.bottom_left],
             paint,
             corner,
             gradients,
@@ -159,7 +165,7 @@ impl Instance {
         Self::new(
             transform,
             square,
-            radius,
+            [radius; 4],
             paint,
             Corner::Sharp,
             gradients,
@@ -208,7 +214,7 @@ impl Instance {
         Self::new(
             transform * frame,
             body,
-            radius,
+            [radius; 4],
             Paint {
                 fill: Some(stroke.color.into()),
                 stroke: None,
@@ -221,12 +227,12 @@ impl Instance {
 
     /// `shadow` cast by `shape`, its record added to `shadows`, or `None`
     /// for a transform the pipeline can't invert. Its instance holds the
-    /// blurred shape, the blur's standard deviation in the radius, the
-    /// colour, its side in the corner bits and its record in the stroke
-    /// word.
+    /// blurred shape, the blur's standard deviation in the first radius,
+    /// the colour, its side in the corner bits and its record in the
+    /// stroke word.
     pub fn shadow(
         transform: Affine,
-        shape: &RoundedRect,
+        shape: &RoundedBox,
         shadow: &Shadow,
         shadows: &mut Shadows,
     ) -> Option<Self> {
@@ -239,7 +245,7 @@ impl Instance {
             transform: transform.as_coeffs().map(|c| c as f32),
             geometry: [rect.x0, rect.y0, rect.x1, rect.y1]
                 .map(|g| g as f32),
-            radius: cast.std_dev as f32,
+            radii: [cast.std_dev as f32, 0.0, 0.0, 0.0],
             stroke_width: 0.0,
             fill: packed(cast.color),
             stroke: shadows.push(&cast),
@@ -254,7 +260,7 @@ impl Instance {
     fn new(
         transform: Affine,
         rect: Rect,
-        radius: f64,
+        radii: [f64; 4],
         paint: Paint<'_>,
         corner: Corner,
         gradients: &mut Gradients,
@@ -287,7 +293,7 @@ impl Instance {
             transform: transform.as_coeffs().map(|c| c as f32),
             geometry: [rect.x0, rect.y0, rect.x1, rect.y1]
                 .map(|g| g as f32),
-            radius: radius as f32,
+            radii: radii.map(|r| r as f32),
             stroke_width: stroke_width as f32,
             fill,
             stroke,
@@ -319,7 +325,7 @@ fn packed(color: Color) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use kurbo::{Point, RoundedRectRadii};
+    use kurbo::Point;
 
     use super::*;
 
@@ -338,8 +344,8 @@ mod tests {
         stroke: None,
     };
 
-    fn rect(radius: f64) -> RoundedRect {
-        Rect::new(-4.0, -2.0, 4.0, 2.0).to_rounded_rect(radius)
+    fn rect(radius: f64) -> RoundedBox {
+        RoundedBox::new(Rect::new(-4.0, -2.0, 4.0, 2.0), radius)
     }
 
     fn corner_of(instance: Instance) -> u32 {
@@ -367,7 +373,7 @@ mod tests {
             spin.as_coeffs().map(|c| c as f32)
         );
         assert_eq!(instance.geometry, [-4.0, -2.0, 4.0, 2.0]);
-        assert_eq!(instance.radius, 1.5);
+        assert_eq!(instance.radii, [1.5; 4]);
         // Red halved by the alpha, alpha in the high byte.
         assert_eq!(instance.fill, 0x80_00_00_80);
         assert_eq!(instance.stroke_width, 0.0);
@@ -375,21 +381,21 @@ mod tests {
     }
 
     #[test]
-    fn rectangles_need_one_radius_and_a_drawable_corner() {
+    fn rectangles_take_each_corners_radius_and_a_drawable_corner() {
         let id = Affine::IDENTITY;
-        let uneven = RoundedRect::from_rect(
-            Rect::new(0.0, 0.0, 4.0, 4.0),
-            RoundedRectRadii::new(1.0, 2.0, 1.0, 1.0),
+        // Fitted as CSS fits them: the top corners meet down the sides.
+        let tab = RoundedBox::new(
+            Rect::new(0.0, 0.0, 8.0, 4.0),
+            (100.0, 100.0, 0.0, 0.0),
         );
-        assert!(
-            Instance::rect(
-                id,
-                &uneven,
-                FILLED,
-                &mut Gradients::default()
-            )
-            .is_none()
-        );
+        let instance = Instance::rect(
+            id,
+            &tab,
+            FILLED,
+            &mut Gradients::default(),
+        )
+        .expect("drawable");
+        assert_eq!(instance.radii, [4.0, 4.0, 0.0, 0.0]);
 
         // kurbo's strokes default to round joins.
         let miter = Stroke::new(1.0).with_join(Join::Miter);
@@ -426,7 +432,7 @@ mod tests {
         )
         .expect("drawable");
         assert_eq!(instance.geometry, [2.0, 3.0, 8.0, 9.0]);
-        assert_eq!(instance.radius, 3.0);
+        assert_eq!(instance.radii, [3.0; 4]);
     }
 
     #[test]
@@ -450,7 +456,7 @@ mod tests {
         );
         assert_eq!(of(&butt).geometry, [0.0, -1.0, 10.0, 1.0]);
         assert_eq!(of(&square).geometry, [-1.0, -1.0, 11.0, 1.0]);
-        assert_eq!(of(&round).radius, 1.0);
+        assert_eq!(of(&round).radii, [1.0; 4]);
         // Filled with the stroke's colour, with no stroke of its own.
         assert_eq!(of(&butt).fill, packed(Color::WHITE));
         assert_eq!(of(&butt).stroke_width, 0.0);

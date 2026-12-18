@@ -4,9 +4,7 @@
 
 use std::sync::Arc;
 
-use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Rect, RoundedRect, Shape,
-};
+use kurbo::{Affine, BezPath, Circle, Line, PathEl, Rect, Shape};
 use peniko::{
     BlendMode, BrushRef, Color, Compose, Fill as FillRule, Mix,
     StyleRef,
@@ -14,7 +12,7 @@ use peniko::{
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Mask, Paint, Shadow, Sink, StrokePaint,
+    Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
 
 /// A [`Sink`] that records each item into a `vello::Scene` as it arrives,
@@ -108,7 +106,7 @@ impl Sink for Recorder<'_> {
     fn rect(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         paint: Paint<'_>,
     ) {
         self.paint(transform, paint, &shape);
@@ -206,7 +204,7 @@ impl Sink for Recorder<'_> {
     fn box_shadow(
         &mut self,
         transform: Affine,
-        shape: RoundedRect,
+        shape: RoundedBox,
         shadow: Shadow,
     ) {
         let cast = shadow.cast(shape);
@@ -306,16 +304,14 @@ impl Sink for Recorder<'_> {
     fn push_clip(&mut self, transform: Affine, shape: ClipShape<'_>) {
         match shape {
             // A plain rectangle as itself, for Vello's rectangle handling.
-            ClipShape::RoundedRect(rect)
-                if rect.radii().as_single_radius() == Some(0.0) =>
-            {
+            ClipShape::RoundedBox(rect) if rect.is_sharp() => {
                 self.scene.push_clip_layer(
                     FillRule::NonZero,
                     transform,
                     &rect.rect(),
                 );
             }
-            ClipShape::RoundedRect(rect) => self
+            ClipShape::RoundedBox(rect) => self
                 .scene
                 .push_clip_layer(FillRule::NonZero, transform, &rect),
             ClipShape::Path(path) => self.scene.push_clip_layer(
@@ -335,7 +331,7 @@ impl Sink for Recorder<'_> {
         if mask.is_clip() {
             self.push_clip(
                 transform,
-                ClipShape::RoundedRect(mask.edge()),
+                ClipShape::RoundedBox(mask.edge()),
             );
         } else {
             // A layer of its own, so the mask fades only its content and
@@ -379,14 +375,16 @@ impl Sink for Recorder<'_> {
             );
             match mask.soft_edge() {
                 Some(soft) => {
-                    self.scene.draw_blurred_rounded_rect_in(
-                        &soft.covering(reach),
-                        transform * soft.transform,
-                        soft.rect,
-                        Color::WHITE,
-                        soft.radius,
-                        soft.std_dev,
-                    )
+                    for piece in soft.pieces(soft.covering(reach)) {
+                        self.scene.draw_blurred_rounded_rect_in(
+                            &piece.area,
+                            transform * soft.transform,
+                            soft.rect,
+                            Color::WHITE,
+                            piece.radius,
+                            soft.std_dev,
+                        );
+                    }
                 }
                 None => self.scene.fill(
                     FillRule::NonZero,

@@ -5,10 +5,11 @@ one instanced wgpu pipeline for simple shapes, and `vello_gpu` for
 everything else. It matches Vello closely. See
 [the design](../../docs/render.md).
 
-Each frame is split into runs in paint order. Rectangles with one corner
-radius, circles and segments that the shape pipeline can draw exactly
-become 60-byte instances of one kind, a rounded box (circles and segments
-are boxes, as in GPUI's quad), with colours packed as Vello packs them;
+Each frame is split into runs in paint order. Rectangles, with a radius
+per corner fitted as CSS fits them, circles and segments that the shape
+pipeline can draw exactly become 72-byte instances of one kind, a rounded
+box (circles and segments are boxes, as in GPUI's quad), with colours
+packed as Vello packs them;
 one instanced draw per run. Linear, radial and sweep gradient fills
 are instanced too: a per-frame table holds each one's map, geometry and
 stops, and the shader interpolates the stops per pixel. Radial gradients

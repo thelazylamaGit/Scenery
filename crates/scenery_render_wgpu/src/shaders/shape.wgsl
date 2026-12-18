@@ -18,16 +18,23 @@ struct Clip {
     // c, d]`, then `[e, f]` and padding.
     linear: vec4<f32>,
     translation: vec4<f32>,
-    // The box's half size and corner radius, then 1 if there is a box.
+    // The box's half size, unused, then 1 if there is a box.
     shape: vec4<f32>,
-    // A mask's blurred rectangle (see `soft_edge`): its half size less the
-    // corner's reach, the corner's reach and the corner curve's exponent.
+    // The box's corner radii: top left, top right, bottom right, bottom
+    // left (y down).
+    radii: vec4<f32>,
+    // A mask's blurred rectangle (see `soft_edge`): its half size, unused.
     blur: vec4<f32>,
+    // Per corner, in the radii's order: its reach into the blurred
+    // rectangle, its curve's exponent and the blur's peak.
+    reach: vec4<f32>,
+    exponent: vec4<f32>,
+    peak: vec4<f32>,
     // The stretch from the box's space into the blur's, one over the
     // blur's standard deviation, and the rectangle's shorter side.
     soft: vec4<f32>,
-    // The blur's peak, 1 if inverted, the opacity, and 1 if blurred. A
-    // clip is `(0, 0, 1, 0)`.
+    // Unused, 1 if inverted, the opacity, and 1 if blurred. A clip is
+    // `(0, 0, 1, 0)`.
     paint: vec4<f32>,
 }
 
@@ -77,7 +84,8 @@ const EDGE_PIXELS: f32 = 1.5;
 // One instance, as a kind's functions see it.
 struct Shape {
     geometry: vec4<f32>,
-    radius: f32,
+    // Corner radii in the order above; a shadow's blur in the first.
+    radii: vec4<f32>,
     stroke_width: f32,
     kind: u32,
     corner: u32,
@@ -152,6 +160,46 @@ struct BoxEdge {
     normal: vec2<f32>,
 }
 
+// The value of `v` (one per corner: top left, top right, bottom right,
+// bottom left, y down) for the corner in `p`'s quarter of a box centred at
+// the origin.
+fn quadrant(p: vec2<f32>, v: vec4<f32>) -> f32 {
+    if p.x < 0.0 {
+        return select(v.w, v.x, p.y < 0.0);
+    }
+    return select(v.z, v.y, p.y < 0.0);
+}
+
+// `edge` cut by the arc of the corner at `corner`, `inwards` from which is
+// the box, with `radius`, where `p` is in that corner's square: past the
+// arc there is outside. Inside the square the arc is nearer than any
+// edge, so the larger distance is the arc's.
+fn corner_cut(edge: BoxEdge, p: vec2<f32>, corner: vec2<f32>, inwards: vec2<f32>, radius: f32) -> BoxEdge {
+    let centre = corner + inwards * radius;
+    let away = p - centre;
+    if radius > 0.0 && away.x * inwards.x < 0.0 && away.y * inwards.y < 0.0 {
+        let distance = length(away) - radius;
+        if distance > edge.distance {
+            return BoxEdge(distance, away / max(length(away), 1e-6));
+        }
+    }
+    return edge;
+}
+
+// The distance to a box of `half` size centred at the origin with a radius
+// per corner (`quadrant`'s order), and the outline's normal nearest `p`.
+// The sharp box, cut by each corner's arc: exact for radii fitted as CSS
+// fits them (`RoundedBox`), where a corner can span more than its quarter
+// and two opposite corners' squares can overlap.
+fn rounded_corners(p: vec2<f32>, half: vec2<f32>, radii: vec4<f32>) -> BoxEdge {
+    var edge = rounded_box(p, half, 0.0);
+    edge = corner_cut(edge, p, -half, vec2(1.0, 1.0), radii.x);
+    edge = corner_cut(edge, p, vec2(half.x, -half.y), vec2(-1.0, 1.0), radii.y);
+    edge = corner_cut(edge, p, half, vec2(-1.0, -1.0), radii.z);
+    edge = corner_cut(edge, p, vec2(-half.x, half.y), vec2(1.0, -1.0), radii.w);
+    return edge;
+}
+
 fn rounded_box(p: vec2<f32>, half: vec2<f32>, radius: f32) -> BoxEdge {
     let q = abs(p) - half + vec2(radius);
     let distance = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
@@ -172,7 +220,7 @@ struct Instance {
     @location(0) linear: vec4<f32>,
     @location(1) translation: vec2<f32>,
     @location(2) geometry: vec4<f32>,
-    @location(3) radius: f32,
+    @location(3) radii: vec4<f32>,
     @location(4) stroke_width: f32,
     @location(5) fill: u32,
     @location(6) stroke: u32,
@@ -184,17 +232,18 @@ struct Varyings {
     // The point in the shape's own space.
     @location(0) local: vec2<f32>,
     @location(1) @interpolate(flat) geometry: vec4<f32>,
-    @location(2) @interpolate(flat) widths: vec2<f32>,
+    @location(2) @interpolate(flat) radii: vec4<f32>,
     @location(3) @interpolate(flat) fill: u32,
     @location(4) @interpolate(flat) stroke: u32,
     @location(5) @interpolate(flat) shape: u32,
     // The point in the gradient's space, for a gradient fill: an affine
     // map of `local`, so interpolating it is exact.
     @location(6) gradient: vec2<f32>,
+    @location(7) @interpolate(flat) stroke_width: f32,
 }
 
-fn unpack_shape(geometry: vec4<f32>, widths: vec2<f32>, shape: u32, data: u32) -> Shape {
-    return Shape(geometry, widths.x, widths.y, shape & 0xffu, (shape >> 8u) & 0x7fu, data);
+fn unpack_shape(geometry: vec4<f32>, radii: vec4<f32>, stroke_width: f32, shape: u32, data: u32) -> Shape {
+    return Shape(geometry, radii, stroke_width, shape & 0xffu, (shape >> 8u) & 0x7fu, data);
 }
 
 fn direction(edge: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
@@ -206,7 +255,8 @@ fn direction(edge: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
 fn vs_main(instance: Instance) -> Varyings {
     let s = unpack_shape(
         instance.geometry,
-        vec2(instance.radius, instance.stroke_width),
+        instance.radii,
+        instance.stroke_width,
         instance.shape,
         instance.stroke,
     );
@@ -234,7 +284,8 @@ fn vs_main(instance: Instance) -> Varyings {
     out.position = vec4(clip, 0.0, 1.0);
     out.local = local;
     out.geometry = instance.geometry;
-    out.widths = vec2(instance.radius, instance.stroke_width);
+    out.radii = instance.radii;
+    out.stroke_width = instance.stroke_width;
     out.fill = instance.fill;
     out.stroke = instance.stroke;
     out.shape = instance.shape;
@@ -320,17 +371,19 @@ fn erf7(x: f32) -> f32 {
 // The coverage of a mask's blurred rounded rectangle at `p`, in the box's
 // space: Vello's closed form (`fine.wgsl`, Apache-2.0 OR MIT, after
 // https://raphlinus.github.io/graphics/2020/04/21/blurred-rounded-rects.html),
-// with what doesn't depend on the pixel computed once per clip on the CPU
-// (`clips::soft_edge`).
+// with the terms of the corner in `p`'s quarter, each computed once per
+// clip on the CPU (`clips::soft_edge`).
 fn soft_edge(p: vec2<f32>, clip: Clip) -> f32 {
-    let q = abs(p * clip.soft.xy) - clip.blur.xy;
+    let at = p * clip.soft.xy;
+    let reach = quadrant(at, clip.reach);
+    let exponent = quadrant(at, clip.exponent);
+    let q = abs(at) - (clip.blur.xy - vec2(reach));
     let outside = max(q, vec2(0.0));
-    let exponent = clip.blur.w;
     let d_pos = pow(pow(outside.x, exponent) + pow(outside.y, exponent), 1.0 / exponent);
     let d_neg = min(max(q.x, q.y), 0.0);
-    let d = d_pos + d_neg - clip.blur.z;
+    let d = d_pos + d_neg - reach;
     let inverse = clip.soft.z;
-    return clip.paint.x * (erf7(inverse * (clip.soft.w + d)) - erf7(inverse * d));
+    return quadrant(at, clip.peak) * (erf7(inverse * (clip.soft.w + d)) - erf7(inverse * d));
 }
 
 // How much of the pixel centred at `at` lies inside `clip`. Against its
@@ -343,7 +396,7 @@ fn clip_coverage(at: vec2<f32>, clip: Clip) -> f32 {
     var coverage = inside.x * inside.y;
     if clip.shape.w != 0.0 {
         let p = clip.linear.xy * at.x + clip.linear.zw * at.y + clip.translation.xy;
-        let outline = rounded_box(p, clip.shape.xy, clip.shape.z);
+        let outline = rounded_corners(p, clip.shape.xy, clip.radii);
         // The map is affine: a pixel's step is its columns.
         let footprint = Footprint(clip.linear.xy, clip.linear.zw);
         // A mask's box is its bounds, which cut a hard axis; its blurred
@@ -362,7 +415,7 @@ fn clip_coverage(at: vec2<f32>, clip: Clip) -> f32 {
 
 @fragment
 fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
-    let s = unpack_shape(in.geometry, in.widths, in.shape, in.stroke);
+    let s = unpack_shape(in.geometry, in.radii, in.stroke_width, in.shape, in.stroke);
     // Derivatives are taken here, outside the per-kind branches, where
     // control flow is uniform.
     let footprint = Footprint(dpdx(in.local), dpdy(in.local));

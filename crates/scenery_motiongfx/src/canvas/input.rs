@@ -1,8 +1,10 @@
 //! Conversions into [`Input`] for 2D values: tuples as points and sizes,
-//! strings as text, arrays as dash patterns; and from simulations.
-use super::{Point, Size, Vec2};
-use crate::{Computed, Input, Signal, Simulated, World};
-use motiongfx::prelude::ThreadSafe;
+//! one radius or four as corner radii, strings as text, arrays as dash
+//! patterns; and from simulations.
+use super::{Point, RoundedRectRadii, Size, Vec2};
+use crate::{Computed, Input, Property, Signal, Simulated, World};
+use motiongfx::prelude::{SubjectSource, ThreadSafe};
+use motiongfx::subject::SubjectId;
 use std::sync::Arc;
 
 impl<M: 'static, T: Clone + PartialEq + ThreadSafe> From<Simulated<T>>
@@ -79,5 +81,54 @@ impl<M: 'static> From<Signal<(f64, f64)>> for Input<M, Point> {
 impl<M: 'static> From<&Signal<(f64, f64)>> for Input<M, Point> {
     fn from(value: &Signal<(f64, f64)>) -> Self {
         Self::mapped(value.clone(), Point::from)
+    }
+}
+
+// One radius, fixed or followed, rounds every corner alike.
+impl<M: 'static> From<f64> for Input<M, RoundedRectRadii> {
+    fn from(value: f64) -> Self {
+        Self::Fixed(value.into())
+    }
+}
+impl<M: 'static> From<(f64, f64, f64, f64)>
+    for Input<M, RoundedRectRadii>
+{
+    fn from(value: (f64, f64, f64, f64)) -> Self {
+        Self::Fixed(value.into())
+    }
+}
+impl<M: 'static> From<Signal<f64>> for Input<M, RoundedRectRadii> {
+    fn from(value: Signal<f64>) -> Self {
+        Self::mapped(value, RoundedRectRadii::from)
+    }
+}
+impl<M: 'static> From<&Signal<f64>> for Input<M, RoundedRectRadii> {
+    fn from(value: &Signal<f64>) -> Self {
+        Self::mapped(value.clone(), RoundedRectRadii::from)
+    }
+}
+impl<M: 'static> From<Computed<World<M>, f64>>
+    for Input<M, RoundedRectRadii>
+{
+    fn from(value: Computed<World<M>, f64>) -> Self {
+        Self::mapped(value, RoundedRectRadii::from)
+    }
+}
+impl<M: 'static> From<&Computed<World<M>, f64>>
+    for Input<M, RoundedRectRadii>
+{
+    fn from(value: &Computed<World<M>, f64>) -> Self {
+        Self::mapped(value.clone(), RoundedRectRadii::from)
+    }
+}
+impl<M: 'static, I, S> From<Property<I, S, f64>>
+    for Input<M, RoundedRectRadii>
+where
+    I: SubjectId,
+    S: 'static,
+    World<M>: SubjectSource<I, S>,
+{
+    fn from(value: Property<I, S, f64>) -> Self {
+        Self::mapped(value, RoundedRectRadii::from)
     }
 }
