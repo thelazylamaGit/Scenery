@@ -29,6 +29,10 @@ png = "0.18"
 # Validates the composed WGSL in tests, without a GPU; wgpu's own version.
 naga = { version = "30", features = ["wgsl-in"] }
 
+[features]
+# Exposes the frame plan, CPU-only, to scripts/callgrind/wgpu_plan.
+bench-internals = []
+
 [[bench]]
 name = "frames"
 harness = false

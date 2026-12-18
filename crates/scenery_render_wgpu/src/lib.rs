@@ -50,6 +50,29 @@ mod plan;
 mod renderer;
 mod shadows;
 
+/// The frame plan without a GPU, for the callgrind harness
+/// (`scripts/callgrind/wgpu_plan`), which counts the CPU's share of a
+/// frame. Not part of the API.
+#[cfg(feature = "bench-internals")]
+#[doc(hidden)]
+#[derive(Debug, Default)]
+pub struct BenchPlan(plan::Plan);
+
+#[cfg(feature = "bench-internals")]
+impl BenchPlan {
+    /// Plans `list` as `Renderer::render` does, keeping allocations
+    /// between calls, and returns how many instances it made.
+    pub fn rebuild(
+        &mut self,
+        list: &scenery_render::DisplayList,
+        width: u32,
+        height: u32,
+    ) -> usize {
+        self.0.rebuild(list, width, height);
+        self.0.instances().len()
+    }
+}
+
 pub use pipeline::TARGET_FORMAT;
 pub use renderer::{Error, Frame, Renderer, Stats, Target};
 

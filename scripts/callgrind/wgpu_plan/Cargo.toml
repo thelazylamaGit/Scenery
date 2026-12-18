@@ -1,0 +1,18 @@
+[package]
+name = "callgrind-wgpu-plan"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+scenery_render = { workspace = true }
+scenery_render_wgpu = { workspace = true, features = ["bench-internals"] }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "wgpu_plan"
+harness = false
