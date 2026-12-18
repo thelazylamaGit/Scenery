@@ -235,7 +235,34 @@ Both produce the same `Style`:
   tokens resolved at style time; changing the theme or the system's colour
   scheme marks styles dirty. The editor's dark and light palettes move
   here.
-- **Inheritance** only for text properties, as CSS's inherited properties.
+- **Inheritance** (decided 2026-12-19): CSS's, which needs no selector
+  matching, as a node's style is resolved from its own declarations and
+  its parent's resolved style:
+  - **Text properties:** colour, font family, size, weight and style,
+    line height, letter spacing, text alignment, white space.
+  - **`currentColor`,** so borders, outlines and icon fills follow the
+    text colour, and an icon button's hover changes one property.
+  - **Custom properties (tokens) inherit,** as CSS's do: a subtree can
+    set `--accent` or `--surface` for scoped theming (a light card in the
+    dark editor) with no selectors.
+  - **`color-scheme` and direction,** for a dark subtree in a light
+    window and right-to-left layout later.
+  - **Visibility, pointer events and cursor** inherit; **disabled**
+    propagates through the interaction state, so disabling a panel
+    disables its controls, as a disabled `<fieldset>` does.
+  - **`inherit`, `initial` and `unset`** keywords on any property, from
+    the property table.
+  - **Group states,** Tailwind's `group-hover`: a node marked as a group,
+    and `.group_hover(|s| ..)` (and the other states) on its descendants;
+    when the group's state changes, only descendants that opted in
+    restyle. Sibling relations (`peer-*`, `+`, `~`), `:has` and
+    descendant selectors stay out: they match against other nodes.
+
+  Inherited properties are kept in a shared struct apart from the rest,
+  as Stylo's style structs are: a node overriding none points at its
+  parent's, so a panel's labels share one text style. A parent's
+  inherited change restyles the nodes beneath it, a walk that can stop
+  at those overriding what changed.
 - **Units:** CSS's, in logical pixels (`px(6.0)`, `pct(50.0)`,
   `rem(1.0)`); the Tailwind helpers use Tailwind's spacing scale
   (`p_4()` is 16 px).
@@ -263,7 +290,8 @@ the typed `Style`:
 - **Selectors are limited to the node itself:** a class, optionally with
   state pseudo-classes (`:hover`, `:active`, `:focus-visible`,
   `:disabled`), and `:root` for tokens. Tokens are custom properties
-  (`var(--surface)`), set by the theme. Combinators (descendant, child,
+  (`var(--surface)`), set by the theme at the root and overridable on
+  any node for its subtree, as they inherit. Combinators (descendant, child,
   sibling), `:has` and `:nth-child` aren't supported: a style is still
   resolved from the node's own data, never by matching against others,
   so there is no invalidation engine. Scoped classes on components
@@ -660,7 +688,10 @@ is measured (below) before the next.
   `key.rs`: keys pass as `NodeId`s unchanged, the node's kind decides
   leaf or container, a `NodeCache` per node) without its inline layer;
   cephal's `block` and `flex` features; text nodes measured through
-  `scenery_text`, as scenery_2d's adapter measures them; per-node recordings, frame assembly, damage; the `Movie`
+  `scenery_text`, as scenery_2d's adapter measures them, each text node
+  reading a resolved text style kept per node (defaults and direct
+  setters now, filled by inheritance in step 4, so nothing is
+  reworked); per-node recordings, frame assembly, damage; the `Movie`
   node. The player hosts a `Ui` and shows the movie through it, with its
   current controls unchanged.
 - [ ] 3. **Input** (1,000–1,500): `ui-events` in, hit testing with bounds
