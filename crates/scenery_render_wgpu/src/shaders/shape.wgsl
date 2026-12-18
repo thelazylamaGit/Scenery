@@ -83,6 +83,8 @@ const EDGE_PIXELS: f32 = 1.5;
 
 // One instance, as a kind's functions see it.
 struct Shape {
+    // The box, `[x0, y0, x1, y1]`: an instance's is centred on the origin,
+    // from the half size it holds.
     geometry: vec4<f32>,
     // Corner radii in the order above; a shadow's blur in the first.
     radii: vec4<f32>,
@@ -219,7 +221,8 @@ struct Instance {
     // The affine `[a, b, c, d, e, f]`: x' = a x + c y + e, y' = b x + d y + f.
     @location(0) linear: vec4<f32>,
     @location(1) translation: vec2<f32>,
-    @location(2) geometry: vec4<f32>,
+    // The box's half size; the box is centred on the origin.
+    @location(2) half: vec2<f32>,
     @location(3) radii: vec4<f32>,
     @location(4) stroke_width: f32,
     @location(5) fill: u32,
@@ -231,7 +234,7 @@ struct Varyings {
     @builtin(position) position: vec4<f32>,
     // The point in the shape's own space.
     @location(0) local: vec2<f32>,
-    @location(1) @interpolate(flat) geometry: vec4<f32>,
+    @location(1) @interpolate(flat) half: vec2<f32>,
     @location(2) @interpolate(flat) radii: vec4<f32>,
     @location(3) @interpolate(flat) fill: u32,
     @location(4) @interpolate(flat) stroke: u32,
@@ -242,8 +245,8 @@ struct Varyings {
     @location(7) @interpolate(flat) stroke_width: f32,
 }
 
-fn unpack_shape(geometry: vec4<f32>, radii: vec4<f32>, stroke_width: f32, shape: u32, data: u32) -> Shape {
-    return Shape(geometry, radii, stroke_width, shape & 0xffu, (shape >> 8u) & 0x7fu, data);
+fn unpack_shape(half: vec2<f32>, radii: vec4<f32>, stroke_width: f32, shape: u32, data: u32) -> Shape {
+    return Shape(vec4(-half, half), radii, stroke_width, shape & 0xffu, (shape >> 8u) & 0x7fu, data);
 }
 
 fn direction(edge: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
@@ -254,7 +257,7 @@ fn direction(edge: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
 @vertex
 fn vs_main(instance: Instance) -> Varyings {
     let s = unpack_shape(
-        instance.geometry,
+        instance.half,
         instance.radii,
         instance.stroke_width,
         instance.shape,
@@ -283,7 +286,7 @@ fn vs_main(instance: Instance) -> Varyings {
     var out: Varyings;
     out.position = vec4(clip, 0.0, 1.0);
     out.local = local;
-    out.geometry = instance.geometry;
+    out.half = instance.half;
     out.radii = instance.radii;
     out.stroke_width = instance.stroke_width;
     out.fill = instance.fill;
@@ -415,7 +418,7 @@ fn clip_coverage(at: vec2<f32>, clip: Clip) -> f32 {
 
 @fragment
 fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
-    let s = unpack_shape(in.geometry, in.radii, in.stroke_width, in.shape, in.stroke);
+    let s = unpack_shape(in.half, in.radii, in.stroke_width, in.shape, in.stroke);
     // Derivatives are taken here, outside the per-kind branches, where
     // control flow is uniform.
     let footprint = Footprint(dpdx(in.local), dpdy(in.local));

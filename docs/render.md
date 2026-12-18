@@ -187,8 +187,9 @@ Painter ──paint──▶ impl Sink ─┬─ scenery_render_vello::Recorder 
    2a, done: the plan, on the CPU and unit-tested (`gpu::plan`,
    `gpu::instance`). One shape pipeline draws all three kinds, picking
    the distance function by a kind tag, so neighbouring simple shapes of
-   different kinds share one draw. An instance is 60 bytes (72 since
-   per-corner radii, which replaced the one radius): the transform
+   different kinds share one draw. An instance is 60 bytes (64 since
+   per-corner radii, which replaced the one radius and centred the box
+   on its space's origin): the transform
    as `f32` coefficients, four geometry values, a corner radius, a stroke
    width, fill and stroke colours packed as Vello packs them
    (premultiplied RGBA8), and the kind with its ends. Drawn exactly, so
@@ -729,8 +730,11 @@ corners is still a box, never a path handed to Vello.
 
 ### Drawing
 
-- **wgpu:** instances hold four `f32` radii (60 to 72 bytes), and clip
-  entries hold four radii the same way. `rounded_corners` in
+- **wgpu:** instances hold four `f32` radii, and clip entries hold four
+  radii the same way. An instance stays at 64 bytes, a cache line,
+  because the box is centred on its space's origin: the transform takes
+  the centre (moved in `f64`, so exactly), and the instance holds only
+  the half size, 8 bytes where `[x0, y0, x1, y1]` took 16. `rounded_corners` in
   `shape.wgsl` takes the sharp box's distance and, for each corner whose
   square the point is in, the distance from that corner's circle; with
   CSS-fit radii two corners' squares can overlap (a tab's top corners on
@@ -793,10 +797,10 @@ in one session (RTX 3080, 1920x1080, CPU time per frame):
 
 | Scene | Vello | wgpu |
 | --- | --- | --- |
-| 10k simple shapes | 3.07–3.11 → 1.80–1.81 ms | 0.75 → 0.80–0.81 ms |
-| 50k simple shapes | 14.8–14.9 → 8.33–8.41 ms | 3.70–3.76 → 3.91–4.09 ms |
-| 2k bars | 1.17–1.20 → 0.48–0.49 ms | 1.32–1.35 → 1.32–1.33 ms |
-| 1k cards, outer shadows | 0.63–0.69 → 0.44–0.45 ms | 0.21–0.23 → 0.20–0.22 ms |
+| 10k simple shapes | 3.07–3.11 → 1.80–1.81 ms | 0.76–0.80 → 0.70–0.71 ms |
+| 50k simple shapes | 14.8–14.9 → 8.33–8.41 ms | 3.74–4.06 → 3.31–3.46 ms |
+| 2k bars | 1.17–1.20 → 0.48–0.49 ms | 1.35 → 1.37 ms |
+| 1k cards, outer shadows | 0.63–0.69 → 0.44–0.45 ms | 0.23 → 0.21–0.23 ms |
 
 Vello got faster because of the path, not the radii: Vello reads a
 box's path twice (fill and stroke), and `RoundedBox`'s writes each
@@ -807,12 +811,31 @@ kurbo's arc iterator and took 374 ns, which made Vello a third slower
 than before; `the_path_divides_arcs_as_kurbo_does` keeps the output
 kurbo's, point for point.
 
-wgpu's CPU time is about 6% higher at 10,000 to 50,000 shapes, and not
-because of the instance size: packing the radii as four `f16`s
-(`Float16x4`, 64 bytes) measured the same as 72 bytes, alternating
-runs, so the radii stay `f32`, which keeps radii exact to a part in
-2^24 (f16 keeps a part in 2^11, half a unit at 1,000) and needs no
-conversion. Where the 6% goes is open.
+wgpu's CPU time is almost all the frame plan (`Plan::rebuild`, 0.68 of
+0.76 ms at 10k shapes), and four radii first made it 4–8% slower at 10k
+to 50k shapes in time but 1.1% in instructions
+(`scripts/callgrind/wgpu_plan`): the cost was memory, 72-byte instances
+staged, copied into layer order and uploaded. Two changes took it below
+where it was:
+
+- **Centred boxes**, 72 to 64 bytes with nothing lost (see "Drawing").
+  Packing the radii as `f16`s instead was tried and dropped: it loses
+  precision (a part in 2^11, half a unit at a radius of 1,000), and
+  `half`'s conversion, a call per value it can't inline, cost what the
+  smaller copy saved.
+- **No reordering when there's nothing to reorder.** The plan zero-filled
+  the instance buffer every frame and copied each staged instance into
+  its layer's place. When the instances were staged in layer order
+  already, as whenever shapes don't interleave with Vello content, the
+  staged buffer is the result and the two swap. This predates per-corner
+  radii.
+
+The plan now takes 0.62 ms at 10k shapes and 3.12–3.18 ms at 50k,
+against 0.68–0.72 and 3.46–3.78 before per-corner radii (three
+alternating runs each). By instruction count it is +2.4% for the shapes
+and +6.7% inside a turned clip: about 35 instructions an instance are the
+centring's float work, and in the clipped scene libc's copies grew too,
+which isn't pinned down; the time is what's lower.
 
 ## Vello GPU (2026-12-17)
 

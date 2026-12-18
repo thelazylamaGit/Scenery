@@ -7,7 +7,7 @@ everything else. It matches Vello closely. See
 
 Each frame is split into runs in paint order. Rectangles, with a radius
 per corner fitted as CSS fits them, circles and segments that the shape
-pipeline can draw exactly become 72-byte instances of one kind, a rounded
+pipeline can draw exactly become 64-byte instances of one kind, a rounded
 box (circles and segments are boxes, as in GPUI's quad), with colours
 packed as Vello packs them;
 one instanced draw per run. Linear, radial and sweep gradient fills

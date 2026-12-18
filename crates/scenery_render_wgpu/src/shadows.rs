@@ -6,7 +6,7 @@
 //! and the box casting it.
 
 use bytemuck::{Pod, Zeroable};
-use kurbo::RoundedRectRadii;
+use kurbo::{RoundedRectRadii, Vec2};
 use scenery_render::CastShadow;
 
 /// What a shadow's instance doesn't hold, as the shader reads it.
@@ -37,8 +37,10 @@ impl Shadows {
     }
 
     /// Adds `cast`'s record, returning its index.
-    pub fn push(&mut self, cast: &CastShadow) -> u32 {
-        let rect = cast.caster.rect();
+    /// Adds `cast`'s record, its caster moved by `-centre` into the
+    /// instance's space, centred on the blurred shape.
+    pub fn push(&mut self, cast: &CastShadow, centre: Vec2) -> u32 {
+        let rect = cast.caster.rect() - centre;
         self.records.push(Record {
             // The blur rounds each quarter on its own (`shadow.wgsl`).
             radii: radii(cast.shape.limited_radii()),

@@ -9,7 +9,7 @@
 //! the instance's transform, so the shader only ever draws boxes.
 
 use bytemuck::{Pod, Zeroable};
-use kurbo::{Affine, Cap, Circle, Join, Line, Rect, Stroke};
+use kurbo::{Affine, Cap, Circle, Join, Line, Rect, Stroke, Vec2};
 use peniko::Color;
 
 use scenery_render::{
@@ -30,8 +30,10 @@ pub(crate) struct Instance {
     /// The affine from the box's space to the target's pixels, as kurbo's
     /// coefficients `[a, b, c, d, e, f]`.
     pub transform: [f32; 6],
-    /// The box, `[x0, y0, x1, y1]`.
-    pub geometry: [f32; 4],
+    /// The box's half width and half height. The box is centred on its
+    /// space's origin, which the transform places: 8 bytes, not 16, and
+    /// exact, since the centre's move is made in `f64`.
+    pub half: [f32; 2],
     /// The box's corner radii, as `RoundedBox` fits them: top left, top
     /// right, bottom right, bottom left (y down). A shadow holds its blur's
     /// standard deviation in the first.
@@ -52,7 +54,7 @@ pub(crate) struct Instance {
 /// Set in [`Instance::shape`] when `fill` is a gradient record.
 pub(crate) const GRADIENT_FILL: u32 = 1 << 15;
 
-const _: () = assert!(size_of::<Instance>() == 72);
+const _: () = assert!(size_of::<Instance>() == 64);
 
 /// Which distance function draws an instance. Simple shapes are all boxes;
 /// later kinds (stars, arcs, custom shapes) get their own tags.
@@ -240,15 +242,15 @@ impl Instance {
             return None;
         }
         let cast = shadow.cast(*shape);
-        let rect = cast.shape.rect();
+        let (transform, half, centre) =
+            centred(transform, cast.shape.rect());
         Some(Self {
-            transform: transform.as_coeffs().map(|c| c as f32),
-            geometry: [rect.x0, rect.y0, rect.x1, rect.y1]
-                .map(|g| g as f32),
+            transform,
+            half,
             radii: [cast.std_dev as f32, 0.0, 0.0, 0.0],
             stroke_width: 0.0,
             fill: packed(cast.color),
-            stroke: shadows.push(&cast),
+            stroke: shadows.push(&cast, centre),
             shape: u32::from(Kind::Shadow as u8)
                 | u32::from(cast.inset) << 8,
         })
@@ -277,22 +279,26 @@ impl Instance {
             }
             None => (0.0, 0),
         };
+        let (transform, half, centre) = centred(transform, rect);
         let (fill, flag) = match paint.fill {
             None => (0, 0),
             Some(Fill::Solid(color)) => (packed(color), 0),
-            // The gradient's transform maps its space into the shape's,
-            // which is the box's.
+            // The gradient's transform maps its space into the shape's;
+            // the box's is the shape's moved to its centre.
             Some(Fill::Gradient {
                 gradient,
-                transform,
-            }) => {
-                (gradients.push(gradient, transform)?, GRADIENT_FILL)
-            }
+                transform: to_shape,
+            }) => (
+                gradients.push(
+                    gradient,
+                    Affine::translate(-centre) * to_shape,
+                )?,
+                GRADIENT_FILL,
+            ),
         };
         Some(Self {
-            transform: transform.as_coeffs().map(|c| c as f32),
-            geometry: [rect.x0, rect.y0, rect.x1, rect.y1]
-                .map(|g| g as f32),
+            transform,
+            half,
             radii: radii.map(|r| r as f32),
             stroke_width: stroke_width as f32,
             fill,
@@ -302,6 +308,31 @@ impl Instance {
                 | flag,
         })
     }
+}
+
+/// `transform` moved to `rect`'s centre, as `f32` coefficients; `rect`'s
+/// half size; and the centre, in the shape's space.
+fn centred(
+    transform: Affine,
+    rect: Rect,
+) -> ([f32; 6], [f32; 2], Vec2) {
+    let centre = rect.center().to_vec2();
+    // `transform * Affine::translate(centre)`: only the translation moves.
+    let [a, b, c, d, e, f] = transform.as_coeffs();
+    let moved = [
+        a,
+        b,
+        c,
+        d,
+        e + a * centre.x + c * centre.y,
+        f + b * centre.x + d * centre.y,
+    ];
+    (
+        moved.map(|v| v as f32),
+        [rect.width() * 0.5, rect.height() * 0.5]
+            .map(|h| h.abs() as f32),
+        centre,
+    )
 }
 
 /// How a sharp box's stroke meets at its corners, or `None` if the pipeline
@@ -372,7 +403,7 @@ mod tests {
             instance.transform,
             spin.as_coeffs().map(|c| c as f32)
         );
-        assert_eq!(instance.geometry, [-4.0, -2.0, 4.0, 2.0]);
+        assert_eq!(instance.half, [4.0, 2.0]);
         assert_eq!(instance.radii, [1.5; 4]);
         // Red halved by the alpha, alpha in the high byte.
         assert_eq!(instance.fill, 0x80_00_00_80);
@@ -431,7 +462,12 @@ mod tests {
             &mut Gradients::default(),
         )
         .expect("drawable");
-        assert_eq!(instance.geometry, [2.0, 3.0, 8.0, 9.0]);
+        // Centred on the circle's centre, which the transform places.
+        assert_eq!(
+            instance.transform,
+            [1.0, 0.0, 0.0, 1.0, 5.0, 6.0]
+        );
+        assert_eq!(instance.half, [3.0, 3.0]);
         assert_eq!(instance.radii, [3.0; 4]);
     }
 
@@ -449,13 +485,14 @@ mod tests {
             Instance::segment(Affine::IDENTITY, &line, white(style))
                 .expect("drawable")
         };
-        // Pointing down: x runs along +y from (10, 20).
+        // Pointing down: x runs along +y, centred on the middle.
         assert_eq!(
             of(&butt).transform,
-            [0.0, 1.0, -1.0, 0.0, 10.0, 20.0]
+            [0.0, 1.0, -1.0, 0.0, 10.0, 25.0]
         );
-        assert_eq!(of(&butt).geometry, [0.0, -1.0, 10.0, 1.0]);
-        assert_eq!(of(&square).geometry, [-1.0, -1.0, 11.0, 1.0]);
+        assert_eq!(of(&butt).half, [5.0, 1.0]);
+        // Square caps reach a half width past each end.
+        assert_eq!(of(&square).half, [6.0, 1.0]);
         assert_eq!(of(&round).radii, [1.0; 4]);
         // Filled with the stroke's colour, with no stroke of its own.
         assert_eq!(of(&butt).fill, packed(Color::WHITE));

@@ -1,5 +1,6 @@
 // A box with a radius per corner: rectangles, and circles and segments as
-// boxes (see `instance.rs`). Geometry: `[x0, y0, x1, y1]`. Radii fitted
+// boxes (see `instance.rs`). Geometry: `[x0, y0, x1, y1]`, centred on
+// the origin. Radii fitted
 // on the CPU, as CSS fits them (`RoundedBox`).
 
 fn quad_rect(s: Shape) -> Quad {

@@ -8,7 +8,8 @@
 // superellipse corners are left out), and the box casting the shadow is
 // antialiased in the shape's own space, as the other kinds' edges are.
 //
-// Geometry: the blurred shape `[x0, y0, x1, y1]`, the shadow's for an
+// Geometry: the blurred shape `[x0, y0, x1, y1]`, centred on the origin,
+// the shadow's for an
 // outer shadow, the hole for an inset one. First radius: the blur's
 // standard deviation, zero for a hard edge. Corner: 1 if inset. Data: the
 // shadow's record.
@@ -19,7 +20,8 @@ struct ShadowRecord {
     // right, bottom left (y down), each within half its shorter side, so a
     // corner stays in its quarter.
     radii: vec4<f32>,
-    // The box casting the shadow, `[x0, y0, x1, y1]`, and its radii.
+    // The box casting the shadow, `[x0, y0, x1, y1]` in the instance's
+    // space (centred on the blurred shape), and its radii.
     caster: vec4<f32>,
     caster_radii: vec4<f32>,
 }
