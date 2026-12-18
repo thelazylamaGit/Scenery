@@ -205,10 +205,23 @@ stylesheets, devtools and anything copied from the web.
   support the same set.
 - **Values are CSS's types:** lengths (`px`, `rem`, `%`, `em`), colours,
   `var(--token)` references, keywords as enums.
-- **Tailwind helpers** (`px_2()`, `rounded_full()`, `text_xs()`, …) are
-  one-line functions setting core properties, in their own module:
-  `px_2()` is `padding_left(rem(0.5)).padding_right(rem(0.5))`. They add
-  no property the core lacks.
+- **Shorthands** are one-line functions setting core properties, in
+  their own module, adding no property the core lacks. They take Tailwind
+  as a guide, not a spec: what reads best in Rust wins. Fractional steps
+  are arguments, not names (`.py(0.5)`, never GPUI's `py_0p5()`, one
+  generated method per step).
+- **The exact syntax is open** and settles by trying it on the player's
+  controls in step 4. Candidates for vertical padding of 2 px:
+  - CSS's shorthand as a tuple of one to four values, in CSS's order:
+    `.padding(px(2.0))`, `.padding((px(2.0), px(8.0)))` (vertical,
+    horizontal);
+  - per axis: `.padding_y(px(2.0))`, or CSS's own logical properties
+    `.padding_block(..)` and `.padding_inline(..)`;
+  - Tailwind's names with the scale step as an argument: `.py(0.5)`.
+
+  Leaving one side unchanged can't be written with `_`, which Rust
+  allows only in patterns, so a form like that needs `Option`s or the
+  per-axis methods.
 
 Both produce the same `Style`:
 
@@ -265,7 +278,7 @@ Both produce the same `Style`:
   at those overriding what changed.
 - **Units:** CSS's, in logical pixels (`px(6.0)`, `pct(50.0)`,
   `rem(1.0)`); the Tailwind helpers use Tailwind's spacing scale
-  (`p_4()` is 16 px).
+  (`.p(4)` is 16 px).
 
 #### Stylesheets
 
@@ -573,9 +586,9 @@ fn chip() -> Style {
         .background(var("surface"))
 }
 
-// The same with the Tailwind helpers.
-fn chip_tw() -> Style {
-    Style::new().py_0p5().px_2().rounded_full().text_xs().bg(tokens::SURFACE)
+// The same with shorthands (one candidate syntax; see Styles).
+fn chip_short() -> Style {
+    Style::new().py(0.5).px(2).rounded_full().text_xs().bg(tokens::SURFACE)
 }
 
 button("1x")
@@ -699,7 +712,8 @@ is measured (below) before the next.
   key handlers; the player converts winit events with `ui-events-winit`.
 - [ ] 4. **Styles** (1,500–2,500): the property table and `Style`
   (CSS properties, per-corner radii included), interning, state
-  refinements, the Tailwind helpers over them, tokens and themes (the
+  refinements, shorthands over them (their syntax iterated on the
+  player's controls), tokens and themes (the
   editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
   the `hot-reload` feature.
