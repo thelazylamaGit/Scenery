@@ -76,12 +76,11 @@ behind public constructors so downstream authors can use the same operations.
 ## One declaration per target
 
 **Decision.** `properties!` replaces `object!` and `selection_fields!`.
-It is the only property declaration authors learn. Keep explicit field lists,
-including the few repeated transform paths. Drop the callback list proposal,
-`property_group!` and the public group registry. Repeated declarations are
-acceptable where they show which fields a target exposes. Repeated
-implementations of binding, timing, lookup or interpolation belong in shared
-Rust code.
+List built-in canvas capabilities once in the header and object-specific
+fields once in the body. Omit the colon when there are no capabilities.
+The plus sign borrows Rust's trait-bound notation. Here the list requests
+implementations, whereas Rust bounds require implementations to exist.
+Order has no effect. Keep the independent handle form below.
 
 The following is the intended syntax for the pilot. It is not shipped.
 
@@ -90,10 +89,9 @@ impl Node2d for Rectangle {
     type Kind = RectangleKind;
 }
 
-impl GradientFillable for Rectangle {}
-impl Shadowed for Rectangle {}
-
-properties!(Rectangle {
+properties!(Rectangle:
+    Fillable + GradientFillable + Strokable + LineJoins + Shadowable
+{
     size: Size,
     width: f64 => size.width,
     height: f64 => size.height,
@@ -103,21 +101,34 @@ properties!(Rectangle {
     top_right_radius: f64 => radii.top_right,
     bottom_right_radius: f64 => radii.bottom_right,
     bottom_left_radius: f64 => radii.bottom_left,
-    fill: Color,
-    stroke_color: Color,
-    stroke_width: f64,
-    #[discrete]
-    line_cap: Cap,
-    #[discrete]
-    line_join: Join,
 });
 ```
 
-Keep the current engine storage. Repeat fill, stroke colour, width, cap and
-join wherever those fields exist. Reserve empty opt-in traits for features
-that already share storage. Move the existing gradient methods into generic
-implementations for `T: GradientFillable`, following `Shadowed`. Keep
-indexed shadows and node gradients out of the ordinary field list.
+#### Capability expansion and storage
+
+Keep storage decisions in the private canvas adapter. The outer macro
+creates one `fields` module per node. Inside that module invoke one private
+expansion rule per requested capability, alongside the local field list.
+Rust permits trait and inherent implementations inside that module.
+This avoids reopening the module or running separate capability passes.
+
+| Capability | Storage and expansion |
+| --- | --- |
+| `Fillable` | Inline on the kind. Emit `fill: Color` and its trait association. |
+| `Strokable` | Inline. Emit `stroke_color`, `stroke_width`, their associations and the combined builder. |
+| `LineCaps`, `LineJoins` | Inline. Each emits its own discrete field and requires `Strokable`. |
+| `GradientFillable` | Shared node storage keyed by node ID. Emit an empty opt-in requiring `Fillable`. |
+| `Shadowable` | Shared node storage with indexed shadows. Rename `Shadowed` and emit an empty opt-in. |
+
+Inline rules invoke the same field generator as local declarations. Shared
+storage rules reuse generic methods and existing descriptors. No inference
+from field names, storage flags or public capability registry. Use explicit
+rules with crate-qualified paths and a diagnostic for an unknown name.
+Use Rust supertraits for prerequisites and coherence for duplicates.
+Keep dash pattern and offset local to Line while it is the sole consumer.
+Keep joins on rectangles and triangles. Drop unused caps on these closed
+outlines after checking painting and callers. Preserve caps and joins for
+lines, paths and chevrons, including line tips.
 
 The header names the authoring type. For a node, obtain storage from
 `Node2d::Kind` via a local alias. Use `properties!(HandleName => Storage { ... });`

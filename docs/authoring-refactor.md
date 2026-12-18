@@ -169,8 +169,10 @@ cargo fmt -- --check
   `#[interpolate(I)]` fields. Reuse the internal expansion for marker-only
   callers. Check renamed imports, nested paths and local handles. Verify the
   generated meter matches the handwritten phase 3 fixture.
-- [ ] Repeat ordinary fields locally. Move generic access to receiver traits,
-  keep gradient and shadow opt-ins, and verify [binding rules](authoring-extensions.md#uniform-access-and-the-breaking-changes).
+- [ ] Implement [capability expansion](authoring-extensions.md#capability-expansion-and-storage)
+  in the canvas adapter. Compile-fail test unknown names, duplicate opt-ins
+  and missing supertraits. Check cap removal on rectangles and triangles.
+  Move generic access to receiver traits and verify [binding rules](authoring-extensions.md#uniform-access-and-the-breaking-changes).
 - [ ] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
   against direct object setters in `canvas_components.rs`. Keep `map_root`
   and the four forwarding defaults. Only the root owns the bindings.
