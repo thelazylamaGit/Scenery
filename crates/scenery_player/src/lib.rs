@@ -37,7 +37,7 @@ use std::fmt;
 
 use kurbo::Size;
 use peniko::Color;
-use scenery_render::{DisplayList, Movie, View};
+use scenery_render::{Movie, Sink, View};
 
 #[cfg(not(any(
     feature = "wgpu",
@@ -157,7 +157,6 @@ impl Window {
                 movie,
                 title: self.title,
                 canvas: self.canvas,
-                viewport: self.canvas,
                 playback_mode: self.playback_mode,
             },
             self.backend,
@@ -314,7 +313,6 @@ struct MovieContent<M> {
     movie: M,
     title: &'static str,
     canvas: Size,
-    viewport: Size,
     playback_mode: PlaybackMode,
 }
 
@@ -328,25 +326,23 @@ impl<M: Movie> Content for MovieContent<M> {
     fn background(&self) -> Color {
         self.movie.background()
     }
-    fn size_changed(&mut self, size: Size) {
-        self.viewport = size;
-    }
     fn playback_config(&self) -> PlaybackConfig {
         PlaybackConfig::new(self.movie.duration())
             .with_mode(self.playback_mode)
     }
     fn paint(
         &mut self,
-        list: &mut DisplayList,
+        sink: &mut impl Sink,
+        viewport: Size,
         scale_factor: f64,
         playback: PlaybackState,
     ) {
         let view = View {
-            viewport: self.viewport,
+            viewport,
             canvas: self.canvas,
             scale_factor,
         };
-        self.movie.paint(playback.time, view, list);
+        self.movie.paint(playback.time, view, sink);
     }
 }
 

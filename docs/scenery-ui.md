@@ -696,7 +696,8 @@ is measured (below) before the next.
 - [x] Between 1 and 2: **per-corner radii on every backend and in
   scenery_2d** ([render.md](render.md#per-corner-radii-2026-12-19)), so
   step 2's painter targets four radii.
-- [ ] 2. **Layout, text and paint** (1,000–1,500): cephal over the tree,
+- [x] 2. **Layout, text and paint** (1,000–1,500; done 2026-12-19, about
+  3,400 with tests and docs; [below](#step-2-as-built)): cephal over the tree,
   modelled on zgui's engine layer (`zgui-layout`'s `tree/engine.rs` and
   `key.rs`: keys pass as `NodeId`s unchanged, the node's kind decides
   leaf or container, a `NodeCache` per node) without its inline layer;
@@ -752,6 +753,63 @@ GPU), against budgets set when step 2 lands:
 
 The CPU backend's presented area per frame is checked too, since partial
 redraw is where it saves most.
+
+Budgets from step 2 (2026-12-19), `scripts/callgrind/ui`: an editor-sized
+tree of 503 nodes (a movie above 100 flex rows, each a label, a swatch, a
+value and a spacer) at 1280 × 800.
+
+| Case | Instructions |
+| --- | --- |
+| Idle frame | 1,235 |
+| Playing movie (its box damaged, nothing else) | 1,725 |
+| A swatch's colour (paint only) | 15,083 |
+| A value's text, same width | 91,705 |
+| A new window size (everything laid out and placed) | 3,273,430 |
+| Assembling the window from recordings | 722,867 |
+| Building the tree and its first frame | 31,808,900 |
+
+Text shaping is most of the text change and of building. Assembly copies
+every recording into the frame (about 1,400 instructions a node here,
+mostly glyph runs); a GPU frame pays it while the UI redraws whole
+frames.
+
+### Step 2 as built
+
+- **Layout** (`layout.rs`): cephal's `LayoutTree`, `CacheAccess` and
+  `Incremental` over the arena, keys passed as cephal's IDs unchanged.
+  Views are containers; text, custom and movie nodes are leaves (text
+  and empty boxes as `LeafIgnoringHeight`). A changed style marks the node
+  and its parent, a changed size or content the node, children changed
+  the parent, as cephal's own tree does; the scheduler takes it from
+  there. Each window's two roots fill its viewport.
+- **Styles:** computed `BoxStyle` (every node) and `TextStyle` (text
+  nodes, the per-node text slot), set directly for now; step 4 computes
+  them, so the passes don't change. A style change relays out only if
+  cephal's copy of it changed. About 900 bytes a node across the columns
+  (each style twice: ours and cephal's); step 4's interning shares them.
+- **Text:** measured on one line (max-content), wrapped to a width only
+  when it doesn't fit, and at its narrowest (min-content) once per
+  change. Lines line up with each other in the block; the block lines up
+  in its box when painted.
+- **Compose:** a node's place is its parent's plus its layout location;
+  edges snap to device pixels one by one, so touching boxes keep
+  touching. Only moved nodes and their subtrees are placed again.
+- **Paint:** each node records its background, border and content in its
+  own space and keeps the recording until its paint or size changes;
+  nodes that draw nothing allocate nothing. Assembly replays recordings
+  through `scenery_render::Transformed`, clipping `overflow: hidden`
+  boxes to their padding box.
+- **Damage** lives in the UI, which knows what changed: the old and new
+  areas of what moved, was re-recorded or was removed, kept as a few
+  merged rectangles per window. The CPU presenter starts using it in
+  step 3, the first step where anything but the movie changes between
+  frames.
+- **Movie:** a leaf box the host paints into during assembly
+  (`Ui::paint`'s callback), clipped to its box: a movie draws with no
+  bounds of its own (anything past its canvas, or a camera pan), and the
+  box is its boundary, as a browser clips a `<video>`.
+- **Player:** its window is a `Ui`: a column of the movie over the space
+  the current controls take.
 
 ## Decisions fixed now
 
@@ -810,12 +868,6 @@ and the editor's widgets.
 
 - **`ui-events` versions:** 0.3 today; check its winit adapter matches
   the workspace's winit before step 3.
-- **Damage in `scenery_render`:** recordings and replay exist, damage
-  regions don't. Decide in step 2 whether damage lives in the UI (it knows
-  what changed) and the presenter only clips to it.
-- **cephal's tree traits:** `scenery_2d` implements them over its own
-  tree; check whether that adapter's shape carries over to an arena with
-  sibling links.
 - **Style storage:** interned shared styles plus per-node overrides, as
   zgui; measure intern lookups against plain per-node styles at editor
   size before committing. Hot reload relies on styles being referred to
