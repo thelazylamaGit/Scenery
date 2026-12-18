@@ -757,17 +757,26 @@ redraw is where it saves most.
 Budgets from step 2 (2026-12-19), `scripts/callgrind/ui`: an editor-sized
 tree of 503 nodes (a movie above 100 flex rows, each a label, a swatch, a
 value and a spacer) at 1280 × 800. The second column is after styles
-were interned (the same day).
+were interned, and the third (the budgets) after the harness boxed its
+`Ui`, so that moving it in and out of each case copies a pointer, not
+about 340 instructions of `Ui` (all three the same day).
 
-| Case | Instructions | Interned |
-| --- | --- | --- |
-| Idle frame | 1,235 | 1,214 |
-| Playing movie (its box damaged, nothing else) | 1,725 | 1,690 |
-| A swatch's colour (paint only) | 15,083 | 17,489 |
-| A value's text, same width | 91,705 | 91,225 |
-| A new window size (everything laid out and placed) | 3,273,430 | 2,398,795 |
-| Assembling the window from recordings | 722,867 | 727,631 |
-| Building the tree and its first frame | 31,808,900 | 30,580,963 |
+| Case | Step 2 | Interned | Budget |
+| --- | --- | --- | --- |
+| Idle frame | 1,235 | 1,214 | 876 |
+| Playing movie (its box damaged, nothing else) | 1,725 | 1,690 | 1,352 |
+| A swatch's colour (paint only) | 15,083 | 17,489 | 17,225 |
+| A value's text, same width | 91,705 | 91,225 | 90,888 |
+| A new window size (everything laid out and placed) | 3,273,430 | 2,398,795 | 2,398,492 |
+| Assembling the window from recordings | 722,867 | 727,631 | 727,595 |
+| Building the tree and its first frame | 31,808,900 | 30,580,963 | 30,534,624 |
+
+An idle frame's 876 are about 450 of checks (damage swapped and
+clipped, the font revision, each root's dirty bits, removals) and about
+420 of `frame` moving its reused `Work` out of the `Ui` and back, which
+lets the passes borrow both. Both are fixed costs, a fraction of a
+microsecond; what keeps an idle player cheap is not waking at all
+(step 8).
 
 Interning makes a resize 27% cheaper: the roots' styles, and every style
 with no percentage, carry cephal's `StylePlan`, so their lengths resolve

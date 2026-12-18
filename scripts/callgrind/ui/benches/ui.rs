@@ -18,8 +18,12 @@ use scenery_ui::{Flags, NodeId, Ui, WindowId, movie, text, view};
 const ROWS: usize = 100;
 
 /// The UI, its window, its movie, and the first row's value label.
+///
+/// The UI is boxed so that passing an `Editor` in and out of a benchmark
+/// copies a pointer, not the whole `Ui`, which would count against each
+/// case.
 struct Editor {
-    ui: Ui,
+    ui: Box<Ui>,
     window: WindowId,
     screen: NodeId,
     value: NodeId,
@@ -64,7 +68,7 @@ fn mounted() -> Editor {
     let swatch = ui.children(first).nth(1).unwrap();
     let value = ui.children(first).nth(2).unwrap();
     Editor {
-        ui,
+        ui: Box::new(ui),
         window,
         screen,
         value,
