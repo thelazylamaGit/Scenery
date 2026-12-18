@@ -729,8 +729,7 @@ corners is still a box, never a path handed to Vello.
 
 ### Drawing
 
-- **wgpu:** instances hold four `f32` radii (60 to 72 bytes; four `f16`s
-  in 8 bytes only if the benches show the size matters), and clip
+- **wgpu:** instances hold four `f32` radii (60 to 72 bytes), and clip
   entries hold four radii the same way. `rounded_corners` in
   `shape.wgsl` takes the sharp box's distance and, for each corner whose
   square the point is in, the distance from that corner's circle; with
@@ -788,6 +787,32 @@ instead of one), 1,000 active of 100,000 +3.8%, nested 10,000 −0.6%;
 the larger row costs updates of 10,000 of 100,000 +1.8% and the small
 propagation cases up to +2.2%; seeking, churn and the large propagation
 cases are unchanged.
+
+`benches/frames.rs` against the commit before, built and run alternately
+in one session (RTX 3080, 1920x1080, CPU time per frame):
+
+| Scene | Vello | wgpu |
+| --- | --- | --- |
+| 10k simple shapes | 3.07–3.11 → 1.80–1.81 ms | 0.75 → 0.80–0.81 ms |
+| 50k simple shapes | 14.8–14.9 → 8.33–8.41 ms | 3.70–3.76 → 3.91–4.09 ms |
+| 2k bars | 1.17–1.20 → 0.48–0.49 ms | 1.32–1.35 → 1.32–1.33 ms |
+| 1k cards, outer shadows | 0.63–0.69 → 0.44–0.45 ms | 0.21–0.23 → 0.20–0.22 ms |
+
+Vello got faster because of the path, not the radii: Vello reads a
+box's path twice (fill and stroke), and `RoundedBox`'s writes each
+corner under about 367 tolerances as its one cubic directly, where
+kurbo's `RoundedRect` finds the same cubic through `powf`, `sin` and
+`cos` (35 ns a box against kurbo's 212). The first version wrapped
+kurbo's arc iterator and took 374 ns, which made Vello a third slower
+than before; `the_path_divides_arcs_as_kurbo_does` keeps the output
+kurbo's, point for point.
+
+wgpu's CPU time is about 6% higher at 10,000 to 50,000 shapes, and not
+because of the instance size: packing the radii as four `f16`s
+(`Float16x4`, 64 bytes) measured the same as 72 bytes, alternating
+runs, so the radii stay `f32`, which keeps radii exact to a part in
+2^24 (f16 keeps a part in 2^11, half a unit at 1,000) and needs no
+conversion. Where the 6% goes is open.
 
 ## Vello GPU (2026-12-17)
 

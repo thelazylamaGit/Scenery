@@ -4,8 +4,7 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use kurbo::{
-    Arc, ArcAppendIter, PathEl, Point, Rect, RoundedRect,
-    RoundedRectRadii, Shape, Vec2,
+    PathEl, Point, Rect, RoundedRect, RoundedRectRadii, Shape, Vec2,
 };
 
 /// A rectangle with circular corners, each of its own radius, as CSS's
@@ -175,24 +174,75 @@ impl From<RoundedRect> for RoundedBox {
 
 /// The path of a [`RoundedBox`]: each corner's arc and the edges between,
 /// clockwise (y down) from the top left corner's arc. Allocates nothing.
-#[allow(
-    missing_debug_implementations,
-    reason = "kurbo's arc iterator has no Debug"
-)]
+#[derive(Clone, Debug)]
 pub struct RoundedBoxPath {
-    start: Point,
-    /// Where each edge after a corner ends: the next corner's arc start.
-    edges: [Point; 3],
-    arcs: [Option<ArcAppendIter>; 4],
+    arcs: [CornerArc; 4],
     corner: usize,
+    segment: u32,
     state: PathState,
 }
 
-#[derive(Clone, Copy)]
+/// One corner's arc, a quarter circle from its corner's [`DIRECTIONS`]
+/// entry to the next.
+#[derive(Clone, Copy, Debug)]
+struct CornerArc {
+    centre: Point,
+    radius: f64,
+    /// Cubic segments, as kurbo's `Arc` divides a quarter: none for a
+    /// sharp corner, one for any radius under about 367 tolerances.
+    segments: u32,
+}
+
+/// Where each corner's arc starts from its centre, clockwise (y down)
+/// from the top left: angles pi, 3pi/2, 0 and pi/2.
+const DIRECTIONS: [Vec2; 4] = [
+    Vec2::new(-1.0, 0.0),
+    Vec2::new(0.0, -1.0),
+    Vec2::new(1.0, 0.0),
+    Vec2::new(0.0, 1.0),
+];
+
+impl CornerArc {
+    fn start(&self, corner: usize) -> Point {
+        self.centre + DIRECTIONS[corner] * self.radius
+    }
+
+    /// Segment `index` of corner `corner`'s arc. One segment, the usual
+    /// case, needs no trigonometry: its ends point along the axes.
+    fn segment(&self, corner: usize, index: u32) -> PathEl {
+        let (from, to, arm) = if self.segments == 1 {
+            // 4/3 tan(pi/8): a quarter circle's cubic handle length.
+            const ARM: f64 = 0.552_284_749_830_793_6;
+            (DIRECTIONS[corner], DIRECTIONS[(corner + 1) % 4], ARM)
+        } else {
+            let step = FRAC_PI_2 / f64::from(self.segments);
+            let angle = PI + FRAC_PI_2 * corner as f64;
+            let unit = |at: f64| {
+                let (sin, cos) = at.sin_cos();
+                Vec2::new(cos, sin)
+            };
+            (
+                unit(angle + step * f64::from(index)),
+                unit(angle + step * f64::from(index + 1)),
+                4.0 / 3.0 * (step / 4.0).tan(),
+            )
+        };
+        // The tangent along increasing angle, scaled to the handle.
+        let handle = |unit: Vec2| Vec2::new(-unit.y, unit.x) * arm;
+        let p0 = self.centre + from * self.radius;
+        let p3 = self.centre + to * self.radius;
+        PathEl::CurveTo(
+            p0 + handle(from) * self.radius,
+            p3 - handle(to) * self.radius,
+            p3,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 enum PathState {
     Start,
-    Arc,
-    Edge,
+    Arcs,
     Done,
 }
 
@@ -200,33 +250,31 @@ impl Iterator for RoundedBoxPath {
     type Item = PathEl;
 
     fn next(&mut self) -> Option<PathEl> {
-        loop {
-            match self.state {
-                PathState::Start => {
-                    self.state = PathState::Arc;
-                    return Some(PathEl::MoveTo(self.start));
-                }
-                PathState::Arc => {
-                    if let Some(element) = self.arcs[self.corner]
-                        .as_mut()
-                        .and_then(Iterator::next)
-                    {
-                        return Some(element);
-                    }
-                    self.state = PathState::Edge;
-                }
-                PathState::Edge => {
-                    if self.corner < 3 {
-                        let end = self.edges[self.corner];
-                        self.corner += 1;
-                        self.state = PathState::Arc;
-                        return Some(PathEl::LineTo(end));
-                    }
-                    self.state = PathState::Done;
-                    return Some(PathEl::ClosePath);
-                }
-                PathState::Done => return None,
+        match self.state {
+            PathState::Start => {
+                self.state = PathState::Arcs;
+                Some(PathEl::MoveTo(self.arcs[0].start(0)))
             }
+            PathState::Arcs => {
+                let arc = &self.arcs[self.corner];
+                if self.segment < arc.segments {
+                    let element =
+                        arc.segment(self.corner, self.segment);
+                    self.segment += 1;
+                    return Some(element);
+                }
+                self.segment = 0;
+                if self.corner < 3 {
+                    self.corner += 1;
+                    Some(PathEl::LineTo(
+                        self.arcs[self.corner].start(self.corner),
+                    ))
+                } else {
+                    self.state = PathState::Done;
+                    Some(PathEl::ClosePath)
+                }
+            }
+            PathState::Done => None,
         }
     }
 }
@@ -235,38 +283,29 @@ impl Shape for RoundedBox {
     type PathElementsIter<'iter> = RoundedBoxPath;
 
     fn path_elements(&self, tolerance: f64) -> RoundedBoxPath {
-        let corners = self.corners();
-        // Each arc starts on the edge before its corner (clockwise) and
-        // ends on the edge after; the top left's starts on the left edge.
-        let start_of = |(at, inwards, radius): (Point, Vec2, f64),
-                        i| {
-            // Clockwise, corners 0 and 2 start on a vertical edge.
-            if i % 2 == 0 {
-                Point::new(at.x, at.y + inwards.y * radius)
+        let arc = |(at, inwards, radius): (Point, Vec2, f64)| {
+            // kurbo's `Arc::append_iter` division, so paths match its
+            // `RoundedRect`'s: n = ceil(max(e, 4) / 4) with
+            // e = (1.1163 r / tolerance)^(1/6), which is 1 while the
+            // sixth power is at most 4^6.
+            let scaled = 1.1163 * radius / tolerance;
+            let segments = if radius <= 0.0 {
+                0
+            } else if scaled <= 4096.0 {
+                1
             } else {
-                Point::new(at.x + inwards.x * radius, at.y)
+                (scaled.powf(1.0 / 6.0) / 4.0).ceil() as u32
+            };
+            CornerArc {
+                centre: at + inwards * radius,
+                radius,
+                segments,
             }
         };
-        let arc = |(at, inwards, radius): (Point, Vec2, f64),
-                   i: usize| {
-            (radius > 0.0).then(|| {
-                Arc {
-                    center: at + inwards * radius,
-                    radii: Vec2::new(radius, radius),
-                    // Top left starts pointing left (pi), each next
-                    // corner a quarter turn on.
-                    start_angle: PI + FRAC_PI_2 * i as f64,
-                    sweep_angle: FRAC_PI_2,
-                    x_rotation: 0.0,
-                }
-                .append_iter(tolerance)
-            })
-        };
         RoundedBoxPath {
-            start: start_of(corners[0], 0),
-            edges: [1, 2, 3].map(|i| start_of(corners[i], i)),
-            arcs: [0, 1, 2, 3].map(|i| arc(corners[i], i)),
+            arcs: self.corners().map(arc),
             corner: 0,
+            segment: 0,
             state: PathState::Start,
         }
     }
@@ -394,6 +433,43 @@ mod tests {
         assert!((area - shape.area()).abs() < 0.05, "{area}");
         // Clockwise (y down) is a positive area, as kurbo's rectangles.
         assert!(area > 0.0);
+    }
+
+    #[test]
+    fn the_path_divides_arcs_as_kurbo_does() {
+        // One to three segments a corner at each tolerance. kurbo also
+        // draws a sharp corner as a curve of no length, which ours skips.
+        let rect = Rect::new(-4e4, -3e4, 4e4, 3e4);
+        for tolerance in [0.1, 0.01, 1.0] {
+            for radii in
+                [(3.0, 30.0, 0.5, 300.0), (500.0, 4e3, 2e4, 1.0)]
+            {
+                let shape = RoundedBox::new(rect, radii);
+                let ours: Vec<_> =
+                    shape.path_elements(tolerance).collect();
+                let theirs: Vec<_> = shape
+                    .as_rounded_rect()
+                    .unwrap()
+                    .path_elements(tolerance)
+                    .collect();
+                assert_eq!(ours.len(), theirs.len(), "{radii:?}");
+                let points = |element: &PathEl| match *element {
+                    PathEl::MoveTo(p) | PathEl::LineTo(p) => vec![p],
+                    PathEl::QuadTo(a, b) => vec![a, b],
+                    PathEl::CurveTo(a, b, c) => vec![a, b, c],
+                    PathEl::ClosePath => vec![],
+                };
+                for (a, b) in ours.iter().zip(&theirs) {
+                    for (p, q) in points(a).into_iter().zip(points(b))
+                    {
+                        assert!(
+                            p.distance(q) < 1e-6,
+                            "{a:?} vs {b:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
