@@ -316,7 +316,10 @@ covers for scene text, exactly. If a case for MSDF appears (heavy
 zoomed text with no Slug yet), `fdsm` is the pure-Rust generator, with a
 skrifa importer (`fdsm-skrifa`). The CPU backends draw glyphs
 themselves and need none of this. The atlas is render work after the
-MVP: until then UI text draws as scene text does.
+MVP: until then UI text draws as scene text does. Which method a run
+uses, and how features and run-time choice divide it, is
+[render.md](render.md#text-methods-planned-2026-12-19)'s: `Text` nodes ask
+for the atlas.
 
 ### Input, focus and keyboard
 

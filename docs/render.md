@@ -1076,6 +1076,70 @@ renderer, or strip caching or threads in `vello_gpu`.
 - Text: `glyph_run` takes the renderer's `Resources` (its glyph atlas),
   which the sink borrows per run.
 
+## Text methods (planned, 2026-12-19)
+
+Every producer (scenery_2d's painter, so scenery_motiongfx's scenes, and
+`scenery_ui`) lays text out with `scenery_text` and hands glyph runs to
+`Sink::glyphs`. How a run is drawn is the backend's, so any method a
+backend gains reaches every producer, with no change to them.
+
+### Methods
+
+| Method | Suits | Where |
+| --- | --- | --- |
+| Vector (`vello_gpu`) | anything; the fallback | today |
+| Bitmap atlas | small, static, axis-aligned text (UI labels), hinted | `scenery_render_wgpu`, feature `text-atlas` |
+| Slug | text under any scale, rotation or perspective, exact | `scenery_render_wgpu`, feature `text-slug` |
+| MSDF | none yet: only for a measured case Slug and the atlas don't cover | not planned |
+
+The CPU backends draw glyphs with `vello_cpu` and take none of these.
+
+**Ours, not glyphon.** glyphon lays text out with cosmic-text (its
+`TextArea` holds a cosmic-text `Buffer`) and draws in a render pass of
+its own; our layout is Parley's and our frames interleave text with
+shapes in paint order. The parts worth reusing are crates: skrifa for
+outlines and hinting, swash's scaler to rasterise, etagere to pack (as
+zgui's `zgui-atlas` does). Ours is the GPU side, modelled on zgui's
+atlas and wgpu renderer. Slug has no Rust crate: a port of the published
+method, outlines from skrifa.
+
+**Kinds of the shape pipeline, not pipelines of their own.** An atlas
+glyph is a quad sampling the atlas; a Slug glyph is a quad reading its
+curve bands. Both fit the shape pipeline's kinds (`kind.rs` composes the
+shader from the kinds built), with the atlas texture and curve buffers
+in its bind group. UI frames alternate boxes and text constantly, and as
+kinds they batch with the boxes into one draw per run instead of
+splitting runs at every label.
+
+### Choosing one: features build them, the run picks
+
+- **Features** decide which methods are compiled in (`text-atlas`,
+  `text-slug`), so a build carries only what it uses; vector is always
+  there, as paths need `vello_gpu` anyway.
+- **At run time each glyph run asks for a method**: a field of
+  `GlyphRun`, `GlyphMethod::{Auto, Atlas, Slug, Vector}`. The producer
+  sets it from what it knows, not the backend from one frame's
+  transform: `scenery_ui` asks for the atlas, scenery_2d for `Auto`,
+  and an author can override per text object (a static caption on the
+  atlas, say). The backend's `Auto` is Slug when built, else vector.
+- **Never per-frame heuristics.** Choosing by the current transform
+  would switch a run between methods as it animates, and hinted atlas
+  glyphs differ visibly from exact outlines: text would pop when it
+  starts to move. A run keeps its method for its life.
+- **Falling back.** A method not built, or an atlas run under a
+  transform the atlas can't draw (turned, skewed, or scaled past its
+  sizes), draws with the next available, in the order Slug, then vector;
+  never an error.
+
+### Order
+
+1. `GlyphMethod` on `GlyphRun`, set by the producers; backends read
+   only `Vector` (small).
+2. The atlas, for `scenery_ui` (after its MVP, as
+   [scenery-ui.md](scenery-ui.md#text) plans): 1,000–1,500 lines.
+3. Slug, for scene text: 1,500–2,500 lines, measured against vector
+   at typical sizes.
+
 ## Later
 
 - **More shape kinds** as descriptors: capsules, rings, arcs, regular
@@ -1096,15 +1160,9 @@ renderer, or strip caching or threads in `vello_gpu`.
   are unchanged, so static paths cost no CPU strip work. With `vello_gpu`
   that's where path-heavy frames spend their time (step 5 of "Vello
   GPU"); it needs strip reuse in `vello_gpu`, offered upstream.
-- **Text:** layout and shaping stay on Parley. Rendering stays vector
-  (Vello) by default, exact under any animation, with static runs cached.
-  Distance-field (MSDF) glyphs as an instanced kind for heavy or many
-  small animated labels, sharp at any scale or rotation, with per-glyph
-  animation as per-instance transforms; measured against Vello at typical
-  sizes first. Bitmap atlases suit static UI text, which is zgui's:
-  `scenery_ui` text uses one on wgpu (see
-  [scenery-ui.md](scenery-ui.md#text)); with Slug planned for scene text,
-  MSDF waits for a measured case.
+- **Text:** layout and shaping stay on Parley; how glyphs are drawn is
+  planned in "Text methods": the atlas for UI text, Slug for scene
+  text, vector as the fallback, MSDF only for a measured case.
 - Layers with their own camera and projection, composed in order (one
   layer draws straight to the target); a future 3D layer is one more
   pipeline.
