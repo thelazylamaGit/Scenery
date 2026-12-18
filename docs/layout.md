@@ -753,6 +753,14 @@ Later steps:
   `cephal::Style`; if large, store each distinct cephal style once and
   give nodes an index, as browsers share theirs. A container whose inputs
   animate gets its own entry.
+  `scenery_ui` interns its styles this way (its `style_store.rs`); there
+  styles are mostly shared. Here they aren't: a leaf's cephal style embeds
+  its own size (`style(&entry.layout, preferred)` sets `style.size`), so
+  nearly every leaf style is unique, and interning would only add a
+  lookup, and churn whenever a size animates. A candidate to measure:
+  move a leaf's size out of its style into `measure`, so leaves with the
+  same layout settings share one style and its `StylePlan`. A/B it with
+  `scripts/callgrind/layout`, and change it only if the counts improve.
 - **Where layout sits among bindings.** In browsers, writing a layout
   input and then reading a box forces a synchronous layout ("layout
   thrashing"); Framer batches every read before every write in a frame;
