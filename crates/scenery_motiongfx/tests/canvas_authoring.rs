@@ -476,7 +476,7 @@ fn shared_computed_sources_drive_builders_and_skip_unchanged_inputs()
         assert_eq!(compiled[a.radius()], r);
         assert_eq!(compiled[a.opacity()], 1.0 - p);
         assert_eq!(compiled[line.end()], expected);
-        assert_eq!(compiled[line.stroke()], compiled[a.fill()]);
+        assert_eq!(compiled[line.stroke_color()], compiled[a.fill()]);
         assert_eq!(compiled[area.fill()], compiled[a.fill()]);
         assert_eq!(calls.load(Ordering::Relaxed), expected_calls);
     }

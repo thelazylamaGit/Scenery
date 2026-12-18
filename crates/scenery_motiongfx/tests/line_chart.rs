@@ -495,7 +495,7 @@ fn multi_series_fitting_and_legends_share_names_but_not_identity() {
         23.0
     );
     assert_eq!(
-        scene.model()[legend.entries[1].sample.id()].stroke,
+        scene.model()[legend.entries[1].sample.id()].stroke_color,
         Color::BLACK
     );
     let mut compiled = scene.compile([chart

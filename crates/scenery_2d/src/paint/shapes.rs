@@ -301,7 +301,7 @@ fn rectangle_with(
         return;
     }
     let stroke = styled(
-        rectangle.stroke,
+        rectangle.stroke_color,
         rectangle.stroke_width,
         rectangle.line_cap,
         rectangle.line_join,
@@ -394,8 +394,9 @@ fn circle_with(
         return;
     }
     // A closed curve has no ends or corners: no cap or join.
-    let stroke = visible(circle.stroke, circle.stroke_width, opacity)
-        .map(|color| (Stroke::new(circle.stroke_width), color));
+    let stroke =
+        visible(circle.stroke_color, circle.stroke_width, opacity)
+            .map(|color| (Stroke::new(circle.stroke_width), color));
     let interior = Interior::new(
         gradient,
         faded(circle.fill, opacity),
@@ -457,7 +458,7 @@ pub(super) fn triangle(
         return;
     };
     let stroke = styled(
-        triangle.stroke,
+        triangle.stroke_color,
         triangle.stroke_width,
         triangle.line_cap,
         triangle.line_join,
@@ -498,7 +499,7 @@ pub(super) fn chevron(
         return;
     };
     let Some((style, color)) = styled(
-        chevron.stroke,
+        chevron.stroke_color,
         chevron.stroke_width,
         chevron.line_cap,
         chevron.line_join,

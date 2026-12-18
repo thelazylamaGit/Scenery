@@ -18,7 +18,7 @@ pub struct Triangle {
     /// Fill colour.
     pub fill: Color,
     /// Outline colour.
-    pub stroke: Color,
+    pub stroke_color: Color,
     /// Outline width in canvas units.
     pub stroke_width: f64,
     /// How stroke ends are drawn.
@@ -34,7 +34,7 @@ impl Default for Triangle {
             angle: std::f64::consts::FRAC_PI_3,
             radius: 0.0,
             fill: Color::WHITE,
-            stroke: Color::TRANSPARENT,
+            stroke_color: Color::TRANSPARENT,
             stroke_width: 0.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
@@ -63,7 +63,7 @@ impl Triangle {
     #[must_use]
     pub fn stroke(self, color: Color, width: f64) -> Self {
         Self {
-            stroke: color,
+            stroke_color: color,
             stroke_width: width,
             ..self
         }

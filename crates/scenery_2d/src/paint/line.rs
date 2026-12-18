@@ -53,7 +53,7 @@ pub(super) fn line(
             )) * Affine::rotate(-placement.rotation)
                 * Affine::scale(placement.fit);
         let style = tip::Style {
-            color: line.stroke,
+            color: line.stroke_color,
             width: line.stroke_width,
             cap: line.line_cap,
             join: line.line_join,
@@ -157,7 +157,7 @@ fn layout(
 #[track_caller]
 fn outline(line: &Line, opacity: f32) -> Option<(Stroke, Color)> {
     let (stroke, color) = styled(
-        line.stroke,
+        line.stroke_color,
         line.stroke_width,
         line.line_cap,
         line.line_join,

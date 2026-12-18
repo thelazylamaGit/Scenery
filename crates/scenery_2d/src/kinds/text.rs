@@ -53,7 +53,7 @@ pub struct Text {
     /// Fill colour.
     pub fill: Color,
     /// Outline colour.
-    pub stroke: Color,
+    pub stroke_color: Color,
     /// Outline width in canvas units. The outline is drawn behind the
     /// fill, so half of it shows outside each letter and thin letters
     /// keep their shape.
@@ -146,7 +146,7 @@ impl Text {
             content: content.into(),
             layout: LayoutStyle::default(),
             fill: Color::WHITE,
-            stroke: Color::TRANSPARENT,
+            stroke_color: Color::TRANSPARENT,
             stroke_width: 0.0,
             selections: Vec::new(),
             shaped: Uncompared::default(),
@@ -201,7 +201,7 @@ impl Text {
     #[must_use]
     pub fn stroke(self, color: Color, width: f64) -> Self {
         Self {
-            stroke: color,
+            stroke_color: color,
             stroke_width: width,
             ..self
         }

@@ -536,8 +536,8 @@ fn insert_legend<M: Model2d>(
             .zip(series.iter().filter(|s| !s.legend.name.is_empty()))
         {
             scene.bind(
-                row.sample.stroke(),
-                series.line.stroke(),
+                row.sample.stroke_color(),
+                series.line.stroke_color(),
                 std::convert::identity,
             );
             scene.bind(

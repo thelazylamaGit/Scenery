@@ -17,7 +17,7 @@ pub struct Rectangle {
     /// Fill colour.
     pub fill: Color,
     /// Outline colour.
-    pub stroke: Color,
+    pub stroke_color: Color,
     /// Outline width in canvas units.
     pub stroke_width: f64,
     /// How stroke ends and dash ends are drawn.
@@ -34,7 +34,7 @@ impl Default for Rectangle {
             size: Size::new(100.0, 100.0),
             anchor: anchor::CENTER,
             fill: Color::WHITE,
-            stroke: Color::TRANSPARENT,
+            stroke_color: Color::TRANSPARENT,
             stroke_width: 0.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
@@ -63,7 +63,7 @@ impl Rectangle {
     #[must_use]
     pub fn stroke(self, color: Color, width: f64) -> Self {
         Self {
-            stroke: color,
+            stroke_color: color,
             stroke_width: width,
             ..self
         }

@@ -13,7 +13,7 @@ pub struct Chevron {
     /// Opening angle at the tip, in radians, between 0 and pi.
     pub angle: f64,
     /// Stroke colour.
-    pub stroke: Color,
+    pub stroke_color: Color,
     /// Stroke width in canvas units.
     pub stroke_width: f64,
     /// How the open ends are drawn.
@@ -27,7 +27,7 @@ impl Default for Chevron {
         Self {
             size: 24.0,
             angle: std::f64::consts::FRAC_PI_3,
-            stroke: Color::WHITE,
+            stroke_color: Color::WHITE,
             stroke_width: 2.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
@@ -50,7 +50,7 @@ impl Chevron {
     #[must_use]
     pub fn stroke(self, color: Color, width: f64) -> Self {
         Self {
-            stroke: color,
+            stroke_color: color,
             stroke_width: width,
             ..self
         }

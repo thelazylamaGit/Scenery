@@ -11,7 +11,7 @@ pub struct Circle {
     /// Fill colour.
     pub fill: Color,
     /// Outline colour.
-    pub stroke: Color,
+    pub stroke_color: Color,
     /// Outline width in canvas units.
     pub stroke_width: f64,
 }
@@ -21,7 +21,7 @@ impl Default for Circle {
         Self {
             radius: 50.0,
             fill: Color::WHITE,
-            stroke: Color::TRANSPARENT,
+            stroke_color: Color::TRANSPARENT,
             stroke_width: 0.0,
         }
     }
@@ -47,7 +47,7 @@ impl Circle {
     #[must_use]
     pub fn stroke(self, color: Color, width: f64) -> Self {
         Self {
-            stroke: color,
+            stroke_color: color,
             stroke_width: width,
             ..self
         }

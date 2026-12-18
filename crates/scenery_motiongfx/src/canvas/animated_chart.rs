@@ -1342,7 +1342,7 @@ where
                     {
                         if world.active(id) == Some(&true)
                             && world.get(id).is_some_and(|path| {
-                                path.stroke != style.grid
+                                path.stroke_color != style.grid
                                     || path.stroke_width
                                         != style.width
                             })
@@ -1350,7 +1350,7 @@ where
                             let path = world
                                 .get_mut(id)
                                 .expect("tick exists");
-                            path.stroke = style.grid;
+                            path.stroke_color = style.grid;
                             path.stroke_width = style.width;
                         }
                     }

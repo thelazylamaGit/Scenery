@@ -107,10 +107,11 @@ macro_rules! shared {
     };
     (@markers stroke $kind:ident) => {
         $crate::canvas::node::markers!($kind;
-            stroke: $crate::canvas::Color => new($kind.stroke);
+            stroke_color: $crate::canvas::Color => new($kind.stroke_color);
             stroke_width: f64 => new($kind.stroke_width););
     };
     (@impls stroke $marker:ident $kind:ident) => {
+        $crate::canvas::fields::setter!(set [] $marker stroke_color: $crate::canvas::Color => (stroke_color));
         $crate::canvas::fields::setter!(set [] $marker stroke_width: f64 => (stroke_width));
         impl<M: $crate::canvas::Model2d> $crate::canvas::Object<$marker, M> {
             /// Set the outline colour and width (fixed values or sources).
@@ -119,16 +120,11 @@ macro_rules! shared {
                 color: impl Into<$crate::Input<M, $crate::canvas::Color>>,
                 width: impl Into<$crate::Input<M, f64>>,
             ) -> Self {
-                self.property(
-                    color,
-                    motiongfx::path!($crate::canvas::Spawn::<$marker>.kind.stroke),
-                    |handle| handle.stroke().into(),
-                )
-                .stroke_width(width)
+                self.stroke_color(color).stroke_width(width)
             }
         }
         impl $crate::canvas::Strokable for $marker {
-            type Stroke = fields::stroke::Marker;
+            type StrokeColor = fields::stroke_color::Marker;
             type StrokeWidth = fields::stroke_width::Marker;
         }
     };

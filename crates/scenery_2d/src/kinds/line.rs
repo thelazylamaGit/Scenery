@@ -34,7 +34,7 @@ pub struct Line {
     /// Where the line ends.
     pub end: Point,
     /// Stroke colour.
-    pub stroke: Color,
+    pub stroke_color: Color,
     /// Stroke width in canvas units.
     pub stroke_width: f64,
     /// How the ends, and dash ends, are drawn.
@@ -68,7 +68,7 @@ impl Line {
         Self {
             start: start.into(),
             end: end.into(),
-            stroke: Color::WHITE,
+            stroke_color: Color::WHITE,
             stroke_width: 1.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
@@ -86,7 +86,7 @@ impl Line {
     #[must_use]
     pub fn stroke(self, color: Color, width: f64) -> Self {
         Self {
-            stroke: color,
+            stroke_color: color,
             stroke_width: width,
             ..self
         }

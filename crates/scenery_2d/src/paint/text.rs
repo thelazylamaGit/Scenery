@@ -61,7 +61,7 @@ pub(super) fn text(
         ));
     let opacity = opacity.clamp(0.0, 1.0);
     let outline = (text.stroke_width > 0.0
-        && text.stroke.components[3] > 0.0)
+        && text.stroke_color.components[3] > 0.0)
         .then(|| {
             Stroke::new(text.stroke_width).with_join(Join::Round)
         });
@@ -141,7 +141,7 @@ fn layer_with(
     let painted = text.spans(index).iter().flat_map(|span| {
         let covering = text.covering(span);
         let color = match (layer, covering.iter().max()) {
-            (Layer::Outline, _) => text.stroke,
+            (Layer::Outline, _) => text.stroke_color,
             (Layer::Fill, Some(&latest)) => {
                 text.selection_at(latest).0.fill
             }

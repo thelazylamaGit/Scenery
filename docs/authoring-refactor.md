@@ -155,7 +155,7 @@ cargo fmt -- --check
 
 ### 5A. Align stroke names
 
-- [ ] Rename the seven engine kinds' colour field and the handle getter to
+- [x] Rename the seven engine kinds' colour field and the handle getter to
   `stroke_color`. Migrate path references, painting, tests and callers in
   one commit. Preserve storage layout, defaults and `stroke(color, width)`.
 

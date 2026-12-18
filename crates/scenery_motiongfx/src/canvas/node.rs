@@ -419,10 +419,10 @@ impl<T: Fillable, M: Model2d> Filled<M> for Handle<T> {
 }
 
 /// Objects with an outline: shapes, lines, paths and text. Their handles
-/// have `stroke()` and `stroke_width()`.
+/// have `stroke_color()` and `stroke_width()`.
 pub trait Strokable: Node2d {
     /// Marker for the stroke colour field.
-    type Stroke: Field<State = Self::Kind, Value = Color>;
+    type StrokeColor: Field<State = Self::Kind, Value = Color>;
     /// Marker for the stroke width field.
     type StrokeWidth: Field<State = Self::Kind, Value = f64>;
 }
@@ -430,7 +430,7 @@ pub trait Strokable: Node2d {
 /// Methods of every [`Strokable`] object's handle.
 impl<T: Strokable> Handle<T> {
     /// The outline colour.
-    pub fn stroke(self) -> KindField<T, T::Stroke> {
+    pub fn stroke_color(self) -> KindField<T, T::StrokeColor> {
         Target::new(self.id)
     }
     /// The outline width in canvas units.

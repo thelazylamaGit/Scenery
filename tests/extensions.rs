@@ -74,12 +74,35 @@ fn direct_and_mapped_inputs_follow_a_bound_radius_across_seeks() {
     }
 }
 
+#[test]
+fn stroke_color_preserves_width_and_matches_the_shorthand() {
+    let mut scene = Scene::new();
+    let circle = scene.add(Circle::new(5.).stroke_color(BLUE));
+    let combined = scene.add(Circle::new(5.).stroke(BLUE, 3.));
+    let split = scene
+        .add(Circle::new(5.).stroke_width(3.).stroke_color(BLUE));
+    let movie = scene.compile([]);
+    assert_eq!(movie[circle.stroke_width()], 0.);
+    assert_eq!(
+        movie[combined.stroke_color()],
+        movie[split.stroke_color()]
+    );
+    assert_eq!(
+        movie[combined.stroke_width()],
+        movie[split.stroke_width()]
+    );
+}
+
 fn match_outline<F: Fillable, S: Strokable>(
     scene: &mut Scene,
     swatch: Handle<F>,
     shape: Handle<S>,
 ) {
-    scene.bind(shape.stroke(), swatch.fill(), std::convert::identity);
+    scene.bind(
+        shape.stroke_color(),
+        swatch.fill(),
+        std::convert::identity,
+    );
     scene.bind(shape.stroke_width(), swatch.scale(), |scale| {
         2.0 * scale
     });
@@ -91,6 +114,14 @@ fn generic_outline_bindings_follow_another_shape_across_seeks() {
     let swatch = scene.add(Circle::new(10.0).fill(BLUE));
     let card = scene.add(Rectangle::new(80.0, 40.0));
     match_outline(&mut scene, swatch, card);
+    let width = swatch.scale().map(|scale| 2.0 * scale);
+    let combined =
+        scene.add(Circle::new(5.).stroke(swatch.fill(), &width));
+    let split = scene.add(
+        Circle::new(5.)
+            .stroke_color(swatch.fill())
+            .stroke_width(&width),
+    );
 
     let mut movie = scene.compile([all([
         swatch.scale().to(3.0).over(ms(100)).ease(ease::linear),
@@ -104,8 +135,12 @@ fn generic_outline_bindings_follow_another_shape_across_seeks() {
         (100, YELLOW, 6.0),
     ] {
         movie.sample(ms(time));
-        assert_eq!(movie[card.stroke()], color);
+        assert_eq!(movie[card.stroke_color()], color);
         assert_eq!(movie[card.stroke_width()], width);
+        for shape in [combined, split] {
+            assert_eq!(movie[shape.stroke_color()], color);
+            assert_eq!(movie[shape.stroke_width()], width);
+        }
     }
 }
 

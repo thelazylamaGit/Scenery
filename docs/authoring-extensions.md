@@ -188,11 +188,10 @@ same receiver. Test direct access without importing a trait and generic
 access through the facade. A downstream field named `fill` gets no special
 behaviour from its spelling.
 
-Rename the handle getter `stroke()` to `stroke_color()` and migrate those
-callers. Keep two-argument builder calls unchanged, including grid and line
-series. Test the shorthand against the two generated setters for both fixed
-and reactive inputs. Rename the seven engine colour fields to `stroke_color` in phase 5A.
- Preserve defaults. A circle starts with a
+Phase 5A renamed the seven engine colour fields and the handle getter to
+`stroke_color`. The `Strokable` marker is now `StrokeColor`. Node builders
+compose the two setters in `stroke(color, width)`. Grid and line series
+retain their combined builders. A circle starts with a
 transparent stroke of width zero, a line with white of width one. Colour
 alone must never silently modify width.
 

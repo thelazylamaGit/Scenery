@@ -394,7 +394,7 @@ fn a_path_paints_its_fill_and_stroke_and_skips_when_neither_shows() {
     let green = Color::from_rgb8(0, 200, 0);
     let mut world = World::new();
     let filled = world.add(Path::new(geometry()).fill(green));
-    world[filled].stroke = Color::TRANSPARENT;
+    world[filled].stroke_color = Color::TRANSPARENT;
     world.add(
         Path::new(geometry()).fill(green).stroke(Color::WHITE, 2.0),
     );
@@ -1092,7 +1092,7 @@ fn shadows_painted(
 fn box_shadows_go_around_the_fill_and_fall_y_up_with_their_object() {
     let mut world = World::new();
     let card = world.add(Rectangle::new(40.0, 20.0).radius(4.0));
-    world[card].stroke = Color::WHITE;
+    world[card].stroke_color = Color::WHITE;
     world[card].stroke_width = 2.0;
     let dot = world.add(Circle::new(10.0));
     world.update();

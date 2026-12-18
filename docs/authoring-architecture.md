@@ -336,7 +336,7 @@ is a target, and its parts are targets on it. Box shadows follow this
 (`card.shadow(0)` whole, `card.shadow(0).blur()` one value). Agreed as the
 convention, not yet applied elsewhere: `mask().feather()`,
 `clip().radius()`, `position().x()`, a line's `start().x()`,
-`size().width()`. Single values stay flat (`stroke_width()`,
+`size().width()`. Single values stay flat (`stroke_color()`, `stroke_width()`,
 `font_size()`), as do chart domains (`x_domain()`, `y_domain()`).
 
 ### One shared `Style` (agreed direction, not implemented)

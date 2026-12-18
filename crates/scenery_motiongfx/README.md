@@ -5,6 +5,10 @@ object model. The `canvas` module is the 2D model: circles, rectangles, text
 and the rest as nodes of a `scenery_2d` world, with a painter and
 `PaintedScene`. See [the integration](../../docs/scenery-integration.md).
 
+Node builders accept `.stroke(color, width)` or separate `.stroke_color(color)`
+and `.stroke_width(width)` inputs. Animate or bind these independently via
+`handle.stroke_color()` and `handle.stroke_width()`. Colour preserves width.
+
 `canvas::Plot` maps data through `scenery_chart` scales, builds lines and
 areas with its curves, and clips the data to the plot. `Axis` draws each
 `Side` as separate axis, tick and grid paths and a vector of text labels,

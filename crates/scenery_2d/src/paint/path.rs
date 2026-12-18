@@ -176,7 +176,7 @@ pub(super) fn path(
 ) {
     let opacity = opacity.clamp(0.0, 1.0) as f32;
     let stroke = styled(
-        path.stroke,
+        path.stroke_color,
         path.stroke_width,
         path.line_cap,
         path.line_join,
@@ -227,7 +227,7 @@ pub(super) fn path(
         );
     }
     let style = tip::Style {
-        color: path.stroke,
+        color: path.stroke_color,
         width: path.stroke_width,
         cap: path.line_cap,
         join: path.line_join,

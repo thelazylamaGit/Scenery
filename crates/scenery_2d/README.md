@@ -6,6 +6,9 @@ removing an object invalidates its ID. `set_active(id, false)` takes an object
 and its subtree out of the scene, and `true` puts them back, keeping IDs, data and hierarchy, for
 timeline lifetimes; inactive objects are neither painted nor updated.
 
+Stroked kinds store colour in `stroke_color` and width in `stroke_width`.
+Use `.stroke(color, width)` to set both while constructing a kind.
+
 ```rust
 use kurbo::Size;
 use scenery_2d::{Circle, Painter, Text, Transform, World};

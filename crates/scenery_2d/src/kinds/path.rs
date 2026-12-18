@@ -31,7 +31,7 @@ pub struct Path {
     /// Fill colour; transparent, so not filled, by default.
     pub fill: Color,
     /// Stroke colour.
-    pub stroke: Color,
+    pub stroke_color: Color,
     /// Stroke width in canvas units.
     pub stroke_width: f64,
     /// How open ends are drawn.
@@ -55,7 +55,7 @@ impl Path {
             end: 1.0,
             trim_by: Trim::Segments,
             fill: Color::TRANSPARENT,
-            stroke: Color::WHITE,
+            stroke_color: Color::WHITE,
             stroke_width: 1.0,
             line_cap: Cap::Round,
             line_join: Join::Round,
@@ -74,7 +74,7 @@ impl Path {
     #[must_use]
     pub fn stroke(self, color: Color, width: f64) -> Self {
         Self {
-            stroke: color,
+            stroke_color: color,
             stroke_width: width,
             ..self
         }
