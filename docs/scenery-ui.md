@@ -14,8 +14,8 @@ Goals, in order:
    idle window does none.
 2. **Every `scenery_render` backend,** the CPU included, from the first
    frame: the UI paints into the same display list as the movie.
-3. **A pleasant API:** CSS and Tailwind names for styles, a builder now,
-   a DSL later; custom components as plain functions and custom widgets
+3. **A pleasant API:** CSS properties for styles, with Tailwind's
+   names as shorthands over them; a builder now, a DSL later; custom components as plain functions and custom widgets
    through one small trait.
 4. **Lighter than zgui:** typed styles instead of a CSS cascade, and
    features for what a program doesn't need.
@@ -188,9 +188,29 @@ that allows only what it may do (a paint context can't mark layout dirty).
 
 ### Styles
 
-Typed values, with CSS semantics, written either with Tailwind-style
-methods or as CSS text ([stylesheets](#stylesheets)); both produce the
-same `Style`:
+**CSS first, Tailwind on top** (decided 2026-12-19). The core is CSS's
+properties, under their CSS names and with CSS's values, written as Rust
+methods or as CSS text ([stylesheets](#stylesheets)); Tailwind's names
+are shorthands over them, as Tailwind itself compiles to CSS. GPUI does
+the opposite (Tailwind-named methods are its whole API, with no CSS
+names and no stylesheets); CSS first keeps one vocabulary for code,
+stylesheets, devtools and anything copied from the web.
+
+- **One table of properties.** Each supported property is declared once:
+  its CSS name, value type, initial value, whether it inherits and which
+  [animation tier](#animation) it changes. The table generates the
+  `Style` methods (snake case: `padding`, `border_top_left_radius`,
+  `background`), the stylesheet parser's property list, transitions'
+  interpolation and the devtools' property view, so Rust and CSS always
+  support the same set.
+- **Values are CSS's types:** lengths (`px`, `rem`, `%`, `em`), colours,
+  `var(--token)` references, keywords as enums.
+- **Tailwind helpers** (`px_2()`, `rounded_full()`, `text_xs()`, …) are
+  one-line functions setting core properties, in their own module:
+  `px_2()` is `padding_left(rem(0.5)).padding_right(rem(0.5))`. They add
+  no property the core lacks.
+
+Both produce the same `Style`:
 
 - **`Style`** groups layout (display, flex, grid, size, spacing), box
   (background, border, radius, shadow, opacity, transform) and text
@@ -216,8 +236,9 @@ same `Style`:
   scheme marks styles dirty. The editor's dark and light palettes move
   here.
 - **Inheritance** only for text properties, as CSS's inherited properties.
-- **Units:** Tailwind's spacing scale (`p_4()` is 16 px) and explicit
-  values (`p(px(6.0))`, `w(pct(50.0))`, `rem`), in logical pixels.
+- **Units:** CSS's, in logical pixels (`px(6.0)`, `pct(50.0)`,
+  `rem(1.0)`); the Tailwind helpers use Tailwind's spacing scale
+  (`p_4()` is 16 px).
 
 #### Stylesheets
 
@@ -387,8 +408,18 @@ is a `Movie` node painted in place, inside its clip: one frame, one
 backend, no texture copy between them. Damage flows to the presenter:
 the CPU backend presents only damaged rectangles
 (softbuffer's `present_with_damage`), the biggest win for an idle editor
-on the CPU. GPU backends redraw whole frames at first, and scissor to
-damage later if measured worth it.
+on the CPU. GPU backends redraw whole frames at first: still retained
+(the tree, styles, layout and every node's recording are kept and
+redone only where dirty, and an unchanged window draws no frame), only
+the last step, replaying recordings into the frame and drawing it, is
+whole. At editor size that costs the wgpu backend tens of
+microseconds. Partial redraw on the GPU later is a persistent texture
+drawn into only where damaged (wgpu keeps no surface contents between
+frames and exposes no damage extension), then copied to the window:
+about 300–600 lines, on what the core has from the start (damage as
+rectangles from the UI, and a plan that leaves out items outside an
+area). It adds a whole-window copy per frame, so it pays only for small
+changes; measured before it is built.
 
 ### Developer tools
 
@@ -502,11 +533,21 @@ fn transport(clock: Clock) -> impl IntoNode {
 }
 ```
 
-Styling follows Tailwind's names with CSS's meaning:
+Styles are CSS properties; Tailwind's names are shorthands for them:
 
 ```rust
+// CSS properties under their CSS names.
 fn chip() -> Style {
-    Style::new().px_2().py_0p5().rounded_full().text_xs()
+    Style::new()
+        .padding((px(2.0), px(8.0)))
+        .border_radius(px(9999.0))
+        .font_size(px(12.0))
+        .background(var("surface"))
+}
+
+// The same with the Tailwind helpers.
+fn chip_tw() -> Style {
+    Style::new().py_0p5().px_2().rounded_full().text_xs().bg(tokens::SURFACE)
 }
 
 button("1x")
@@ -625,9 +666,10 @@ is measured (below) before the next.
 - [ ] 3. **Input** (1,000–1,500): `ui-events` in, hit testing with bounds
   pruning, bubbling, capture, interaction state, focus and tab order,
   key handlers; the player converts winit events with `ui-events-winit`.
-- [ ] 4. **Styles** (1,500–2,500): `Style` (per-corner radii included),
-  interning, state refinements,
-  Tailwind-style methods, tokens and themes (the editor's palettes),
+- [ ] 4. **Styles** (1,500–2,500): the property table and `Style`
+  (CSS properties, per-corner radii included), interning, state
+  refinements, the Tailwind helpers over them, tokens and themes (the
+  editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
   the `hot-reload` feature.
 - [ ] 5. **Reactivity** (400–700): the `reactive` wrapper, closure
