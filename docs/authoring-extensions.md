@@ -264,24 +264,21 @@ belongs to the signal instance, so they supply a runtime property directly.
 
 ### Deferred bindings
 
-Phase 4B added `Scene::bind_deferred`. Ordinary `Source::register` needs a
-prepared reader immediately. Computed values recursively register inputs,
-and the plan records concrete dependencies and destinations at registration.
-A placeholder ID would give validation the wrong identity.
+Keep deferred fields animation-only. The only built-in resolver is
+`TextSelectionHandle`, including text ranges, words, letters and math parts.
+Signals already use the standard binding machinery through their registry.
 
-Instead, queue only the callbacks that explicitly request deferred bindings.
-After animation lowering, run them in insertion order with the same model and
-query cache. This preserves the registration order of animated text ranges.
-Each `bindings.resolve(field)?` returns a regular typed target. Reuse it
-for mapping, reading or writing. See the [extension guide](extensions.md).
-The binding plan validates against the compiled timeline before action baking.
-Queries that fail report the registration site and retain the resolver error.
+`Scene::bind` registers readers and records dependencies immediately.
+Computed values register their inputs recursively. Selection IDs become
+available later during animation lowering. A prototype resolved queries in
+a separate callback before binding validation, but required a second binding
+API and a callback queue on every scene builder. We removed both.
 
-The scene builder holds one extra vector, empty until used. Each registration
-stores a boxed callback, which may register several bindings. Neither the
-queue nor the query cache survives compilation. The facade meter test counts
-resolver calls across seeks. Direct `.map()` on an unresolved query, builder
-inputs and `bind_mut` are outside this API.
+Revisit this only through ordinary `.map()` and `scene.bind(...)` syntax.
+Preserve lazy lookup, canonical identity, cycle and overlap validation,
+caller diagnostics and the direct path for ordinary fields. A deferred
+animation can still drive an existing binding registered with a concrete
+target, as demonstrated by the facade meter.
 
 ### Specialised animations after the timing pilot
 
@@ -309,7 +306,7 @@ Use the existing charts, equation edits and text selections as integration
 consumers. Add small cases to [the facade fixture](../tests/extensions.rs)
 for individual public helpers. No second chart model is needed. Keep the
 current specialised steps working through the timing pilot. Validate deferred
-bindings with both text selections and the downstream meter.
+animations with both text selections and the downstream meter.
 
 Compare the same external code with a built-in consumer for each helper.
 Require forward, backward and repeated samples, caller locations, overlap

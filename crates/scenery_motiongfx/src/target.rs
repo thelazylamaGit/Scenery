@@ -152,22 +152,6 @@ pub struct DeferredTarget<R, F: Field> {
 }
 
 impl<R, F: Field> DeferredTarget<R, F> {
-    pub(crate) fn resolve<M>(
-        &self,
-        context: &mut crate::CompileContext<'_, M>,
-    ) -> Result<Target<R::Id, F>, crate::AnimationErrorKind>
-    where
-        R: ResolveTarget<M>,
-    {
-        self.resolver.resolve(context).map(Target::new).map_err(
-            |error| {
-                crate::AnimationErrorKind::Target(
-                    std::sync::Arc::new(error),
-                )
-            },
-        )
-    }
-
     /// Animate field `F` of the object identified by `resolver`.
     pub const fn new(resolver: R) -> Self {
         Self {
@@ -214,7 +198,13 @@ where
         context: &mut crate::CompileContext<'_, M>,
     ) -> crate::animation::PropertyResult<R::Id, F::State, F::Value>
     {
-        self.resolve(context).map(Target::property)
+        self.resolver.resolve(context).map(F::property).map_err(
+            |error| {
+                crate::AnimationErrorKind::Target(
+                    std::sync::Arc::new(error),
+                )
+            },
+        )
     }
 }
 

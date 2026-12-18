@@ -559,10 +559,6 @@ rotation without independent draw nodes. `text.select("word")`, `select_nth` and
 `select_range` return deferred descriptions. Only used selections register
 while lowering actions. `TextSelectionHandle` implements `ResolveTarget<M>`
 and each accessor returns `DeferredTarget<TextSelectionHandle, F>`.
-For reactive use, call `bindings.resolve(field)?` inside `Scene::bind_deferred`
-and use the returned target with `bindings.bind` or `.map()`.
-After lowering animations, `Scene::bind_deferred` callbacks share the same
-lookup cache and register regular typed targets before binding validation.
 The shared property step resolves the source, reports any error at the
 animation site and lowers the change. Signals use the same step with
 their existing registry so bindings and animations address the same slot.

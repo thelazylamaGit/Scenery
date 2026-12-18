@@ -325,53 +325,6 @@ fn resolve_cues(
     }
     (markers.into_boxed_slice(), events.into_boxed_slice())
 }
-type PendingBinding<M> = Box<
-    dyn FnOnce(&mut CompileContext<'_, M>, &mut BindingPlan<World<M>>)
-        + Send
-        + Sync,
->;
-
-/// Register bindings that need the same object lookups as animations.
-/// See [`Scene::bind_deferred`].
-#[derive(Debug)]
-pub struct DeferredBindings<'a, 'b, M> {
-    context: &'a mut CompileContext<'b, M>,
-    plan: &'a mut BindingPlan<World<M>>,
-}
-
-impl<M: 'static> DeferredBindings<'_, '_, M> {
-    /// Look up a field once for use as a binding source or destination.
-    ///
-    /// # Errors
-    ///
-    /// Returns the resolver's error wrapped in [`crate::AnimationErrorKind::Target`].
-    pub fn resolve<R: crate::ResolveTarget<M>, F: crate::Field>(
-        &mut self,
-        field: crate::DeferredTarget<R, F>,
-    ) -> Result<crate::Target<R::Id, F>, crate::AnimationErrorKind>
-    {
-        field.resolve(self.context)
-    }
-
-    /// Register an ordinary binding with the same rules as [`Scene::bind`].
-    pub fn bind<I, S, T, A, F>(
-        &mut self,
-        destination: impl Into<Property<I, S, T>>,
-        source: A,
-        calculate: F,
-    ) where
-        I: SubjectId,
-        S: 'static,
-        T: Clone + ThreadSafe,
-        World<M>: SubjectSource<I, S>,
-        A: Source<World<M>>,
-        F: Fn(A::Value) -> T + ThreadSafe,
-    {
-        let source = source.register(self.context.world, self.plan);
-        self.plan.bind(destination, source, calculate);
-    }
-}
-
 type Prepare<M> = Box<dyn FnOnce(&mut Scene<M>) + Send + Sync>;
 pub(crate) type Plan<M> =
     Box<dyn FnOnce(&mut CompiledScene<M>) + Send + Sync>;
@@ -413,7 +366,6 @@ pub trait BindMutTargets<M>: Sized {
 pub struct Scene<M> {
     world: World<M>,
     bindings: BindingPlan<World<M>>,
-    pending_bindings: Vec<PendingBinding<M>>,
     preparation: Vec<(TypeId, Prepare<M>)>,
     planning: Vec<Plan<M>>,
     defaults: crate::AnimationDefaults,
@@ -442,7 +394,6 @@ impl<M: 'static> Scene<M> {
                 time: Duration::ZERO,
             },
             bindings: BindingPlan::default(),
-            pending_bindings: Vec::new(),
             preparation: Vec::new(),
             planning: Vec::new(),
             defaults: crate::AnimationDefaults::default(),
@@ -627,46 +578,6 @@ impl<M: 'static> Scene<M> {
         self.preparation.retain(|(previous, _)| *previous != key);
         self.preparation.push((key, Box::new(prepare)));
     }
-    /// Register bindings after animation queries resolve and before validation.
-    ///
-    /// The callback runs once during compilation. Resolve a deferred field
-    /// to use it like an ordinary target, including with `.map()`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use scenery_motiongfx::canvas::prelude::*;
-    /// let mut scene = Scene::new();
-    /// let text = scene.add(Text::new("hello world"));
-    /// let word = text.select("world");
-    /// let dot = scene.add(Circle::new(10.0));
-    /// scene.bind_deferred(move |bindings| {
-    ///     let opacity = bindings.resolve(word.opacity())?;
-    ///     bindings.bind(dot.opacity(), opacity, |v| 1.0 - v);
-    ///     Ok(())
-    /// });
-    /// scene.compile([]);
-    /// ```
-    #[track_caller]
-    pub fn bind_deferred(
-        &mut self,
-        register: impl FnOnce(
-            &mut DeferredBindings<'_, '_, M>,
-        )
-            -> Result<(), crate::AnimationErrorKind>
-        + ThreadSafe,
-    ) {
-        let location = std::panic::Location::caller();
-        self.pending_bindings.push(Box::new(move |context, plan| {
-            if let Err(kind) =
-                register(&mut DeferredBindings { context, plan })
-            {
-                context
-                    .report(crate::AnimationError { location, kind });
-            }
-        }));
-    }
-
     /// Set `destination` to `calculate(value)` of `source` after each
     /// sample, recalculating only when the value changes. Object builders
     /// usually do this for you (`Circle::new(&radius)`); use `bind` to wire
@@ -840,10 +751,6 @@ impl<M: 'static> Scene<M> {
             .into_iter()
             .map(|step| step.lower(&mut context))
             .ord_chain();
-        // Keep the registration order of animated text ranges intact.
-        for register in self.pending_bindings {
-            register(&mut context, &mut self.bindings);
-        }
         let bake_errors = context
             .caches
             .remove(&TypeId::of::<crate::animation::BakingErrors>())

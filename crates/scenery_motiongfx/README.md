@@ -290,8 +290,6 @@ on the query and return `DeferredTarget<Query, Field>` from its accessors.
 The shared step handles changes and errors. Text selections use this API.
 The former `SelectionProperty<T, F>` is now
 `DeferredTarget<TextSelectionHandle, F>`.
-For reactive use, call `bindings.resolve(field)?` inside `Scene::bind_deferred`
-and use the returned target with `bindings.bind` or `.map()`.
 
 ## Fields and targets
 

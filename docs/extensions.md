@@ -73,20 +73,9 @@ expensive lookups shared within a compilation. Include the query location
 in your error if it matters. Scenery records the animation location and
 retains the concrete error for downcasting.
 
-For bindings, resolve the field inside `scene.bind_deferred`. The callback
-runs once at compilation, after animation queries. Capture handles by value.
-
-```rust,ignore
-scene.bind_deferred(move |bindings| {
-    let opacity = bindings.resolve(word.opacity())?;
-    bindings.bind(circle.opacity(), opacity, |v| 1.0 - v);
-    Ok(())
-});
-```
-
-The returned target also supports `.map()` and can be a binding destination.
-Reuse it for multiple bindings. As with ordinary fields, a binding destination
-cannot also be animated. Direct `scene.bind` requires already known targets.
+A deferred animation can drive a field that existing bindings follow.
+Use a concrete target for `.map()` and `scene.bind()` because sources
+register before animation queries resolve.
 
 Scenery resolves selections and edit instances during compilation.
 MotionGfx bakes and samples the tracks. Custom storage alone adds no
