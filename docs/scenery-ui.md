@@ -557,7 +557,7 @@ A component is a function:
 fn transport(clock: Clock) -> impl IntoNode {
     row()
         .items_center()
-        .gap_1()
+        .gap(1)
         .child(
             icon_button(icons::START)
                 .label("Go to start")
@@ -597,7 +597,7 @@ button("1x")
     .text_color(tokens::TEXT)
     .hover(|s| s.bg(tokens::SURFACE_HOVER))
     .active(|s| s.bg(tokens::SURFACE_ACTIVE))
-    .focus_visible(|s| s.outline_2().outline_color(tokens::ACCENT))
+    .focus_visible(|s| s.outline_width(px(2.0)).outline_color(tokens::ACCENT))
     .transition_colors(ms(120))
 ```
 
