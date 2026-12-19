@@ -238,6 +238,10 @@ to `compile` runs in order, like `chain`.
   Request either split or both after styling. The boxed slices follow request
   order. Only animated selections register paint state. Bound content cannot
   be split because its initial value is unavailable at insertion.
+- Moving or fading a selection preserves its inherited colour. A selection's
+  first `.fill().to(...)` starts from the colour at that point in the scene.
+  Seeking back before it restores inheritance. A `.from(...)` entrance
+  holds its explicit starting colour as usual.
 - Objects and text selections share `Transformable`: `position`, `scale`,
   `rotation` and `opacity`, and the moves built from them, `shift(x, y)`,
   `shift_x`, `shift_y`, `scale_by`, `rotate`, `fade_in()` and

@@ -180,9 +180,10 @@ cargo fmt -- --check
 - [x] 5B.3a. [Probe deferred property registration](authoring-extensions.md#deferred-bindings)
   and audit animation and source implementations. Reading a selection can
   affect paint in the naive implementation.
-- [ ] 5B.3b. Start with [paint regression tests and performance baselines](authoring-extensions.md#selection-inheritance-and-performance-checks).
-  Fix fill inheritance for text and math independently of selection lookup.
-  Verify delayed overrides, overlapping ranges and backward seeking.
+- [x] 5B.3b. [Selection fill inheritance](authoring-extensions.md#selection-inheritance-and-performance-checks).
+  Text and math share optional fill overrides. Sample the inherited colour
+  when a fill sequence starts and restore inheritance on backward seeks.
+  Keep selection lookup lazy and preserve explicit selection precedence.
 - [ ] 5B.3c. Resolve selection readers and writers through ordinary inputs,
   computed sources and `scene.bind`. Preserve diagnostics and canonical IDs.
   Compare direct and deferred costs against the baseline.
@@ -196,9 +197,17 @@ cargo fmt -- --check
   Preserve binding and animation overlap detection. `PropertyKey` compares
   subject, source type and path. Never add a second projection for the same
   storage under a different key.
-- [ ] Consolidate duplicated reactive operations such as `.map()` after
-  the macro migration. Preserve inference and the direct registration path.
 
+### 5B.5. Consolidate reactive operations
+
+- [ ] Rename the readable capability `Source` to `Reactive` and the
+  registered reader `BindingSource` to `PreparedSource`. Keep `Animate`
+  independent. A computed value can be read without being writable.
+- [ ] Put `.map()` on `Reactive` as a default method, following `Iterator`.
+  Preserve inference on concrete calls and verify a generic colour helper
+  and a downstream implementation. Check tuple sources and model inference
+  before deleting the old methods. Keep direct registration and sampling
+  costs under test.
 
 ### 6. Enforce field behaviour throughout animation construction
 

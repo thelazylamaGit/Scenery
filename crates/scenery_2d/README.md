@@ -40,9 +40,11 @@ hierarchy, inherited transforms/opacity and text layout. Use `is_changed` and
 
 Text keeps its shaped layout in its row; the world creates its font system
 only when needed. `fonts_mut()` registers fonts. Layout changes reshape;
-fill, stroke and selection paint changes reuse the layout. Selections expose
-fill, opacity and a transform about their centre. Overlaps multiply opacity,
-nest shorter selections inside longer ones and use the latest colour.
+fill, stroke and selection paint changes reuse the layout. A selection's
+`fill` is an optional override. Assign `Some(color)` to set it or `None`
+to resume inheritance. Overlaps multiply opacity, nest shorter selections
+inside longer ones and use the last registered selection with an explicit
+colour. `Text::selection_fill` returns a single colour for the whole range.
 The outline is painted behind the fill.
 
 Keep a Painter per view to reuse geometry caches. It borrows the World and

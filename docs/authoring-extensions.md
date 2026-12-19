@@ -339,18 +339,28 @@ slots have separate lifetimes.
   and a manually resolved destination completed a cycle that validation
   rejected. This exercised valid lookups only. No new syntax or runtime
   changes shipped with the probe.
-- The same probe showed why simply calling `Text::select` on read is unsafe
-  for presentation. A blue title animated to red retained blue in the
-  read-only selection. The renderer chooses the newest covering selection's
-  fill. Even an opacity reader would therefore affect paint. Registration
-  order can also change which overlapping selection wins. Check both text
-  and math rendering before shipping.
+- The probe exposed a paint bug in the old implementation. A blue title
+  animated to red retained blue in a read-only selection. Even reading
+  opacity would have masked the new colour. Phase 5B.3b fixes this.
 
 #### Selection inheritance and performance checks
 
-Start 5B.3b with regression scenes and a baseline before changing storage.
-Test the colours emitted to the paint sink. Inspecting selection state alone
-misses the renderer's choice of which colour wins.
+In 5B.3b, `Selection::fill` became an optional override. Text and math
+combine explicit colours and opacity in `Selection::apply_paint`. A range
+has one animation value even when its glyphs have different colours.
+`Text::selection_fill` uses the latest earlier explicit selection covering
+the entire range, falling back to the title fill. A partial overlap affects
+only the painted glyphs it covers. Disjoint ranges appended in source order
+skip duplicate and containing-range scans.
+
+MotionGfx bakes independent parent sequences first. After simulation
+histories are ready, Scenery samples once per distinct start time for
+inherited fills. Each deferred sequence then bakes once against that
+snapshot. Rewinding across its first clip clears the override. An explicit
+entrance keeps its existing hold semantics. Ordinary scenes keep the
+single-pass bake.
+
+Regression tests check the paint sink as well as the stored values.
 
 - Animate a blue title to red while a word only scales or fades. That word
   must follow the title. Verify the same behaviour for math, retaining
@@ -368,42 +378,52 @@ misses the renderer's choice of which colour wins.
   transform composition and multiplied opacity. Leave node storage and
   general style inheritance alone. A single range can cover differently
   coloured spans. Do not assume a range has one composited pixel colour.
-  Define the single-value read and animation start for mixed ranges before
-  enabling those cases. Verify parent-driven fill changes and dependencies.
+  Test parent-driven fill changes and dependencies.
 
-Use the authoring and scenery_2d harnesses under `scripts/callgrind`.
-Add focused cases for ordinary direct bindings, plain text, one used letter
-out of 1,000, dense selections and overlapping word and letter overrides.
-Use `ab.sh` against the pre-change revision with identical inputs. Separate
-setup and registration, forward sampling, backward seeking and painting.
-Record type sizes and allocations alongside instruction counts. Check for
-extra selection lookups during sampling and extra passes over glyphs.
-Investigate increases by function before accepting a change. For new
-behaviour use equivalent concrete bindings as a comparison where possible.
+Callgrind A/B against Scenery `abd67ac` with MotionGfx `94f7710` on
+both sides. The authoring harness splits 1,000 ASCII letters, animates
+the title and then changes one or all letter fills together. The painting
+harness uses pre-shaped text with zero, one or 1,000 opacity selections.
+
+| Instructions | Before | After |
+| --- | ---: | ---: |
+| Build and compile one fill | 371,336 | 83,677 |
+| Build and compile 1,000 fills | 19,049,334 | 12,727,338 |
+| Forward sampling, 1,000 fills | 38,814,579 | 38,593,941 |
+| Backward seeking, 1,000 fills | 39,560,009 | 39,102,038 |
+| Paint plain text | 80,787 | 49,834 |
+| Paint one selection | 80,946 | 49,974 |
+| Paint 1,000 selections | 203,751 | 157,804 |
+
+The sparse setup case benefits from an ASCII split that skips whitespace.
+Unicode input keeps grapheme segmentation. The paint loop checks visibility
+once per span. These counts do not establish elapsed time or memory usage.
+The comparison excludes the cost of switching MotionGfx revisions.
+Distinct staggered fill starts require separate preparation samples and
+should be measured separately from simultaneous starts. Delayed overrides
+also store a restoration callback on the first sampler.
 
 #### Remaining implementation order
 
-1. Establish the paint and seek semantics above, then separate range
-   identity from explicit fill activation. Keep unused queries lazy.
-2. Resolve on first use with mutable model access. Keep scene-free queries
+1. Resolve on first use with mutable model access. Keep scene-free queries
    and lazy allocation. Share the canonical range lookup between registration
    and animation lowering. Limit the resolver's requirements to model access
    and scoped caching where possible. Check content edits between registration
    and compilation against the starting-content contract before adopting
    early resolution. If lookup must wait, defer only the affected registrations.
-3. Propagate registration failures through nested readers to `try_compile`
+2. Propagate registration failures through nested readers to `try_compile`
    with the original query and caller. Never fabricate an ID or panic on a
    missing word. Adapt the destination side of `Scene::bind` to resolve
    against the scene. Its current `Into<Property<...>>` has no world access.
    Use the existing concrete reader, writer and dependency keys after lookup.
    Keep direct targets on their current path. The earlier public callback API
    and per-scene deferred queue were removed and should stay removed.
-4. Test source-only, destination-only and mixed uses, duplicate ranges,
+3. Test source-only, destination-only and mixed uses, duplicate ranges,
    missing selections, cycles, conflicting writers, overlap with animations,
    backwards seeks and the external consumer. Compare allocations, type sizes
    and instruction counts for direct properties and many used and unused
-   letters. Include registration and sampling separately. No performance
-   improvement or parity has been measured yet.
+   letters. Include registration and sampling separately. Use the 5B.3b counts
+   above as context when measuring the new binding paths.
 
 #### Property guarantees
 

@@ -133,6 +133,9 @@ impl Selection {
 #[derive(Clone, Debug, Default)]
 struct Shaped {
     layout: LayoutCache,
+    // Consecutive letters or words in source order cannot overlap or
+    // duplicate an earlier range. Keep that prefix cheap to append and read.
+    disjoint_prefix: usize,
     #[cfg(feature = "math")]
     order: Vec<usize>,
     /// The layout build and selection count `covering` was made for.
@@ -230,7 +233,15 @@ impl Text {
     /// the existing selection. A new one inherits its colour and has
     /// full opacity and no transform.
     pub fn select(&mut self, range: TextRange) -> usize {
-        if let Some(index) =
+        let extends_prefix = self.shaped.disjoint_prefix
+            == self.selections.len()
+            && !range.range().is_empty()
+            && self.selections.last().is_none_or(|s| {
+                s.range.range().end <= range.range().start
+            });
+        if extends_prefix {
+            self.shaped.disjoint_prefix += 1;
+        } else if let Some(index) =
             self.selections.iter().position(|s| s.range == range)
         {
             return index;
@@ -249,6 +260,29 @@ impl Text {
         self.selections.len() - 1
     }
 
+    /// The single colour from which to animate this selection. A partial
+    /// overlap can colour some glyphs but cannot supply a range-wide value.
+    pub fn selection_fill(&self, index: usize) -> Option<&Color> {
+        let selection = self.selections.get(index)?;
+        if let Some(fill) = &selection.fill {
+            return Some(fill);
+        }
+        if index < self.shaped.disjoint_prefix {
+            return Some(&self.fill);
+        }
+        let range = selection.range.range();
+        let inherited =
+            self.selections[..index].iter().rev().find_map(|s| {
+                let fill = s.fill.as_ref()?;
+                let outer = s.range.range();
+                (outer.start <= range.start
+                    && outer.end >= range.end
+                    && s.range.source() == selection.range.source())
+                .then_some(fill)
+            });
+        Some(inherited.unwrap_or(&self.fill))
+    }
+
     /// Every selection, in the order they were made.
     #[must_use]
     pub fn selections(&self) -> &[Selection] {
@@ -261,6 +295,7 @@ impl Text {
     ///
     /// If there is no selection `index`.
     #[track_caller]
+    #[inline]
     pub fn selection_mut(&mut self, index: usize) -> &mut Selection {
         let count = self.selections.len();
         self.selections.get_mut(index).unwrap_or_else(|| {

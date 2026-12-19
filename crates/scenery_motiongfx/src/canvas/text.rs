@@ -124,29 +124,14 @@ pub type TextSelection = scenery_2d::Selection;
 // selection's transform or opacity must leave the underlying paint alone.
 impl<M: Model2d> WorldObject<SelectionId, M> for Color {
     fn get(world: &World<M>, id: SelectionId) -> Option<&Self> {
-        let text = world.model().canvas().get(id.text)?;
-        let selection = text.selections().get(id.index)?;
-        if let Some(fill) = &selection.fill {
-            return Some(fill);
-        }
-        // A range has one animation value. Only overrides covering the
-        // entire range can supply that value, even across mixed glyphs.
-        let range = selection.range().range();
-        let inherited = text.selections()[..id.index]
-            .iter()
-            .rev()
-            .find_map(|s| {
-                let fill = s.fill.as_ref()?;
-                let outer = s.range().range();
-                (outer.start <= range.start
-                    && outer.end >= range.end
-                    && s.range().source()
-                        == selection.range().source())
-                .then_some(fill)
-            });
-        Some(inherited.unwrap_or(&text.fill))
+        world
+            .model()
+            .canvas()
+            .get(id.text)?
+            .selection_fill(id.index)
     }
 
+    #[inline]
     fn get_mut(
         world: &mut World<M>,
         id: SelectionId,
@@ -435,7 +420,18 @@ impl Handle<Text> {
             },
             location,
         };
-        if letters {
+        if letters && source.is_ascii() {
+            // CRLF is the only multi-byte ASCII grapheme. Both bytes
+            // are skipped, just like the whitespace cluster below.
+            source
+                .bytes()
+                .enumerate()
+                .filter(|&(_, byte)| {
+                    !char::from(byte).is_whitespace()
+                })
+                .map(|(index, _)| select(index..index + 1))
+                .collect()
+        } else if letters {
             TextRange::letter_ranges(source)
                 .filter(|r| {
                     !source[r.clone()].trim_start().is_empty()

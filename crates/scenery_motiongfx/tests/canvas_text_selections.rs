@@ -55,6 +55,20 @@ fn reversed_splits_keep_graphemes_and_repeated_words_distinct() {
 }
 
 #[test]
+fn ascii_letters_skip_whitespace_and_keep_punctuation_and_offsets() {
+    let mut scene = Scene::new();
+    let (text, letters) =
+        scene.add(Text::new("a\r\n\u{b}\t !").with_letters());
+    assert_eq!(letters.len(), 2);
+    let movie = scene.compile([all(letters
+        .iter()
+        .map(|letter| letter.opacity().to(0.)))]);
+    let selections = movie[text].selections();
+    assert_eq!(selections[0].range().range(), 0..1);
+    assert_eq!(selections[1].range().range(), 6..7);
+}
+
+#[test]
 fn unused_parts_do_not_register_paint() {
     let mut scene = Scene::new();
     let (title, letters) =
@@ -255,6 +269,37 @@ fn a_letter_starts_from_its_word_and_releases_on_rewind() {
                 colors::WHITE.to_rgba8()
             ),
         }
+    }
+}
+
+#[test]
+fn fill_entrances_hold_and_instant_changes_release_on_rewind() {
+    let mut scene = Scene::new();
+    scene.defaults(ms(100), ease::linear);
+    let text = scene.add(Text::new("ab").fill(colors::WHITE));
+    let mut movie = scene.compile([
+        text.fill().to(colors::BLUE),
+        all([
+            text.select("a").fill().from(colors::RED),
+            text.select("b").fill().set(colors::WHITE),
+        ]),
+    ]);
+    for time in [0, 200, 50, 100, 0] {
+        movie.sample(ms(time));
+        let parts = movie[text].selections();
+        let entrance = if time == 200 {
+            colors::BLUE
+        } else {
+            colors::RED
+        };
+        assert_eq!(
+            parts[0].fill.unwrap().to_rgba8(),
+            entrance.to_rgba8()
+        );
+        assert_eq!(
+            parts[1].fill.map(|f| f.to_rgba8()),
+            (time >= 100).then(|| colors::WHITE.to_rgba8())
+        );
     }
 }
 

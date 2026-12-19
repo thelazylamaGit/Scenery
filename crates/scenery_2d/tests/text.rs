@@ -256,6 +256,27 @@ fn only_explicit_fills_compete_on_partially_overlapping_ranges() {
 }
 
 #[test]
+fn appending_disjoint_ranges_still_allows_duplicates_and_nested_queries()
+ {
+    let mut text = Text::new("abcd");
+    let source = text.content.clone();
+    let range = |r| TextRange::new(source.clone(), r).unwrap();
+    let left = text.select(range(0..2));
+    let right = text.select(range(2..4));
+    text.selection_mut(left).fill = Some(ORANGE);
+    assert_eq!(text.selection_fill(right), Some(&Color::WHITE));
+    assert_eq!(text.select(range(0..2)), left);
+    let inside = text.select(range(1..2));
+    assert_eq!(text.selection_fill(inside), Some(&ORANGE));
+    let partial = text.select(range(1..3));
+    assert_eq!(text.selection_fill(partial), Some(&Color::WHITE));
+    assert_eq!(text.select(range(2..4)), right);
+    let empty = text.select(range(4..4));
+    assert_eq!(text.select(range(4..4)), empty);
+    assert_eq!(text.selection_fill(usize::MAX), None);
+}
+
+#[test]
 fn selecting_a_range_again_returns_the_same_selection() {
     let (mut world, text) = world_with(Text::new("one one"));
     let first = select(&mut world, text, "one");
