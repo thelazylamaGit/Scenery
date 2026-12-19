@@ -258,12 +258,13 @@ Both produce the same `Style`:
   box, never a path ([render.md](render.md#per-corner-radii-2026-12-19)).
 - **States** as partial refinements: `.hover(..)`, `.active(..)`,
   `.focus_visible(..)`, `.disabled(..)`, plus `.dark(..)` for the colour
-  scheme. No selectors and no cascade: a style is resolved from the node's
-  own data, so restyling one node never matches against others.
+  scheme. The full cascade stays out; stylesheets get
+  [a few selectors](#selectors).
 - **Classes:** a reusable style is a `Style` value (or a function
   returning one) applied with `.style(..)`, or a class from a stylesheet
-  applied with `.class("..")`; later ones override earlier ones, as
-  Tailwind's utility order does.
+  applied with `.class(..)`. `include_css!` generates a name for each
+  class, so a mistyped one doesn't compile and nothing is looked up by
+  string at run time.
 - **Tokens and themes:** colours, spacing, radii and fonts are named
   tokens resolved at style time; changing the theme or the system's colour
   scheme marks styles dirty. The editor's dark and light palettes move
@@ -286,10 +287,9 @@ Both produce the same `Style`:
   - **`inherit`, `initial` and `unset`** keywords on any property, from
     the property table.
   - **Group states,** Tailwind's `group-hover`: a node marked as a group,
-    and `.group_hover(|s| ..)` (and the other states) on its descendants;
-    when the group's state changes, only descendants that opted in
-    restyle. Sibling relations (`peer-*`, `+`, `~`), `:has` and
-    descendant selectors stay out: they match against other nodes.
+    and `.group_hover(|s| ..)` (and the other states) on its descendants.
+    The same as `.group:hover .child` in a stylesheet, and matched and
+    restyled by the same code ([selectors](#selectors)).
 
   Inherited properties are kept in a shared struct apart from the rest,
   as Stylo's style structs are: a node overriding none points at its
@@ -320,15 +320,11 @@ the typed `Style`:
 
 - **Declarations** work as written for every supported property; the
   supported set is documented and grows as needed.
-- **Selectors are limited to the node itself:** a class, optionally with
-  state pseudo-classes (`:hover`, `:active`, `:focus-visible`,
-  `:disabled`), and `:root` for tokens. Tokens are custom properties
-  (`var(--surface)`), set by the theme at the root and overridable on
-  any node for its subtree, as they inherit. Combinators (descendant, child,
-  sibling), `:has` and `:nth-child` aren't supported: a style is still
-  resolved from the node's own data, never by matching against others,
-  so there is no invalidation engine. Scoped classes on components
-  replace structural selectors.
+- **Selectors** are a chosen few ([below](#selectors)). Tokens are custom
+  properties (`var(--surface)`), set by the theme on `:root` and
+  overridable on any node for its subtree, as they inherit.
+- **`@media`** takes `min-width` and `max-width` of the window, which the
+  editor's bar needs to drop items in narrow windows.
 - **Anything unsupported is reported,** naming the property or selector,
   rather than silently ignored: a compile error for stylesheets parsed at
   build time, a warning for those loaded at run time.
@@ -336,6 +332,40 @@ the typed `Style`:
   compile time and generates the typed styles as Rust code, so release
   binaries contain no parser and no CSS text and do no parsing at
   startup.
+
+#### Selectors
+
+Decided 2026-12-20, replacing "no selectors": most styles don't need
+them, but some, such as `.row:hover .delete`, read best as one.
+
+| Form | Example |
+| --- | --- |
+| Classes together | `.button.primary` |
+| Its state | `.button:hover`, `:active`, `:focus-visible`, `:disabled` |
+| Inside | `.panel .button` |
+| Direct child | `.toolbar > .button` |
+| An ancestor's state | `.row:hover .delete` |
+| First or last child | `.item:first-child`, `.item:last-child` |
+
+- **Matching is narrow.** Rules are grouped by the classes their last part
+  names, at compile time. A node looks only at its own classes' rules, and
+  at its ancestors only if one of those rules names any.
+- **Restyling is targeted.** A class or state that some selector uses on
+  an ancestor is known from the rules. When a node gains or loses one,
+  only descendants whose rules name it restyle.
+- **`:first-child` and `:last-child`** compare the node with its parent's
+  first and last links. When those change, the children that were or
+  became first or last restyle: at most four nodes however long the list.
+  Every child counts, as in CSS, a `display: none` one too.
+- **Conflicts follow CSS:** the more specific selector wins, then the
+  later rule. Styles set in Rust beat stylesheets, as a `style` attribute
+  does.
+- **Not supported:** `:has`, `:nth-child`, `+` and `~`. A node would depend
+  on its siblings' or descendants' state, which needs an invalidation
+  engine.
+
+Often something simpler does: `color` with `currentColor` for a button's
+icon, a token set on one panel, `gap` for the space between items.
 
 #### Hot reload
 
@@ -803,9 +833,11 @@ is measured (below) before the next.
   lines with tests, the player and benchmarks; [below](#step-3-as-built)): `ui-events` in, hit testing with bounds
   pruning, bubbling, capture, interaction state, focus and tab order,
   key handlers; the player converts winit events with `ui-events-winit`.
-- [ ] 4. **Styles** (1,500–2,500): the property table and `Style`
+- [ ] 4. **Styles** (2,000–3,500 before tests): the property table and `Style`
   (CSS properties, per-corner radii included), classes over the
-  interned styles step 2 keeps, state refinements, shorthands over them (their syntax iterated on the
+  interned styles step 2 keeps, with layout apart from paint and text
+  styles shared, state refinements, [selectors](#selectors), width
+  `@media` queries (grid, transforms and filters wait), shorthands over them (their syntax iterated on the
   player's controls), tokens and themes (the
   editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
