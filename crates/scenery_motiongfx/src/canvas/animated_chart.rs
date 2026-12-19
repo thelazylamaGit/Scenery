@@ -14,7 +14,7 @@ use scenery_chart::{AreaPoint, Curve, Lines, Scale, Series};
 
 use super::{
     Axis, BezPath, Color, Group, Handle, Model2d, Object, Path, Plot,
-    Point, Rect, Text, TextStyle, Vec2,
+    Point, Rect, Spawn, Text, TextStyle, Vec2,
 };
 use crate::{BindingDependency, Computed, Scene, Source, World};
 
@@ -88,7 +88,8 @@ where
         let source = self.source.clone();
         let mut object = Path::from_bez_path(BezPath::new());
         object.on_insert(
-            motiongfx::path!(scenery_2d::Path.geometry)
+            // The key `.geometry(..)` uses, so setting it replaces this.
+            motiongfx::path!(Spawn::<Path>.kind.geometry)
                 .field
                 .untyped(),
             move |scene, handle| {

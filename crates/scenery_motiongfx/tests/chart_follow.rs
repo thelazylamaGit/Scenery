@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use motiongfx::prelude::{ease, ms};
-use scenery_motiongfx::canvas::{ChartAxis, prelude::*};
+use scenery_chart::Curve;
+use scenery_motiongfx::canvas::{ChartAxis, Plot, prelude::*};
 
 fn x(
     domain: std::ops::Range<f64>,
@@ -379,4 +382,33 @@ fn a_sprung_follow_settles_without_overshooting_its_data() {
         assert!(compiled[chart.reveal()] <= 100.0);
     }
     assert_eq!(compiled[chart.view().x_domain()], 75.0..100.0);
+}
+
+/// A line's geometry is an input like any other: setting it again replaces
+/// the plot it followed.
+#[test]
+fn a_followed_lines_geometry_can_be_replaced() {
+    let drawn = |width: f64| {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((width, 0.0));
+        Arc::new(path)
+    };
+    let plot = || {
+        let scale =
+            || scenery_chart::Linear::new((0.0, 1.0), (0.0, 100.0));
+        Plot::follow::<scenery_2d::World>(
+            signal(1.0).map(move |_| Plot::new(scale(), scale())),
+        )
+        .line([Point::ZERO, Point::new(1.0, 1.0)], Curve::Linear)
+    };
+    let width = signal(7.0);
+    let mut scene = Scene::new();
+    let fixed = scene.add(plot().geometry(drawn(5.0)));
+    let bound = scene.add(plot().geometry(width.map(drawn)));
+    let mut compiled = scene.compile([]);
+    compiled.sample(ms(0));
+    for (line, width) in [(fixed, 5.0), (bound, 7.0)] {
+        assert_eq!(compiled[line.geometry()], drawn(width));
+    }
 }
