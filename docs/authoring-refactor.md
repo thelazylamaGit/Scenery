@@ -223,14 +223,18 @@ pilot, constraints and verification commands.
 - [x] Take the insertion key and initial write of Group's clip builders from
   the field's own path. `gradient()` and `shadow(..)` keep their own
   insertion, which stores differently.
-- [ ] Evaluate the generic associated target separately for custom handles.
-  Adopt it only if the shared getter removes more complexity than it adds
-  to downstream implementations. Keep canvas builder and handle calls unchanged.
-- [ ] Use ordinary Rust modules for marker namespaces and internal `fields!`
-  for storage. Remove the module override and deferred declaration syntax.
-  Preserve canvas marker paths and document custom handle migration.
-- [ ] Port the probes to permanent tests and verify expansion, public
-  and private consumers, overlap checks, edit presets and backwards seeks.
+
+**Deferred (2026-12-19).** Three proposals wait until something needs them.
+
+- The generic associated target on `PropertyHandle`. Only text and math
+  selections resolve their ID late. The change would complicate the trait
+  for every handle with a plain ID, save about eight lines of private macro
+  and lose the grouped field syntax on selections. Extensions can write
+  deferred getters by hand. Revisit when one has enough of them.
+- Explicit marker modules in place of the public macro's `mod` override.
+  It breaks marker paths, so it belongs with a `PropertyHandle` change.
+- Renaming `descriptors!`, the private `properties!` or `Object`. The names
+  are internal or already documented.
 
 ### 5B.5. Consolidate reactive operations
 
