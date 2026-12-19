@@ -15,10 +15,40 @@ use scenery_render::{
 };
 
 use crate::node::NodeId;
-use crate::style::{BoxStyle, Edges};
+use crate::style::{
+    BoxStyle, Display, Edges, Overflow, PointerEvents,
+};
+use crate::ui::EMPTY;
+
+/// What a node's style says about finding it, and what is in it, under
+/// the pointer: copied from the style so bounds are worked out again only
+/// when it changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Reach {
+    /// It isn't there at all: `display: none`.
+    pub(crate) hidden: bool,
+    /// What is in it shows only inside it.
+    pub(crate) clips: bool,
+    pub(crate) pointer_events: Option<PointerEvents>,
+}
+
+impl Reach {
+    pub(crate) fn of(style: &BoxStyle) -> Self {
+        Self {
+            hidden: style.display == Display::None,
+            clips: style.overflow == Overflow::Hidden,
+            pointer_events: style.pointer_events,
+        }
+    }
+
+    /// Whether what is in it can't be found outside it.
+    pub(crate) fn bounds_itself(self) -> bool {
+        self.hidden || self.clips
+    }
+}
 
 /// Where a node is, and what it last drew.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Place {
     /// Its border box's top-left in its window before snapping, in
     /// logical pixels: what its children are placed from.
@@ -28,6 +58,10 @@ pub(crate) struct Place {
     /// Its content's area, which may reach past its box, in its own
     /// space, from its last recording; zero if it has none.
     pub(crate) ink: Rect,
+    /// What covers everywhere it, or anything in it, can be under the
+    /// pointer: its box and theirs.
+    pub(crate) hit: Rect,
+    pub(crate) reach: Reach,
     /// Whether it draws anything: changes to a node that doesn't damage
     /// nothing.
     pub(crate) draws: bool,
@@ -40,7 +74,33 @@ pub(crate) struct Place {
     pub(crate) recorded: u32,
 }
 
+impl Default for Place {
+    fn default() -> Self {
+        Self {
+            origin: Point::ZERO,
+            rect: Rect::ZERO,
+            ink: Rect::ZERO,
+            hit: EMPTY,
+            reach: Reach::default(),
+            draws: false,
+            window: 0,
+            composed: 0,
+            recorded: 0,
+        }
+    }
+}
+
 impl Place {
+    /// What its box alone adds to its hit bounds. Content drawn past the
+    /// box isn't found there, as in CSS.
+    pub(crate) fn own_hit(&self) -> Rect {
+        if self.reach.hidden || self.rect.is_zero_area() {
+            EMPTY
+        } else {
+            self.rect
+        }
+    }
+
     /// The area it draws in its window, from its box and its ink.
     pub(crate) fn area(&self) -> Rect {
         if self.ink.is_zero_area() {

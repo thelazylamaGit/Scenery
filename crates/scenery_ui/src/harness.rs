@@ -2,17 +2,25 @@
 
 use std::fmt::Write;
 
-use kurbo::{Rect, Size};
+use kurbo::{Point, Rect, Size};
 use scenery_render::DisplayList;
+use ui_events::ScrollDelta;
+use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers};
+use ui_events::pointer::{
+    PointerButton, PointerButtonEvent, PointerEvent, PointerId,
+    PointerInfo, PointerScrollEvent, PointerState, PointerType,
+    PointerUpdate,
+};
 
 use crate::element::IntoNode;
+use crate::event::{Input, Outcome};
 use crate::node::{NodeId, NodeKind};
 use crate::ui::{Ui, WindowId};
 
 /// A [`Ui`] with one window, driven by hand: mount nodes, run frames,
 /// read the trees back as an [outline](Self::outline), and where nodes
-/// were put and what the window paints. Needs no window system and no
-/// GPU.
+/// were put and what the window paints, and use its mouse and keyboard.
+/// Needs no window system and no GPU.
 ///
 /// ```
 /// use scenery_ui::harness::Harness;
@@ -29,7 +37,18 @@ use crate::ui::{Ui, WindowId};
 pub struct Harness {
     ui: Ui,
     window: WindowId,
+    /// The mouse's state.
+    mouse: PointerState,
+    /// The modifier keys held, with the mouse and with keys.
+    modifiers: Modifiers,
 }
+
+/// The mouse, as `ui-events-winit` reports it.
+const MOUSE: PointerInfo = PointerInfo {
+    pointer_id: Some(PointerId::PRIMARY),
+    persistent_device_id: None,
+    pointer_type: PointerType::Mouse,
+};
 
 impl Harness {
     /// A UI with one empty window.
@@ -37,7 +56,12 @@ impl Harness {
     pub fn new() -> Self {
         let mut ui = Ui::new();
         let window = ui.add_window();
-        Self { ui, window }
+        Self {
+            ui,
+            window,
+            mouse: PointerState::default(),
+            modifiers: Modifiers::empty(),
+        }
     }
 
     /// The UI.
@@ -98,6 +122,103 @@ impl Harness {
         let mut list = DisplayList::new();
         self.ui.paint(self.window, &mut list, |_, _| {});
         list
+    }
+
+    /// Sends `input` to the window.
+    pub fn input(&mut self, input: impl Into<Input>) -> Outcome {
+        self.ui.input(self.window, &input.into())
+    }
+
+    /// Holds exactly `modifiers` from now on.
+    pub fn hold(&mut self, modifiers: Modifiers) {
+        self.modifiers = modifiers;
+    }
+
+    fn mouse(&self) -> PointerState {
+        PointerState {
+            modifiers: self.modifiers,
+            ..self.mouse.clone()
+        }
+    }
+
+    /// Moves the mouse to `point`, in logical pixels.
+    pub fn move_to(&mut self, point: impl Into<Point>) -> Outcome {
+        let (_, scale) = self.ui.viewport(self.window);
+        let point = point.into();
+        self.mouse.position.x = point.x * scale;
+        self.mouse.position.y = point.y * scale;
+        self.input(PointerEvent::Move(PointerUpdate {
+            pointer: MOUSE,
+            current: self.mouse(),
+            coalesced: Vec::new(),
+            predicted: Vec::new(),
+        }))
+    }
+
+    /// Presses the mouse's primary button.
+    pub fn press(&mut self) -> Outcome {
+        self.mouse.buttons.insert(PointerButton::Primary);
+        self.input(PointerEvent::Down(self.button()))
+    }
+
+    /// Releases the mouse's primary button.
+    pub fn release(&mut self) -> Outcome {
+        self.mouse.buttons.remove(PointerButton::Primary);
+        self.input(PointerEvent::Up(self.button()))
+    }
+
+    fn button(&self) -> PointerButtonEvent {
+        PointerButtonEvent {
+            button: Some(PointerButton::Primary),
+            pointer: MOUSE,
+            state: self.mouse(),
+        }
+    }
+
+    /// Moves the mouse to the middle of `id`, and clicks.
+    ///
+    /// # Panics
+    ///
+    /// If `id` was removed.
+    pub fn click(&mut self, id: NodeId) -> Outcome {
+        self.move_to(self.rect(id).center());
+        self.press();
+        self.release()
+    }
+
+    /// Turns the mouse's wheel.
+    pub fn scroll(&mut self, delta: ScrollDelta) -> Outcome {
+        self.input(PointerEvent::Scroll(PointerScrollEvent {
+            pointer: MOUSE,
+            delta,
+            state: self.mouse(),
+        }))
+    }
+
+    /// Presses `key` down.
+    pub fn key_down(&mut self, key: Key) -> Outcome {
+        self.input(self.key_event(KeyState::Down, key))
+    }
+
+    /// Lets `key` go.
+    pub fn key_up(&mut self, key: Key) -> Outcome {
+        self.input(self.key_event(KeyState::Up, key))
+    }
+
+    /// Presses `key` and lets it go; what became of the press.
+    pub fn key(&mut self, key: Key) -> Outcome {
+        let outcome = self.key_down(key.clone());
+        self.key_up(key);
+        outcome
+    }
+
+    fn key_event(&self, state: KeyState, key: Key) -> KeyboardEvent {
+        KeyboardEvent {
+            state,
+            key,
+            modifiers: self.modifiers,
+            ..KeyboardEvent::default()
+        }
     }
 
     /// The window's trees, one node a line, indented by depth: its content

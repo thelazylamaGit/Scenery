@@ -1,0 +1,1055 @@
+//! Input: sending events to nodes, and what pointers and drags are doing.
+//! The keyboard is in [`focus`](super::focus).
+//!
+//! The tree doesn't change while an event travels: handlers borrow the
+//! parts of the [`Ui`] they may read, and what they ask for is carried
+//! out after. Between events any node may have gone, so everything kept
+//! here that names one is let go of as it leaves the tree
+//! ([`Ui::let_go`]).
+
+use kurbo::{Point, Rect};
+use ui_events::keyboard::Modifiers;
+use ui_events::pointer::{
+    PointerButton, PointerEvent, PointerId, PointerInfo,
+    PointerState, PointerType,
+};
+
+use super::{Ui, WindowId};
+use crate::event::{
+    CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
+    Outcome, Payload, Phase, Requests,
+};
+use crate::flags::Flags;
+use crate::node::{Kind, NodeId};
+use crate::style::Display;
+
+/// Which pointer: the adapters can give a touch the mouse's ID, so the
+/// type is part of it.
+pub(super) type PointerKey = (Option<PointerId>, PointerType);
+
+pub(super) fn key_of(info: &PointerInfo) -> PointerKey {
+    (info.pointer_id, info.pointer_type)
+}
+
+/// A pointer in a window.
+pub(super) struct Pointer {
+    pub(super) info: PointerInfo,
+    /// The window it is in, by index.
+    pub(super) window: usize,
+    /// Where it is, in logical pixels.
+    point: Point,
+    /// Whether a button is down, or a touch lasts.
+    pub(super) down: bool,
+    /// The node under it, when places were last [`tested`](Self::tested).
+    under: Option<NodeId>,
+    /// The [`Ui::places_changed`] that `under` was found at; zero when it
+    /// must be found again.
+    tested: u32,
+    /// The deepest node it hovers: [`HOVER`](Flags::HOVER) is set on it
+    /// and its ancestors.
+    hover: Option<NodeId>,
+    /// The node its primary button went down on:
+    /// [`ACTIVE`](Flags::ACTIVE) is set on it and its ancestors.
+    pressed: Option<NodeId>,
+    /// The node its events go to, wherever it is.
+    captured: Option<NodeId>,
+    /// Whether the capture is the one every touch makes, rather than
+    /// asked for.
+    implicit: bool,
+}
+
+/// What is being dragged over a node.
+struct Dragged {
+    over: Option<NodeId>,
+    accepted: bool,
+}
+
+/// What the input devices are doing.
+#[derive(Default)]
+pub(super) struct InputState {
+    pub(super) pointers: Vec<Pointer>,
+    pub(super) modifiers: Modifiers,
+    /// Whether the last press was a key rather than a pointer: whether
+    /// focus shows where a program puts it.
+    pub(super) keyboard: bool,
+    /// The focused node Space is held on, to be clicked on release.
+    pub(super) armed: Option<NodeId>,
+    dragged: Option<Dragged>,
+    /// An event's path, target first; kept for its allocation.
+    path: Vec<NodeId>,
+    /// The [`Ui::places_changed`] hover and focus were last checked at.
+    settled: u32,
+}
+
+/// What an event did on its way.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Reply {
+    pub(super) default_prevented: bool,
+    drop_accepted: bool,
+}
+
+/// An event on its way to `target`.
+pub(super) struct Delivery<'a> {
+    pub(super) target: NodeId,
+    pub(super) payload: Payload<'a>,
+    /// The pointer it is from, and where that is in the window.
+    pub(super) pointer: Option<PointerKey>,
+    pub(super) point: Option<Point>,
+}
+
+impl Ui {
+    /// Sends `input` to `window`'s nodes: finds its target, runs the
+    /// handlers on its way, then does what the event does by itself
+    /// (focuses what was pressed, clicks, moves focus on Tab) unless a
+    /// handler [prevented](EventCx::prevent_default) it.
+    ///
+    /// Pointer events go to the node under the pointer, or the one that
+    /// [captured](EventCx::capture_pointer) it; keys and text to the
+    /// focused node, or for keys the content root if nothing has focus.
+    /// Events in the overlay go on to the content root, so its handlers
+    /// see every event. A [disabled](Self::set_disabled) node gets none:
+    /// the first ancestor that isn't is the target instead.
+    ///
+    /// Nodes are found where the last [`frame`](Self::frame) put them.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    pub fn input(
+        &mut self,
+        window: WindowId,
+        input: &Input,
+    ) -> Outcome {
+        let window = self.window_index(window);
+        let (target, reply) = match input {
+            Input::Pointer(event) => {
+                self.pointer_input(window, event)
+            }
+            Input::Key(event) => self.key_input(window, event),
+            Input::Text(event) => {
+                let target = self.windows[window].focus;
+                (target, self.send_to(target, Payload::Text(event)))
+            }
+            Input::Drag(event) => self.drag_input(window, event),
+            Input::WindowFocus(gained) => {
+                self.window_focus_input(window, *gained);
+                (None, Reply::default())
+            }
+        };
+        Outcome {
+            target,
+            default_prevented: reply.default_prevented,
+            drop_accepted: reply.drop_accepted,
+        }
+    }
+
+    /// Adds `handlers` to those `id` has. Returns whether `id` is live.
+    /// The builders' own methods are simpler for nodes they make; this is
+    /// for a window's roots, and nodes made elsewhere.
+    pub fn add_handlers(
+        &mut self,
+        id: NodeId,
+        handlers: Handlers,
+    ) -> bool {
+        if !self.contains(id) {
+            return false;
+        }
+        self.handlers[id.slot()]
+            .get_or_insert_default()
+            .append(handlers);
+        true
+    }
+
+    /// Makes `id`, and everything in it, ignore input or not. Nothing
+    /// disabled gets events, has focus or is reached with Tab, and what
+    /// had focus or the pointer loses it. It is still found by
+    /// [`hit_test`](Self::hit_test), covering what is behind, as a
+    /// disabled button does. Returns whether `id` is live.
+    pub fn set_disabled(
+        &mut self,
+        id: NodeId,
+        disabled: bool,
+    ) -> bool {
+        let Some(node) = self.nodes.get(id.0) else {
+            return false;
+        };
+        if disabled {
+            node.insert_flags(Flags::DISABLED);
+        } else {
+            node.remove_flags(Flags::DISABLED);
+        }
+        self.mark(id, Flags::ACCESSIBILITY);
+        if disabled {
+            self.drop_unreachable();
+        }
+        true
+    }
+
+    // The path events take.
+
+    /// Where an event goes after `id` on its way up: its parent, or from
+    /// the overlay's root, the content's.
+    fn event_parent(&self, id: NodeId) -> Option<NodeId> {
+        let node = self.nodes.get(id.0)?;
+        node.parent.or_else(|| {
+            self.windows
+                .iter()
+                .find(|window| window.overlay == id)
+                .map(|window| window.content)
+        })
+    }
+
+    /// Whether `id` is `top`, or an event at `id` goes through it.
+    fn is_below(&self, id: Option<NodeId>, top: NodeId) -> bool {
+        let mut at = id;
+        while let Some(id) = at {
+            if id == top {
+                return true;
+            }
+            at = self.event_parent(id);
+        }
+        false
+    }
+
+    /// The nearest of `id` and its ancestors that isn't disabled, itself
+    /// or by what it is in.
+    pub(super) fn enabled(&self, id: NodeId) -> Option<NodeId> {
+        let (mut nearest, mut at) = (Some(id), Some(id));
+        while let Some(id) = at {
+            at = self.event_parent(id);
+            let flags = self.flags(id)?;
+            if flags.contains(Flags::DISABLED) {
+                nearest = at;
+            }
+        }
+        nearest
+    }
+
+    /// Whether `id` is live, enabled, and not in a `display: none`.
+    pub(super) fn reachable(&self, id: NodeId) -> bool {
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let Some(flags) = self.flags(id) else {
+                return false;
+            };
+            let style = self.store.get(self.styles[id.slot()]);
+            if flags.contains(Flags::DISABLED)
+                || style.display == Display::None
+            {
+                return false;
+            }
+            at = self.parent(id);
+        }
+        true
+    }
+
+    /// The window `id` is in, by index.
+    pub(super) fn window_of(&self, id: NodeId) -> Option<usize> {
+        let mut root = id;
+        while let Some(parent) = self.parent(root) {
+            root = parent;
+        }
+        self.windows
+            .iter()
+            .position(|w| w.content == root || w.overlay == root)
+    }
+
+    // Delivery.
+
+    /// Sends an event down to its target and back up, then carries out
+    /// what handlers asked for.
+    fn dispatch(&mut self, delivery: &Delivery<'_>) -> Reply {
+        let mut path = std::mem::take(&mut self.input.path);
+        path.clear();
+        let mut at = Some(delivery.target);
+        while let Some(id) = at {
+            path.push(id);
+            at = self.event_parent(id);
+        }
+        let mut requests = Requests::default();
+        let above = path.iter().skip(1);
+        for &id in above.clone().rev() {
+            if requests.stopped {
+                break;
+            }
+            self.deliver(id, Phase::Capture, delivery, &mut requests);
+        }
+        if !requests.stopped {
+            let target = delivery.target;
+            self.deliver(
+                target,
+                Phase::Target,
+                delivery,
+                &mut requests,
+            );
+        }
+        for &id in above {
+            if requests.stopped {
+                break;
+            }
+            self.deliver(id, Phase::Bubble, delivery, &mut requests);
+        }
+        self.input.path = path;
+        self.carry_out(requests, delivery)
+    }
+
+    /// Sends an event to its target alone.
+    pub(super) fn dispatch_alone(
+        &mut self,
+        delivery: &Delivery<'_>,
+    ) -> Reply {
+        let mut requests = Requests::default();
+        self.deliver(
+            delivery.target,
+            Phase::Target,
+            delivery,
+            &mut requests,
+        );
+        self.carry_out(requests, delivery)
+    }
+
+    /// Runs what `id` has for an event in `phase`: its handlers, and at
+    /// the target its widget's own method, after handlers that run on
+    /// the way down and before the rest.
+    fn deliver(
+        &mut self,
+        id: NodeId,
+        phase: Phase,
+        delivery: &Delivery<'_>,
+        requests: &mut Requests,
+    ) {
+        let handlers = self.handlers[id.slot()].as_deref_mut();
+        let widget = match self.nodes.get(id.0).map(|n| n.kind) {
+            Some(Kind::Custom(key)) if phase == Phase::Target => {
+                self.widgets.get_mut(key)
+            }
+            _ => None,
+        };
+        if handlers.is_none() && widget.is_none() {
+            return;
+        }
+        let payload = delivery.payload;
+        let mut cx = EventCx {
+            nodes: &self.nodes,
+            places: &self.places,
+            partial: &mut self.partial,
+            requests,
+            node: id,
+            target: delivery.target,
+            phase,
+            point: delivery.point,
+            modifiers: self.input.modifiers,
+        };
+        let mut handlers = handlers;
+        if phase != Phase::Bubble
+            && let Some(handlers) = &mut handlers
+        {
+            handlers.call(true, &mut cx, payload);
+        }
+        if let Some(widget) = widget {
+            match payload {
+                Payload::Pointer(e) => widget.pointer(&mut cx, e),
+                Payload::Key(e) => widget.key(&mut cx, e),
+                Payload::Text(e) => widget.text(&mut cx, e),
+                Payload::Drag(e) => widget.drag(&mut cx, e),
+                Payload::Focus(e) => widget.focus(&mut cx, &e),
+                Payload::Click => {}
+            }
+        }
+        if phase != Phase::Capture
+            && let Some(handlers) = &mut handlers
+        {
+            handlers.call(false, &mut cx, payload);
+        }
+    }
+
+    fn carry_out(
+        &mut self,
+        requests: Requests,
+        delivery: &Delivery<'_>,
+    ) -> Reply {
+        if let (Some(request), Some(key)) =
+            (requests.pointer, delivery.pointer)
+        {
+            self.change_capture(key, request);
+        }
+        match requests.focus {
+            Some(Some(id)) => {
+                self.focus(id);
+            }
+            Some(None) => {
+                if let Some(window) = self.window_of(delivery.target)
+                {
+                    self.set_focus(window, None, false);
+                }
+            }
+            None => {}
+        }
+        for change in requests.deferred {
+            change(self);
+        }
+        Reply {
+            default_prevented: requests.default_prevented,
+            drop_accepted: requests.drop_accepted,
+        }
+    }
+
+    /// Sends an event that isn't a pointer's to `target`, if there is one.
+    pub(super) fn send_to(
+        &mut self,
+        target: Option<NodeId>,
+        payload: Payload<'_>,
+    ) -> Reply {
+        match target {
+            Some(target) => self.dispatch(&Delivery {
+                target,
+                payload,
+                pointer: None,
+                point: None,
+            }),
+            None => Reply::default(),
+        }
+    }
+
+    /// Sends one of pointer `key`'s events to `target`, if there is one.
+    fn send_pointer(
+        &mut self,
+        key: PointerKey,
+        target: Option<NodeId>,
+        payload: Payload<'_>,
+    ) -> Reply {
+        let point = self.pointer(key).map(|p| p.point);
+        match target {
+            Some(target) => self.dispatch(&Delivery {
+                target,
+                payload,
+                pointer: Some(key),
+                point,
+            }),
+            None => Reply::default(),
+        }
+    }
+
+    // Pointers.
+
+    fn pointer(&self, key: PointerKey) -> Option<&Pointer> {
+        self.input.pointers.iter().find(|p| key_of(&p.info) == key)
+    }
+
+    fn pointer_mut(
+        &mut self,
+        key: PointerKey,
+    ) -> Option<&mut Pointer> {
+        self.input
+            .pointers
+            .iter_mut()
+            .find(|p| key_of(&p.info) == key)
+    }
+
+    /// Notes that the pointer of an event is where `state` says.
+    fn locate(
+        &mut self,
+        window: usize,
+        info: &PointerInfo,
+        state: &PointerState,
+    ) -> PointerKey {
+        let key = key_of(info);
+        self.input.modifiers = state.modifiers;
+        // Not the event's scale factor, which adapters get wrong.
+        let scale = self.windows[window].scale;
+        let point = Point::new(
+            state.position.x / scale,
+            state.position.y / scale,
+        );
+        if self.pointer(key).is_some_and(|p| p.window != window) {
+            self.cancel_pointer(key);
+            self.set_hover(key, None);
+        }
+        match self.pointer_mut(key) {
+            Some(pointer) => {
+                if pointer.point != point {
+                    pointer.tested = 0;
+                }
+                pointer.point = point;
+                pointer.window = window;
+            }
+            None => self.input.pointers.push(Pointer {
+                info: *info,
+                window,
+                point,
+                down: false,
+                under: None,
+                tested: 0,
+                hover: None,
+                pressed: None,
+                captured: None,
+                implicit: false,
+            }),
+        }
+        key
+    }
+
+    /// The node under pointer `key`, tested again only if it or any node
+    /// moved. Inside the window that is at least the content root.
+    fn under(&mut self, key: PointerKey) -> Option<NodeId> {
+        let changed = self.places_changed;
+        let pointer = self.pointer(key)?;
+        if pointer.tested == changed
+            && pointer.under.is_none_or(|id| self.contains(id))
+        {
+            return pointer.under;
+        }
+        let (window, point) = (pointer.window, pointer.point);
+        let state = &self.windows[window];
+        let under = self.hit_window(window, point).or_else(|| {
+            Rect::from_origin_size(Point::ZERO, state.size)
+                .contains(point)
+                .then_some(state.content)
+        });
+        let pointer = self.pointer_mut(key)?;
+        pointer.under = under;
+        pointer.tested = changed;
+        under
+    }
+
+    /// Where pointer `key`'s events go: the node that captured it, or the
+    /// one under it.
+    fn aim(&mut self, key: PointerKey) -> Option<NodeId> {
+        let captured = self.pointer(key)?.captured;
+        captured.or_else(|| self.under(key))
+    }
+
+    fn pointer_input(
+        &mut self,
+        window: usize,
+        event: &PointerEvent,
+    ) -> (Option<NodeId>, Reply) {
+        let payload = Payload::Pointer(event);
+        match event {
+            // The move that follows says where it is.
+            PointerEvent::Enter(_) => (None, Reply::default()),
+            PointerEvent::Leave(info) => {
+                let key = key_of(info);
+                // While captured it is still over the node that has it;
+                // moves, or the release, say where it goes.
+                if let Some(pointer) = self.pointer(key)
+                    && pointer.captured.is_none()
+                {
+                    let down = pointer.down;
+                    self.set_hover(key, None);
+                    // What it pressed stays so until the release, which
+                    // still arrives.
+                    if !down {
+                        self.forget_pointer(key);
+                    }
+                }
+                (None, Reply::default())
+            }
+            PointerEvent::Cancel(info) => {
+                let key = key_of(info);
+                let target = self.aim(key);
+                self.cancel_pointer(key);
+                self.set_hover(key, None);
+                self.forget_pointer(key);
+                (target, Reply::default())
+            }
+            PointerEvent::Move(update) => {
+                let key = self.locate(
+                    window,
+                    &update.pointer,
+                    &update.current,
+                );
+                self.hover_again(key);
+                let target = self.aim(key);
+                let target = target.and_then(|id| self.enabled(id));
+                (target, self.send_pointer(key, target, payload))
+            }
+            PointerEvent::Scroll(scroll) => {
+                let key = self.locate(
+                    window,
+                    &scroll.pointer,
+                    &scroll.state,
+                );
+                // To what is under the pointer even while captured, as
+                // the W3C's wheel events, which capture leaves alone.
+                let target = self.under(key);
+                let target = target.and_then(|id| self.enabled(id));
+                (target, self.send_pointer(key, target, payload))
+            }
+            PointerEvent::Gesture(gesture) => {
+                let key = self.locate(
+                    window,
+                    &gesture.pointer,
+                    &gesture.state,
+                );
+                let target = self.under(key);
+                let target = target.and_then(|id| self.enabled(id));
+                (target, self.send_pointer(key, target, payload))
+            }
+            PointerEvent::Down(press) => {
+                let key =
+                    self.locate(window, &press.pointer, &press.state);
+                let primary = is_primary(press.button, press.pointer);
+                self.press(window, key, primary, payload)
+            }
+            PointerEvent::Up(release) => {
+                let key = self.locate(
+                    window,
+                    &release.pointer,
+                    &release.state,
+                );
+                let primary =
+                    is_primary(release.button, release.pointer);
+                let last = release.state.buttons.is_empty();
+                self.release(key, primary, last, payload)
+            }
+        }
+    }
+
+    fn press(
+        &mut self,
+        window: usize,
+        key: PointerKey,
+        primary: bool,
+        payload: Payload<'_>,
+    ) -> (Option<NodeId>, Reply) {
+        self.input.keyboard = false;
+        self.hover_again(key);
+        let target = self.aim(key);
+        let target = target.and_then(|id| self.enabled(id));
+        self.windows[window].navigate_from = target;
+        let touch = key.1 == PointerType::Touch;
+        if let Some(pointer) = self.pointer_mut(key) {
+            pointer.down = true;
+            // As the W3C's: a touch belongs to what it started on.
+            if touch && pointer.captured.is_none() {
+                pointer.captured = target;
+                pointer.implicit = true;
+            }
+        }
+        if primary {
+            self.set_pressed(key, target);
+        }
+        let reply = self.send_pointer(key, target, payload);
+        if !reply.default_prevented {
+            let mut at = target.filter(|&id| self.contains(id));
+            while let Some(id) = at {
+                if self.focus_allowed(id) {
+                    break;
+                }
+                at = self.event_parent(id);
+            }
+            self.set_focus(window, at, false);
+        }
+        (target, reply)
+    }
+
+    fn release(
+        &mut self,
+        key: PointerKey,
+        primary: bool,
+        last: bool,
+        payload: Payload<'_>,
+    ) -> (Option<NodeId>, Reply) {
+        let aimed = self.aim(key);
+        // A finger that slid off what it pressed doesn't click it,
+        // though the touch is still its own.
+        let end = if self.pointer(key).is_some_and(|p| p.implicit) {
+            self.under(key)
+        } else {
+            aimed
+        };
+        let target = aimed.and_then(|id| self.enabled(id));
+        let reply = self.send_pointer(key, target, payload);
+        let mut clicked = None;
+        if primary {
+            let pressed = self.pointer(key).and_then(|p| p.pressed);
+            self.set_pressed(key, None);
+            // As the W3C's: what both the press and the release were in.
+            clicked = pressed;
+            while let Some(id) = clicked
+                && !self.is_below(end, id)
+            {
+                clicked = self.event_parent(id);
+            }
+        }
+        if last && let Some(pointer) = self.pointer_mut(key) {
+            pointer.down = false;
+            pointer.captured = None;
+            pointer.implicit = false;
+        }
+        let clicked = clicked.and_then(|id| self.enabled(id));
+        self.send_pointer(key, clicked, Payload::Click);
+        if key.1 == PointerType::Touch {
+            self.forget_pointer(key);
+        } else {
+            self.hover_again(key);
+        }
+        (target, reply)
+    }
+
+    /// Takes the pointer from what has it or is pressed by it, telling it
+    /// with a [`Cancel`](PointerEvent::Cancel).
+    pub(super) fn cancel_pointer(&mut self, key: PointerKey) {
+        let Some(pointer) = self.pointer_mut(key) else {
+            return;
+        };
+        pointer.down = false;
+        pointer.implicit = false;
+        let captured = pointer.captured.take();
+        let target = captured.or(pointer.pressed);
+        let cancel = PointerEvent::Cancel(pointer.info);
+        self.set_pressed(key, None);
+        let target = target.filter(|&id| self.contains(id));
+        self.send_pointer(key, target, Payload::Pointer(&cancel));
+    }
+
+    fn forget_pointer(&mut self, key: PointerKey) {
+        self.input.pointers.retain(|p| key_of(&p.info) != key);
+    }
+
+    fn change_capture(
+        &mut self,
+        key: PointerKey,
+        request: CaptureRequest,
+    ) {
+        let Some(pointer) = self.pointer_mut(key) else {
+            return;
+        };
+        match request {
+            CaptureRequest::Take(id) => {
+                if !pointer.down {
+                    return;
+                }
+                pointer.implicit = false;
+                let before = pointer.captured.replace(id);
+                if let Some(before) = before
+                    && before != id
+                {
+                    let cancel = PointerEvent::Cancel(pointer.info);
+                    self.send_pointer(
+                        key,
+                        Some(before),
+                        Payload::Pointer(&cancel),
+                    );
+                }
+            }
+            CaptureRequest::Release(id) => {
+                if pointer.captured != Some(id) {
+                    return;
+                }
+                pointer.captured = None;
+                pointer.implicit = false;
+            }
+        }
+        self.hover_again(key);
+    }
+
+    /// Brings what pointer `key` hovers up to date. A touch hovers
+    /// nothing.
+    pub(super) fn hover_again(&mut self, key: PointerKey) {
+        if key.1 != PointerType::Touch {
+            let over = self.aim(key);
+            self.set_hover(key, over);
+        }
+    }
+
+    /// Makes `over` the deepest node pointer `key` hovers, and tells each
+    /// node it left and entered.
+    fn set_hover(&mut self, key: PointerKey, over: Option<NodeId>) {
+        let Some(pointer) = self.pointer_mut(key) else {
+            return;
+        };
+        let before = std::mem::replace(&mut pointer.hover, over);
+        if before == over {
+            return;
+        }
+        let info = pointer.info;
+        self.set_state(Flags::HOVER, before, over);
+        // Children leave before their parents, and enter after them, as
+        // the W3C's.
+        let mut left = Vec::new();
+        self.list_below(before, over, &mut left);
+        let mut entered = Vec::new();
+        self.list_below(over, before, &mut entered);
+        for (nodes, event) in [
+            (left, PointerEvent::Leave(info)),
+            (
+                entered.into_iter().rev().collect(),
+                PointerEvent::Enter(info),
+            ),
+        ] {
+            for target in nodes {
+                if self.enabled(target) != Some(target) {
+                    continue;
+                }
+                let point = self.pointer(key).map(|p| p.point);
+                self.dispatch_alone(&Delivery {
+                    target,
+                    payload: Payload::Pointer(&event),
+                    pointer: Some(key),
+                    point,
+                });
+            }
+        }
+    }
+
+    /// Lists `from` and its ancestors up to the first `other` is in.
+    fn list_below(
+        &self,
+        from: Option<NodeId>,
+        other: Option<NodeId>,
+        out: &mut Vec<NodeId>,
+    ) {
+        let mut at = from;
+        while let Some(id) = at
+            && !self.is_below(other, id)
+        {
+            out.push(id);
+            at = self.event_parent(id);
+        }
+    }
+
+    fn set_pressed(&mut self, key: PointerKey, id: Option<NodeId>) {
+        let Some(pointer) = self.pointer_mut(key) else {
+            return;
+        };
+        let before = std::mem::replace(&mut pointer.pressed, id);
+        self.set_state(Flags::ACTIVE, before, id);
+    }
+
+    /// Makes `id`, if any, the focused node Space is held on.
+    pub(super) fn arm(&mut self, id: Option<NodeId>) {
+        let before = std::mem::replace(&mut self.input.armed, id);
+        self.set_state(Flags::ACTIVE, before, id);
+    }
+
+    /// Moves a state bit from `before` and its ancestors to `after` and
+    /// its, touching only the nodes that differ, and leaving those
+    /// another pointer keeps in that state. What holds it is updated
+    /// before this is called.
+    ///
+    /// Nothing is marked dirty: only a node whose style depends on the
+    /// state will need work, and styles can't yet.
+    fn set_state(
+        &self,
+        flag: Flags,
+        before: Option<NodeId>,
+        after: Option<NodeId>,
+    ) {
+        let mut at = after;
+        while let Some(id) = at
+            && let Some(node) = self.nodes.get(id.0)
+            && !node.insert_flags(flag).contains(flag)
+        {
+            at = self.event_parent(id);
+        }
+        let mut at = before;
+        while let Some(id) = at
+            && let Some(node) = self.nodes.get(id.0)
+            && !self.holds_state(flag, id)
+        {
+            node.remove_flags(flag);
+            at = self.event_parent(id);
+        }
+    }
+
+    /// Whether a pointer, or the Space key, keeps `id` in a state.
+    fn holds_state(&self, flag: Flags, id: NodeId) -> bool {
+        let hover = flag == Flags::HOVER;
+        self.input.pointers.iter().any(|p| {
+            self.is_below(if hover { p.hover } else { p.pressed }, id)
+        }) || (!hover && self.is_below(self.input.armed, id))
+    }
+
+    // Drags.
+
+    fn drag_input(
+        &mut self,
+        window: usize,
+        event: &DragEvent,
+    ) -> (Option<NodeId>, Reply) {
+        let over = match event.kind {
+            DragKind::Leave => None,
+            DragKind::Enter | DragKind::Over | DragKind::Drop => self
+                .hit_window(window, event.position)
+                .and_then(|id| self.enabled(id)),
+        };
+        let before = self
+            .input
+            .dragged
+            .as_ref()
+            .and_then(|dragged| dragged.over);
+        if before != over {
+            self.send_drag(before, DragKind::Leave, event);
+            self.send_drag(over, DragKind::Enter, event);
+        }
+        let reply = self.send_drag(over, DragKind::Over, event);
+        self.input.dragged = Some(Dragged {
+            over: over.filter(|&id| self.contains(id)),
+            accepted: reply.drop_accepted,
+        });
+        match event.kind {
+            DragKind::Enter | DragKind::Over => {}
+            DragKind::Leave => self.input.dragged = None,
+            DragKind::Drop => {
+                if let Some(dragged) = self.input.dragged.take() {
+                    let kind = if dragged.accepted {
+                        DragKind::Drop
+                    } else {
+                        DragKind::Leave
+                    };
+                    self.send_drag(dragged.over, kind, event);
+                }
+            }
+        }
+        (over, reply)
+    }
+
+    fn send_drag(
+        &mut self,
+        target: Option<NodeId>,
+        kind: DragKind,
+        event: &DragEvent,
+    ) -> Reply {
+        let Some(target) = target.filter(|&id| self.contains(id))
+        else {
+            return Reply::default();
+        };
+        let event = DragEvent {
+            kind,
+            ..event.clone()
+        };
+        self.dispatch(&Delivery {
+            target,
+            payload: Payload::Drag(&event),
+            pointer: None,
+            point: Some(event.position),
+        })
+    }
+
+    // Keeping up with the tree.
+
+    /// Brings hover up to date with where the frame just put things, and
+    /// takes the pointer and focus from what was hidden. Does nothing if
+    /// no place changed since the last time.
+    pub(super) fn settle_input(&mut self) {
+        if self.input.settled == self.places_changed {
+            return;
+        }
+        self.input.settled = self.places_changed;
+        self.drop_unreachable();
+        let keys: Vec<PointerKey> = self
+            .input
+            .pointers
+            .iter()
+            .map(|p| key_of(&p.info))
+            .collect();
+        for key in keys {
+            self.hover_again(key);
+        }
+    }
+
+    /// Takes the pointer and focus from nodes that were hidden or
+    /// disabled.
+    fn drop_unreachable(&mut self) {
+        for window in 0..self.windows.len() {
+            if let Some(id) = self.windows[window].focus
+                && !self.reachable(id)
+            {
+                self.set_focus(window, None, false);
+            }
+        }
+        let lost: Vec<PointerKey> = self
+            .input
+            .pointers
+            .iter()
+            .filter(|p| {
+                p.captured
+                    .or(p.pressed)
+                    .is_some_and(|id| !self.reachable(id))
+            })
+            .map(|p| key_of(&p.info))
+            .collect();
+        for key in lost {
+            self.cancel_pointer(key);
+        }
+    }
+
+    /// Lets go of `top` and what is in it, about to leave its parent, so
+    /// nothing kept names a node that went, and no ancestor left behind
+    /// keeps a state for one. A subtree only `moving` keeps the pointer
+    /// and focus; hover follows in the next frame.
+    pub(super) fn let_go(&mut self, top: NodeId, moving: bool) {
+        let parent = self.parent(top);
+        for at in 0..self.input.pointers.len() {
+            let pointer = &self.input.pointers[at];
+            let (hover, pressed, captured) =
+                (pointer.hover, pointer.pressed, pointer.captured);
+            if self.is_below(hover, top) {
+                self.input.pointers[at].hover = parent;
+                self.set_state(Flags::HOVER, hover, parent);
+            }
+            if self.is_below(pressed, top) {
+                self.input.pointers[at].pressed = None;
+                self.set_state(Flags::ACTIVE, pressed, None);
+            }
+            if !moving && self.is_below(captured, top) {
+                self.input.pointers[at].captured = None;
+            }
+            self.input.pointers[at].tested = 0;
+        }
+        if self.is_below(self.input.armed, top) {
+            self.arm(None);
+        }
+        if let Some(dragged) = &self.input.dragged
+            && self.is_below(dragged.over, top)
+        {
+            self.input.dragged = None;
+        }
+        for at in 0..self.windows.len() {
+            if moving {
+                break;
+            }
+            if self.is_below(self.windows[at].focus, top) {
+                self.windows[at].focus = None;
+            }
+            if self.is_below(self.windows[at].navigate_from, top) {
+                self.windows[at].navigate_from = parent;
+            }
+        }
+    }
+
+    /// Hands focus over to the window the moved `top` is in now, if it
+    /// left the one that had it.
+    pub(super) fn follow_focus(&mut self, top: NodeId) {
+        let Some(from) = self
+            .windows
+            .iter()
+            .position(|w| self.is_below(w.focus, top))
+        else {
+            return;
+        };
+        let Some(to) = self.window_of(top) else {
+            return;
+        };
+        if from != to {
+            let focus = self.windows[from].focus.take();
+            self.set_focus(to, None, false);
+            self.windows[to].focus = focus;
+            self.windows[to].navigate_from = focus;
+        }
+    }
+}
+
+/// Whether a press is one that clicks: the primary button's, or a touch,
+/// which adapters give no button.
+fn is_primary(
+    button: Option<PointerButton>,
+    info: PointerInfo,
+) -> bool {
+    match button {
+        Some(button) => button == PointerButton::Primary,
+        None => info.pointer_type == PointerType::Touch,
+    }
+}

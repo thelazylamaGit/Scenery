@@ -1,19 +1,28 @@
 //! `scenery_ui`'s frame: building a tree, a frame with no changes, the
 //! changes a player and an editor make (a label's text, a colour, a
-//! playing movie, a new window size), and painting the window. Needs no
-//! window or GPU.
+//! playing movie, a new window size), painting the window, finding the
+//! node under a point, and moving the pointer. Needs no window or GPU.
 //!
 //! The tree is about the editor's size: a movie above a list of 100
 //! rows, each a flex row of a label, a coloured swatch, a value and a
-//! growing spacer, 503 nodes in all.
+//! growing spacer, 503 nodes in all. Hit testing also has its worst case:
+//! one parent with 10,000 children.
 use std::hint::black_box;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
-use kurbo::Size;
+use kurbo::{Point, Size};
 use peniko::Color;
 use scenery_render::DisplayList;
-use scenery_ui::style::{Dimension, Display, Edges, FlexDirection};
-use scenery_ui::{Flags, NodeId, Ui, WindowId, movie, text, view};
+use scenery_ui::style::{
+    Dimension, Display, Edges, FlexDirection, FlexWrap,
+};
+use scenery_ui::ui_events::pointer::{
+    PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
+    PointerUpdate,
+};
+use scenery_ui::{
+    Flags, Input, NodeId, Ui, WindowId, movie, text, view,
+};
 
 const ROWS: usize = 100;
 
@@ -155,9 +164,114 @@ fn paint((editor, mut list): (Editor, DisplayList)) -> DisplayList {
     black_box(list)
 }
 
+/// The middle of `id`.
+fn middle(editor: &Editor, id: NodeId) -> Point {
+    editor.ui.rect(id).unwrap().center()
+}
+
+// The node under a point: a value label, 3 levels down.
+#[library_benchmark]
+#[bench::value(setup = framed)]
+fn hit_editor(editor: Editor) -> Editor {
+    let point = middle(&editor, editor.value);
+    let hit = editor.ui.hit_test(editor.window, point);
+    assert_eq!(black_box(hit), Some(editor.value));
+    editor
+}
+
+/// A window of 10,000 boxes in one parent, and the first of them.
+fn wide() -> Editor {
+    let mut ui = Ui::new();
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
+    let root = ui.content(window);
+    let dot = || {
+        view().style(|s| {
+            s.width = Dimension::Px(8.0);
+            s.height = Dimension::Px(8.0);
+        })
+    };
+    let field = ui
+        .mount(
+            root,
+            view()
+                .style(|s| {
+                    s.display = Display::Flex;
+                    s.flex_wrap = FlexWrap::Wrap;
+                })
+                .children((0..10_000).map(|_| dot())),
+        )
+        .unwrap();
+    ui.frame();
+    let first = ui.children(field).next().unwrap();
+    Editor {
+        ui: Box::new(ui),
+        window,
+        screen: field,
+        value: first,
+        swatch: first,
+    }
+}
+
+// The first of 10,000 children: the last to be looked at.
+#[library_benchmark]
+#[bench::first(setup = wide)]
+fn hit_wide(editor: Editor) -> Editor {
+    let point = middle(&editor, editor.value);
+    let hit = editor.ui.hit_test(editor.window, point);
+    assert_eq!(black_box(hit), Some(editor.value));
+    editor
+}
+
+fn pointer_at(point: Point) -> Input {
+    let mut current = PointerState::default();
+    current.position.x = point.x;
+    current.position.y = point.y;
+    Input::Pointer(PointerEvent::Move(PointerUpdate {
+        pointer: PointerInfo {
+            pointer_id: Some(PointerId::PRIMARY),
+            persistent_device_id: None,
+            pointer_type: PointerType::Mouse,
+        },
+        current,
+        coalesced: Vec::new(),
+        predicted: Vec::new(),
+    }))
+}
+
+/// The pointer over the first row's swatch, and its next position.
+fn hovering(next: impl Fn(&Editor) -> Point) -> (Editor, Input) {
+    let mut editor = framed();
+    let at = pointer_at(middle(&editor, editor.swatch));
+    editor.ui.input(editor.window, &at);
+    editor.ui.frame();
+    let next = pointer_at(next(&editor));
+    (editor, next)
+}
+
+fn within() -> (Editor, Input) {
+    hovering(|e| middle(e, e.swatch) + (1.0, 1.0))
+}
+
+fn across() -> (Editor, Input) {
+    hovering(|e| middle(e, e.value))
+}
+
+// The pointer moving inside one node, and from one to its sibling, with
+// the frame after it.
+#[library_benchmark]
+#[bench::within(setup = within)]
+#[bench::across(setup = across)]
+fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
+    editor.ui.input(editor.window, &input);
+    editor.ui.frame();
+    black_box(editor)
+}
+
 library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
-        colour_frame, resize_frame, paint
+        colour_frame, resize_frame, paint, hit_editor, hit_wide,
+        pointer_move
 );
 main!(library_benchmark_groups = ui);

@@ -1,0 +1,281 @@
+//! The keyboard, and which node has its focus.
+
+use kurbo::Rect;
+use ui_events::keyboard::{
+    Key, KeyState, KeyboardEvent, Modifiers, NamedKey,
+};
+
+use super::input::{Delivery, PointerKey, Reply, key_of};
+use super::{Ui, WindowId};
+use crate::event::{FocusEvent, Payload};
+use crate::flags::Flags;
+use crate::node::{Kind, NodeId};
+
+impl Ui {
+    pub(super) fn key_input(
+        &mut self,
+        window: usize,
+        event: &KeyboardEvent,
+    ) -> (Option<NodeId>, Reply) {
+        self.input.modifiers = event.modifiers;
+        let down = event.state == KeyState::Down;
+        if down && !is_modifier(&event.key) {
+            self.input.keyboard = true;
+        }
+        let state = &self.windows[window];
+        let target = state.focus.unwrap_or(state.content);
+        let target = self.enabled(target);
+        let reply = self.send_to(target, Payload::Key(event));
+        let chorded = event.modifiers.intersects(
+            Modifiers::CONTROL | Modifiers::ALT | Modifiers::META,
+        );
+        let space = event.key == Key::Character(" ".into());
+        if !down {
+            // Armed only if the press was left to us, so a shortcut that
+            // took Space doesn't click on its release.
+            if space && let Some(armed) = self.input.armed {
+                self.arm(None);
+                if !reply.default_prevented {
+                    self.send_to(Some(armed), Payload::Click);
+                }
+            }
+            return (target, reply);
+        }
+        if reply.default_prevented || chorded {
+            return (target, reply);
+        }
+        if event.key == Key::Named(NamedKey::Tab) {
+            let backwards =
+                event.modifiers.contains(Modifiers::SHIFT);
+            self.move_focus(window, backwards);
+        } else if !event.repeat
+            && let Some(focus) = self.windows[window].focus
+            && self.handlers[focus.slot()]
+                .as_ref()
+                .is_some_and(|h| h.clickable())
+        {
+            if space {
+                self.arm(Some(focus));
+            } else if event.key == Key::Named(NamedKey::Enter) {
+                self.send_to(Some(focus), Payload::Click);
+            }
+        }
+        (target, reply)
+    }
+
+    /// The node in `window` with keyboard focus, if any.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    #[must_use]
+    pub fn focused(&self, window: WindowId) -> Option<NodeId> {
+        self.window(window).focus
+    }
+
+    /// Gives `id` keyboard focus in its window, shown
+    /// ([`FOCUS_VISIBLE`](Flags::FOCUS_VISIBLE)) if the keyboard was used
+    /// last. Returns whether it can have it: it must be live and
+    /// [focusable](crate::View::focusable), and neither disabled nor
+    /// hidden.
+    pub fn focus(&mut self, id: NodeId) -> bool {
+        if !self.focus_allowed(id) {
+            return false;
+        }
+        let Some(window) = self.window_of(id) else {
+            return false;
+        };
+        self.set_focus(window, Some(id), self.input.keyboard);
+        true
+    }
+
+    /// Takes keyboard focus from whatever in `window` has it.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    pub fn blur(&mut self, window: WindowId) {
+        let window = self.window_index(window);
+        self.set_focus(window, None, false);
+    }
+
+    /// Where the focused widget's text caret is in `window`, in logical
+    /// pixels: for the host to place an input method's window by. `None`
+    /// if the focused node isn't editing text.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    #[must_use]
+    pub fn caret(&self, window: WindowId) -> Option<Rect> {
+        let id = self.window(window).focus?;
+        let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
+            return None;
+        };
+        let caret = self.widgets.get(key)?.caret()?;
+        Some(caret + self.places[id.slot()].rect.origin().to_vec2())
+    }
+
+    pub(super) fn focus_allowed(&self, id: NodeId) -> bool {
+        self.flags(id).is_some_and(|f| f.contains(Flags::FOCUSABLE))
+            && self.reachable(id)
+    }
+
+    pub(super) fn set_focus(
+        &mut self,
+        window: usize,
+        id: Option<NodeId>,
+        visible: bool,
+    ) {
+        let before =
+            std::mem::replace(&mut self.windows[window].focus, id);
+        if before == id {
+            if let Some(id) = id {
+                self.show_focus(id, visible);
+            }
+            return;
+        }
+        if self.input.armed.is_some() && self.input.armed == before {
+            self.arm(None);
+        }
+        if let Some(before) = before
+            && let Some(node) = self.nodes.get(before.0)
+        {
+            node.remove_flags(Flags::FOCUS | Flags::FOCUS_VISIBLE);
+            self.send_focus(before, FocusEvent::Lost);
+        }
+        // A handler of the loss may have moved focus on.
+        if let Some(id) = id
+            && self.windows[window].focus == Some(id)
+            && let Some(node) = self.nodes.get(id.0)
+        {
+            node.insert_flags(Flags::FOCUS);
+            self.windows[window].navigate_from = Some(id);
+            self.show_focus(id, visible);
+            self.send_focus(id, FocusEvent::Gained { visible });
+        }
+    }
+
+    fn show_focus(&self, id: NodeId, visible: bool) {
+        if let Some(node) = self.nodes.get(id.0) {
+            if visible {
+                node.insert_flags(Flags::FOCUS_VISIBLE);
+            } else {
+                node.remove_flags(Flags::FOCUS_VISIBLE);
+            }
+        }
+    }
+
+    fn send_focus(&mut self, target: NodeId, event: FocusEvent) {
+        self.dispatch_alone(&Delivery {
+            target,
+            payload: Payload::Focus(event),
+            pointer: None,
+            point: None,
+        });
+    }
+
+    /// Moves focus to the next focusable node in the tree's order, or the
+    /// one before, round from the last to the first: within the nearest
+    /// [focus scope](crate::View::focus_scope), or the whole window, its
+    /// content before its overlay. With nothing focused it starts from
+    /// what was last pressed or focused, as browsers do.
+    fn move_focus(&mut self, window: usize, backwards: bool) {
+        let state = &self.windows[window];
+        let from =
+            state.navigate_from.filter(|&id| self.contains(id));
+        let mut scope = from;
+        while let Some(id) = scope
+            && !self
+                .flags(id)
+                .is_some_and(|f| f.contains(Flags::FOCUS_SCOPE))
+        {
+            scope = self.parent(id);
+        }
+        let tops = match scope {
+            Some(scope) => [Some(scope), None],
+            None => [Some(state.content), Some(state.overlay)],
+        };
+        // Whether `from` itself takes part, and how many come before it.
+        let (mut start, mut at_start) = (0, false);
+        let mut order = Vec::new();
+        for id in tops
+            .into_iter()
+            .flatten()
+            .flat_map(|t| self.descendants(t))
+        {
+            let focusable = self.focus_allowed(id);
+            if Some(id) == from {
+                start = order.len();
+                at_start = focusable;
+            }
+            if focusable {
+                order.push(id);
+            }
+        }
+        if order.is_empty() {
+            return;
+        }
+        let count = order.len();
+        let next = if backwards {
+            (start + count - 1) % count
+        } else {
+            (start + usize::from(at_start)) % count
+        };
+        self.set_focus(window, Some(order[next]), true);
+    }
+
+    pub(super) fn window_focus_input(
+        &mut self,
+        window: usize,
+        gained: bool,
+    ) {
+        if !gained {
+            self.arm(None);
+            // Their releases may go to another window.
+            let held: Vec<PointerKey> = self
+                .input
+                .pointers
+                .iter()
+                .filter(|p| p.window == window && p.down)
+                .map(|p| key_of(&p.info))
+                .collect();
+            for key in held {
+                self.cancel_pointer(key);
+                self.hover_again(key);
+            }
+        }
+        // The focused node keeps its place, to have focus again when the
+        // window does.
+        if let Some(id) = self.windows[window].focus {
+            let visible = self
+                .flags(id)
+                .is_some_and(|f| f.contains(Flags::FOCUS_VISIBLE));
+            self.send_focus(
+                id,
+                if gained {
+                    FocusEvent::Gained { visible }
+                } else {
+                    FocusEvent::Lost
+                },
+            );
+        }
+    }
+}
+
+/// Whether `key` only modifies others: pressing one isn't yet using the
+/// keyboard to get around.
+fn is_modifier(key: &Key) -> bool {
+    matches!(
+        key,
+        Key::Named(
+            NamedKey::Alt
+                | NamedKey::AltGraph
+                | NamedKey::CapsLock
+                | NamedKey::Control
+                | NamedKey::Fn
+                | NamedKey::Meta
+                | NamedKey::Shift
+        )
+    )
+}

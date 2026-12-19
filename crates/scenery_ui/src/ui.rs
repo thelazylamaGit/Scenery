@@ -9,7 +9,8 @@ use scenery_render::DisplayList;
 use scenery_text::FontSystem;
 
 use crate::arena::Arena;
-use crate::element::{Element, ElementKind, IntoNode};
+use crate::element::{Base, Element, ElementKind, IntoNode};
+use crate::event::Handlers;
 use crate::flags::Flags;
 use crate::layout::LayoutState;
 use crate::node::{Kind, Node, NodeId, NodeKind};
@@ -19,7 +20,12 @@ use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
 use crate::widget::Widget;
 
+mod focus;
 mod frame;
+mod hit;
+mod input;
+
+pub(crate) use hit::EMPTY;
 
 /// A user interface: every node of every window, in one arena, linked into
 /// trees.
@@ -34,7 +40,8 @@ mod frame;
 /// work changes since the last frame need: layout, placing nodes in
 /// their windows, recording what changed nodes draw, and working out
 /// each window's [`damage`](Self::damage). [`paint`](Self::paint) then
-/// draws a window.
+/// draws a window, and [`input`](Self::input) sends its events to the
+/// nodes in it.
 pub struct Ui {
     nodes: Arena<Node>,
     texts: Arena<TextData>,
@@ -50,10 +57,19 @@ pub struct Ui {
     /// What each node draws, in its own space, by slot; `None` for nodes
     /// that draw nothing.
     recordings: Vec<Option<Box<DisplayList>>>,
+    /// What each node does about events, by slot.
+    handlers: Vec<Option<Box<Handlers>>>,
+    /// Areas widgets asked to be drawn again, in their own space.
+    partial: Vec<(NodeId, Rect)>,
+    /// Pointers, focus and what they are over.
+    input: input::InputState,
+    /// Counts the frames in which any node moved, appeared or went, so a
+    /// pointer that stayed still is tested again only then. Never zero.
+    places_changed: u32,
     fonts: FontSystem,
     /// The fonts' revision when text was last measured.
     font_revision: u64,
-    /// Counts frames, to compose each subtree once a frame.
+    /// Counts runs of the passes, to compose each subtree once in each.
     pass: u32,
     /// Reused by removals, which list a subtree before taking it out.
     scratch: Vec<NodeId>,
@@ -77,6 +93,10 @@ struct Window {
     /// What changed since, outside the passes (a new size), for the next
     /// frame's damage.
     pending: Damage,
+    /// The node with keyboard focus.
+    focus: Option<NodeId>,
+    /// Where Tab moves on from: what was last focused or pressed.
+    navigate_from: Option<NodeId>,
 }
 
 /// Why a change to a [`Ui`]'s trees was refused. A refused change changes
@@ -133,6 +153,10 @@ impl Ui {
             layout: LayoutState::default(),
             places: Vec::new(),
             recordings: Vec::new(),
+            handlers: Vec::new(),
+            partial: Vec::new(),
+            input: input::InputState::default(),
+            places_changed: 1,
             font_revision: fonts.revision(),
             fonts,
             pass: 0,
@@ -154,6 +178,8 @@ impl Ui {
             scale: 1.0,
             damage: Damage::default(),
             pending: Damage::default(),
+            focus: None,
+            navigate_from: None,
         });
         WindowId(content)
     }
@@ -175,6 +201,7 @@ impl Ui {
             self.styles.resize(slot + 1, self.store.initial());
             self.places.resize_with(slot + 1, Place::default);
             self.recordings.resize_with(slot + 1, || None);
+            self.handlers.resize_with(slot + 1, || None);
         }
         let style = self.store.intern(style);
         self.styles[slot] = style;
@@ -187,18 +214,20 @@ impl Ui {
         self.layout.reset(slot, style);
     }
 
-    fn window(&self, window: WindowId) -> &Window {
+    fn window_index(&self, window: WindowId) -> usize {
         self.windows
             .iter()
-            .find(|w| w.content == window.0)
+            .position(|w| w.content == window.0)
             .expect("the window is from this Ui")
     }
 
+    fn window(&self, window: WindowId) -> &Window {
+        &self.windows[self.window_index(window)]
+    }
+
     fn window_mut(&mut self, window: WindowId) -> &mut Window {
-        self.windows
-            .iter_mut()
-            .find(|w| w.content == window.0)
-            .expect("the window is from this Ui")
+        let index = self.window_index(window);
+        &mut self.windows[index]
     }
 
     /// Sets `window`'s drawing area: `size` in logical pixels, drawn at
@@ -351,11 +380,7 @@ impl Ui {
     /// If `window` is from another `Ui`.
     #[must_use]
     pub fn overlay(&self, window: WindowId) -> NodeId {
-        self.windows
-            .iter()
-            .find(|w| w.content == window.0)
-            .expect("the window is from this Ui")
-            .overlay
+        self.window(window).overlay
     }
 
     /// Every root in paint order: each window's content, then its overlay.
@@ -545,22 +570,7 @@ impl Ui {
     /// Sets `flags` on `id` and [`DIRTY_BELOW`](Flags::DIRTY_BELOW) on its
     /// ancestors, stopping at one that already has it.
     fn mark(&self, id: NodeId, flags: Flags) {
-        let Some(node) = self.nodes.get(id.0) else {
-            return;
-        };
-        node.insert_flags(flags);
-        let mut parent = node.parent;
-        while let Some(id) = parent {
-            let node =
-                self.nodes.get(id.0).expect("parents are live");
-            if node
-                .insert_flags(Flags::DIRTY_BELOW)
-                .contains(Flags::DIRTY_BELOW)
-            {
-                break;
-            }
-            parent = node.parent;
-        }
+        mark(&self.nodes, id, flags);
     }
 
     /// Makes the node `element` describes, and its children, as `parent`'s
@@ -587,7 +597,12 @@ impl Ui {
     fn build(&mut self, element: Element) -> NodeId {
         let Element {
             kind,
-            style,
+            base:
+                Base {
+                    style,
+                    handlers,
+                    flags: state,
+                },
             children,
         } = element;
         let kind = match kind {
@@ -605,8 +620,12 @@ impl Ui {
         } else {
             Flags::DIRTY | Flags::DIRTY_BELOW
         };
-        let id = NodeId(self.nodes.insert(Node::new(kind, flags)));
+        let node = Node::new(kind, flags | state);
+        let id = NodeId(self.nodes.insert(node));
         self.reset_columns(id, &style);
+        if !handlers.is_empty() {
+            self.handlers[id.slot()] = Some(Box::new(handlers));
+        }
         for child in children {
             let child = self.build(child);
             self.link(id, child, None);
@@ -676,6 +695,7 @@ impl Ui {
             return Err(TreeError::Root);
         }
         let parent = node.parent;
+        self.let_go(id, false);
         self.unlink(id);
         let mut doomed = std::mem::take(&mut self.scratch);
         doomed.extend(self.descendants(id));
@@ -737,8 +757,10 @@ impl Ui {
         before: Option<NodeId>,
     ) {
         let old = self.node_mut(child).parent;
+        self.let_go(child, true);
         self.unlink(child);
         self.link(parent, child, before);
+        self.follow_focus(child);
         if let Some(old) = old {
             self.mark(old, CHILDREN_CHANGED);
         }
@@ -794,6 +816,26 @@ impl Ui {
             Some(next) => self.node_mut(next).prev_sibling = prev,
             None => self.node_mut(parent).last_child = prev,
         }
+    }
+}
+
+/// Sets `flags` on `id` and [`DIRTY_BELOW`](Flags::DIRTY_BELOW) on its
+/// ancestors, stopping at one that already has it.
+pub(crate) fn mark(nodes: &Arena<Node>, id: NodeId, flags: Flags) {
+    let Some(node) = nodes.get(id.0) else {
+        return;
+    };
+    node.insert_flags(flags);
+    let mut parent = node.parent;
+    while let Some(id) = parent {
+        let node = nodes.get(id.0).expect("parents are live");
+        if node
+            .insert_flags(Flags::DIRTY_BELOW)
+            .contains(Flags::DIRTY_BELOW)
+        {
+            break;
+        }
+        parent = node.parent;
     }
 }
 

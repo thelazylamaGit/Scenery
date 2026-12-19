@@ -1,6 +1,7 @@
 # Scenery UI
 
-**Status: designed (2026-12-18), not started.** `scenery_ui` is Scenery's
+**Status: designed 2026-12-18; steps 1 to 3 of the
+[MVP](#steps) are built (2026-12-20).** `scenery_ui` is Scenery's
 retained UI framework. Its first user is
 [`scenery_player`](../crates/scenery_player/README.md), which grows the
 features of [`zgui_editor`](../crates/zgui_editor/README.md) on it; the
@@ -22,8 +23,8 @@ Goals, in order:
 5. **Accessible by construction:** every node has a role and a label from
    the start.
 
-API in this document is **proposed**: none of it exists yet, and names
-change as it is built.
+API in this document is **proposed** except where a step is described
+"as built": names change as it is built.
 
 ## Survey
 
@@ -127,8 +128,9 @@ version, shape how we read them:
   primary pointer, which is also the mouse's. The `Ui` tells pointers
   apart by ID and type together. Still so on main.
 
-It translates no IME, focus or file-drop events; the player converts
-those itself. Upstream's main adds IME events (`ui_events::text`), so our
+It translates no IME, focus or file-drop events. The player converts
+focus itself; IME and file drops wait for a widget that takes them.
+Upstream's main adds IME events (`ui_events::text`), so our
 text events keep its names, to be replaced by its types once released.
 
 | Feature | Default | What it adds |
@@ -555,12 +557,16 @@ nodes scattered over the heap, and cycles through callbacks that leak.
 - **Contexts.** A widget method gets `&mut self` and a context allowing
   only what its pass may do (Masonry's design); it never reaches the rest
   of the tree directly.
-- **Take, call, put back.** A custom widget's box or a handler's closure
-  is moved out of its slot, called with the context, and returned: a
-  move, not an allocation.
-- **Queue, then apply.** Handlers record structural changes (insert,
-  remove, focus) as commands applied after dispatch (zgui's
-  `EventSink`), which also fixes the order they take effect in.
+- **Called in place.** A custom widget or a handler's closure is called
+  where it is stored, as its context borrows other fields of the `Ui`,
+  never the widgets or handlers.
+- **Defer, then apply.** The tree doesn't change while an event travels.
+  A handler changes it with `EventCx::defer`, which runs a closure with
+  the whole `Ui` after dispatch, as Masonry's `mutate_later` and gpui's
+  `defer` do: one method instead of a queued copy of each of `Ui`'s.
+  It costs an allocation per deferred change, and nothing otherwise.
+  Signals (step 5) make it rare: a handler sets one, and the nodes that
+  read it update.
 - **Flags in `Cell`s.** Dirty and state bits are `Cell`s of `Copy` data
   or atomics (zgui's cell discipline): no run-time borrow checks, and safe
   to read from worker threads.
@@ -793,7 +799,8 @@ is measured (below) before the next.
   reworked); per-node recordings, frame assembly, damage; the `Movie`
   node. The player hosts a `Ui` and shows the movie through it, with its
   current controls unchanged.
-- [ ] 3. **Input** (1,000–1,500): `ui-events` in, hit testing with bounds
+- [x] 3. **Input** (1,000–1,500; done 2026-12-20, about 4,100
+  lines with tests, the player and benchmarks; [below](#step-3-as-built)): `ui-events` in, hit testing with bounds
   pruning, bubbling, capture, interaction state, focus and tab order,
   key handlers; the player converts winit events with `ui-events-winit`.
 - [ ] 4. **Styles** (1,500–2,500): the property table and `Style`
@@ -863,6 +870,28 @@ lets the passes borrow both. Both are fixed costs, a fraction of a
 microsecond; what keeps an idle player cheap is not waking at all
 (step 8).
 
+Step 3 (2026-12-20) changed the same cases, and added its own. These are
+the budgets now:
+
+| Case | Step 2 | Step 3 |
+| --- | --- | --- |
+| Idle frame | 876 | 1,054 |
+| Playing movie | 1,352 | 1,628 |
+| A swatch's colour | 17,225 | 16,871 |
+| A value's text | 90,888 | 90,644 |
+| A new window size | 2,398,492 | 2,472,402 |
+| Assembling the window | 727,595 | 729,116 |
+| Building the tree and its first frame | 30,534,624 | 30,802,347 |
+| Hit testing a value label, 503 nodes | | 7,090 |
+| Hit testing the first of 10,000 siblings | | 580,900 |
+| The pointer moving inside a node, and a frame | | 9,514 |
+| The pointer moving to the node beside it, and a frame | | 11,749 |
+
+Hit bounds are most of the 3% on a resize, where every node moves. Hit
+testing is 58 instructions for each sibling looked at, so even 10,000 in
+one parent take a fraction of a millisecond; the spatial index isn't
+needed yet.
+
 Interning makes a resize 27% cheaper: the roots' styles, and every style
 with no percentage, carry cephal's `StylePlan`, so their lengths resolve
 once rather than on each question. A colour the tree hasn't used before
@@ -918,6 +947,54 @@ frames.
   box is its boundary, as a browser clips a `<video>`.
 - **Player:** its window is a `Ui`: a column of the movie over the space
   the current controls take.
+
+### Step 3 as built
+
+- **One way in:** `Ui::input(window, &Input)` takes pointer, key, text,
+  drag and window-focus events, and returns an `Outcome` (the target, and
+  whether the default was prevented). `Ui::needs_frame` says whether to
+  draw.
+- **Hit bounds** (`ui/hit.rs`): a subtree that moved gets its bounds from
+  the bottom up. Its ancestors grow in place. One that may shrink, as
+  what moved held up its edge, looks at its children once, after all
+  that moved have said so: 10,000 siblings moving cost one look, not
+  10,000. A random test checks them against bounds worked out from
+  scratch.
+- **Dispatch** (`ui/input.rs`): capture, target, bubble. At the target,
+  capture handlers run first, then the widget's own method, then the
+  rest. `Enter`, `Leave` and focus events go to their node alone.
+- **The overlay's events go on to the content root,** as the top layer's
+  do in a browser, so an open popover doesn't cut off the root's
+  shortcuts. Step 7 can route them through the popover's anchor.
+- **Hover** is checked again inside `frame`, after compose, when any node
+  moved. What its handlers change is done in the same frame, once: a
+  hover that moves what it hovers settles, and never asks for a frame.
+- **State bits mark nothing dirty:** step 4 marks a node when its style
+  depends on the state, and step 6 marks focus for accessibility.
+- **Capture** works while a button is down. Losing the pointer (to another
+  node, the window losing focus, being hidden or disabled) sends
+  `Cancel`. Leaving the window with a button down keeps the press until
+  its release, which still arrives. The wheel goes to what is under the pointer regardless, as
+  the W3C's. A touch is captured by what it started on, and clicks only
+  if it ends there.
+- **Focus** (`ui/focus.rs`) is kept per window, and goes with a subtree moved to another.
+  Tab goes from what was last focused or pressed, and stays in the nearest
+  `focus_scope`, the hook for step 7's focus traps.
+- **Enter and Space** click a focused node that has a click handler,
+  Enter when pressed and Space when released. A handler that prevents the
+  press prevents the click, so the root can take Space for playing even
+  with a button focused (`on_key_capture`). Once text can be edited,
+  such shortcuts must leave a focused editor's keys alone; that comes
+  with `text-input`.
+- **Disabled** subtrees get no events but are still hit, and hovered, so
+  a tooltip can say why.
+- **Leaving the tree:** hover, presses, capture and focus are let go of
+  as a node is removed, so nothing names one that went.
+- **Player:** winit's events go to its `Ui`, which handles none yet; the
+  controls still work by hand. The CPU presenter shows only what changed:
+  the UI's damage, and the controls' bar when the playback state changed.
+  It shows everything after a resize, a new background, or a redraw the
+  system asked for.
 
 ## Decisions fixed now
 

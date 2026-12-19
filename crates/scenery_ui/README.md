@@ -32,4 +32,17 @@ Step 2, layout, text and paint:
 - `movie()`: a box the host paints a movie into; `Widget::measure` and
   `Widget::paint` for custom nodes.
 
-Next: input (step 3).
+Step 3, input:
+
+- `Ui::input` takes a window's events (`ui-events`' pointer and keyboard
+  events, text, drags and focus) and sends them down to their target and
+  back up, as the W3C's.
+- Handlers on any node (`.on_click(..)`, `.on_pointer(..)`, `.on_key(..)`
+  and more, with `_capture` forms), and methods on `Widget`. They get an
+  `EventCx`: the pointer in their own space, propagation, capture, focus,
+  repainting all or part of a node, and `defer` for changing the tree.
+- `Ui::hit_test`, hover and pressed state, pointer capture, focus with
+  Tab, focus scopes and disabled subtrees.
+- `harness::Harness` has a mouse and a keyboard.
+
+Next: the style system (step 4).

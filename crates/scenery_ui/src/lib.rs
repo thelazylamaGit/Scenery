@@ -24,12 +24,19 @@
 //! its recording until it changes; [`Ui::paint`] then draws a window into
 //! any `scenery_render` sink, and [`Ui::damage`] says what changed.
 //!
+//! [`Ui::input`] takes a window's pointer, keyboard and text events and
+//! sends them to the nodes' handlers, which the builders add
+//! ([`View::on_click`] and the like) and a [`Widget`] has as methods.
+//! The tree stays as it is while an event travels: handlers
+//! [defer](EventCx::defer) changes to it until after.
+//!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
-//! sets out; input, styles and reactivity come next.
+//! sets out; the style system and reactivity come next.
 #![warn(missing_docs)]
 
 pub mod arena;
 mod element;
+mod event;
 mod flags;
 pub mod harness;
 mod layout;
@@ -45,8 +52,14 @@ pub use element::{
     Custom, Element, IntoNode, Movie, Text, View, custom, movie,
     text, view,
 };
+pub use event::{
+    DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
+    Input, Outcome, Phase, TextEvent,
+};
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, MovieSlot};
 pub use ui::{TreeError, Ui, WindowId};
+/// The crate whose pointer and keyboard events [`Input`] carries.
+pub use ui_events;
 pub use widget::{Available, MeasureCx, PaintCx, Space, Widget};

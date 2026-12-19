@@ -2,9 +2,13 @@
 
 use std::any::Any;
 
-use kurbo::Size;
+use kurbo::{Point, Rect, Size};
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
+use ui_events::keyboard::KeyboardEvent;
+use ui_events::pointer::PointerEvent;
+
+use crate::event::{DragEvent, EventCx, FocusEvent, TextEvent};
 
 /// A node that draws and behaves by its own code, for what boxes and text
 /// can't express (a timeline's track, a curve editor). Made with
@@ -12,8 +16,11 @@ use scenery_text::FontSystem;
 /// [`Ui::widget`](crate::Ui::widget).
 ///
 /// Every method is optional: a widget implements only what it needs.
-/// Input and accessibility arrive as methods with the passes that call
-/// them.
+///
+/// Events reach its own methods before the handlers added to its node.
+/// Those methods change its own fields directly, ask for a new recording
+/// with [`EventCx::request_paint`], and [defer](EventCx::defer) changes
+/// to other nodes.
 pub trait Widget: Any {
     /// A short name for the widget in outlines and, later, the inspector:
     /// by default its type's name without the path.
@@ -47,6 +54,52 @@ pub trait Widget: Any {
         list: &mut DisplayList,
     ) {
         let _ = (cx, list);
+    }
+
+    /// Whether the pointer at `point`, inside its border box of `size`,
+    /// is over the widget, in its own space: anywhere, by default. Where
+    /// it isn't, the pointer finds what is behind.
+    fn hit(&self, point: Point, size: Size) -> bool {
+        let _ = (point, size);
+        true
+    }
+
+    /// Handles a pointer over the widget, or that it
+    /// [captured](EventCx::capture_pointer): presses, moves, the wheel
+    /// and gestures. [`EventCx::point`] says where, for finding which of
+    /// its items that is.
+    fn pointer(
+        &mut self,
+        cx: &mut EventCx<'_>,
+        event: &PointerEvent,
+    ) {
+        let _ = (cx, event);
+    }
+
+    /// Handles a key pressed or released while its node has focus.
+    fn key(&mut self, cx: &mut EventCx<'_>, event: &KeyboardEvent) {
+        let _ = (cx, event);
+    }
+
+    /// Handles text entered while its node has focus.
+    fn text(&mut self, cx: &mut EventCx<'_>, event: &TextEvent) {
+        let _ = (cx, event);
+    }
+
+    /// Handles something dragged over the widget.
+    fn drag(&mut self, cx: &mut EventCx<'_>, event: &DragEvent) {
+        let _ = (cx, event);
+    }
+
+    /// Handles its node gaining or losing focus.
+    fn focus(&mut self, cx: &mut EventCx<'_>, event: &FocusEvent) {
+        let _ = (cx, event);
+    }
+
+    /// Where its text caret is, in its own space, if it is editing text:
+    /// input methods open their window beside it.
+    fn caret(&self) -> Option<Rect> {
+        None
     }
 }
 

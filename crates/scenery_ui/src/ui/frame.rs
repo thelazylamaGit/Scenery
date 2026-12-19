@@ -1,5 +1,7 @@
 //! A frame's passes over what changed, and painting a window.
 
+use std::collections::BinaryHeap;
+
 use kurbo::{Point, Rect, Size};
 use scenery_render::{DisplayList, Sink};
 
@@ -28,8 +30,14 @@ pub(super) struct Work {
     moved: Vec<NodeId>,
     /// Nodes to place again, with their depth.
     compose: Vec<(u32, NodeId)>,
-    /// Nodes to record again.
-    paint: Vec<NodeId>,
+    /// A subtree just placed, parents first.
+    placed: Vec<NodeId>,
+    /// Nodes whose hit bounds must be worked out from their children,
+    /// with their depth, deepest first.
+    pub(super) bounds: BinaryHeap<(u32, u64)>,
+    /// Nodes to record again, and whether all they draw may have
+    /// changed, rather than the areas asked for.
+    paint: Vec<(NodeId, bool)>,
     /// Where a node records before its recording is kept: a node that
     /// draws nothing then allocates nothing.
     recording: DisplayList,
@@ -42,9 +50,13 @@ impl Ui {
     /// and works out each window's [`damage`](Self::damage). Then drops
     /// what was removed, and offers its slots to new nodes.
     ///
+    /// If nodes moved, a still pointer may now be over another: hover
+    /// follows, handlers are told, and what they change is done in the
+    /// same frame, once. So a hover that moves what it hovers can't keep
+    /// the window from settling.
+    ///
     /// A frame with no changes does nothing but check.
     pub fn frame(&mut self) {
-        self.pass = self.pass.wrapping_add(1).max(1);
         let mut work = std::mem::take(&mut self.work);
         for window in &mut self.windows {
             std::mem::swap(&mut window.damage, &mut window.pending);
@@ -55,11 +67,12 @@ impl Ui {
             self.mark_texts();
         }
 
-        self.collect_dirty(&mut work);
-        self.run_layout(&mut work);
-        self.compose(&mut work);
-        self.record(&mut work);
-        self.damage_removed();
+        self.run_passes(&mut work);
+        self.settle_input();
+        if self.is_dirty() {
+            self.run_passes(&mut work);
+        }
+        self.finish_removed();
 
         for window in &mut self.windows {
             let area =
@@ -70,6 +83,33 @@ impl Ui {
         self.texts.recycle();
         self.widgets.recycle();
         self.work = work;
+    }
+
+    /// Whether the next [`frame`](Self::frame) has work to do: whether
+    /// to ask the window for one after [`input`](Self::input), or after
+    /// changing nodes.
+    #[must_use]
+    pub fn needs_frame(&self) -> bool {
+        self.is_dirty()
+            || self.fonts.revision() != self.font_revision
+            || self.windows.iter().any(|w| !w.pending.is_empty())
+    }
+
+    /// Whether any node is waiting for a pass.
+    fn is_dirty(&self) -> bool {
+        self.roots().any(|root| {
+            self.flags(root).is_some_and(|f| {
+                f.intersects(Flags::DIRTY | Flags::DIRTY_BELOW)
+            })
+        })
+    }
+
+    fn run_passes(&mut self, work: &mut Work) {
+        self.pass = self.pass.wrapping_add(1).max(1);
+        self.collect_dirty(work);
+        self.run_layout(work);
+        self.compose(work);
+        self.record(work);
     }
 
     /// Marks every text node to be measured and drawn again, as after
@@ -173,19 +213,48 @@ impl Ui {
             if self.places[top.slot()].composed == self.pass {
                 continue;
             }
+            let before = self.places[top.slot()].hit;
+            work.placed.clear();
             work.stack.clear();
             work.stack.push(top);
             while let Some(id) = work.stack.pop() {
                 self.place(id, &mut work.paint);
+                work.placed.push(id);
                 work.stack.extend(self.children(id));
             }
+            self.bound_placed(&work.placed);
+            self.report_bounds(top, before, work);
         }
+        let mut changed = !compose.is_empty();
         compose.clear();
         work.compose = compose;
+
+        // Those whose children came or went, or that stopped or started
+        // clipping or showing them.
+        let mut dirty = std::mem::take(&mut work.dirty);
+        for &(id, flags) in &dirty {
+            let slot = id.slot();
+            if self.places[slot].composed == self.pass {
+                continue;
+            }
+            let reach = self.reach(id);
+            let restyled = self.places[slot].reach != reach;
+            self.places[slot].reach = reach;
+            if restyled || flags.contains(Flags::LAYOUT) {
+                self.list_bounds(id, work);
+                changed = true;
+            }
+        }
+        std::mem::swap(&mut work.dirty, &mut dirty);
+        self.rebound(work);
+        if changed {
+            self.places_changed =
+                self.places_changed.wrapping_add(1).max(1);
+        }
     }
 
     /// How many ancestors `id` has.
-    fn depth(&self, id: NodeId) -> u32 {
+    pub(super) fn depth(&self, id: NodeId) -> u32 {
         let mut depth = 0;
         let mut at = self.parent(id);
         while let Some(parent) = at {
@@ -196,8 +265,13 @@ impl Ui {
     }
 
     /// Places `id` from its parent's place and its layout.
-    fn place(&mut self, id: NodeId, repaint: &mut Vec<NodeId>) {
+    fn place(
+        &mut self,
+        id: NodeId,
+        repaint: &mut Vec<(NodeId, bool)>,
+    ) {
         let slot = id.slot();
+        let reach = self.reach(id);
         let parent = self.parent(id);
         let (origin, window) = match parent {
             Some(parent) => {
@@ -238,6 +312,8 @@ impl Ui {
         place.rect = rect;
         place.window = window;
         place.composed = self.pass;
+        place.reach = reach;
+        place.hit = place.own_hit();
         if changed && place.draws {
             let area = place.area();
             self.windows[window as usize].damage.add(area);
@@ -245,7 +321,7 @@ impl Ui {
         // What a box draws depends on its size; a movie is drawn each
         // frame by its host.
         if resized {
-            repaint.push(id);
+            repaint.push((id, true));
         }
     }
 
@@ -261,10 +337,14 @@ impl Ui {
         paint.extend(
             dirty
                 .iter()
-                .filter(|(_, flags)| flags.contains(Flags::PAINT))
-                .map(|&(id, _)| id),
+                .filter(|(_, flags)| {
+                    flags.intersects(Flags::PAINT | Flags::PAINT_PART)
+                })
+                .map(|&(id, flags)| {
+                    (id, flags.contains(Flags::PAINT))
+                }),
         );
-        for &id in paint.iter() {
+        for &(id, whole) in paint.iter() {
             let Some(node) = self.nodes.get(id.0) else {
                 continue;
             };
@@ -275,7 +355,7 @@ impl Ui {
                 continue;
             }
             let window = place.window as usize;
-            if place.draws {
+            if whole && place.draws {
                 self.windows[window].damage.add(place.area());
             }
 
@@ -351,17 +431,30 @@ impl Ui {
             place.ink = ink;
             place.draws = draws;
             place.recorded = self.pass;
-            if draws {
+            if whole && draws {
                 let area = place.area();
                 self.windows[window].damage.add(area);
             }
         }
+        for (id, area) in self.partial.drain(..) {
+            if !self.nodes.contains(id.0) {
+                continue;
+            }
+            let place = &self.places[id.slot()];
+            let area = area + place.rect.origin().to_vec2();
+            self.windows[place.window as usize]
+                .damage
+                .add(area.intersect(place.area()));
+        }
     }
 
-    /// Damages where each node removed this frame drew.
-    fn damage_removed(&mut self) {
+    /// Damages where each node removed this frame drew, and drops its
+    /// handlers.
+    fn finish_removed(&mut self) {
         for (key, _) in self.nodes.removed() {
-            let place = &self.places[key.index() as usize];
+            let slot = key.index() as usize;
+            self.handlers[slot] = None;
+            let place = &self.places[slot];
             if place.draws && place.composed != 0 {
                 self.windows[place.window as usize]
                     .damage

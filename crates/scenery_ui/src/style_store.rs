@@ -14,7 +14,7 @@ use peniko::Color;
 use crate::layout::engine_style;
 use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
-    FlexWrap, Justify, Overflow,
+    FlexWrap, Justify, Overflow, PointerEvents,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -217,6 +217,7 @@ impl Key {
             column_gap,
             row_gap,
             overflow,
+            pointer_events,
             background,
             border_color,
             border_radius,
@@ -225,6 +226,7 @@ impl Key {
             words: [0; Self::LEN],
             at: 0,
         };
+        // Four bits each: none has more than 15 values.
         let enums = [
             display_bits(*display),
             direction_bits(*flex_direction),
@@ -234,12 +236,13 @@ impl Key {
             justify_content.map_or(0, justify_bits),
             overflow_bits(*overflow),
             u64::from(background.is_some()),
+            pointer_events.map_or(0, pointer_events_bits),
         ];
         out.push(
             enums
                 .iter()
                 .enumerate()
-                .fold(0, |bits, (at, &v)| bits | v << (at * 8)),
+                .fold(0, |bits, (at, &v)| bits | v << (at * 4)),
         );
         for value in [*flex_grow, *flex_shrink, *column_gap, *row_gap]
         {
@@ -371,6 +374,13 @@ fn overflow_bits(value: Overflow) -> u64 {
     }
 }
 
+fn pointer_events_bits(value: PointerEvents) -> u64 {
+    match value {
+        PointerEvents::Auto => 1,
+        PointerEvents::None => 2,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,11 +416,12 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 6] = [
+        let changes: [fn(&mut BoxStyle); 7] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = 2.0,
             |s| s.align_self = Some(Align::Center),
+            |s| s.pointer_events = Some(PointerEvents::None),
             |s| s.border_radius.bottom_left = 4.0,
             |s| s.border_color = Color::from_rgb8(0, 0, 1),
         ];

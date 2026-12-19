@@ -147,6 +147,15 @@ pub enum Overflow {
     Hidden,
 }
 
+/// Whether a node can be under the pointer, as CSS's `pointer-events`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerEvents {
+    /// The pointer finds it where its box is.
+    Auto,
+    /// The pointer passes through it to what is behind.
+    None,
+}
+
 /// A node's box: its layout and what it paints behind its content.
 ///
 /// Every field is CSS's property of the same name, with CSS's initial
@@ -200,6 +209,9 @@ pub struct BoxStyle {
     pub row_gap: f64,
     /// Whether content outside the box is drawn.
     pub overflow: Overflow,
+    /// Whether the pointer finds it; `None` follows its parent, as CSS's
+    /// inherited value does.
+    pub pointer_events: Option<PointerEvents>,
     /// The colour behind its content, if any.
     pub background: Option<Color>,
     /// Its border's colour.
@@ -232,6 +244,7 @@ impl BoxStyle {
         column_gap: 0.0,
         row_gap: 0.0,
         overflow: Overflow::Visible,
+        pointer_events: None,
         background: None,
         border_color: Color::TRANSPARENT,
         border_radius: RoundedRectRadii {

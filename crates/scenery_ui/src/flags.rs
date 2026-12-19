@@ -32,33 +32,44 @@ impl Flags {
             | Self::LAYOUT.0
             | Self::TRANSFORM.0
             | Self::PAINT.0
-            | Self::ACCESSIBILITY.0,
+            | Self::ACCESSIBILITY.0
+            | Self::PAINT_PART.0,
     );
     /// Some node below it has a dirty bit set.
     pub const DIRTY_BELOW: Self = Self(1 << 5);
-    /// The pointer is over it.
+    /// Its recording needs redrawing, but only the areas asked for of
+    /// what it draws changed.
+    pub(crate) const PAINT_PART: Self = Self(1 << 6);
+    /// A pointer is over it, or over something in it.
     pub const HOVER: Self = Self(1 << 8);
-    /// It is being pressed.
+    /// It, or something in it, is being pressed.
     pub const ACTIVE: Self = Self(1 << 9);
     /// It has keyboard focus.
     pub const FOCUS: Self = Self(1 << 10);
     /// It has focus that should show, as CSS's `:focus-visible`.
     pub const FOCUS_VISIBLE: Self = Self(1 << 11);
-    /// It ignores input.
+    /// It, and everything in it, ignores input.
     pub const DISABLED: Self = Self(1 << 12);
+    /// It can have keyboard focus.
+    pub const FOCUSABLE: Self = Self(1 << 13);
+    /// Tab stays among the nodes in it once one has focus.
+    pub const FOCUS_SCOPE: Self = Self(1 << 14);
 
-    const NAMES: [(Self, &'static str); 11] = [
+    const NAMES: [(Self, &'static str); 14] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
         (Self::PAINT, "PAINT"),
         (Self::ACCESSIBILITY, "ACCESSIBILITY"),
+        (Self::PAINT_PART, "PAINT_PART"),
         (Self::DIRTY_BELOW, "DIRTY_BELOW"),
         (Self::HOVER, "HOVER"),
         (Self::ACTIVE, "ACTIVE"),
         (Self::FOCUS, "FOCUS"),
         (Self::FOCUS_VISIBLE, "FOCUS_VISIBLE"),
         (Self::DISABLED, "DISABLED"),
+        (Self::FOCUSABLE, "FOCUSABLE"),
+        (Self::FOCUS_SCOPE, "FOCUS_SCOPE"),
     ];
 
     /// The flags as bits.
@@ -129,7 +140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dirty_is_the_five_dirty_bits() {
+    fn dirty_is_every_dirty_bit() {
         assert!(Flags::DIRTY.contains(Flags::LAYOUT | Flags::PAINT));
         assert!(
             !Flags::DIRTY

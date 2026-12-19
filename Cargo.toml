@@ -97,6 +97,7 @@ mathrax = { path = "../mathrax", default-features = false, features = ["source-m
 peniko = { version = "0.6", default-features = false }
 vello = "0.11.0"
 winit = "0.30"
+ui-events = "0.3"
 pollster = "1.0"
 jiff = { version = "1", default-features = false, features = ["std"] }
 
