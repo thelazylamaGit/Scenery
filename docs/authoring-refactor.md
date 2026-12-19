@@ -220,6 +220,9 @@ pilot, constraints and verification commands.
   seven shared node getters. `gradient()` stays handwritten with its
   capability bound, as do `shadow(index)`, the whole-layout target and
   `set_active`.
+- [x] Take the insertion key and initial write of Group's clip builders from
+  the field's own path. `gradient()` and `shadow(..)` keep their own
+  insertion, which stores differently.
 - [ ] Evaluate the generic associated target separately for custom handles.
   Adopt it only if the shared getter removes more complexity than it adds
   to downstream implementations. Keep canvas builder and handle calls unchanged.
