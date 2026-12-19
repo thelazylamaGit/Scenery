@@ -1,7 +1,6 @@
 //! [`Group`]: a node that draws nothing, to move several objects as one.
 use std::sync::Arc;
 
-use motiongfx::field_path::field::UntypedField;
 use motiongfx::prelude::{Interpolation, SubjectSource, ThreadSafe};
 
 use super::{
@@ -71,12 +70,7 @@ impl<M: Model2d> Object<Group, M> {
     /// assert_eq!(compiled[plot.clip()].width(), 200.0);
     /// ```
     pub fn clip(self, rect: impl Into<Input<M, Rect>>) -> Self {
-        self.clip_part(
-            rect.into(),
-            motiongfx::path!(Clip.rect).field.untyped(),
-            |canvas, id, rect| clip_of(canvas, id).rect = rect,
-            Handle::clip,
-        )
+        self.clip_part(rect.into(), Handle::clip, ensure_clip)
     }
 
     /// Round the corners of the group's [`clip`](Self::clip): one radius
@@ -106,9 +100,8 @@ impl<M: Model2d> Object<Group, M> {
     ) -> Self {
         self.clip_part(
             radius.into(),
-            motiongfx::path!(Clip.radii).field.untyped(),
-            |canvas, id, radii| clip_of(canvas, id).radii = radii,
             Handle::clip_radius,
+            ensure_clip,
         )
     }
 
@@ -141,38 +134,36 @@ impl<M: Model2d> Object<Group, M> {
     ) -> Self {
         self.clip_part(
             path.into(),
-            motiongfx::path!(ClipPath.path).field.untyped(),
-            |canvas, id, path| {
-                canvas.set_clip_path(id, Some(ClipPath::new(path)));
-            },
             Handle::clip_path,
+            ensure_clip_path,
         )
     }
 
-    /// Sets one of the group's clip fields when it's added: `set` writes
-    /// `value`'s fixed value, or a default until a source is bound to
-    /// `target`.
-    fn clip_part<S, V, F>(
+    /// Sets the clip field `target` returns from `value` when the group is
+    /// added, once `ensure` has given the group the storage it's in.
+    fn clip_part<F>(
         mut self,
-        value: Input<M, V>,
-        field: UntypedField,
-        set: fn(&mut Canvas, NodeId, V),
+        value: Input<M, F::Value>,
         target: fn(Handle<Group>) -> Target<NodeId, F>,
+        ensure: fn(&mut Canvas, NodeId),
     ) -> Self
     where
-        S: 'static,
-        V: Clone + Default + PartialEq + ThreadSafe,
-        F: Field<State = S, Value = V> + 'static,
-        crate::World<M>: SubjectSource<NodeId, S>,
+        F: Field<Value: Clone + PartialEq + ThreadSafe>,
+        World<M>: SubjectSource<NodeId, F::State>,
     {
-        self.on_insert(field, move |scene: &mut Scene<M>, group| {
-            let fixed = value.as_fixed().cloned().unwrap_or_default();
-            set(
-                scene.model_mut().canvas_mut(),
-                group.id.into(),
-                fixed,
-            );
-            if value.as_fixed().is_none() {
+        let key = F::path().field.untyped();
+        self.on_insert(key, move |scene: &mut Scene<M>, group| {
+            let id = group.id.into();
+            ensure(scene.model_mut().canvas_mut(), id);
+            if let Some(fixed) = value.as_fixed() {
+                scene
+                    .world_mut()
+                    .apply_source(id, |state| {
+                        *F::path().lens.get_mut(state) =
+                            fixed.clone();
+                    })
+                    .expect("`ensure` gave the group this storage");
+            } else {
                 scene.bind(
                     target(group),
                     value.clone(),
@@ -233,13 +224,19 @@ impl Interpolation<super::CanvasInterp> for Feather {
     }
 }
 
-/// `id`'s clip, made if it has none yet: a clip's fields may be set in
+/// Gives `id` an empty clip if it has none: a clip's fields may be set in
 /// any order.
-fn clip_of(canvas: &mut Canvas, id: NodeId) -> &mut Clip {
+fn ensure_clip(canvas: &mut Canvas, id: NodeId) {
     if canvas.clip(id).is_none() {
         canvas.set_clip(id, Some(Clip::default()));
     }
-    canvas.clip_mut(id).expect("set above")
+}
+
+/// Gives `id` an empty clip path if it has none.
+fn ensure_clip_path(canvas: &mut Canvas, id: NodeId) {
+    if canvas.clip_path(id).is_none() {
+        canvas.set_clip_path(id, Some(ClipPath::default()));
+    }
 }
 
 /// A node's clip, which only some nodes have.

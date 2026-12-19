@@ -530,6 +530,10 @@ impl<M: 'static> Scene<M> {
     pub fn model_mut(&mut self) -> &mut M {
         self.world.model_mut()
     }
+    /// The world being built, for writing a field through its path.
+    pub(crate) fn world_mut(&mut self) -> &mut World<M> {
+        &mut self.world
+    }
     /// Register a signal and expose its property to reusable components.
     ///
     /// Repeated registration returns the same property. The property's
