@@ -7,7 +7,7 @@
 //! both renderings and their difference, amplified.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kurbo::{
@@ -1301,4 +1301,211 @@ fn a_glyph_turns_about_its_origin() {
         (tx + y).abs() < 1.5 && (ty - x).abs() < 1.5,
         "({x}, {y}) turned to ({tx}, {ty})"
     );
+}
+
+/// `list` and `overlay` drawn by `renderer`, into a new target.
+fn drawn(
+    gpu: &Gpu,
+    renderer: &mut Renderer,
+    list: &DisplayList,
+    overlay: Option<&DisplayList>,
+) -> Vec<u8> {
+    let texture = target(&gpu.device, false);
+    let view =
+        texture.create_view(&wgpu::TextureViewDescriptor::default());
+    renderer
+        .render(
+            &gpu.device,
+            &gpu.queue,
+            Frame {
+                list,
+                background: BACKGROUND,
+                overlay,
+            },
+            Target {
+                view: &view,
+                width: WIDTH,
+                height: HEIGHT,
+            },
+        )
+        .expect("the wgpu backend draws");
+    read(gpu, &texture)
+}
+
+/// A line of text at `x`, which `vello_gpu` draws.
+fn word(list: &mut DisplayList, x: f64) {
+    use scenery_render::{Glyph, GlyphRun, GlyphStyle};
+    // One font, as a host keeps it: each loaded is another font.
+    static FONT: LazyLock<peniko::FontData> = LazyLock::new(|| {
+        peniko::FontData::new(
+            peniko::Blob::new(Arc::new(
+                include_bytes!(
+                    "../../scenery_text/fonts/FiraSans-Regular.ttf"
+                )
+                .to_vec(),
+            )),
+            0,
+        )
+    });
+    list.glyphs(
+        GlyphRun {
+            transform: Affine::translate((x, 100.0)),
+            font: &FONT,
+            font_size: 24.0,
+            normalized_coords: &[],
+            style: GlyphStyle::Fill,
+        },
+        (0..8).map(|glyph| {
+            Glyph::new(
+                36 + glyph,
+                16.0 * glyph as f32,
+                0.0,
+                Color::WHITE,
+            )
+        }),
+    );
+}
+
+/// Runs kept from one frame to the next draw what preparing them again
+/// would, for longer than `vello_gpu` keeps anything it isn't using.
+#[test]
+fn unchanged_runs_are_drawn_again() {
+    let Some(gpu) = gpu() else {
+        eprintln!("reuse: skipped, no GPU adapter");
+        return;
+    };
+    type Painter = fn(&mut DisplayList);
+    let scenes: [(&str, Painter); 5] = [
+        ("mixed", mixed),
+        ("clipped", clipped),
+        ("masked", masked),
+        ("gradients", gradients),
+        ("text", |list| word(list, 20.0)),
+    ];
+    let mut overlay = DisplayList::new();
+    word(&mut overlay, 120.0);
+    for (name, paint) in scenes {
+        let mut list = DisplayList::new();
+        paint(&mut list);
+        let mut renderer = Renderer::new(&gpu.device, None);
+        let first = drawn(&gpu, &mut renderer, &list, Some(&overlay));
+        assert_eq!(renderer.stats().reused_runs, 0, "{name}");
+        let mut last = Vec::new();
+        for _ in 0..200 {
+            // Recorded afresh, as a host does: equal, not the same.
+            list.clear();
+            paint(&mut list);
+            last = drawn(&gpu, &mut renderer, &list, Some(&overlay));
+        }
+        let stats = renderer.stats();
+        assert!(stats.vector_runs > 0, "{name}: {stats:?}");
+        assert_eq!(stats.reused_runs, stats.vector_runs, "{name}");
+        assert!(first == last, "{name}: kept runs changed");
+    }
+}
+
+/// A run is prepared again when anything that shows in it changes, and
+/// only that run.
+#[test]
+fn changed_runs_are_prepared_again() {
+    let Some(gpu) = gpu() else {
+        eprintln!("changes: skipped, no GPU adapter");
+        return;
+    };
+    // Two runs of text with a shape between them, the second clipped.
+    let scene = |first: f64, second: f64, clip: f64, runs: usize| {
+        let mut list = DisplayList::new();
+        word(&mut list, first);
+        if runs > 1 {
+            list.rect(
+                Affine::IDENTITY,
+                RoundedBox::new(
+                    Rect::new(0.0, 90.0, 320.0, 110.0),
+                    0.0,
+                ),
+                fill(Color::from_rgb8(80, 120, 200)),
+            );
+            list.push_clip(
+                Affine::IDENTITY,
+                Rect::new(0.0, 0.0, clip, 200.0).into(),
+            );
+            word(&mut list, second);
+            list.pop_clip();
+        }
+        list
+    };
+    let mut overlay = DisplayList::new();
+    word(&mut overlay, 60.0);
+    let mut other = DisplayList::new();
+    word(&mut other, 70.0);
+    let mut renderer = Renderer::new(&gpu.device, None);
+    // Each frame, and how many of its runs the one before it had.
+    let frames = [
+        (scene(20.0, 40.0, 200.0, 2), None, 0),
+        (scene(20.0, 40.0, 200.0, 2), Some(&overlay), 2),
+        (scene(20.0, 41.0, 200.0, 2), Some(&overlay), 1),
+        (scene(21.0, 41.0, 200.0, 2), Some(&other), 1),
+        (scene(21.0, 41.0, 150.0, 2), None, 1),
+        (scene(21.0, 41.0, 150.0, 1), Some(&other), 1),
+        (DisplayList::new(), Some(&other), 0),
+        (scene(21.0, 41.0, 150.0, 2), Some(&overlay), 0),
+    ];
+    for (index, (list, overlay, reused)) in frames.iter().enumerate()
+    {
+        let kept = drawn(&gpu, &mut renderer, list, *overlay);
+        let stats = renderer.stats();
+        assert_eq!(stats.reused_runs, *reused, "{index}: {stats:?}");
+        let mut fresh = Renderer::new(&gpu.device, None);
+        let fresh = drawn(&gpu, &mut fresh, list, *overlay);
+        assert!(kept == fresh, "frame {index} differs");
+    }
+}
+
+/// A new target size prepares every run again, for that size.
+#[test]
+fn a_new_size_prepares_every_run_again() {
+    let Some(gpu) = gpu() else {
+        eprintln!("resize: skipped, no GPU adapter");
+        return;
+    };
+    let mut list = DisplayList::new();
+    mixed(&mut list);
+    let mut renderer = Renderer::new(&gpu.device, None);
+    let first = drawn(&gpu, &mut renderer, &list, None);
+    let small = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("a smaller target"),
+        size: wgpu::Extent3d {
+            width: WIDTH / 2,
+            height: HEIGHT / 2,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: TARGET_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    renderer
+        .render(
+            &gpu.device,
+            &gpu.queue,
+            Frame {
+                list: &list,
+                background: BACKGROUND,
+                overlay: None,
+            },
+            Target {
+                view: &small.create_view(
+                    &wgpu::TextureViewDescriptor::default(),
+                ),
+                width: WIDTH / 2,
+                height: HEIGHT / 2,
+            },
+        )
+        .expect("the wgpu backend draws");
+    assert_eq!(renderer.stats().reused_runs, 0);
+    let again = drawn(&gpu, &mut renderer, &list, None);
+    assert_eq!(renderer.stats().reused_runs, 0);
+    assert!(first == again, "back at the first size, it differs");
 }

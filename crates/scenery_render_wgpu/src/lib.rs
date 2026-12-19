@@ -4,8 +4,8 @@
 //! Each frame is planned on the CPU into runs, in paint order: rectangles,
 //! circles and segments the shape pipeline can draw exactly become 64-byte
 //! instances, one instanced draw per run; everything else is drawn by
-//! `vello_gpu`, straight into the target over what's under it. See
-//! `docs/render.md`.
+//! `vello_gpu`, straight into the target over what's under it, and
+//! prepared again only when it changes. See `docs/render.md`.
 //!
 //! # Examples
 //!
@@ -45,6 +45,7 @@ mod gradients;
 mod instance;
 mod kind;
 mod layers;
+mod paths;
 mod pipeline;
 mod plan;
 mod renderer;

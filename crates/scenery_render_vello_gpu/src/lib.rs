@@ -76,6 +76,20 @@ struct Gpu {
     resources: Resources,
 }
 
+/// A painted frame kept apart from its [`Renderer`], its paths prepared
+/// for the GPU, to draw again without painting it again: swap it in with
+/// [`Renderer::swap_painting`].
+#[derive(Debug)]
+pub struct Painting(Scene);
+
+impl Painting {
+    /// An empty painting for frames `width` × `height` pixels.
+    #[must_use]
+    pub fn new(width: u16, height: u16) -> Self {
+        Self(Scene::new(width, height))
+    }
+}
+
 impl Renderer {
     /// A renderer for frames `width` × `height` pixels, drawn into
     /// textures of `format` on `device`, building its pipelines with
@@ -142,6 +156,24 @@ impl Renderer {
                 shrink: false,
             });
         });
+    }
+
+    /// Exchanges the painted frame, and with it the frame size, for
+    /// `painting`'s. A frame can be rendered any number of times before
+    /// it's reset, so one that hasn't changed can be swapped in and
+    /// rendered without the cost of painting it.
+    ///
+    /// Swap whole frames: not between pushing a clip or mask and popping
+    /// it.
+    pub fn swap_painting(&mut self, painting: &mut Painting) {
+        // A scene holds its glyphs as paths, not as places in the
+        // renderer's atlas, which forgets unused glyphs: the atlas cache
+        // is off (`vello_gpu`'s default). With it on, a kept painting
+        // could show glyphs that are gone.
+        std::mem::swap(
+            &mut self.canvas.context_mut().scene,
+            &mut painting.0,
+        );
     }
 
     /// Records drawing the painted frame into `target` in `encoder`: over

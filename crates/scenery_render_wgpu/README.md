@@ -31,11 +31,14 @@ host's controls).
 `Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` usage.
 `vello_gpu` makes each path's strips on the CPU, so frames with many long
 strokes cost more CPU than with Vello alone, which rasterises in compute
-shaders: about 20 to 25 µs per stroke spanning a 1080p frame. Edges are antialiased from the pixel's footprint
+shaders: about 20 to 25 µs per stroke spanning a 1080p frame. A run is
+prepared again only when something in it changes, so still text and paths
+cost little. Edges are antialiased from the pixel's footprint
 in each shape's own space: boxes by exact per-axis coverage, round edges
 along their normals. `tests/against_vello.rs` compares every kind with
 Vello on the machine's GPU (skipped without one).
 
 To see what a scene costs and why, `draws_instanced(item)` says which
 pipeline draws an item, and `Renderer::stats()` how the last frame was
-split: instances, `vello_gpu` items and runs.
+split: instances, `vello_gpu` items and runs, and how many runs were
+reused.

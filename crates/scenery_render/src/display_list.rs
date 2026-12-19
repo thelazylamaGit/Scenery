@@ -14,7 +14,8 @@ use crate::{
 /// A frame recorded as one vector per primitive kind, plus side tables for
 /// data whose size varies (stroke styles, gradients, clips, masks, outline path
 /// elements, shared path geometry, fonts, glyphs). Clear and refill it
-/// each frame; it keeps its allocations.
+/// each frame; it keeps its allocations. Two lists are equal if the same
+/// items were recorded in the same order.
 ///
 /// # Panics
 ///
@@ -39,7 +40,7 @@ use crate::{
 /// );
 /// assert_eq!(list.len(), 1);
 /// ```
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DisplayList {
     order: Vec<Entry>,
     rects: Vec<RectItem>,
@@ -55,7 +56,7 @@ pub struct DisplayList {
     masks: Vec<(Affine, Mask)>,
     glyph_strokes: Vec<Stroke>,
     elements: Vec<PathEl>,
-    geometries: Vec<Arc<BezPath>>,
+    geometries: Vec<Geometry>,
     fonts: Vec<FontData>,
     coords: Vec<i16>,
     glyphs: Vec<Glyph>,
@@ -197,16 +198,27 @@ impl Item<'_> {
     }
 }
 
-/// A clip's shape as the list keeps it: a path shared, not copied.
+/// A shared path, compared by pointer first: one drawn again is usually
+/// the same path, however long.
 #[derive(Debug, Clone)]
+struct Geometry(Arc<BezPath>);
+
+impl PartialEq for Geometry {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+/// A clip's shape as the list keeps it: a path shared, not copied.
+#[derive(Debug, Clone, PartialEq)]
 enum StoredClip {
     RoundedBox(RoundedBox),
-    Path(Arc<BezPath>),
+    Path(Geometry),
 }
 
 /// Which kind an entry of the paint order is, and its index in that kind's
 /// vector.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Entry {
     Rect(u32),
     Circle(u32),
@@ -222,69 +234,69 @@ enum Entry {
 }
 
 /// A [`Paint`] with its gradient and stroke stored in the list's tables.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct StoredPaint {
     fill: Option<StoredFill>,
     stroke: Option<u32>,
 }
 
 /// A [`Fill`], a gradient by its index in the list's gradient table.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum StoredFill {
     Solid(Color),
     Gradient(u32),
 }
 
 /// A range of one of the list's tables.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Span {
     start: u32,
     end: u32,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct RectItem {
     transform: Affine,
     shape: RoundedBox,
     paint: StoredPaint,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct CircleItem {
     transform: Affine,
     shape: Circle,
     paint: StoredPaint,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct SegmentItem {
     transform: Affine,
     shape: Line,
     stroke: u32,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct OutlineItem {
     transform: Affine,
     elements: Span,
     paint: StoredPaint,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct PathItem {
     transform: Affine,
     geometry: u32,
     paint: StoredPaint,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct ShadowItem {
     transform: Affine,
     shape: RoundedBox,
     shadow: Shadow,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct GlyphsItem {
     transform: Affine,
     font_size: f32,
@@ -447,7 +459,8 @@ impl DisplayList {
                 Item::Path {
                     transform: item.transform,
                     geometry: &self.geometries
-                        [item.geometry as usize],
+                        [item.geometry as usize]
+                        .0,
                     paint: self.paint(item.paint),
                 }
             }
@@ -489,7 +502,7 @@ impl DisplayList {
                             ClipShape::RoundedBox(*rect)
                         }
                         StoredClip::Path(path) => {
-                            ClipShape::Path(path)
+                            ClipShape::Path(&path.0)
                         }
                     },
                 }
@@ -638,7 +651,7 @@ impl Sink for DisplayList {
     ) {
         let paint = self.store(paint);
         let index = next_index(&self.geometries);
-        self.geometries.push(Arc::clone(geometry));
+        self.geometries.push(Geometry(Arc::clone(geometry)));
         self.order.push(Entry::Path(next_index(&self.paths)));
         self.paths.push(PathItem {
             transform,
@@ -702,7 +715,7 @@ impl Sink for DisplayList {
                 StoredClip::RoundedBox(rect)
             }
             ClipShape::Path(path) => {
-                StoredClip::Path(Arc::clone(path))
+                StoredClip::Path(Geometry(Arc::clone(path)))
             }
         };
         self.clips.push((transform, shape));
@@ -816,6 +829,59 @@ mod tests {
             item.replay(&mut part);
         }
         assert_eq!(part.0, direct.0[2..5]);
+    }
+
+    #[test]
+    fn lists_are_equal_when_the_same_items_were_recorded() {
+        let font = FontData::new(Blob::new(Arc::new([1u8, 2, 3])), 0);
+        let mut list = DisplayList::new();
+        frame(&mut list, &font, Glyphs::With);
+        // Its paths are equal, but not the same allocations.
+        let mut again = DisplayList::new();
+        frame(&mut again, &font, Glyphs::With);
+        assert_eq!(list, again);
+
+        let mut shorter = DisplayList::new();
+        for item in list.items_in(0..list.len() - 1) {
+            item.replay(&mut shorter);
+        }
+        assert_ne!(list, shorter);
+    }
+
+    #[test]
+    fn lists_differ_when_any_item_moved() {
+        let font = FontData::new(Blob::new(Arc::new([1u8, 2, 3])), 0);
+        let mut list = DisplayList::new();
+        frame(&mut list, &font, Glyphs::With);
+        for moved in 0..list.len() {
+            let mut other = DisplayList::new();
+            let mut pops = false;
+            for (index, mut item) in list.items().enumerate() {
+                if index == moved {
+                    match &mut item {
+                        Item::Rect { transform, .. }
+                        | Item::Circle { transform, .. }
+                        | Item::Segment { transform, .. }
+                        | Item::Outline { transform, .. }
+                        | Item::Path { transform, .. }
+                        | Item::BoxShadow { transform, .. }
+                        | Item::PushClip { transform, .. }
+                        | Item::PushMask { transform, .. }
+                        | Item::Glyphs {
+                            run: GlyphRun { transform, .. },
+                            ..
+                        } => {
+                            *transform =
+                                Affine::translate((1.0, 0.0))
+                                    * *transform;
+                        }
+                        Item::PopClip | Item::PopMask => pops = true,
+                    }
+                }
+                item.replay(&mut other);
+            }
+            assert_eq!(list == other, pops, "item {moved}");
+        }
     }
 
     #[test]

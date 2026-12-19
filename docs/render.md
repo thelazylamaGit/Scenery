@@ -369,6 +369,27 @@ limit: the curves take it 1.5 ms. The wgpu backend is fastest where shapes
 are instanced, and as slow as `vello_gpu` where they aren't, since that
 prepares paths and glyphs on the CPU; Vello does it in compute shaders.
 
+**Unchanged runs** (2026-12-20). The wgpu backend keeps each `vello_gpu`
+run's scene and the display list it was painted from, and renders the
+scene again if the next frame's run is equal (`paths.rs`). The bench now
+moves its scenes an eighth of a pixel every frame, so "moving" below is
+the cost of preparing everything, and draws each still as well. Same
+machine, CPU time per frame in ms, two runs agreeing within about 10%:
+
+| Scene | wgpu, moving | wgpu, still | Vello |
+| --- | --- | --- | --- |
+| 2k bars, curves under and over | 1.4 | 0.29 | 0.52 |
+| 500 curves, nothing instanced | 12.6 | 0.65 | 0.25 |
+| 10k letters | 13.7 | 0.50 | 1.8 |
+| 50 stacked layers | 15.1 | 1.8 | 5.7 |
+| axis strip, open | 0.18 | 0.045 | 0.20 |
+
+Moving frames cost what they did before: recording and comparing a run
+doesn't show beside preparing it. Runs are matched by their order in the
+frame, so one appearing or going prepares those after it again. The
+memory is a scene and a list per run. `Stats::reused_runs` counts the
+runs reused.
+
 **A real scene.** The `sorting` bench in `scenery_examples` (groups
 `frame` and `frame_cpu`) draws the sorting example's middle frame at
 1920×1080, and draws its instanced shapes alone and its Vello content
@@ -1011,9 +1032,9 @@ same session: frame 399 → 87 µs (−78%), CPU 325 → 171 µs; its text run
 alone 369 → 63 µs. Vello alone is unchanged at 402 µs.
 
 Why: a `vello_gpu` run costs about 40 µs of CPU against about 250 µs for
-a classic Vello run through the scratch texture, and glyphs come from its
-atlas, so scenes of text and shapes in several runs gain most. But
-`vello_gpu` flattens, strokes and makes strips on the CPU, single
+a classic Vello run through the scratch texture, so scenes of text and
+shapes in several runs gain most. (Glyphs are prepared as paths: its glyph
+atlas is off by default.) But `vello_gpu` flattens, strokes and makes strips on the CPU, single
 threaded (0.5 has no multithreading or strip caching; SIMD is detected),
 where classic Vello does it in compute shaders. A stroke spanning the
 frame costs about 20 to 25 µs, a long dashed one more: 40 such curves
@@ -1176,10 +1197,11 @@ splitting runs at every label.
   only its names) so the move is mechanical.
 - **`vello_hybrid`**, now `vello_gpu`: done, see "Vello GPU
   (2026-12-17)".
-- **Caching unchanged path runs:** keep a run's strips while its items
-  are unchanged, so static paths cost no CPU strip work. With `vello_gpu`
-  that's where path-heavy frames spend their time (step 5 of "Vello
-  GPU"); it needs strip reuse in `vello_gpu`, offered upstream.
+- **Caching unchanged path runs:** done for whole runs, see "Unchanged
+  runs" above. One moving path still prepares its whole run again.
+  Splitting paths that change from those that don't would narrow that
+  here; reusing a single path's strips needs support in `vello_gpu`,
+  offered upstream.
 - **Text:** layout and shaping stay on Parley; how glyphs are drawn is
   planned in "Text methods": the atlas for UI text, Slug for scene
   text, vector as the fallback, MSDF only for a measured case.

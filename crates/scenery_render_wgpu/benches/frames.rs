@@ -16,6 +16,10 @@
 //! into a scene of their own and render it, which is what a host drawing
 //! with them does each frame; painting the scene's objects (the same for
 //! all) is not included.
+//!
+//! Every frame differs from the one before: the scene moves an eighth of a
+//! pixel back and forth. The "wgpu still" column is the wgpu backend
+//! drawing the same frame again, when it needn't prepare any path twice.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,8 +29,8 @@ use kurbo::{
 };
 use peniko::{Blob, Color, FontData, Gradient};
 use scenery_render::{
-    DisplayList, Feather, Fill, Glyph, GlyphRun, GlyphStyle, Mask,
-    Paint, RoundedBox, Shadow, Sink, StrokePaint,
+    DisplayList, Feather, Fill, Glyph, GlyphRun, GlyphStyle, Item,
+    Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
@@ -80,19 +84,27 @@ enum Backend {
     Vello,
     VelloGpu,
     Wgpu,
+    /// Drawing a frame that doesn't change.
+    WgpuStill,
     VelloCpu,
 }
 
 impl Backend {
     /// The table's columns.
-    const ALL: [Self; 4] =
-        [Self::Vello, Self::VelloGpu, Self::Wgpu, Self::VelloCpu];
+    const ALL: [Self; 5] = [
+        Self::Vello,
+        Self::VelloGpu,
+        Self::Wgpu,
+        Self::WgpuStill,
+        Self::VelloCpu,
+    ];
 
     fn name(self) -> &'static str {
         match self {
             Self::Vello => "Vello",
             Self::VelloGpu => "vello_gpu",
             Self::Wgpu => "wgpu",
+            Self::WgpuStill => "wgpu still",
             Self::VelloCpu => "Vello CPU",
         }
     }
@@ -182,7 +194,7 @@ impl Drawer {
                 ),
                 view: target(gpu, none),
             },
-            Backend::Wgpu => Self::Wgpu {
+            Backend::Wgpu | Backend::WgpuStill => Self::Wgpu {
                 renderer: Box::new(Renderer::new(&gpu.device, None)),
                 view: target(gpu, none),
             },
@@ -273,6 +285,11 @@ fn measure(
     backend: Backend,
 ) -> Cost {
     let mut drawer = Drawer::new(gpu, backend);
+    let moved = moved(list);
+    let pair = match backend {
+        Backend::WgpuStill => [list, list],
+        _ => [list, &moved],
+    };
     // Vello CPU takes tens of milliseconds a frame.
     let (warmup, frames) = match backend {
         Backend::VelloCpu => (2, 12),
@@ -281,7 +298,7 @@ fn measure(
     let mut cpu = Vec::with_capacity(frames);
     for frame in 0..warmup + frames {
         let start = Instant::now();
-        drawer.draw(gpu, list);
+        drawer.draw(gpu, pair[frame % 2]);
         let elapsed = start.elapsed();
         wait(gpu);
         if frame >= warmup {
@@ -297,14 +314,40 @@ fn measure(
         return Cost { cpu, frame: cpu };
     }
     let start = Instant::now();
-    for _ in 0..frames {
-        drawer.draw(gpu, list);
+    for frame in 0..frames {
+        drawer.draw(gpu, pair[frame % 2]);
     }
     wait(gpu);
     Cost {
         cpu,
         frame: start.elapsed() / frames as u32,
     }
+}
+
+/// `list`, every item of it an eighth of a pixel to the right.
+fn moved(list: &DisplayList) -> DisplayList {
+    let by = Affine::translate((0.125, 0.0));
+    let mut moved = DisplayList::new();
+    for mut item in list.items() {
+        match &mut item {
+            Item::Rect { transform, .. }
+            | Item::Circle { transform, .. }
+            | Item::Segment { transform, .. }
+            | Item::Outline { transform, .. }
+            | Item::Path { transform, .. }
+            | Item::BoxShadow { transform, .. }
+            | Item::PushClip { transform, .. }
+            | Item::PushMask { transform, .. }
+            | Item::Glyphs {
+                run: GlyphRun { transform, .. },
+                ..
+            } => *transform = by * *transform,
+            // The ends of clips and masks have no place of their own.
+            _ => {}
+        }
+        item.replay(&mut moved);
+    }
+    moved
 }
 
 // ---- Scenes ---------------------------------------------------------------
@@ -792,7 +835,7 @@ fn main() {
             axis_strip(StripEdge::Overlay),
         ),
     ];
-    let costs: Vec<(&str, [Cost; 4])> = scenes
+    let costs: Vec<(&str, [Cost; 5])> = scenes
         .iter()
         .filter(|(name, _)| {
             filter
@@ -813,7 +856,7 @@ fn main() {
 /// Prints one cost of every scene, a column per backend.
 fn table(
     title: &str,
-    costs: &[(&str, [Cost; 4])],
+    costs: &[(&str, [Cost; 5])],
     cost: impl Fn(&Cost) -> Duration,
 ) {
     print!("\n{title:<34}");

@@ -10,6 +10,7 @@ use scenery_render_vello_gpu::RenderError;
 use crate::clips::UNCLIPPED;
 use crate::instance::Instance;
 use crate::kind::BUILT_IN;
+use crate::paths::{PathRuns, Slot};
 use crate::pipeline::{ShapePipeline, TARGET_FORMAT};
 use crate::plan::{Plan, Run};
 
@@ -95,6 +96,8 @@ pub struct Renderer {
     /// Draws the runs the shape pipeline can't; made for the first frame
     /// that has one, as it needs the queue and the frame size.
     paths: Option<scenery_render_vello_gpu::Renderer>,
+    /// What `paths` drew last frame, to draw again where it's unchanged.
+    runs: PathRuns,
     /// The pipeline cache `paths` is built with.
     cache: Option<wgpu::PipelineCache>,
     /// The target size the shape pipeline's uniform holds.
@@ -115,6 +118,9 @@ pub struct Stats {
     /// `vello_gpu` renders: one per stretch of other content between
     /// shapes, each submitted before the next.
     pub vector_runs: usize,
+    /// How many of `vector_runs` were unchanged since the frame before,
+    /// so were drawn again without preparing their paths.
+    pub reused_runs: usize,
 }
 
 impl fmt::Debug for Renderer {
@@ -142,6 +148,7 @@ impl Renderer {
             instances: None,
             tables: Tables::default(),
             paths: None,
+            runs: PathRuns::default(),
             cache: cache.cloned(),
             uploaded_size: None,
         }
@@ -160,6 +167,7 @@ impl Renderer {
             vector_items: self.plan.vector_item_count(),
             shape_runs: runs.len() - vector_runs,
             vector_runs,
+            reused_runs: self.runs.reused(),
         }
     }
 
@@ -192,11 +200,13 @@ impl Renderer {
             instances,
             tables,
             paths,
+            runs,
             cache,
             ..
         } = self;
         let mut draw =
             Drawing::new(device, queue, target, frame.background);
+        runs.begin();
         for run in plan.runs() {
             match run {
                 Run::Shapes(range) => {
@@ -214,19 +224,35 @@ impl Renderer {
                     );
                 }
                 Run::Vector(range) => {
-                    let paths = draw.paths(paths, cache.as_ref());
-                    replay(plan, frame.list, range.clone(), paths);
-                    draw.vector(paths)?;
+                    runs.draw(
+                        Slot::Next,
+                        draw.paths_size(),
+                        draw.paths(paths, cache.as_ref()),
+                        |run| {
+                            replay(
+                                plan,
+                                frame.list,
+                                range.clone(),
+                                run,
+                            );
+                        },
+                        |paths| draw.vector(paths),
+                    )?;
                 }
             }
         }
         if let Some(overlay) = frame.overlay
             && !overlay.is_empty()
         {
-            let paths = draw.paths(paths, cache.as_ref());
-            overlay.replay(paths);
-            draw.vector(paths)?;
+            runs.draw(
+                Slot::Overlay,
+                draw.paths_size(),
+                draw.paths(paths, cache.as_ref()),
+                |run| overlay.replay(run),
+                |paths| draw.vector(paths),
+            )?;
         }
+        runs.end();
         draw.finish();
         Ok(())
     }
@@ -493,21 +519,24 @@ impl<'frame> Drawing<'frame> {
         pass.draw(0..4, range);
     }
 
-    /// The `vello_gpu` renderer in `slot`, made or resized for the
-    /// target, with nothing painted, to paint the next run into.
-    fn paths<'slot>(
-        &self,
-        slot: &'slot mut Option<scenery_render_vello_gpu::Renderer>,
-        cache: Option<&wgpu::PipelineCache>,
-    ) -> &'slot mut scenery_render_vello_gpu::Renderer {
+    /// The target's size as `vello_gpu` takes it.
+    fn paths_size(&self) -> (u16, u16) {
         let size = |pixels: u32| {
             u16::try_from(pixels).expect(
                 "vello_gpu draws targets up to 65,535 pixels a side",
             )
         };
-        let (width, height) =
-            (size(self.target.width), size(self.target.height));
-        let paths = slot.get_or_insert_with(|| {
+        (size(self.target.width), size(self.target.height))
+    }
+
+    /// The `vello_gpu` renderer in `slot`, made when first needed.
+    fn paths<'slot>(
+        &self,
+        slot: &'slot mut Option<scenery_render_vello_gpu::Renderer>,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> &'slot mut scenery_render_vello_gpu::Renderer {
+        let (width, height) = self.paths_size();
+        slot.get_or_insert_with(|| {
             scenery_render_vello_gpu::Renderer::new(
                 self.device,
                 self.queue,
@@ -516,13 +545,7 @@ impl<'frame> Drawing<'frame> {
                 height,
                 cache,
             )
-        });
-        if (paths.width(), paths.height()) == (width, height) {
-            paths.reset();
-        } else {
-            paths.resize(width, height);
-        }
-        paths
+        })
     }
 
     /// Records drawing what's painted into `paths` over the target, or
