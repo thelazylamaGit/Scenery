@@ -298,48 +298,29 @@ pub trait Transformable<M: Model2d> {
     }
 }
 
-// Implements `Transformable` for a type through its inherent methods of
-// the same names, which take `self` (`copy`) or `&self` (`ref`).
-//
-// Each body calls `Self::method(..)`, never `self.method()`: method lookup
-// tries `&Self` before `Self`, so on a `copy` type `self.method()` would
-// find this trait's `&self` method first and recurse forever. `Self::`
-// paths prefer the inherent method.
-macro_rules! transformable {
-    (copy [$($generics:tt)*] $ty:ty) => {
-        $crate::canvas::node::transformable!(@impl [$($generics)*] $ty, (*));
-    };
-    (ref [$($generics:tt)*] $ty:ty) => {
-        $crate::canvas::node::transformable!(@impl [$($generics)*] $ty, ());
-    };
-    (@impl [$($generics:tt)*] $ty:ty, ($($deref:tt)?)) => {
-        impl<M: $crate::canvas::Model2d, $($generics)*>
-            $crate::canvas::Transformable<M> for $ty
-        {
-            fn position(&self) -> impl $crate::Animate<M, Value = $crate::canvas::Point> {
-                Self::position($($deref)? self)
-            }
-            fn position_x(&self) -> impl $crate::Animate<M, Value = f64> {
-                Self::position_x($($deref)? self)
-            }
-            fn position_y(&self) -> impl $crate::Animate<M, Value = f64> {
-                Self::position_y($($deref)? self)
-            }
-            fn scale(&self) -> impl $crate::Animate<M, Value = f64> {
-                Self::scale($($deref)? self)
-            }
-            fn rotation(&self) -> impl $crate::Animate<M, Value = f64> {
-                Self::rotation($($deref)? self)
-            }
-            fn opacity(&self) -> impl $crate::Animate<M, Value = f64> {
-                Self::opacity($($deref)? self)
-            }
-        }
-    };
+// Each method returns the handle's own field of the same name. Written
+// `Self::position(*self)` because `self.position()` would find this trait's
+// `&self` method first and call itself forever.
+impl<T: Node2d, M: Model2d> Transformable<M> for Handle<T> {
+    fn position(&self) -> impl Animate<M, Value = Point> {
+        Self::position(*self)
+    }
+    fn position_x(&self) -> impl Animate<M, Value = f64> {
+        Self::position_x(*self)
+    }
+    fn position_y(&self) -> impl Animate<M, Value = f64> {
+        Self::position_y(*self)
+    }
+    fn scale(&self) -> impl Animate<M, Value = f64> {
+        Self::scale(*self)
+    }
+    fn rotation(&self) -> impl Animate<M, Value = f64> {
+        Self::rotation(*self)
+    }
+    fn opacity(&self) -> impl Animate<M, Value = f64> {
+        Self::opacity(*self)
+    }
 }
-pub(crate) use transformable;
-
-transformable!(copy [T: Node2d] Handle<T>);
 
 /// A handle, selection or component whose fill can be animated and read
 /// as a reactive colour source.

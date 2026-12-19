@@ -177,7 +177,27 @@ crate::properties!(mod edit_fields; EditPart => Appearance {
     rotation: f64 => transform.rotation,
     opacity: f64,
 });
-super::node::transformable!(ref [] EditPart);
+
+impl<M: Model2d> Transformable<M> for EditPart {
+    fn position(&self) -> impl Animate<M, Value = Point> {
+        Self::position(self)
+    }
+    fn position_x(&self) -> impl Animate<M, Value = f64> {
+        Self::position_x(self)
+    }
+    fn position_y(&self) -> impl Animate<M, Value = f64> {
+        Self::position_y(self)
+    }
+    fn scale(&self) -> impl Animate<M, Value = f64> {
+        Self::scale(self)
+    }
+    fn rotation(&self) -> impl Animate<M, Value = f64> {
+        Self::rotation(self)
+    }
+    fn opacity(&self) -> impl Animate<M, Value = f64> {
+        Self::opacity(self)
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Controls {

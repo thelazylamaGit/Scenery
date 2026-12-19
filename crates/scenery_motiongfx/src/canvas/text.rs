@@ -2,7 +2,8 @@
 //! parts to animate on their own.
 use super::{
     Color, FontStyle, FontWeight, Handle, Model2d, Node2d, Object,
-    SelectionError, Spawn, TextAlign, TextRange,
+    Point, SelectionError, Spawn, TextAlign, TextRange,
+    Transformable,
 };
 use crate::{
     Animate, Animation, CompileContext, DeferredTarget, Input,
@@ -88,7 +89,27 @@ impl Handle<Text> {
 }
 
 // Moving, fading and colouring the selection like an object.
-super::node::transformable!(ref [] TextSelectionHandle);
+impl<M: Model2d> Transformable<M> for TextSelectionHandle {
+    fn position(&self) -> impl Animate<M, Value = Point> {
+        Self::position(self)
+    }
+    fn position_x(&self) -> impl Animate<M, Value = f64> {
+        Self::position_x(self)
+    }
+    fn position_y(&self) -> impl Animate<M, Value = f64> {
+        Self::position_y(self)
+    }
+    fn scale(&self) -> impl Animate<M, Value = f64> {
+        Self::scale(self)
+    }
+    fn rotation(&self) -> impl Animate<M, Value = f64> {
+        Self::rotation(self)
+    }
+    fn opacity(&self) -> impl Animate<M, Value = f64> {
+        Self::opacity(self)
+    }
+}
+
 impl<M: Model2d> super::Fillable<M> for TextSelectionHandle {
     type Fill = DeferredTarget<Self, selection_fields::fill::Marker>;
     fn fill(&self) -> Self::Fill {
