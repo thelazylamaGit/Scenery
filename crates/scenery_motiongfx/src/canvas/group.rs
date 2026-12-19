@@ -380,22 +380,22 @@ pub mod fields {
         Arc, BezPath, Clip, ClipPath, Feather, Mask, Rect,
         RoundedRectRadii,
     };
-    crate::canvas::node::markers!(Clip;
-        clip: Rect => new(Clip.rect);
-        clip_radius: RoundedRectRadii => new(Clip.radii);
-        clip_top_left_radius: f64 => new(Clip.radii.top_left);
-        clip_top_right_radius: f64 => new(Clip.radii.top_right);
-        clip_bottom_right_radius: f64 => new(Clip.radii.bottom_right);
-        clip_bottom_left_radius: f64 => new(Clip.radii.bottom_left);
+    crate::canvas::fields::descriptors!(markers Clip;
+        clip: Rect => rect,
+        clip_radius: RoundedRectRadii => radii,
+        clip_top_left_radius: f64 => radii.top_left,
+        clip_top_right_radius: f64 => radii.top_right,
+        clip_bottom_right_radius: f64 => radii.bottom_right,
+        clip_bottom_left_radius: f64 => radii.bottom_left,
     );
-    crate::canvas::node::markers!(Mask;
-        mask_rect: Rect => new(Mask.rect);
-        mask_feather: Feather => new(Mask.feather);
-        mask_expansion: f64 => new(Mask.expansion);
-        mask_opacity: f64 => new(Mask.opacity);
+    crate::canvas::fields::descriptors!(markers Mask;
+        mask_rect: Rect => rect,
+        mask_feather: Feather => feather,
+        mask_expansion: f64 => expansion,
+        mask_opacity: f64 => opacity,
     );
-    crate::canvas::node::markers!(ClipPath;
-        clip_path: Arc<BezPath> => discrete(ClipPath.path);
+    crate::canvas::fields::descriptors!(markers ClipPath;
+        #[discrete] clip_path: Arc<BezPath> => path,
     );
 }
 

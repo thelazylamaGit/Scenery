@@ -231,13 +231,13 @@ impl Interpolation<super::CanvasInterp> for Shadow {
 /// The animatable fields of each of a [`Shadowable`] object's shadows.
 pub mod fields {
     use super::{Color, Shadow, Vec2};
-    crate::canvas::node::markers!(Shadow;
-        shadow: Shadow => new(Shadow);
-        offset: Vec2 => new(Shadow.offset);
-        blur: f64 => new(Shadow.blur);
-        spread: f64 => new(Shadow.spread);
-        color: Color => new(Shadow.color);
-        inset: bool => discrete(Shadow.inset);
+    crate::canvas::fields::descriptors!(markers Shadow;
+        shadow: Shadow => self,
+        offset: Vec2,
+        blur: f64,
+        spread: f64,
+        color: Color,
+        #[discrete] inset: bool,
     );
 }
 

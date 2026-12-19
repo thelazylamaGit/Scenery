@@ -138,50 +138,24 @@ where
     }
 }
 
-// Declares field markers whose state is `$state`, in `pub mod $name`s.
-// `$method` is `new` (smooth) or `discrete`.
-macro_rules! markers {
-    (@behaviour new $value:ty) => { $crate::Continuous<<$value as $crate::DefaultInterpolation>::Marker> };
-    (@behaviour discrete $value:ty) => { $crate::Discrete };
-    ($state:ty; $($name:ident: $value:ty => $method:ident($($path:tt)+);)*) => {
-        $(
-        #[doc = concat!("The `", stringify!($name), "` field.")]
-        pub mod $name {
-            #[allow(unused_imports, reason = "used by some fields only")]
-            use super::*;
-            #[doc = concat!("Identifies the `", stringify!($name), "` field.")]
-            #[derive(Debug)]
-            pub struct Marker;
-            impl $crate::Field for Marker {
-                type State = $state;
-                type Value = $value;
-                type Behaviour = $crate::canvas::node::markers!(@behaviour $method $value);
-                fn path() -> motiongfx::prelude::Path<Self::State, Self::Value> {
-                    motiongfx::path!($($path)+)
-                }
-            }
-        }
-        )*
-    };
-}
-pub(crate) use markers;
-
 /// The fields every node has, shared by every kind.
 pub mod fields {
-    use super::Transform;
+    use super::{GradientFill, Transform};
+    use crate::canvas::fields::descriptors;
     use kurbo::Point;
-    markers!(Transform;
-        position: Point => new(Transform.position);
-        position_x: f64 => new(Transform.position.x);
-        position_y: f64 => new(Transform.position.y);
-        scale: f64 => new(Transform.scale);
-        rotation: f64 => new(Transform.rotation);
+
+    descriptors!(markers Transform;
+        position: Point,
+        position_x: f64 => position.x,
+        position_y: f64 => position.y,
+        scale: f64,
+        rotation: f64,
     );
-    markers!(f64; opacity: f64 => new(f64););
-    markers!(bool; active: bool => discrete(bool););
-    use crate::canvas::node::GradientFill;
-    markers!(GradientFill;
-        gradient: GradientFill => discrete(GradientFill););
+    descriptors!(markers f64; opacity: f64 => self);
+    descriptors!(markers bool; #[discrete] active: bool => self);
+    descriptors!(markers GradientFill;
+        #[discrete] gradient: GradientFill => self,
+    );
 }
 
 /// A field of a node's transform.

@@ -76,12 +76,7 @@ macro_rules! properties {
         #[doc = concat!("Field markers for `", stringify!($handle), "`.")]
         $vis mod $module {
             $(
-                #[doc = concat!("The `", stringify!($name), "` field.")]
-                pub mod $name {
-                    #[doc = concat!("Identifies the `", stringify!($name), "` field.")]
-                    #[derive(Debug)]
-                    $marker struct Marker;
-                }
+                $crate::properties!(@marker [$marker] $name);
             )*
         }
         $(
@@ -100,6 +95,14 @@ macro_rules! properties {
             )*
         }
     };
+    (@marker [$vis:vis] $name:ident) => {
+        #[doc = concat!("The `", stringify!($name), "` field.")]
+        pub mod $name {
+            #[doc = concat!("Identifies the `", stringify!($name), "` field.")]
+            #[derive(Debug)]
+            $vis struct Marker;
+        }
+    };
     (@field $marker:ty, $state:ty, $name:ident: $value:ty, $attrs:tt) => {
         $crate::properties!(@field $marker, $state, $name: $value, $attrs $name);
     };
@@ -110,10 +113,13 @@ macro_rules! properties {
             type Behaviour = $crate::properties!(@behaviour [$value] $attrs);
             fn path() -> $crate::__motiongfx::prelude::Path<Self::State, Self::Value> {
                 type Stored = <$marker as $crate::Field>::State;
-                $crate::__motiongfx::path!(Stored.$($path)+)
+                $crate::properties!(@path Stored; $($path)+)
             }
         }
     };
+    // Some subjects store the entire value directly.
+    (@path $root:ident; self) => { $crate::__motiongfx::path!($root) };
+    (@path $root:ident; $($path:tt)+) => { $crate::__motiongfx::path!($root.$($path)+) };
     (@behaviour [$value:ty] [#[doc = $doc:literal] $($rest:tt)*]) => {
         $crate::properties!(@behaviour [$value] [$($rest)*])
     };

@@ -144,15 +144,6 @@ impl<M: Model2d> WorldObject<SelectionId, M> for Color {
     }
 }
 
-impl TextSelectionHandle {
-    /// Override the selected colour independently of the surrounding text.
-    pub fn fill(
-        &self,
-    ) -> DeferredTarget<Self, selection_fields::fill::Marker> {
-        DeferredTarget::new(self.clone())
-    }
-}
-
 impl<M: Model2d> WorldObject<SelectionId, M> for TextSelection {
     fn get(world: &World<M>, id: SelectionId) -> Option<&Self> {
         world
@@ -172,47 +163,32 @@ impl<M: Model2d> WorldObject<SelectionId, M> for TextSelection {
     }
 }
 
-// Declares each selection field once: its marker in `selection_fields`
-// and its `TextSelectionHandle` accessor, documented by the entry's doc
-// comment.
-macro_rules! selection_fields {
-    ($($(#[$doc:meta])* $name:ident: $value:ty => ($($path:tt)+);)*) => {
-        /// The animatable fields of [`TextSelection`]s.
-        pub mod selection_fields {
-            use super::{Color, TextSelection};
-            crate::canvas::node::markers!(Color; fill: Color => new(Color););
-            use kurbo::Point;
-            crate::canvas::node::markers!(TextSelection;
-                $($name: $value => new(TextSelection.$($path)+);)*);
-        }
-        impl TextSelectionHandle {
-            $(
-                $(#[$doc])*
-                pub fn $name(
-                    &self,
-                ) -> DeferredTarget<Self, selection_fields::$name::Marker> {
-                    DeferredTarget::new(self.clone())
-                }
-            )*
-        }
-    };
-}
+/// The animatable fields of a text selection.
+pub mod selection_fields {
+    use super::{Color, TextSelection, TextSelectionHandle};
+    use crate::canvas::fields::descriptors;
+    use kurbo::Point;
 
-selection_fields! {
-    /// The selection's opacity, multiplied by the text's own.
-    opacity: f64 => (opacity);
-    /// How far the selection is moved from where layout put it, in the
-    /// text's space (y up); it starts at zero.
-    position: Point => (transform.position);
-    /// The x of [`position`](Self::position).
-    position_x: f64 => (transform.position.x);
-    /// The y of [`position`](Self::position), up.
-    position_y: f64 => (transform.position.y);
-    /// The selection's scale about its own centre; it starts at 1.
-    scale: f64 => (transform.scale);
-    /// The selection's rotation about its own centre, in radians
-    /// counterclockwise; it starts at 0.
-    rotation: f64 => (transform.rotation);
+    descriptors!([deferred TextSelectionHandle] Color;
+        /// Override the selected colour independently of the surrounding text.
+        fill: Color => self,
+    );
+    descriptors!([deferred TextSelectionHandle] TextSelection;
+        /// The selection's opacity, multiplied by the text's own.
+        opacity: f64,
+        /// How far the selection is moved from where layout put it, in the
+        /// text's space (y up); it starts at zero.
+        position: Point => transform.position,
+        /// The x of [`position`](Self::position).
+        position_x: f64 => transform.position.x,
+        /// The y of [`position`](Self::position), up.
+        position_y: f64 => transform.position.y,
+        /// The selection's scale about its own centre; it starts at 1.
+        scale: f64 => transform.scale,
+        /// The selection's rotation about its own centre, in radians
+        /// counterclockwise; it starts at 0.
+        rotation: f64 => transform.rotation,
+    );
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

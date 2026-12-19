@@ -35,35 +35,45 @@ macro_rules! properties {
             #[allow(unused_imports)]
             use super::*;
             $($crate::canvas::fields::capability!($node, $caps);)*
-            $crate::canvas::fields::node_fields!($node; $($fields)*);
+            $crate::canvas::fields::descriptors!(node $node; $($fields)*);
         }
     };
 }
 pub(crate) use properties;
 
-macro_rules! node_fields {
-    ($node:ident; $(
+// Parse once for marker-only subjects, deferred readers and node builders.
+macro_rules! descriptors {
+    (node $node:ident; $($fields:tt)*) => {
+        $crate::canvas::fields::descriptors!([node $node] <$node as $crate::canvas::Node2d>::Kind; $($fields)*);
+    };
+    ($access:tt $state:ty; $(
         $(#[$attr:ident $(= $doc:literal)? $(($strategy:ty))?])*
         $name:ident: $value:ty $(=> $first:ident $(.$rest:ident)*)?
     ),* $(,)?) => {
         $(
-            $crate::canvas::fields::node_fields!(@path $node $name: $value,
+            $crate::canvas::fields::descriptors!(@path $access $state, $name: $value,
                 [$($(#[doc = $doc])?)*]
                 [$(#[$attr $(= $doc)? $(($strategy))?])*] $($first $(.$rest)*)?);
         )*
     };
-    (@path $node:ident $name:ident: $value:ty, $docs:tt $attrs:tt) => {
-        $crate::canvas::fields::node_fields!(@path $node $name: $value, $docs $attrs $name);
+    (@path $access:tt $state:ty, $name:ident: $value:ty, $docs:tt $attrs:tt) => {
+        $crate::canvas::fields::descriptors!(@path $access $state, $name: $value, $docs $attrs $name);
     };
-    (@path $node:ident $name:ident: $value:ty, [$($docs:tt)*] $attrs:tt $($path:tt)+) => {
-        #[doc = concat!("The `", stringify!($name), "` field.")]
-        pub mod $name {
-            /// Identifies this field in a typed target.
-            #[derive(Debug)]
-            pub struct Marker;
+    (@path $access:tt $state:ty, $name:ident: $value:ty, $docs:tt $attrs:tt $($path:tt)+) => {
+        $crate::properties!(@marker [pub] $name);
+        $crate::properties!(@field $name::Marker, $state, $name: $value, $attrs $($path)+);
+        $crate::canvas::fields::descriptors!(@access $access $name: $value, $docs $($path)+);
+    };
+    (@access markers $($field:tt)*) => {};
+    (@access [deferred $handle:ident] $name:ident: $value:ty, [$($docs:tt)*] $($path:tt)+) => {
+        impl $handle {
+            $($docs)*
+            pub fn $name(&self) -> $crate::DeferredTarget<Self, $name::Marker> {
+                $crate::DeferredTarget::new(self.clone())
+            }
         }
-        $crate::properties!(@field $name::Marker, <$node as $crate::canvas::Node2d>::Kind,
-            $name: $value, $attrs $($path)+);
+    };
+    (@access [node $node:ident] $name:ident: $value:ty, [$($docs:tt)*] $($path:tt)+) => {
         impl $crate::canvas::Handle<$node> {
             #[doc = concat!("The object's `", stringify!($name), "` field.")]
             pub fn $name(self) -> $crate::canvas::fields::KindField<$node, $name::Marker> {
@@ -81,7 +91,7 @@ macro_rules! node_fields {
         }
     };
 }
-pub(crate) use node_fields;
+pub(crate) use descriptors;
 
 /// A typed field stored directly on a node's kind.
 pub type KindField<T, F> =
@@ -95,14 +105,14 @@ macro_rules! capability {
         impl $crate::canvas::GradientFillable for $crate::canvas::Handle<$node> {}
     };
     ($node:ident, Fillable) => {
-        $crate::canvas::fields::node_fields!($node; fill: $crate::canvas::Color);
+        $crate::canvas::fields::descriptors!(node $node; fill: $crate::canvas::Color);
         impl<M: $crate::canvas::Model2d> $crate::canvas::Fillable<M> for $crate::canvas::Handle<$node> {
             type Fill = $crate::canvas::fields::KindField<$node, fill::Marker>;
             fn fill(&self) -> Self::Fill { Self::fill(*self) }
         }
     };
     ($node:ident, Strokable) => {
-        $crate::canvas::fields::node_fields!($node;
+        $crate::canvas::fields::descriptors!(node $node;
             stroke_color: $crate::canvas::Color, stroke_width: f64);
         impl<M: $crate::canvas::Model2d> $crate::canvas::Strokable<M> for $crate::canvas::Handle<$node> {
             type StrokeColor = $crate::canvas::fields::KindField<$node, stroke_color::Marker>;
@@ -119,13 +129,13 @@ macro_rules! capability {
         }
     };
     ($node:ident, LineCaps) => {
-        $crate::canvas::fields::node_fields!($node; #[discrete] line_cap: $crate::canvas::Cap);
+        $crate::canvas::fields::descriptors!(node $node; #[discrete] line_cap: $crate::canvas::Cap);
         impl<M: $crate::canvas::Model2d> $crate::canvas::LineCaps<M> for $crate::canvas::Handle<$node> {
             fn line_cap(&self) -> impl $crate::Animate<M, Value = $crate::canvas::Cap> { Self::line_cap(*self) }
         }
     };
     ($node:ident, LineJoins) => {
-        $crate::canvas::fields::node_fields!($node; #[discrete] line_join: $crate::canvas::Join);
+        $crate::canvas::fields::descriptors!(node $node; #[discrete] line_join: $crate::canvas::Join);
         impl<M: $crate::canvas::Model2d> $crate::canvas::LineJoins<M> for $crate::canvas::Handle<$node> {
             fn line_join(&self) -> impl $crate::Animate<M, Value = $crate::canvas::Join> { Self::line_join(*self) }
         }

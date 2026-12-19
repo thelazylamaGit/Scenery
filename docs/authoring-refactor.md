@@ -174,7 +174,7 @@ cargo fmt -- --check
   and missing supertraits. Check cap removal on rectangles and triangles.
   Compiler probes rejected all four invalid cases. `Fillable<M>` replaces
   both the marker trait and `Filled<M>`. Move generic access to receiver traits and verify [binding rules](authoring-extensions.md#uniform-access-and-the-breaking-changes).
-- [ ] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
+- [x] Check [component placement](authoring-extensions.md#declaration-generation-and-component-placement)
   against direct object setters in `canvas_components.rs`. Keep `map_root`
   and the four forwarding defaults. Only the root owns the bindings.
 - [x] 5B.3a. [Probe deferred property registration](authoring-extensions.md#deferred-bindings)
@@ -190,9 +190,10 @@ cargo fmt -- --check
 - [x] 5B.3d. `Fillable<M>::Fill` guarantees animation and reactive reads.
   Facade tests cover a shared preset and computed colour mask on components,
   shapes and selections across seeks. The bound adds no runtime machinery.
-- [ ] 5B.4. Share descriptor expansion with marker-only callers, selections
-  and edit fields. Delete `selection_fields!` and dead helpers.
-- [ ] Compare expanded output, getter signatures and generic consumers.
+- [x] 5B.4. Share descriptor expansion with marker-only callers, selections
+  and edit fields. Removed `markers!` and `selection_fields!`. Edit parts
+  use private `properties!` getters through the public `PropertyHandle` API.
+- [x] Compare expanded output, getter signatures and generic consumers.
   Preserve binding and animation overlap detection. `PropertyKey` compares
   subject, source type and path. Never add a second projection for the same
   storage under a different key.

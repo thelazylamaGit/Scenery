@@ -34,6 +34,13 @@ fn placement_and_sources_apply_to_the_root_and_seek_backwards() {
             .rotation(&rotation)
             .opacity(&opacity),
     );
+    let direct = scene.add(
+        Group::new()
+            .position(&position)
+            .scale(&scale)
+            .rotation(&rotation)
+            .opacity(&opacity),
+    );
     let mut compiled = scene.compile([all([
         position.to((200.0, 40.0)).over(s(1)).ease(ease::linear),
         scale.to(3.0).over(s(1)).ease(ease::linear),
@@ -43,6 +50,22 @@ fn placement_and_sources_apply_to_the_root_and_seek_backwards() {
     ])]);
     for time in [s(1), ms(500), ms(0)] {
         compiled.sample(time);
+        assert_eq!(
+            compiled[badge.root.position()],
+            compiled[direct.position()]
+        );
+        assert_eq!(
+            compiled[badge.root.scale()],
+            compiled[direct.scale()]
+        );
+        assert_eq!(
+            compiled[badge.root.rotation()],
+            compiled[direct.rotation()]
+        );
+        assert_eq!(
+            compiled[badge.root.opacity()],
+            compiled[direct.opacity()]
+        );
         let t = time.as_secs_f64();
         assert_eq!(
             compiled[badge.root.position()],

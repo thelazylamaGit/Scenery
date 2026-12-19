@@ -156,8 +156,17 @@ able to use the explicit form on a local handle without depending on canvas.
 ### Declaration generation and component placement
 
 The nine canvas declarations use the private `properties!` adapter.
-It shares the public macro's field expansion. Selection and descriptor-only
-callers still use `markers!`. Migrate those separately. Never generate a builder just to obtain a marker.
+The internal `descriptors!` parser feeds the public `properties!` marker
+and field expansion. Node fields add a handle getter and builder. Shared
+storage such as layout and shadow needs only markers. Deferred selections
+add getters that retain the query. All three use relative field paths,
+with `=> self` for a subject that stores the whole value, such as opacity
+or a selection's fill. Keep the existing marker modules and overlap keys.
+
+`EditPart` uses the same `PropertyHandle` and `properties!` API as downstream
+handles. Its ID includes the edit and side. Private getters project into
+`Appearance` and forward through `Transformable`. The public animation
+interface keeps the presentation state scoped to the edit.
 
 [Component](../crates/scenery_motiongfx/src/canvas/component.rs) owns no
 second set of placement fields. Its four default methods call `map_root`

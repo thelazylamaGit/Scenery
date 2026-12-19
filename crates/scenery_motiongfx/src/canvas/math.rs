@@ -161,41 +161,23 @@ impl<M: Model2d> WorldObject<EditPart, M> for Appearance {
     }
 }
 
-impl<M: Model2d> Transformable<M> for EditPart {
-    fn position(&self) -> impl Animate<M, Value = Point> {
-        Property::new(
-            *self,
-            motiongfx::path!(Appearance.transform.position),
-        )
-    }
-    fn position_x(&self) -> impl Animate<M, Value = f64> {
-        Property::new(
-            *self,
-            motiongfx::path!(Appearance.transform.position.x),
-        )
-    }
-    fn position_y(&self) -> impl Animate<M, Value = f64> {
-        Property::new(
-            *self,
-            motiongfx::path!(Appearance.transform.position.y),
-        )
-    }
-    fn scale(&self) -> impl Animate<M, Value = f64> {
-        Property::new(
-            *self,
-            motiongfx::path!(Appearance.transform.scale),
-        )
-    }
-    fn rotation(&self) -> impl Animate<M, Value = f64> {
-        Property::new(
-            *self,
-            motiongfx::path!(Appearance.transform.rotation),
-        )
-    }
-    fn opacity(&self) -> impl Animate<M, Value = f64> {
-        Property::new(*self, motiongfx::path!(Appearance.opacity))
+impl crate::PropertyHandle for EditPart {
+    type Id = Self;
+    fn property_id(&self) -> Self {
+        *self
     }
 }
+
+// Only expose the animation interface. These slots belong to a single edit.
+crate::properties!(mod edit_fields; EditPart => Appearance {
+    position: Point => transform.position,
+    position_x: f64 => transform.position.x,
+    position_y: f64 => transform.position.y,
+    scale: f64 => transform.scale,
+    rotation: f64 => transform.rotation,
+    opacity: f64,
+});
+super::node::transformable!(ref [] EditPart);
 
 #[derive(Clone, Copy, Debug)]
 struct Controls {

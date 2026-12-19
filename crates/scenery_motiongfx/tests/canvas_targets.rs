@@ -10,6 +10,35 @@ use scenery_motiongfx::{
 use std::mem::{needs_drop, size_of, size_of_val};
 
 #[test]
+fn generated_fields_keep_their_original_motiongfx_keys() {
+    use motiongfx::path;
+    use scenery_motiongfx::canvas::{Color, TextSelection, fields};
+    use scenery_motiongfx::{DeferredTarget, Field};
+
+    // Builder writes and handwritten animation steps still use these paths.
+    assert_eq!(
+        fields::node::opacity::Marker::path().field.untyped(),
+        path!(f64).field.untyped()
+    );
+    assert_eq!(
+        fields::text_selection::fill::Marker::path().field.untyped(),
+        path!(Color).field.untyped()
+    );
+    assert_eq!(
+        fields::text_selection::position_x::Marker::path()
+            .field
+            .untyped(),
+        path!(TextSelection.transform.position.x).field.untyped()
+    );
+    let _: fn(
+        &TextSelectionHandle,
+    ) -> DeferredTarget<
+        TextSelectionHandle,
+        fields::text_selection::position_x::Marker,
+    > = TextSelectionHandle::position_x;
+}
+
+#[test]
 fn built_in_targets_store_only_object_ids() {
     // An ID is a 32-bit slot index and a 32-bit generation.
     let id = size_of::<u64>();

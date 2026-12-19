@@ -550,18 +550,18 @@ impl Interpolation<super::CanvasInterp> for Layout {
 /// The animatable values of a node's layout.
 pub mod fields {
     use super::{Align, Direction, Insets, Justify, Layout};
-    crate::canvas::node::markers!(Layout;
-        layout: Layout => new(Layout);
-        gap: f64 => new(Layout.gap);
-        padding: Insets => new(Layout.padding);
-        grow: f64 => new(Layout.grow);
-        shrink: f64 => new(Layout.shrink);
-        direction: Option<Direction> => discrete(Layout.direction);
-        wrap: bool => discrete(Layout.wrap);
-        align_items: Align => discrete(Layout.align_items);
-        justify_content: Justify => discrete(Layout.justify_content);
-        align_self: Option<Align> => discrete(Layout.align_self);
-        absolute: bool => discrete(Layout.absolute);
+    crate::canvas::fields::descriptors!(markers Layout;
+        layout: Layout => self,
+        gap: f64,
+        padding: Insets,
+        grow: f64,
+        shrink: f64,
+        #[discrete] direction: Option<Direction>,
+        #[discrete] wrap: bool,
+        #[discrete] align_items: Align,
+        #[discrete] justify_content: Justify,
+        #[discrete] align_self: Option<Align>,
+        #[discrete] absolute: bool,
     );
 }
 
