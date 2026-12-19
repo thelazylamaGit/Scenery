@@ -1,13 +1,10 @@
 # Scenery authoring handoff
 
-Resume at **5B.4b in [the roadmap](authoring-refactor.md#5b4b-simplify-property-declarations)**.
-Start with the eleven direct getters in
-[`canvas/group.rs`](../crates/scenery_motiongfx/src/canvas/group.rs).
-The roadmap owns progress. Update it as each slice lands. This handoff
-records the starting point after Scenery `f55e586` and MotionGfx `94f7710`.
-The first implementation slice below has since landed. Continue from the
-first unchecked item in the roadmap.
-Check both working trees and newer commits before editing.
+Resume at [What to do next](authoring-refactor.md#what-to-do-next) in the
+roadmap, which owns progress and priorities. The first implementation slice
+below has landed and is kept for its reasoning. Check both working trees
+and newer commits before editing, and agree on designs before implementing
+them.
 
 ## Orientation
 
@@ -41,7 +38,7 @@ The next change should fit in `scenery_motiongfx` and its tests.
   are proposals. The temporary probes were removed. The latest audit takes
   priority over the earlier proposal to change the public trait immediately.
 
-## First implementation slice
+## First implementation slice (landed)
 
 1. Read `crates/scenery_motiongfx/src/properties.rs`, `canvas/fields.rs`
    and `canvas/group.rs`. Compare the existing marker-only expansion with
@@ -79,14 +76,8 @@ Direct targets already have an ID. Deferred targets hold a query until
 registration or lowering. Only text and math selections currently need
 the built-in resolver. Keep lazy registration, equivalent range identity,
 read-only paint precedence and inherited fill. No deferred work is needed
-for Group. Reassess the GAT proposal after the direct getter cleanup.
-Keep the ObjectBuilder rename independent.
-
-Then follow 5B.5 for reactive dependency cleanup, `Source` to `Reactive`,
-`BindingSource` to `PreparedSource` and shared `.map()`. Limit inherited
-colour work to fill. Follow the separate disjoint text performance plan
-including reverse registration. Delay full typestate migration until the
-property and extension contracts are settled.
+for Group. The generic associated target and the macro and `Object` renames
+are deferred, with reasons in the roadmap.
 
 ## Verification starting point
 

@@ -19,6 +19,28 @@ animation timing. Judge the refactor by the work needed to add the next
 feature and by the resulting public signatures. Count generated code,
 compile time and maintenance of new infrastructure in that assessment.
 
+## What to do next
+
+Updated 2026-12-19. This order takes priority over the phase numbers below.
+
+1. **Decide how far to check animation timing at compile time** (phases 6
+   and 7). This is the largest open choice in the authoring API. Rewrite
+   one equation, one layout and one loop-built scene on paper for each
+   option in the [timing plan](animation-typestate.md) and compare them
+   with today's code. Full typestate stops mixed arrays from working as
+   they are, so keeping today's single type is a valid outcome. Agree on
+   one before prototyping.
+2. **Put `.map()` in one place** (5B.5). It is small and independent, and
+   lets generic code call it on anything readable. Leave the renames out.
+
+Start these only when something needs them.
+
+- Text performance, once a real scene shows selections are slow.
+- The [inherited fill fix](#inherited-fill-through-a-resolved-id), once an
+  extension wraps a selection.
+- The capability audit and the deferred proposals in 5B.4b.
+- The other 5B.5 cleanup, the separate extension work and the derive.
+
 ## When an existing API needs an exception
 
 First identify what the exception lets an author do. If it only preserves
@@ -242,15 +264,6 @@ pilot, constraints and verification commands.
   `try_compile`. Share first-error handling between source and destination
   registration. Moving the error into the plan is worthwhile only if it
   removes plumbing and preserves failure order.
-- [ ] Scope late dependency discovery to inherited fill reads. Currently
-  any selection reader enables a plan-wide hook, even for opacity. Prototype
-  recording just the affected reads when assembling binding nodes, including
-  tuple and computed inputs. After lowering, use the existing writer index
-  to expand those reads into ordinary property keys. Keep coverage, priority
-  and permanent-override rules in canvas. Remove the global hook if this
-  simplifies the implementation. Avoid per-property callbacks, larger
-  ordinary keys, a second evaluator or a new public extension trait.
-  Check cycles through a bound parent, delayed overrides and reverse seeks.
 - [ ] Measure direct bindings, selection opacity and inherited fill separately
   for registration, graph preparation and sampling. Check allocations and
   key sizes as well as instruction counts.
@@ -262,6 +275,31 @@ pilot, constraints and verification commands.
   and a downstream implementation. Check tuple sources and model inference
   before deleting the old methods. Keep direct registration and sampling
   costs under test.
+
+#### Inherited fill through a resolved ID
+
+**Known bug, fix deferred (2026-12-19).** A selection without its own fill
+inherits the title's. Readers of `word.fill()` follow the title, and a fill
+animation starts from the title's colour at that moment. Neither happens
+for `Target::new(id)` with an ID from `ResolveTarget::resolve`. With the
+title animated from black to white, the reader stayed black and the
+animation started from black. No error is reported.
+
+`resolve_read` and `resolve_animation` on `TextSelectionHandle` turn
+inheritance on, so a route that skips them loses it. A third-party wrapper
+that implements only `resolve` should fail the same way, which is untested.
+Scenery and scenery_animation always use the working route.
+
+The proposed fix turns inheritance on where `Spawn` inserts canvas objects,
+since every selection starts from a handle made there. `resolve_read` then
+no longer needs its `plan` argument. Add failing tests for a reader, an
+animation and a wrapper first, then compare compilation counts for scenes
+without text. The amount of inheritance code stays about the same.
+
+This replaces the plan to record only the affected reads. That aimed to
+avoid work for opacity readers, but the hook costs them one type check per
+dependency during compilation and nothing while sampling. It would also
+have kept the bug.
 
 #### Separate text performance follow-up
 
