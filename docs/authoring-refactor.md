@@ -229,8 +229,24 @@ cargo fmt -- --check
 
 The disjoint prefix skips duplicate and parent scans for nonempty ranges
 registered in source order. Reverse and shuffled registration can lose this
-benefit even without overlap. Compare ordered, reversed and nested ranges
-before adding an index. Measure first layout and remapping separately from
+benefit even without overlap. Keep this work in text registration and layout.
+
+- [ ] Skip parent searches for zero or one distinct registered range. A
+  single selection still inherits the title fill and needs glyph coverage.
+- [ ] Preserve the disjointness guarantee for distinct ranges from one
+  generated letter or word split of the same source, including `.rev()`,
+  shuffled and sparse use. Count only registered ranges. Requesting both
+  splits alone should not disable the fast path. Keep duplicate lookup
+  separate so repeated and equivalent literal queries reuse the same ID.
+- [ ] Fall back to general coverage for mixed and arbitrary ranges. During
+  layout preparation, test whether sorting an index by source offset and
+  checking adjacent ranges recovers disjoint cases cheaply. Keep stable IDs
+  and writer precedence independent of this ordering.
+- [ ] Compare ordered, reversed, shuffled, repeated and nested ranges.
+  Check handle size, allocations and registration cost before retaining
+  extra origin metadata. Verify identical paint and inherited reads.
+
+Measure first layout and remapping separately from
 cached paint. Glyph coverage currently tests every selection on a cache
 miss. For ordered disjoint ranges, try binary search by byte offset and
 visit all intersecting ranges. Preserve multi-range clusters, bidirectional
