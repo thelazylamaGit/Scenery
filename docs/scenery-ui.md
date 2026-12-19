@@ -113,20 +113,23 @@ and keyboard events, with a winit adapter, `ui-events-winit`, used by
 Masonry), so the player converts winit's events with an existing crate
 and tests drive the UI headlessly.
 
-`ui-events` and `ui-events-winit` are both 0.3 (checked 2026-12-20): the
-adapter asks for winit 0.30.10 or later and builds against the
+`ui-events` and `ui-events-winit` are both 0.3.0 (checked 2026-12-20),
+the latest release, from 2026-01-18: the adapter asks for winit 0.30.10 or later and builds against the
 workspace's 0.30.13, with one winit, one `dpi` and one kurbo 0.13 in the
-tree. Two faults in its touch events shape how we read them:
+tree. Two faults in its touch events, there since the adapter's first
+version, shape how we read them:
 
 - **Scale factor:** a touch's state always says 1, whatever the window's,
   so `logical_point()` is wrong on a scaled display. The `Ui` divides the
-  physical position by its own window's scale factor instead.
+  physical position by its own window's scale factor instead. Fixed on
+  upstream's main (2026-06-17), not yet released.
 - **Pointer IDs:** the first touch can get the ID reserved for the
   primary pointer, which is also the mouse's. The `Ui` tells pointers
-  apart by ID and type together.
+  apart by ID and type together. Still so on main.
 
 It translates no IME, focus or file-drop events; the player converts
-those itself.
+those itself. Upstream's main adds IME events (`ui_events::text`), so our
+text events keep its names, to be replaced by its types once released.
 
 | Feature | Default | What it adds |
 | --- | --- | --- |
