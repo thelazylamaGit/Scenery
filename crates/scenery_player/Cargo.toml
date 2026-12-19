@@ -47,6 +47,8 @@ vello = { workspace = true, optional = true }
 # The renderers' version, with its default backends.
 wgpu = { version = "30", optional = true }
 winit = { workspace = true }
+# Turns winit's events into the ones scenery_ui takes.
+ui-events-winit = { workspace = true }
 
 [lints]
 workspace = true

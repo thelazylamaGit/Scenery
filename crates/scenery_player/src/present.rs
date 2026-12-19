@@ -24,6 +24,11 @@ pub(crate) struct PresentFrame<'a> {
     pub list: &'a DisplayList,
     /// Drawn over `list`: the playback controls.
     pub overlay: &'a DisplayList,
+    /// What changed since the last frame, in physical pixels; `None` if
+    /// the window may hold something else now. Only the CPU presenter
+    /// reads it: the GPU ones draw and show whole frames.
+    #[cfg(feature = "vello_cpu")]
+    pub damage: Option<&'a [kurbo::Rect]>,
 }
 
 /// Draws frames into a window with the backend chosen when the app is

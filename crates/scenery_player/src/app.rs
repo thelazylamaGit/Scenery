@@ -2,12 +2,15 @@
 //! [`App`] has its [`Frame`] draw [`Content`] each frame, and hands the
 //! display lists to the presenter.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kurbo::Size;
 use peniko::Color;
 use scenery_render::Sink;
+use scenery_ui::Input;
+use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{StartCause, WindowEvent};
@@ -51,7 +54,14 @@ pub(crate) struct App<C> {
     /// The window's layout, and what it was last drawn into.
     frame: Frame,
     pub(crate) controls: PlaybackControls,
+    /// Turns winit's events into the ones the window's nodes take.
+    events: WindowEventReducer,
     last_frame: Instant,
+    /// Whether a redraw was asked for. One that wasn't is the system's,
+    /// which has lost some of what the window showed.
+    redraw_asked: Cell<bool>,
+    /// Whether to show all of the next frame, not only what changed.
+    show_all: bool,
     /// Hidden behind other windows. Not every platform reports this.
     occluded: bool,
     /// The first failure, which stopped the event loop.
@@ -86,7 +96,10 @@ impl<C: Content> App<C> {
             window: WindowState::Suspended(None),
             frame: Frame::new(),
             controls,
+            events: WindowEventReducer::default(),
             last_frame: Instant::now(),
+            redraw_asked: Cell::new(false),
+            show_all: true,
             occluded: false,
             failed: None,
             startup,
@@ -103,6 +116,7 @@ impl<C: Content> App<C> {
 
     fn request_redraw(&self) {
         if let WindowState::Active(window) = &self.window {
+            self.redraw_asked.set(true);
             window.request_redraw();
         }
     }
@@ -145,6 +159,9 @@ impl<C: Content> App<C> {
             return Ok(());
         }
         self.frame.draw(&mut self.content, &mut self.controls);
+        #[cfg(feature = "vello_cpu")]
+        let damage =
+            (!self.show_all).then_some(&self.frame.damage[..]);
         let presented = self.presenter.present(
             &PresentFrame {
                 width: size.width,
@@ -152,13 +169,43 @@ impl<C: Content> App<C> {
                 background: self.content.background(),
                 list: &self.frame.list,
                 overlay: &self.frame.overlay,
+                #[cfg(feature = "vello_cpu")]
+                damage,
             },
             self.startup.as_mut(),
         )?;
+        // One that didn't reach the window leaves its changes to the next.
+        self.show_all = !presented;
         if presented && let Some(startup) = self.startup.take() {
             startup.finish();
         }
         Ok(())
+    }
+
+    /// Sends a window event to the window's nodes, if it is input.
+    fn send_to_ui(&mut self, event: &WindowEvent) {
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        let input = match event {
+            WindowEvent::Focused(gained) => {
+                Some(Input::WindowFocus(*gained))
+            }
+            event => self
+                .events
+                .reduce(window.scale_factor(), event)
+                .map(|translated| match translated {
+                    WindowEventTranslation::Pointer(event) => {
+                        Input::Pointer(event)
+                    }
+                    WindowEventTranslation::Keyboard(event) => {
+                        Input::Key(event)
+                    }
+                }),
+        };
+        if let Some(input) = input {
+            self.frame.input(&input);
+        }
     }
 
     fn handle_resize(
@@ -173,6 +220,7 @@ impl<C: Content> App<C> {
         self.frame.resize(logical, scale_factor);
         self.controls.resized();
         self.last_frame = Instant::now();
+        self.show_all = true;
     }
 
     /// Asks for the next frame of the frame loop, which began drawing at
@@ -277,6 +325,9 @@ impl<C: Content> ApplicationHandler for App<C> {
         }
         if let WindowEvent::RedrawRequested = event {
             let started = Instant::now();
+            if !self.redraw_asked.take() {
+                self.show_all = true;
+            }
             if let Err(error) = self.render() {
                 self.fail(event_loop, error);
                 return;
@@ -304,6 +355,8 @@ impl<C: Content> ApplicationHandler for App<C> {
         }
         // A seek, play/pause or loss of focus changes the picture.
         redraw |= self.controls.clock.state() != before;
+        self.send_to_ui(&event);
+        redraw |= self.frame.changed();
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -331,6 +384,7 @@ impl<C: Content> ApplicationHandler for App<C> {
             }
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
+                self.show_all |= !occluded;
                 redraw |= !occluded;
             }
             _ => {}

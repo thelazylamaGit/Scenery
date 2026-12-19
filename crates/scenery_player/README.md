@@ -28,7 +28,10 @@ Duration comes from the track,
 including waits; the current preview requires a nonzero duration.
 
 The window is laid out as a `scenery_ui` tree: the movie is painted into
-a movie node above the space the controls take, clipped to its box.
+a movie node above the space the controls take, clipped to its box. The
+window's input goes to that tree too, though the controls are still
+handled apart from it. On the CPU only what changed since the last frame
+is copied to the window.
 
 With the `capture` feature, `Window::capture(movie, times, scale, dir)`
 draws the whole window (movie, layout and controls, through the same

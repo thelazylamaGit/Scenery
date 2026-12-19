@@ -219,6 +219,13 @@ impl PlaybackControls {
     const HINTS: &str =
         "Drag to seek · Space play/pause · Arrows step · Home/End";
 
+    /// Where the controls are drawn in a window of `size`.
+    #[cfg(feature = "vello_cpu")]
+    pub fn area(size: Size) -> Rect {
+        let top = (size.height - Self::HEIGHT).max(0.0);
+        Rect::new(0.0, top, size.width, size.height)
+    }
+
     fn bar(size: Size) -> Line {
         let y = (size.height - 17.0).max(0.0);
         Line::new((60.0, y), ((size.width - 24.0).max(61.0), y))
