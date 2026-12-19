@@ -103,7 +103,7 @@ Integration
   zgui_editor          zgui UI on scenery_motiongfx; shows the canvas
                        through zgui-wgpu's surface element
 
-Unchanged and outside this work: bevy_motiongfx (excluded from the workspace)
+Unchanged and outside this work: bevy_motiongfx (in the fork)
 ```
 
 Removed at completion: `motiongfx_2d`, `motiongfx_authoring`, `motiongfx_text`,

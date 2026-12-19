@@ -36,9 +36,9 @@ impl Shadows {
         self.records.clear();
     }
 
-    /// Adds `cast`'s record, returning its index.
     /// Adds `cast`'s record, its caster moved by `-centre` into the
-    /// instance's space, centred on the blurred shape.
+    /// instance's space, centred on the blurred shape, and returns its
+    /// index.
     pub fn push(&mut self, cast: &CastShadow, centre: Vec2) -> u32 {
         let rect = cast.caster.rect() - centre;
         self.records.push(Record {

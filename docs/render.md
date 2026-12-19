@@ -56,7 +56,7 @@ borrowed stroke:
 | `outline` | path elements (triangles, chevrons) | the element slice |
 | `path` | shared `Arc<BezPath>` | the path |
 | `glyphs` | font, size, coordinates, glyphs | a glyph run |
-| `push_clip`, `pop_clip` | `ClipShape` (a `RoundedBox` or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance unless it's a path |
+| `push_clip`, `pop_clip` | `ClipShape` (a `RoundedBox` or a path), clipping the items between them | a clip layer; in the wgpu backend, a clip-table entry per instance, or Vello's layer for a path or a second turned or rounded box |
 | `box_shadow` | the casting `RoundedBox` and a `Shadow`, inset or not | a blurred rounded rectangle in an area with the box cut out; inset, in a `DestOut` layer (see "Box shadows") |
 | `push_mask`, `pop_mask` | `Mask` (a rounded rectangle softened by a `Feather`), fading the items between them as one group | two layers, the second composing a blurred rectangle with `DestIn` (see "Masks") |
 
@@ -477,12 +477,12 @@ do for gradients.
 pass. A mask takes the clip-table entry's one box (its bounds, which cut a
 hard axis, or its rounded edge when nothing is soft), and the entry gains
 the blurred rectangle, the stretch between axes, inversion and opacity:
-112 bytes instead of 64. The shader ports Vello's closed form, with every
+112 bytes instead of 64 (176 since masks have a radius per corner). The shader ports Vello's closed form, with every
 term that doesn't depend on the pixel computed once per entry on the CPU,
 so a masked pixel costs two error-function approximations and a
 superellipse distance. Clips aligned with the screen still narrow the
-entry's rectangle inside a mask. A chain whose box is taken (a turned
-clip, or a second mask) goes to Vello as before, as do text and paths:
+entry's rectangle inside a mask. A chain whose box is taken (by a turned
+or rounded clip, or another mask) goes to Vello as before, as do text and paths:
 Vello items get the chain's mask layers when their run is replayed.
 
 Masking each shape on its own equals masking the group except where items

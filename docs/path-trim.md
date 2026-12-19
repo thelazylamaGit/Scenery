@@ -55,8 +55,9 @@ places and lags in others.
 - **Lengths are measured per trim, not stored.** A trim runs only when
   `start`, `end`, the measure or the geometry changes; the painter keeps
   its result otherwise. Storing per-segment lengths would cost memory on
-  every path for a case not yet measured as slow. `Path` stays 56 bytes:
-  the one-byte measure fits in existing padding (a test pins this).
+  every path for a case not yet measured as slow. The one-byte
+  measure fits in `Path`'s existing padding, so it adds nothing (a test
+  pins the size, now 88 bytes).
 - **Accuracy.** `Length` finds points on curves to 1e-3 path units and is
   exact on straight segments; `X` is exact on straight segments and solves
   the curve's x on curved ones.

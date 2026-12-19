@@ -102,7 +102,7 @@ last step and the test of the whole plan.
   interpolates the gradient's stops, read from a per-frame table, as
   zgui does. No ramp texture to bake, cache or upload: charts use two to
   four stops. A flag in the instance's spare `shape` bytes says the
-  `fill` word is a gradient-table entry, so instances stay 60 bytes. The
+  `fill` word is a gradient-table entry, so instances don't grow. The
   wgpu backend has to look right, not match Vello's pixels (decided
   2026-12-06), which is what made the ramp texture's exactness not worth
   its machinery. A ramp texture only if gradients with many stops
@@ -117,13 +117,13 @@ last step and the test of the whole plan.
   carries the chain of clips open around it. A chain is an entry in a
   per-frame table if it is a screen rectangle (every clip aligned with
   the screen, any translate and scale, narrows it) and at most one box
-  at any angle with even corners. The instance holds its entry in the
+  at any angle, with a radius per corner, or a mask. The instance holds its entry in the
   spare high 16 bits of `shape`; the fragment shader multiplies by the
   pixel's exact coverage of the rectangle, so a wipe's edge moves
   smoothly between pixels, and by the antialiased coverage of the box,
   tested in the box's own space through the inverse of its transform.
-  Shapes in entry 0, no clip, skip both. Any other chain (a path, uneven
-  corners, a second turned box) sends only its items to Vello, which
+  Shapes in entry 0, no clip, skip both. Any other chain (a path, or a
+  second turned or rounded box or mask) sends only its items to Vello, which
   pushes the chain's clips; browsers draw such clips into a mask, which
   we can add when they become common. Not scissor rectangles: they cut on
   whole pixels and split a run into one draw per clip.
@@ -173,8 +173,8 @@ any measurement, as the earlier steps do.
    attempt, looking the slot up for every object, cost +1.0–1.5%.
 3c. [x] **Clips in wgpu** (~200 / 100). Done 2026-12-07: each item
    carries its clip chain through layering; aligned chains are entries in
-   the shape pipeline's clip table, turned ones send their items to Vello
-   with the chain's layers; an item wholly inside an aligned clip is
+   the shape pipeline's clip table, turned ones sent their items to Vello
+   with the chain's layers (until 3d); an item wholly inside an aligned clip is
    drawn unclipped. `tests/against_vello.rs` compares nested, fractional
    and turned clips; its scenes with Vello runs over shapes now really
    are split (the renderer had been drawing them with Vello alone, so the

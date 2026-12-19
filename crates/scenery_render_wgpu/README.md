@@ -16,14 +16,15 @@ stops, and the shader interpolates the stops per pixel. Radial gradients
 between two centres, dashed outlines, bevelled corners, paths, text and
 anything else go to `vello_gpu`, which draws each run straight into the
 target over what's under it. Items are ordered by what they overlap, so
-runs merge where nothing between them overlaps. Since that reorders items, each carries the clips open around it:
-clips aligned with the screen become one rectangle per chain, which the
-shape pipeline tests each pixel against with antialiased edges, and
-Vello items get the chain's clip layers. A turned clip sends the shapes
-inside it to Vello. A mask's soft edge is computed in the shader too
-(Vello's blurred rounded rectangle, ported), unless its items overlap
-where it fades them, which only Vello's layers fade as one group. Items off the frame or outside their clip are
-skipped, and a frame can carry an overlay display list drawn last (a
+runs merge where nothing between them overlaps. Since that reorders
+items, each carries the clips open around it, and the shape pipeline
+tests each pixel against them with antialiased edges: any number of sharp
+rectangles aligned with the screen, which narrow to one, and one box that
+is turned, rounded or a mask. A mask's soft edge is computed in the shader
+too (Vello's blurred rounded rectangle, ported). Shapes go to Vello, which
+gets the clips as layers, inside a path clip, a second such box, or a mask
+whose items overlap where it fades them, which only layers fade as one
+group. Items off the frame or outside their clip are skipped, and a frame can carry an overlay display list drawn last (a
 host's controls).
 
 `Renderer::render(device, queue, frame, target)` draws into an
