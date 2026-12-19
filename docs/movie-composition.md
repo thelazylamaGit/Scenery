@@ -33,15 +33,34 @@ MotionGfx still bakes and samples all object properties.
 ## Authoring a transition at each edit
 
 ```rust
-// Proposed API. Pass builders without calling them.
-let film = sequence(shot(ms(5000), intro::scene))
-    .transition_to(crossfade(ms(500)), shot(ms(8000), proof::scene))
-    .cut_to(shot(ms(3000), example::scene))
-    .transition_to(slide_left(ms(800)), shot(ms(4000), outro::scene))
-    .build()?;
+// Proposed API. Pass scene factories without calling them.
+let film = sequence([
+    shot(ms(5000), intro::scene),
+    crossfade(ms(500)),
+    shot(ms(8000), proof::scene),
+    shot(ms(3000), example::scene),
+    slide_left(ms(800)),
+    shot(ms(4000), outro::scene),
+])?;
 ```
 
-Each join owns its effect, overlap and easing. A cut has zero overlap.
+Read the array in playback order. Adjacent shots cut directly from proof
+to example. Each transition sits between the two shots it affects and
+owns its effect, overlap and easing.
+
+Follow the [animation combinators](../crates/scenery_motiongfx/src/animation.rs).
+Just as `wait` and `marker` return an `Animation`, have `shot`, `crossfade`
+and `slide_left` return one opaque `MovieStep` value with private variants.
+Store each factory behind a common callable type so different Rust function
+items fit in the same array without invoking them. Let `sequence` accept
+`impl IntoIterator<Item = MovieStep>` and return a Result. This supports
+both literal arrays and generated shot lists without a macro.
+
+Validate the order while building the index, before loading any scenes.
+Reject leading, trailing or consecutive transitions with the offending
+step index. Test these errors and verify that adjacent shots produce a
+zero-overlap cut without calling either factory.
+
 Start with cuts and crossfades, then add slides and wipes. Later, flatten
 nested chapter descriptions into the same shot index so that chapter joins
 use the same validation and cache. Independent layered tracks and arbitrary
