@@ -1629,7 +1629,9 @@ where
             }
             world.update();
             let fades = fade_windows(&tracks, duration, fade);
-            if fades.is_empty() {
+            if fades.is_empty()
+                && let Some(clock_slot) = clock_slot
+            {
                 compiled.stop_clock(clock_slot);
             }
             planned

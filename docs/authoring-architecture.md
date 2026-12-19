@@ -573,13 +573,15 @@ receives a CompileContext with model access, signal registration and
 construction-only typed memoization. These registration maps drop before playback.
 Missing/invalid queries report CompileError::Animation with query/source/call location
 before baking or sampling. Equivalent resolved ranges reuse the same target;
-distinct overlaps use registration order (first scheduled use), later wins.
+distinct overlaps use writer order, later wins. Binding registration reserves
+a range for a reader without claiming paint priority. Missing binding queries
+propagate through nested sources and surface at try_compile.
 Selection descriptions share one query allocation across their paint fields;
 prepared actions retain only ordinary property IDs/accessors, not descriptors.
 Selections use the initial fixed source snapshot, validate UTF-8 boundaries,
 and expand to whole clusters. Changed source disables them; backward seeking to
-the same source restores them. Selection fill is independently owned, initialized
-from the text fill. No automatic edit remapping,
+the same source restores them. Selection fill inherits from a covering override
+or the title until a writer supplies a colour. No automatic edit remapping,
 text matching, write-in, code highlighting or Typst adapter
 is implemented. These are future extensions, not reasons to add another timeline.
 Legacy immediate 5x7 lettering remains for preview chrome and two low-level demos;

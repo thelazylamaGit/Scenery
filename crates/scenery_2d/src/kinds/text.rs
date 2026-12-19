@@ -73,6 +73,8 @@ pub struct Selection {
     #[cfg(feature = "math")]
     pub(crate) primitives: Vec<usize>,
     range: TextRange,
+    // Readers reserve a stable index without claiming paint precedence.
+    order: u32,
     /// Override the underlying colour. Leave unset to inherit it as it changes.
     pub fill: Option<Color>,
     /// Opacity, multiplied by the text's own.
@@ -87,16 +89,15 @@ impl Selection {
     // follows selection order instead, and only explicit colours compete.
     pub(crate) fn apply_paint(
         &self,
-        index: usize,
-        latest: &mut Option<usize>,
+        latest: &mut u32,
         color: &mut Color,
         opacity: &mut f64,
     ) {
         if let Some(fill) = self.fill
-            && latest.is_none_or(|previous| index > previous)
+            && self.order > *latest
         {
             *color = fill;
-            *latest = Some(index);
+            *latest = self.order;
         }
         *opacity *= self.opacity.clamp(0., 1.);
     }
@@ -136,6 +137,7 @@ struct Shaped {
     // Consecutive letters or words in source order cannot overlap or
     // duplicate an earlier range. Keep that prefix cheap to append and read.
     disjoint_prefix: usize,
+    active_count: u32,
     #[cfg(feature = "math")]
     order: Vec<usize>,
     /// The layout build and selection count `covering` was made for.
@@ -233,6 +235,17 @@ impl Text {
     /// the existing selection. A new one inherits its colour and has
     /// full opacity and no transform.
     pub fn select(&mut self, range: TextRange) -> usize {
+        let index = self.reserve_selection(range);
+        if self.selections[index].order == 0 {
+            self.shaped.active_count += 1;
+            self.selections[index].order = self.shaped.active_count;
+        }
+        index
+    }
+
+    /// Reserve a selection for a reactive reader without affecting paint
+    /// precedence. Call [`Self::select`] on the same range before writing.
+    pub fn reserve_selection(&mut self, range: TextRange) -> usize {
         let extends_prefix = self.shaped.disjoint_prefix
             == self.selections.len()
             && !range.range().is_empty()
@@ -253,6 +266,7 @@ impl Text {
                 .as_ref()
                 .map_or_else(Vec::new, |m| m.select(range.range())),
             range,
+            order: 0,
             fill: None,
             opacity: 1.0,
             transform: Transform::IDENTITY,
@@ -267,20 +281,63 @@ impl Text {
         if let Some(fill) = &selection.fill {
             return Some(fill);
         }
-        if index < self.shaped.disjoint_prefix {
-            return Some(&self.fill);
-        }
+        let inherited = self
+            .selection_parents(index)
+            .filter_map(|i| {
+                self.selections[i]
+                    .fill
+                    .as_ref()
+                    .map(|fill| (self.selections[i].order, fill))
+            })
+            .max_by_key(|(order, _)| *order);
+        Some(inherited.map_or(&self.fill, |(_, fill)| fill))
+    }
+
+    /// Containing paint owners in descending precedence, for dependency planning.
+    ///
+    /// # Panics
+    /// Panics for an unknown selection index.
+    pub fn ordered_selection_parents(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = usize> {
+        let mut parents: Vec<_> =
+            self.selection_parents(index).collect();
+        parents.sort_unstable_by_key(|&i| {
+            std::cmp::Reverse(self.selections[i].order)
+        });
+        parents.into_iter()
+    }
+
+    /// Earlier paint owners whose colour can apply to the entire selection.
+    /// A read-only selection can inherit from any containing owner.
+    ///
+    /// # Panics
+    /// Panics for an unknown selection index.
+    fn selection_parents(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let selection = &self.selections[index];
         let range = selection.range.range();
-        let inherited =
-            self.selections[..index].iter().rev().find_map(|s| {
-                let fill = s.fill.as_ref()?;
-                let outer = s.range.range();
-                (outer.start <= range.start
-                    && outer.end >= range.end
-                    && s.range.source() == selection.range.source())
-                .then_some(fill)
-            });
-        Some(inherited.unwrap_or(&self.fill))
+        let start = if index < self.shaped.disjoint_prefix {
+            self.shaped.disjoint_prefix
+        } else {
+            0
+        };
+        (start..self.selections.len()).filter(move |&i| {
+            let s = &self.selections[i];
+            if s.order == 0
+                || (selection.order != 0
+                    && s.order >= selection.order)
+            {
+                return false;
+            }
+            let outer = s.range.range();
+            outer.start <= range.start
+                && outer.end >= range.end
+                && s.range.source() == selection.range.source()
+        })
     }
 
     /// Every selection, in the order they were made.

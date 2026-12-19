@@ -184,7 +184,7 @@ cargo fmt -- --check
   Text and math share optional fill overrides. Sample the inherited colour
   when a fill sequence starts and restore inheritance on backward seeks.
   Keep selection lookup lazy and preserve explicit selection precedence.
-- [ ] 5B.3c. Resolve selection readers and writers through ordinary inputs,
+- [x] 5B.3c. Resolve selection readers and writers through ordinary inputs,
   computed sources and `scene.bind`. Preserve diagnostics and canonical IDs.
   Compare direct and deferred costs against the baseline.
 - [ ] 5B.3d. Verify one generic fill preset and a reactive helper through
@@ -210,6 +210,10 @@ cargo fmt -- --check
   costs under test.
 
 ### 6. Enforce field behaviour throughout animation construction
+
+During the timing pilot, audit repeated lowering in `animation.rs`. Keep
+the [timeline performance investigations](timeline-improvements.md)
+separate from the property migration and typestate work.
 
 - [ ] Carry a timing kind from field markers through targets and the
   [animation construction path](../crates/scenery_motiongfx/src/animate.rs).

@@ -263,7 +263,8 @@ builder inputs, mapping, binding and three behaviours on the same value type.
 | Depends on the baked starting value | Chart follow, smooth zoom, custom path | Prepared change with explicit return handling |
 
 **Deferred targets.** Phase 4 introduced `ResolveTarget<M>` with associated ID and error
-types and a fallible `resolve(&self, &mut CompileContext)` operation.
+types. Use `resolve(&self, &mut M)` for lookup and override
+`resolve_animation` for access to `CompileContext` during lowering.
 `DeferredTarget<Resolver, Field>` uses the same internal `PropertyStep` as
 immediate fields, runtime properties and signals. The step reports errors
 at the animation site. The resolver retains query-specific context.
@@ -310,7 +311,7 @@ steps. These counts do not measure elapsed time or total memory.
 Keep registration lazy. A renderer probe showed that an unused registered
 selection can mask later parent fill changes. Resolve equivalent literal and
 range queries to the same selection. Test that animating one out of 1,000
-letters registers one selection. See [deferred bindings](#deferred-bindings) for the next step.
+letters registers one selection. See [deferred bindings](#deferred-bindings) for reactive use.
 Byte offsets alone do not identify a writable presentation slot.
 
 Retain math's explicit groups, visible term matching and per-edit state.
@@ -320,11 +321,15 @@ share one selection across a replacement and backward seeks.
 
 ### Deferred bindings
 
-Support deferred properties through ordinary builder inputs, `.map()`,
-`computed()` and `scene.bind()`. This is a design target. Today only
-animation lowering resolves a `DeferredTarget`. The only built-in resolver
-is `TextSelectionHandle`, including math parts. Equation edit presentation
-slots have separate lifetimes.
+Deferred properties work through ordinary builder inputs, `.map()`,
+`computed()` and `scene.bind()`. Text selections and math parts use
+`TextSelectionHandle`. Equation edit presentation slots have separate lifetimes.
+
+```rust
+let (_, words) = scene.add(Text::new("one two").with_words());
+let mark = scene.add(Circle::new(4.).fill(words[0].fill()));
+scene.bind(words[1].opacity(), mark.opacity(), std::convert::identity);
+```
 
 #### What the investigation established
 
@@ -403,27 +408,32 @@ Distinct staggered fill starts require separate preparation samples and
 should be measured separately from simultaneous starts. Delayed overrides
 also store a restoration callback on the first sampler.
 
-#### Remaining implementation order
+#### Registration and sampling (5B.3c)
 
-1. Resolve on first use with mutable model access. Keep scene-free queries
-   and lazy allocation. Share the canonical range lookup between registration
-   and animation lowering. Limit the resolver's requirements to model access
-   and scoped caching where possible. Check content edits between registration
-   and compilation against the starting-content contract before adopting
-   early resolution. If lookup must wait, defer only the affected registrations.
-2. Propagate registration failures through nested readers to `try_compile`
-   with the original query and caller. Never fabricate an ID or panic on a
-   missing word. Adapt the destination side of `Scene::bind` to resolve
-   against the scene. Its current `Into<Property<...>>` has no world access.
-   Use the existing concrete reader, writer and dependency keys after lookup.
-   Keep direct targets on their current path. The earlier public callback API
-   and per-scene deferred queue were removed and should stay removed.
-3. Test source-only, destination-only and mixed uses, duplicate ranges,
-   missing selections, cycles, conflicting writers, overlap with animations,
-   backwards seeks and the external consumer. Compare allocations, type sizes
-   and instruction counts for direct properties and many used and unused
-   letters. Include registration and sampling separately. Use the 5B.3b counts
-   above as context when measuring the new binding paths.
+`ResolveTarget::resolve` takes mutable model access. Animation lowering can
+also use its scoped cache and register inherited baking. A reactive reader
+reserves a stable range on first registration. A writer activates it.
+Both routes share the same concrete property ID for the same source and
+range. Finish editing the starting text before registering a binding.
+Registration captures that source snapshot. Subsequent content changes
+disable painting for mismatched ranges until the source returns.
+
+`Source::register` returns a result. Failures propagate through mapped and
+tuple inputs. The scene reports the first failure through `try_compile`.
+`BindTarget` accepts both existing property conversions and deferred writers.
+There is no extra registration queue or selector lookup during sampling.
+
+When preparing the graph, expand inherited fill reads after animation
+lowering. Include covering paint owners in precedence order, stopping at
+a permanent override. Otherwise include the title. Read-only reservations
+do not affect priority. Sampling still computes the inherited colour from
+the current overrides, which can change during a backwards seek.
+
+The 5B.3c authoring Callgrind comparison against `a081499` found instruction
+changes between −0.29% and +0.35% across 12 existing cases. Compiling
+1,000 letter fills rose 0.22%. Forward and backward sampling each rose
+about 0.04%. The harness does not isolate the new selection bindings or
+measure allocations, elapsed time or paint cost.
 
 #### Property guarantees
 

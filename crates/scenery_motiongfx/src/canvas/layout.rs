@@ -70,7 +70,7 @@ where
         &self,
         world: &mut W,
         plan: &mut BindingPlan<W>,
-    ) -> Self::Prepared {
+    ) -> Result<Self::Prepared, crate::BindingError> {
         WholeLayout::new(self.id).register(world, plan)
     }
 }

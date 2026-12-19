@@ -197,11 +197,11 @@ where
         &self,
         world: &mut W,
         _: &mut BindingPlan<W>,
-    ) -> Self::Prepared {
-        Property::discrete(
+    ) -> Result<Self::Prepared, crate::BindingError> {
+        Ok(Property::discrete(
             world.signals_mut().register(self),
             path!(T),
-        )
+        ))
     }
 }
 

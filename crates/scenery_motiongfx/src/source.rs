@@ -38,11 +38,14 @@ pub trait Source<W> {
     /// Copy this description into an owned one.
     fn owned(&self) -> Self::Owned;
     /// Register this source with `world` and `plan`, once per scene.
+    ///
+    /// # Errors
+    /// Returns the first unresolved input, including nested sources.
     fn register(
         &self,
         world: &mut W,
         plan: &mut BindingPlan<W>,
-    ) -> Self::Prepared;
+    ) -> Result<Self::Prepared, crate::BindingError>;
 }
 impl<W, S: Source<W>> Source<W> for &S {
     type Value = S::Value;
@@ -55,7 +58,7 @@ impl<W, S: Source<W>> Source<W> for &S {
         &self,
         world: &mut W,
         plan: &mut BindingPlan<W>,
-    ) -> Self::Prepared {
+    ) -> Result<Self::Prepared, crate::BindingError> {
         S::register(self, world, plan)
     }
 }
@@ -72,8 +75,12 @@ where
     fn owned(&self) -> Self {
         *self
     }
-    fn register(&self, _: &mut W, _: &mut BindingPlan<W>) -> Self {
-        *self
+    fn register(
+        &self,
+        _: &mut W,
+        _: &mut BindingPlan<W>,
+    ) -> Result<Self, crate::BindingError> {
+        Ok(*self)
     }
 }
 
@@ -94,8 +101,10 @@ pub struct Computed<W, T> {
 type Register<W, T> = dyn Fn(
         &mut W,
         &mut BindingPlan<W>,
-    ) -> crate::bindings::ComputedSlot<T>
-    + Send
+    ) -> Result<
+        crate::bindings::ComputedSlot<T>,
+        crate::BindingError,
+    > + Send
     + Sync;
 impl<W, T> std::fmt::Debug for Computed<W, T> {
     fn fmt(
@@ -128,9 +137,11 @@ impl<W: 'static, T: Clone + PartialEq + ThreadSafe> Computed<W, T> {
         Self {
             id: SourceId::new(),
             register: Arc::new(move |world, plan| {
-                let prepared = inputs.register(world, plan);
+                let prepared = inputs.register(world, plan)?;
                 let calculate = calculate.clone();
-                plan.computed(prepared, move |input| calculate(input))
+                Ok(plan.computed(prepared, move |input| {
+                    calculate(input)
+                }))
             }),
         }
     }
@@ -156,13 +167,13 @@ impl<W: 'static, T: Clone + PartialEq + ThreadSafe> Source<W>
         &self,
         world: &mut W,
         plan: &mut BindingPlan<W>,
-    ) -> Self::Prepared {
+    ) -> Result<Self::Prepared, crate::BindingError> {
         if let Some(slot) = plan.registered_computed(self.id) {
-            return slot;
+            return Ok(slot);
         }
-        let slot = (self.register)(world, plan);
+        let slot = (self.register)(world, plan)?;
         plan.remember_computed(self.id, slot);
-        slot
+        Ok(slot)
     }
 }
 
@@ -194,8 +205,8 @@ macro_rules! tuple_source {
             type Prepared = ($($name::Prepared,)+);
             type Owned = ($($name::Owned,)+);
             fn owned(&self) -> Self::Owned { ($(self.$index.owned(),)+) }
-            fn register(&self, world: &mut W, plan: &mut BindingPlan<W>) -> Self::Prepared {
-                ($(self.$index.register(world, plan),)+)
+            fn register(&self, world: &mut W, plan: &mut BindingPlan<W>) -> Result<Self::Prepared, crate::BindingError> {
+                Ok(($(self.$index.register(world, plan)?,)+))
             }
         }
     }

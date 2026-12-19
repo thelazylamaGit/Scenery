@@ -416,15 +416,11 @@ impl ResolveTarget<Meter> for MeterByName {
     type Id = Id;
     type Error = std::io::Error;
 
-    fn resolve(
-        &self,
-        context: &mut CompileContext<'_, Meter>,
-    ) -> Result<Id, Self::Error> {
+    fn resolve(&self, _: &mut Meter) -> Result<Id, Self::Error> {
         if self.0 != "main" {
             return Err(std::io::Error::other(self.0));
         }
-        let slot = context.cache::<Option<Id>>();
-        Ok(*slot.get_or_insert(Id))
+        Ok(Id)
     }
 }
 
@@ -436,7 +432,12 @@ fn deferred_fields_keep_their_behaviour_and_drive_registered_bindings()
         ..Meter::default()
     });
     scene.defaults(ms(100), ease::linear);
-    scene.bind(LEVEL, FREQUENCY, |value| value * 2.);
+    scene.bind(
+        DeferredTarget::<_, Level>::new(MeterByName("main")),
+        DeferredTarget::<_, Frequency>::new(MeterByName("main"))
+            .map(|value| value * 2.),
+        std::convert::identity,
+    );
     let frequency =
         DeferredTarget::<_, Frequency>::new(MeterByName("main"));
     let mode = DeferredTarget::<_, Mode>::new(MeterByName("main"));

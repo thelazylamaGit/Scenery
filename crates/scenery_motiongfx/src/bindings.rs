@@ -346,6 +346,23 @@ enum Dependency {
     Time,
 }
 impl BindingDependency {
+    pub(crate) fn property<I: SubjectId, S: 'static, T>(
+        property: Property<I, S, T>,
+    ) -> Self {
+        Self(Dependency::Property(PropertyKey::of(property)))
+    }
+    pub(crate) fn subject<I: SubjectId, S: 'static>(
+        &self,
+    ) -> Option<I> {
+        let Dependency::Property(key) = &self.0 else {
+            return None;
+        };
+        if key.source != TypeId::of::<S>() {
+            return None;
+        }
+        key.subject.as_ref().as_any().downcast_ref::<I>().copied()
+    }
+
     /// The sample time, for sources that depend only on when the scene is
     /// sampled.
     pub fn time() -> Self {
@@ -539,6 +556,13 @@ struct Node<W> {
     evaluate: Evaluate<W>,
 }
 
+type InheritedReads<W> = fn(
+    &W,
+    &[BindingDependency],
+    &dyn Fn(&BindingDependency) -> bool,
+    &mut Vec<BindingDependency>,
+) -> Result<(), BindingError>;
+
 /// Every binding and computed value in one scene. Add them with
 /// [`bind`](Self::bind), [`bind_mut`](Self::bind_mut) and
 /// [`computed`](Self::computed), then check them once with
@@ -550,6 +574,8 @@ pub struct BindingPlan<W> {
     registered: HashMap<SourceId, usize>,
     nodes: Vec<Node<W>>,
     values: DerivedValues,
+    // Only readers of inherited fields need the complete set of paint owners.
+    pub(crate) inherited_reads: Option<InheritedReads<W>>,
 }
 impl<W> Default for BindingPlan<W> {
     fn default() -> Self {
@@ -559,6 +585,7 @@ impl<W> Default for BindingPlan<W> {
             registered: HashMap::new(),
             nodes: Vec::new(),
             values: DerivedValues::default(),
+            inherited_reads: None,
         }
     }
 }
@@ -857,6 +884,20 @@ impl<W: 'static> BindingPlan<W> {
             HashMap::new();
         let mut timed = Vec::new();
         let writers = Writers::new(&self.nodes);
+        let mut inherited = Vec::new();
+        let bound = |read: &BindingDependency| {
+            let Dependency::Property(key) = &read.0 else {
+                return false;
+            };
+            writers.for_object(key).any(|i| {
+                let node = &self.nodes[i];
+                node.kind == Kind::Bind
+                    && node
+                        .destinations
+                        .iter()
+                        .any(|d| d.overlaps(key))
+            })
+        };
         for (index, node) in self.nodes.iter().enumerate() {
             (node.validate)(world)?;
             for destination in &node.destinations {
@@ -915,7 +956,18 @@ impl<W: 'static> BindingPlan<W> {
                     _ => {}
                 }
             }
-            for BindingDependency(dependency) in &node.dependencies {
+            if let Some(expand) = self.inherited_reads {
+                inherited.clear();
+                expand(
+                    world,
+                    &node.dependencies,
+                    &bound,
+                    &mut inherited,
+                )?;
+            }
+            for BindingDependency(dependency) in
+                node.dependencies.iter().chain(&inherited)
+            {
                 match dependency {
                     Dependency::Computed {
                         plan,

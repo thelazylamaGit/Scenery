@@ -372,6 +372,7 @@ pub trait BindMutTargets<M>: Sized {
 pub struct Scene<M> {
     world: World<M>,
     bindings: BindingPlan<World<M>>,
+    registration_error: Option<Box<BindingError>>,
     preparation: Vec<(TypeId, Prepare<M>)>,
     planning: Vec<Plan<M>>,
     defaults: crate::AnimationDefaults,
@@ -400,6 +401,7 @@ impl<M: 'static> Scene<M> {
                 time: Duration::ZERO,
             },
             bindings: BindingPlan::default(),
+            registration_error: None,
             preparation: Vec::new(),
             planning: Vec::new(),
             defaults: crate::AnimationDefaults::default(),
@@ -497,8 +499,9 @@ impl<M: 'static> Scene<M> {
         S: Source<World<M>>,
         F: FnMut(&mut T, S::Value, f64) + ThreadSafe,
     {
-        let inputs =
-            inputs.register(&mut self.world, &mut self.bindings);
+        let Some(inputs) = self.register_source(&inputs) else {
+            return self.world.simulations.add(initial);
+        };
         self.bindings
             .validate_source(&self.world, &inputs)
             .unwrap_or_else(|error| {
@@ -584,13 +587,26 @@ impl<M: 'static> Scene<M> {
         self.preparation.retain(|(previous, _)| *previous != key);
         self.preparation.push((key, Box::new(prepare)));
     }
+    fn register_source<S: Source<World<M>>>(
+        &mut self,
+        source: &S,
+    ) -> Option<S::Prepared> {
+        match source.register(&mut self.world, &mut self.bindings) {
+            Ok(prepared) => Some(prepared),
+            Err(error) => {
+                self.registration_error
+                    .get_or_insert_with(|| Box::new(error));
+                None
+            }
+        }
+    }
     /// Set `destination` to `calculate(value)` of `source` after each
     /// sample, recalculating only when the value changes. Object builders
     /// usually do this for you (`Circle::new(&radius)`); use `bind` to wire
     /// objects that already exist.
     pub fn bind<I, S, T, A, F>(
         &mut self,
-        destination: impl Into<Property<I, S, T>>,
+        destination: impl crate::BindTarget<M, I, S, T>,
         source: A,
         calculate: F,
     ) where
@@ -601,9 +617,19 @@ impl<M: 'static> Scene<M> {
         A: Source<World<M>>,
         F: Fn(A::Value) -> T + ThreadSafe,
     {
-        let source =
-            source.register(&mut self.world, &mut self.bindings);
-        self.bindings.bind(destination, source, calculate);
+        let Some(source) = self.register_source(&source) else {
+            return;
+        };
+        match destination.resolve_destination(self.world.model_mut())
+        {
+            Ok(property) => {
+                self.bindings.bind(property, source, calculate)
+            }
+            Err(error) => {
+                self.registration_error
+                    .get_or_insert_with(|| Box::new(error));
+            }
+        }
     }
 
     pub(crate) fn bind_world<S, F>(
@@ -615,8 +641,9 @@ impl<M: 'static> Scene<M> {
         S: Source<World<M>>,
         F: FnMut(&mut World<M>, S::Value) + ThreadSafe,
     {
-        let source =
-            source.register(&mut self.world, &mut self.bindings);
+        let Some(source) = self.register_source(&source) else {
+            return;
+        };
         self.bindings.bind_mut(targets, source, write);
     }
 
@@ -625,8 +652,8 @@ impl<M: 'static> Scene<M> {
     >(
         &mut self,
         source: &crate::Computed<World<M>, T>,
-    ) -> crate::bindings::ComputedSlot<T> {
-        source.register(&mut self.world, &mut self.bindings)
+    ) -> Option<crate::bindings::ComputedSlot<T>> {
+        self.register_source(source)
     }
 
     // Plan retained objects from the actual baked timeline, including easing,
@@ -640,7 +667,9 @@ impl<M: 'static> Scene<M> {
         F: FnOnce(&mut CompiledScene<M>, Vec<(Duration, T)>)
             + ThreadSafe,
     {
-        let source = self.register_computed(&source);
+        let Some(source) = self.register_computed(&source) else {
+            return;
+        };
         self.planning.push(Box::new(move |compiled| {
             let duration = compiled.duration();
             let constant = compiled.bindings.is_constant(source);
@@ -688,8 +717,9 @@ impl<M: 'static> Scene<M> {
         S: Source<World<M>>,
         F: for<'a> FnMut(T::Objects<'a>, S::Value) + ThreadSafe,
     {
-        let source =
-            source.register(&mut self.world, &mut self.bindings);
+        let Some(source) = self.register_source(&source) else {
+            return;
+        };
         self.bindings
             .validate_source(&self.world, &source)
             .unwrap_or_else(|error| {
@@ -734,6 +764,9 @@ impl<M: 'static> Scene<M> {
     ) -> Result<CompiledScene<M>, CompileError> {
         for (_, prepare) in std::mem::take(&mut self.preparation) {
             prepare(&mut self);
+        }
+        if let Some(error) = self.registration_error {
+            return Err(CompileError::Binding(*error));
         }
         let mut registry = Registry::new();
         let mut context = CompileContext {

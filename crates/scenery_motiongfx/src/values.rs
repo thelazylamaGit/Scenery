@@ -38,7 +38,7 @@ impl<M> Source<World<M>> for SampleTime {
         &self,
         _: &mut World<M>,
         _: &mut BindingPlan<World<M>>,
-    ) -> Self {
-        *self
+    ) -> Result<Self, crate::BindingError> {
+        Ok(*self)
     }
 }

@@ -117,7 +117,7 @@ impl<M, T> Clone for Reader<M, T> {
 type Register<M, T> = dyn Fn(
         &mut World<M>,
         &mut BindingPlan<World<M>>,
-    ) -> PreparedReader<M, T>
+    ) -> Result<PreparedReader<M, T>, crate::BindingError>
     + Send
     + Sync;
 #[doc(hidden)]
@@ -155,14 +155,14 @@ impl<M: 'static, T: Clone + PartialEq + ThreadSafe> Input<M, T> {
         let convert = Arc::new(convert);
         Self::Reader(Reader {
             register: Arc::new(move |world, plan| {
-                let source = source.register(world, plan);
-                PreparedReader {
+                let source = source.register(world, plan)?;
+                Ok(PreparedReader {
                     dependencies: source.dependencies(),
                     reader: Arc::new(Mapped {
                         source,
                         convert: convert.clone(),
                     }),
-                }
+                })
             }),
         })
     }
@@ -296,19 +296,19 @@ impl<M: 'static, T: Clone + PartialEq + ThreadSafe> Source<World<M>>
         &self,
         world: &mut World<M>,
         plan: &mut BindingPlan<World<M>>,
-    ) -> Self::Prepared {
-        match self {
+    ) -> Result<Self::Prepared, crate::BindingError> {
+        Ok(match self {
             Self::Fixed(value) => PreparedInput::Fixed(value.clone()),
             Self::Signal(value) => {
-                PreparedInput::Signal(value.register(world, plan))
+                PreparedInput::Signal(value.register(world, plan)?)
             }
             Self::Computed(value) => {
-                PreparedInput::Computed(value.register(world, plan))
+                PreparedInput::Computed(value.register(world, plan)?)
             }
             Self::Reader(value) => {
-                PreparedInput::Reader((value.register)(world, plan))
+                PreparedInput::Reader((value.register)(world, plan)?)
             }
-        }
+        })
     }
 }
 
@@ -322,6 +322,20 @@ where
     World<M>: SubjectSource<I, F::State>,
 {
     fn from(value: crate::Target<I, F, T>) -> Self {
+        Self::mapped(value, std::convert::identity)
+    }
+}
+
+impl<
+    M: 'static,
+    R: crate::ResolveTarget<M> + Clone,
+    T: Clone + PartialEq + ThreadSafe,
+    F: crate::Field<Value = T>,
+> From<crate::DeferredTarget<R, F, T>> for Input<M, T>
+where
+    World<M>: SubjectSource<R::Id, F::State>,
+{
+    fn from(value: crate::DeferredTarget<R, F, T>) -> Self {
         Self::mapped(value, std::convert::identity)
     }
 }

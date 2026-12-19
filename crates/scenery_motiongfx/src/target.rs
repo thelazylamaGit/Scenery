@@ -105,7 +105,7 @@ pub(crate) trait ResolveField: Field {
 }
 impl<F: Field> ResolveField for F {}
 
-/// Looks up an object's ID when an animation is compiled.
+/// Finds the same object for bindings and animation steps.
 ///
 /// Implement this for a query whose answer depends on the scene. Return
 /// the same ID for queries that address the same object so that overlapping
@@ -122,17 +122,39 @@ pub trait ResolveTarget<M>: ThreadSafe {
     /// # Errors
     ///
     /// Return the reason the query could not identify an object.
-    fn resolve(
+    fn resolve(&self, model: &mut M)
+    -> Result<Self::Id, Self::Error>;
+
+    /// Resolve a reader. Override when reading should not activate a writer.
+    ///
+    /// # Errors
+    /// Returns the same lookup errors as [`Self::resolve`].
+    fn resolve_read(
+        &self,
+        model: &mut M,
+        _plan: &mut BindingPlan<World<M>>,
+    ) -> Result<Self::Id, Self::Error> {
+        self.resolve(model)
+    }
+
+    /// Resolve during lowering, optionally sharing expensive lookups through
+    /// the compilation cache.
+    ///
+    /// # Errors
+    /// Returns the same lookup errors as [`Self::resolve`].
+    fn resolve_animation(
         &self,
         context: &mut crate::CompileContext<'_, M>,
-    ) -> Result<Self::Id, Self::Error>;
+    ) -> Result<Self::Id, Self::Error> {
+        self.resolve(context.model_mut())
+    }
 }
 
-/// An animatable field whose object is known only at compilation.
+/// A field resolved when a binding or an animation needs it.
 ///
 /// The resolver supplies identity and the [`Field`] supplies the path and
-/// interpolation. Only used animations resolve, never individual samples.
-/// Bindings require a concrete target when their source is registered.
+/// interpolation. Bindings resolve at registration and animations during
+/// lowering. Unused queries do no work.
 ///
 /// # Examples
 ///
@@ -145,13 +167,30 @@ pub trait ResolveTarget<M>: ThreadSafe {
 /// let opacity = DeferredTarget::<_, selection_fields::opacity::Marker>::new(word);
 /// scene.compile([opacity.to(0.5)]);
 /// ```
-#[must_use = "a deferred field does nothing until animated"]
-pub struct DeferredTarget<R, F: Field> {
+#[must_use = "a deferred field does nothing until animated or followed"]
+pub struct DeferredTarget<
+    R,
+    F: Field<Value = T>,
+    T = <F as Field>::Value,
+> {
     resolver: R,
     marker: PhantomData<fn() -> F>,
 }
 
 impl<R, F: Field> DeferredTarget<R, F> {
+    /// Derive a value from this field using the usual binding graph.
+    pub fn map<W: 'static, U, A>(
+        &self,
+        calculate: A,
+    ) -> Computed<W, U>
+    where
+        Self: Source<W>,
+        U: Clone + PartialEq + ThreadSafe,
+        A: Fn(<Self as Source<W>>::Value) -> U + ThreadSafe,
+    {
+        Computed::new(self, calculate)
+    }
+
     /// Animate field `F` of the object identified by `resolver`.
     pub const fn new(resolver: R) -> Self {
         Self {
@@ -181,6 +220,76 @@ impl<R: std::fmt::Debug, F: Field> std::fmt::Debug
     }
 }
 
+/// A field that can be resolved to a concrete binding destination.
+pub trait BindTarget<M, I, S, T> {
+    /// Find the destination in this model.
+    ///
+    /// # Errors
+    /// Returns a binding error for an unresolved target.
+    fn resolve_destination(
+        self,
+        model: &mut M,
+    ) -> Result<Property<I, S, T>, crate::BindingError>;
+}
+
+impl<M, I, S, T, D: Into<Property<I, S, T>>> BindTarget<M, I, S, T>
+    for D
+{
+    fn resolve_destination(
+        self,
+        _: &mut M,
+    ) -> Result<Property<I, S, T>, crate::BindingError> {
+        Ok(self.into())
+    }
+}
+
+impl<M, R: ResolveTarget<M>, F: Field>
+    BindTarget<M, R::Id, F::State, F::Value>
+    for DeferredTarget<R, F>
+{
+    fn resolve_destination(
+        self,
+        model: &mut M,
+    ) -> Result<
+        Property<R::Id, F::State, F::Value>,
+        crate::BindingError,
+    > {
+        self.resolver
+            .resolve(model)
+            .map(F::property)
+            .map_err(|err| {
+                crate::BindingError::MissingProperty(err.to_string())
+            })
+    }
+}
+
+impl<M: 'static, R, F> Source<World<M>> for DeferredTarget<R, F>
+where
+    R: ResolveTarget<M> + Clone,
+    F: Field,
+    F::Value: Clone + PartialEq + ThreadSafe,
+    World<M>: SubjectSource<R::Id, F::State>,
+{
+    type Value = F::Value;
+    type Prepared = Property<R::Id, F::State, F::Value>;
+    type Owned = Self;
+    fn owned(&self) -> Self {
+        self.clone()
+    }
+    fn register(
+        &self,
+        world: &mut World<M>,
+        plan: &mut BindingPlan<World<M>>,
+    ) -> Result<Self::Prepared, crate::BindingError> {
+        self.resolver
+            .resolve_read(world.model_mut(), plan)
+            .map(F::property)
+            .map_err(|err| {
+                crate::BindingError::MissingProperty(err.to_string())
+            })
+    }
+}
+
 impl<M, R, F> crate::animation::PropertySource<M>
     for DeferredTarget<R, F>
 where
@@ -198,13 +307,14 @@ where
         context: &mut crate::CompileContext<'_, M>,
     ) -> crate::animation::PropertyResult<R::Id, F::State, F::Value>
     {
-        self.resolver.resolve(context).map(F::property).map_err(
-            |error| {
+        self.resolver
+            .resolve_animation(context)
+            .map(F::property)
+            .map_err(|error| {
                 crate::AnimationErrorKind::Target(
                     std::sync::Arc::new(error),
                 )
-            },
-        )
+            })
     }
 }
 
@@ -352,8 +462,8 @@ where
         &self,
         _: &mut W,
         _: &mut BindingPlan<W>,
-    ) -> Self::Prepared {
-        self.property()
+    ) -> Result<Self::Prepared, crate::BindingError> {
+        Ok(self.property())
     }
 }
 impl<W, I, F> BindingSource<W> for Target<I, F>

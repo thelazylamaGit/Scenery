@@ -601,14 +601,13 @@ impl Equation {
             let mut transform = frame;
             let mut color = p.color.unwrap_or(text.fill);
             let mut opacity = opacity.clamp(0., 1.) * alpha.min(1.);
-            let mut latest = None;
+            let mut latest = 0;
             if let Some(id) = id {
-                for (i, s, centre) in text.math_selections() {
+                for (_, s, centre) in text.math_selections() {
                     if s.primitives.binary_search(&id).is_err() {
                         continue;
                     }
                     s.apply_paint(
-                        i,
                         &mut latest,
                         &mut color,
                         &mut opacity,

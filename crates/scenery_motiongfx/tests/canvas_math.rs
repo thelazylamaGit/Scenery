@@ -408,3 +408,16 @@ fn delayed_selection_fill_starts_from_the_inherited_colour() {
         );
     }
 }
+
+#[test]
+fn bound_part_can_drive_its_own_title_without_an_inheritance_cycle() {
+    let mut scene = Scene::new();
+    let eq = scene.add(Math::latex(["a", "+", "b"]).fill(BLUE));
+    let part = eq.part(0);
+    let color = scenery_motiongfx::signal(YELLOW);
+    scene.bind(eq.fill(), part.fill(), std::convert::identity);
+    scene.bind(part.fill(), &color, std::convert::identity);
+    let mut movie = scene.compile([]);
+    movie.sample(ms(0));
+    assert_eq!(movie[eq.fill()], YELLOW);
+}

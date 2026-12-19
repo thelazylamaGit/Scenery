@@ -329,3 +329,163 @@ fn a_delayed_override_captures_a_reactive_fill_only_once() {
     }
     assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
 }
+
+#[test]
+fn split_parts_drive_builders_and_receive_bindings_without_animations()
+ {
+    use scenery_motiongfx::canvas::Circle;
+    let mut scene = Scene::new();
+    let (title, words, letters) = scene.add(
+        Text::new("one two")
+            .fill(colors::BLUE)
+            .with_words()
+            .with_letters(),
+    );
+    let mark = scene.add(
+        Circle::new(2.)
+            .fill(letters[0].fill())
+            .opacity(words[0].opacity().map(|a| a * 0.5)),
+    );
+    let amount = scenery_motiongfx::signal(0.8);
+    let color = scenery_motiongfx::signal(colors::RED);
+    scene.bind(words[0].opacity(), &amount, std::convert::identity);
+    scene.bind(words[0].fill(), &color, std::convert::identity);
+    let mut movie = scene.compile([]);
+    movie.sample(ms(0));
+    assert_eq!(movie[title].selections().len(), 2);
+    assert_eq!(movie[mark.opacity()], 0.4);
+    assert_eq!(movie[mark.fill()], colors::RED);
+}
+
+#[test]
+fn reading_a_letter_before_its_word_preserves_paint_order_and_seeks()
+{
+    use scenery_motiongfx::canvas::Circle;
+    let mut scene = Scene::new();
+    scene.defaults(ms(100), ease::linear);
+    let title = scene.add(Text::new("ab").fill(colors::WHITE));
+    let letter = title.select("a");
+    let marker = scene.add(Circle::new(2.).fill(letter.fill()));
+    let mut movie = scene.compile([
+        title.fill().to(colors::BLUE),
+        title.select("ab").fill().to(colors::RED),
+        title.select_range(0..1).fill().to(colors::YELLOW),
+    ]);
+    assert_eq!(movie[title].selections().len(), 2);
+    for (time, color) in [
+        (300, colors::YELLOW),
+        (100, colors::BLUE),
+        (200, colors::RED),
+        (0, colors::WHITE),
+        (300, colors::YELLOW),
+    ] {
+        movie.sample(ms(time));
+        assert_eq!(
+            movie[marker.fill()].to_rgba8(),
+            color.to_rgba8(),
+            "at {time}"
+        );
+    }
+}
+
+#[test]
+fn selection_bindings_share_concrete_identity_and_validation() {
+    use scenery_motiongfx::BindingError;
+    let mut scene = Scene::new();
+    let text = scene.add(Text::new("word"));
+    let a = text.select("word");
+    let b = text.select_range(0..4);
+    scene.bind(a.opacity(), b.opacity(), std::convert::identity);
+    assert!(matches!(
+        scene.try_compile([]),
+        Err(CompileError::Binding(BindingError::Cycle))
+    ));
+
+    let mut scene = Scene::new();
+    let text = scene.add(Text::new("word"));
+    let value = scenery_motiongfx::signal(0.5);
+    scene.bind(
+        text.select("word").opacity(),
+        &value,
+        std::convert::identity,
+    );
+    let action = text.select_range(0..4).opacity().to(0.);
+    assert!(matches!(
+        scene.try_compile([action]),
+        Err(CompileError::Binding(
+            BindingError::AnimatedDestination(_)
+        ))
+    ));
+
+    let mut scene = Scene::new();
+    let text = scene.add(Text::new("word"));
+    scene.bind(text.select("word").position(), &value, |x| {
+        (x, 0.).into()
+    });
+    scene.bind(
+        text.select_range(0..4).position_x(),
+        &value,
+        std::convert::identity,
+    );
+    assert!(matches!(
+        scene.try_compile([]),
+        Err(CompileError::Binding(BindingError::ConflictingWriters(
+            _
+        )))
+    ));
+}
+
+#[test]
+fn missing_selection_reads_and_writes_report_the_query_at_compile() {
+    use scenery_motiongfx::canvas::Circle;
+    use scenery_motiongfx::{BindingError, computed};
+    for write in [true, false] {
+        let mut scene = Scene::new();
+        let text = scene.add(Text::new("hello"));
+        let line = line!() + 1;
+        let missing = text.select("absent");
+        if write {
+            scene.bind(
+                missing.opacity(),
+                text.opacity(),
+                std::convert::identity,
+            );
+        } else {
+            let nested = computed(
+                (missing.opacity().map(|v| v * 0.5), text.opacity()),
+                |(a, b)| a * b,
+            );
+            scene.add(Circle::new(1.).opacity(nested));
+        }
+        let Err(CompileError::Binding(
+            BindingError::MissingProperty(msg),
+        )) = scene.try_compile([])
+        else {
+            panic!("expected a missing selection")
+        };
+        assert!(
+            msg.contains("absent") && msg.contains(&line.to_string()),
+            "{msg}"
+        );
+    }
+}
+
+#[test]
+fn a_bound_word_breaks_the_dependency_between_letter_and_title() {
+    let mut scene = Scene::new();
+    let title = scene.add(Text::new("word").fill(colors::BLUE));
+    let color = scenery_motiongfx::signal(colors::RED);
+    scene.bind(
+        title.fill(),
+        title.select("w").fill(),
+        std::convert::identity,
+    );
+    scene.bind(
+        title.select("word").fill(),
+        &color,
+        std::convert::identity,
+    );
+    let mut movie = scene.compile([]);
+    movie.sample(ms(0));
+    assert_eq!(movie[title.fill()], colors::RED);
+}

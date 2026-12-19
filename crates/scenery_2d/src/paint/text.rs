@@ -140,11 +140,10 @@ fn layer_with(
     let painted = text.spans(index).iter().flat_map(|span| {
         let covering = text.covering(span);
         let mut color = text.fill;
-        let mut latest = None;
+        let mut latest = 0;
         let mut selected = 1.;
         for &index in covering {
             text.selections()[index as usize].apply_paint(
-                index as usize,
                 &mut latest,
                 &mut color,
                 &mut selected,

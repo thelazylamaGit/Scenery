@@ -493,11 +493,120 @@ impl<T: Node2d<Kind = TextKind>> Handle<T> {
     }
 }
 
+impl TextSelectionHandle {
+    fn lookup<M: Model2d>(
+        &self,
+        model: &mut M,
+        read_only: bool,
+    ) -> Result<SelectionId, SelectionTargetError> {
+        let Some(text) = model.canvas().get(self.query.text) else {
+            return Err(SelectionTargetError {
+                description: format!(
+                    "text selection {:?}: text object does not exist ({})",
+                    self.query, self.location
+                ),
+                cause: None,
+            });
+        };
+        let content = text.content.clone();
+        let found = self.query.selector.resolve(text);
+        let range = found.map_err(|error| SelectionTargetError {
+            description: format!(
+                "text selection {:?} in {:?}: {} ({})",
+                self.query.selector, content, error, self.location
+            ),
+            cause: Some(error),
+        })?;
+        // Different queries that resolve to the same range share one
+        // selection: `select` returns the existing one.
+        let text = model
+            .canvas_mut()
+            .get_mut(self.query.text)
+            .expect("found above");
+        let index = if read_only {
+            text.reserve_selection(range)
+        } else {
+            text.select(range)
+        };
+        let id = SelectionId {
+            text: self.query.text,
+            index,
+        };
+        Ok(id)
+    }
+}
+
+// Expand only after all writers have resolved, including enclosing ranges
+// first mentioned by later animation steps. The graph keeps concrete keys.
+fn inherited_reads<M: Model2d>(
+    world: &World<M>,
+    sources: &[crate::BindingDependency],
+    bound: &dyn Fn(&crate::BindingDependency) -> bool,
+    reads: &mut Vec<crate::BindingDependency>,
+) -> Result<(), crate::BindingError> {
+    use crate::BindingDependency;
+    'source: for source in sources {
+        let Some(id) = source.subject::<SelectionId, Color>() else {
+            continue;
+        };
+        let text =
+            world.model().canvas().get(id.text).ok_or_else(|| {
+                crate::BindingError::MissingProperty(format!(
+                    "{id:?}"
+                ))
+            })?;
+        let Some(selection) = text.selections().get(id.index) else {
+            return Err(crate::BindingError::MissingProperty(
+                format!("{id:?}"),
+            ));
+        };
+        // A bound fill overrides its parent for the entire movie.
+        if selection.fill.is_some() || bound(source) {
+            continue;
+        }
+        for index in text.ordered_selection_parents(id.index) {
+            let parent = BindingDependency::object::<
+                SelectionId,
+                Color,
+            >(SelectionId {
+                text: id.text,
+                index,
+            });
+            let permanent = bound(&parent)
+                || text.selections()[index].fill.is_some();
+            reads.push(parent);
+            if permanent {
+                continue 'source;
+            }
+        }
+        reads.push(BindingDependency::property(
+            Handle::<Text>::new(id.text).fill().property(),
+        ));
+    }
+    Ok(())
+}
+
 impl<M: Model2d> ResolveTarget<M> for TextSelectionHandle {
     type Id = SelectionId;
     type Error = SelectionTargetError;
 
     fn resolve(
+        &self,
+        model: &mut M,
+    ) -> Result<SelectionId, SelectionTargetError> {
+        self.lookup(model, false)
+    }
+
+    fn resolve_read(
+        &self,
+        model: &mut M,
+        plan: &mut crate::BindingPlan<World<M>>,
+    ) -> Result<SelectionId, SelectionTargetError> {
+        plan.inherited_reads = Some(inherited_reads::<M>);
+        self.lookup(model, true)
+    }
+
+    fn resolve_animation(
         &self,
         context: &mut CompileContext<'_, M>,
     ) -> Result<SelectionId, SelectionTargetError> {
@@ -522,38 +631,7 @@ impl<M: Model2d> ResolveTarget<M> for TextSelectionHandle {
         {
             return Ok(id);
         }
-        let Some(text) =
-            context.model().canvas().get(self.query.text)
-        else {
-            return Err(SelectionTargetError {
-                description: format!(
-                    "text selection {:?}: text object does not exist ({})",
-                    self.query, self.location
-                ),
-                cause: None,
-            });
-        };
-        let content = text.content.clone();
-        let found = self.query.selector.resolve(text);
-        let range = found.map_err(|error| SelectionTargetError {
-            description: format!(
-                "text selection {:?} in {:?}: {} ({})",
-                self.query.selector, content, error, self.location
-            ),
-            cause: Some(error),
-        })?;
-        // Different queries that resolve to the same range share one
-        // selection: `select` returns the existing one.
-        let index = context
-            .model_mut()
-            .canvas_mut()
-            .get_mut(self.query.text)
-            .expect("found above")
-            .select(range);
-        let id = SelectionId {
-            text: self.query.text,
-            index,
-        };
+        let id = self.resolve(context.model_mut())?;
         context
             .cache::<Selections>()
             .0

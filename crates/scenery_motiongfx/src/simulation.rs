@@ -98,8 +98,8 @@ impl<M, T: Clone + PartialEq + ThreadSafe> Source<World<M>>
         &self,
         _: &mut World<M>,
         _: &mut BindingPlan<World<M>>,
-    ) -> Self {
-        *self
+    ) -> Result<Self, crate::BindingError> {
+        Ok(*self)
     }
 }
 
