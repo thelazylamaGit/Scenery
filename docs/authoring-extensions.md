@@ -182,6 +182,39 @@ override and backward samples. Check that children retain their own local
 transforms. Placement before insertion is distinct from animation through
 the returned root handle after insertion.
 
+### When property implementations should differ
+
+Ask whether the caller can already construct the canonical ID without
+accessing the model. An ID may identify optional storage. Its existence
+can still need validation. `Target<I, F>` stores that ID. A
+`DeferredTarget<R, F>` stores a query until registration or lowering can
+find or create the ID. Both then use the same concrete property path.
+Only a known ID supports direct conversion to a property and indexing
+a compiled scene without another lookup.
+
+| Caller | Identity and genuinely specialised work | Repeated work to share |
+| --- | --- | --- |
+| Circle and rectangle | The typed kind ID addresses inline fields. Builders write initial values or register inputs. | Keep existing node declarations. |
+| Shared node properties | Convert the typed ID to `NodeId`. Keep the gradient capability bound. | Generate the eight direct getters with their existing bounds. |
+| Group | The same `NodeId` addresses clip, mask and clip path. Builders install optional storage and accept compound inputs. | Generate the eleven getters from the existing field lists. |
+| Shadow | `shadow(index)` constructs a node and index pair. | The five subfield getters reuse that ID. |
+| Layout | Whole-layout changes coordinate FLIP. | The nine individual getters reuse the node ID. |
+| Equation edit | The preset receives an edit ID and side. The presentation adapter locates that side. | Keep direct field getters on the part. |
+| Text and math selections | Literal and split queries can name the same range. Reserve a slot on first read and activate on first write. Only fill has inherited colour semantics. | Resolve identity once per prepared use. Keep field paths and ordinary animation and binding machinery shared. |
+
+Declare each trivial getter with its field. Group direct getters by receiver
+and identity conversion. Preserve by-value receivers where builders pass
+getters as function pointers. A handle can expose both typed kind and node
+IDs, so avoid one blanket identity choice for all fields on `Handle<T>`.
+Keep whole-object operations and optional storage creation explicit.
+Use marker-only declarations for fields without ordinary accessors.
+
+Keep the distinction between ID and query local to target construction
+and resolution. Inherited colour dependencies and baking concern fill
+specifically. A query for opacity should not enable that work. The GAT
+probe below addresses custom getter construction only. Evaluate it against
+the existing ID-only trait before changing the public extension contract.
+
 ### Handle and marker design for 5B.4b
 
 Proposed after 5B.4. The shipped code still uses `descriptors!`,
