@@ -48,6 +48,48 @@ fn one_preset_colours_components_nodes_and_selections() {
     assert_eq!(movie[badge.label].selections()[0].fill, Some(YELLOW));
 }
 
+#[test]
+fn generic_fill_readers_follow_components_shapes_and_selections() {
+    fn blue_mask(
+        target: &impl Fillable,
+    ) -> scenery::canvas::Computed<Color> {
+        computed(target.fill(), |color| {
+            if color.to_rgba8() == BLUE.to_rgba8() {
+                WHITE
+            } else {
+                BLACK
+            }
+        })
+    }
+
+    let mut scene = Scene::new();
+    let badge = scene.add(badge("Go"));
+    let card = scene.add(Rectangle::new(30., 10.).fill(BLUE));
+    let word = badge.label.select("Go");
+    let markers =
+        [blue_mask(&badge), blue_mask(&card), blue_mask(&word)]
+            .map(|fill| scene.add(Circle::new(2.).fill(fill)));
+    let mut movie = scene.compile([
+        all([badge.set_fill(BLUE), badge.label.set_fill(BLUE)]),
+        wait(ms(100)),
+        all([
+            badge.set_fill(YELLOW),
+            card.set_fill(YELLOW),
+            word.set_fill(YELLOW),
+        ]),
+    ]);
+    for (time, expected) in [(0, WHITE), (100, BLACK), (0, WHITE)] {
+        movie.sample(ms(time));
+        for (index, marker) in markers.into_iter().enumerate() {
+            assert_eq!(
+                movie[marker.fill()],
+                expected,
+                "marker {index} at {time} ms"
+            );
+        }
+    }
+}
+
 trait Pop {
     fn pop(self) -> Animation;
 }
@@ -125,8 +167,6 @@ fn match_outline<M: Model2d, F: Node2d, S: Node2d, C, W>(
     shape: Handle<S>,
 ) where
     Handle<F>: Fillable<M>,
-    <Handle<F> as Fillable<M>>::Fill:
-        authoring::Source<World<M>, Value = Color>,
     Handle<S>: Strokable<
             M,
             StrokeColor = scenery::canvas::fields::KindField<S, C>,

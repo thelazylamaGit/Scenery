@@ -194,8 +194,8 @@ private expansion helpers where necessary. Generate each method once.
 The macro owns the inherent getter. Implement shared operations on the
 receiver that exposes the property. One `Fillable<M>` replaces the old marker trait and
 `Filled<M>`. Handles, text selections and downstream components can all
-provide an animatable fill. A generic binding additionally needs a readable
-source and a concrete destination target. See `tests/extensions.rs` for
+provide an animatable, readable fill. Generic bindings still require a
+writable destination. See `tests/extensions.rs` for
 both cases. Stroke follows the same receiver convention. Forward explicitly with `Handle::<Circle>::fill(*self)`
 to avoid recursion. Avoid a second trait exposing the same method to the
 same receiver. Test direct access without importing a trait and generic
@@ -444,11 +444,12 @@ Their underlying properties are the reactive data. Also, source values
 currently require `PartialEq` for change detection while animation values
 do not. A global supertrait would tighten custom value requirements.
 
-Guarantee both capabilities on ordinary property accessors once supported.
-Start with `Fillable<M>::Fill` and require the same colour type for both.
-Verify generic presets and reactive helpers without extra bounds at call
-sites. Test writable destinations separately. A readable source alone
-does not establish write access.
+In 5B.3d, `Fillable<M>::Fill` guarantees both `Animate<M, Value = Color>`
+and `Source<World<M>, Value = Color>`. A helper taking `&impl Fillable`
+can call `computed(target.fill(), ...)` directly. The facade tests exercise
+one preset and one reactive helper on a component, shape and selection,
+including an inherited fill restored on rewind. Generic destination writes
+still need their own bounds. Shared generic `.map()` belongs to 5B.5.
 
 ### Specialised animations after the timing pilot
 

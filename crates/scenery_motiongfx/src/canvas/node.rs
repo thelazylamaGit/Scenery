@@ -7,7 +7,7 @@ use super::{
     Color, Gradient, Handle, Model2d, Node2d, Object, Point,
     Transform,
 };
-use crate::Animate;
+use crate::{Animate, Source};
 use crate::{Animation, Input, Target, World, WorldObject};
 use scenery_2d::{Id, Kind, NodeId};
 
@@ -389,10 +389,12 @@ pub(crate) use transformable;
 
 transformable!(copy [T: Node2d] Handle<T>);
 
-/// A handle, selection or component with an animatable fill colour.
+/// A handle, selection or component whose fill can be animated and read
+/// as a reactive colour source.
 pub trait Fillable<M: 'static = scenery_2d::World> {
     /// Concrete colour target exposed by this receiver.
-    type Fill: Animate<M, Value = Color>;
+    type Fill: Animate<M, Value = Color>
+        + Source<World<M>, Value = Color>;
     /// The fill colour.
     fn fill(&self) -> Self::Fill;
 

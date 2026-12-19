@@ -187,10 +187,9 @@ cargo fmt -- --check
 - [x] 5B.3c. Resolve selection readers and writers through ordinary inputs,
   computed sources and `scene.bind`. Preserve diagnostics and canonical IDs.
   Compare direct and deferred costs against the baseline.
-- [ ] 5B.3d. Verify one generic fill preset and a reactive helper through
-  the facade for both shapes and selections. Strengthen the ordinary fill
-  contract without requiring every animation operation to be a source.
-  Resume macro migration once these examples and performance checks pass.
+- [x] 5B.3d. `Fillable<M>::Fill` guarantees animation and reactive reads.
+  Facade tests cover a shared preset and computed colour mask on components,
+  shapes and selections across seeks. The bound adds no runtime machinery.
 - [ ] 5B.4. Share descriptor expansion with marker-only callers, selections
   and edit fields. Delete `selection_fields!` and dead helpers.
 - [ ] Compare expanded output, getter signatures and generic consumers.
