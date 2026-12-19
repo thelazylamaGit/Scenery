@@ -745,3 +745,56 @@ The paint cost is one comparison per object. Splitting the loop so a world
 without fixed strokes skips it, or moving the fixed path out of line, made
 painting 4 to 8% slower by changing how the shape functions inline.
 
+## Planned stroke trimming for shapes
+
+Circles, rectangles (including rounded corners) and triangles should expose
+the same animatable `start` and `end` properties as paths. They select a
+fraction of the outline by arc length. With linear timing the stroke tip
+travels at a steady speed around a fixed shape. Document a stable start
+point and direction for each outline so that a reveal is predictable.
+
+Keep the timing in the scene. For example, set `end` to zero and the fill
+to transparent, then animate `end` to one and the fill to blue. Sequence
+the two animations to draw the border first, or overlap them to start the
+fill earlier. Neither sequence needs a dedicated animation method.
+
+### Fill behaviour
+
+| Mode | Interior | Empty range |
+|---|---|---|
+| `FillMode::Full` | Fill the original shape independently of the stroke | Only the fill remains |
+| `FillMode::Trimmed` | Fill the visible contour, closing each open subpath with a straight line | Nothing remains |
+
+The closing line affects only the fill. A half-drawn circle in trimmed
+mode has a semicircular interior and a curved stroke without a diameter.
+Default to `Full` on primitives and preserve `Trimmed` on existing paths.
+Expose the choice on both. Solid and gradient fills use the same rule.
+
+### Storage and painting
+
+Store primitive ranges and their fill mode in a sparse
+`NodeSet<StrokeRange>` on `World`, following gradients. Reads of an unset
+range return the full interval (0 to 1) without inserting an entry.
+Create entries on demand and clear them on node removal. Keep the existing
+inline range and `trim_by` on `Path` as its single source of truth.
+
+The painter chooses geometry from the current sample, including after a
+backward seek. An absent or complete range uses the ordinary shape painter,
+even when a previous sample needed a partial outline. For a partial range,
+reuse the outline while its geometry is unchanged and trim it with the
+existing path machinery. In full fill mode, paint the original interior
+first and the partial stroke separately. In trimmed mode, send the visible
+path with both paints. Preserve local gradient coordinates and stroke widths.
+
+This keeps eligible circles and rectangles on the wgpu instance pipeline
+when complete. Partial paths use the existing Vello route. Triangles already
+emit outlines. No renderer-specific animation API is needed.
+
+### Verification for implementation
+
+Cover empty, partial and complete ranges in both modes, including a reverse
+seek and a return to native drawing. Check that the closing chord receives
+no stroke, that changing the geometry invalidates the cached outline and
+that removing a node clears its range before its slot is reused. Compare
+output across backends and measure the cost to scenes without trimming.
+
