@@ -126,40 +126,6 @@ impl<T: Shadowable> Handle<T> {
     }
 }
 
-/// The values of one shadow, from [`Handle::shadow`].
-impl ShadowTarget {
-    /// How far the shadow falls from the object, in canvas units, y up.
-    /// An inset shadow shows along the inner edges it moves away from, so
-    /// one moved down (negative y) lies along the top edge, as light from
-    /// above catches it.
-    pub fn offset(self) -> ShadowField<fields::offset::Marker> {
-        Target::new(self.id())
-    }
-
-    /// How far its edge blurs: twice its Gaussian's standard deviation,
-    /// as in CSS.
-    pub fn blur(self) -> ShadowField<fields::blur::Marker> {
-        Target::new(self.id())
-    }
-
-    /// How far it grows past the object before it blurs (into it, if
-    /// inset; shrinks, if negative).
-    pub fn spread(self) -> ShadowField<fields::spread::Marker> {
-        Target::new(self.id())
-    }
-
-    /// Its colour.
-    pub fn color(self) -> ShadowField<fields::color::Marker> {
-        Target::new(self.id())
-    }
-
-    /// Whether it's inside the object rather than outside: it switches
-    /// rather than blends, so set it (`.set(true)`).
-    pub fn inset(self) -> ShadowField<fields::inset::Marker> {
-        Target::new(self.id())
-    }
-}
-
 /// One of a node's shadows. An index past the end of the node's list is
 /// a mistake, as indexing a slice past its end is, so it panics rather
 /// than leave an animation silently undone.
@@ -230,14 +196,29 @@ impl Interpolation<super::CanvasInterp> for Shadow {
 
 /// The animatable fields of each of a [`Shadowable`] object's shadows.
 pub mod fields {
-    use super::{Color, Shadow, Vec2};
-    crate::canvas::fields::descriptors!(markers Shadow;
-        shadow: Shadow => self,
+    use super::{Color, Shadow, ShadowId, ShadowTarget, Vec2};
+    use crate::canvas::fields::descriptors;
+
+    // `Handle::shadow` reaches the whole shadow, by index.
+    descriptors!(markers Shadow; shadow: Shadow => self);
+    descriptors!([ShadowTarget as ShadowId] Shadow;
+        /// How far the shadow falls from the object, in canvas units, y up.
+        /// An inset shadow shows along the inner edges it moves away from, so
+        /// one moved down (negative y) lies along the top edge, as light from
+        /// above catches it.
         offset: Vec2,
+        /// How far its edge blurs: twice its Gaussian's standard deviation,
+        /// as in CSS.
         blur: f64,
+        /// How far it grows past the object before it blurs (into it, if
+        /// inset; shrinks, if negative).
         spread: f64,
+        /// Its colour.
         color: Color,
-        #[discrete] inset: bool,
+        /// Whether it's inside the object rather than outside: it switches
+        /// rather than blends, so set it (`.set(true)`).
+        #[discrete]
+        inset: bool,
     );
 }
 

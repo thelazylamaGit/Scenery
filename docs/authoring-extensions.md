@@ -195,10 +195,10 @@ a compiled scene without another lookup.
 | Caller | Identity and genuinely specialised work | Repeated work to share |
 | --- | --- | --- |
 | Circle and rectangle | The typed kind ID addresses inline fields. Builders write initial values or register inputs. | Keep existing node declarations. |
-| Shared node properties | Convert the typed ID to `NodeId`. Keep the gradient capability bound. | Generate the eight direct getters with their existing bounds. |
-| Group | The same `NodeId` addresses clip, mask and clip path. Builders install optional storage and accept compound inputs. | Generate the eleven getters from the existing field lists. |
-| Shadow | `shadow(index)` constructs a node and index pair. | The five subfield getters reuse that ID. |
-| Layout | Whole-layout changes coordinate FLIP. | The nine individual getters reuse the node ID. |
+| Shared node properties | Convert the typed ID to `NodeId`. Keep `gradient()` handwritten with its capability bound. | Seven getters generated from the field lists. |
+| Group | The same `NodeId` addresses clip, mask and clip path. Builders install optional storage and accept compound inputs. | Eleven getters generated from the field lists. |
+| Shadow | `shadow(index)` constructs a node and index pair. | Five subfield getters generated, reusing that ID. |
+| Layout | Whole-layout changes coordinate FLIP. | Nine individual getters generated, reusing the node ID. |
 | Equation edit | The preset receives an edit ID and side. The presentation adapter locates that side. | Keep direct field getters on the part. |
 | Text and math selections | Literal and split queries can name the same range. Reserve a slot on first read and activate on first write. Only fill has inherited colour semantics. | Resolve identity once per prepared use. Keep field paths and ordinary animation and binding machinery shared. |
 
@@ -234,6 +234,10 @@ impl Handle<Group> {
     }
 }
 ```
+
+A generic receiver adds its bound, as the node fields do:
+`[Handle<T> as NodeId where T: Node2d]`. Shadow uses
+`[ShadowTarget as ShadowId]` and Layout `[LayoutTarget as NodeId]`.
 
 Every direct receiver already has an `id()` that converts to the subject
 with `Into`, so the form needs no trait or conversion expression. The ID

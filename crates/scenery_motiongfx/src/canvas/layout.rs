@@ -430,64 +430,6 @@ impl<T: Node2d> Handle<T> {
     }
 }
 
-/// The values of one node's layout, from [`Handle::layout`].
-impl LayoutTarget {
-    /// Space between neighbouring children, in canvas units.
-    pub fn gap(self) -> LayoutField<fields::gap::Marker> {
-        Target::new(self.id())
-    }
-
-    /// Space between the node's edges and its children.
-    pub fn padding(self) -> LayoutField<fields::padding::Marker> {
-        Target::new(self.id())
-    }
-
-    /// As an item, its share of the space left (`flex-grow`).
-    pub fn grow(self) -> LayoutField<fields::grow::Marker> {
-        Target::new(self.id())
-    }
-
-    /// As an item, its share of the space given up (`flex-shrink`).
-    pub fn shrink(self) -> LayoutField<fields::shrink::Marker> {
-        Target::new(self.id())
-    }
-
-    /// The direction children are placed in, if any: it switches rather
-    /// than blends.
-    pub fn direction(self) -> LayoutField<fields::direction::Marker> {
-        Target::new(self.id())
-    }
-
-    /// Whether children wrap: it switches rather than blends.
-    pub fn wrap(self) -> LayoutField<fields::wrap::Marker> {
-        Target::new(self.id())
-    }
-
-    /// How children are placed across the direction: it switches rather
-    /// than blends.
-    pub fn align_items(
-        self,
-    ) -> LayoutField<fields::align_items::Marker> {
-        Target::new(self.id())
-    }
-
-    /// How children share the space left: it switches rather than
-    /// blends.
-    pub fn justify_content(
-        self,
-    ) -> LayoutField<fields::justify_content::Marker> {
-        Target::new(self.id())
-    }
-
-    /// As an item, how it is placed across its container's direction: it
-    /// switches rather than blends.
-    pub fn align_self(
-        self,
-    ) -> LayoutField<fields::align_self::Marker> {
-        Target::new(self.id())
-    }
-}
-
 /// A node's layout; the defaults for a node given none, which writing
 /// gives it.
 impl<M: Model2d> WorldObject<NodeId, M> for Layout {
@@ -549,19 +491,46 @@ impl Interpolation<super::CanvasInterp> for Layout {
 
 /// The animatable values of a node's layout.
 pub mod fields {
-    use super::{Align, Direction, Insets, Justify, Layout};
-    crate::canvas::fields::descriptors!(markers Layout;
+    use super::{
+        Align, Direction, Insets, Justify, Layout, LayoutTarget,
+        NodeId,
+    };
+    use crate::canvas::fields::descriptors;
+
+    // Animated by the layout steps: whole through `Handle::layout`, which
+    // moves nodes as it changes, and `absolute` by inserting and removing.
+    descriptors!(markers Layout;
         layout: Layout => self,
-        gap: f64,
-        padding: Insets,
-        grow: f64,
-        shrink: f64,
-        #[discrete] direction: Option<Direction>,
-        #[discrete] wrap: bool,
-        #[discrete] align_items: Align,
-        #[discrete] justify_content: Justify,
-        #[discrete] align_self: Option<Align>,
         #[discrete] absolute: bool,
+    );
+    descriptors!([LayoutTarget as NodeId] Layout;
+        /// Space between neighbouring children, in canvas units.
+        gap: f64,
+        /// Space between the node's edges and its children.
+        padding: Insets,
+        /// As an item, its share of the space left (`flex-grow`).
+        grow: f64,
+        /// As an item, its share of the space given up (`flex-shrink`).
+        shrink: f64,
+        /// The direction children are placed in, if any: it switches rather
+        /// than blends.
+        #[discrete]
+        direction: Option<Direction>,
+        /// Whether children wrap: it switches rather than blends.
+        #[discrete]
+        wrap: bool,
+        /// How children are placed across the direction: it switches rather
+        /// than blends.
+        #[discrete]
+        align_items: Align,
+        /// How children share the space left: it switches rather than
+        /// blends.
+        #[discrete]
+        justify_content: Justify,
+        /// As an item, how it is placed across its container's direction: it
+        /// switches rather than blends.
+        #[discrete]
+        align_self: Option<Align>,
     );
 }
 

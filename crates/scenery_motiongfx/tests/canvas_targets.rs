@@ -12,8 +12,10 @@ use std::mem::{needs_drop, size_of, size_of_val};
 #[test]
 fn generated_fields_keep_their_original_motiongfx_keys() {
     use motiongfx::path;
-    use scenery_motiongfx::canvas::{Color, TextSelection, fields};
-    use scenery_motiongfx::{DeferredTarget, Field};
+    use scenery_motiongfx::canvas::{
+        Color, Group, NodeId, TextSelection, fields,
+    };
+    use scenery_motiongfx::{DeferredTarget, Field, Target};
 
     // Builder writes and handwritten animation steps still use these paths.
     assert_eq!(
@@ -45,6 +47,18 @@ fn generated_fields_keep_their_original_motiongfx_keys() {
         fields::group::clip_path::Marker::path().field.untyped(),
         path!(scenery_2d::ClipPath.path).field.untyped()
     );
+    // Builders pass direct getters as functions, so they take their handle
+    // by value; a shared field's subject is the node, not its typed ID.
+    let _: fn(
+        Handle<Circle>,
+    )
+        -> Target<NodeId, fields::node::position_x::Marker> =
+        Handle::position_x;
+    let _: fn(
+        Handle<Group>,
+    )
+        -> Target<NodeId, fields::group::mask_rect::Marker> =
+        Handle::mask_rect;
     let _: fn(
         &TextSelectionHandle,
     ) -> DeferredTarget<

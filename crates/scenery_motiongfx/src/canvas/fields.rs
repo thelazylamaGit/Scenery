@@ -93,8 +93,8 @@ macro_rules! descriptors {
     };
     // `id()` is the receiver's own ID. Naming the subject's ID picks between
     // a handle's typed ID and its node, which address different storage.
-    (@access [$handle:ty as $id:ty] $name:ident: $value:ty, [$($docs:tt)*] $($path:tt)+) => {
-        impl $handle {
+    (@access [$handle:ty as $id:ty $(where $param:ident: $bound:path)?] $name:ident: $value:ty, [$($docs:tt)*] $($path:tt)+) => {
+        impl$(<$param: $bound>)? $handle {
             $($docs)*
             pub fn $name(self) -> $crate::Target<$id, $name::Marker> {
                 $crate::Target::new(self.id().into())

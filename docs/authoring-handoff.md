@@ -5,6 +5,8 @@ Start with the eleven direct getters in
 [`canvas/group.rs`](../crates/scenery_motiongfx/src/canvas/group.rs).
 The roadmap owns progress. Update it as each slice lands. This handoff
 records the starting point after Scenery `f55e586` and MotionGfx `94f7710`.
+The first implementation slice below has since landed. Continue from the
+first unchecked item in the roadmap.
 Check both working trees and newer commits before editing.
 
 ## Orientation

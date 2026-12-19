@@ -209,9 +209,10 @@ pilot, constraints and verification commands.
   for Group. Its eleven getters come from the field lists through
   `descriptors!([Handle<Group> as NodeId] Clip; ...)`. See the
   [direct getter form](authoring-extensions.md#direct-getters).
-- [ ] Reuse the form for Shadow and Layout subfields and shared node
-  getters. Preserve receiver signatures, capability bounds and specialised
-  builders. No deferred lookup is needed.
+- [x] Reuse the form for Shadow's five and Layout's nine subfields and
+  seven shared node getters. `gradient()` stays handwritten with its
+  capability bound, as do `shadow(index)`, the whole-layout target and
+  `set_active`.
 - [ ] Evaluate the generic associated target separately for custom handles.
   Adopt it only if the shared getter removes more complexity than it adds
   to downstream implementations. Keep canvas builder and handle calls unchanged.
