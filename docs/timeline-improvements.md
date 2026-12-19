@@ -19,6 +19,27 @@ semantics. Keep these investigations independent of the property migration.
   currently requires a preparation sample. Check whether targeted sampling
   is warranted before introducing a general dependency scheduler.
 
+## Fill and stroke storage
+
+Sharing a Rust stroke type or a typed field projection can leave values
+inline on each shape. Moving values to separate dense arrays changes memory
+layout and ID lookup. Treat that as an independent engine decision.
+
+MotionGfx's `Timeline::sample_queued_actions` dispatches queued samplers.
+Each writes through a subject and lens. Separate arrays alone do not make
+that queue traverse contiguous addresses. Painting in `scenery_2d` reads
+geometry and style together in scene order. Preserve stacking, clipping,
+overlapping writes, reactive dependencies and backwards seeks.
+
+If profiling points to scattered writes, first try grouping independent
+queued writes by storage and field, retaining the sparse path. Compare
+existing storage against one dense prototype only if paint or sampling
+profiles justify it. Use the same mixed shapes with a few animated colours
+and then most colours animated. Include a paint-only control and measure
+sampling, paint preparation, end-to-end time and memory including ID maps.
+Use elapsed time for locality effects that instruction counts miss. Avoid
+scanning static fills or strokes just to find animated ones.
+
 ## MotionGfx
 
 - Compare the current boxed sampler per clip with typed batches indexed

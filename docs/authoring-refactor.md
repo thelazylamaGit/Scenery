@@ -200,6 +200,13 @@ cargo fmt -- --check
 
 ### 5B.4b. Simplify property declarations
 
+- [ ] Audit capability ownership after the Group pilot. Compare node-level
+  opt-ins for gradients and shadows with receiver-level `Fillable` for
+  components and selections. Try sharing fill and stroke implementations
+  using typed projections into existing inline fields. Count the per-kind
+  mapping code and preserve canonical paths, binding identity and builders.
+  Keep the existing declaration if the trait adds more plumbing. Evaluate
+  [physical storage separately](timeline-improvements.md#fill-and-stroke-storage).
 See the [implementation handoff](authoring-handoff.md) for the Group
 pilot, constraints and verification commands.
 
