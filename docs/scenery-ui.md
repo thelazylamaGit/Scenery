@@ -671,6 +671,50 @@ the widget asks to repaint (`cx.request_paint()` from an event or
 effect). A custom widget reads its style (`cx.style()`) and tokens like
 any node.
 
+#### Nodes or a custom widget
+
+Every node carries fixed costs whatever it draws: about 300 bytes across
+the columns, a cephal entry and cache, a place, flags, a recording, and
+a step in every walk. A resize costs about 4,800 instructions a node on
+the step 2 harness. So dense, uniform content is drawn by one widget,
+as gpui's editor lays out, hit tests and paints its own visible lines
+rather than making each a node. Estimated from those budgets, not yet
+measured on a track: zooming 1,000 keyframes as nodes would cost about
+5 million instructions, and as a widget computing x from time over the
+visible ones, about 10–20 thousand.
+
+- **Nodes** for what the user sees as a control of its own: its own
+  style, states, focus or accessibility entry. Buttons, menus, popovers,
+  sliders, panels, the timecode.
+- **A custom widget** for dense, uniform, data-driven content:
+  keyframes, ruler ticks, waveforms, the navigator's overview, and later
+  text and curve editors. It lays out by its own arithmetic, draws only
+  what's visible, and hit tests by search (a binary search over sorted
+  times, say).
+- **Both together:** nodes for layering, custom painting inside them.
+  The track is a lane widget, recorded again only on zoom or scroll, and
+  a playhead node moved by transform alone, so a playing frame never
+  records the lane again.
+
+A custom widget opts out of the general layout and per-item nodes, not
+out of the framework. The `Widget` trait gets, in step 3 unless noted:
+
+- **Two-level hit testing:** the tree routes the pointer to the widget
+  with a point in its local space; the widget resolves which item is
+  under it.
+- **Events:** pointer, wheel, key and focus handlers, and pointer capture,
+  so a drag begun on a keyframe keeps receiving moves outside it.
+- **Damage within the widget:** marking a rectangle of itself, not its
+  whole box, so a wide lane where one keyframe changes damages only that
+  keyframe's area and the CPU presenter's partial redraw still pays.
+- **Accessibility children** (step 6): items reported as AccessKit nodes
+  that aren't UI nodes, so keyframes can be reached without being nodes.
+- **Shared services:** the text layout cache, style tokens and theme
+  colours, so drawn content matches the rest.
+
+The editor's track is a custom widget in `zgui_editor` today; step 10
+ports it as one.
+
 ### The DSL, later
 
 The builder is the API the DSL compiles to, so nothing is lost by
