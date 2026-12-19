@@ -1208,13 +1208,19 @@ impl BakingErrors {
                 kind: AnimationErrorKind::Target(Arc::from(error)),
             });
     }
-    pub(crate) fn take(&self) -> Vec<AnimationError> {
-        std::mem::take(
+    /// Fail with every error recorded since the last check.
+    pub(crate) fn check(&self) -> Result<(), crate::CompileError> {
+        let errors = std::mem::take(
             &mut *self
                 .0
                 .lock()
                 .expect("bake errors mutex is not poisoned"),
-        )
+        );
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(crate::CompileError::Animation(errors))
+        }
     }
 }
 
@@ -1239,15 +1245,7 @@ where
         Path<S, T>,
     ) -> ActionBuilder<'b, T>,
 {
-    remember_return(
-        context,
-        property,
-        |context, property, timing| {
-            lower_action(context, property, timing, |b, id, path| {
-                b.back_builder(id, path)
-            })
-        },
-    );
+    remember_return(context, property, lower_return);
     lower_action(context, property, timing, build)
 }
 
@@ -1282,7 +1280,6 @@ pub(crate) fn remember_return<M, I, S, T, L>(
 
 /// Return `property` to the value it would have settled at, timed like
 /// [`lower_change`]: what a [`Animation::back`] lowers for a change.
-#[cfg(feature = "layout")]
 pub(crate) fn lower_return<M, I, S, T>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,

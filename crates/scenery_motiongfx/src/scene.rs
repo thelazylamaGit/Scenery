@@ -677,13 +677,25 @@ impl<M: 'static> Scene<M> {
         self.planning.push(Box::new(move |compiled| {
             let duration = compiled.duration();
             let constant = compiled.bindings.is_constant(source);
-            let steps = if constant || duration.is_zero() { 0 } else { (duration.as_secs_f64() * 120.0).ceil().clamp(120.0, 2400.0) as u32 };
+            let steps = if constant || duration.is_zero() {
+                0
+            } else {
+                let steps = duration.as_secs_f64() * 120.0;
+                steps.ceil().clamp(120.0, 2400.0) as u32
+            };
             let mut samples = Vec::with_capacity(steps as usize + 1);
             for index in 0..=steps {
-                let time = if steps == 0 { Duration::ZERO } else { duration.mul_f64(f64::from(index) / f64::from(steps)) };
+                let time = if steps == 0 {
+                    Duration::ZERO
+                } else {
+                    duration
+                        .mul_f64(f64::from(index) / f64::from(steps))
+                };
                 compiled.sample(time);
-                let value = compiled.bindings.read_source(&compiled.world, &source)
-                    .expect("planning source was validated with the scene's bindings");
+                let value = compiled
+                    .bindings
+                    .read_source(&compiled.world, &source)
+                    .expect("planning source was validated");
                 samples.push((time, value));
             }
             finish(compiled, samples);
@@ -838,20 +850,14 @@ impl<M: 'static> Scene<M> {
             None
         };
         if let Some(bake_errors) = &bake_errors {
-            errors.extend(bake_errors.take());
-            if !errors.is_empty() {
-                return Err(CompileError::Animation(errors));
-            }
+            bake_errors.check()?;
         }
         animation
             .run_simulations(self.simulations, self.simulation_rate);
         if let Some(finish) = finish_bake {
             finish(&mut animation, &registry);
-            if let Some(bake_errors) = bake_errors {
-                errors.extend(bake_errors.take());
-                if !errors.is_empty() {
-                    return Err(CompileError::Animation(errors));
-                }
+            if let Some(bake_errors) = &bake_errors {
+                bake_errors.check()?;
             }
         }
         if !(self.planning.is_empty() && plans.is_empty()) {
