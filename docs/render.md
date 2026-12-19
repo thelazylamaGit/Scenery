@@ -349,6 +349,26 @@ each frame, but the GPU idles between them while the CPU prepares the
 frame, so it measured CPU and GPU together; the bench measures throughput
 instead.
 
+**Every backend** (2026-12-20). `benches/frames.rs` now draws its scenes
+with `vello_gpu` alone and Vello CPU (one thread) too. Same machine, CPU
+time per frame in ms, two runs agreeing within about 10%:
+
+| Scene | Vello | vello_gpu | wgpu | Vello CPU |
+| --- | --- | --- | --- | --- |
+| 2k bars, curves under and over | 0.49 | 5.8 | 1.3 | 7.2 |
+| 10k simple shapes | 1.8 | 16.5 | 0.71 | 17.3 |
+| 50k simple shapes | 8.5 | 70.8 | 3.4 | 72.2 |
+| 1k cards, outer shadows | 0.46 | 3.6 | 0.20 | 85.0 |
+| 500 curves, nothing instanced | 0.25 | 12.5 | 12.8 | 14.0 |
+| 10k letters | 1.8 | 13.7 | 13.6 | 14.5 |
+| 50 stacked layers | 5.8 | 13.8 | 16.4 | 16.3 |
+| axis strip, open | 0.21 | 0.19 | 0.19 | 0.54 |
+
+Frames back to back cost about the same, except where the GPU is Vello's
+limit: the curves take it 1.5 ms. The wgpu backend is fastest where shapes
+are instanced, and as slow as `vello_gpu` where they aren't, since that
+prepares paths and glyphs on the CPU; Vello does it in compute shaders.
+
 **A real scene.** The `sorting` bench in `scenery_examples` (groups
 `frame` and `frame_cpu`) draws the sorting example's middle frame at
 1920×1080, and draws its instanced shapes alone and its Vello content

@@ -1,5 +1,4 @@
-//! Frame cost of the wgpu backend against Vello alone, on this machine's
-//! GPU, printed as a table:
+//! Frame cost of every backend, on this machine, printed as two tables:
 //!
 //! - **CPU:** the time of one frame's drawing call, waiting for the GPU
 //!   after each frame so frames don't overlap.
@@ -11,9 +10,12 @@
 //! names contain a filter:
 //!   ./scripts/bench.ps1 -p scenery_render_wgpu --bench frames [-- filter]
 //!
-//! The Vello side records the list into a `vello::Scene` and renders it,
-//! which is what a host drawing with Vello does each frame; painting the
-//! scene's objects (the same for both) is not included.
+//! The backends are Vello, `vello_gpu` alone, the wgpu backend (instanced
+//! shapes, `vello_gpu` for the rest) and Vello CPU on one thread, which
+//! uses no GPU, so its two costs are the same. All but wgpu replay the list
+//! into a scene of their own and render it, which is what a host drawing
+//! with them does each frame; painting the scene's objects (the same for
+//! all) is not included.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -73,10 +75,27 @@ fn gpu() -> Option<Gpu> {
     })
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
     Vello,
+    VelloGpu,
     Wgpu,
+    VelloCpu,
+}
+
+impl Backend {
+    /// The table's columns.
+    const ALL: [Self; 4] =
+        [Self::Vello, Self::VelloGpu, Self::Wgpu, Self::VelloCpu];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Vello => "Vello",
+            Self::VelloGpu => "vello_gpu",
+            Self::Wgpu => "wgpu",
+            Self::VelloCpu => "Vello CPU",
+        }
+    }
 }
 
 /// What drawing a scene one way costs.
@@ -85,8 +104,6 @@ struct Cost {
     cpu: Duration,
     /// The time per frame when frames are drawn back to back.
     frame: Duration,
-    /// How the wgpu backend split the frame.
-    stats: scenery_render_wgpu::Stats,
 }
 
 fn median(mut values: Vec<Duration>) -> Duration {
@@ -94,63 +111,105 @@ fn median(mut values: Vec<Duration>) -> Duration {
     values[values.len() / 2]
 }
 
-/// Draws `list` with one backend, reusing everything that a host would
+/// Draws lists with one backend, reusing everything that a host would
 /// keep between frames.
-struct Drawer {
-    backend: Backend,
-    view: wgpu::TextureView,
-    renderer: Renderer,
-    scene: vello::Scene,
+enum Drawer {
+    Vello {
+        scene: Box<vello::Scene>,
+        view: wgpu::TextureView,
+    },
+    VelloGpu {
+        renderer: Box<scenery_render_vello_gpu::Renderer>,
+        view: wgpu::TextureView,
+    },
+    Wgpu {
+        renderer: Box<Renderer>,
+        view: wgpu::TextureView,
+    },
+    VelloCpu {
+        renderer: Box<scenery_render_vello_cpu::Renderer>,
+        pixels: Vec<u8>,
+    },
+}
+
+/// A texture to draw frames into, with `usage` besides rendering.
+fn target(
+    gpu: &Gpu,
+    usage: wgpu::TextureUsages,
+) -> wgpu::TextureView {
+    gpu.device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("frame"),
+            size: wgpu::Extent3d {
+                width: WIDTH,
+                height: HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: TARGET_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 impl Drawer {
     fn new(gpu: &Gpu, backend: Backend) -> Self {
-        // Vello writes the frame from a compute shader; the wgpu backend
-        // only renders into it.
-        let storage = match backend {
-            Backend::Vello => wgpu::TextureUsages::STORAGE_BINDING,
-            Backend::Wgpu => wgpu::TextureUsages::empty(),
-        };
-        let texture =
-            gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("frame"),
-                size: wgpu::Extent3d {
-                    width: WIDTH,
-                    height: HEIGHT,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: TARGET_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | storage,
-                view_formats: &[],
-            });
-        Self {
-            backend,
-            view: texture
-                .create_view(&wgpu::TextureViewDescriptor::default()),
-            renderer: Renderer::new(&gpu.device, None),
-            scene: vello::Scene::new(),
+        let none = wgpu::TextureUsages::empty();
+        let (width, height) = (WIDTH as u16, HEIGHT as u16);
+        match backend {
+            Backend::Vello => Self::Vello {
+                scene: Box::default(),
+                // Vello writes the frame from a compute shader; the others
+                // only render into it.
+                view: target(
+                    gpu,
+                    wgpu::TextureUsages::STORAGE_BINDING,
+                ),
+            },
+            Backend::VelloGpu => Self::VelloGpu {
+                renderer: Box::new(
+                    scenery_render_vello_gpu::Renderer::new(
+                        &gpu.device,
+                        &gpu.queue,
+                        TARGET_FORMAT,
+                        width,
+                        height,
+                        None,
+                    ),
+                ),
+                view: target(gpu, none),
+            },
+            Backend::Wgpu => Self::Wgpu {
+                renderer: Box::new(Renderer::new(&gpu.device, None)),
+                view: target(gpu, none),
+            },
+            Backend::VelloCpu => Self::VelloCpu {
+                renderer: Box::new(
+                    scenery_render_vello_cpu::Renderer::new(
+                        width, height,
+                    ),
+                ),
+                pixels: vec![0; (WIDTH * HEIGHT * 4) as usize],
+            },
         }
     }
 
     fn draw(&mut self, gpu: &mut Gpu, list: &DisplayList) {
-        match self.backend {
-            Backend::Vello => {
-                self.scene.reset();
+        match self {
+            Self::Vello { scene, view } => {
+                scene.reset();
                 list.replay(
-                    &mut scenery_render_vello::Recorder::new(
-                        &mut self.scene,
-                    ),
+                    &mut scenery_render_vello::Recorder::new(scene),
                 );
                 gpu.vello
                     .render_to_texture(
                         &gpu.device,
                         &gpu.queue,
-                        &self.scene,
-                        &self.view,
+                        scene,
+                        view,
                         &vello::RenderParams {
                             base_color: BACKGROUND,
                             width: WIDTH,
@@ -161,8 +220,19 @@ impl Drawer {
                     )
                     .expect("vello draws");
             }
-            Backend::Wgpu => {
-                self.renderer
+            Self::VelloGpu { renderer, view } => {
+                renderer.reset();
+                list.replay(&mut **renderer);
+                let mut encoder = gpu.device.create_command_encoder(
+                    &wgpu::CommandEncoderDescriptor::default(),
+                );
+                renderer
+                    .render(&mut encoder, view, Some(BACKGROUND))
+                    .expect("vello_gpu draws");
+                gpu.queue.submit([encoder.finish()]);
+            }
+            Self::Wgpu { renderer, view } => {
+                renderer
                     .render(
                         &gpu.device,
                         &gpu.queue,
@@ -172,12 +242,17 @@ impl Drawer {
                             overlay: None,
                         },
                         Target {
-                            view: &self.view,
+                            view,
                             width: WIDTH,
                             height: HEIGHT,
                         },
                     )
                     .expect("the wgpu backend draws");
+            }
+            Self::VelloCpu { renderer, pixels } => {
+                renderer.reset();
+                list.replay(&mut **renderer);
+                renderer.render(BACKGROUND, pixels);
             }
         }
     }
@@ -198,25 +273,37 @@ fn measure(
     backend: Backend,
 ) -> Cost {
     let mut drawer = Drawer::new(gpu, backend);
-    let mut cpu = Vec::with_capacity(FRAMES);
-    for frame in 0..WARMUP + FRAMES {
+    // Vello CPU takes tens of milliseconds a frame.
+    let (warmup, frames) = match backend {
+        Backend::VelloCpu => (2, 12),
+        _ => (WARMUP, FRAMES),
+    };
+    let mut cpu = Vec::with_capacity(frames);
+    for frame in 0..warmup + frames {
         let start = Instant::now();
         drawer.draw(gpu, list);
         let elapsed = start.elapsed();
         wait(gpu);
-        if frame >= WARMUP {
+        if frame >= warmup {
             cpu.push(elapsed);
         }
     }
+    if let Drawer::Wgpu { renderer, .. } = &drawer {
+        // How the wgpu backend split the frame, beside the tables.
+        eprintln!("  {:?}", renderer.stats());
+    }
+    let cpu = median(cpu);
+    if backend == Backend::VelloCpu {
+        return Cost { cpu, frame: cpu };
+    }
     let start = Instant::now();
-    for _ in 0..FRAMES {
+    for _ in 0..frames {
         drawer.draw(gpu, list);
     }
     wait(gpu);
     Cost {
-        cpu: median(cpu),
-        frame: start.elapsed() / FRAMES as u32,
-        stats: drawer.renderer.stats(),
+        cpu,
+        frame: start.elapsed() / frames as u32,
     }
 }
 
@@ -546,15 +633,7 @@ enum StripEdge {
 /// of four glyphs, across a 1720-unit plot, reaching a tick past each
 /// end, with the ends treated as `edge` says.
 fn axis_strip(edge: StripEdge) -> DisplayList {
-    let font = FontData::new(
-        Blob::new(Arc::new(
-            include_bytes!(
-                "../../scenery_text/fonts/FiraSans-Regular.ttf"
-            )
-            .to_vec(),
-        )),
-        0,
-    );
+    let font = font();
     let plot = Rect::new(100.0, 990.0, 1820.0, 1070.0);
     let step = plot.width() / 22.0;
     let mark = Stroke::new(1.0);
@@ -631,6 +710,50 @@ fn axis_strip(edge: StripEdge) -> DisplayList {
     list
 }
 
+fn font() -> FontData {
+    FontData::new(
+        Blob::new(Arc::new(
+            include_bytes!(
+                "../../scenery_text/fonts/FiraSans-Regular.ttf"
+            )
+            .to_vec(),
+        )),
+        0,
+    )
+}
+
+/// `count` letters at 16 pixels in lines of 100, each line a run of one
+/// colour.
+fn text(count: usize) -> DisplayList {
+    let font = font();
+    let mut list = DisplayList::new();
+    for line in 0..count / 100 {
+        let (column, row) = (line / 50, line % 50);
+        let at = Affine::translate((
+            20.0 + column as f64 * 950.0,
+            30.0 + row as f64 * 21.0,
+        ));
+        list.glyphs(
+            GlyphRun {
+                transform: at,
+                font: &font,
+                font_size: 16.0,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+            },
+            (0..100).map(|letter| {
+                Glyph::new(
+                    36 + ((line * 7 + letter) % 26) as u32,
+                    9.0 * letter as f32,
+                    0.0,
+                    hue(line),
+                )
+            }),
+        );
+    }
+    list
+}
+
 fn main() {
     let filter =
         std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
@@ -659,6 +782,7 @@ fn main() {
         ("1k cards, outer shadows", shadowed_cards(1_000, false)),
         ("1k cards, inset shadows", shadowed_cards(1_000, true)),
         ("500 curves, nothing instanced", curves(500)),
+        ("10k letters", text(10_000)),
         ("50 layers of shapes and dashes", alternating(50)),
         ("axis strip, open", axis_strip(StripEdge::Open)),
         ("axis strip, clipped", axis_strip(StripEdge::Clip)),
@@ -668,32 +792,41 @@ fn main() {
             axis_strip(StripEdge::Overlay),
         ),
     ];
-    println!(
-        "{:<34} {:>11} {:>11} {:>11} {:>11}",
-        "scene (1920x1080)",
-        "Vello CPU",
-        "wgpu CPU",
-        "Vello frame",
-        "wgpu frame"
-    );
-    for (name, list) in &scenes {
-        if filter
-            .as_ref()
-            .is_some_and(|filter| !name.contains(filter.as_str()))
-        {
-            continue;
+    let costs: Vec<(&str, [Cost; 4])> = scenes
+        .iter()
+        .filter(|(name, _)| {
+            filter
+                .as_ref()
+                .is_none_or(|filter| name.contains(filter.as_str()))
+        })
+        .map(|(name, list)| {
+            eprintln!("{name}");
+            let costs = Backend::ALL
+                .map(|backend| measure(&mut gpu, list, backend));
+            (*name, costs)
+        })
+        .collect();
+    table("CPU per frame, ms", &costs, |cost| cost.cpu);
+    table("Frames back to back, ms", &costs, |cost| cost.frame);
+}
+
+/// Prints one cost of every scene, a column per backend.
+fn table(
+    title: &str,
+    costs: &[(&str, [Cost; 4])],
+    cost: impl Fn(&Cost) -> Duration,
+) {
+    print!("\n{title:<34}");
+    for backend in Backend::ALL {
+        print!(" {:>10}", backend.name());
+    }
+    println!();
+    for (name, costs) in costs {
+        print!("{name:<34}");
+        for backend in costs {
+            let ms = cost(backend).as_secs_f64() * 1e3;
+            print!(" {ms:>10.3}");
         }
-        let vello = measure(&mut gpu, list, Backend::Vello);
-        let wgpu = measure(&mut gpu, list, Backend::Wgpu);
-        let ms =
-            |d: Duration| format!("{:.3} ms", d.as_secs_f64() * 1e3);
-        println!(
-            "{name:<34} {:>11} {:>11} {:>11} {:>11}",
-            ms(vello.cpu),
-            ms(wgpu.cpu),
-            ms(vello.frame),
-            ms(wgpu.frame)
-        );
-        eprintln!("  {:?}", wgpu.stats);
+        println!();
     }
 }
