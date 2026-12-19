@@ -218,13 +218,19 @@ the existing ID-only trait before changing the public extension contract.
 #### Direct getters
 
 `[Receiver as Id]` in front of a field list adds a by-value getter beside
-each marker. It is written once for each receiver and stored type.
+each marker. The fields are grouped by the type that stores them, which is
+the root of their paths and the `State` of their markers.
 
 ```rust,ignore
-descriptors!([Handle<Group> as NodeId] Clip;
-    /// The clip rectangle, in the group's own space.
-    clip: Rect => rect,
-);
+descriptors!([Handle<Group> as NodeId] {
+    Clip {
+        /// The clip rectangle, in the group's own space.
+        clip: Rect => rect,
+    }
+    Mask {
+        mask_rect: Rect => rect,
+    }
+});
 
 // The getter it generates, next to `clip::Marker` and its `Field`:
 impl Handle<Group> {

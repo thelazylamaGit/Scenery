@@ -296,43 +296,45 @@ pub mod fields {
     };
     use crate::canvas::fields::descriptors;
 
-    descriptors!([Handle<Group> as NodeId] Clip;
-        /// The clip rectangle, in the group's own space. Only a group built
-        /// with [`clip`](super::Object::clip) has one to animate.
-        clip: Rect => rect,
-        /// The clip's four corner radii. Only a group built with
-        /// [`clip`](super::Object::clip) has them to animate.
-        clip_radius: RoundedRectRadii => radii,
-        /// The clip's top left corner radius, as seen on screen.
-        clip_top_left_radius: f64 => radii.top_left,
-        /// The clip's top right corner radius, as seen on screen.
-        clip_top_right_radius: f64 => radii.top_right,
-        /// The clip's bottom right corner radius, as seen on screen.
-        clip_bottom_right_radius: f64 => radii.bottom_right,
-        /// The clip's bottom left corner radius, as seen on screen.
-        clip_bottom_left_radius: f64 => radii.bottom_left,
-    );
-    descriptors!([Handle<Group> as NodeId] Mask;
-        /// The mask's rectangle, in the group's own space. Only a group built
-        /// with [`mask`](super::Object::mask) has one to animate.
-        mask_rect: Rect => rect,
-        /// How far the mask's edges soften. Only a group built with
-        /// [`mask`](super::Object::mask) has one to animate.
-        mask_feather: Feather => feather,
-        /// How far the mask's edges move out from its rectangle (in, if
-        /// negative). Only a group built with [`mask`](super::Object::mask)
-        /// has one to animate.
-        mask_expansion: f64 => expansion,
-        /// How much of the group shows inside the mask, 0 to 1. Only a group
-        /// built with [`mask`](super::Object::mask) has one to animate.
-        mask_opacity: f64 => opacity,
-    );
-    descriptors!([Handle<Group> as NodeId] ClipPath;
-        /// The clip path, in the group's own space. Only a group built with
-        /// [`clip_path`](super::Object::clip_path) has one to change.
-        #[discrete]
-        clip_path: Arc<BezPath> => path,
-    );
+    descriptors!([Handle<Group> as NodeId] {
+        Clip {
+            /// The clip rectangle, in the group's own space. Only a group built
+            /// with [`clip`](super::Object::clip) has one to animate.
+            clip: Rect => rect,
+            /// The clip's four corner radii. Only a group built with
+            /// [`clip`](super::Object::clip) has them to animate.
+            clip_radius: RoundedRectRadii => radii,
+            /// The clip's top left corner radius, as seen on screen.
+            clip_top_left_radius: f64 => radii.top_left,
+            /// The clip's top right corner radius, as seen on screen.
+            clip_top_right_radius: f64 => radii.top_right,
+            /// The clip's bottom right corner radius, as seen on screen.
+            clip_bottom_right_radius: f64 => radii.bottom_right,
+            /// The clip's bottom left corner radius, as seen on screen.
+            clip_bottom_left_radius: f64 => radii.bottom_left,
+        }
+        Mask {
+            /// The mask's rectangle, in the group's own space. Only a group built
+            /// with [`mask`](super::Object::mask) has one to animate.
+            mask_rect: Rect => rect,
+            /// How far the mask's edges soften. Only a group built with
+            /// [`mask`](super::Object::mask) has one to animate.
+            mask_feather: Feather => feather,
+            /// How far the mask's edges move out from its rectangle (in, if
+            /// negative). Only a group built with [`mask`](super::Object::mask)
+            /// has one to animate.
+            mask_expansion: f64 => expansion,
+            /// How much of the group shows inside the mask, 0 to 1. Only a group
+            /// built with [`mask`](super::Object::mask) has one to animate.
+            mask_opacity: f64 => opacity,
+        }
+        ClipPath {
+            /// The clip path, in the group's own space. Only a group built with
+            /// [`clip_path`](super::Object::clip_path) has one to change.
+            #[discrete]
+            clip_path: Arc<BezPath> => path,
+        }
+    });
 }
 
 #[cfg(test)]

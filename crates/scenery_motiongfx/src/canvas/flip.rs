@@ -743,11 +743,13 @@ impl<M: Model2d> WorldObject<NodeId, M> for ChildOrder {
 /// to authors.
 mod fields {
     use super::{ChildOrder, LayoutShift};
-    crate::canvas::fields::descriptors!(markers LayoutShift;
-        shift: LayoutShift => self,
-    );
-    crate::canvas::fields::descriptors!(markers ChildOrder;
-        #[discrete] order: ChildOrder => self,
-    );
+    crate::canvas::fields::descriptors!(markers {
+        LayoutShift {
+            shift: LayoutShift => self,
+        }
+        ChildOrder {
+            #[discrete] order: ChildOrder => self,
+        }
+    });
 }
 use fields::{order, shift};

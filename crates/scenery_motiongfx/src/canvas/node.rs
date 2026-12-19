@@ -144,35 +144,39 @@ pub mod fields {
     use crate::canvas::fields::descriptors;
     use kurbo::Point;
 
-    descriptors!([Handle<T> as NodeId where T: Node2d] Transform;
-        /// The position, in canvas units (y up); an offset in the parent's
-        /// frame under a parent.
-        position: Point,
-        /// The position's x.
-        position_x: f64 => position.x,
-        /// The position's y (up is positive).
-        position_y: f64 => position.y,
-        /// The uniform scale; 1 is normal size.
-        scale: f64,
-        /// The rotation in radians, counterclockwise.
-        rotation: f64,
-    );
-    descriptors!([Handle<T> as NodeId where T: Node2d] f64;
-        /// 0 (invisible) to 1 (opaque); children are multiplied by it.
-        opacity: f64 => self,
-    );
-    descriptors!([Handle<T> as NodeId where T: Node2d] bool;
-        /// Whether the object, and everything under it, is in the scene.
-        /// Unlike an opacity of 0, an inactive object costs nothing: it isn't
-        /// drawn, and isn't recomputed when its parent moves. It keeps its
-        /// data, so coming back is cheap too.
-        #[discrete]
-        active: bool => self,
-    );
+    descriptors!([Handle<T> as NodeId where T: Node2d] {
+        Transform {
+            /// The position, in canvas units (y up); an offset in the parent's
+            /// frame under a parent.
+            position: Point,
+            /// The position's x.
+            position_x: f64 => position.x,
+            /// The position's y (up is positive).
+            position_y: f64 => position.y,
+            /// The uniform scale; 1 is normal size.
+            scale: f64,
+            /// The rotation in radians, counterclockwise.
+            rotation: f64,
+        }
+        f64 {
+            /// 0 (invisible) to 1 (opaque); children are multiplied by it.
+            opacity: f64 => self,
+        }
+        bool {
+            /// Whether the object, and everything under it, is in the scene.
+            /// Unlike an opacity of 0, an inactive object costs nothing: it isn't
+            /// drawn, and isn't recomputed when its parent moves. It keeps its
+            /// data, so coming back is cheap too.
+            #[discrete]
+            active: bool => self,
+        }
+    });
     // Only `GradientFillable` handles have the getter.
-    descriptors!(markers GradientFill;
-        #[discrete] gradient: GradientFill => self,
-    );
+    descriptors!(markers {
+        GradientFill {
+            #[discrete] gradient: GradientFill => self,
+        }
+    });
 }
 
 /// Methods of every node's handle.

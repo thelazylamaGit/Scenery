@@ -499,39 +499,43 @@ pub mod fields {
 
     // Animated by the layout steps: whole through `Handle::layout`, which
     // moves nodes as it changes, and `absolute` by inserting and removing.
-    descriptors!(markers Layout;
-        layout: Layout => self,
-        #[discrete] absolute: bool,
-    );
-    descriptors!([LayoutTarget as NodeId] Layout;
-        /// Space between neighbouring children, in canvas units.
-        gap: f64,
-        /// Space between the node's edges and its children.
-        padding: Insets,
-        /// As an item, its share of the space left (`flex-grow`).
-        grow: f64,
-        /// As an item, its share of the space given up (`flex-shrink`).
-        shrink: f64,
-        /// The direction children are placed in, if any: it switches rather
-        /// than blends.
-        #[discrete]
-        direction: Option<Direction>,
-        /// Whether children wrap: it switches rather than blends.
-        #[discrete]
-        wrap: bool,
-        /// How children are placed across the direction: it switches rather
-        /// than blends.
-        #[discrete]
-        align_items: Align,
-        /// How children share the space left: it switches rather than
-        /// blends.
-        #[discrete]
-        justify_content: Justify,
-        /// As an item, how it is placed across its container's direction: it
-        /// switches rather than blends.
-        #[discrete]
-        align_self: Option<Align>,
-    );
+    descriptors!(markers {
+        Layout {
+            layout: Layout => self,
+            #[discrete] absolute: bool,
+        }
+    });
+    descriptors!([LayoutTarget as NodeId] {
+        Layout {
+            /// Space between neighbouring children, in canvas units.
+            gap: f64,
+            /// Space between the node's edges and its children.
+            padding: Insets,
+            /// As an item, its share of the space left (`flex-grow`).
+            grow: f64,
+            /// As an item, its share of the space given up (`flex-shrink`).
+            shrink: f64,
+            /// The direction children are placed in, if any: it switches rather
+            /// than blends.
+            #[discrete]
+            direction: Option<Direction>,
+            /// Whether children wrap: it switches rather than blends.
+            #[discrete]
+            wrap: bool,
+            /// How children are placed across the direction: it switches rather
+            /// than blends.
+            #[discrete]
+            align_items: Align,
+            /// How children share the space left: it switches rather than
+            /// blends.
+            #[discrete]
+            justify_content: Justify,
+            /// As an item, how it is placed across its container's direction: it
+            /// switches rather than blends.
+            #[discrete]
+            align_self: Option<Align>,
+        }
+    });
 }
 
 #[cfg(test)]

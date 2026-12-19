@@ -169,26 +169,28 @@ pub mod selection_fields {
     use crate::canvas::fields::descriptors;
     use kurbo::Point;
 
-    descriptors!([deferred TextSelectionHandle] Color;
-        /// Override the selected colour independently of the surrounding text.
-        fill: Color => self,
-    );
-    descriptors!([deferred TextSelectionHandle] TextSelection;
-        /// The selection's opacity, multiplied by the text's own.
-        opacity: f64,
-        /// How far the selection is moved from where layout put it, in the
-        /// text's space (y up); it starts at zero.
-        position: Point => transform.position,
-        /// The x of [`position`](Self::position).
-        position_x: f64 => transform.position.x,
-        /// The y of [`position`](Self::position), up.
-        position_y: f64 => transform.position.y,
-        /// The selection's scale about its own centre; it starts at 1.
-        scale: f64 => transform.scale,
-        /// The selection's rotation about its own centre, in radians
-        /// counterclockwise; it starts at 0.
-        rotation: f64 => transform.rotation,
-    );
+    descriptors!([deferred TextSelectionHandle] {
+        Color {
+            /// Override the selected colour independently of the surrounding text.
+            fill: Color => self,
+        }
+        TextSelection {
+            /// The selection's opacity, multiplied by the text's own.
+            opacity: f64,
+            /// How far the selection is moved from where layout put it, in the
+            /// text's space (y up); it starts at zero.
+            position: Point => transform.position,
+            /// The x of [`position`](Self::position).
+            position_x: f64 => transform.position.x,
+            /// The y of [`position`](Self::position), up.
+            position_y: f64 => transform.position.y,
+            /// The selection's scale about its own centre; it starts at 1.
+            scale: f64 => transform.scale,
+            /// The selection's rotation about its own centre, in radians
+            /// counterclockwise; it starts at 0.
+            rotation: f64 => transform.rotation,
+        }
+    });
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

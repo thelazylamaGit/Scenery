@@ -214,7 +214,7 @@ pilot, constraints and verification commands.
   through the facade. Record coherence, visibility and inference limits.
 - [x] Follow the [getter audit](authoring-extensions.md#when-property-implementations-should-differ)
   for Group. Its eleven getters come from the field lists through
-  `descriptors!([Handle<Group> as NodeId] Clip; ...)`. See the
+  `descriptors!([Handle<Group> as NodeId] { Clip { ... } Mask { ... } })`. See the
   [direct getter form](authoring-extensions.md#direct-getters).
 - [x] Reuse the form for Shadow's five and Layout's nine subfields and
   seven shared node getters. `gradient()` stays handwritten with its

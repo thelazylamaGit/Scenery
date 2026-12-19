@@ -47,6 +47,10 @@ macro_rules! descriptors {
     (node $node:ident; $($fields:tt)*) => {
         $crate::canvas::fields::descriptors!([node $node] <$node as $crate::canvas::Node2d>::Kind; $($fields)*);
     };
+    // Group a receiver's fields by the type that stores them.
+    ($access:tt { $($state:ty { $($fields:tt)* })+ }) => {
+        $($crate::canvas::fields::descriptors!($access $state; $($fields)*);)+
+    };
     ($access:tt $state:ty; $(
         $(#[$attr:ident $(= $doc:literal)? $(($strategy:ty))?])*
         $name:ident: $value:ty $(=> $first:ident $(.$rest:ident)*)?

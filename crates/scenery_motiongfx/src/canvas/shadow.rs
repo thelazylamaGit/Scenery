@@ -200,26 +200,32 @@ pub mod fields {
     use crate::canvas::fields::descriptors;
 
     // `Handle::shadow` reaches the whole shadow, by index.
-    descriptors!(markers Shadow; shadow: Shadow => self);
-    descriptors!([ShadowTarget as ShadowId] Shadow;
-        /// How far the shadow falls from the object, in canvas units, y up.
-        /// An inset shadow shows along the inner edges it moves away from, so
-        /// one moved down (negative y) lies along the top edge, as light from
-        /// above catches it.
-        offset: Vec2,
-        /// How far its edge blurs: twice its Gaussian's standard deviation,
-        /// as in CSS.
-        blur: f64,
-        /// How far it grows past the object before it blurs (into it, if
-        /// inset; shrinks, if negative).
-        spread: f64,
-        /// Its colour.
-        color: Color,
-        /// Whether it's inside the object rather than outside: it switches
-        /// rather than blends, so set it (`.set(true)`).
-        #[discrete]
-        inset: bool,
-    );
+    descriptors!(markers {
+        Shadow {
+            shadow: Shadow => self,
+        }
+    });
+    descriptors!([ShadowTarget as ShadowId] {
+        Shadow {
+            /// How far the shadow falls from the object, in canvas units, y up.
+            /// An inset shadow shows along the inner edges it moves away from, so
+            /// one moved down (negative y) lies along the top edge, as light from
+            /// above catches it.
+            offset: Vec2,
+            /// How far its edge blurs: twice its Gaussian's standard deviation,
+            /// as in CSS.
+            blur: f64,
+            /// How far it grows past the object before it blurs (into it, if
+            /// inset; shrinks, if negative).
+            spread: f64,
+            /// Its colour.
+            color: Color,
+            /// Whether it's inside the object rather than outside: it switches
+            /// rather than blends, so set it (`.set(true)`).
+            #[discrete]
+            inset: bool,
+        }
+    });
 }
 
 #[cfg(test)]
