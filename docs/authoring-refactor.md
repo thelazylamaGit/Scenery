@@ -251,12 +251,44 @@ pilot, constraints and verification commands.
 - The generic associated target on `PropertyHandle`. Only text and math
   selections resolve their ID late. The change would complicate the trait
   for every handle with a plain ID, save about eight lines of private macro
-  and lose the grouped field syntax on selections. Extensions can write
-  deferred getters by hand. Revisit when one has enough of them.
+  and lose the grouped field syntax on selections. Its best use so far is
+  the [shared transform](#shared-transform-for-words-and-equation-parts).
 - Explicit marker modules in place of the public macro's `mod` override.
   It breaks marker paths, so it belongs with a `PropertyHandle` change.
 - Renaming `descriptors!`, the private `properties!` or `Object`. The names
   are internal or already documented.
+
+#### Shared transform for words and equation parts
+
+**Tested, deferred (2026-12-19).** Objects, text selections and equation
+parts all store a `Transform` and an `f64` opacity. They differ only in how
+those are found. Objects share one `Transformable` impl. The other two each
+repeat the transform fields and forward six methods.
+
+A temporary probe shared one implementation between all three.
+
+- `PropertyHandle` gets `type Target<F: Field>` and `fn target<F>()`, so a
+  handle chooses `Target` or `DeferredTarget`.
+- `WorldObject<SelectionId, M>` and `WorldObject<EditPart, M>` for
+  `Transform` and `f64` reach the stored values, so every type uses the node
+  field markers.
+- An opt-in trait without a model parameter, called `HasTransform` in the
+  probe, provides `position()` and the other fields as concrete targets
+  that can be read. `Transformable<M>` requires it, with the `Animate`
+  bounds as associated type bounds on the supertrait, and has one blanket
+  impl.
+
+The probe moved and faded a circle, a word and a wrapped word with one
+generic helper, forwards and backwards. Reactive reads and `.map()`, overlap
+errors, an equation preset and a downstream type on its own model worked.
+The wrapper also kept inherited fill, unlike one that implements only
+`ResolveTarget::resolve`. Speed was not measured.
+
+It is deferred because animation authors would see no difference, the
+amount of code stays about the same, and it needs a second public trait for
+one idea and a breaking change. Fill would not follow the same pattern,
+since each shape stores its own. Pick it up when a fourth type needs a
+transform, or an extension wraps a selection or animates its own.
 
 ### 5B.5. Consolidate reactive operations
 
