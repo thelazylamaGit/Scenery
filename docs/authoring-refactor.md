@@ -198,6 +198,19 @@ cargo fmt -- --check
   subject, source type and path. Never add a second projection for the same
   storage under a different key.
 
+### 5B.4b. Simplify property declarations
+
+- [x] [Probe trait-driven getters and caller-owned marker modules](authoring-extensions.md#handle-and-marker-design-for-5b4b)
+  through the facade. Record coherence, visibility and inference limits.
+- [ ] Replace the custom handle ID contract with a generic associated
+  target and constructor. Generate the same getter for direct and deferred
+  handles. Keep ordinary canvas builder and handle calls unchanged.
+- [ ] Use ordinary Rust modules for marker namespaces and internal `fields!`
+  for storage. Remove the module override and deferred declaration syntax.
+  Preserve canvas marker paths and document custom handle migration.
+- [ ] Port the probes to permanent tests and verify expansion, public
+  and private consumers, overlap checks, edit presets and backwards seeks.
+
 ### 5B.5. Consolidate reactive operations
 
 - [ ] Keep registration fallible and preserve a single error boundary at

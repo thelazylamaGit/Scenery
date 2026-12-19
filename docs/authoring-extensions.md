@@ -182,6 +182,101 @@ override and backward samples. Check that children retain their own local
 transforms. Placement before insertion is distinct from animation through
 the returned root handle after insertion.
 
+### Handle and marker design for 5B.4b
+
+Proposed after 5B.4. The shipped code still uses `descriptors!`,
+`PropertyHandle::Id` and the optional `mod` override.
+
+Use two declaration forms for handles and one internal form for storage.
+Keep the existing canvas `properties!(Circle { ... })` adapter. It knows
+the node kind and builds setters as well as getters. For other handles
+use `properties!(HandleType => State { ... })`. Use private
+`fields!(State { ... })` when only markers are needed. Keep the syntax
+for paths, interpolation and capabilities. A whole-value path uses
+`=> self`. Handwrite construction-only and runtime-only operations.
+
+Let the handle choose how a typed field becomes a target. This replaces
+the current ID-only contract for custom handles.
+
+```rust,ignore
+pub trait PropertyHandle: Sized {
+    type Target<F: Field>;
+    fn target<F: Field>(&self) -> Self::Target<F>;
+}
+
+impl PropertyHandle for EditPart {
+    type Target<F: Field> = Target<Self, F>;
+    fn target<F: Field>(&self) -> Self::Target<F> {
+        Target::new(*self)
+    }
+}
+
+impl PropertyHandle for TextSelectionHandle {
+    type Target<F: Field> = DeferredTarget<Self, F>;
+    fn target<F: Field>(&self) -> Self::Target<F> {
+        DeferredTarget::new(self.clone())
+    }
+}
+```
+
+A generated getter calls the trait through a fully qualified path. The
+field fixes the storage and the handle fixes the target. Keep generic
+animation and reactive helpers on capabilities such as `Fillable`. An
+unconstrained target family alone guarantees neither operation. Do not
+add bounds to every handle to supply operations only some fields support.
+
+Generate field modules in the caller's namespace. A normal Rust module
+can group several declarations and preserve the public marker paths.
+
+```rust,ignore
+pub mod selection_fields {
+    use super::{Color, TextSelection, TextSelectionHandle};
+    use crate::properties;
+
+    properties!(pub TextSelectionHandle => TextSelection {
+        opacity: f64,
+        position_x: f64 => transform.position.x,
+    });
+    properties!(pub TextSelectionHandle => Color {
+        fill: Color => self,
+    });
+}
+```
+
+The second projection reads inherited colour and materialises an override
+on write. Both projections use the same selection ID. Keep `Option<Color>`
+on the selection. Repeating a field name in one module is an ordinary
+Rust name collision. Put independent declarations with matching names in
+separate modules. Keep private edit getters and their forwarding impl in
+the same module. Check marker visibility for both private and exported
+handles. Removing the implicit `fields` module changes downstream paths.
+
+Share the field grammar and marker expansion. A temporary parser emitted
+marker-only declarations or forwarded the field names to one getter
+expansion. Keep node-specific builder paths and capability opt-ins in
+canvas. Check whether sharing that parser with builders reduces code once
+docs, visibility and builder paths are included. Avoid adding exported
+callback macros just to unify parsing.
+
+#### Compiler checks
+
+Temporary facade integration tests used the real Scenery field expansion,
+targets, binding graph and timeline. Five passed with default features and
+with math, layout and time. Clippy passed with warnings denied. Direct
+and deferred getters inferred their concrete targets. Tests covered mapped
+bindings, backwards seeks, a wrapper around a real selection reading both
+states, a whole-value marker and two public getters named `level` in
+separate modules. The two meter targets matched their ID and query sizes
+on this build. These probes did not measure build or playback time.
+
+Two blanket implementations selecting access based on `PropertyHandle`
+versus `ResolveTarget<M>` overlapped (E0119). Repeating `level` in one
+module failed (E0428). A private marker prevented the parent from using
+a public getter. An unconstrained generic target did not support `.map()`.
+Retain the positive cases as permanent tests when migrating the actual
+public macro and check a renamed facade import, custom interpolation,
+private model types, field paths and edit presets.
+
 ### What moves out of object!
 
 [fields.rs](../crates/scenery_motiongfx/src/canvas/fields.rs) currently mixes
