@@ -200,6 +200,22 @@ cargo fmt -- --check
 
 ### 5B.5. Consolidate reactive operations
 
+- [ ] Keep registration fallible and preserve a single error boundary at
+  `try_compile`. Share first-error handling between source and destination
+  registration. Moving the error into the plan is worthwhile only if it
+  removes plumbing and preserves failure order.
+- [ ] Scope late dependency discovery to inherited fill reads. Currently
+  any selection reader enables a plan-wide hook, even for opacity. Prototype
+  recording just the affected reads when assembling binding nodes, including
+  tuple and computed inputs. After lowering, use the existing writer index
+  to expand those reads into ordinary property keys. Keep coverage, priority
+  and permanent-override rules in canvas. Remove the global hook if this
+  simplifies the implementation. Avoid per-property callbacks, larger
+  ordinary keys, a second evaluator or a new public extension trait.
+  Check cycles through a bound parent, delayed overrides and reverse seeks.
+- [ ] Measure direct bindings, selection opacity and inherited fill separately
+  for registration, graph preparation and sampling. Check allocations and
+  key sizes as well as instruction counts.
 - [ ] Rename the readable capability `Source` to `Reactive` and the
   registered reader `BindingSource` to `PreparedSource`. Keep `Animate`
   independent. A computed value can be read without being writable.
@@ -208,6 +224,18 @@ cargo fmt -- --check
   and a downstream implementation. Check tuple sources and model inference
   before deleting the old methods. Keep direct registration and sampling
   costs under test.
+
+#### Separate text performance follow-up
+
+The disjoint prefix skips duplicate and parent scans for nonempty ranges
+registered in source order. Reverse and shuffled registration can lose this
+benefit even without overlap. Compare ordered, reversed and nested ranges
+before adding an index. Measure first layout and remapping separately from
+cached paint. Glyph coverage currently tests every selection on a cache
+miss. For ordered disjoint ranges, try binary search by byte offset and
+visit all intersecting ranges. Preserve multi-range clusters, bidirectional
+glyph order, source matching and paint precedence. Check selection bounds
+cost separately. Keep this work out of the generic binding graph.
 
 ### 6. Enforce field behaviour throughout animation construction
 
