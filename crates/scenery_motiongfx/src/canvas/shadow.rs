@@ -199,14 +199,12 @@ pub mod fields {
     use super::{Color, Shadow, ShadowId, ShadowTarget, Vec2};
     use crate::canvas::fields::descriptors;
 
-    // `Handle::shadow` reaches the whole shadow, by index.
-    descriptors!(markers {
-        Shadow {
-            shadow: Shadow => self,
-        }
-    });
     descriptors!([ShadowTarget as ShadowId] {
         Shadow {
+            // The whole shadow. An object has a list of them, so
+            // `Handle::shadow` takes an index.
+            #[custom_method]
+            shadow: Shadow => self,
             /// How far the shadow falls from the object, in canvas units, y up.
             /// An inset shadow shows along the inner edges it moves away from, so
             /// one moved down (negative y) lies along the top edge, as light from

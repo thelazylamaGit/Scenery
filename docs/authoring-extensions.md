@@ -207,7 +207,7 @@ and identity conversion. Preserve by-value receivers where builders pass
 getters as function pointers. A handle can expose both typed kind and node
 IDs, so avoid one blanket identity choice for all fields on `Handle<T>`.
 Keep whole-object operations and optional storage creation explicit.
-Use marker-only declarations for fields without ordinary accessors.
+Mark a field whose method is handwritten with `#[custom_method]`.
 
 Keep the distinction between ID and query local to target construction
 and resolution. Inherited colour dependencies and baking concern fill
@@ -240,6 +240,11 @@ impl Handle<Group> {
     }
 }
 ```
+
+`#[custom_method]` keeps a field's description and leaves out its method.
+Three fields use it. `shadow` takes an index, `layout` returns a target that
+moves boxes, and `gradient` is limited to `GradientFillable` objects. The
+comment above the macro in `canvas/fields.rs` explains the whole syntax.
 
 A generic receiver adds its bound, as the node fields do:
 `[Handle<T> as NodeId where T: Node2d]`. Shadow uses

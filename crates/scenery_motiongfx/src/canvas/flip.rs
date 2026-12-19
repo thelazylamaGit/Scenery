@@ -312,7 +312,7 @@ fn active_property(id: NodeId) -> Property<NodeId, bool, bool> {
 }
 
 fn absolute_property(id: NodeId) -> Property<NodeId, Layout, bool> {
-    super::layout::fields::absolute::Marker::property(id)
+    Property::discrete(id, path!(Layout.absolute))
 }
 
 /// The node's whole layout, as an ordinary field.
@@ -743,7 +743,7 @@ impl<M: Model2d> WorldObject<NodeId, M> for ChildOrder {
 /// to authors.
 mod fields {
     use super::{ChildOrder, LayoutShift};
-    crate::canvas::fields::descriptors!(markers {
+    crate::canvas::fields::descriptors!({
         LayoutShift {
             shift: LayoutShift => self,
         }

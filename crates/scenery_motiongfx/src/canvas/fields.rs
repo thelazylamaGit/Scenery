@@ -41,13 +41,54 @@ macro_rules! properties {
 }
 pub(crate) use properties;
 
-// Parse once for marker-only subjects, direct and deferred getters, and
-// node builders.
+// Declares fields and the methods that return them, from one list.
+//
+//     descriptors!([ShadowTarget as ShadowId] {
+//         Shadow {
+//             /// How far its edge blurs.
+//             blur: f64,
+//             #[custom_method]
+//             shadow: Shadow => self,
+//         }
+//     });
+//
+// The header says which type gets the methods and which ID finds its data;
+// a generic type adds its bound, as `[Handle<T> as NodeId where T: Node2d]`.
+// Each block is named after the type the world stores the data in, found by
+// that ID, and holds its fields. A field's path in that type is its own name
+// unless `=>` gives another; `=> self` is the whole value. So a node's
+// opacity, stored as a plain number, is `f64 { opacity: f64 => self }`.
+//
+// Every field expands to its description, which is what MotionGfx reads,
+// writes and animates it by:
+//
+//     pub mod blur { pub struct Marker; }
+//     impl Field for blur::Marker {
+//         type State = Shadow;
+//         type Value = f64;
+//         type Behaviour = ..; // it blends, or switches if `#[discrete]`
+//         fn path() -> .. { path!(Shadow.blur) }
+//     }
+//
+// and to the method that returns it, with the field's docs:
+//
+//     impl ShadowTarget {
+//         pub fn blur(self) -> Target<ShadowId, blur::Marker> { .. }
+//     }
+//
+// `#[custom_method]` leaves the method out because it is written by hand:
+// `Handle::shadow(index)` needs an argument. The description is the same.
+//
+// Other headers: none, for internal fields without methods; `[deferred T]`,
+// whose methods keep a query to resolve later; and `node T;`, which
+// `properties!` uses to add a builder method for each field as well.
 macro_rules! descriptors {
     (node $node:ident; $($fields:tt)*) => {
         $crate::canvas::fields::descriptors!([node $node] <$node as $crate::canvas::Node2d>::Kind; $($fields)*);
     };
-    // Group a receiver's fields by the type that stores them.
+    ({ $($blocks:tt)+ }) => {
+        $crate::canvas::fields::descriptors!([no methods] { $($blocks)+ });
+    };
     ($access:tt { $($state:ty { $($fields:tt)* })+ }) => {
         $($crate::canvas::fields::descriptors!($access $state; $($fields)*);)+
     };
@@ -56,20 +97,30 @@ macro_rules! descriptors {
         $name:ident: $value:ty $(=> $first:ident $(.$rest:ident)*)?
     ),* $(,)?) => {
         $(
-            $crate::canvas::fields::descriptors!(@path $access $state, $name: $value,
-                [$($(#[doc = $doc])?)*]
-                [$(#[$attr $(= $doc)? $(($strategy))?])*] $($first $(.$rest)*)?);
+            $crate::canvas::fields::descriptors!(@method $access []
+                [$(#[$attr $(= $doc)? $(($strategy))?])*]
+                $state, $name: $value, [$($(#[doc = $doc])?)*] $($first $(.$rest)*)?);
         )*
     };
-    (@path $access:tt $state:ty, $name:ident: $value:ty, $docs:tt $attrs:tt) => {
-        $crate::canvas::fields::descriptors!(@path $access $state, $name: $value, $docs $attrs $name);
+    // Take `#[custom_method]` out of the attributes the field understands.
+    (@method $access:tt [$($kept:tt)*] [#[custom_method] $($rest:tt)*] $($field:tt)+) => {
+        $crate::canvas::fields::descriptors!(@method [no methods] [$($kept)*] [$($rest)*] $($field)+);
     };
-    (@path $access:tt $state:ty, $name:ident: $value:ty, $docs:tt $attrs:tt $($path:tt)+) => {
+    (@method $access:tt [$($kept:tt)*] [#$attr:tt $($rest:tt)*] $($field:tt)+) => {
+        $crate::canvas::fields::descriptors!(@method $access [$($kept)* #$attr] [$($rest)*] $($field)+);
+    };
+    (@method $access:tt $attrs:tt [] $($field:tt)+) => {
+        $crate::canvas::fields::descriptors!(@path $access $attrs $($field)+);
+    };
+    (@path $access:tt $attrs:tt $state:ty, $name:ident: $value:ty, $docs:tt) => {
+        $crate::canvas::fields::descriptors!(@path $access $attrs $state, $name: $value, $docs $name);
+    };
+    (@path $access:tt $attrs:tt $state:ty, $name:ident: $value:ty, $docs:tt $($path:tt)+) => {
         $crate::properties!(@marker [pub] $name);
         $crate::properties!(@field $name::Marker, $state, $name: $value, $attrs $($path)+);
         $crate::canvas::fields::descriptors!(@access $access $name: $value, $docs $($path)+);
     };
-    (@access markers $($field:tt)*) => {};
+    (@access [no methods] $($field:tt)*) => {};
     (@access [deferred $handle:ident] $name:ident: $value:ty, [$($docs:tt)*] $($path:tt)+) => {
         impl $handle {
             $($docs)*

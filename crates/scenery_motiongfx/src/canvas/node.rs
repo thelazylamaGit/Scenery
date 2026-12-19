@@ -170,11 +170,11 @@ pub mod fields {
             #[discrete]
             active: bool => self,
         }
-    });
-    // Only `GradientFillable` handles have the getter.
-    descriptors!(markers {
         GradientFill {
-            #[discrete] gradient: GradientFill => self,
+            // `Handle::gradient` is only for `GradientFillable` objects.
+            #[custom_method]
+            #[discrete]
+            gradient: GradientFill => self,
         }
     });
 }

@@ -497,16 +497,12 @@ pub mod fields {
     };
     use crate::canvas::fields::descriptors;
 
-    // Animated by the layout steps: whole through `Handle::layout`, which
-    // moves nodes as it changes, and `absolute` by inserting and removing.
-    descriptors!(markers {
-        Layout {
-            layout: Layout => self,
-            #[discrete] absolute: bool,
-        }
-    });
     descriptors!([LayoutTarget as NodeId] {
         Layout {
+            // The whole layout. `Handle::layout` returns a `LayoutTarget`,
+            // which moves boxes to their new places as it changes.
+            #[custom_method]
+            layout: Layout => self,
             /// Space between neighbouring children, in canvas units.
             gap: f64,
             /// Space between the node's edges and its children.
