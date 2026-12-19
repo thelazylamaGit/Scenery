@@ -1,6 +1,7 @@
 # Compile-time checks for animation timing
 
-**Status** — Proposal for `scenery_motiongfx`. No public API has changed.
+**Status (2026-12-19)** — The next step on the [roadmap](authoring-refactor.md),
+starting with a throwaway prototype. No public API has changed.
 This revisits [the original decision to erase timing types early](authoring-redesign.md#6-errors).
 The question is whether better diagnostics and completion justify changing how
 authors compose mixed lists. Keep MotionGfx ordering, baking, interruption,
@@ -12,9 +13,8 @@ Prototype **small typed wrappers for authoring**. Keep the existing animation
 tree behind them. Use inherent methods for single-use settings and a
 `Springable` trait where generic code needs to ask for spring support.
 Convert to one stored type when a group, a scene or a dynamic list accepts
-the animation. Prefer small declarative macros for mixed lists and retain
-arrays, iterators and ordinary vectors. The [authoring refactor](authoring-refactor.md)
-puts external consumer tests and property capabilities before this migration.
+the animation. Try both tuples and a small declarative macro for mixed
+lists, and retain arrays, iterators and ordinary vectors.
 
 Compare this with a second, smaller API that takes **one timing value at
 construction** and keeps mixed arrays. Decide after migrating real scenes
@@ -132,8 +132,18 @@ to a springable tween.
 
 ## Composition and third-party authors
 
-Use a conversion macro for mixed lists. Keep timing errors on the original
-expressions and convert each result once, in order.
+Mixed lists need a tuple or a conversion macro, since an array holds one
+type. Keep timing errors on the original expressions and convert each
+result once, in order.
+
+A tuple is plain Rust, but has a maximum length set by how many sizes
+implement the trait, and an error inside a long one can be hard to read:
+
+```rust
+chain((x.to(1.0), wait(s(1)), pop_in(dot)))
+```
+
+A macro has no length limit:
 
 ```rust
 scene.compile(anims![
@@ -168,8 +178,9 @@ scene.compile(steps)
 - Prototype `anims!` using a fully qualified conversion to the stored
   animation. Forward `all!`, `chain!`, `any!` and `flow!` to their functions
   only where useful. Test renamed dependencies, trailing commas and
-  rust-analyzer completion inside the macro. Defer tuple implementations
-  and a custom collection unless the pilot shows a concrete gap.
+  rust-analyzer completion inside the macro. Compare tuples on the same
+  scenes, including one nested deeply with a mistake in it, then choose.
+  Defer a custom collection unless the pilot shows a concrete gap.
 - Prefer standard `From` conversions for local wrappers. Check inference
   before adding a new conversion trait. Third-party helpers should return
   a named open type like `Tween<M>` or `Group<M>` when callers may configure
@@ -246,7 +257,8 @@ Measure before claiming either.
 - [ ] Add compile-pass and compile-fail cases for the matrix. Check
   diagnostics and completions after each setter, including both orders,
   `.back()`, mixed composition, iterators, empty lists and loops.
-- [ ] Migrate one equation scene, one layout scene and one dynamic scene.
+- [ ] Convert a simple scene, `sorting` and a chart, and try one equation
+  edit and one layout transition.
   Compare the diffs and measured costs. Choose whether duplicate setters
   justify strict markers or whether only incompatible operations need
   static rejection. Record that decision here before broad migration.

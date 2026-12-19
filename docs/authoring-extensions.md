@@ -261,7 +261,8 @@ from the marker module, so link other items with a path such as
 
 ### Handle and marker design for 5B.4b
 
-Proposed after 5B.4. The shipped code still uses `descriptors!`,
+Proposed after 5B.4 and [deferred](authoring-refactor.md#later-only-if-needed).
+The shipped code still uses `descriptors!`,
 `PropertyHandle::Id` and the optional `mod` override.
 
 Use two declaration forms for handles and one internal form for storage.
@@ -630,7 +631,8 @@ and `Source<World<M>, Value = Color>`. A helper taking `&impl Fillable`
 can call `computed(target.fill(), ...)` directly. The facade tests exercise
 one preset and one reactive helper on a component, shape and selection,
 including an inherited fill restored on rewind. Generic destination writes
-still need their own bounds. Shared generic `.map()` belongs to 5B.5.
+still need their own bounds. Generic code maps a value with
+`computed(source, f)`.
 
 ### Specialised animations after the timing pilot
 
