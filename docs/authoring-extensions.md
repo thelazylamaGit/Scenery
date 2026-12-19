@@ -215,6 +215,35 @@ specifically. A query for opacity should not enable that work. The GAT
 probe below addresses custom getter construction only. Evaluate it against
 the existing ID-only trait before changing the public extension contract.
 
+#### Direct getters
+
+`[Receiver as Id]` in front of a field list adds a by-value getter beside
+each marker. It is written once for each receiver and stored type.
+
+```rust,ignore
+descriptors!([Handle<Group> as NodeId] Clip;
+    /// The clip rectangle, in the group's own space.
+    clip: Rect => rect,
+);
+
+// The getter it generates, next to `clip::Marker` and its `Field`:
+impl Handle<Group> {
+    /// The clip rectangle, in the group's own space.
+    pub fn clip(self) -> Target<NodeId, clip::Marker> {
+        Target::new(self.id().into())
+    }
+}
+```
+
+Every direct receiver already has an `id()` that converts to the subject
+with `Into`, so the form needs no trait or conversion expression. The ID
+is named because a handle addresses both its typed kind and its `NodeId`.
+`PropertyHandle` is unsuitable here. It fixes one ID per handle and its
+getters borrow, while builders pass `Handle::clip` as a by-value function
+pointer. The declarations' doc comments become the getters' docs, resolved
+from the marker module, so link other items with a path such as
+`super::Object::clip`.
+
 ### Handle and marker design for 5B.4b
 
 Proposed after 5B.4. The shipped code still uses `descriptors!`,

@@ -205,10 +205,13 @@ pilot, constraints and verification commands.
 
 - [x] [Probe trait-driven getters and caller-owned marker modules](authoring-extensions.md#handle-and-marker-design-for-5b4b)
   through the facade. Record coherence, visibility and inference limits.
-- [ ] Follow the [getter audit](authoring-extensions.md#when-property-implementations-should-differ).
-  Start with Group's direct getters. Reuse the pattern for Shadow and
-  Layout subfields and shared node getters. Preserve receiver signatures,
-  capability bounds and specialised builders. No deferred lookup is needed.
+- [x] Follow the [getter audit](authoring-extensions.md#when-property-implementations-should-differ)
+  for Group. Its eleven getters come from the field lists through
+  `descriptors!([Handle<Group> as NodeId] Clip; ...)`. See the
+  [direct getter form](authoring-extensions.md#direct-getters).
+- [ ] Reuse the form for Shadow and Layout subfields and shared node
+  getters. Preserve receiver signatures, capability bounds and specialised
+  builders. No deferred lookup is needed.
 - [ ] Evaluate the generic associated target separately for custom handles.
   Adopt it only if the shared getter removes more complexity than it adds
   to downstream implementations. Keep canvas builder and handle calls unchanged.

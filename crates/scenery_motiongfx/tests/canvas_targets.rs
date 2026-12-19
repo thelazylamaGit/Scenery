@@ -30,6 +30,21 @@ fn generated_fields_keep_their_original_motiongfx_keys() {
             .untyped(),
         path!(TextSelection.transform.position.x).field.untyped()
     );
+    // A group's optional storage, each with its own root type.
+    assert_eq!(
+        fields::group::clip_top_left_radius::Marker::path()
+            .field
+            .untyped(),
+        path!(scenery_2d::Clip.radii.top_left).field.untyped()
+    );
+    assert_eq!(
+        fields::group::mask_feather::Marker::path().field.untyped(),
+        path!(scenery_2d::Mask.feather).field.untyped()
+    );
+    assert_eq!(
+        fields::group::clip_path::Marker::path().field.untyped(),
+        path!(scenery_2d::ClipPath.path).field.untyped()
+    );
     let _: fn(
         &TextSelectionHandle,
     ) -> DeferredTarget<
@@ -71,6 +86,41 @@ fn built_in_targets_store_only_object_ids() {
         size_of_val(&part.fill()),
         size_of::<TextSelectionHandle>()
     );
+}
+
+/// A clip's four radii and each corner share storage; a clip's rectangle
+/// and the mask's don't, though both are a group's `rect`.
+#[test]
+fn a_clips_radii_overlap_their_corners_but_not_other_storage() {
+    use scenery_motiongfx::canvas::{
+        Group, Mask, Rect, RoundedRectRadii,
+    };
+    let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+    let mut scene = Scene::new();
+    let group =
+        scene.add(Group::new().clip(rect).mask(Mask::rect(rect)));
+    let result = scene.try_compile([
+        all([
+            group.clip().to(rect),
+            group.mask_rect().to(rect),
+            group.clip_top_left_radius().to(1.0),
+            group.clip_top_right_radius().to(2.0),
+        ]),
+        all([
+            group.clip_radius().to(RoundedRectRadii::from(3.0)),
+            group.clip_bottom_left_radius().to(4.0),
+        ]),
+    ]);
+    let Err(CompileError::Animation(errors)) = result else {
+        panic!("expected an overlap error");
+    };
+    assert!(matches!(
+        errors[..],
+        [scenery_motiongfx::AnimationError {
+            kind: AnimationErrorKind::Overlap { .. },
+            ..
+        }]
+    ));
 }
 
 #[test]

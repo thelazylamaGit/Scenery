@@ -242,92 +242,6 @@ fn clip_of(canvas: &mut Canvas, id: NodeId) -> &mut Clip {
     canvas.clip_mut(id).expect("set above")
 }
 
-impl Handle<Group> {
-    /// The clip rectangle, in the group's own space. Only a group built
-    /// with [`clip`](Object::clip) has one to animate.
-    pub fn clip(self) -> Target<NodeId, fields::clip::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// The clip's four corner radii. Only a group built with
-    /// [`clip`](Object::clip) has them to animate.
-    pub fn clip_radius(
-        self,
-    ) -> Target<NodeId, fields::clip_radius::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// The clip's top left corner radius, as seen on screen.
-    pub fn clip_top_left_radius(
-        self,
-    ) -> Target<NodeId, fields::clip_top_left_radius::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// The clip's top right corner radius, as seen on screen.
-    pub fn clip_top_right_radius(
-        self,
-    ) -> Target<NodeId, fields::clip_top_right_radius::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// The clip's bottom right corner radius, as seen on screen.
-    pub fn clip_bottom_right_radius(
-        self,
-    ) -> Target<NodeId, fields::clip_bottom_right_radius::Marker>
-    {
-        Target::new(self.id.into())
-    }
-
-    /// The clip's bottom left corner radius, as seen on screen.
-    pub fn clip_bottom_left_radius(
-        self,
-    ) -> Target<NodeId, fields::clip_bottom_left_radius::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// The mask's rectangle, in the group's own space. Only a group built
-    /// with [`mask`](Object::mask) has one to animate.
-    pub fn mask_rect(
-        self,
-    ) -> Target<NodeId, fields::mask_rect::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// How far the mask's edges soften. Only a group built with
-    /// [`mask`](Object::mask) has one to animate.
-    pub fn mask_feather(
-        self,
-    ) -> Target<NodeId, fields::mask_feather::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// How far the mask's edges move out from its rectangle (in, if
-    /// negative). Only a group built with [`mask`](Object::mask) has one
-    /// to animate.
-    pub fn mask_expansion(
-        self,
-    ) -> Target<NodeId, fields::mask_expansion::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// How much of the group shows inside the mask, 0 to 1. Only a group
-    /// built with [`mask`](Object::mask) has one to animate.
-    pub fn mask_opacity(
-        self,
-    ) -> Target<NodeId, fields::mask_opacity::Marker> {
-        Target::new(self.id.into())
-    }
-
-    /// The clip path, in the group's own space. Only a group built with
-    /// [`clip_path`](Object::clip_path) has one to change.
-    pub fn clip_path(
-        self,
-    ) -> Target<NodeId, fields::clip_path::Marker> {
-        Target::new(self.id.into())
-    }
-}
-
 /// A node's clip, which only some nodes have.
 impl<M: Model2d> WorldObject<NodeId, M> for Clip {
     #[inline]
@@ -377,25 +291,47 @@ impl<M: Model2d> WorldObject<NodeId, M> for ClipPath {
 /// kind holds no data, and its clips and mask are stored apart.
 pub mod fields {
     use super::{
-        Arc, BezPath, Clip, ClipPath, Feather, Mask, Rect,
-        RoundedRectRadii,
+        Arc, BezPath, Clip, ClipPath, Feather, Group, Handle, Mask,
+        NodeId, Rect, RoundedRectRadii,
     };
-    crate::canvas::fields::descriptors!(markers Clip;
+    use crate::canvas::fields::descriptors;
+
+    descriptors!([Handle<Group> as NodeId] Clip;
+        /// The clip rectangle, in the group's own space. Only a group built
+        /// with [`clip`](super::Object::clip) has one to animate.
         clip: Rect => rect,
+        /// The clip's four corner radii. Only a group built with
+        /// [`clip`](super::Object::clip) has them to animate.
         clip_radius: RoundedRectRadii => radii,
+        /// The clip's top left corner radius, as seen on screen.
         clip_top_left_radius: f64 => radii.top_left,
+        /// The clip's top right corner radius, as seen on screen.
         clip_top_right_radius: f64 => radii.top_right,
+        /// The clip's bottom right corner radius, as seen on screen.
         clip_bottom_right_radius: f64 => radii.bottom_right,
+        /// The clip's bottom left corner radius, as seen on screen.
         clip_bottom_left_radius: f64 => radii.bottom_left,
     );
-    crate::canvas::fields::descriptors!(markers Mask;
+    descriptors!([Handle<Group> as NodeId] Mask;
+        /// The mask's rectangle, in the group's own space. Only a group built
+        /// with [`mask`](super::Object::mask) has one to animate.
         mask_rect: Rect => rect,
+        /// How far the mask's edges soften. Only a group built with
+        /// [`mask`](super::Object::mask) has one to animate.
         mask_feather: Feather => feather,
+        /// How far the mask's edges move out from its rectangle (in, if
+        /// negative). Only a group built with [`mask`](super::Object::mask)
+        /// has one to animate.
         mask_expansion: f64 => expansion,
+        /// How much of the group shows inside the mask, 0 to 1. Only a group
+        /// built with [`mask`](super::Object::mask) has one to animate.
         mask_opacity: f64 => opacity,
     );
-    crate::canvas::fields::descriptors!(markers ClipPath;
-        #[discrete] clip_path: Arc<BezPath> => path,
+    descriptors!([Handle<Group> as NodeId] ClipPath;
+        /// The clip path, in the group's own space. Only a group built with
+        /// [`clip_path`](super::Object::clip_path) has one to change.
+        #[discrete]
+        clip_path: Arc<BezPath> => path,
     );
 }
 
@@ -432,5 +368,12 @@ mod tests {
             .copied()
             .expect("the group has a mask");
         assert_eq!(mask.rect, Rect::new(0.0, 0.0, 100.0, 50.0));
+        // Seeking back restores the mask as it was built.
+        compiled.sample(s(0));
+        assert_eq!(
+            compiled[group.mask_feather()],
+            Feather::xy(0.0, 0.0)
+        );
+        assert_eq!(compiled[group.mask_opacity()], 1.0);
     }
 }

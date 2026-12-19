@@ -41,7 +41,8 @@ macro_rules! properties {
 }
 pub(crate) use properties;
 
-// Parse once for marker-only subjects, deferred readers and node builders.
+// Parse once for marker-only subjects, direct and deferred getters, and
+// node builders.
 macro_rules! descriptors {
     (node $node:ident; $($fields:tt)*) => {
         $crate::canvas::fields::descriptors!([node $node] <$node as $crate::canvas::Node2d>::Kind; $($fields)*);
@@ -87,6 +88,16 @@ macro_rules! descriptors {
                 self.property(value,
                     motiongfx::path!($crate::canvas::Spawn::<$node>.kind.$($path)+),
                     |handle| handle.$name().into())
+            }
+        }
+    };
+    // `id()` is the receiver's own ID. Naming the subject's ID picks between
+    // a handle's typed ID and its node, which address different storage.
+    (@access [$handle:ty as $id:ty] $name:ident: $value:ty, [$($docs:tt)*] $($path:tt)+) => {
+        impl $handle {
+            $($docs)*
+            pub fn $name(self) -> $crate::Target<$id, $name::Marker> {
+                $crate::Target::new(self.id().into())
             }
         }
     };
