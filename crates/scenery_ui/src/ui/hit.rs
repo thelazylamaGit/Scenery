@@ -257,7 +257,7 @@ fn holds(shape: RoundedBox, point: Point) -> bool {
 mod tests {
     use super::*;
     use crate::style::{
-        Dimension, Display, Edges, Overflow, PointerEvents,
+        Display, Overflow, PointerEvents, Styled, px,
     };
     use crate::{View, view};
 
@@ -276,21 +276,18 @@ mod tests {
     }
 
     fn random_view(next: &mut impl FnMut(usize) -> usize) -> View {
-        let size = |n: usize| Dimension::Px(n as f64);
-        let (w, h) = (size(next(80)), size(next(40)));
+        let (w, h) = (next(80) as f64, next(40) as f64);
         let margin = next(60) as f64 - 30.0;
-        let style = next(12);
-        view().style(|s| {
-            s.width = w;
-            s.height = h;
-            s.margin = Edges::symmetric(margin, -margin);
-            match style {
-                0 => s.overflow = Overflow::Hidden,
-                1 => s.display = Display::None,
-                2 | 3 => s.display = Display::Flex,
-                _ => {}
-            }
-        })
+        let node = view()
+            .width(px(w))
+            .height(px(h))
+            .margin((px(margin), px(-margin)));
+        match next(12) {
+            0 => node.overflow(Overflow::Hidden),
+            1 => node.display(Display::None),
+            2 | 3 => node.display(Display::Flex),
+            _ => node,
+        }
     }
 
     /// Random mounts, moves, removals and restyling leave every node's
@@ -323,19 +320,22 @@ mod tests {
                         let wide = next(90) as f64;
                         let kind = next(6);
                         ui.set_style(a, |s| {
-                            s.width = Dimension::Px(wide);
-                            s.overflow = if kind == 0 {
-                                Overflow::Hidden
-                            } else {
-                                Overflow::Visible
-                            };
-                            s.display = if kind == 1 {
-                                Display::None
-                            } else {
-                                Display::Block
-                            };
-                            s.pointer_events = (kind == 2)
-                                .then_some(PointerEvents::None);
+                            s.width(px(wide))
+                                .overflow(if kind == 0 {
+                                    Overflow::Hidden
+                                } else {
+                                    Overflow::Visible
+                                })
+                                .display(if kind == 1 {
+                                    Display::None
+                                } else {
+                                    Display::Block
+                                })
+                                .pointer_events(if kind == 2 {
+                                    PointerEvents::None
+                                } else {
+                                    PointerEvents::Auto
+                                })
                         });
                     }
                 }

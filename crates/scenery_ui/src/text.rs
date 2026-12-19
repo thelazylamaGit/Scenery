@@ -23,7 +23,7 @@ const NARROWEST: f64 = 0.001;
 /// What a text node holds.
 pub(crate) struct TextData {
     pub(crate) content: Arc<str>,
-    pub(crate) style: TextStyle,
+    pub(crate) style: Arc<TextStyle>,
     /// `style` as scenery_text reads it, unwrapped.
     layout: LayoutStyle,
     /// On one line: the max-content size, and what paints when it fits.
@@ -35,7 +35,9 @@ pub(crate) struct TextData {
 }
 
 impl TextData {
-    pub(crate) fn new(content: Arc<str>, style: TextStyle) -> Self {
+    /// `content` in the default style, until it is first styled.
+    pub(crate) fn new(content: Arc<str>) -> Self {
+        let style = Arc::<TextStyle>::default();
         let layout = layout_style(&style);
         Self {
             content,
@@ -58,15 +60,20 @@ impl TextData {
     /// changed.
     pub(crate) fn set_style(
         &mut self,
-        style: TextStyle,
+        style: &Arc<TextStyle>,
     ) -> Option<bool> {
-        if style == self.style {
+        if Arc::ptr_eq(style, &self.style) {
             return None;
         }
-        let layout = layout_style(&style);
+        if *style == self.style {
+            // Shared again, so the next comparison ends at the pointer.
+            self.style = Arc::clone(style);
+            return None;
+        }
+        let layout = layout_style(style);
         let relayout = layout != self.layout
             || style.white_space != self.style.white_space;
-        self.style = style;
+        self.style = Arc::clone(style);
         if relayout {
             self.layout = layout;
             self.min_content = None;
@@ -232,7 +239,7 @@ mod tests {
     use super::*;
 
     fn data(content: &str) -> TextData {
-        TextData::new(content.into(), TextStyle::default())
+        TextData::new(content.into())
     }
 
     #[test]
@@ -266,10 +273,10 @@ mod tests {
     fn no_wrap_keeps_one_line() {
         let mut fonts = FontSystem::default();
         let mut text = data("Play from the start");
-        text.set_style(TextStyle {
+        text.set_style(&Arc::new(TextStyle {
             white_space: WhiteSpace::NoWrap,
             ..TextStyle::default()
-        });
+        }));
         let one_line = text.measure(&mut fonts, Width::MaxContent);
         assert_eq!(
             text.measure(&mut fonts, Width::MinContent),
@@ -288,12 +295,13 @@ mod tests {
             color: peniko::Color::from_rgb8(255, 0, 0),
             ..TextStyle::default()
         };
-        assert_eq!(text.set_style(red.clone()), Some(false));
-        assert_eq!(text.set_style(red.clone()), None);
+        let shared = Arc::new(red.clone());
+        assert_eq!(text.set_style(&shared), Some(false));
+        assert_eq!(text.set_style(&shared), None);
         let big = TextStyle {
             font_size: 20.0,
             ..red
         };
-        assert_eq!(text.set_style(big), Some(true));
+        assert_eq!(text.set_style(&Arc::new(big)), Some(true));
     }
 }

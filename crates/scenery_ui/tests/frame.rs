@@ -6,8 +6,8 @@ use peniko::Color;
 use scenery_render::{DisplayList, Item, Paint, RoundedBox, Sink};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
-    Align, Dimension, Display, Edges, FlexDirection, Overflow,
-    WhiteSpace,
+    Align, Display, FlexDirection, Overflow, Styled, WhiteSpace, pct,
+    px,
 };
 use scenery_ui::{
     Available, Flags, MeasureCx, PaintCx, Space, Ui, Widget, custom,
@@ -17,14 +17,11 @@ use scenery_ui::{
 const RED: Color = Color::from_rgb8(255, 0, 0);
 
 fn sized(width: f64, height: f64) -> scenery_ui::View {
-    view().style(|s| {
-        s.width = Dimension::Px(width);
-        s.height = Dimension::Px(height);
-    })
+    view().width(px(width)).height(px(height))
 }
 
 fn row() -> scenery_ui::View {
-    view().style(|s| s.display = Display::Flex)
+    view().display(Display::Flex)
 }
 
 fn rects(list: &DisplayList) -> Vec<(Affine, Rect)> {
@@ -53,10 +50,8 @@ fn a_row_places_items_after_padding_with_gaps() {
     let mut h = Harness::new();
     let bar = h.mount(
         row()
-            .style(|s| {
-                s.padding = Edges::all(4.0);
-                s.column_gap = 2.0;
-            })
+            .padding(px(4.0))
+            .column_gap(px(2.0))
             .child(sized(10.0, 8.0))
             .child(sized(20.0, 8.0))
             .child(sized(5.0, 8.0)),
@@ -83,7 +78,7 @@ fn a_growing_item_takes_the_spare_space() {
     let bar = h.mount(
         row()
             .child(sized(10.0, 8.0))
-            .child(view().style(|s| s.flex_grow = 1.0))
+            .child(view().flex_grow(1.0))
             .child(sized(10.0, 8.0)),
     );
     h.frame();
@@ -98,11 +93,9 @@ fn blocks_stack_and_text_wraps_to_its_box() {
     let mut h = Harness::new();
     let column = h.mount(
         view()
-            .style(|s| s.width = Dimension::Px(60.0))
+            .width(px(60.0))
             .child("Play from the start of the movie")
-            .child(text("End").text_style(|t| {
-                t.white_space = WhiteSpace::NoWrap;
-            })),
+            .child(text("End").white_space(WhiteSpace::NoWrap)),
     );
     h.frame();
     let wrapped = h.ui().children(column).next().unwrap();
@@ -117,8 +110,7 @@ fn blocks_stack_and_text_wraps_to_its_box() {
     assert_eq!(b.y0, a.y1, "stacked");
 
     // Wider, the same text takes one line.
-    h.ui_mut()
-        .set_style(column, |s| s.width = Dimension::Px(600.0));
+    h.ui_mut().set_style(column, |s| s.width(px(600.0)));
     h.frame();
     assert!(h.rect(wrapped).height() < 25.0);
 }
@@ -142,17 +134,12 @@ fn a_colour_change_damages_only_its_box() {
     let mut h = Harness::new();
     let bar = h.mount(
         row()
-            .child(
-                sized(10.0, 10.0).style(|s| s.background = Some(RED)),
-            )
-            .child(
-                sized(10.0, 10.0).style(|s| s.background = Some(RED)),
-            ),
+            .child(sized(10.0, 10.0).background(RED))
+            .child(sized(10.0, 10.0).background(RED)),
     );
     h.frame();
     let second = h.ui().children(bar).nth(1).unwrap();
-    h.ui_mut()
-        .set_style(second, |s| s.background = Some(Color::WHITE));
+    h.ui_mut().set_style(second, |s| s.background(Color::WHITE));
     h.frame();
     let damage = h.ui().damage(h.window());
     assert_eq!(damage.rects(), [Rect::new(10.0, 0.0, 20.0, 10.0)]);
@@ -161,14 +148,15 @@ fn a_colour_change_damages_only_its_box() {
 #[test]
 fn moved_nodes_damage_where_they_were_and_are() {
     let mut h = Harness::new();
-    let bar = h.mount(row().child(sized(10.0, 10.0)).child(
-        sized(10.0, 10.0).style(|s| s.background = Some(RED)),
-    ));
+    let bar = h.mount(
+        row()
+            .child(sized(10.0, 10.0))
+            .child(sized(10.0, 10.0).background(RED)),
+    );
     h.frame();
     let first = h.ui().children(bar).next().unwrap();
     // The first grows, pushing the painted second right.
-    h.ui_mut()
-        .set_style(first, |s| s.width = Dimension::Px(30.0));
+    h.ui_mut().set_style(first, |s| s.width(px(30.0)));
     h.frame();
     let damage = h.ui().damage(h.window());
     assert_eq!(
@@ -182,9 +170,7 @@ fn removing_a_node_damages_its_old_place() {
     let mut h = Harness::new();
     let bar = h.mount(
         row()
-            .child(
-                sized(10.0, 10.0).style(|s| s.background = Some(RED)),
-            )
+            .child(sized(10.0, 10.0).background(RED))
             .child(sized(10.0, 10.0)),
     );
     h.frame();
@@ -217,11 +203,8 @@ fn text_changes_measure_again() {
 #[test]
 fn text_paints_glyphs_at_its_content_box() {
     let mut h = Harness::new();
-    let label = h.mount(
-        text("Hi")
-            .style(|s| s.padding = Edges::symmetric(3.0, 5.0))
-            .text_style(|t| t.color = RED),
-    );
+    let label =
+        h.mount(text("Hi").padding((px(3.0), px(5.0))).color(RED));
     h.frame();
     let list = h.paint();
     let Some(Item::Glyphs { run, glyphs }) = list.get(0) else {
@@ -238,10 +221,11 @@ fn display_none_takes_no_space_and_draws_nothing() {
     let mut h = Harness::new();
     let bar = h.mount(
         row()
-            .child(sized(10.0, 10.0).style(|s| {
-                s.display = Display::None;
-                s.background = Some(RED);
-            }))
+            .child(
+                sized(10.0, 10.0)
+                    .display(Display::None)
+                    .background(RED),
+            )
             .child(sized(10.0, 10.0)),
     );
     h.frame();
@@ -255,10 +239,8 @@ fn overflow_hidden_clips_the_children() {
     let mut h = Harness::new();
     h.mount(
         sized(20.0, 20.0)
-            .style(|s| s.overflow = Overflow::Hidden)
-            .child(
-                sized(50.0, 50.0).style(|s| s.background = Some(RED)),
-            ),
+            .overflow(Overflow::Hidden)
+            .child(sized(50.0, 50.0).background(RED)),
     );
     h.frame();
     let list = h.paint();
@@ -280,12 +262,10 @@ fn a_movie_is_painted_by_the_host_in_its_box_and_clipped() {
     h.resize(Size::new(200.0, 100.0));
     let column = h.mount(
         view()
-            .style(|s| {
-                s.display = Display::Flex;
-                s.flex_direction = FlexDirection::Column;
-                s.height = Dimension::Percent(1.0);
-            })
-            .child(movie().style(|s| s.flex_grow = 1.0))
+            .display(Display::Flex)
+            .flex_direction(FlexDirection::Column)
+            .height(pct(100.0))
+            .child(movie().flex_grow(1.0))
             .child(sized(10.0, 30.0)),
     );
     h.frame();
@@ -327,8 +307,7 @@ fn a_movie_is_painted_by_the_host_in_its_box_and_clipped() {
 #[test]
 fn a_new_size_lays_out_again_and_damages_everything() {
     let mut h = Harness::new();
-    let fill =
-        h.mount(view().style(|s| s.height = Dimension::Px(5.0)));
+    let fill = h.mount(view().height(px(5.0)));
     h.frame();
     h.resize(Size::new(320.0, 240.0));
     h.frame();
@@ -385,7 +364,7 @@ fn widgets_measure_and_paint_in_their_own_space() {
     let mut h = Harness::new();
     let bar = h.mount(
         row()
-            .style(|s| s.align_items = Some(Align::Start))
+            .align_items(Align::Start)
             .child(sized(7.0, 7.0))
             .child(custom(Meter { painted: 0 })),
     );
@@ -402,8 +381,7 @@ fn widgets_measure_and_paint_in_their_own_space() {
 
     // Moving it replays its recording elsewhere; it isn't asked again.
     let first = h.ui().children(bar).next().unwrap();
-    h.ui_mut()
-        .set_style(first, |s| s.width = Dimension::Px(9.0));
+    h.ui_mut().set_style(first, |s| s.width(px(9.0)));
     h.frame();
     assert_eq!(h.ui().widget::<Meter>(meter).unwrap().painted, 1);
     assert_eq!(rects(&h.paint())[0].0, Affine::translate((9.0, 0.0)));
@@ -413,9 +391,7 @@ fn widgets_measure_and_paint_in_their_own_space() {
 fn a_moved_subtree_is_placed_under_its_new_parent() {
     let mut h = Harness::new();
     let left = h.mount(sized(50.0, 20.0));
-    let right = h.mount(
-        sized(50.0, 20.0).style(|s| s.padding = Edges::all(5.0)),
-    );
+    let right = h.mount(sized(50.0, 20.0).padding(px(5.0)));
     let child = h.ui_mut().mount(left, sized(4.0, 4.0)).unwrap();
     h.frame();
     assert_eq!(h.rect(child), Rect::new(0.0, 0.0, 4.0, 4.0));
@@ -432,9 +408,9 @@ fn edges_snap_to_device_pixels_and_paint_scales() {
     let bar = ui
         .mount(
             ui.content(window),
-            row().child(sized(10.3, 10.0)).child(
-                sized(10.0, 10.0).style(|s| s.background = Some(RED)),
-            ),
+            row()
+                .child(sized(10.3, 10.0))
+                .child(sized(10.0, 10.0).background(RED)),
         )
         .unwrap();
     ui.frame();

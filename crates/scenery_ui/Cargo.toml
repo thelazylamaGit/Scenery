@@ -17,5 +17,10 @@ scenery_text = { workspace = true }
 # W3C-modelled pointer and keyboard events; see docs/scenery-ui.md.
 ui-events = { workspace = true }
 
+[dev-dependencies]
+# The styling example draws to an image.
+png = "0.18"
+scenery_render_vello_cpu = { workspace = true }
+
 [lints]
 workspace = true

@@ -4,12 +4,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use kurbo::{Affine, Point, Rect, RoundedRectRadii, Size};
+use kurbo::{Affine, Point, Rect, Size};
 use peniko::Color;
 use scenery_render::{DisplayList, Paint, RoundedBox, Sink};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
-    Dimension, Display, Edges, Overflow, PointerEvents,
+    Display, Overflow, PointerEvents, Styled, px,
 };
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{
@@ -59,14 +59,11 @@ fn name(event: &PointerEvent) -> &'static str {
 }
 
 fn sized(width: f64, height: f64) -> View {
-    view().style(|s| {
-        s.width = Dimension::Px(width);
-        s.height = Dimension::Px(height);
-    })
+    view().width(px(width)).height(px(height))
 }
 
 fn row() -> View {
-    view().style(|s| s.display = Display::Flex)
+    view().display(Display::Flex)
 }
 
 /// `node`, logging its pointer events and clicks as `label`.
@@ -99,10 +96,11 @@ fn space() -> Key {
 #[test]
 fn the_last_painted_is_hit_first_and_the_overlay_above_all() {
     let mut h = Harness::new();
-    let pair =
-        h.mount(row().child(sized(20.0, 20.0)).child(
-            sized(20.0, 20.0).style(|s| s.margin.left = -10.0),
-        ));
+    let pair = h.mount(
+        row()
+            .child(sized(20.0, 20.0))
+            .child(sized(20.0, 20.0).margin_left(px(-10.0))),
+    );
     h.frame();
     let (a, b) = (child(&h, pair, 0), child(&h, pair, 1));
     assert_eq!(hit(&h, 5.0, 5.0), Some(a));
@@ -126,7 +124,7 @@ fn a_child_outside_its_parent_is_hit_unless_clipped() {
     let inner = child(&h, parent, 0);
     assert_eq!(hit(&h, 40.0, 40.0), Some(inner));
     h.ui_mut()
-        .set_style(parent, |s| s.overflow = Overflow::Hidden);
+        .set_style(parent, |s| s.overflow(Overflow::Hidden));
     h.frame();
     assert_eq!(hit(&h, 5.0, 5.0), Some(inner));
     assert_eq!(hit(&h, 40.0, 40.0), Some(h.root()));
@@ -135,13 +133,10 @@ fn a_child_outside_its_parent_is_hit_unless_clipped() {
 #[test]
 fn rounded_corners_are_not_hit() {
     let mut h = Harness::new();
-    let round = |s: &mut scenery_ui::style::BoxStyle| {
-        s.border_radius = RoundedRectRadii::from_single_radius(1e3);
-    };
     let disc = h.mount(
         sized(40.0, 40.0)
-            .style(round)
-            .style(|s| s.overflow = Overflow::Hidden)
+            .border_radius(px(1e3))
+            .overflow(Overflow::Hidden)
             .child(sized(40.0, 40.0)),
     );
     h.frame();
@@ -154,11 +149,11 @@ fn pointer_events_none_is_inherited_until_turned_on_again() {
     let mut h = Harness::new();
     let glass = h.mount(
         sized(40.0, 40.0)
-            .style(|s| s.pointer_events = Some(PointerEvents::None))
+            .pointer_events(PointerEvents::None)
             .child(sized(40.0, 10.0))
-            .child(sized(40.0, 10.0).style(|s| {
-                s.pointer_events = Some(PointerEvents::Auto);
-            })),
+            .child(
+                sized(40.0, 10.0).pointer_events(PointerEvents::Auto),
+            ),
     );
     h.frame();
     assert_eq!(hit(&h, 5.0, 5.0), Some(h.root()));
@@ -171,10 +166,10 @@ fn hidden_nodes_are_not_hit() {
     let mut h = Harness::new();
     let outer = h.mount(sized(40.0, 40.0).child(sized(10.0, 10.0)));
     h.frame();
-    h.ui_mut().set_style(outer, |s| s.display = Display::None);
+    h.ui_mut().set_style(outer, |s| s.display(Display::None));
     h.frame();
     assert_eq!(hit(&h, 5.0, 5.0), Some(h.root()));
-    h.ui_mut().set_style(outer, |s| s.display = Display::Block);
+    h.ui_mut().set_style(outer, |s| s.display(Display::Block));
     h.frame();
     assert_eq!(hit(&h, 5.0, 5.0), Some(child(&h, outer, 0)));
 }
@@ -249,11 +244,11 @@ fn points_are_in_the_nodes_own_space_at_any_scale() {
         .set_viewport(window, Size::new(200.0, 100.0), 2.0);
     let see = Rc::clone(&seen);
     h.mount(
-        sized(50.0, 50.0)
-            .style(|s| s.margin = Edges::symmetric(10.0, 20.0))
-            .on_pointer(move |cx, _| {
+        sized(50.0, 50.0).margin((px(10.0), px(20.0))).on_pointer(
+            move |cx, _| {
                 *see.borrow_mut() = Some((cx.point(), cx.size()));
-            }),
+            },
+        ),
     );
     h.frame();
     h.move_to((25.0, 13.0));
@@ -387,7 +382,7 @@ fn hover_follows_content_moving_under_a_still_pointer() {
     h.frame();
     let (a, b) = (child(&h, column, 0), child(&h, column, 1));
     h.move_to((5.0, 5.0));
-    h.ui_mut().set_style(a, |s| s.height = Dimension::Px(2.0));
+    h.ui_mut().set_style(a, |s| s.height(px(2.0)));
     h.frame();
     assert!(!has(&h, a, Flags::HOVER) && has(&h, b, Flags::HOVER));
 }
@@ -406,7 +401,7 @@ fn a_hover_that_moves_what_it_hovers_settles() {
             },
         );
         cx.defer(move |ui| {
-            ui.set_style(id, |s| s.margin.left = left);
+            ui.set_style(id, |s| s.margin_left(px(left)));
         });
     }));
     h.frame();
@@ -501,11 +496,9 @@ fn scrubber(log: &Log) -> scenery_ui::Custom {
         at: 0.0,
     })
     .focusable(true)
-    .style(|s| {
-        s.width = Dimension::Px(100.0);
-        s.height = Dimension::Px(20.0);
-        s.margin = Edges::all(10.0);
-    })
+    .width(px(100.0))
+    .height(px(20.0))
+    .margin(px(10.0))
 }
 
 #[test]
@@ -589,7 +582,7 @@ fn losing_a_captured_pointer_says_so() {
     });
     h.ui_mut().set_disabled(track, false);
     lose(&mut h, &|h| {
-        h.ui_mut().set_style(track, |s| s.display = Display::None);
+        h.ui_mut().set_style(track, |s| s.display(Display::None));
         h.frame();
     });
 }
@@ -722,7 +715,7 @@ fn tab_goes_round_the_tree_in_order_skipping_what_cant_focus() {
             .child(view().child(button("b", &log)))
             .child(
                 view()
-                    .style(|s| s.display = Display::None)
+                    .display(Display::None)
                     .child(button("hidden", &log)),
             ),
     );

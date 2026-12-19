@@ -178,7 +178,8 @@ impl Ui {
         } else {
             node.remove_flags(Flags::DISABLED);
         }
-        self.mark(id, Flags::ACCESSIBILITY);
+        // All in it inherits being disabled.
+        self.mark(id, Flags::STYLE | Flags::ACCESSIBILITY);
         if disabled {
             self.drop_unreachable();
         }
@@ -829,8 +830,7 @@ impl Ui {
     /// another pointer keeps in that state. What holds it is updated
     /// before this is called.
     ///
-    /// Nothing is marked dirty: only a node whose style depends on the
-    /// state will need work, and styles can't yet.
+    /// Only nodes whose style depends on the state need styling again.
     fn set_state(
         &self,
         flag: Flags,
@@ -842,6 +842,7 @@ impl Ui {
             && let Some(node) = self.nodes.get(id.0)
             && !node.insert_flags(flag).contains(flag)
         {
+            self.states_changed(id, flag);
             at = self.event_parent(id);
         }
         let mut at = before;
@@ -850,6 +851,7 @@ impl Ui {
             && !self.holds_state(flag, id)
         {
             node.remove_flags(flag);
+            self.states_changed(id, flag);
             at = self.event_parent(id);
         }
     }

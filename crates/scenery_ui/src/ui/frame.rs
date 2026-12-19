@@ -6,6 +6,7 @@ use kurbo::{Point, Rect, Size};
 use scenery_render::{DisplayList, Sink};
 
 use super::Ui;
+use super::restyle::Parent;
 use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
 use crate::node::{Kind, NodeId};
@@ -18,6 +19,8 @@ use crate::widget::PaintCx;
 /// The passes' working lists, kept for their allocations.
 #[derive(Default)]
 pub(super) struct Work {
+    /// The style pass's nodes still to visit.
+    restyle: Vec<(NodeId, Parent)>,
     /// Nodes with dirty bits this frame, and their bits.
     dirty: Vec<(NodeId, Flags)>,
     /// A walk's nodes still to visit.
@@ -45,8 +48,8 @@ pub(super) struct Work {
 
 impl Ui {
     /// Brings everything up to date with the changes since the last
-    /// frame, doing only the work they need: lays out what changed size
-    /// or content, places what moved, records what changed appearance,
+    /// frame, doing only the work they need: resolves the styles that
+    /// changed, lays out what changed size or content, places what moved, records what changed appearance,
     /// and works out each window's [`damage`](Self::damage). Then drops
     /// what was removed, and offers its slots to new nodes.
     ///
@@ -106,7 +109,7 @@ impl Ui {
 
     fn run_passes(&mut self, work: &mut Work) {
         self.pass = self.pass.wrapping_add(1).max(1);
-        self.collect_dirty(work);
+        self.restyle(&mut work.restyle, &mut work.dirty);
         self.run_layout(work);
         self.compose(work);
         self.record(work);
@@ -129,27 +132,6 @@ impl Ui {
         }
         texts.clear();
         self.scratch = texts;
-    }
-
-    /// Lists every node with dirty bits, and clears them, walking only
-    /// into subtrees marked as having some.
-    fn collect_dirty(&mut self, work: &mut Work) {
-        work.dirty.clear();
-        work.stack.clear();
-        work.stack.extend(self.roots());
-        while let Some(id) = work.stack.pop() {
-            let node =
-                self.nodes.get(id.0).expect("linked nodes are live");
-            let flags =
-                node.remove_flags(Flags::DIRTY | Flags::DIRTY_BELOW);
-            let dirty = flags & Flags::DIRTY;
-            if dirty != Flags::NONE {
-                work.dirty.push((id, dirty));
-            }
-            if flags.contains(Flags::DIRTY_BELOW) {
-                work.stack.extend(self.children(id));
-            }
-        }
     }
 
     fn run_layout(&mut self, work: &mut Work) {

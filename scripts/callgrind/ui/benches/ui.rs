@@ -14,7 +14,7 @@ use kurbo::{Point, Size};
 use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_ui::style::{
-    Dimension, Display, Edges, FlexDirection, FlexWrap,
+    Display, FlexDirection, FlexWrap, Shorthand, Styled, px,
 };
 use scenery_ui::ui_events::pointer::{
     PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
@@ -41,21 +41,18 @@ struct Editor {
 
 fn row(index: usize) -> scenery_ui::View {
     view()
-        .style(|s| {
-            s.display = Display::Flex;
-            s.padding = Edges::symmetric(2.0, 8.0);
-            s.column_gap = 6.0;
-        })
+        .display(Display::Flex)
+        .padding((px(2.0), px(8.0)))
+        .column_gap(px(6.0))
         .child(format!("Property {index}"))
-        .child(view().style(|s| {
-            s.width = Dimension::Px(12.0);
-            s.height = Dimension::Px(12.0);
-            s.background = Some(Color::from_rgb8(255, 134, 47));
-        }))
-        .child(text(format!("{index}.00")).text_style(|t| {
-            t.tabular_nums = true;
-        }))
-        .child(view().style(|s| s.flex_grow = 1.0))
+        .child(
+            view()
+                .width(px(12.0))
+                .height(px(12.0))
+                .background(Color::from_rgb8(255, 134, 47)),
+        )
+        .child(text(format!("{index}.00")).tabular_nums())
+        .child(view().flex_grow(1.0))
 }
 
 /// The tree, built and mounted but not yet framed.
@@ -65,12 +62,10 @@ fn mounted() -> Editor {
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
     ui.set_style(root, |s| {
-        s.display = Display::Flex;
-        s.flex_direction = FlexDirection::Column;
+        s.display(Display::Flex)
+            .flex_direction(FlexDirection::Column)
     });
-    let screen = ui
-        .mount(root, movie().style(|s| s.flex_grow = 1.0))
-        .unwrap();
+    let screen = ui.mount(root, movie().flex_grow(1.0)).unwrap();
     let list =
         ui.mount(root, view().children((0..ROWS).map(row))).unwrap();
     let first = ui.children(list).next().unwrap();
@@ -129,9 +124,9 @@ fn text_frame(mut editor: Editor) -> Editor {
 #[library_benchmark]
 #[bench::swatch(setup = framed)]
 fn colour_frame(mut editor: Editor) -> Editor {
-    editor.ui.set_style(editor.swatch, |s| {
-        s.background = Some(Color::WHITE)
-    });
+    editor
+        .ui
+        .set_style(editor.swatch, |s| s.background(Color::WHITE));
     editor.ui.frame();
     black_box(editor)
 }
@@ -156,12 +151,15 @@ fn painted() -> (Editor, DisplayList) {
     (editor, list)
 }
 
-// Assembling the window from every node's recording.
+// Assembling the window from every node's recording. Hands the UI back,
+// so that dropping it doesn't count.
 #[library_benchmark]
 #[bench::window(setup = painted)]
-fn paint((editor, mut list): (Editor, DisplayList)) -> DisplayList {
+fn paint(
+    (editor, mut list): (Editor, DisplayList),
+) -> (Editor, DisplayList) {
     editor.ui.paint(editor.window, &mut list, |_, _| {});
-    black_box(list)
+    black_box((editor, list))
 }
 
 /// The middle of `id`.
@@ -185,20 +183,13 @@ fn wide() -> Editor {
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
-    let dot = || {
-        view().style(|s| {
-            s.width = Dimension::Px(8.0);
-            s.height = Dimension::Px(8.0);
-        })
-    };
+    let dot = || view().width(px(8.0)).height(px(8.0));
     let field = ui
         .mount(
             root,
             view()
-                .style(|s| {
-                    s.display = Display::Flex;
-                    s.flex_wrap = FlexWrap::Wrap;
-                })
+                .display(Display::Flex)
+                .flex_wrap(FlexWrap::Wrap)
                 .children((0..10_000).map(|_| dot())),
         )
         .unwrap();

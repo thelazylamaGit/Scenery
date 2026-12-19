@@ -924,6 +924,25 @@ testing is 58 instructions for each sibling looked at, so even 10,000 in
 one parent take a fraction of a millisecond; the spatial index isn't
 needed yet.
 
+Step 4's first part, the style pass (2026-12-20), in the same cases:
+
+| Case | Step 3 | Style pass |
+| --- | --- | --- |
+| Idle frame | 1,054 | 1,124 |
+| Playing movie | 1,628 | 1,776 |
+| A swatch's colour | 16,871 | 21,314 |
+| A value's text | 90,644 | 93,206 |
+| A new window size | 2,472,402 | 2,476,007 |
+| Assembling the window | 729,116 (with dropping the `Ui`) | 184,420 |
+| Building the tree and its first frame | 30,802,347 | 31,568,313 |
+| The pointer moving inside a node, and a frame | 9,514 | 9,586 |
+| The pointer moving to the node beside it, and a frame | 11,749 | 11,870 |
+
+Assembling didn't change: until now its case also counted dropping the
+whole `Ui`. A swatch's colour now goes through a declaration, and still
+makes a whole new entry, layout included; storing layout apart from paint
+is to bring it back down.
+
 Interning makes a resize 27% cheaper: the roots' styles, and every style
 with no percentage, carry cephal's `StylePlan`, so their lengths resolve
 once rather than on each question. A colour the tree hasn't used before
@@ -931,7 +950,7 @@ costs a new entry (its cephal style and plan, built once); assembly
 looks each node's style up in the store.
 
 Text shaping is most of the text change and of building. Assembly copies
-every recording into the frame (about 1,400 instructions a node here,
+every recording into the frame (about 370 instructions a node here,
 mostly glyph runs); a GPU frame pays it while the UI redraws whole
 frames.
 
@@ -1027,6 +1046,38 @@ frames.
   the UI's damage, and the controls' bar when the playback state changed.
   It shows everything after a resize, a new background, or a redraw the
   system asked for.
+
+### Step 4 so far
+
+Built 2026-12-20: the property table, `Style` and its builder methods,
+states, inheritance and variables. Still to come: layout stored apart
+from paint, stylesheets (classes, [selectors](#selectors), `@media`,
+`include_css!`, hot reload), and the properties that need new painting or
+layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
+`cursor`, `text-overflow`).
+
+- **One table** (`style/property.rs`): a line for each property gives its
+  method, its value type, where its computed value goes and whether it
+  inherits. `Styled` has the methods, for the builders and for `Style`;
+  `Shorthand` has Tailwind's names over them.
+- **A style is a list of declarations,** each with the states it needs,
+  those needing more later. So `.hover(..)` beats the base in whatever
+  order they were written, as `:hover` does in CSS.
+- **The style pass** (`ui/restyle.rs`) is the walk that gathers dirty
+  nodes: it resolves those marked, parents first, and walks on into a
+  subtree only while what it passes on changes. A node that overrides
+  nothing inherited shares its parent's by pointer.
+- **States restyle only what uses them.** A node whose style names no
+  `:hover` isn't marked when hovered, and needs no frame.
+- **Disabled inherits,** so disabling a panel styles all in it as
+  disabled. The method is `.when_disabled(..)`, as `.disabled(bool)`
+  disables the node.
+- **Borders** are the text's colour unless set, as in CSS.
+- **A variable** holds a colour, a length or a number. One that isn't set,
+  or holds the wrong type, leaves the property unset.
+
+`cargo run -p scenery_ui --example transport` draws the editor's bar with
+it, in both themes.
 
 ## Decisions fixed now
 

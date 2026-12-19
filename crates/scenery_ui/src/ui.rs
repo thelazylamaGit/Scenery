@@ -15,7 +15,7 @@ use crate::flags::Flags;
 use crate::layout::LayoutState;
 use crate::node::{Kind, Node, NodeId, NodeKind};
 use crate::paint::{Damage, Place};
-use crate::style::{BoxStyle, TextStyle};
+use crate::style::{BoxStyle, Inherited, Style, TextStyle};
 use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
 use crate::widget::Widget;
@@ -24,6 +24,7 @@ mod focus;
 mod frame;
 mod hit;
 mod input;
+mod restyle;
 
 pub(crate) use hit::EMPTY;
 
@@ -51,6 +52,12 @@ pub struct Ui {
     store: StyleStore,
     /// Every node's box style, by slot.
     styles: Vec<StyleId>,
+    /// What each node was styled with, by slot; `None` if nothing.
+    declared: Vec<Option<Box<Style>>>,
+    /// What each node passes on to those in it, by slot.
+    inherited: Vec<Inherited>,
+    /// What the roots inherit.
+    initial: Inherited,
     layout: LayoutState,
     /// Where every node is and what it drew, by slot.
     places: Vec<Place>,
@@ -130,7 +137,8 @@ impl std::error::Error for TreeError {}
 
 /// What a moved node and its old and new parents need redone.
 const MOVED: Flags = Flags::from_bits(
-    Flags::LAYOUT.bits()
+    Flags::STYLE.bits()
+        | Flags::LAYOUT.bits()
         | Flags::TRANSFORM.bits()
         | Flags::PAINT.bits(),
 );
@@ -150,6 +158,9 @@ impl Ui {
             windows: Vec::new(),
             store: StyleStore::new(),
             styles: Vec::new(),
+            declared: Vec::new(),
+            inherited: Vec::new(),
+            initial: Inherited::default(),
             layout: LayoutState::default(),
             places: Vec::new(),
             recordings: Vec::new(),
@@ -188,22 +199,29 @@ impl Ui {
         let mut node = Node::new(Kind::View, Flags::DIRTY);
         node.is_root = true;
         let id = NodeId(self.nodes.insert(node));
-        self.reset_columns(id, &BoxStyle::INITIAL);
+        self.reset_columns(id, Style::new());
         id
     }
 
     /// Readies the per-node columns for the node just made as `id`.
-    fn reset_columns(&mut self, id: NodeId, style: &BoxStyle) {
+    fn reset_columns(&mut self, id: NodeId, style: Style) {
         let slot = id.slot();
         if self.styles.len() <= slot {
             // Placeholders, held by nothing: each is replaced below
             // before it's read.
             self.styles.resize(slot + 1, self.store.initial());
+            self.declared.resize_with(slot + 1, || None);
+            self.inherited.resize(slot + 1, self.initial.clone());
             self.places.resize_with(slot + 1, Place::default);
             self.recordings.resize_with(slot + 1, || None);
             self.handlers.resize_with(slot + 1, || None);
         }
-        let style = self.store.intern(style);
+        self.declared[slot] =
+            (!style.is_empty()).then(|| Box::new(style));
+        self.inherited[slot] = self.initial.clone();
+        // Until the next frame resolves it.
+        let style = self.store.initial();
+        self.store.hold(style);
         self.styles[slot] = style;
         self.places[slot] = Place::default();
         // An old recording's allocations are reused by the next.
@@ -297,69 +315,42 @@ impl Ui {
         self.contains(id).then(|| self.places[id.slot()].rect)
     }
 
-    /// `id`'s box style, if it's live.
+    /// `id`'s box style as the last [`frame`](Self::frame) resolved it,
+    /// if it's live.
     #[must_use]
     pub fn style(&self, id: NodeId) -> Option<&BoxStyle> {
         self.contains(id)
             .then(|| self.store.get(self.styles[id.slot()]))
     }
 
-    /// Changes `id`'s box style with `change`. Returns whether `id` is
-    /// live. The next frame lays it out again only if what layout reads
-    /// changed.
+    /// Changes what `id` is styled with, by `change` from what it was:
+    /// its builder's, or the last call's. Returns whether `id` is live.
+    /// The next frame resolves it, and lays it out again only if what
+    /// layout reads changed.
     pub fn set_style(
         &mut self,
         id: NodeId,
-        change: impl FnOnce(&mut BoxStyle),
+        change: impl FnOnce(Style) -> Style,
     ) -> bool {
         if !self.contains(id) {
             return false;
         }
         let slot = id.slot();
-        let before = self.styles[slot];
-        let mut style = self.store.get(before).clone();
-        change(&mut style);
-        if style != *self.store.get(before) {
-            self.styles[slot] = self.store.intern(&style);
-            self.store.release(before);
-            self.mark(id, Flags::STYLE | Flags::PAINT);
+        let before = self.declared[slot].as_deref();
+        let style = change(before.cloned().unwrap_or_default());
+        if before.map_or(style.is_empty(), |b| *b == style) {
+            return true;
         }
+        self.declared[slot] = Some(Box::new(style));
+        self.mark(id, Flags::STYLE);
         true
     }
 
-    /// A text node's text style.
+    /// The text style `id` has and passes on to those in it, as the last
+    /// [`frame`](Self::frame) resolved it, if it's live.
     #[must_use]
     pub fn text_style(&self, id: NodeId) -> Option<&TextStyle> {
-        let Kind::Text(key) = self.nodes.get(id.0)?.kind else {
-            return None;
-        };
-        Some(&self.texts.get(key)?.style)
-    }
-
-    /// Changes a text node's text style with `change`. Returns whether
-    /// `id` is a live text node. The next frame measures the text again
-    /// only if what its layout reads changed.
-    pub fn set_text_style(
-        &mut self,
-        id: NodeId,
-        change: impl FnOnce(&mut TextStyle),
-    ) -> bool {
-        let Some(Kind::Text(key)) =
-            self.nodes.get(id.0).map(|n| n.kind)
-        else {
-            return false;
-        };
-        let Some(text) = self.texts.get_mut(key) else {
-            return false;
-        };
-        let mut style = text.style.clone();
-        change(&mut style);
-        match text.set_style(style) {
-            Some(true) => self.mark(id, Flags::LAYOUT | Flags::PAINT),
-            Some(false) => self.mark(id, Flags::PAINT),
-            None => {}
-        }
-        true
+        self.contains(id).then(|| &*self.inherited[id.slot()].text)
     }
 
     /// The windows, in the order they were added.
@@ -567,6 +558,16 @@ impl Ui {
         self.scratch = below;
     }
 
+    /// Marks `id` to be styled again after its `states` changed, if its
+    /// style depends on any of them.
+    fn states_changed(&self, id: NodeId, states: Flags) {
+        if let Some(style) = &self.declared[id.slot()]
+            && style.states().intersects(states)
+        {
+            self.mark(id, Flags::STYLE);
+        }
+    }
+
     /// Sets `flags` on `id` and [`DIRTY_BELOW`](Flags::DIRTY_BELOW) on its
     /// ancestors, stopping at one that already has it.
     fn mark(&self, id: NodeId, flags: Flags) {
@@ -607,9 +608,9 @@ impl Ui {
         } = element;
         let kind = match kind {
             ElementKind::View => Kind::View,
-            ElementKind::Text(content, text_style) => Kind::Text(
-                self.texts.insert(TextData::new(content, text_style)),
-            ),
+            ElementKind::Text(content) => {
+                Kind::Text(self.texts.insert(TextData::new(content)))
+            }
             ElementKind::Custom(widget) => {
                 Kind::Custom(self.widgets.insert(widget))
             }
@@ -622,7 +623,7 @@ impl Ui {
         };
         let node = Node::new(kind, flags | state);
         let id = NodeId(self.nodes.insert(node));
-        self.reset_columns(id, &style);
+        self.reset_columns(id, style);
         if !handlers.is_empty() {
             self.handlers[id.slot()] = Some(Box::new(handlers));
         }
@@ -860,7 +861,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::style::Dimension;
+    use crate::style::{Dimension, Styled, px};
     use crate::{custom, text, view};
 
     fn new_ui() -> (Ui, NodeId) {
@@ -1020,9 +1021,7 @@ mod tests {
         ui.frame();
         // The initial style, and the two roots' window-filling one.
         let before = ui.store.len();
-        let red = |v: crate::View| {
-            v.style(|s| s.background = Some(peniko::Color::WHITE))
-        };
+        let red = |v: crate::View| v.background(peniko::Color::WHITE);
         let panel = ui
             .mount(
                 root,
@@ -1037,10 +1036,10 @@ mod tests {
         );
 
         let first = ui.children(panel).next().unwrap();
-        ui.set_style(first, |s| s.flex_grow = 1.0);
+        ui.set_style(first, |s| s.flex_grow(1.0));
         ui.frame();
         assert_eq!(ui.store.len(), before + 2);
-        ui.set_style(first, |s| s.flex_grow = 0.0);
+        ui.set_style(first, |s| s.flex_grow(0.0));
         ui.frame();
         assert_eq!(ui.store.len(), before + 1, "back to sharing");
 
@@ -1052,7 +1051,7 @@ mod tests {
     #[test]
     fn a_window_root_fills_the_window_through_its_own_style() {
         let (mut ui, root) = new_ui();
-        ui.set_style(root, |s| s.width = Dimension::Px(10.0));
+        ui.set_style(root, |s| s.width(px(10.0)));
         ui.frame();
         assert_eq!(
             ui.style(root).unwrap().width,

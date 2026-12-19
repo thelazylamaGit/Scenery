@@ -1,0 +1,209 @@
+//! Styling through the public API: states, what nodes inherit, variables
+//! and what a change costs.
+
+use kurbo::Rect;
+use peniko::Color;
+use scenery_ui::harness::Harness;
+use scenery_ui::style::{Shorthand, Style, Styled, px, var};
+use scenery_ui::ui_events::keyboard::{Key, NamedKey};
+use scenery_ui::{Flags, NodeId, View, text, view};
+
+const RED: Color = Color::from_rgb8(255, 0, 0);
+const BLUE: Color = Color::from_rgb8(0, 0, 255);
+
+fn child(h: &Harness, of: NodeId, at: usize) -> NodeId {
+    h.ui().children(of).nth(at).expect("it has that many")
+}
+
+fn background(h: &Harness, id: NodeId) -> Option<Color> {
+    h.ui().style(id).expect("a live node").background
+}
+
+fn text_color(h: &Harness, id: NodeId) -> Color {
+    h.ui().text_style(id).expect("a live node").color
+}
+
+fn button() -> View {
+    view()
+        .width(px(20.0))
+        .height(px(10.0))
+        .background(RED)
+        .hover(|s| s.background(BLUE))
+}
+
+#[test]
+fn hover_restyles_only_what_it_changes() {
+    let mut h = Harness::new();
+    let row = h.mount(view().flex().child(button()).child(button()));
+    h.frame();
+    let (a, b) = (child(&h, row, 0), child(&h, row, 1));
+    h.move_to((5.0, 5.0));
+    assert!(
+        !h.ui().flags(row).unwrap().contains(Flags::STYLE),
+        "the row is hovered too, but nothing in its style says so"
+    );
+    h.frame();
+    assert_eq!(background(&h, a), Some(BLUE));
+    assert_eq!(background(&h, b), Some(RED));
+    assert_eq!(
+        h.ui().damage(h.window()).rects(),
+        [Rect::new(0.0, 0.0, 20.0, 10.0)]
+    );
+
+    h.move_to((25.0, 5.0));
+    h.frame();
+    assert_eq!(background(&h, a), Some(RED));
+    assert_eq!(background(&h, b), Some(BLUE));
+}
+
+#[test]
+fn hovering_what_no_style_depends_on_needs_no_frame() {
+    let mut h = Harness::new();
+    h.mount(view().size(5).background(RED));
+    h.frame();
+    h.move_to((5.0, 5.0));
+    assert!(!h.ui().needs_frame());
+}
+
+#[test]
+fn a_hover_that_comes_from_a_move_shows_in_the_same_frame() {
+    let mut h = Harness::new();
+    let column = h
+        .mount(view().child(view().height(px(10.0))).child(button()));
+    h.frame();
+    h.move_to((5.0, 5.0));
+    h.frame();
+    let (spacer, under) =
+        (child(&h, column, 0), child(&h, column, 1));
+    assert_eq!(background(&h, under), Some(RED));
+    // The button moves up, under the pointer.
+    h.ui_mut().set_style(spacer, |s| s.height(px(0.0)));
+    h.frame();
+    assert_eq!(background(&h, under), Some(BLUE));
+}
+
+#[test]
+fn text_takes_its_style_from_what_it_is_in() {
+    let mut h = Harness::new();
+    let outer = h.mount(
+        view()
+            .color(RED)
+            .font_size(px(20.0))
+            .child(view().child("deep"))
+            .child(text("own").color(BLUE)),
+    );
+    h.frame();
+    let deep = child(&h, child(&h, outer, 0), 0);
+    let own = child(&h, outer, 1);
+    assert_eq!(text_color(&h, deep), RED);
+    assert_eq!(text_color(&h, own), BLUE);
+    assert_eq!(h.ui().text_style(own).unwrap().font_size, 20.0);
+
+    // A change reaches what inherits it, and lays it out again.
+    let before = h.rect(deep).height();
+    h.ui_mut()
+        .set_style(outer, |s| s.color(BLUE).font_size(px(40.0)));
+    h.frame();
+    assert_eq!(text_color(&h, deep), BLUE);
+    assert!(h.rect(deep).height() > before * 1.5);
+}
+
+#[test]
+fn a_node_moved_takes_what_its_new_parent_passes_on() {
+    let mut h = Harness::new();
+    let from = h.mount(view().color(RED).child("moves"));
+    let to = h.mount(view().color(BLUE));
+    h.frame();
+    let moved = child(&h, from, 0);
+    h.ui_mut().append(to, moved).unwrap();
+    h.frame();
+    assert_eq!(text_color(&h, moved), BLUE);
+}
+
+#[test]
+fn a_theme_is_variables_on_the_root() {
+    fn theme(s: Style, surface: Color, ink: Color) -> Style {
+        s.set_var(var("surface"), surface)
+            .set_var(var("ink"), ink)
+            .color(var("ink"))
+    }
+    let mut h = Harness::new();
+    let root = h.root();
+    h.ui_mut()
+        .set_style(root, |s| theme(s, Color::BLACK, Color::WHITE));
+    let panel = h.mount(
+        view().background(var("surface")).child("label").child(
+            view()
+                .set_var(var("surface"), RED)
+                .child(view().background(var("surface"))),
+        ),
+    );
+    h.frame();
+    let label = child(&h, panel, 0);
+    let island = child(&h, child(&h, panel, 1), 0);
+    assert_eq!(background(&h, panel), Some(Color::BLACK));
+    assert_eq!(text_color(&h, label), Color::WHITE);
+    assert_eq!(background(&h, island), Some(RED));
+
+    h.ui_mut()
+        .set_style(root, |s| theme(s, Color::WHITE, Color::BLACK));
+    h.frame();
+    assert_eq!(background(&h, panel), Some(Color::WHITE));
+    assert_eq!(text_color(&h, label), Color::BLACK);
+    assert_eq!(background(&h, island), Some(RED), "its own stays");
+}
+
+#[test]
+fn disabling_a_panel_styles_all_in_it_as_disabled() {
+    let mut h = Harness::new();
+    let panel = h.mount(view().child(
+        view().child(button().when_disabled(|s| s.bg(Color::BLACK))),
+    ));
+    h.frame();
+    let inner = child(&h, child(&h, panel, 0), 0);
+    assert_eq!(background(&h, inner), Some(RED));
+    h.ui_mut().set_disabled(panel, true);
+    h.frame();
+    assert_eq!(background(&h, inner), Some(Color::BLACK));
+    h.ui_mut().set_disabled(panel, false);
+    h.frame();
+    assert_eq!(background(&h, inner), Some(RED));
+}
+
+#[test]
+fn focus_shows_only_where_it_should() {
+    let mut h = Harness::new();
+    let field = h.mount(
+        button()
+            .focusable(true)
+            .focus_visible(|s| s.border_width(px(1.0))),
+    );
+    h.frame();
+    let border =
+        |h: &Harness| h.ui().style(field).unwrap().border_width.top;
+    h.move_to((5.0, 5.0));
+    h.press();
+    h.release();
+    h.frame();
+    assert_eq!(border(&h), 0.0, "a press doesn't show it");
+    let window = h.window();
+    h.ui_mut().blur(window);
+    h.frame();
+    h.key_down(Key::Named(NamedKey::Tab));
+    h.frame();
+    assert_eq!(border(&h), 1.0);
+}
+
+#[test]
+fn a_shared_style_is_set_over_and_added_to() {
+    let chip = Style::new().px(2).py(0.5).bg(RED);
+    let mut h = Harness::new();
+    let plain = h.mount(view().style(chip.clone()));
+    let wide = h.mount(view().bg(BLUE).style(chip).px(4));
+    h.frame();
+    let style = |id| h.ui().style(id).unwrap().clone();
+    assert_eq!(style(plain).padding.left, 8.0);
+    assert_eq!(style(plain).padding.top, 2.0);
+    assert_eq!(style(wide).padding.left, 16.0);
+    assert_eq!(style(wide).background, Some(RED), "the later wins");
+}

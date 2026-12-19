@@ -1,0 +1,431 @@
+//! The values properties are given, before they are resolved for a node:
+//! lengths relative to a font, variables and CSS's keywords.
+
+use std::sync::Arc;
+
+use peniko::Color;
+
+use super::{
+    Align, Dimension, Display, FlexDirection, FlexWrap, Justify,
+    Overflow, PointerEvents, TextAlign, WhiteSpace,
+};
+
+/// The size `rem` counts in, in logical pixels: CSS's default, so
+/// Tailwind's scale means the same here.
+const ROOT_FONT_SIZE: f64 = 16.0;
+
+/// A length, as CSS's `<length>`; made with [`px`], [`em`] or [`rem`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Length {
+    /// Logical pixels.
+    Px(f64),
+    /// Multiples of the node's own font size; of its parent's, for the
+    /// font size itself.
+    Em(f64),
+    /// Multiples of 16 logical pixels.
+    Rem(f64),
+}
+
+/// A length that may also be `auto` or a percentage of the containing
+/// block: what sizes take. Made with [`auto`], [`pct`] or a length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Extent {
+    /// Left to layout.
+    Auto,
+    /// A length.
+    Length(Length),
+    /// Hundredths of the containing block's size.
+    Percent(f64),
+}
+
+/// `value` logical pixels.
+#[must_use]
+pub const fn px(value: f64) -> Length {
+    Length::Px(value)
+}
+
+/// `value` times the node's font size.
+#[must_use]
+pub const fn em(value: f64) -> Length {
+    Length::Em(value)
+}
+
+/// `value` times 16 logical pixels.
+#[must_use]
+pub const fn rem(value: f64) -> Length {
+    Length::Rem(value)
+}
+
+/// `value` hundredths of the containing block: `pct(50.0)` is half.
+#[must_use]
+pub const fn pct(value: f64) -> Extent {
+    Extent::Percent(value)
+}
+
+/// A size left to layout.
+#[must_use]
+pub const fn auto() -> Extent {
+    Extent::Auto
+}
+
+/// A colour, or the node's text colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ColorValue {
+    /// This colour.
+    Color(Color),
+    /// The node's own `color`, as CSS's `currentcolor`.
+    Current,
+}
+
+/// The node's own text colour, as CSS's `currentcolor`.
+#[must_use]
+pub const fn current_color() -> ColorValue {
+    ColorValue::Current
+}
+
+/// Upright or italic, as CSS's `font-style`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontStyle {
+    /// Upright.
+    Normal,
+    /// Italic.
+    Italic,
+}
+
+impl From<FontStyle> for bool {
+    fn from(style: FontStyle) -> Self {
+        style == FontStyle::Italic
+    }
+}
+
+/// How digits are set, as CSS's `font-variant-numeric`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontVariantNumeric {
+    /// As the font has them.
+    Normal,
+    /// All one width.
+    TabularNums,
+}
+
+impl From<FontVariantNumeric> for bool {
+    fn from(variant: FontVariantNumeric) -> Self {
+        variant == FontVariantNumeric::TabularNums
+    }
+}
+
+/// The name of a custom property: CSS's `--name`. Made with [`var`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Var(&'static str);
+
+impl Var {
+    /// The name, without CSS's leading dashes.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        self.0
+    }
+}
+
+/// The custom property `name` (without CSS's leading dashes), as a value
+/// for any property, or to set with
+/// [`Styled::set_var`](super::Styled::set_var).
+#[must_use]
+pub const fn var(name: &'static str) -> Var {
+    Var(name)
+}
+
+/// What a custom property holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VarValue {
+    /// A colour.
+    Color(Color),
+    /// A length.
+    Length(Length),
+    /// A plain number.
+    Number(f64),
+}
+
+impl From<Color> for VarValue {
+    fn from(color: Color) -> Self {
+        Self::Color(color)
+    }
+}
+
+impl From<Length> for VarValue {
+    fn from(length: Length) -> Self {
+        Self::Length(length)
+    }
+}
+
+impl From<f64> for VarValue {
+    fn from(number: f64) -> Self {
+        Self::Number(number)
+    }
+}
+
+/// CSS's keywords that work on every property.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keyword {
+    /// The parent's value.
+    Inherit,
+    /// The property's initial value.
+    Initial,
+    /// The parent's value for properties that inherit, else the initial
+    /// one.
+    Unset,
+}
+
+/// What a property is set to: a value of its own type, a variable or a
+/// [`Keyword`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value<T> {
+    /// A value.
+    Is(T),
+    /// Whatever the variable holds where the node is. If it isn't set
+    /// there, or holds another type, the property is unset, as in CSS.
+    Var(Var),
+    /// A keyword.
+    Keyword(Keyword),
+}
+
+/// Anything a property of type `T` can be set to.
+pub trait IntoValue<T> {
+    /// This as a property's value.
+    fn into_value(self) -> Value<T>;
+}
+
+impl<T> IntoValue<T> for Value<T> {
+    fn into_value(self) -> Self {
+        self
+    }
+}
+
+/// Lengths for the four sides of a box, as CSS's shorthands take them:
+/// one for all sides, `(vertical, horizontal)`, `(top, horizontal,
+/// bottom)` or `(top, right, bottom, left)`.
+pub trait IntoSides {
+    /// The top, right, bottom and left lengths.
+    fn into_sides(self) -> [Value<Length>; 4];
+}
+
+impl<V: IntoValue<Length>> IntoSides for V {
+    fn into_sides(self) -> [Value<Length>; 4] {
+        let all = self.into_value();
+        [all.clone(), all.clone(), all.clone(), all]
+    }
+}
+
+impl<V, H> IntoSides for (V, H)
+where
+    V: IntoValue<Length>,
+    H: IntoValue<Length>,
+{
+    fn into_sides(self) -> [Value<Length>; 4] {
+        let (v, h) = (self.0.into_value(), self.1.into_value());
+        [v.clone(), h.clone(), v, h]
+    }
+}
+
+impl<A, H, B> IntoSides for (A, H, B)
+where
+    A: IntoValue<Length>,
+    H: IntoValue<Length>,
+    B: IntoValue<Length>,
+{
+    fn into_sides(self) -> [Value<Length>; 4] {
+        let h = self.1.into_value();
+        [self.0.into_value(), h.clone(), self.2.into_value(), h]
+    }
+}
+
+impl<A, B, C, D> IntoSides for (A, B, C, D)
+where
+    A: IntoValue<Length>,
+    B: IntoValue<Length>,
+    C: IntoValue<Length>,
+    D: IntoValue<Length>,
+{
+    fn into_sides(self) -> [Value<Length>; 4] {
+        [
+            self.0.into_value(),
+            self.1.into_value(),
+            self.2.into_value(),
+            self.3.into_value(),
+        ]
+    }
+}
+
+/// What relative values are relative to.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Context {
+    pub(crate) font_size: f64,
+    pub(crate) color: Color,
+}
+
+/// A property's type: how its values resolve for a node.
+pub(crate) trait Specified: Sized {
+    type Computed;
+
+    fn compute(&self, cx: &Context) -> Self::Computed;
+
+    /// What a variable holding `value` means here; `None` if it is of
+    /// another type.
+    fn from_var(value: VarValue) -> Option<Self>;
+}
+
+impl Specified for Length {
+    type Computed = f64;
+
+    fn compute(&self, cx: &Context) -> f64 {
+        match *self {
+            Self::Px(value) => value,
+            Self::Em(value) => value * cx.font_size,
+            Self::Rem(value) => value * ROOT_FONT_SIZE,
+        }
+    }
+
+    fn from_var(value: VarValue) -> Option<Self> {
+        match value {
+            VarValue::Length(length) => Some(length),
+            _ => None,
+        }
+    }
+}
+
+impl Specified for Extent {
+    type Computed = Dimension;
+
+    fn compute(&self, cx: &Context) -> Dimension {
+        match self {
+            Self::Auto => Dimension::Auto,
+            Self::Length(length) => Dimension::Px(length.compute(cx)),
+            Self::Percent(value) => Dimension::Percent(value / 100.0),
+        }
+    }
+
+    fn from_var(value: VarValue) -> Option<Self> {
+        Length::from_var(value).map(Self::Length)
+    }
+}
+
+impl Specified for ColorValue {
+    type Computed = Color;
+
+    fn compute(&self, cx: &Context) -> Color {
+        match *self {
+            Self::Color(color) => color,
+            Self::Current => cx.color,
+        }
+    }
+
+    fn from_var(value: VarValue) -> Option<Self> {
+        match value {
+            VarValue::Color(color) => Some(Self::Color(color)),
+            _ => None,
+        }
+    }
+}
+
+impl Specified for f64 {
+    type Computed = Self;
+
+    fn compute(&self, _: &Context) -> Self {
+        *self
+    }
+
+    fn from_var(value: VarValue) -> Option<Self> {
+        match value {
+            VarValue::Number(number) => Some(number),
+            _ => None,
+        }
+    }
+}
+
+impl Specified for Arc<str> {
+    type Computed = Self;
+
+    fn compute(&self, _: &Context) -> Self {
+        Self::clone(self)
+    }
+
+    fn from_var(_: VarValue) -> Option<Self> {
+        None
+    }
+}
+
+impl From<Length> for Extent {
+    fn from(length: Length) -> Self {
+        Self::Length(length)
+    }
+}
+
+impl From<Color> for ColorValue {
+    fn from(color: Color) -> Self {
+        Self::Color(color)
+    }
+}
+
+/// Lets a property of type `$to` be set to each of the types after it,
+/// to a variable, or to a keyword. Each is named, rather than one
+/// blanket impl, which would overlap with [`Var`]'s.
+macro_rules! accepts {
+    ($($to:ty: $($from:ty),+;)+) => {$(
+        $(impl IntoValue<$to> for $from {
+            fn into_value(self) -> Value<$to> {
+                Value::Is(self.into())
+            }
+        })+
+
+        impl IntoValue<$to> for Var {
+            fn into_value(self) -> Value<$to> {
+                Value::Var(self)
+            }
+        }
+
+        impl IntoValue<$to> for Keyword {
+            fn into_value(self) -> Value<$to> {
+                Value::Keyword(self)
+            }
+        }
+    )+};
+}
+
+accepts! {
+    Length: Length;
+    Extent: Extent, Length;
+    ColorValue: ColorValue, Color;
+    f64: f64;
+    Arc<str>: Arc<str>, &str;
+}
+
+/// Properties that take one of a few keywords of their own.
+macro_rules! keywords {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl Specified for $ty {
+            type Computed = Self;
+
+            fn compute(&self, _: &Context) -> Self {
+                *self
+            }
+
+            fn from_var(_: VarValue) -> Option<Self> {
+                None
+            }
+        }
+
+        accepts! { $ty: $ty; }
+    )+};
+}
+
+keywords!(
+    Display,
+    FlexDirection,
+    FlexWrap,
+    Align,
+    Justify,
+    Overflow,
+    PointerEvents,
+    WhiteSpace,
+    TextAlign,
+    FontStyle,
+    FontVariantNumeric,
+);

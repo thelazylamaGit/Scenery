@@ -10,7 +10,7 @@ use crate::event::{
     DragEvent, EventCx, FocusEvent, Handlers, TextEvent,
 };
 use crate::flags::Flags;
-use crate::style::{BoxStyle, TextStyle};
+use crate::style::{Style, Styled};
 use crate::widget::Widget;
 
 /// A node not yet in a [`Ui`](crate::Ui), with its children: what the
@@ -24,7 +24,7 @@ pub struct Element {
 /// What a description of any kind of node holds.
 #[derive(Debug, Default)]
 pub(crate) struct Base {
-    pub(crate) style: BoxStyle,
+    pub(crate) style: Style,
     pub(crate) handlers: Handlers,
     /// State it starts with: focusable, a focus scope, disabled.
     pub(crate) flags: Flags,
@@ -32,7 +32,7 @@ pub(crate) struct Base {
 
 pub(crate) enum ElementKind {
     View,
-    Text(Arc<str>, TextStyle),
+    Text(Arc<str>),
     Custom(Box<dyn Widget>),
     Movie,
 }
@@ -41,7 +41,7 @@ impl fmt::Debug for Element {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = match &self.kind {
             ElementKind::View => f.debug_struct("View"),
-            ElementKind::Text(content, _) => {
+            ElementKind::Text(content) => {
                 let mut out = f.debug_struct("Text");
                 out.field("content", content);
                 out
@@ -72,18 +72,22 @@ impl IntoNode for Element {
     }
 }
 
-/// Gives a builder what every kind of node has: its box style, its
+/// Gives a builder what every kind of node has: its style, its
 /// handlers and its state.
 macro_rules! common {
     ($builder:ty) => {
+        impl Styled for $builder {
+            fn style_mut(&mut self) -> &mut Style {
+                &mut self.base.style
+            }
+        }
+
         impl $builder {
-            /// This node with its box style changed by `change`, from
-            /// what it was (CSS's initial values to begin with).
-            pub fn style(
-                mut self,
-                change: impl FnOnce(&mut BoxStyle),
-            ) -> Self {
-                change(&mut self.base.style);
+            /// This node with all `style` sets, over what it had. For
+            /// single properties, use [`Styled`]'s methods on the
+            /// builder itself.
+            pub fn style(mut self, style: Style) -> Self {
+                self.base.style.merge(style);
                 self
             }
 
@@ -249,26 +253,14 @@ impl IntoNode for View {
 pub struct Text {
     content: Arc<str>,
     base: Base,
-    text_style: TextStyle,
 }
 
 common!(Text);
 
-impl Text {
-    /// This text with its text style changed by `change`.
-    pub fn text_style(
-        mut self,
-        change: impl FnOnce(&mut TextStyle),
-    ) -> Self {
-        change(&mut self.text_style);
-        self
-    }
-}
-
 impl IntoNode for Text {
     fn into_element(self) -> Element {
         Element {
-            kind: ElementKind::Text(self.content, self.text_style),
+            kind: ElementKind::Text(self.content),
             base: self.base,
             children: Vec::new(),
         }
@@ -349,7 +341,6 @@ pub fn text(content: impl Into<Arc<str>>) -> Text {
     Text {
         content: content.into(),
         base: Base::default(),
-        text_style: TextStyle::default(),
     }
 }
 

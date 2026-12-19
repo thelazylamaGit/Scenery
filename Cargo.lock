@@ -4212,7 +4212,9 @@ dependencies = [
  "hashbrown 0.17.1",
  "kurbo",
  "peniko",
+ "png",
  "scenery_render",
+ "scenery_render_vello_cpu",
  "scenery_text",
  "ui-events",
 ]

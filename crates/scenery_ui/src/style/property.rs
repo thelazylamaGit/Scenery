@@ -1,0 +1,416 @@
+//! The table of properties, and [`Style`]: the declarations a node is
+//! styled with.
+
+use std::mem;
+use std::sync::Arc;
+
+use super::resolve::{Inherits, Picked, Resolving};
+use super::value::{
+    ColorValue, Extent, FontStyle, FontVariantNumeric, IntoSides,
+    IntoValue, Length, Specified, Value, Var, VarValue,
+};
+use super::{
+    Align, BoxStyle, Display, FlexDirection, FlexWrap, Justify,
+    Overflow, PointerEvents, TextAlign, TextStyle, WhiteSpace,
+};
+use crate::flags::Flags;
+
+/// Writes one property's value where it goes: into the box style, or a
+/// copy of the parent's text style made once a property needs it.
+macro_rules! assign {
+    (boxed, $to:ident, $value:ident, $($path:ident).+) => {{
+        let value = match $to.pick($value, Inherits::No) {
+            Picked::Is(value) => value.compute(&$to.cx).into(),
+            Picked::Inherit => $to.parent_box.$($path).+.clone(),
+            Picked::Initial => BoxStyle::INITIAL.$($path).+,
+        };
+        $to.boxed.$($path).+ = value;
+    }};
+    (text, $to:ident, $value:ident, $($path:ident).+) => {{
+        let value = match $to.pick($value, Inherits::Yes) {
+            Picked::Is(value) => value.compute(&$to.cx).into(),
+            Picked::Inherit => $to.parent_text.$($path).+.clone(),
+            Picked::Initial => TextStyle::default().$($path).+,
+        };
+        $to.text_mut().$($path).+ = value;
+    }};
+}
+
+/// Declares every property once: its method and CSS name, its type, and
+/// where its computed value goes. `text` properties inherit; `boxed` ones
+/// don't.
+macro_rules! properties {
+    ($(
+        $(#[$doc:meta])*
+        $method:ident $variant:ident: $ty:ty
+            => $group:ident $($path:ident).+;
+    )+) => {
+        /// A property set to a value.
+        #[derive(Clone, Debug, PartialEq)]
+        pub(crate) enum Declaration {
+            $($variant(Value<$ty>),)+
+            /// A custom property.
+            Var(Var, VarValue),
+        }
+
+        impl Declaration {
+            pub(super) fn apply(&self, to: &mut Resolving<'_>) {
+                match self {
+                    $(Self::$variant(value) => {
+                        assign!($group, to, value, $($path).+);
+                    })+
+                    Self::Var(..) => {}
+                }
+            }
+        }
+
+        /// Anything with a [`Style`]: the style itself, and the builders.
+        ///
+        /// Each method sets the CSS property of the same name. Setting
+        /// one again replaces it.
+        pub trait Styled: Sized {
+            /// The style the methods change.
+            fn style_mut(&mut self) -> &mut Style;
+
+            $(
+                $(#[$doc])*
+                fn $method(mut self, value: impl IntoValue<$ty>) -> Self {
+                    self.style_mut().declare(
+                        Declaration::$variant(value.into_value()),
+                    );
+                    self
+                }
+            )+
+
+            /// Sets the custom property `var` on this node and all in
+            /// it: CSS's `--name: value`.
+            fn set_var(
+                mut self,
+                var: Var,
+                value: impl Into<VarValue>,
+            ) -> Self {
+                self.style_mut()
+                    .declare(Declaration::Var(var, value.into()));
+                self
+            }
+
+            /// Sets the margin of each side.
+            fn margin(self, value: impl IntoSides) -> Self {
+                let [top, right, bottom, left] = value.into_sides();
+                self.margin_top(top)
+                    .margin_right(right)
+                    .margin_bottom(bottom)
+                    .margin_left(left)
+            }
+
+            /// Sets the padding of each side.
+            fn padding(self, value: impl IntoSides) -> Self {
+                let [top, right, bottom, left] = value.into_sides();
+                self.padding_top(top)
+                    .padding_right(right)
+                    .padding_bottom(bottom)
+                    .padding_left(left)
+            }
+
+            /// Sets the border's width on each side.
+            fn border_width(
+                self,
+                value: impl IntoSides,
+            ) -> Self {
+                let [top, right, bottom, left] = value.into_sides();
+                self.border_top_width(top)
+                    .border_right_width(right)
+                    .border_bottom_width(bottom)
+                    .border_left_width(left)
+            }
+
+            /// Sets each corner's radius: one for all, or four from the
+            /// top left, clockwise. Two or three mean what they do in
+            /// CSS.
+            fn border_radius(
+                self,
+                value: impl IntoSides,
+            ) -> Self {
+                let [tl, tr, br, bl] = value.into_sides();
+                self.border_top_left_radius(tl)
+                    .border_top_right_radius(tr)
+                    .border_bottom_right_radius(br)
+                    .border_bottom_left_radius(bl)
+            }
+
+            /// Sets the space between both rows and columns.
+            fn gap(self, value: impl IntoValue<Length>) -> Self {
+                let value = value.into_value();
+                self.row_gap(value.clone()).column_gap(value)
+            }
+
+            /// Styles it, with `change`, while a pointer is over it or
+            /// something in it: `:hover`.
+            fn hover(self, change: impl FnOnce(Style) -> Style) -> Self {
+                self.when(Flags::HOVER, change)
+            }
+
+            /// Styles it while it, or something in it, is pressed:
+            /// `:active`.
+            fn active(self, change: impl FnOnce(Style) -> Style) -> Self {
+                self.when(Flags::ACTIVE, change)
+            }
+
+            /// Styles it while it has focus that should show:
+            /// `:focus-visible`.
+            fn focus_visible(
+                self,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                self.when(Flags::FOCUS_VISIBLE, change)
+            }
+
+            /// Styles it while it, or something it is in, is disabled:
+            /// `:disabled`.
+            fn when_disabled(
+                self,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                self.when(Flags::DISABLED, change)
+            }
+
+            #[doc(hidden)]
+            fn when(
+                mut self,
+                state: Flags,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                let added = change(Style::new());
+                self.style_mut().merge_when(state, added);
+                self
+            }
+        }
+    };
+}
+
+properties! {
+    /// How it lays out its children.
+    display Display: Display => boxed display;
+    /// A flex container's main axis.
+    flex_direction FlexDirection: FlexDirection
+        => boxed flex_direction;
+    /// Whether a flex container's items wrap.
+    flex_wrap FlexWrap: FlexWrap => boxed flex_wrap;
+    /// Where items sit across the line.
+    align_items AlignItems: Align => boxed align_items;
+    /// Where this item sits across its line.
+    align_self AlignSelf: Align => boxed align_self;
+    /// How items spread along the main axis.
+    justify_content JustifyContent: Justify => boxed justify_content;
+    /// How much of a flex line's spare space it takes.
+    flex_grow FlexGrow: f64 => boxed flex_grow;
+    /// How much it gives up when a flex line is too full.
+    flex_shrink FlexShrink: f64 => boxed flex_shrink;
+    /// Its size along the main axis before growing or shrinking.
+    flex_basis FlexBasis: Extent => boxed flex_basis;
+    /// Its width, padding and border included.
+    width Width: Extent => boxed width;
+    /// Its height, padding and border included.
+    height Height: Extent => boxed height;
+    /// The least width it may have.
+    min_width MinWidth: Extent => boxed min_width;
+    /// The least height it may have.
+    min_height MinHeight: Extent => boxed min_height;
+    /// The most width it may have; `auto` for no limit.
+    max_width MaxWidth: Extent => boxed max_width;
+    /// The most height it may have; `auto` for no limit.
+    max_height MaxHeight: Extent => boxed max_height;
+    /// Space above its border.
+    margin_top MarginTop: Length => boxed margin.top;
+    /// Space right of its border.
+    margin_right MarginRight: Length => boxed margin.right;
+    /// Space below its border.
+    margin_bottom MarginBottom: Length => boxed margin.bottom;
+    /// Space left of its border.
+    margin_left MarginLeft: Length => boxed margin.left;
+    /// Space inside its top border.
+    padding_top PaddingTop: Length => boxed padding.top;
+    /// Space inside its right border.
+    padding_right PaddingRight: Length => boxed padding.right;
+    /// Space inside its bottom border.
+    padding_bottom PaddingBottom: Length => boxed padding.bottom;
+    /// Space inside its left border.
+    padding_left PaddingLeft: Length => boxed padding.left;
+    /// Its top border's width.
+    border_top_width BorderTopWidth: Length
+        => boxed border_width.top;
+    /// Its right border's width.
+    border_right_width BorderRightWidth: Length
+        => boxed border_width.right;
+    /// Its bottom border's width.
+    border_bottom_width BorderBottomWidth: Length
+        => boxed border_width.bottom;
+    /// Its left border's width.
+    border_left_width BorderLeftWidth: Length
+        => boxed border_width.left;
+    /// Its border's colour: its text's, unless set.
+    border_color BorderColor: ColorValue => boxed border_color;
+    /// Its top left corner's radius.
+    border_top_left_radius BorderTopLeftRadius: Length
+        => boxed border_radius.top_left;
+    /// Its top right corner's radius.
+    border_top_right_radius BorderTopRightRadius: Length
+        => boxed border_radius.top_right;
+    /// Its bottom right corner's radius.
+    border_bottom_right_radius BorderBottomRightRadius: Length
+        => boxed border_radius.bottom_right;
+    /// Its bottom left corner's radius.
+    border_bottom_left_radius BorderBottomLeftRadius: Length
+        => boxed border_radius.bottom_left;
+    /// Space between a container's columns.
+    column_gap ColumnGap: Length => boxed column_gap;
+    /// Space between a container's rows.
+    row_gap RowGap: Length => boxed row_gap;
+    /// Whether content outside it is drawn.
+    overflow Overflow: Overflow => boxed overflow;
+    /// Whether the pointer finds it; its parent's, unless set.
+    pointer_events PointerEvents: PointerEvents
+        => boxed pointer_events;
+    /// The colour behind its content.
+    background Background: ColorValue => boxed background;
+    /// The colour of text in it.
+    color Color: ColorValue => text color;
+    /// The font family of text in it.
+    font_family FontFamily: Arc<str> => text font_family;
+    /// The font size of text in it.
+    font_size FontSize: Length => text font_size;
+    /// The weight of text in it, 1 to 1000: 400 is normal, 700 bold.
+    font_weight FontWeight: f64 => text font_weight;
+    /// Whether text in it is italic.
+    font_style FontStyle: FontStyle => text italic;
+    /// The distance between baselines, in font sizes.
+    line_height LineHeight: f64 => text line_height;
+    /// Extra space after each character.
+    letter_spacing LetterSpacing: Length => text letter_spacing;
+    /// How digits are set.
+    font_variant_numeric FontVariantNumeric: FontVariantNumeric
+        => text tabular_nums;
+    /// Where lines of text sit in their box.
+    text_align TextAlign: TextAlign => text text_align;
+    /// Whether lines of text wrap.
+    white_space WhiteSpace: WhiteSpace => text white_space;
+}
+
+impl Declaration {
+    /// Whether this and `other` set the same property.
+    fn same_property(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Var(a, _), Self::Var(b, _)) => a == b,
+            _ => mem::discriminant(self) == mem::discriminant(other),
+        }
+    }
+}
+
+/// The states a style can depend on.
+pub(crate) const STATES: Flags = Flags::from_bits(
+    Flags::HOVER.bits()
+        | Flags::ACTIVE.bits()
+        | Flags::FOCUS_VISIBLE.bits()
+        | Flags::DISABLED.bits(),
+);
+
+/// What a node is styled with: CSS properties set to values, some only
+/// in a [state](Styled::hover), and custom properties for what is in it.
+///
+/// Made as the builders are, with [`Styled`]'s methods, and kept as a
+/// value to use on several nodes:
+///
+/// ```
+/// use scenery_ui::style::{Style, Styled, px, var};
+/// use scenery_ui::view;
+///
+/// fn chip() -> Style {
+///     Style::new()
+///         .padding((px(2.0), px(8.0)))
+///         .border_radius(px(9.0))
+///         .background(var("surface"))
+///         .hover(|s| s.background(var("surface-hover")))
+/// }
+///
+/// let wide = view().style(chip()).width(px(120.0));
+/// ```
+#[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
+pub struct Style {
+    /// Each with the states it needs, those needing fewer first: CSS's
+    /// order, where `:hover` is more specific than nothing.
+    declarations: Vec<(Flags, Declaration)>,
+    /// Every state some declaration needs.
+    states: Flags,
+}
+
+impl Styled for Style {
+    fn style_mut(&mut self) -> &mut Style {
+        self
+    }
+}
+
+impl Style {
+    /// A style that sets nothing.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every state some declaration needs: a node restyles when it
+    /// gains or loses one.
+    pub(crate) fn states(&self) -> Flags {
+        self.states
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.declarations.is_empty()
+    }
+
+    /// Adds all `other` sets, over what this does.
+    pub(crate) fn merge(&mut self, other: Self) {
+        if self.is_empty() {
+            *self = other;
+        } else {
+            self.merge_when(Flags::NONE, other);
+        }
+    }
+
+    fn merge_when(&mut self, state: Flags, other: Self) {
+        for (needs, declaration) in other.declarations {
+            self.insert(state | needs, declaration);
+        }
+    }
+
+    fn declare(&mut self, declaration: Declaration) {
+        self.insert(Flags::NONE, declaration);
+    }
+
+    /// Adds `declaration` after those needing no more states, in place of
+    /// the same property's in the same states.
+    fn insert(&mut self, needs: Flags, declaration: Declaration) {
+        if let Some(at) =
+            self.declarations.iter().position(|(n, d)| {
+                *n == needs && d.same_property(&declaration)
+            })
+        {
+            self.declarations.remove(at);
+        }
+        let count = needs.bits().count_ones();
+        let at = self
+            .declarations
+            .partition_point(|(n, _)| n.bits().count_ones() <= count);
+        self.declarations.insert(at, (needs, declaration));
+        self.states |= needs;
+    }
+
+    /// The declarations that hold in `state`, each over those before.
+    pub(super) fn holding(
+        &self,
+        state: Flags,
+    ) -> impl Iterator<Item = &Declaration> {
+        self.declarations
+            .iter()
+            .filter(move |(needs, _)| state.contains(*needs))
+            .map(|(_, declaration)| declaration)
+    }
+}

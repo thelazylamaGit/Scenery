@@ -269,7 +269,12 @@ pub(crate) fn record_box(
         left,
     } = style.border_width;
     let width = top.max(right).max(bottom).max(left);
-    if width <= 0.0 || style.border_color.components[3] <= 0.0 {
+    let Some(color) =
+        style.border_color.filter(|c| c.components[3] > 0.0)
+    else {
+        return;
+    };
+    if width <= 0.0 {
         return;
     }
     // One stroke along the middle of the border. Borders of different
@@ -284,7 +289,7 @@ pub(crate) fn record_box(
             fill: None,
             stroke: Some(StrokePaint {
                 style: &stroke,
-                color: style.border_color,
+                color,
             }),
         },
     );

@@ -7,7 +7,7 @@ use kurbo::Size;
 #[cfg(feature = "vello_cpu")]
 use kurbo::{Affine, Rect};
 use scenery_render::{DisplayList, Transformed};
-use scenery_ui::style::{Dimension, Display, FlexDirection};
+use scenery_ui::style::{Shorthand, Styled, px};
 use scenery_ui::{Flags, Input, NodeId, Ui, WindowId, movie, view};
 
 use crate::app::Content;
@@ -39,19 +39,15 @@ impl Frame {
         let mut ui = Ui::new();
         let window = ui.add_window();
         let root = ui.content(window);
-        ui.set_style(root, |s| {
-            s.display = Display::Flex;
-            s.flex_direction = FlexDirection::Column;
-        });
+        ui.set_style(root, Shorthand::flex_col);
         let screen = ui
-            .mount(root, movie().style(|s| s.flex_grow = 1.0))
+            .mount(root, movie().flex_grow(1.0))
             .expect("the root holds children");
         ui.mount(
             root,
-            view().style(|s| {
-                s.height = Dimension::Px(PlaybackControls::HEIGHT);
-                s.flex_shrink = 0.0;
-            }),
+            view()
+                .height(px(PlaybackControls::HEIGHT))
+                .flex_shrink(0.0),
         )
         .expect("the root holds children");
         Self {

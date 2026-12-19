@@ -142,6 +142,7 @@ impl Ui {
             && let Some(node) = self.nodes.get(before.0)
         {
             node.remove_flags(Flags::FOCUS | Flags::FOCUS_VISIBLE);
+            self.states_changed(before, Flags::FOCUS_VISIBLE);
             self.send_focus(before, FocusEvent::Lost);
         }
         // A handler of the loss may have moved focus on.
@@ -163,6 +164,7 @@ impl Ui {
             } else {
                 node.remove_flags(Flags::FOCUS_VISIBLE);
             }
+            self.states_changed(id, Flags::FOCUS_VISIBLE);
         }
     }
 

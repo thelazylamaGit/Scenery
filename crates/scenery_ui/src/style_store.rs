@@ -235,7 +235,8 @@ impl Key {
             align_self.map_or(0, align_bits),
             justify_content.map_or(0, justify_bits),
             overflow_bits(*overflow),
-            u64::from(background.is_some()),
+            u64::from(background.is_some())
+                | (u64::from(border_color.is_some()) << 1),
             pointer_events.map_or(0, pointer_events_bits),
         ];
         out.push(
@@ -266,7 +267,7 @@ impl Key {
             }
         }
         out.color(background.unwrap_or(Color::TRANSPARENT));
-        out.color(*border_color);
+        out.color(border_color.unwrap_or(Color::TRANSPARENT));
         let RoundedRectRadii {
             top_left,
             top_right,
@@ -423,7 +424,7 @@ mod tests {
             |s| s.align_self = Some(Align::Center),
             |s| s.pointer_events = Some(PointerEvents::None),
             |s| s.border_radius.bottom_left = 4.0,
-            |s| s.border_color = Color::from_rgb8(0, 0, 1),
+            |s| s.border_color = Some(Color::from_rgb8(0, 0, 1)),
         ];
         let mut seen = vec![initial];
         for change in changes {

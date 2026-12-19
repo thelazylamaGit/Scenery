@@ -19,7 +19,11 @@
 //! ui.frame();
 //! ```
 //!
-//! [`Ui::frame`] lays the trees out (through cephal), places nodes in
+//! Nodes are styled with CSS's properties ([`style`]), on the builders or
+//! as values shared between nodes, with states such as hover, variables
+//! and inheritance.
+//!
+//! [`Ui::frame`] resolves styles, lays the trees out (through cephal), places nodes in
 //! their windows and records what changed nodes draw, each node keeping
 //! its recording until it changes; [`Ui::paint`] then draws a window into
 //! any `scenery_render` sink, and [`Ui::damage`] says what changed.
@@ -31,7 +35,7 @@
 //! [defer](EventCx::defer) changes to it until after.
 //!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
-//! sets out; the style system and reactivity come next.
+//! sets out; stylesheets and reactivity come next.
 #![warn(missing_docs)]
 
 pub mod arena;

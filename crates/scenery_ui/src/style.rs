@@ -1,16 +1,33 @@
-//! What a node looks like and how it is laid out, once its style is
-//! resolved: [`BoxStyle`] for every node, [`TextStyle`] for text.
+//! What nodes look like and how they are laid out: CSS's properties.
 //!
-//! These are the computed values the passes read. For now they are set
-//! directly ([`View::style`](crate::View::style),
-//! [`Ui::set_style`](crate::Ui::set_style)); the style system (CSS
-//! properties, states, tokens and inheritance) will compute them instead,
-//! so the passes don't change when it arrives.
+//! A [`Style`] sets properties, with [`Styled`]'s methods (CSS's names)
+//! or [`Shorthand`]'s (Tailwind's, for the common ones), on the builders
+//! or as a value of its own. Values can be variables ([`var`]), set on
+//! any node for all in it, which is how themes work.
+//!
+//! Each [frame](crate::Ui::frame) resolves the styles that changed into
+//! computed values: a [`BoxStyle`] for every node, and a [`TextStyle`],
+//! which nodes inherit.
 
 use std::sync::Arc;
 
 use kurbo::RoundedRectRadii;
 use peniko::Color;
+
+mod property;
+mod resolve;
+mod shorthand;
+mod value;
+
+pub(crate) use property::STATES;
+pub use property::{Style, Styled};
+pub(crate) use resolve::Inherited;
+pub use shorthand::Shorthand;
+pub use value::{
+    ColorValue, Extent, FontStyle, FontVariantNumeric, IntoSides,
+    IntoValue, Keyword, Length, Value, Var, VarValue, auto,
+    current_color, em, pct, px, rem, var,
+};
 
 /// A length that may be left to layout: CSS's `auto`, pixels or a
 /// percentage of the containing block.
@@ -214,8 +231,8 @@ pub struct BoxStyle {
     pub pointer_events: Option<PointerEvents>,
     /// The colour behind its content, if any.
     pub background: Option<Color>,
-    /// Its border's colour.
-    pub border_color: Color,
+    /// Its border's colour; `None` if it has no border to colour.
+    pub border_color: Option<Color>,
     /// Its corners' radii, fitted to its size as CSS fits them.
     pub border_radius: RoundedRectRadii,
 }
@@ -246,7 +263,7 @@ impl BoxStyle {
         overflow: Overflow::Visible,
         pointer_events: None,
         background: None,
-        border_color: Color::TRANSPARENT,
+        border_color: None,
         border_radius: RoundedRectRadii {
             top_left: 0.0,
             top_right: 0.0,
@@ -254,6 +271,11 @@ impl BoxStyle {
             bottom_left: 0.0,
         },
     };
+
+    /// Whether any side has a border.
+    pub(crate) fn has_border(&self) -> bool {
+        self.border_width != Edges::ZERO
+    }
 
     /// Whether this paints anything behind content: a background or a
     /// border.
@@ -266,7 +288,9 @@ impl BoxStyle {
             left,
         } = self.border_width;
         self.background.is_some_and(|c| c.components[3] > 0.0)
-            || (self.border_color.components[3] > 0.0
+            || (self
+                .border_color
+                .is_some_and(|c| c.components[3] > 0.0)
                 && top.max(right).max(bottom).max(left) > 0.0)
     }
 }
@@ -299,10 +323,8 @@ pub enum TextAlign {
     End,
 }
 
-/// How a text node's text is set: the properties CSS inherits for text.
-///
-/// Each text node keeps its own; the style system will fill it by
-/// inheritance from the node's ancestors.
+/// How text in a node is set: the properties CSS inherits for text,
+/// resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
     /// The font family; unknown names fall back to the bundled Fira

@@ -24,8 +24,8 @@ Step 2, layout, text and paint:
 
 - Layout through cephal (block and flex), its tree traits over the arena;
   text measured through `scenery_text`.
-- `style::BoxStyle` and `style::TextStyle`: computed styles, set directly
-  until the style system computes them.
+- `style::BoxStyle` and `style::TextStyle`: computed styles, which the
+  passes read.
 - Compose (places snapped to device pixels), per-node recordings kept
   until they change, damage per window, and `Ui::paint` assembling a
   window into any sink.
@@ -45,4 +45,11 @@ Step 3, input:
   Tab, focus scopes and disabled subtrees.
 - `harness::Harness` has a mouse and a keyboard.
 
-Next: the style system (step 4).
+Step 4, styles, so far:
+
+- `style::Style`: CSS's properties as typed values, with `.hover(..)` and
+  the other states, variables (`var("surface")`) and inheritance; set on
+  the builders (`Styled`), with Tailwind's names as shorthands
+  (`Shorthand`). `examples/transport.rs` shows it.
+
+Next: the rest of step 4, stylesheets first.
