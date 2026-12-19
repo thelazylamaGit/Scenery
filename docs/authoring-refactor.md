@@ -200,6 +200,9 @@ cargo fmt -- --check
 
 ### 5B.4b. Simplify property declarations
 
+See the [implementation handoff](authoring-handoff.md) for the Group
+pilot, constraints and verification commands.
+
 - [x] [Probe trait-driven getters and caller-owned marker modules](authoring-extensions.md#handle-and-marker-design-for-5b4b)
   through the facade. Record coherence, visibility and inference limits.
 - [ ] Follow the [getter audit](authoring-extensions.md#when-property-implementations-should-differ).
