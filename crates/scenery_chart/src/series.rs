@@ -230,6 +230,24 @@ impl<'a> Series<'a> {
         Self { points }
     }
 
+    /// The series of `points` already known to be in increasing order of
+    /// x, for code that checked them once with [`new`](Self::new) and
+    /// reads them every frame.
+    ///
+    /// # Panics
+    ///
+    /// In debug builds, if an x is lower than the one before it. Release
+    /// builds don't check, and such a series gives wrong results.
+    #[must_use]
+    #[track_caller]
+    pub fn from_sorted(points: &'a [Point]) -> Self {
+        debug_assert!(
+            points.is_sorted_by(|a, b| a.x <= b.x),
+            "a series' samples must be in increasing order of x"
+        );
+        Self { points }
+    }
+
     /// The samples.
     #[must_use]
     pub fn points(&self) -> &'a [Point] {

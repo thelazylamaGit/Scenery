@@ -922,7 +922,9 @@ line's prefix is a third of that; separately clipped tips cost 3.5%. The
 first version of the tips cost 48% more: scanning the window for the tip's
 segment, rather than halving, cost 31 points, and checking the data's
 order every frame (`Series::new`) another 14, so a tip now checks the data
-only when it is past the window. Copying the prefix through a reused
+only when it is past the window. Redrawing the line made the same check
+until `Series::from_sorted` replaced it there: 13.6% fewer instructions
+forward and 12.5% fewer seeking without tips. Copying the prefix through a reused
 buffer or into a fresh `Arc` each frame cost more, not less.
 
 **Animating tips.** `LineSeriesHandle::tips` are `SeriesTip` handles

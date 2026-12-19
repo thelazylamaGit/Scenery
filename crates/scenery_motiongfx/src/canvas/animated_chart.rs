@@ -326,7 +326,9 @@ fn visible<'a, X: Scale, Y: Scale>(
     curve: Curve,
 ) -> &'a [Point] {
     let (a, b) = plot.x().domain();
-    Series::new(points).curve_window((a.min(b), a.max(b)), curve)
+    // Checked when the line or area was made.
+    Series::from_sorted(points)
+        .curve_window((a.min(b), a.max(b)), curve)
 }
 
 /// Where `path`, a chart line running one way in x, reaches canvas x
