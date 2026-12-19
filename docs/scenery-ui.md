@@ -113,6 +113,21 @@ and keyboard events, with a winit adapter, `ui-events-winit`, used by
 Masonry), so the player converts winit's events with an existing crate
 and tests drive the UI headlessly.
 
+`ui-events` and `ui-events-winit` are both 0.3 (checked 2026-12-20): the
+adapter asks for winit 0.30.10 or later and builds against the
+workspace's 0.30.13, with one winit, one `dpi` and one kurbo 0.13 in the
+tree. Two faults in its touch events shape how we read them:
+
+- **Scale factor:** a touch's state always says 1, whatever the window's,
+  so `logical_point()` is wrong on a scaled display. The `Ui` divides the
+  physical position by its own window's scale factor instead.
+- **Pointer IDs:** the first touch can get the ID reserved for the
+  primary pointer, which is also the mouse's. The `Ui` tells pointers
+  apart by ID and type together.
+
+It translates no IME, focus or file-drop events; the player converts
+those itself.
+
 | Feature | Default | What it adds |
 | --- | --- | --- |
 | `reactive` | yes | Signals and closure properties (`reactive_graph`, behind our own wrapper) |
@@ -956,8 +971,6 @@ and the editor's widgets.
 
 ## Open questions
 
-- **`ui-events` versions:** 0.3 today; check its winit adapter matches
-  the workspace's winit before step 3.
 - **Style overrides:** computed styles are interned (step 2); whether
   step 4 keeps per-node overrides beside a class's style, as zgui does,
   or interns each node's computed result whole, is measured then. Hot
