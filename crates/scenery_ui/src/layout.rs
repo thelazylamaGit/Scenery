@@ -323,6 +323,8 @@ fn align(align: Align) -> AlignItems {
         Align::Start => AlignItems::START,
         Align::Center => AlignItems::CENTER,
         Align::End => AlignItems::END,
+        Align::FlexStart => AlignItems::FLEX_START,
+        Align::FlexEnd => AlignItems::FLEX_END,
         Align::Stretch => AlignItems::STRETCH,
         Align::Baseline => AlignItems::BASELINE,
     }
@@ -333,6 +335,8 @@ fn justify(justify: Justify) -> AlignContent {
         Justify::Start => AlignContent::START,
         Justify::Center => AlignContent::CENTER,
         Justify::End => AlignContent::END,
+        Justify::FlexStart => AlignContent::FLEX_START,
+        Justify::FlexEnd => AlignContent::FLEX_END,
         Justify::SpaceBetween => AlignContent::SPACE_BETWEEN,
         Justify::SpaceAround => AlignContent::SPACE_AROUND,
         Justify::SpaceEvenly => AlignContent::SPACE_EVENLY,

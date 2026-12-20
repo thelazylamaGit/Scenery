@@ -1,0 +1,19 @@
+[package]
+name = "scenery_ui_macros"
+description = "The macros that compile scenery_ui's stylesheets; used through scenery_ui."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1.0.107"
+quote = "1"
+scenery_ui_style = { workspace = true, features = ["parse"] }
+# Only to read the macros' own arguments: a path and a string.
+syn = { version = "3", default-features = false, features = ["parsing", "printing", "proc-macro"] }
+
+[lints]
+workspace = true

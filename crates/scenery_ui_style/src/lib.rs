@@ -5,28 +5,42 @@
 //! or as a value of its own. Values can be variables ([`var`]), set on
 //! any node for all in it, which is how themes work.
 //!
-//! Each [frame](crate::Ui::frame) resolves the styles that changed into
-//! computed values: a [`BoxStyle`] for every node, and a [`TextStyle`],
-//! which nodes inherit.
-
-use std::sync::Arc;
+//! Each frame resolves the styles that changed into computed values: a
+//! [`BoxStyle`] for every node, and a [`TextStyle`], which nodes inherit.
+//!
+//! Programs use this through `scenery_ui::style`. It is a crate of its own
+//! so that the macros that read CSS while compiling and the UI that
+//! applies it share one table of properties; what only those two need is
+//! hidden from the documentation.
+#![warn(missing_docs)]
 
 use kurbo::RoundedRectRadii;
 use peniko::Color;
 
+#[cfg(feature = "parse")]
+mod parse;
 mod property;
 mod resolve;
+mod sheet;
 mod tailwind;
 mod value;
 
-pub(crate) use property::STATES;
+#[cfg(feature = "parse")]
+#[doc(hidden)]
+pub use parse::{ParseError, ParsedSheet};
+#[doc(hidden)]
+pub use property::Declaration;
 pub use property::{Style, Styled};
-pub(crate) use resolve::Inherited;
+#[doc(hidden)]
+pub use resolve::{Cascade, Inherited};
+pub use sheet::{Class, Stylesheet};
+#[doc(hidden)]
+pub use sheet::{ClassInfo, Compound, Media, Relation, Rule, State};
 pub use tailwind::Tailwind;
 pub use value::{
-    ColorValue, Extent, FontStyle, FontVariantNumeric, IntoSides,
-    IntoValue, Keyword, Length, Value, Var, VarValue, auto,
-    current_color, em, pct, px, rem, var,
+    ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
+    IntoSides, IntoValue, Keyword, Length, Value, Var, VarValue,
+    auto, current_color, em, pct, px, rem, var,
 };
 
 /// A length that may be left to layout: CSS's `auto`, pixels or a
@@ -126,10 +140,15 @@ pub enum FlexWrap {
 pub enum Align {
     /// At the start of the cross axis.
     Start,
+    /// At the container's own start: `Start`, unless `flex-wrap` turns
+    /// the cross axis around.
+    FlexStart,
     /// Centred.
     Center,
     /// At the end.
     End,
+    /// At the container's own end.
+    FlexEnd,
     /// Stretched to fill the line.
     Stretch,
     /// Lined up by their first baselines.
@@ -140,12 +159,16 @@ pub enum Align {
 /// `justify-content`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Justify {
-    /// Packed at the start.
+    /// Packed at the start: the left of a row, even a reversed one.
     Start,
+    /// Packed where the main axis starts: the right of a reversed row.
+    FlexStart,
     /// Packed in the middle.
     Center,
     /// Packed at the end.
     End,
+    /// Packed where the main axis ends.
+    FlexEnd,
     /// The first and last at the edges, the rest evenly between.
     SpaceBetween,
     /// Equal space around each item.
@@ -273,7 +296,9 @@ impl BoxStyle {
     };
 
     /// Whether any side has a border.
-    pub(crate) fn has_border(&self) -> bool {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn has_border(&self) -> bool {
         self.border_width != Edges::ZERO
     }
 
@@ -329,7 +354,7 @@ pub enum TextAlign {
 pub struct TextStyle {
     /// The font family; unknown names fall back to the bundled Fira
     /// Sans.
-    pub font_family: Arc<str>,
+    pub font_family: FontFamily,
     /// The font size in logical pixels.
     pub font_size: f64,
     /// The weight, 1 to 1000; 400 is normal, 700 bold.
@@ -364,7 +389,7 @@ impl Default for TextStyle {
     /// it.
     fn default() -> Self {
         Self {
-            font_family: "Fira Sans".into(),
+            font_family: FontFamily::new("Fira Sans"),
             font_size: 14.0,
             font_weight: Self::NORMAL,
             italic: false,

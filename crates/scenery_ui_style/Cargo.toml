@@ -1,0 +1,19 @@
+[package]
+name = "scenery_ui_style"
+description = "scenery_ui's style properties and stylesheets; used through scenery_ui."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Reading CSS text. Only `scenery_ui_macros` does, while compiling, so
+# programs hold no parser.
+parse = ["dep:cssparser"]
+
+[dependencies]
+cssparser = { version = "0.37", default-features = false, optional = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true

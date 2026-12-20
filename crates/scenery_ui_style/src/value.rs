@@ -1,6 +1,8 @@
 //! The values properties are given, before they are resolved for a node:
 //! lengths relative to a font, variables and CSS's keywords.
 
+use std::fmt;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use peniko::Color;
@@ -24,6 +26,20 @@ pub enum Length {
     Em(f64),
     /// Multiples of 16 logical pixels.
     Rem(f64),
+}
+
+#[cfg(feature = "parse")]
+impl Length {
+    /// This in logical pixels outside any node, as in `@media`, where
+    /// `em` too is of the initial font size.
+    pub(crate) fn in_initial_font(self) -> f64 {
+        match self {
+            Self::Px(value) => value,
+            Self::Em(value) | Self::Rem(value) => {
+                value * ROOT_FONT_SIZE
+            }
+        }
+    }
 }
 
 /// A length that may also be `auto` or a percentage of the containing
@@ -113,6 +129,71 @@ impl From<FontVariantNumeric> for bool {
     }
 }
 
+/// The name of a font family.
+#[derive(Clone)]
+pub struct FontFamily(Name);
+
+#[derive(Clone)]
+enum Name {
+    /// Known while compiling, so a stylesheet needs no setting up.
+    Static(&'static str),
+    Shared(Arc<str>),
+}
+
+impl FontFamily {
+    /// The family called `name`.
+    #[must_use]
+    pub const fn new(name: &'static str) -> Self {
+        Self(Name::Static(name))
+    }
+}
+
+impl Deref for FontFamily {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        match &self.0 {
+            Name::Static(name) => name,
+            Name::Shared(name) => name,
+        }
+    }
+}
+
+impl PartialEq for FontFamily {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for FontFamily {}
+
+impl fmt::Debug for FontFamily {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&**self, f)
+    }
+}
+
+impl From<Arc<str>> for FontFamily {
+    fn from(name: Arc<str>) -> Self {
+        Self(Name::Shared(name))
+    }
+}
+
+impl From<FontFamily> for Arc<str> {
+    fn from(family: FontFamily) -> Self {
+        match family.0 {
+            Name::Static(name) => name.into(),
+            Name::Shared(name) => name,
+        }
+    }
+}
+
+impl From<&str> for FontFamily {
+    fn from(name: &str) -> Self {
+        Self(Name::Shared(name.into()))
+    }
+}
+
 /// The name of a custom property: CSS's `--name`. Made with [`var`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Var(&'static str);
@@ -142,6 +223,8 @@ pub enum VarValue {
     Length(Length),
     /// A plain number.
     Number(f64),
+    /// Whatever another variable holds on the same node.
+    Var(Var),
 }
 
 impl From<Color> for VarValue {
@@ -153,6 +236,12 @@ impl From<Color> for VarValue {
 impl From<Length> for VarValue {
     fn from(length: Length) -> Self {
         Self::Length(length)
+    }
+}
+
+impl From<Var> for VarValue {
+    fn from(var: Var) -> Self {
+        Self::Var(var)
     }
 }
 
@@ -180,9 +269,11 @@ pub enum Keyword {
 pub enum Value<T> {
     /// A value.
     Is(T),
-    /// Whatever the variable holds where the node is. If it isn't set
-    /// there, or holds another type, the property is unset, as in CSS.
-    Var(Var),
+    /// Whatever the variable holds where the node is, or if it isn't
+    /// set there, the value after it: CSS's `var(--name, value)`. With
+    /// neither, or if it holds another type, the property is unset, as
+    /// in CSS.
+    Var(Var, Option<T>),
     /// A keyword.
     Keyword(Keyword),
 }
@@ -286,6 +377,8 @@ impl Specified for Length {
     fn from_var(value: VarValue) -> Option<Self> {
         match value {
             VarValue::Length(length) => Some(length),
+            // CSS's `0` is a length too.
+            VarValue::Number(0.0) => Some(Self::Px(0.0)),
             _ => None,
         }
     }
@@ -340,7 +433,7 @@ impl Specified for f64 {
     }
 }
 
-impl Specified for Arc<str> {
+impl Specified for FontFamily {
     type Computed = Self;
 
     fn compute(&self, _: &Context) -> Self {
@@ -377,7 +470,7 @@ macro_rules! accepts {
 
         impl IntoValue<$to> for Var {
             fn into_value(self) -> Value<$to> {
-                Value::Var(self)
+                Value::Var(self, None)
             }
         }
 
@@ -394,7 +487,7 @@ accepts! {
     Extent: Extent, Length;
     ColorValue: ColorValue, Color;
     f64: f64;
-    Arc<str>: Arc<str>, &str;
+    FontFamily: FontFamily, Arc<str>, &str;
 }
 
 /// Properties that take one of a few keywords of their own.

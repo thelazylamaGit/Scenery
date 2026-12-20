@@ -53,4 +53,10 @@ Step 4, styles, so far:
   the builders (`Styled`), with Tailwind's names as shorthands
   (`Tailwind`). `examples/transport.rs` shows it.
 
-Next: the rest of step 4, stylesheets first.
+- Stylesheets: `include_css!("file.css")` and `css!("..")` make a
+  constant of each class, for `.class(styles::BUTTON)`, with selectors,
+  `:root` variables and `@media`; a mistake in the CSS doesn't compile.
+  The properties and the CSS reader are in `scenery_ui_style`, the macros
+  in `scenery_ui_macros`.
+
+Next: the rest of step 4, hot reload and more properties.

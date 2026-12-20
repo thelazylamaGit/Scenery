@@ -1,6 +1,6 @@
-//! The editor's transport bar as styled boxes and text, to try the styling
-//! API on: drawn in the dark and light themes, with the pointer over the
-//! next-frame button, into an image.
+//! The editor's transport bar as boxes and text styled by a stylesheet
+//! (`transport.css`): drawn in the dark and light themes, with the
+//! pointer over the next-frame button, into an image.
 //!
 //! ```sh
 //! cargo run -p scenery_ui --example transport -- transport.png
@@ -13,122 +13,44 @@ use std::io::BufWriter;
 use kurbo::Size;
 use peniko::Color;
 use scenery_render_vello_cpu::Renderer;
-use scenery_ui::style::{Style, Styled, Tailwind, Var, px, var};
+use scenery_ui::style::{Class, Tailwind};
 use scenery_ui::ui_events::pointer::{
     PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
     PointerUpdate,
 };
 use scenery_ui::{Div, Input, NodeId, Text, Ui, WindowId, div, text};
 
-const CARD: Var = var("card");
-const FOREGROUND: Var = var("foreground");
-const MUTED: Var = var("muted-foreground");
-const ACCENT: Var = var("accent");
-const BORDER: Var = var("border");
-const PRIMARY: Var = var("primary");
-const PRIMARY_FOREGROUND: Var = var("primary-foreground");
-
-fn rgb(hex: u32) -> Color {
-    let [_, r, g, b] = hex.to_be_bytes();
-    Color::from_rgb8(r, g, b)
-}
-
-/// The editor's dark palette.
-fn dark() -> Style {
-    Style::new()
-        .set_var(CARD, rgb(0x16181d))
-        .set_var(FOREGROUND, rgb(0xe8ecf4))
-        .set_var(MUTED, rgb(0x7d8597))
-        .set_var(ACCENT, rgb(0x272b34))
-        .set_var(BORDER, rgb(0x272b34))
-        .set_var(PRIMARY, rgb(0xf2b84a))
-        .set_var(PRIMARY_FOREGROUND, rgb(0x1d1405))
-}
-
-/// The editor's light palette.
-fn light() -> Style {
-    Style::new()
-        .set_var(CARD, rgb(0xf6f7f9))
-        .set_var(FOREGROUND, rgb(0x1b1e25))
-        .set_var(MUTED, rgb(0x5f6778))
-        .set_var(ACCENT, rgb(0xe3e7ee))
-        .set_var(BORDER, rgb(0xd5dae3))
-        .set_var(PRIMARY, rgb(0xb97a12))
-        .set_var(PRIMARY_FOREGROUND, rgb(0xffffff))
-}
-
-/// The look every button shares.
-fn button_style() -> Style {
-    Style::new()
-        .flex()
-        .items_center()
-        .justify_center()
-        .height(px(28.0))
-        .min_width(px(28.0))
-        .px(2)
-        .border_radius(px(6.0))
-        .nowrap()
-        .hover(|s| s.background(ACCENT))
-        .active(|s| s.color(PRIMARY))
-        .disabled(|s| s.color(MUTED))
+mod styles {
+    scenery_ui::include_css!("transport.css");
 }
 
 fn button(label: &str) -> Div {
-    div().style(button_style()).focusable(true).child(label)
-}
-
-fn play_button() -> Div {
-    button("Play")
-        .margin((px(0.0), px(4.0)))
-        .background(PRIMARY)
-        .color(PRIMARY_FOREGROUND)
-        .hover(|s| s.background(PRIMARY))
-}
-
-fn timecode(time: &str) -> Text {
-    text(time).font_size(px(17.0)).tabular_nums().nowrap()
+    div().class(styles::BUTTON).focusable(true).child(label)
 }
 
 fn detail(content: &str) -> Text {
-    text(content)
-        .font_size(px(12.0))
-        .color(MUTED)
-        .tabular_nums()
-        .nowrap()
+    text(content).class(styles::DETAIL)
 }
 
-fn transport(theme: Style) -> Div {
+fn transport(theme: Class) -> Div {
     div()
-        .style(theme)
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .padding((px(0.0), px(12.0)))
-        .height(px(44.0))
-        .background(CARD)
-        .color(FOREGROUND)
+        .class([theme, styles::BAR])
         .child(
             div()
-                .flex()
-                .shrink_0()
-                .items_center()
-                .gap(px(2.0))
+                .class(styles::STEPS)
                 .child(button("Start"))
                 .child(button("Prev"))
-                .child(play_button())
+                .child(button("Play").class(styles::PLAY))
                 .child(button("Next"))
                 .child(button("End").set_disabled(true)),
         )
-        .child(timecode("00:01:24"))
+        .child(text("00:01:24").class(styles::TIMECODE))
         .child(detail("/ 00:06:00"))
+        // Pushes what is after it to the end; one line says more here
+        // than a class would.
         .child(div().flex_1())
         .child(detail("frame 84"))
-        .child(
-            button("1.5×")
-                .color(PRIMARY)
-                .border_width(px(1.0))
-                .border_color(BORDER),
-        )
+        .child(button("1.5×").class(styles::SPEED))
 }
 
 /// Moves the mouse over the middle of `id`.
@@ -161,8 +83,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let window = ui.add_window();
     ui.set_viewport(window, size, SCALE);
     let root = ui.content(window);
-    let bar = ui.mount(root, transport(dark()))?;
-    ui.mount(root, transport(light()))?;
+    let bar = ui.mount(root, transport(styles::DARK))?;
+    ui.mount(root, transport(styles::LIGHT))?;
     ui.frame();
     let buttons = ui.children(bar).next().expect("the buttons");
     let next = ui.children(buttons).nth(3).expect("the next button");

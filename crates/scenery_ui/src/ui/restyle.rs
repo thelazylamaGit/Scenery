@@ -1,10 +1,13 @@
 //! The style pass: resolving the styles that changed, and passing on what
 //! nodes inherit.
 
+use scenery_ui_style::Cascade;
+
 use super::Ui;
+use super::cascade::Matched;
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
-use crate::style::{BoxStyle, STATES, Style};
+use crate::style::BoxStyle;
 
 /// Whether a node's parent passes on something new, so it must be
 /// resolved whether or not its own style changed.
@@ -24,6 +27,7 @@ impl Ui {
         &mut self,
         stack: &mut Vec<(NodeId, Parent)>,
         dirty: &mut Vec<(NodeId, Flags)>,
+        matched: &mut Vec<Matched>,
     ) {
         dirty.clear();
         stack.clear();
@@ -39,7 +43,7 @@ impl Ui {
             if parent == Parent::Changed
                 || flags.contains(Flags::STYLE)
             {
-                let (changed, more) = self.resolve_node(id, flags);
+                let (changed, more) = self.resolve_node(id, matched);
                 passes_on = changed;
                 needs |= more;
             }
@@ -61,7 +65,7 @@ impl Ui {
     fn resolve_node(
         &mut self,
         id: NodeId,
-        flags: Flags,
+        matched: &mut Vec<Matched>,
     ) -> (Parent, Flags) {
         let slot = id.slot();
         let (parent, parent_box) = match self.parent(id) {
@@ -74,17 +78,15 @@ impl Ui {
             }
             None => (&self.initial, &BoxStyle::INITIAL),
         };
-        let mut state = flags & STATES;
-        if parent.disabled {
-            state |= Flags::DISABLED;
-        }
-        // Most nodes are styled by nothing but what they inherit.
-        let (boxed, mut inherited) = match &self.declared[slot] {
-            Some(style) => style.resolve(state, parent, parent_box),
-            None => {
-                Style::default().resolve(state, parent, parent_box)
-            }
+        let state = self.state(id, parent.disabled);
+        self.match_rules(id, state, matched);
+        let cascade = Cascade {
+            rules: matched,
+            style: self.declared[slot].as_deref().map(|d| &d.style),
+            state,
         };
+        let (boxed, mut inherited) =
+            cascade.resolve(parent, parent_box);
 
         let before = &self.inherited[slot];
         let passes_on = if *before == inherited {

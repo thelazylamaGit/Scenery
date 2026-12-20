@@ -2,18 +2,19 @@
 //! styled with.
 
 use std::mem;
-use std::sync::Arc;
 
+#[cfg(feature = "parse")]
+use super::parse::{Css, Failure, signed};
 use super::resolve::{Inherits, Picked, Resolving};
+use super::sheet::State;
 use super::value::{
-    ColorValue, Extent, FontStyle, FontVariantNumeric, IntoSides,
-    IntoValue, Length, Specified, Value, Var, VarValue,
+    ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
+    IntoSides, IntoValue, Length, Specified, Value, Var, VarValue,
 };
 use super::{
     Align, BoxStyle, Display, FlexDirection, FlexWrap, Justify,
     Overflow, PointerEvents, TextAlign, TextStyle, WhiteSpace,
 };
-use crate::flags::Flags;
 
 /// Writes one property's value where it goes: into the box style, or a
 /// copy of the parent's text style made once a property needs it.
@@ -46,8 +47,9 @@ macro_rules! properties {
             => $group:ident $($path:ident).+;
     )+) => {
         /// A property set to a value.
+        #[doc(hidden)]
         #[derive(Clone, Debug, PartialEq)]
-        pub(crate) enum Declaration {
+        pub enum Declaration {
             $($variant(Value<$ty>),)+
             /// A custom property.
             Var(Var, VarValue),
@@ -62,6 +64,45 @@ macro_rules! properties {
                     Self::Var(..) => {}
                 }
             }
+        }
+
+        #[cfg(feature = "parse")]
+        impl Declaration {
+            /// The name of its variant, for the Rust a macro writes.
+            pub(crate) fn variant(&self) -> &'static str {
+                match self {
+                    $(Self::$variant(_) => stringify!($variant),)+
+                    Self::Var(..) => "Var",
+                }
+            }
+
+            /// Writes the Rust that makes its value.
+            pub(crate) fn write_value(&self, out: &mut String) {
+                match self {
+                    $(Self::$variant(value) => value.write(out),)+
+                    Self::Var(_, value) => value.write(out),
+                }
+            }
+        }
+
+        /// Whether the table has a property CSS calls `name`.
+        #[cfg(feature = "parse")]
+        pub(crate) fn is_property(name: &str) -> bool {
+            false $(|| is_method(name, stringify!($method)))+
+        }
+
+        /// Reads the value of the property CSS calls `name`, which the
+        /// table must have.
+        #[cfg(feature = "parse")]
+        pub(crate) fn parse_property<'i>(
+            name: &str,
+            input: &mut cssparser::Parser<'i, '_>,
+        ) -> Result<Declaration, Failure<'i>> {
+            $(if is_method(name, stringify!($method)) {
+                let value = signed::<Value<$ty>>(name, input);
+                return value.map(Declaration::$variant);
+            })+
+            unreachable!("`{name}` is checked before its value is read")
         }
 
         /// Anything with a [`Style`]: the style itself, and the builders.
@@ -147,13 +188,13 @@ macro_rules! properties {
             /// Styles it, with `change`, while a pointer is over it or
             /// something in it: `:hover`.
             fn hover(self, change: impl FnOnce(Style) -> Style) -> Self {
-                self.when(Flags::HOVER, change)
+                self.when(State::HOVER, change)
             }
 
             /// Styles it while it, or something in it, is pressed:
             /// `:active`.
             fn active(self, change: impl FnOnce(Style) -> Style) -> Self {
-                self.when(Flags::ACTIVE, change)
+                self.when(State::ACTIVE, change)
             }
 
             /// Styles it while it has focus that should show:
@@ -162,23 +203,23 @@ macro_rules! properties {
                 self,
                 change: impl FnOnce(Style) -> Style,
             ) -> Self {
-                self.when(Flags::FOCUS_VISIBLE, change)
+                self.when(State::FOCUS_VISIBLE, change)
             }
 
             /// Styles it while it, or something it is in, is disabled:
             /// `:disabled`. To disable it, use the builders'
-            /// [`set_disabled`](crate::Div::set_disabled).
+            /// `set_disabled`.
             fn disabled(
                 self,
                 change: impl FnOnce(Style) -> Style,
             ) -> Self {
-                self.when(Flags::DISABLED, change)
+                self.when(State::DISABLED, change)
             }
 
             #[doc(hidden)]
             fn when(
                 mut self,
-                state: Flags,
+                state: State,
                 change: impl FnOnce(Style) -> Style,
             ) -> Self {
                 let added = change(Style::new());
@@ -277,7 +318,7 @@ properties! {
     /// The colour of text in it.
     color Color: ColorValue => text color;
     /// The font family of text in it.
-    font_family FontFamily: Arc<str> => text font_family;
+    font_family FontFamily: FontFamily => text font_family;
     /// The font size of text in it.
     font_size FontSize: Length => text font_size;
     /// The weight of text in it, 1 to 1000: 400 is normal, 700 bold.
@@ -297,6 +338,14 @@ properties! {
     white_space WhiteSpace: WhiteSpace => text white_space;
 }
 
+/// Whether `css`, a property's name in CSS, is that of the method `rust`.
+#[cfg(feature = "parse")]
+fn is_method(css: &str, rust: &str) -> bool {
+    let dashed =
+        rust.bytes().map(|b| if b == b'_' { b'-' } else { b });
+    css.bytes().eq(dashed)
+}
+
 impl Declaration {
     /// Whether this and `other` set the same property.
     fn same_property(&self, other: &Self) -> bool {
@@ -307,14 +356,6 @@ impl Declaration {
     }
 }
 
-/// The states a style can depend on.
-pub(crate) const STATES: Flags = Flags::from_bits(
-    Flags::HOVER.bits()
-        | Flags::ACTIVE.bits()
-        | Flags::FOCUS_VISIBLE.bits()
-        | Flags::DISABLED.bits(),
-);
-
 /// What a node is styled with: CSS properties set to values, some only
 /// in a [state](Styled::hover), and custom properties for what is in it.
 ///
@@ -322,8 +363,7 @@ pub(crate) const STATES: Flags = Flags::from_bits(
 /// value to use on several nodes:
 ///
 /// ```
-/// use scenery_ui::style::{Style, Styled, px, var};
-/// use scenery_ui::div;
+/// use scenery_ui_style::{Style, Styled, px, var};
 ///
 /// fn chip() -> Style {
 ///     Style::new()
@@ -333,16 +373,16 @@ pub(crate) const STATES: Flags = Flags::from_bits(
 ///         .hover(|s| s.background(var("surface-hover")))
 /// }
 ///
-/// let wide = div().style(chip()).width(px(120.0));
+/// let wide = chip().width(px(120.0));
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[must_use]
 pub struct Style {
     /// Each with the states it needs, those needing fewer first: CSS's
     /// order, where `:hover` is more specific than nothing.
-    declarations: Vec<(Flags, Declaration)>,
+    declarations: Vec<(State, Declaration)>,
     /// Every state some declaration needs.
-    states: Flags,
+    states: State,
 }
 
 impl Styled for Style {
@@ -359,36 +399,41 @@ impl Style {
 
     /// Every state some declaration needs: a node restyles when it
     /// gains or loses one.
-    pub(crate) fn states(&self) -> Flags {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn states(&self) -> State {
         self.states
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
         self.declarations.is_empty()
     }
 
     /// Adds all `other` sets, over what this does.
-    pub(crate) fn merge(&mut self, other: Self) {
+    #[doc(hidden)]
+    pub fn merge(&mut self, other: Self) {
         if self.is_empty() {
             *self = other;
         } else {
-            self.merge_when(Flags::NONE, other);
+            self.merge_when(State::NONE, other);
         }
     }
 
-    fn merge_when(&mut self, state: Flags, other: Self) {
+    fn merge_when(&mut self, state: State, other: Self) {
         for (needs, declaration) in other.declarations {
             self.insert(state | needs, declaration);
         }
     }
 
-    fn declare(&mut self, declaration: Declaration) {
-        self.insert(Flags::NONE, declaration);
+    pub(crate) fn declare(&mut self, declaration: Declaration) {
+        self.insert(State::NONE, declaration);
     }
 
     /// Adds `declaration` after those needing no more states, in place of
     /// the same property's in the same states.
-    fn insert(&mut self, needs: Flags, declaration: Declaration) {
+    fn insert(&mut self, needs: State, declaration: Declaration) {
         if let Some(at) =
             self.declarations.iter().position(|(n, d)| {
                 *n == needs && d.same_property(&declaration)
@@ -407,7 +452,7 @@ impl Style {
     /// The declarations that hold in `state`, each over those before.
     pub(super) fn holding(
         &self,
-        state: Flags,
+        state: State,
     ) -> impl Iterator<Item = &Declaration> {
         self.declarations
             .iter()

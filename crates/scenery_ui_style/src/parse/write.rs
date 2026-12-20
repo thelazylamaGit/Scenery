@@ -1,0 +1,205 @@
+//! Writing a stylesheet as Rust: a constant for each class, and the
+//! sheet they are from.
+
+use std::collections::HashMap;
+
+use super::value::{Css, put};
+use super::{ParsedCompound, ParsedRule, ParsedSheet};
+use crate::sheet::{Media, State};
+
+/// The name of every sheet's own static.
+const SHEET: &str = "STYLESHEET";
+
+/// What is filed under one class while writing.
+#[derive(Default)]
+struct Filed {
+    rules: Vec<u16>,
+    states: State,
+    nested: bool,
+    media: bool,
+    inside: Vec<u16>,
+    inside_states: State,
+}
+
+impl Filed {
+    /// Files rule `index` here.
+    fn add(&mut self, index: u16, rule: &ParsedRule) {
+        self.rules.push(index);
+        self.states |= rule.selector.subject.state;
+        self.nested |= !rule.selector.around.is_empty();
+        self.media |= rule.media != Media::ALL;
+    }
+
+    fn write(&self, name: &str, out: &mut String) {
+        let Self {
+            rules,
+            states,
+            nested,
+            media,
+            inside,
+            inside_states,
+        } = self;
+        put!(
+            out,
+            "ClassInfo {{ name: {name:?}, rules: &{rules:?}, \
+             states: State::from_bits({}), nested: {nested}, \
+             media: {media}, inside: &{inside:?}, \
+             inside_states: State::from_bits({}) }}",
+            states.bits(),
+            inside_states.bits(),
+        );
+    }
+}
+
+impl ParsedSheet {
+    /// The items to put in the module that includes this sheet.
+    ///
+    /// They name what they use through `__scenery_ui`, which the macro
+    /// replaces with the path to it.
+    ///
+    /// # Errors
+    ///
+    /// If two classes would have the same constant.
+    pub fn write(&self) -> Result<String, String> {
+        let mut out = String::new();
+        let mut names = HashMap::from([(String::from(SHEET), None)]);
+        for (index, class) in self.classes.iter().enumerate() {
+            let name = constant(&class.name);
+            let css_name = class.name.as_str();
+            let before = names.insert(name.clone(), Some(css_name));
+            if let Some(before) = before {
+                return Err(match before {
+                    Some(before) => format!(
+                        "`.{before}` and `.{css_name}` would both be \
+                         `{name}` in Rust"
+                    ),
+                    None => format!(
+                        "`.{css_name}` would be `{name}` in Rust, \
+                         which is the stylesheet itself"
+                    ),
+                });
+            }
+            let docs = format!("```css\n{}```", class.css);
+            put!(
+                out,
+                "#[doc = {docs:?}] pub const {name}: \
+                 __scenery_ui::Class = \
+                 __scenery_ui::Class::new(&{SHEET}, {index}); "
+            );
+        }
+        self.write_sheet(&mut out);
+        Ok(out)
+    }
+
+    fn write_sheet(&self, out: &mut String) {
+        let mut root = Filed::default();
+        let mut filed: Vec<Filed> =
+            self.classes.iter().map(|_| Filed::default()).collect();
+        for (index, rule) in (0..).zip(&self.rules) {
+            let selector = &rule.selector;
+            let Some(&under) = selector.subject.classes.last() else {
+                root.add(index, rule);
+                continue;
+            };
+            filed[usize::from(under)].add(index, rule);
+            for (_, part) in &selector.around {
+                for &class in &part.classes {
+                    let around = &mut filed[usize::from(class)];
+                    around.inside_states |= part.state;
+                    if !around.inside.contains(&under) {
+                        around.inside.push(under);
+                    }
+                }
+            }
+        }
+
+        put!(
+            out,
+            "#[doc = \"The stylesheet these classes are from.\"] \
+             pub static {SHEET}: \
+             __scenery_ui::Stylesheet = {{ \
+             use __scenery_ui::*; \
+             Stylesheet::new(&["
+        );
+        for (class, filed) in self.classes.iter().zip(&filed) {
+            filed.write(&class.name, out);
+            out.push(',');
+        }
+        out.push_str("], &[");
+        for rule in &self.rules {
+            rule.write(out);
+            out.push(',');
+        }
+        out.push_str("], ");
+        root.write("", out);
+        out.push_str(") };");
+    }
+}
+
+impl ParsedRule {
+    /// How many classes and states its selector names.
+    fn specificity(&self) -> usize {
+        let around =
+            self.selector.around.iter().map(|(_, part)| part);
+        around
+            .chain([&self.selector.subject])
+            .map(|part| {
+                part.classes.len()
+                    + part.state.bits().count_ones() as usize
+            })
+            .sum()
+    }
+
+    fn write(&self, out: &mut String) {
+        out.push_str("Rule { subject: ");
+        self.selector.subject.write(out);
+        out.push_str(", around: &[");
+        for (relation, part) in &self.selector.around {
+            put!(out, "(Relation::{relation:?}, ");
+            part.write(out);
+            out.push_str("),");
+        }
+        let specificity =
+            u8::try_from(self.specificity()).unwrap_or(u8::MAX);
+        put!(out, "], specificity: {specificity}, media: ");
+        if self.media == Media::ALL {
+            out.push_str("Media::ALL");
+        } else {
+            out.push_str("Media { min_width: ");
+            self.media.min_width.write(out);
+            out.push_str(", max_width: ");
+            self.media.max_width.write(out);
+            out.push_str(" }");
+        }
+        out.push_str(", declarations: &[");
+        for declaration in &self.declarations {
+            declaration.write(out);
+            out.push(',');
+        }
+        out.push_str("] }");
+    }
+}
+
+impl ParsedCompound {
+    fn write(&self, out: &mut String) {
+        put!(
+            out,
+            "Compound {{ classes: &{:?}, state: State::from_bits({}) }}",
+            self.classes,
+            self.state.bits(),
+        );
+    }
+}
+
+/// The constant for the class `name`: `PLAY_BUTTON` for `play-button`.
+fn constant(name: &str) -> String {
+    let mut constant: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    constant.make_ascii_uppercase();
+    if constant.starts_with(char::is_numeric) {
+        constant.insert(0, '_');
+    }
+    constant
+}

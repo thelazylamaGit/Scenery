@@ -1,0 +1,36 @@
+/* Included by stylesheet.rs, as a program would include its own. */
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.item {
+    height: 10px;
+    background: var(--item, #ff0000);
+}
+
+.item:first-child,
+.item:last-child {
+    border-radius: 4px;
+}
+
+.list > .item.selected {
+    background: blue;
+}
+
+/* Shown while the pointer is over its item. */
+.item .delete {
+    width: 5px;
+    height: 5px;
+}
+
+.item:hover .delete {
+    background: white;
+}
+
+@media (max-width: 300px) {
+    .delete {
+        display: none;
+    }
+}

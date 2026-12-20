@@ -4216,7 +4216,28 @@ dependencies = [
  "scenery_render",
  "scenery_render_vello_cpu",
  "scenery_text",
+ "scenery_ui_macros",
+ "scenery_ui_style",
  "ui-events",
+]
+
+[[package]]
+name = "scenery_ui_macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "scenery_ui_style",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "scenery_ui_style"
+version = "0.1.0"
+dependencies = [
+ "cssparser",
+ "kurbo",
+ "peniko",
 ]
 
 [[package]]

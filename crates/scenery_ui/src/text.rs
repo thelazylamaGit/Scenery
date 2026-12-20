@@ -212,7 +212,7 @@ pub(crate) enum Width {
 /// `style` as scenery_text lays it out, on one line.
 fn layout_style(style: &TextStyle) -> LayoutStyle {
     LayoutStyle {
-        family: Arc::clone(&style.font_family),
+        family: style.font_family.clone().into(),
         size: style.font_size,
         weight: style.font_weight.into(),
         style: if style.italic {

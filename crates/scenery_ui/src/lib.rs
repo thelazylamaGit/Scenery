@@ -20,11 +20,12 @@
 //! ```
 //!
 //! Nodes are styled with CSS's properties ([`style`]), on the builders or
-//! as values shared between nodes, with states such as hover, variables
-//! and inheritance.
+//! as values shared between nodes, or by stylesheets compiled in
+//! ([`include_css!`]), with states such as hover, variables and
+//! inheritance.
 //!
-//! [`Ui::frame`] resolves styles, lays the trees out (through cephal), places nodes in
-//! their windows and records what changed nodes draw, each node keeping
+//! [`Ui::frame`] resolves styles, lays the trees out (through cephal),
+//! places nodes in their windows and records what changed nodes draw, each node keeping
 //! its recording until it changes; [`Ui::paint`] then draws a window into
 //! any `scenery_render` sink, and [`Ui::damage`] says what changed.
 //!
@@ -35,10 +36,11 @@
 //! [defer](EventCx::defer) changes to it until after.
 //!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
-//! sets out; stylesheets and reactivity come next.
+//! sets out; reactivity comes next.
 #![warn(missing_docs)]
 
 pub mod arena;
+mod css;
 mod element;
 mod event;
 mod flags;
@@ -46,7 +48,32 @@ pub mod harness;
 mod layout;
 mod node;
 mod paint;
-pub mod style;
+/// What nodes look like and how they are laid out: CSS's properties, set
+/// in Rust or by stylesheets.
+///
+/// A [`Style`](style::Style) sets properties, with
+/// [`Styled`](style::Styled)'s methods (CSS's names) or
+/// [`Tailwind`](style::Tailwind)'s (short ones for common settings), on
+/// the builders or as a value of its own. Values can be variables
+/// ([`var`](style::var)), set on any node for all in it, which is how
+/// themes work. Stylesheets say the same in CSS:
+/// [`include_css!`] and [`css!`].
+///
+/// Each [frame](Ui::frame) resolves the styles that changed into computed
+/// values: a [`BoxStyle`](style::BoxStyle) for every node, and a
+/// [`TextStyle`](style::TextStyle), which nodes inherit.
+pub mod style {
+    #[doc(inline)]
+    pub use scenery_ui_style::{
+        Align, BoxStyle, Class, ColorValue, Dimension, Display,
+        Edges, Extent, FlexDirection, FlexWrap, FontFamily,
+        FontStyle, FontVariantNumeric, IntoSides, IntoValue, Justify,
+        Keyword, Length, Overflow, PointerEvents, Style, Styled,
+        Stylesheet, Tailwind, TextAlign, TextStyle, Value, Var,
+        VarValue, WhiteSpace, auto, current_color, em, pct, px, rem,
+        var,
+    };
+}
 mod style_store;
 mod text;
 mod ui;
@@ -66,4 +93,12 @@ pub use paint::{Damage, SurfaceSlot};
 pub use ui::{TreeError, Ui, WindowId};
 /// The crate whose pointer and keyboard events [`Input`] carries.
 pub use ui_events;
+/// What the macros write refers to. Nothing here is for programs to use.
+#[doc(hidden)]
+pub mod __private {
+    pub use peniko::Color;
+    pub use scenery_ui_macros::{css, include_css};
+    pub use scenery_ui_style::*;
+}
+
 pub use widget::{Available, MeasureCx, PaintCx, Space, Widget};

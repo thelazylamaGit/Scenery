@@ -328,7 +328,8 @@ the typed `Style`:
 - **Anything unsupported is reported,** naming the property or selector,
   rather than silently ignored: a compile error for stylesheets parsed at
   build time, a warning for those loaded at run time.
-- **Including one:** `include_css!("controls.css")` parses the file at
+- **Including one:** `include_css!("controls.css")`, or `css!(r"..")`
+  for CSS in the Rust file, parses the file at
   compile time and generates the typed styles as Rust code, so release
   binaries contain no parser and no CSS text and do no parsing at
   startup.
@@ -1093,8 +1094,9 @@ frames.
 
 Built 2026-12-20: the property table, `Style` and its builder methods,
 states, inheritance and variables, and layout stored apart from paint.
-Still to come: stylesheets (classes, [selectors](#selectors), `@media`,
-`include_css!`, hot reload), and the properties that need new painting or
+Then stylesheets: `include_css!` and `css!`, classes,
+[selectors](#selectors) and `@media` ([below](#stylesheets-as-built)).
+Still to come: hot reload, and the properties that need new painting or
 layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
 `cursor`, `text-overflow`).
 
@@ -1120,11 +1122,76 @@ layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
   HTML can share the name, one Rust builder can't. Floem names them the
   same way.
 - **Borders** are the text's colour unless set, as in CSS.
-- **A variable** holds a colour, a length or a number. One that isn't set,
-  or holds the wrong type, leaves the property unset.
+- **A variable** holds a colour, a length, a number or what another
+  variable does. One that isn't set, or holds the wrong type, leaves the
+  property unset.
 
-`cargo run -p scenery_ui --example transport` draws the editor's bar with
-it, in both themes.
+`cargo run -p scenery_ui --example transport` draws the editor's bar from
+a stylesheet, in both themes. It was first written with Rust styles; the
+two images are the same to the byte.
+
+#### Stylesheets as built
+
+```rust
+mod styles {
+    scenery_ui::include_css!("controls.css");
+}
+
+div().class(styles::BUTTON).class(on.then_some(styles::SELECTED))
+```
+
+- **Three crates,** so that a macro and the UI share one table of
+  properties: `scenery_ui_style` (properties, values, resolving, and
+  behind its `parse` feature, reading CSS), `scenery_ui_macros` (the
+  macros; the only user of `parse`) and `scenery_ui`. Programs name only
+  the last, and hold no parser.
+- **A row of the table is enough** for a property to be read from CSS:
+  its method's name gives its CSS name, and its type reads its value.
+  Only shorthands (`padding`, `border`, `flex`) are written by hand.
+- **The macros write statics,** with rules already filed by class and the
+  classes each is asked for around, so nothing is set up when a program
+  starts. `cssparser` finds tokens, blocks and declarations; the rest of
+  the reading is ours.
+- **Every mistake is an error at compile time,** all at once, each with
+  its file, line and column. Two classes that would be one constant
+  (`.a-b` and `.a_b`) are one too. Rust's unused warnings don't reach
+  what a macro from another crate writes, so a class nothing uses isn't
+  reported.
+- **`.class(..)` takes anything that iterates over classes:** one, an
+  array, or an `Option`. `Ui::set_class` gives or takes one away later.
+- **A class belongs to its sheet,** as in CSS modules: two files' `.row`
+  are different. Sheets have no order of their own, so between two, the
+  one whose class the node was given later wins.
+- **`:root` rules apply once the sheet is added** with
+  `Ui::add_stylesheet`; classes need no adding. A theme is a class on the
+  root that sets the variables again.
+- **Restyling** (`ui/cascade.rs`): a class or state that changes marks the
+  node if its own rules ask about it, and those in it only if some rule
+  asks for that class around them. `:first-child` and `:last-child` mark
+  the children that were or became so, and a new width the nodes with an
+  `@media` whose answer changed.
+- **In an editor,** rust-analyzer (0.3.3154) can't tell a macro which file
+  it is in, so there `include_css!` looks through the package for the
+  Rust file naming the stylesheet. It can't choose between two folders
+  whose Rust files name the same path, and says so; the compiler always
+  knows. On Windows it also keeps the macros' DLL open, so after a change
+  to `scenery_ui_style` or `scenery_ui_macros` Cargo can't write the new
+  one while they share a target folder; `rust-analyzer.cargo.targetDir`
+  set to `true` gives the editor its own.
+- **Left out so far,** each an error: rules inside rules, `!important`,
+  `calc()`, percentages outside sizes, lists of font families and
+  `border` on one side (`border-bottom-width` works).
+
+Instructions, on the benchmarks' 503 nodes (2026-12-20):
+
+| Case | Styled in Rust | By classes |
+| --- | --- | --- |
+| Build and first frame | 31,563,656 | 31,585,326 |
+| The pointer onto a row whose rule colours a swatch in it, and the frame | | 35,733 |
+
+The rest moved little from before stylesheets: an idle frame is 1,146 (it
+was 1,134), a colour 19,177 (19,974), the pointer to a sibling 12,326
+(11,876).
 
 ## Decisions fixed now
 

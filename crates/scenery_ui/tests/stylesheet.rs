@@ -1,0 +1,253 @@
+//! Stylesheets through the public API: what each selector picks, what
+//! wins, and which nodes a change styles again.
+
+use kurbo::Size;
+use peniko::Color;
+use scenery_ui::harness::Harness;
+use scenery_ui::style::{Class, Display, Styled, px};
+use scenery_ui::{Div, Flags, NodeId, div};
+
+mod list {
+    scenery_ui::include_css!("list.css");
+}
+
+mod order {
+    scenery_ui::css!(
+        "
+        .a { background: red; }
+        .b { background: blue; }
+        .a.b:hover { background: white; }
+        .a { width: 1px; }
+        .a { width: 2px; }
+        "
+    );
+}
+
+mod theme {
+    scenery_ui::css!(
+        "
+        :root { --card: red; --line: var(--card); }
+        .light { --card: white; }
+        .card { background: var(--card); color: var(--line); }
+        "
+    );
+}
+
+/// Another sheet with a class of the same name.
+mod other {
+    scenery_ui::css!(".a { background: black; }");
+}
+
+const RED: Color = Color::from_rgb8(255, 0, 0);
+const BLUE: Color = Color::from_rgb8(0, 0, 255);
+
+fn child(h: &Harness, of: NodeId, at: usize) -> NodeId {
+    h.ui().children(of).nth(at).expect("it has that many")
+}
+
+fn background(h: &Harness, id: NodeId) -> Option<Color> {
+    h.ui().style(id).expect("a live node").background
+}
+
+fn radius(h: &Harness, id: NodeId) -> f64 {
+    let style = h.ui().style(id).expect("a live node");
+    style.border_radius.top_left
+}
+
+fn restyles(h: &Harness, id: NodeId) -> bool {
+    h.ui()
+        .flags(id)
+        .expect("a live node")
+        .contains(Flags::STYLE)
+}
+
+fn item() -> Div {
+    div().class(list::ITEM).child(div().class(list::DELETE))
+}
+
+/// A list of `count` items, after its first frame.
+fn items(count: usize) -> (Harness, NodeId) {
+    let mut h = Harness::new();
+    let items = (0..count).map(|_| item());
+    let list = h.mount(div().class(list::LIST).children(items));
+    h.frame();
+    (h, list)
+}
+
+#[test]
+fn a_class_is_its_rules() {
+    let (h, list) = items(2);
+    assert_eq!(h.ui().style(list).unwrap().display, Display::Flex);
+    assert_eq!(h.rect(child(&h, list, 1)).y0, 11.0);
+    assert_eq!(background(&h, child(&h, list, 0)), Some(RED));
+    assert_eq!(format!("{:?}", list::DELETE), ".delete");
+}
+
+#[test]
+fn a_class_given_later_restyles_only_its_node() {
+    let (mut h, list) = items(3);
+    let (a, b) = (child(&h, list, 0), child(&h, list, 1));
+    assert!(h.ui_mut().set_class(b, list::SELECTED, true));
+    assert!(restyles(&h, b) && !restyles(&h, a));
+    h.frame();
+    assert_eq!(background(&h, b), Some(BLUE));
+    h.ui_mut().set_class(b, list::SELECTED, false);
+    h.frame();
+    assert_eq!(background(&h, b), Some(RED));
+}
+
+#[test]
+fn a_child_selector_looks_no_further() {
+    let mut h = Harness::new();
+    let selected = || item().class(list::SELECTED);
+    let list = h.mount(
+        div()
+            .class(list::LIST)
+            .child(selected())
+            .child(div().child(selected())),
+    );
+    h.frame();
+    let deeper = child(&h, child(&h, list, 1), 0);
+    assert_eq!(background(&h, child(&h, list, 0)), Some(BLUE));
+    assert_eq!(background(&h, deeper), Some(RED));
+}
+
+#[test]
+fn hovering_a_node_restyles_what_a_rule_names_in_it() {
+    let (mut h, list) = items(2);
+    let (a, b) = (child(&h, list, 0), child(&h, list, 1));
+    let (delete_a, delete_b) = (child(&h, a, 0), child(&h, b, 0));
+    h.move_to((50.0, 5.0));
+    assert!(restyles(&h, delete_a));
+    assert!(!restyles(&h, a), "it has no `:hover` rule of its own");
+    assert!(!restyles(&h, delete_b));
+    h.frame();
+    assert_eq!(background(&h, delete_a), Some(Color::WHITE));
+    assert_eq!(background(&h, delete_b), None);
+    h.move_to((50.0, 16.0));
+    h.frame();
+    assert_eq!(background(&h, delete_a), None);
+    assert_eq!(background(&h, delete_b), Some(Color::WHITE));
+}
+
+#[test]
+fn first_and_last_follow_the_children() {
+    let (mut h, list) = items(3);
+    let nodes: Vec<_> = h.ui().children(list).collect();
+    let [a, b, c] = nodes[..] else {
+        panic!("three items");
+    };
+    let rounded = |h: &Harness| {
+        [a, b, c].map(|id| h.ui().contains(id) && radius(h, id) > 0.0)
+    };
+    assert_eq!(rounded(&h), [true, false, true]);
+
+    let d = h.ui_mut().mount(list, item()).unwrap();
+    assert!(!restyles(&h, a) && !restyles(&h, b));
+    h.frame();
+    assert_eq!(rounded(&h), [true, false, false]);
+    assert_eq!(radius(&h, d), 4.0);
+
+    h.ui_mut().insert_before(a, d).unwrap();
+    h.frame();
+    assert_eq!(rounded(&h), [false, false, true]);
+
+    h.ui_mut().remove(d).unwrap();
+    h.ui_mut().remove(c).unwrap();
+    h.frame();
+    assert_eq!(rounded(&h), [true, true, false]);
+}
+
+#[test]
+fn the_more_specific_wins_then_the_later() {
+    let mut h = Harness::new();
+    let both = h.mount(
+        div()
+            .class([order::B, order::A])
+            .height(px(10.0))
+            .min_width(px(10.0)),
+    );
+    h.frame();
+    assert_eq!(
+        background(&h, both),
+        Some(BLUE),
+        "later in the sheet"
+    );
+    let width = h.ui().style(both).unwrap().width;
+    assert_eq!(width, scenery_ui::style::Dimension::Px(2.0));
+    h.move_to((5.0, 5.0));
+    h.frame();
+    assert_eq!(background(&h, both), Some(Color::WHITE));
+    h.ui_mut().set_style(both, |s| s.background(RED));
+    h.frame();
+    assert_eq!(
+        background(&h, both),
+        Some(RED),
+        "Rust beats any rule"
+    );
+}
+
+#[test]
+fn between_sheets_the_class_given_later_wins() {
+    let mut h = Harness::new();
+    let of = |classes: [Class; 2]| div().class(classes);
+    let ab = h.mount(of([order::A, other::A]));
+    let ba = h.mount(of([other::A, order::A]));
+    h.frame();
+    assert_ne!(order::A, other::A);
+    assert_eq!(background(&h, ab), Some(Color::BLACK));
+    assert_eq!(background(&h, ba), Some(RED));
+}
+
+#[test]
+fn a_theme_is_the_roots_rules_and_a_class() {
+    let mut h = Harness::new();
+    let card = h.mount(div().class(theme::CARD));
+    h.frame();
+    assert_eq!(background(&h, card), None, "not added yet");
+    h.ui_mut().add_stylesheet(&theme::STYLESHEET);
+    h.frame();
+    assert_eq!(background(&h, card), Some(RED));
+    assert_eq!(h.ui().text_style(card).unwrap().color, RED);
+    let root = h.root();
+    h.ui_mut().set_class(root, theme::LIGHT, true);
+    h.frame();
+    assert_eq!(background(&h, card), Some(Color::WHITE));
+}
+
+#[test]
+fn media_follows_the_windows_width() {
+    let (mut h, list) = items(1);
+    let delete = child(&h, child(&h, list, 0), 0);
+    let display = |h: &Harness| h.ui().style(delete).unwrap().display;
+    assert_eq!(display(&h), Display::Block);
+    h.resize(Size::new(400.0, 300.0));
+    assert!(!restyles(&h, delete), "the same rules hold");
+    h.frame();
+    h.resize(Size::new(300.0, 300.0));
+    h.frame();
+    assert_eq!(display(&h), Display::None);
+    h.resize(Size::new(301.0, 300.0));
+    h.frame();
+    assert_eq!(display(&h), Display::Block);
+}
+
+#[test]
+fn moving_a_node_changes_what_it_is_in() {
+    let (mut h, list) = items(1);
+    let outside = h.mount(
+        div().child(div().child(item().class(list::SELECTED))),
+    );
+    h.frame();
+    let moved = child(&h, outside, 0);
+    let selected = child(&h, moved, 0);
+    assert_eq!(background(&h, selected), Some(RED));
+    h.ui_mut().append(list, selected).unwrap();
+    h.frame();
+    assert_eq!(background(&h, selected), Some(BLUE));
+    let delete = child(&h, selected, 0);
+    h.ui_mut().append(moved, delete).unwrap();
+    h.frame();
+    let width = h.ui().style(delete).unwrap().width;
+    assert_eq!(width, scenery_ui::style::Dimension::Auto);
+}

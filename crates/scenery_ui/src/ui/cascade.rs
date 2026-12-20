@@ -1,0 +1,397 @@
+//! Which rules of which stylesheets a node matches, and what to restyle
+//! when that may have changed.
+//!
+//! Each class knows the rules filed under it and which classes' rules ask
+//! for it on a node around them, so a node looks at few rules, and a
+//! change reaches only nodes some rule connects to it.
+
+use scenery_ui_style::{Compound, Media, Relation, Rule, State};
+
+use super::{NodeId, Ui, WindowId};
+use crate::flags::Flags;
+use crate::style::{Class, Style, Stylesheet};
+
+/// What a node is styled with itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Declared {
+    pub(super) style: Style,
+    pub(super) classes: Vec<Class>,
+}
+
+impl Declared {
+    /// As a node keeps it: most have neither.
+    pub(super) fn boxed(
+        style: Style,
+        classes: Vec<Class>,
+    ) -> Option<Box<Self>> {
+        let styled = !style.is_empty() || !classes.is_empty();
+        styled.then(|| Box::new(Self { style, classes }))
+    }
+
+    /// Whether its style depends on any of `state` being so of it.
+    fn depends_on(&self, state: State) -> bool {
+        self.style.states().intersects(state)
+            || self
+                .classes
+                .iter()
+                .any(|c| c.info().states.intersects(state))
+    }
+}
+
+/// A rule a node matches, after its place in the cascade: the more
+/// specific later, then the later sheet's, then the later in the sheet.
+pub(super) type Matched = (u64, &'static Rule);
+
+/// The states in `flags`.
+fn state(flags: Flags) -> State {
+    [
+        (Flags::HOVER, State::HOVER),
+        (Flags::ACTIVE, State::ACTIVE),
+        (Flags::FOCUS_VISIBLE, State::FOCUS_VISIBLE),
+        (Flags::DISABLED, State::DISABLED),
+    ]
+    .into_iter()
+    .filter(|&(flag, _)| flags.contains(flag))
+    .fold(State::NONE, |all, (_, state)| all | state)
+}
+
+impl Ui {
+    /// Applies the `:root` rules of `sheet` to every window, as theme
+    /// tokens are set. Its classes need no adding.
+    ///
+    /// ```
+    /// use scenery_ui::Ui;
+    ///
+    /// mod theme {
+    ///     scenery_ui::css!(
+    ///         ":root { --card: #16181d; } .light { --card: #f6f7f9; }"
+    ///     );
+    /// }
+    ///
+    /// let mut ui = Ui::new();
+    /// ui.add_stylesheet(&theme::STYLESHEET);
+    /// let window = ui.add_window();
+    /// // To switch themes, give the root a class.
+    /// ui.set_class(ui.content(window), theme::LIGHT, true);
+    /// ```
+    ///
+    /// Where two sheets' `:root` rules are as specific as each other, the
+    /// one added later wins. Adding a sheet again does nothing.
+    pub fn add_stylesheet(&mut self, sheet: &'static Stylesheet) {
+        if self.sheets.contains(&sheet) {
+            return;
+        }
+        self.sheets.push(sheet);
+        for root in self.roots() {
+            self.mark(root, Flags::STYLE);
+        }
+    }
+
+    /// Gives `id` the class, after those it has, or takes it away.
+    /// Returns whether `id` is live.
+    ///
+    /// Only `id`, and the nodes in it that some rule styles by this
+    /// class around them, are styled again.
+    pub fn set_class(
+        &mut self,
+        id: NodeId,
+        class: Class,
+        on: bool,
+    ) -> bool {
+        if !self.contains(id) {
+            return false;
+        }
+        if self.has_class(id, class) == on {
+            return true;
+        }
+        let declared =
+            self.declared[id.slot()].get_or_insert_default();
+        if on {
+            declared.classes.push(class);
+            self.uses_media |= class.info().media;
+        } else {
+            declared.classes.retain(|c| *c != class);
+        }
+        self.mark(id, Flags::STYLE);
+        self.restyle_inside(id, class);
+        true
+    }
+
+    /// Whether `id` is live and has the class.
+    #[must_use]
+    pub fn has_class(&self, id: NodeId, class: Class) -> bool {
+        self.classes(id).contains(&class)
+    }
+
+    /// The classes `id` has, in the order it was given them; none if it
+    /// was removed.
+    #[must_use]
+    pub fn classes(&self, id: NodeId) -> &[Class] {
+        if !self.contains(id) {
+            return &[];
+        }
+        self.classes_at(id.slot())
+    }
+
+    fn classes_at(&self, slot: usize) -> &[Class] {
+        match &self.declared[slot] {
+            Some(declared) => &declared.classes,
+            None => &[],
+        }
+    }
+
+    /// What CSS's pseudo-classes say of `id` in the style pass, when what
+    /// is around it is already resolved.
+    pub(super) fn state(&self, id: NodeId, disabled: bool) -> State {
+        let Some(node) = self.nodes.get(id.0) else {
+            return State::NONE;
+        };
+        let mut state = state(node.flags());
+        if disabled {
+            state |= State::DISABLED;
+        }
+        if node.is_root {
+            return state | State::ROOT;
+        }
+        if node.prev_sibling.is_none() {
+            state |= State::FIRST_CHILD;
+        }
+        if node.next_sibling.is_none() {
+            state |= State::LAST_CHILD;
+        }
+        state
+    }
+
+    /// Lists the rules `id` matches in `state`, each over those before.
+    pub(super) fn match_rules(
+        &self,
+        id: NodeId,
+        state: State,
+        matched: &mut Vec<Matched>,
+    ) {
+        matched.clear();
+        let classes = self.classes_at(id.slot());
+        let sheets: &[&Stylesheet] = if state.contains(State::ROOT) {
+            &self.sheets
+        } else {
+            &[]
+        };
+        if classes.is_empty() && sheets.is_empty() {
+            return;
+        }
+        for (order, sheet) in sheets.iter().enumerate() {
+            let rules = sheet.root().rules;
+            self.match_filed(id, state, sheet, rules, order, matched);
+        }
+        for class in classes {
+            let rules = class.info().rules;
+            if rules.is_empty() {
+                continue;
+            }
+            // Sheets have no order of their own. A node's are in the
+            // order it was given their classes, so what a widget is
+            // given last can change how it comes.
+            let sheet = class.sheet();
+            let order = sheets
+                .iter()
+                .position(|s| *s == sheet)
+                .or_else(|| {
+                    let first = classes
+                        .iter()
+                        .position(|c| c.sheet() == sheet);
+                    first.map(|at| sheets.len() + at)
+                });
+            let order = order.unwrap_or_default();
+            self.match_filed(id, state, sheet, rules, order, matched);
+        }
+        matched.sort_unstable_by_key(|&(place, _)| place);
+    }
+
+    /// Adds those of `rules`, of `sheet`, that `id` matches.
+    fn match_filed(
+        &self,
+        id: NodeId,
+        state: State,
+        sheet: &'static Stylesheet,
+        rules: &[u16],
+        order: usize,
+        matched: &mut Vec<Matched>,
+    ) {
+        for &index in rules {
+            let rule = &sheet.rules()[usize::from(index)];
+            if self.is(id, state, sheet, &rule.subject)
+                && rule.media.matches(self.width_around(id, rule))
+                && self.is_in(id, sheet, rule.around)
+            {
+                let place = (u64::from(rule.specificity) << 48)
+                    | ((order as u64) << 16)
+                    | u64::from(index);
+                matched.push((place, rule));
+            }
+        }
+    }
+
+    /// Whether `id`, in `state`, is what one part of a selector asks for.
+    fn is(
+        &self,
+        id: NodeId,
+        state: State,
+        sheet: &'static Stylesheet,
+        part: &Compound,
+    ) -> bool {
+        let classes = self.classes_at(id.slot());
+        state.contains(part.state)
+            && part.classes.iter().all(|&index| {
+                classes.contains(&Class::new(sheet, index))
+            })
+    }
+
+    /// Whether the nodes `id` is in are those a selector asks for.
+    fn is_in(
+        &self,
+        id: NodeId,
+        sheet: &'static Stylesheet,
+        around: &[(Relation, Compound)],
+    ) -> bool {
+        let Some(((relation, part), rest)) = around.split_first()
+        else {
+            return true;
+        };
+        let mut at = self.parent(id);
+        while let Some(outer) = at {
+            let disabled = self.inherited[outer.slot()].disabled;
+            let state = self.state(outer, disabled);
+            if self.is(outer, state, sheet, part)
+                && self.is_in(outer, sheet, rest)
+            {
+                return true;
+            }
+            if *relation == Relation::Child {
+                return false;
+            }
+            at = self.parent(outer);
+        }
+        false
+    }
+
+    /// The width of the window `id` is in, if `rule` asks about it.
+    fn width_around(&self, id: NodeId, rule: &Rule) -> f64 {
+        if rule.media == Media::ALL {
+            return 0.0;
+        }
+        let mut root = id;
+        while let Some(parent) = self.parent(root) {
+            root = parent;
+        }
+        self.windows
+            .iter()
+            .find(|w| w.content == root || w.overlay == root)
+            .map_or(0.0, |window| window.size.width)
+    }
+
+    // What to restyle.
+
+    /// Marks what `id`'s `flags` changing may restyle.
+    pub(super) fn states_changed(&self, id: NodeId, flags: Flags) {
+        self.state_changed(id, state(flags));
+    }
+
+    fn state_changed(&self, id: NodeId, state: State) {
+        let Some(declared) = &self.declared[id.slot()] else {
+            return;
+        };
+        if declared.depends_on(state) {
+            self.mark(id, Flags::STYLE);
+        }
+        for class in &declared.classes {
+            if class.info().inside_states.intersects(state) {
+                self.restyle_inside(id, *class);
+            }
+        }
+    }
+
+    /// Marks the nodes in `id` with a rule that asks for `class` around
+    /// them.
+    fn restyle_inside(&self, id: NodeId, class: Class) {
+        let inside = class.info().inside;
+        if inside.is_empty() {
+            return;
+        }
+        self.restyle_classed(id, |c| {
+            c.sheet() == class.sheet() && inside.contains(&c.index())
+        });
+    }
+
+    /// Marks `id` and the nodes in it that have a class `affected` picks.
+    fn restyle_classed(
+        &self,
+        id: NodeId,
+        affected: impl Fn(Class) -> bool,
+    ) {
+        for node in self.descendants(id) {
+            let classes = self.classes_at(node.slot());
+            if classes.iter().any(|&class| affected(class)) {
+                self.mark(node, Flags::STYLE);
+            }
+        }
+    }
+
+    /// Marks what `id` being in another node or window may restyle.
+    pub(super) fn surroundings_changed(&self, id: NodeId) {
+        self.restyle_classed(id, |class| {
+            let info = class.info();
+            info.nested || info.media
+        });
+    }
+
+    /// Marks what `window` going from one width to another restyles.
+    pub(super) fn width_changed(
+        &self,
+        window: WindowId,
+        before: f64,
+        after: f64,
+    ) {
+        if !self.uses_media || before == after {
+            return;
+        }
+        for root in [self.content(window), self.overlay(window)] {
+            self.restyle_classed(root, |class| {
+                let rules = class.sheet().rules();
+                let info = class.info();
+                info.media
+                    && info.rules.iter().any(|&index| {
+                        let media = rules[usize::from(index)].media;
+                        media.matches(before) != media.matches(after)
+                    })
+            });
+        }
+    }
+
+    /// `parent`'s first and last children, to see later
+    /// [whether they changed](Self::ends_changed).
+    pub(super) fn ends(&self, parent: NodeId) -> [Option<NodeId>; 2] {
+        self.nodes
+            .get(parent.0)
+            .map_or([None; 2], |n| [n.first_child, n.last_child])
+    }
+
+    /// Marks what the children that were or became `parent`'s first and
+    /// last being so restyles, if they aren't those in `before`.
+    pub(super) fn ends_changed(
+        &self,
+        parent: NodeId,
+        before: [Option<NodeId>; 2],
+    ) {
+        let after = self.ends(parent);
+        let states = [State::FIRST_CHILD, State::LAST_CHILD];
+        for ((before, after), state) in
+            before.into_iter().zip(after).zip(states)
+        {
+            if before != after {
+                for id in [before, after].into_iter().flatten() {
+                    self.state_changed(id, state);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,313 @@
+//! Reading declarations: a property, or a shorthand for several.
+
+use cssparser::Parser;
+
+use super::value::{Css, put, variable};
+use super::{Failure, fail};
+use crate::property::{Declaration, is_property, parse_property};
+use crate::{ColorValue, Extent, Length, Value, VarValue};
+
+/// The names CSS has that the table of properties doesn't: shorthands
+/// for several, and `background-color`, all `background` takes here.
+const SHORTHANDS: [&str; 12] = [
+    "background-color",
+    "border",
+    "border-radius",
+    "border-width",
+    "flex",
+    "gap",
+    "margin",
+    "margin-block",
+    "margin-inline",
+    "padding",
+    "padding-block",
+    "padding-inline",
+];
+
+/// Whether there is a property CSS calls `name`.
+pub(super) fn is_supported(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with("--")
+        || SHORTHANDS.contains(&name.as_str())
+        || is_property(&name)
+}
+
+/// Reads the value of the property CSS calls `name`, adding what it sets
+/// to `out`.
+pub(super) fn parse<'i>(
+    name: &str,
+    input: &mut Parser<'i, '_>,
+    out: &mut Vec<Declaration>,
+) -> Result<(), Failure<'i>> {
+    use Declaration as D;
+
+    if let Some(var) = variable(name) {
+        out.push(D::Var(var, VarValue::parse(input)?));
+        return Ok(());
+    }
+    let name = name.to_ascii_lowercase();
+    let length = |input: &mut Parser<'i, '_>| {
+        signed::<Value<Length>>(&name, input)
+    };
+    match name.as_str() {
+        "margin" => {
+            let [top, right, bottom, left] = four(input, length)?;
+            out.extend([
+                D::MarginTop(top),
+                D::MarginRight(right),
+                D::MarginBottom(bottom),
+                D::MarginLeft(left),
+            ]);
+        }
+        "padding" => {
+            let [top, right, bottom, left] = four(input, length)?;
+            out.extend([
+                D::PaddingTop(top),
+                D::PaddingRight(right),
+                D::PaddingBottom(bottom),
+                D::PaddingLeft(left),
+            ]);
+        }
+        "border-width" => {
+            out.extend(border_widths(four(input, length)?));
+        }
+        "border-radius" => {
+            let [tl, tr, br, bl] = four(input, length)?;
+            out.extend([
+                D::BorderTopLeftRadius(tl),
+                D::BorderTopRightRadius(tr),
+                D::BorderBottomRightRadius(br),
+                D::BorderBottomLeftRadius(bl),
+            ]);
+        }
+        "margin-inline" => {
+            let [left, right] = two(input, length)?;
+            out.extend([D::MarginLeft(left), D::MarginRight(right)]);
+        }
+        "margin-block" => {
+            let [top, bottom] = two(input, length)?;
+            out.extend([D::MarginTop(top), D::MarginBottom(bottom)]);
+        }
+        "padding-inline" => {
+            let [left, right] = two(input, length)?;
+            out.extend([
+                D::PaddingLeft(left),
+                D::PaddingRight(right),
+            ]);
+        }
+        "padding-block" => {
+            let [top, bottom] = two(input, length)?;
+            out.extend([
+                D::PaddingTop(top),
+                D::PaddingBottom(bottom),
+            ]);
+        }
+        "gap" => {
+            let [row, column] = two(input, length)?;
+            out.extend([D::RowGap(row), D::ColumnGap(column)]);
+        }
+        "border" => border(input, out)?,
+        "flex" => flex(input, out)?,
+        "background-color" => out.push(single("background", input)?),
+        _ => out.push(single(&name, input)?),
+    }
+    Ok(())
+}
+
+/// Reads a property that isn't a shorthand, with the words CSS has for
+/// some of its values.
+fn single<'i>(
+    name: &str,
+    input: &mut Parser<'i, '_>,
+) -> Result<Declaration, Failure<'i>> {
+    use Declaration as D;
+
+    let mut word =
+        |word| input.try_parse(|i| i.expect_ident_matching(word));
+    let known = match name {
+        "font-weight" if word("normal").is_ok() => {
+            Some(D::FontWeight(Value::Is(400.0)))
+        }
+        "font-weight" if word("bold").is_ok() => {
+            Some(D::FontWeight(Value::Is(700.0)))
+        }
+        "letter-spacing" if word("normal").is_ok() => {
+            Some(D::LetterSpacing(Value::Is(Length::Px(0.0))))
+        }
+        "max-width" if word("none").is_ok() => {
+            Some(D::MaxWidth(Value::Is(Extent::Auto)))
+        }
+        "max-height" if word("none").is_ok() => {
+            Some(D::MaxHeight(Value::Is(Extent::Auto)))
+        }
+        _ => None,
+    };
+    match known {
+        Some(declaration) => Ok(declaration),
+        None => parse_property(name, input),
+    }
+}
+
+/// Reads a `T`, which may be negative only where `name` takes that.
+pub(crate) fn signed<'i, T: Css>(
+    name: &str,
+    input: &mut Parser<'i, '_>,
+) -> Result<T, Failure<'i>> {
+    input.skip_whitespace();
+    let at = input.current_source_location();
+    let value = T::parse(input)?;
+    let takes_negative =
+        name.starts_with("margin") || name == "letter-spacing";
+    if value.is_negative() && !takes_negative {
+        Err(at.new_custom_error("it can't be negative"))
+    } else {
+        Ok(value)
+    }
+}
+
+/// Reads one value for both places, or one for each.
+fn two<'i, T: Clone>(
+    input: &mut Parser<'i, '_>,
+    read: impl Fn(&mut Parser<'i, '_>) -> Result<T, Failure<'i>>,
+) -> Result<[T; 2], Failure<'i>> {
+    let a = read(input)?;
+    let b = or_next(input, &read, &a)?;
+    Ok([a, b])
+}
+
+/// Reads one to four values for four places, as CSS spreads them: the
+/// third is the first's unless given, and the fourth the second's.
+fn four<'i, T: Clone>(
+    input: &mut Parser<'i, '_>,
+    read: impl Fn(&mut Parser<'i, '_>) -> Result<T, Failure<'i>>,
+) -> Result<[T; 4], Failure<'i>> {
+    let [a, b] = two(input, &read)?;
+    let c = or_next(input, &read, &a)?;
+    let d = or_next(input, &read, &b)?;
+    Ok([a, b, c, d])
+}
+
+/// Reads another value, or takes `or` if there is none.
+fn or_next<'i, T: Clone>(
+    input: &mut Parser<'i, '_>,
+    read: impl Fn(&mut Parser<'i, '_>) -> Result<T, Failure<'i>>,
+    or: &T,
+) -> Result<T, Failure<'i>> {
+    let start = input.state();
+    let more = input.next().is_ok_and(|token| {
+        // What is after the value, for the caller to refuse.
+        !matches!(token, cssparser::Token::Delim('!'))
+    });
+    input.reset(&start);
+    if more { read(input) } else { Ok(or.clone()) }
+}
+
+fn border_widths(
+    [top, right, bottom, left]: [Value<Length>; 4],
+) -> [Declaration; 4] {
+    [
+        Declaration::BorderTopWidth(top),
+        Declaration::BorderRightWidth(right),
+        Declaration::BorderBottomWidth(bottom),
+        Declaration::BorderLeftWidth(left),
+    ]
+}
+
+/// `border`: a width, `solid` and a colour, in any order, or `none`.
+fn border<'i>(
+    input: &mut Parser<'i, '_>,
+    out: &mut Vec<Declaration>,
+) -> Result<(), Failure<'i>> {
+    let mut width = None;
+    let mut color = None;
+    let mut styled = false;
+    if input.try_parse(|i| i.expect_ident_matching("none")).is_ok() {
+        width = Some(Value::Is(Length::Px(0.0)));
+        styled = true;
+    }
+    while !input.is_exhausted() {
+        let solid =
+            input.try_parse(|i| i.expect_ident_matching("solid"));
+        if solid.is_ok() {
+            styled = true;
+            continue;
+        }
+        // A variable could be either: before `solid` it is the width,
+        // where widths are nearly always written.
+        let as_width = input.try_parse(|input| {
+            match signed::<Value<Length>>("border-width", input)? {
+                Value::Var(..) if styled => Err(fail(input, "")),
+                width => Ok(width),
+            }
+        });
+        match as_width {
+            Ok(value) if width.is_none() => width = Some(value),
+            Err(_) if color.is_none() => {
+                color = Some(Value::<ColorValue>::parse(input)?);
+            }
+            _ => {
+                return Err(fail(
+                    input,
+                    "`border` takes one width, `solid` and one colour",
+                ));
+            }
+        }
+    }
+    if !styled {
+        return Err(fail(
+            input,
+            "`border` needs its style too, as `1px solid red`",
+        ));
+    }
+    // CSS's `medium`, what a border is if only its style is given.
+    let width = width.unwrap_or(Value::Is(Length::Px(3.0)));
+    let color = color.unwrap_or(Value::Is(ColorValue::Current));
+    out.extend(border_widths([
+        width.clone(),
+        width.clone(),
+        width.clone(),
+        width,
+    ]));
+    out.push(Declaration::BorderColor(color));
+    Ok(())
+}
+
+/// `flex`: `none`, `auto`, or how much to grow, to shrink and from what.
+fn flex<'i>(
+    input: &mut Parser<'i, '_>,
+    out: &mut Vec<Declaration>,
+) -> Result<(), Failure<'i>> {
+    let mut word =
+        |word| input.try_parse(|i| i.expect_ident_matching(word));
+    let (grow, shrink, basis) = if word("none").is_ok() {
+        (0.0, 0.0, Extent::Auto)
+    } else if word("auto").is_ok() {
+        (1.0, 1.0, Extent::Auto)
+    } else {
+        let grow = signed("flex", input)?;
+        let shrink =
+            input.try_parse(|i| signed("flex", i)).unwrap_or(1.0);
+        let none = Extent::Percent(0.0);
+        let basis = or_next(input, |i| signed("flex", i), &none)?;
+        (grow, shrink, basis)
+    };
+    out.extend([
+        Declaration::FlexGrow(Value::Is(grow)),
+        Declaration::FlexShrink(Value::Is(shrink)),
+        Declaration::FlexBasis(Value::Is(basis)),
+    ]);
+    Ok(())
+}
+
+impl Declaration {
+    /// Writes the Rust that makes this.
+    pub(super) fn write(&self, out: &mut String) {
+        put!(out, "Declaration::{}(", self.variant());
+        if let Self::Var(var, _) = self {
+            var.write(out);
+            out.push_str(", ");
+        }
+        self.write_value(out);
+        out.push(')');
+    }
+}

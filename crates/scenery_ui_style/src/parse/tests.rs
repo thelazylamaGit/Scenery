@@ -1,0 +1,193 @@
+//! What CSS reads as, what is refused and how, and the Rust written.
+
+use super::*;
+use crate::{Style, Styled, Tailwind, current_color, em, px, var};
+
+/// The declarations of `.a { css }`.
+fn declarations(css: &str) -> Vec<Declaration> {
+    let sheet = ParsedSheet::parse(&format!(".a {{ {css} }}"))
+        .unwrap_or_else(|e| panic!("{css}: {e:?}"));
+    sheet.rules.into_iter().next().expect("a rule").declarations
+}
+
+/// The style made by setting those on a node.
+fn style(css: &str) -> Style {
+    let mut style = Style::new();
+    for declaration in declarations(css) {
+        style.declare(declaration);
+    }
+    style
+}
+
+fn errors(css: &str) -> Vec<String> {
+    let errors =
+        ParsedSheet::parse(css).expect_err("it has mistakes");
+    errors.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn css_and_rust_say_the_same() {
+    let red = peniko::Color::from_rgb8(255, 0, 0);
+    for (css, rust) in [
+        ("width: 4.2px", Style::new().width(px(4.2))),
+        ("padding: 2px 0.5em", {
+            Style::new().padding((px(2.0), em(0.5)))
+        }),
+        ("margin: 0 1px 2px", {
+            Style::new().margin((px(0.0), px(1.0), px(2.0)))
+        }),
+        ("border-radius: 1px 2px 3px 4px", {
+            Style::new().border_radius((
+                px(1.0),
+                px(2.0),
+                px(3.0),
+                px(4.0),
+            ))
+        }),
+        ("gap: 4px", Style::new().gap(px(4.0))),
+        ("flex: 1", Style::new().flex_1()),
+        ("background: #f00", Style::new().background(red)),
+        ("background-color: rgb(255 0 0)", {
+            Style::new().background(red)
+        }),
+        ("background: currentColor", {
+            Style::new().background(current_color())
+        }),
+        ("border: 1px solid red", {
+            Style::new().border_width(px(1.0)).border_color(red)
+        }),
+        ("border: 1px solid var(--line)", {
+            Style::new()
+                .border_width(px(1.0))
+                .border_color(var("line"))
+        }),
+        ("font-weight: bold", Style::new().font_weight(700.0)),
+        ("font-family: Fira Code", {
+            Style::new().font_family("Fira Code")
+        }),
+        ("--gap: 4px; --a: var(--b)", {
+            Style::new()
+                .set_var(var("gap"), px(4.0))
+                .set_var(var("a"), var("b"))
+        }),
+        ("max-width: none; COLOR: Inherit", {
+            Style::new()
+                .max_width(crate::auto())
+                .color(crate::Keyword::Inherit)
+        }),
+    ] {
+        assert_eq!(style(css), rust, "{css}");
+    }
+}
+
+#[test]
+fn a_variable_can_have_a_fallback() {
+    let [Declaration::Width(value)] =
+        &declarations("width: var(--w, 50%)")[..]
+    else {
+        panic!("one width");
+    };
+    let half = crate::pct(50.0);
+    assert_eq!(*value, crate::Value::Var(var("w"), Some(half)));
+}
+
+#[test]
+fn every_mistake_is_reported_where_it_is() {
+    assert_eq!(
+        errors(
+            ".a {\n  colr: red;\n  width: 4;\n  padding: -1px;\n\
+             \x20 display: grid;\n  width: 1px 2px;\n}\n\
+             button { color: red }"
+        ),
+        [
+            "2:3: the property `colr` isn't supported",
+            "3:10: `4` needs a unit: `4px`",
+            "4:12: it can't be negative",
+            "5:12: `grid` isn't supported here; it takes `block`, \
+             `flex`, `none`",
+            "6:14: didn't expect `2px`",
+            "8:1: `button` isn't supported in a selector, which is \
+             made of classes, states, spaces and `>`",
+        ]
+    );
+}
+
+#[test]
+fn what_isnt_supported_says_so() {
+    for (css, part) in [
+        (".a:has(.b) {}", "didn't expect"),
+        (".a:nth-child(2) {}", "didn't expect"),
+        (".a:checked {}", "`:checked` isn't supported"),
+        (".a + .b {}", "`+` isn't supported"),
+        (":hover {}", "must name a class"),
+        (":root .a {}", "can't be around"),
+        (".a { color: red !important }", "`!important`"),
+        (".a { .b { color: red } }", "rules inside rules"),
+        ("@import 'x';", "`@import` isn't supported"),
+        ("@media (height: 1px) {}", "`height` isn't supported"),
+        (".a { color: #ggg }", "isn't a colour"),
+        (".a { color: }", "missing before the end"),
+    ] {
+        let errors = errors(css);
+        assert_eq!(errors.len(), 1, "{css}: {errors:?}");
+        assert!(errors[0].contains(part), "{css}: {errors:?}");
+    }
+}
+
+#[test]
+fn selectors_are_read_from_the_inside_out() {
+    let sheet = ParsedSheet::parse(
+        ".row:hover > .cell .delete.small:first-child, .x {}",
+    )
+    .expect("it is right");
+    let names: Vec<_> =
+        sheet.classes.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["row", "cell", "delete", "small", "x"]);
+    let [rule, other] = &sheet.rules[..] else {
+        panic!("a rule for each selector");
+    };
+    assert_eq!(rule.selector.subject.classes, [2, 3]);
+    assert_eq!(rule.selector.subject.state, State::FIRST_CHILD);
+    let [(inside, cell), (child, row)] = &rule.selector.around[..]
+    else {
+        panic!("two around it");
+    };
+    assert_eq!(
+        (*inside, *child),
+        (Relation::Inside, Relation::Child)
+    );
+    assert_eq!(
+        (&cell.classes[..], &row.classes[..]),
+        (&[1][..], &[0][..])
+    );
+    assert_eq!(row.state, State::HOVER);
+    assert!(other.selector.around.is_empty());
+}
+
+#[test]
+fn media_holds_for_the_rules_in_it() {
+    let sheet = ParsedSheet::parse(
+        "@media (min-width: 10rem) and (max-width: 400px) { .a {} }
+         .b {}",
+    )
+    .expect("it is right");
+    let [a, b] = &sheet.rules[..] else {
+        panic!("two rules");
+    };
+    assert_eq!(
+        (a.media.min_width, a.media.max_width),
+        (160.0, 400.0)
+    );
+    assert_eq!(b.media, Media::ALL);
+}
+
+#[test]
+fn names_that_meet_in_rust_are_refused() {
+    let write = |css: &str| {
+        ParsedSheet::parse(css).expect("it is right").write()
+    };
+    let rust = write(".play-button {}").expect("one name");
+    assert!(rust.contains("pub const PLAY_BUTTON"), "{rust}");
+    assert!(write(".a-b {} .a_b {}").is_err());
+    assert!(write(".stylesheet {}").is_err());
+}

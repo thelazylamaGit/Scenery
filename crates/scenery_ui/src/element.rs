@@ -11,7 +11,7 @@ use crate::event::{
     DragEvent, EventCx, FocusEvent, Handlers, TextEvent,
 };
 use crate::flags::Flags;
-use crate::style::{Style, Styled};
+use crate::style::{Class, Style, Styled};
 use crate::widget::{PaintCx, Widget};
 
 /// A node not yet in a [`Ui`](crate::Ui), with its children: what the
@@ -26,6 +26,7 @@ pub struct Element {
 #[derive(Debug, Default)]
 pub(crate) struct Base {
     pub(crate) style: Style,
+    pub(crate) classes: Vec<Class>,
     pub(crate) handlers: Handlers,
     /// State it starts with: focusable, a focus scope, disabled.
     pub(crate) flags: Flags,
@@ -89,6 +90,38 @@ macro_rules! common {
             /// builder itself.
             pub fn style(mut self, style: Style) -> Self {
                 self.base.style.merge(style);
+                self
+            }
+
+            /// This node with a stylesheet's class, after those it has;
+            /// or with several, or one or none: see
+            /// [`include_css!`](crate::include_css).
+            ///
+            /// ```
+            /// mod styles {
+            ///     scenery_ui::css!(
+            ///         ".row { height: 28px; }
+            ///          .selected { background: #272b34; }"
+            ///     );
+            /// }
+            ///
+            /// # let selected = true;
+            /// let row = scenery_ui::div()
+            ///     .class(styles::ROW)
+            ///     .class(selected.then_some(styles::SELECTED));
+            /// # let _ = row;
+            /// let both = scenery_ui::div()
+            ///     .class([styles::ROW, styles::SELECTED]);
+            /// ```
+            pub fn class(
+                mut self,
+                classes: impl IntoIterator<Item = Class>,
+            ) -> Self {
+                for class in classes {
+                    if !self.base.classes.contains(&class) {
+                        self.base.classes.push(class);
+                    }
+                }
                 self
             }
 

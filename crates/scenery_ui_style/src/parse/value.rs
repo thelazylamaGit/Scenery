@@ -1,0 +1,436 @@
+//! Reading each type of value from CSS, and writing it as Rust.
+
+use std::sync::Arc;
+
+use cssparser::{Parser, Token};
+use peniko::Color;
+use peniko::color::{Srgb, parse_color};
+
+use super::{Failure, fail};
+use crate::{
+    Align, ColorValue, Display, Extent, FlexDirection, FlexWrap,
+    FontFamily, FontStyle, FontVariantNumeric, Justify, Keyword,
+    Length, Overflow, PointerEvents, TextAlign, Value, Var, VarValue,
+    WhiteSpace,
+};
+
+type Parsed<'i, T> = Result<T, Failure<'i>>;
+
+/// A property's type, as CSS writes it.
+pub(crate) trait Css: Sized {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self>;
+
+    /// Writes the Rust that makes this, with every type by its own name.
+    fn write(&self, out: &mut String);
+
+    /// Whether it is below zero, which few properties take.
+    fn is_negative(&self) -> bool {
+        false
+    }
+}
+
+/// CSS's numbers are read as `f32`; the shortest decimal that reads back
+/// the same is what was written, where widening would give 4.2 as
+/// 4.199999809.
+fn widen(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
+/// Adds formatted text to a `String`.
+macro_rules! put {
+    ($out:expr, $($arg:tt)*) => {
+        $out.push_str(&format!($($arg)*))
+    };
+}
+pub(crate) use put;
+
+impl Css for f64 {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        Ok(widen(input.expect_number()?))
+    }
+
+    fn write(&self, out: &mut String) {
+        if self.is_infinite() {
+            out.push_str("f64::INFINITY");
+        } else {
+            put!(out, "{self:?}");
+        }
+    }
+
+    fn is_negative(&self) -> bool {
+        *self < 0.0
+    }
+}
+
+impl Css for Length {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let at = input.current_source_location();
+        match input.next()?.clone() {
+            Token::Number { value: 0.0, .. } => Ok(Self::Px(0.0)),
+            Token::Number { value, .. } => Err(at.new_custom_error(
+                format!("`{value}` needs a unit: `{value}px`"),
+            )),
+            Token::Dimension { value, unit, .. } => {
+                let value = widen(value);
+                match_unit(&unit, value).ok_or_else(|| {
+                    at.new_custom_error(format!(
+                        "the unit `{unit}` isn't supported; use `px`, \
+                         `em` or `rem`"
+                    ))
+                })
+            }
+            token => Err(at.new_unexpected_token_error(token)),
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        put!(out, "Length::{self:?}");
+    }
+
+    fn is_negative(&self) -> bool {
+        match *self {
+            Self::Px(v) | Self::Em(v) | Self::Rem(v) => v < 0.0,
+        }
+    }
+}
+
+fn match_unit(unit: &str, value: f64) -> Option<Length> {
+    Some(match unit.to_ascii_lowercase().as_str() {
+        "px" => Length::Px(value),
+        "em" => Length::Em(value),
+        "rem" => Length::Rem(value),
+        _ => return None,
+    })
+}
+
+impl Css for Extent {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        if input
+            .try_parse(|i| i.expect_ident_matching("auto"))
+            .is_ok()
+        {
+            return Ok(Self::Auto);
+        }
+        if let Ok(value) = input.try_parse(Parser::expect_percentage)
+        {
+            return Ok(Self::Percent(widen(value * 100.0)));
+        }
+        Length::parse(input).map(Self::Length)
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Auto => out.push_str("Extent::Auto"),
+            Self::Percent(value) => {
+                put!(out, "Extent::Percent({value:?})");
+            }
+            Self::Length(length) => {
+                out.push_str("Extent::Length(");
+                length.write(out);
+                out.push(')');
+            }
+        }
+    }
+
+    fn is_negative(&self) -> bool {
+        match self {
+            Self::Auto => false,
+            Self::Percent(value) => *value < 0.0,
+            Self::Length(length) => length.is_negative(),
+        }
+    }
+}
+
+impl Css for Color {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        input.skip_whitespace();
+        let at = input.current_source_location();
+        let start = input.position();
+        match input.next()?.clone() {
+            Token::Function(_) => {
+                // Read to the end of it; what it says is checked below.
+                input.parse_nested_block(|i| {
+                    while i.next().is_ok() {}
+                    Ok::<_, Failure<'i>>(())
+                })?;
+            }
+            Token::Hash(_) | Token::IDHash(_) | Token::Ident(_) => {}
+            token => return Err(at.new_unexpected_token_error(token)),
+        }
+        let text = input.slice_from(start);
+        let color = parse_color(text).map_err(|_| {
+            at.new_custom_error::<_, String>(format!(
+                "`{text}` isn't a colour"
+            ))
+        })?;
+        Ok(color.to_alpha_color::<Srgb>())
+    }
+
+    fn write(&self, out: &mut String) {
+        put!(out, "Color::new({:?})", self.components);
+    }
+}
+
+impl Css for ColorValue {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let current = input
+            .try_parse(|i| i.expect_ident_matching("currentcolor"));
+        if current.is_ok() {
+            return Ok(Self::Current);
+        }
+        Color::parse(input).map(Self::Color)
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Current => out.push_str("ColorValue::Current"),
+            Self::Color(color) => {
+                out.push_str("ColorValue::Color(");
+                color.write(out);
+                out.push(')');
+            }
+        }
+    }
+}
+
+impl Css for FontFamily {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let mut name = String::new();
+        if let Ok(text) =
+            input.try_parse(Parser::expect_string_cloned)
+        {
+            name.push_str(&text);
+        } else {
+            name.push_str(input.expect_ident()?);
+            // Names needn't be quoted, whatever words they have.
+            while let Ok(word) =
+                input.try_parse(Parser::expect_ident_cloned)
+            {
+                name.push(' ');
+                name.push_str(&word);
+            }
+        }
+        if input.try_parse(Parser::expect_comma).is_ok() {
+            return Err(fail(
+                input,
+                "lists of fonts aren't supported: name one, and \
+                 characters it lacks come from Fira Sans",
+            ));
+        }
+        Ok(Arc::<str>::from(name).into())
+    }
+
+    fn write(&self, out: &mut String) {
+        put!(out, "FontFamily::new({:?})", &**self);
+    }
+}
+
+impl Css for Var {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let at = input.current_source_location();
+        let name = input.expect_ident_cloned()?;
+        variable(&name).ok_or_else(|| {
+            at.new_custom_error(format!(
+                "a variable's name starts with `--`, as `--{name}`"
+            ))
+        })
+    }
+
+    fn write(&self, out: &mut String) {
+        put!(out, "var({:?})", self.name());
+    }
+}
+
+/// The variable CSS calls `name`, if it names one.
+///
+/// Its name is leaked, as [`Var`] holds a `'static` one: this runs only
+/// in a macro, whose process ends with the crate it is compiling.
+pub(super) fn variable(name: &str) -> Option<Var> {
+    let name = name.strip_prefix("--").filter(|n| !n.is_empty())?;
+    Some(crate::var(String::from(name).leak()))
+}
+
+/// What is in `var(..)`: the variable, and the value to use without it.
+fn parse_var<'i, T: Css>(
+    input: &mut Parser<'i, '_>,
+) -> Parsed<'i, (Var, Option<T>)> {
+    input.expect_function_matching("var")?;
+    input.parse_nested_block(|input| {
+        let var = Var::parse(input)?;
+        let or = if input.try_parse(Parser::expect_comma).is_ok() {
+            Some(T::parse(input)?)
+        } else {
+            None
+        };
+        Ok((var, or))
+    })
+}
+
+fn is_var(input: &mut Parser<'_, '_>) -> bool {
+    let start = input.state();
+    let found = input.expect_function_matching("var").is_ok();
+    input.reset(&start);
+    found
+}
+
+impl Css for VarValue {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        if is_var(input) {
+            let at = input.current_source_location();
+            return match parse_var::<Self>(input)? {
+                (var, None) => Ok(Self::Var(var)),
+                (_, Some(_)) => Err(at.new_custom_error(
+                    "a variable set to another can't have a fallback",
+                )),
+            };
+        }
+        if let Ok(number) = input.try_parse(f64::parse) {
+            return Ok(Self::Number(number));
+        }
+        let start = input.state();
+        if matches!(input.next(), Ok(Token::Dimension { .. })) {
+            input.reset(&start);
+            return Length::parse(input).map(Self::Length);
+        }
+        input.reset(&start);
+        Color::parse(input).map(Self::Color)
+    }
+
+    fn write(&self, out: &mut String) {
+        let (name, value): (_, &dyn Fn(&mut String)) = match self {
+            Self::Color(v) => ("Color", &|out| v.write(out)),
+            Self::Length(v) => ("Length", &|out| v.write(out)),
+            Self::Number(v) => ("Number", &|out| v.write(out)),
+            Self::Var(v) => ("Var", &|out| v.write(out)),
+        };
+        put!(out, "VarValue::{name}(");
+        value(out);
+        out.push(')');
+    }
+}
+
+impl<T: Css> Css for Value<T> {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        for (name, keyword) in [
+            ("inherit", Keyword::Inherit),
+            ("initial", Keyword::Initial),
+            ("unset", Keyword::Unset),
+        ] {
+            let found =
+                input.try_parse(|i| i.expect_ident_matching(name));
+            if found.is_ok() {
+                return Ok(Self::Keyword(keyword));
+            }
+        }
+        if is_var(input) {
+            let (var, or) = parse_var(input)?;
+            return Ok(Self::Var(var, or));
+        }
+        T::parse(input).map(Self::Is)
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Is(value) => {
+                out.push_str("Value::Is(");
+                value.write(out);
+            }
+            Self::Var(var, or) => {
+                out.push_str("Value::Var(");
+                var.write(out);
+                match or {
+                    Some(or) => {
+                        out.push_str(", Some(");
+                        or.write(out);
+                        out.push(')');
+                    }
+                    None => out.push_str(", None"),
+                }
+            }
+            Self::Keyword(keyword) => {
+                put!(out, "Value::Keyword(Keyword::{keyword:?}");
+            }
+        }
+        out.push(')');
+    }
+
+    fn is_negative(&self) -> bool {
+        match self {
+            Self::Is(value) | Self::Var(_, Some(value)) => {
+                value.is_negative()
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Types that are one of a few words.
+macro_rules! words {
+    ($($ty:ident { $($word:literal => $variant:ident),+ $(,)? })+) => {$(
+        impl Css for $ty {
+            fn parse<'i>(
+                input: &mut Parser<'i, '_>,
+            ) -> Parsed<'i, Self> {
+                let at = input.current_source_location();
+                let word = input.expect_ident_cloned()?;
+                $(if word.eq_ignore_ascii_case($word) {
+                    return Ok(Self::$variant);
+                })+
+                let known = [$(concat!("`", $word, "`")),+];
+                Err(at.new_custom_error(format!(
+                    "`{word}` isn't supported here; it takes {}",
+                    known.join(", "),
+                )))
+            }
+
+            fn write(&self, out: &mut String) {
+                put!(out, "{}::{self:?}", stringify!($ty));
+            }
+        }
+    )+};
+}
+
+words! {
+    Display { "block" => Block, "flex" => Flex, "none" => None }
+    FlexDirection {
+        "row" => Row,
+        "column" => Column,
+        "row-reverse" => RowReverse,
+        "column-reverse" => ColumnReverse,
+    }
+    FlexWrap { "nowrap" => NoWrap, "wrap" => Wrap }
+    Align {
+        "start" => Start,
+        "flex-start" => FlexStart,
+        "center" => Center,
+        "end" => End,
+        "flex-end" => FlexEnd,
+        "stretch" => Stretch,
+        "baseline" => Baseline,
+    }
+    Justify {
+        "start" => Start,
+        "flex-start" => FlexStart,
+        "center" => Center,
+        "end" => End,
+        "flex-end" => FlexEnd,
+        "space-between" => SpaceBetween,
+        "space-around" => SpaceAround,
+        "space-evenly" => SpaceEvenly,
+    }
+    Overflow { "visible" => Visible, "hidden" => Hidden }
+    PointerEvents { "auto" => Auto, "none" => None }
+    WhiteSpace { "normal" => Normal, "nowrap" => NoWrap }
+    TextAlign {
+        "start" => Start,
+        "left" => Start,
+        "center" => Center,
+        "end" => End,
+        "right" => End,
+    }
+    FontStyle { "normal" => Normal, "italic" => Italic }
+    FontVariantNumeric {
+        "normal" => Normal,
+        "tabular-nums" => TabularNums,
+    }
+}

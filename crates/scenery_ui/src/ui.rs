@@ -7,6 +7,7 @@ use std::sync::Arc;
 use kurbo::{Rect, Size};
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
+use scenery_ui_style::Inherited;
 
 use crate::arena::Arena;
 use crate::element::{Base, Element, ElementKind, IntoNode};
@@ -15,17 +16,19 @@ use crate::flags::Flags;
 use crate::layout::LayoutState;
 use crate::node::{Kind, Node, NodeId, NodeKind};
 use crate::paint::{Damage, Place};
-use crate::style::{BoxStyle, Inherited, Style, TextStyle};
+use crate::style::{BoxStyle, Class, Style, Stylesheet, TextStyle};
 use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
 use crate::widget::Widget;
 
+mod cascade;
 mod focus;
 mod frame;
 mod hit;
 mod input;
 mod restyle;
 
+use cascade::Declared;
 pub(crate) use hit::EMPTY;
 
 /// A user interface: every node of every window, in one arena, linked into
@@ -53,7 +56,11 @@ pub struct Ui {
     /// Every node's box style, by slot.
     styles: Vec<StyleId>,
     /// What each node was styled with, by slot; `None` if nothing.
-    declared: Vec<Option<Box<Style>>>,
+    declared: Vec<Option<Box<Declared>>>,
+    /// The sheets whose `:root` rules apply.
+    sheets: Vec<&'static Stylesheet>,
+    /// Whether any node has had a class with rules in an `@media`.
+    uses_media: bool,
     /// What each node passes on to those in it, by slot.
     inherited: Vec<Inherited>,
     /// What the roots inherit.
@@ -159,6 +166,8 @@ impl Ui {
             store: StyleStore::new(),
             styles: Vec::new(),
             declared: Vec::new(),
+            sheets: Vec::new(),
+            uses_media: false,
             inherited: Vec::new(),
             initial: Inherited::default(),
             layout: LayoutState::default(),
@@ -199,12 +208,17 @@ impl Ui {
         let mut node = Node::new(Kind::Div, Flags::DIRTY);
         node.is_root = true;
         let id = NodeId(self.nodes.insert(node));
-        self.reset_columns(id, Style::new());
+        self.reset_columns(id, Style::new(), Vec::new());
         id
     }
 
     /// Readies the per-node columns for the node just made as `id`.
-    fn reset_columns(&mut self, id: NodeId, style: Style) {
+    fn reset_columns(
+        &mut self,
+        id: NodeId,
+        style: Style,
+        classes: Vec<Class>,
+    ) {
         let slot = id.slot();
         if self.styles.len() <= slot {
             // Placeholders, held by nothing: each is replaced below
@@ -216,8 +230,9 @@ impl Ui {
             self.recordings.resize_with(slot + 1, || None);
             self.handlers.resize_with(slot + 1, || None);
         }
-        self.declared[slot] =
-            (!style.is_empty()).then(|| Box::new(style));
+        self.uses_media |=
+            classes.iter().any(|class| class.info().media);
+        self.declared[slot] = Declared::boxed(style, classes);
         self.inherited[slot] = self.initial.clone();
         // Until the next frame resolves it.
         let style = self.store.initial();
@@ -266,7 +281,7 @@ impl Ui {
         if state.size == size && !rescaled {
             return;
         }
-        state.size = size;
+        let before = std::mem::replace(&mut state.size, size);
         state.scale = scale_factor;
         state.pending.add(Rect::from_origin_size((0.0, 0.0), size));
         let (content, overlay) = (state.content, state.overlay);
@@ -277,6 +292,7 @@ impl Ui {
                 self.mark_subtree(root, Flags::TRANSFORM);
             }
         }
+        self.width_changed(window, before.width, size.width);
     }
 
     /// `window`'s drawing area in logical pixels, and its scale factor.
@@ -336,12 +352,12 @@ impl Ui {
             return false;
         }
         let slot = id.slot();
-        let before = self.declared[slot].as_deref();
+        let before = self.declared[slot].as_deref().map(|d| &d.style);
         let style = change(before.cloned().unwrap_or_default());
         if before.map_or(style.is_empty(), |b| *b == style) {
             return true;
         }
-        self.declared[slot] = Some(Box::new(style));
+        self.declared[slot].get_or_insert_default().style = style;
         self.mark(id, Flags::STYLE);
         true
     }
@@ -558,16 +574,6 @@ impl Ui {
         self.scratch = below;
     }
 
-    /// Marks `id` to be styled again after its `states` changed, if its
-    /// style depends on any of them.
-    fn states_changed(&self, id: NodeId, states: Flags) {
-        if let Some(style) = &self.declared[id.slot()]
-            && style.states().intersects(states)
-        {
-            self.mark(id, Flags::STYLE);
-        }
-    }
-
     /// Sets `flags` on `id` and [`DIRTY_BELOW`](Flags::DIRTY_BELOW) on its
     /// ancestors, stopping at one that already has it.
     fn mark(&self, id: NodeId, flags: Flags) {
@@ -588,7 +594,9 @@ impl Ui {
     ) -> Result<NodeId, TreeError> {
         self.check_parent(parent)?;
         let id = self.build(element.into_element());
+        let ends = self.ends(parent);
         self.link(parent, id, None);
+        self.ends_changed(parent, ends);
         self.mark(id, Flags::DIRTY);
         self.mark(parent, CHILDREN_CHANGED);
         Ok(id)
@@ -601,6 +609,7 @@ impl Ui {
             base:
                 Base {
                     style,
+                    classes,
                     handlers,
                     flags: state,
                 },
@@ -623,7 +632,7 @@ impl Ui {
         };
         let node = Node::new(kind, flags | state);
         let id = NodeId(self.nodes.insert(node));
-        self.reset_columns(id, style);
+        self.reset_columns(id, style, classes);
         if !handlers.is_empty() {
             self.handlers[id.slot()] = Some(Box::new(handlers));
         }
@@ -697,7 +706,11 @@ impl Ui {
         }
         let parent = node.parent;
         self.let_go(id, false);
+        let ends = parent.map(|parent| self.ends(parent));
         self.unlink(id);
+        if let (Some(parent), Some(ends)) = (parent, ends) {
+            self.ends_changed(parent, ends);
+        }
         let mut doomed = std::mem::take(&mut self.scratch);
         doomed.extend(self.descendants(id));
         for &doomed in &doomed {
@@ -758,11 +771,16 @@ impl Ui {
         before: Option<NodeId>,
     ) {
         let old = self.node_mut(child).parent;
+        let old_ends = old.map(|old| self.ends(old));
+        let ends = self.ends(parent);
         self.let_go(child, true);
         self.unlink(child);
         self.link(parent, child, before);
         self.follow_focus(child);
-        if let Some(old) = old {
+        self.surroundings_changed(child);
+        self.ends_changed(parent, ends);
+        if let (Some(old), Some(ends)) = (old, old_ends) {
+            self.ends_changed(old, ends);
             self.mark(old, CHILDREN_CHANGED);
         }
         self.mark(parent, CHILDREN_CHANGED);

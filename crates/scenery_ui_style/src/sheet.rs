@@ -1,0 +1,276 @@
+//! Stylesheets as the macros write them: classes, the rules that name
+//! them, and what to restyle when a class or a state changes.
+
+use std::fmt;
+use std::iter;
+use std::ops::{BitOr, BitOrAssign};
+use std::ptr;
+
+use super::property::Declaration;
+
+/// What CSS's pseudo-classes say of a node.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct State(u8);
+
+impl State {
+    /// Nothing.
+    pub const NONE: Self = Self(0);
+    /// `:hover`.
+    pub const HOVER: Self = Self(1);
+    /// `:active`.
+    pub const ACTIVE: Self = Self(1 << 1);
+    /// `:focus-visible`.
+    pub const FOCUS_VISIBLE: Self = Self(1 << 2);
+    /// `:disabled`.
+    pub const DISABLED: Self = Self(1 << 3);
+    /// `:first-child`.
+    pub const FIRST_CHILD: Self = Self(1 << 4);
+    /// `:last-child`.
+    pub const LAST_CHILD: Self = Self(1 << 5);
+    /// `:root`.
+    pub const ROOT: Self = Self(1 << 6);
+
+    /// The state as bits.
+    #[must_use]
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// The state of these bits.
+    #[must_use]
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
+
+    /// Whether all of `other` holds.
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Whether any of `other` holds.
+    #[must_use]
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+}
+
+impl BitOr for State {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl BitOrAssign for State {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+}
+
+/// The CSS that `include_css!` or `css!` read while compiling.
+///
+/// Its classes work without it being added anywhere. Adding it to a `Ui`
+/// applies its `:root` rules.
+pub struct Stylesheet {
+    classes: &'static [ClassInfo],
+    rules: &'static [Rule],
+    /// The rules for `:root` that name no class.
+    root: ClassInfo,
+}
+
+impl Stylesheet {
+    /// What the macros write.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn new(
+        classes: &'static [ClassInfo],
+        rules: &'static [Rule],
+        root: ClassInfo,
+    ) -> Self {
+        Self {
+            classes,
+            rules,
+            root,
+        }
+    }
+
+    /// Its rules, in order.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn rules(&self) -> &'static [Rule] {
+        self.rules
+    }
+
+    /// What a `:root` rule is filed under, if it names no class.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn root(&self) -> &ClassInfo {
+        &self.root
+    }
+}
+
+impl PartialEq for Stylesheet {
+    /// Whether these are the same sheet, rather than sheets that say the
+    /// same.
+    fn eq(&self, other: &Self) -> bool {
+        ptr::eq(self, other)
+    }
+}
+
+impl Eq for Stylesheet {}
+
+impl fmt::Debug for Stylesheet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names = self.classes.iter().map(|class| class.name);
+        f.debug_set().entries(names).finish()
+    }
+}
+
+/// A class of a [`Stylesheet`], to give to nodes: the macros write a
+/// constant for each, `.play-button`'s being `PLAY_BUTTON`.
+///
+/// A class belongs to its sheet. Two sheets' `.row` are different
+/// classes, so one can't restyle the other's nodes by accident.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Class {
+    sheet: &'static Stylesheet,
+    index: u16,
+}
+
+impl Class {
+    /// What the macros write: class `index` of `sheet`.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn new(sheet: &'static Stylesheet, index: u16) -> Self {
+        Self { sheet, index }
+    }
+
+    /// Its name in CSS, without the dot.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        self.info().name
+    }
+
+    /// The sheet it is from.
+    #[must_use]
+    pub fn sheet(self) -> &'static Stylesheet {
+        self.sheet
+    }
+
+    /// Its place among its sheet's classes.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn index(self) -> u16 {
+        self.index
+    }
+
+    /// What its sheet says of it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn info(self) -> &'static ClassInfo {
+        &self.sheet.classes[usize::from(self.index)]
+    }
+}
+
+impl fmt::Debug for Class {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, ".{}", self.name())
+    }
+}
+
+/// One class, where any number are taken.
+impl IntoIterator for Class {
+    type Item = Self;
+    type IntoIter = iter::Once<Self>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        iter::once(self)
+    }
+}
+
+/// What a sheet says of one class.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct ClassInfo {
+    /// Its name in CSS.
+    pub name: &'static str,
+    /// The rules filed under it, in order: each rule is under the last
+    /// class its selector's last part names.
+    pub rules: &'static [u16],
+    /// The states those rules ask of the node itself.
+    pub states: State,
+    /// Whether any of them asks something of the nodes it is in.
+    pub nested: bool,
+    /// Whether any of them is in an `@media`.
+    pub media: bool,
+    /// The classes whose rules ask for this one on a node around them:
+    /// what to restyle in a node that gains or loses it.
+    pub inside: &'static [u16],
+    /// The states they ask for along with it.
+    pub inside_states: State,
+}
+
+/// One selector and what it sets.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct Rule {
+    /// The selector's last part: what the node itself must be.
+    pub subject: Compound,
+    /// What the nodes it is in must be, the nearest first.
+    pub around: &'static [(Relation, Compound)],
+    /// How many classes and pseudo-classes the selector has: what
+    /// decides between rules, as none can have anything else.
+    pub specificity: u8,
+    /// Where it applies.
+    pub media: Media,
+    /// What it sets.
+    pub declarations: &'static [Declaration],
+}
+
+/// One part of a selector: `.button.primary:hover`.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct Compound {
+    /// The classes it names.
+    pub classes: &'static [u16],
+    /// The states it names.
+    pub state: State,
+}
+
+/// How a node sits in one that a selector asks for.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Relation {
+    /// A space: anywhere in it.
+    Inside,
+    /// `>`: directly in it.
+    Child,
+}
+
+/// The window widths a rule applies at, in logical pixels, both ends
+/// included.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Media {
+    /// The least.
+    pub min_width: f64,
+    /// The most.
+    pub max_width: f64,
+}
+
+impl Media {
+    /// Every width.
+    pub const ALL: Self = Self {
+        min_width: 0.0,
+        max_width: f64::INFINITY,
+    };
+
+    /// Whether a window `width` wide is in it.
+    #[must_use]
+    pub fn matches(&self, width: f64) -> bool {
+        (self.min_width..=self.max_width).contains(&width)
+    }
+}

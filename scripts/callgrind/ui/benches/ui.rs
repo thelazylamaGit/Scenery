@@ -21,7 +21,7 @@ use scenery_ui::ui_events::pointer::{
     PointerUpdate,
 };
 use scenery_ui::{
-    Flags, Input, NodeId, Ui, WindowId, div, surface, text,
+    Div, Flags, Input, NodeId, Ui, WindowId, div, surface, text,
 };
 
 const ROWS: usize = 100;
@@ -39,7 +39,29 @@ struct Editor {
     swatch: NodeId,
 }
 
-fn row(index: usize) -> scenery_ui::Div {
+/// The same rows, styled by a stylesheet.
+mod styles {
+    scenery_ui::css!(
+        "
+        .row { display: flex; padding: 2px 8px; column-gap: 6px; }
+        .swatch { width: 12px; height: 12px; background: #ff862f; }
+        .value { font-variant-numeric: tabular-nums; }
+        .spacer { flex-grow: 1; }
+        .row:hover .swatch { background: white; }
+        "
+    );
+}
+
+fn classed_row(index: usize) -> Div {
+    div()
+        .class(styles::ROW)
+        .child(format!("Property {index}"))
+        .child(div().class(styles::SWATCH))
+        .child(text(format!("{index}.00")).class(styles::VALUE))
+        .child(div().class(styles::SPACER))
+}
+
+fn row(index: usize) -> Div {
     div()
         .display(Display::Flex)
         .padding((px(2.0), px(8.0)))
@@ -56,7 +78,7 @@ fn row(index: usize) -> scenery_ui::Div {
 }
 
 /// The tree, built and mounted but not yet framed.
-fn mounted() -> Editor {
+fn mounted(row: fn(usize) -> Div) -> Editor {
     let mut ui = Ui::new();
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
@@ -82,15 +104,21 @@ fn mounted() -> Editor {
 
 /// The tree after its first frame.
 fn framed() -> Editor {
-    let mut editor = mounted();
+    framed_with(row)
+}
+
+fn framed_with(row: fn(usize) -> Div) -> Editor {
+    let mut editor = mounted(row);
     editor.ui.frame();
     editor
 }
 
 // Builds the tree and runs its first frame: layout, text, recordings.
 #[library_benchmark]
-fn build() -> Editor {
-    let mut editor = mounted();
+#[bench::typed(row)]
+#[bench::classed(classed_row)]
+fn build(row: fn(usize) -> Div) -> Editor {
+    let mut editor = mounted(row);
     editor.ui.frame();
     black_box(editor)
 }
@@ -232,7 +260,13 @@ fn pointer_at(point: Point) -> Input {
 
 /// The pointer over the first row's swatch, and its next position.
 fn hovering(next: impl Fn(&Editor) -> Point) -> (Editor, Input) {
-    let mut editor = framed();
+    hovering_in(framed(), next)
+}
+
+fn hovering_in(
+    mut editor: Editor,
+    next: impl Fn(&Editor) -> Point,
+) -> (Editor, Input) {
     let at = pointer_at(middle(&editor, editor.swatch));
     editor.ui.input(editor.window, &at);
     editor.ui.frame();
@@ -248,11 +282,21 @@ fn across() -> (Editor, Input) {
     hovering(|e| middle(e, e.value))
 }
 
+/// Onto the next of the rows a stylesheet styles, where a rule colours
+/// the swatch in the row under the pointer.
+fn onto_row() -> (Editor, Input) {
+    hovering_in(framed_with(classed_row), |e| {
+        let rect = e.ui.rect(e.swatch).unwrap();
+        rect.center() + (0.0, 1.5 * rect.height() + 4.0)
+    })
+}
+
 // The pointer moving inside one node, and from one to its sibling, with
 // the frame after it.
 #[library_benchmark]
 #[bench::within(setup = within)]
 #[bench::across(setup = across)]
+#[bench::onto_row(setup = onto_row)]
 fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
     editor.ui.input(editor.window, &input);
     editor.ui.frame();

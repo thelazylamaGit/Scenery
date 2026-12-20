@@ -14,6 +14,8 @@ kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 scenery_render = { workspace = true }
 scenery_text = { workspace = true }
+scenery_ui_macros = { workspace = true }
+scenery_ui_style = { workspace = true }
 # W3C-modelled pointer and keyboard events; see docs/scenery-ui.md.
 ui-events = { workspace = true }
 

@@ -1,0 +1,80 @@
+//! The macros that include stylesheets. They pass on to
+//! `scenery_ui_macros`, adding where `scenery_ui` is, which only a macro
+//! written here knows.
+
+/// Includes a CSS file's classes as constants, compiled into the program.
+///
+/// The path is relative to the file this is written in. Put it in a
+/// module of its own, which gets a [`Class`](crate::style::Class)
+/// constant for each class, `.play-button`'s being `PLAY_BUTTON`, and the
+/// [`Stylesheet`](crate::style::Stylesheet) itself as `STYLESHEET`:
+///
+/// ```ignore
+/// mod styles {
+///     scenery_ui::include_css!("controls.css");
+/// }
+///
+/// div().class(styles::PLAY_BUTTON)
+/// ```
+///
+/// [`css!`](crate::css) does the same for CSS written in the Rust file.
+///
+/// # What it takes
+///
+/// - **Properties:** those [`Styled`](crate::style::Styled) has, the
+///   shorthands for them (`padding`, `border`, `flex` and the like), and
+///   custom properties, whose value is a colour, a length, a number or
+///   another's `var(..)`.
+/// - **Selectors:** classes, `:hover`, `:active`, `:focus-visible`,
+///   `:disabled`, `:first-child`, `:last-child`, what is around a node
+///   (`.row:hover .delete`, `.bar > .button`), and `:root` for the
+///   sheets [added](crate::Ui::add_stylesheet) to a `Ui`.
+/// - **`@media`** with `min-width` and `max-width`, of the window.
+///
+/// As in CSS, the more specific selector wins, then the later rule, and
+/// what is set on a node in Rust beats every rule. Between sheets, that
+/// of the class a node was given later wins.
+///
+/// # Errors
+///
+/// Anything else doesn't compile, with an error naming its line. Neither
+/// do two classes whose constants would have one name.
+#[macro_export]
+macro_rules! include_css {
+    ($path:literal $(,)?) => {
+        $crate::__private::include_css!($crate::__private, $path);
+    };
+}
+
+/// Makes constants of the classes in a string of CSS, as
+/// [`include_css!`](crate::include_css) does of a file's.
+///
+/// ```
+/// use scenery_ui::{Ui, div};
+///
+/// mod styles {
+///     scenery_ui::css!(
+///         r"
+///         .button {
+///             padding: 2px 8px;
+///             background: #16181d;
+///         }
+///         .button:hover {
+///             background: #272b34;
+///         }
+///         "
+///     );
+/// }
+///
+/// let mut ui = Ui::new();
+/// let window = ui.add_window();
+/// let button = div().class(styles::BUTTON).child("Play");
+/// ui.mount(ui.content(window), button)?;
+/// # Ok::<_, scenery_ui::TreeError>(())
+/// ```
+#[macro_export]
+macro_rules! css {
+    ($css:literal $(,)?) => {
+        $crate::__private::css!($crate::__private, $css);
+    };
+}

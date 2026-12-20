@@ -464,6 +464,8 @@ fn align_bits(value: Align) -> u64 {
         Align::End => 3,
         Align::Stretch => 4,
         Align::Baseline => 5,
+        Align::FlexStart => 6,
+        Align::FlexEnd => 7,
     }
 }
 
@@ -475,6 +477,8 @@ fn justify_bits(value: Justify) -> u64 {
         Justify::SpaceBetween => 4,
         Justify::SpaceAround => 5,
         Justify::SpaceEvenly => 6,
+        Justify::FlexStart => 7,
+        Justify::FlexEnd => 8,
     }
 }
 

@@ -6,6 +6,7 @@ use kurbo::{Point, Rect, Size};
 use scenery_render::{DisplayList, Sink};
 
 use super::Ui;
+use super::cascade::Matched;
 use super::restyle::Parent;
 use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
@@ -22,6 +23,8 @@ use crate::widget::PaintCx;
 pub(super) struct Work {
     /// The style pass's nodes still to visit.
     restyle: Vec<(NodeId, Parent)>,
+    /// The rules a node matches.
+    matched: Vec<Matched>,
     /// Nodes with dirty bits this frame, and their bits.
     dirty: Vec<(NodeId, Flags)>,
     /// A walk's nodes still to visit.
@@ -110,7 +113,11 @@ impl Ui {
 
     fn run_passes(&mut self, work: &mut Work) {
         self.pass = self.pass.wrapping_add(1).max(1);
-        self.restyle(&mut work.restyle, &mut work.dirty);
+        self.restyle(
+            &mut work.restyle,
+            &mut work.dirty,
+            &mut work.matched,
+        );
         self.run_layout(work);
         self.compose(work);
         self.record(work);
