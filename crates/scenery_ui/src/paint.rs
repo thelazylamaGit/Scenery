@@ -8,15 +8,18 @@
 //! recordings in paint order. Damage is the union of the old and new
 //! areas of everything that moved, changed or went.
 
-use kurbo::{Affine, Point, Rect, RoundedRectRadii, Size, Stroke};
+use kurbo::{
+    Affine, Point, Rect, RoundedRectRadii, Shape, Size, Stroke, Vec2,
+};
+use peniko::Color;
 use scenery_render::{
-    ClipShape, DisplayList, Paint, RoundedBox, Sink, StrokePaint,
-    Transformed,
+    ClipShape, DisplayList, Paint, RoundedBox, Shadow, Sink,
+    StrokePaint, Transformed,
 };
 
 use crate::node::NodeId;
 use crate::style::{
-    BoxStyle, Display, Edges, Overflow, PointerEvents,
+    BoxShadow, BoxStyle, Display, Edges, Overflow, PointerEvents,
 };
 use crate::ui::EMPTY;
 
@@ -55,8 +58,9 @@ pub(crate) struct Place {
     pub(crate) origin: Point,
     /// Its border box in its window, edges snapped to device pixels.
     pub(crate) rect: Rect,
-    /// Its content's area, which may reach past its box, in its own
-    /// space, from its last recording; zero if it has none.
+    /// The area of what it draws that may reach past its box (its text,
+    /// shadows and outline), in its own space, from its last recording;
+    /// zero if it has none.
     pub(crate) ink: Rect,
     /// What covers everywhere it, or anything in it, can be under the
     /// pointer: its box and theirs.
@@ -133,7 +137,7 @@ pub(crate) fn snapped_rect(
 }
 
 /// The union of `a` and `b`, ignoring either if it covers no area.
-fn union(a: Rect, b: Rect) -> Rect {
+pub(crate) fn union(a: Rect, b: Rect) -> Rect {
     match (a.is_zero_area(), b.is_zero_area()) {
         (true, _) => b,
         (_, true) => a,
@@ -240,70 +244,177 @@ impl SurfaceSlot {
     }
 }
 
-/// Records a box's background and border, in its own space (`size`, at
-/// the origin).
+/// Records a box's shadows, background and border, in its own space
+/// (`size`, at the origin). Returns the area of what is outside the box:
+/// its shadows, and its outline, which isn't drawn here but
+/// [over its siblings](paint_outline).
 pub(crate) fn record_box(
     style: &BoxStyle,
     size: Size,
     list: &mut DisplayList,
-) {
-    if !style.paints() {
-        return;
+) -> Rect {
+    let outer = RoundedBox::new(size.to_rect(), style.border_radius);
+    let mut ink = Rect::ZERO;
+    // The first is on top, so it is drawn last.
+    let shadows = style.box_shadow.as_deref().unwrap_or_default();
+    for shadow in shadows.iter().rev().filter(|s| !s.inset) {
+        let shadow = render_shadow(shadow);
+        ink = union(ink, shadow.cast(outer).bounds());
+        list.box_shadow(Affine::IDENTITY, outer, shadow);
     }
-    let outer = Rect::from_origin_size(Point::ZERO, size);
-    let fitted = RoundedBox::new(outer, style.border_radius);
-    if let Some(background) = style.background {
-        list.rect(
+    if let Some(color) = visible(style.background) {
+        fill(outer, color, list);
+    }
+    for shadow in shadows.iter().rev().filter(|s| s.inset) {
+        list.box_shadow(
             Affine::IDENTITY,
-            fitted,
-            Paint {
-                fill: Some(background.into()),
-                stroke: None,
-            },
+            clip_box(style, size),
+            render_shadow(shadow),
         );
     }
+    if let Some(color) = visible(style.border_color) {
+        record_border(style, outer, color, list);
+    }
+    match outline(style, size) {
+        Some((shape, width)) => {
+            union(ink, shape.grown(width / 2.0).rect())
+        }
+        None => ink,
+    }
+}
+
+fn visible(color: Option<Color>) -> Option<Color> {
+    color.filter(|color| color.components[3] > 0.0)
+}
+
+fn render_shadow(shadow: &BoxShadow) -> Shadow {
+    let BoxShadow {
+        x,
+        y,
+        blur,
+        spread,
+        color,
+        inset,
+    } = *shadow;
+    Shadow {
+        offset: Vec2::new(x, y),
+        blur,
+        spread,
+        color,
+        inset,
+    }
+}
+
+fn fill(shape: RoundedBox, color: Color, list: &mut DisplayList) {
+    let paint = Paint {
+        fill: Some(color.into()),
+        stroke: None,
+    };
+    list.rect(Affine::IDENTITY, shape, paint);
+}
+
+/// Strokes `shape`'s edge, `width` wide, half on each side of it.
+fn stroke(
+    transform: Affine,
+    shape: RoundedBox,
+    width: f64,
+    color: Color,
+    sink: &mut impl Sink,
+) {
+    let style = Stroke::new(width);
+    let stroke = StrokePaint {
+        style: &style,
+        color,
+    };
+    let paint = Paint {
+        fill: None,
+        stroke: Some(stroke),
+    };
+    sink.rect(transform, shape, paint);
+}
+
+fn record_border(
+    style: &BoxStyle,
+    outer: RoundedBox,
+    color: Color,
+    list: &mut DisplayList,
+) {
     let Edges {
         top,
         right,
         bottom,
         left,
     } = style.border_width;
-    let width = top.max(right).max(bottom).max(left);
-    let Some(color) =
-        style.border_color.filter(|c| c.components[3] > 0.0)
-    else {
-        return;
-    };
-    if width <= 0.0 {
+    if top == right && top == bottom && top == left {
+        if top > 0.0 {
+            // One stroke, along the middle of the border.
+            let middle = outer.grown(-top / 2.0);
+            stroke(Affine::IDENTITY, middle, top, color, list);
+        }
         return;
     }
-    // One stroke along the middle of the border. Borders of different
-    // widths per side, which CSS draws, wait for the style system.
-    let stroke = Stroke::new(width);
-    let middle = outer.inset(-width / 2.0);
-    let radii = shrink(fitted.radii(), width / 2.0);
-    list.rect(
-        Affine::IDENTITY,
-        RoundedBox::new(middle, radii),
-        Paint {
-            fill: None,
-            stroke: Some(StrokePaint {
-                style: &stroke,
-                color,
-            }),
-        },
-    );
+    let rect = outer.rect();
+    let inner = clip_box(style, rect.size());
+    if outer.is_sharp() {
+        let Rect { x0, y0, x1, y1 } = rect;
+        let hole = inner.rect();
+        for side in [
+            Rect::new(x0, y0, x1, hole.y0),
+            Rect::new(hole.x1, hole.y0, x1, hole.y1),
+            Rect::new(x0, hole.y1, x1, y1),
+            Rect::new(x0, hole.y0, hole.x0, hole.y1),
+        ] {
+            if !side.is_zero_area() {
+                fill(RoundedBox::sharp(side), color, list);
+            }
+        }
+        return;
+    }
+    // Between its outer edge and its inner one, which is wound the other
+    // way to be left empty.
+    const TOLERANCE: f64 = 0.05;
+    let mut ring = outer.to_path(TOLERANCE);
+    ring.extend(inner.to_path(TOLERANCE).reverse_subpaths());
+    let paint = Paint {
+        fill: Some(color.into()),
+        stroke: None,
+    };
+    list.outline(Affine::IDENTITY, ring.elements(), paint);
 }
 
-/// Corner radii `by` smaller, as an inner edge's are.
-fn shrink(radii: RoundedRectRadii, by: f64) -> RoundedRectRadii {
-    let less = |r: f64| (r - by).max(0.0);
-    RoundedRectRadii {
-        top_left: less(radii.top_left),
-        top_right: less(radii.top_right),
-        bottom_right: less(radii.bottom_right),
-        bottom_left: less(radii.bottom_left),
+/// The middle of the line an outline draws around a box of `size`, in
+/// the box's space, and its width.
+fn outline(
+    style: &BoxStyle,
+    size: Size,
+) -> Option<(RoundedBox, f64)> {
+    if !style.has_outline() {
+        return None;
     }
+    let width = style.outline_width;
+    let border = RoundedBox::new(size.to_rect(), style.border_radius);
+    let middle = border.grown(style.outline_offset + width / 2.0);
+    Some((middle, width))
+}
+
+/// Draws the outline of a box at `rect` in a window drawn at `scale`.
+pub(crate) fn paint_outline(
+    style: &BoxStyle,
+    rect: Rect,
+    scale: f64,
+    sink: &mut impl Sink,
+) {
+    let Some((shape, width)) = outline(style, rect.size()) else {
+        return;
+    };
+    let Some(color) = visible(style.outline_color) else {
+        return;
+    };
+    let transform = Affine::scale(scale)
+        * Affine::translate(rect.origin().to_vec2());
+    // It is the node's, so it fades as the node does.
+    let color = color.multiply_alpha(style.opacity as f32);
+    stroke(transform, shape, width, color, sink);
 }
 
 /// The area `overflow: hidden` keeps, in the box's own space: its

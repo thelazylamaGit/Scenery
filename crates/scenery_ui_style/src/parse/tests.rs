@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::{
-    Position, Style, Styled, Tailwind, auto, current_color, em, pct,
-    px, var,
+    Position, Shadow, Style, Styled, Tailwind, auto, current_color,
+    em, pct, px, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -79,6 +79,35 @@ fn css_and_rust_say_the_same() {
                 .border_width(px(1.0))
                 .border_color(var("line"))
         }),
+        ("border: 0; outline: none", {
+            Style::new()
+                .border_width(px(0.0))
+                .border_color(current_color())
+                .outline_width(px(0.0))
+                .outline_color(current_color())
+        }),
+        ("outline: 2px solid var(--ring); outline-offset: -1px", {
+            Style::new()
+                .outline_width(px(2.0))
+                .outline_color(var("ring"))
+                .outline_offset(px(-1.0))
+        }),
+        ("opacity: 50%", Style::new().opacity(0.5)),
+        ("box-shadow: none", Style::new().box_shadow([])),
+        (
+            "box-shadow: 0 1px 2px var(--a), inset red 0 var(--b) 0 1px",
+            {
+                Style::new().box_shadow([
+                    Shadow::new(px(0.0), px(1.0))
+                        .blur(px(2.0))
+                        .color(var("a")),
+                    Shadow::new(px(0.0), var("b"))
+                        .spread(px(1.0))
+                        .color(red)
+                        .inset(),
+                ])
+            },
+        ),
         ("font-weight: bold", Style::new().font_weight(700.0)),
         ("font-family: Fira Code", {
             Style::new().font_family("Fira Code")
@@ -143,6 +172,11 @@ fn what_isnt_supported_says_so() {
         (".a { .b { color: red } }", "rules inside rules"),
         ("@import 'x';", "`@import` isn't supported"),
         ("@media (height: 1px) {}", "`height` isn't supported"),
+        (".a { box-shadow: 1px red }", "two to four lengths"),
+        (".a { box-shadow: 0 0 -1px red }", "can't be negative"),
+        (".a { box-shadow: 0 0 red blue }", "one colour"),
+        (".a { box-shadow: 0 0 inherit }", "isn't a colour"),
+        (".a { outline: 1px red }", "`outline` needs its style"),
         (".a { z-index: 1.5 }", "didn't expect"),
         (".a { position: sticky }", "`sticky` isn't supported"),
         (".a { color: #ggg }", "isn't a colour"),

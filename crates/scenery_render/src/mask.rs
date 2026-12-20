@@ -171,12 +171,7 @@ impl Mask {
     /// edges cut here, and soft ones are half shown here.
     #[must_use]
     pub fn edge(&self) -> RoundedBox {
-        let fitted = RoundedBox::new(self.rect, self.radii);
-        crate::shadow::grow(
-            fitted.rect(),
-            fitted.radii(),
-            self.expansion,
-        )
+        RoundedBox::new(self.rect, self.radii).grown(self.expansion)
     }
 
     /// The box the mask's edge softens within: its [`edge`](Self::edge)

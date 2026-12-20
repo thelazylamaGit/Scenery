@@ -65,13 +65,13 @@ mod paint;
 pub mod style {
     #[doc(inline)]
     pub use scenery_ui_style::{
-        Align, BoxStyle, Class, ColorValue, Dimension, Display,
-        Edges, Extent, FlexDirection, FlexWrap, FontFamily,
+        Align, BoxShadow, BoxStyle, Class, ColorValue, Dimension,
+        Display, Edges, Extent, FlexDirection, FlexWrap, FontFamily,
         FontStyle, FontVariantNumeric, IntoSides, IntoValue, Justify,
-        Keyword, Length, Overflow, PointerEvents, Position, Style,
-        Styled, Stylesheet, Tailwind, TextAlign, TextStyle, Value,
-        Var, VarValue, WhiteSpace, ZIndex, auto, current_color, em,
-        pct, px, rem, var,
+        Keyword, Length, Overflow, PointerEvents, Position, Shadow,
+        Shadows, Style, Styled, Stylesheet, Tailwind, TextAlign,
+        TextStyle, Value, Var, VarValue, WhiteSpace, ZIndex, auto,
+        current_color, em, pct, px, rem, var,
     };
 }
 mod style_store;

@@ -106,6 +106,7 @@ impl Ui {
             if was.z_index != boxed.z_index
                 || was.position != boxed.position
                 || was.overflow != boxed.overflow
+                || was.opacity != boxed.opacity
             {
                 needs |= Flags::PAINT_BELOW;
             }

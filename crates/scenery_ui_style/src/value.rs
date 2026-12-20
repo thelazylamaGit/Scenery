@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use peniko::Color;
 
+use super::resolve::Vars;
+use super::shadow::{Shadow, Shadows};
 use super::{
     Align, Dimension, Display, FlexDirection, FlexWrap, Justify,
     Overflow, PointerEvents, Position, TextAlign, WhiteSpace,
@@ -371,16 +373,36 @@ sides!(Length, Extent);
 
 /// What relative values are relative to.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Context {
+pub(crate) struct Context<'a> {
     pub(crate) font_size: f64,
     pub(crate) color: Color,
+    pub(crate) vars: &'a Vars,
+}
+
+impl Context<'_> {
+    /// What `value`, part of a property's value, is here: `None` if it
+    /// is a variable that doesn't hold a `T`, or a keyword, which only
+    /// whole values can be.
+    pub(crate) fn part<T: Specified + Clone>(
+        &self,
+        value: &Value<T>,
+    ) -> Option<T> {
+        match value {
+            Value::Is(value) => Some(value.clone()),
+            Value::Var(var, or) => match self.vars.get(*var) {
+                Some(held) => T::from_var(held),
+                None => or.clone(),
+            },
+            Value::Keyword(_) => None,
+        }
+    }
 }
 
 /// A property's type: how its values resolve for a node.
 pub(crate) trait Specified: Sized {
     type Computed;
 
-    fn compute(&self, cx: &Context) -> Self::Computed;
+    fn compute(&self, cx: &Context<'_>) -> Self::Computed;
 
     /// What a variable holding `value` means here; `None` if it is of
     /// another type.
@@ -390,7 +412,7 @@ pub(crate) trait Specified: Sized {
 impl Specified for Length {
     type Computed = f64;
 
-    fn compute(&self, cx: &Context) -> f64 {
+    fn compute(&self, cx: &Context<'_>) -> f64 {
         match *self {
             Self::Px(value) => value,
             Self::Em(value) => value * cx.font_size,
@@ -411,7 +433,7 @@ impl Specified for Length {
 impl Specified for Extent {
     type Computed = Dimension;
 
-    fn compute(&self, cx: &Context) -> Dimension {
+    fn compute(&self, cx: &Context<'_>) -> Dimension {
         match self {
             Self::Auto => Dimension::Auto,
             Self::Length(length) => Dimension::Px(length.compute(cx)),
@@ -427,7 +449,7 @@ impl Specified for Extent {
 impl Specified for ColorValue {
     type Computed = Color;
 
-    fn compute(&self, cx: &Context) -> Color {
+    fn compute(&self, cx: &Context<'_>) -> Color {
         match *self {
             Self::Color(color) => color,
             Self::Current => cx.color,
@@ -445,7 +467,7 @@ impl Specified for ColorValue {
 impl Specified for f64 {
     type Computed = Self;
 
-    fn compute(&self, _: &Context) -> Self {
+    fn compute(&self, _: &Context<'_>) -> Self {
         *self
     }
 
@@ -460,7 +482,7 @@ impl Specified for f64 {
 impl Specified for ZIndex {
     type Computed = Option<i32>;
 
-    fn compute(&self, _: &Context) -> Option<i32> {
+    fn compute(&self, _: &Context<'_>) -> Option<i32> {
         match *self {
             Self::Auto => None,
             Self::Level(level) => Some(level),
@@ -483,7 +505,7 @@ impl Specified for ZIndex {
 impl Specified for FontFamily {
     type Computed = Self;
 
-    fn compute(&self, _: &Context) -> Self {
+    fn compute(&self, _: &Context<'_>) -> Self {
         Self::clone(self)
     }
 
@@ -535,6 +557,7 @@ accepts! {
     ColorValue: ColorValue, Color;
     f64: f64;
     ZIndex: ZIndex, i32;
+    Shadows: Shadows, Shadow, Vec<Shadow>;
     FontFamily: FontFamily, Arc<str>, &str;
 }
 
@@ -544,7 +567,7 @@ macro_rules! keywords {
         impl Specified for $ty {
             type Computed = Self;
 
-            fn compute(&self, _: &Context) -> Self {
+            fn compute(&self, _: &Context<'_>) -> Self {
                 *self
             }
 

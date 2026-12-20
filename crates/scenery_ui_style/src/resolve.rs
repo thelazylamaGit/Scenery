@@ -39,7 +39,7 @@ impl PartialEq for Inherited {
 pub(crate) struct Vars(Vec<(Var, VarValue)>);
 
 impl Vars {
-    fn get(&self, var: Var) -> Option<VarValue> {
+    pub(super) fn get(&self, var: Var) -> Option<VarValue> {
         self.0.iter().find(|(v, _)| *v == var).map(|&(_, v)| v)
     }
 
@@ -113,10 +113,10 @@ impl Cascade<'_> {
             text: None,
             parent_box,
             parent_text: &parent.text,
-            vars: &vars,
             cx: Context {
                 font_size: parent.text.font_size,
                 color: parent.text.color,
+                vars: &vars,
             },
         };
         // The font size first, from the parent's, then the colour: what
@@ -146,14 +146,18 @@ impl Cascade<'_> {
         let Resolving {
             mut boxed,
             text,
-            cx,
+            cx: Context { color, .. },
             ..
         } = to;
-        // Only where it shows, so text colours don't make styles that
+        // Only where they show, so text colours don't make styles that
         // look alike differ.
-        if boxed.border_color.is_none() && boxed.has_border() {
-            boxed.border_color = Some(cx.color);
+        if boxed.has_border() {
+            boxed.border_color.get_or_insert(color);
         }
+        if boxed.has_outline() {
+            boxed.outline_color.get_or_insert(color);
+        }
+        boxed.opacity = boxed.opacity.clamp(0.0, 1.0);
         let text = match text {
             Some(text) if text != *parent.text => Arc::new(text),
             _ => Arc::clone(&parent.text),
@@ -191,8 +195,7 @@ pub(super) struct Resolving<'a> {
     text: Option<TextStyle>,
     pub(super) parent_box: &'a BoxStyle,
     pub(super) parent_text: &'a TextStyle,
-    vars: &'a Vars,
-    pub(super) cx: Context,
+    pub(super) cx: Context<'a>,
 }
 
 /// Whether a property takes its parent's value when unset.
@@ -222,18 +225,11 @@ impl Resolving<'_> {
         inherits: Inherits,
     ) -> Picked<T> {
         let keyword = match value {
-            Value::Is(value) => return Picked::Is(value.clone()),
             Value::Keyword(keyword) => *keyword,
-            Value::Var(var, or) => {
-                let value = match self.vars.get(*var) {
-                    Some(held) => T::from_var(held),
-                    None => or.clone(),
-                };
-                match value {
-                    Some(value) => return Picked::Is(value),
-                    None => Keyword::Unset,
-                }
-            }
+            value => match self.cx.part(value) {
+                Some(value) => return Picked::Is(value),
+                None => Keyword::Unset,
+            },
         };
         match (keyword, inherits) {
             (Keyword::Inherit, _)
@@ -249,8 +245,8 @@ mod tests {
     use peniko::Color;
 
     use super::super::{
-        Dimension, Edges, Styled, current_color, em, pct, px, rem,
-        var,
+        BoxShadow, Dimension, Edges, Shadow, Styled, current_color,
+        em, pct, px, rem, var,
     };
     use super::*;
 
@@ -457,6 +453,41 @@ mod tests {
             resolve_in(&style, State::NONE, &parent, &parent_box);
         assert_eq!(own.width, Dimension::Px(7.0));
         assert_eq!(inherited.text.color, Color::BLACK);
+    }
+
+    #[test]
+    fn shadows_count_in_the_nodes_font_and_variables() {
+        let shadow = Shadow::new(px(0.0), em(0.5))
+            .blur(var("soft"))
+            .color(var("shade"));
+        let style = Style::new()
+            .font_size(px(20.0))
+            .set_var(var("soft"), px(6.0))
+            .box_shadow([shadow.clone().inset(), shadow]);
+        assert_eq!(plain(&style).box_shadow, None, "no such colour");
+        let own = plain(&style.set_var(var("shade"), BLUE));
+        let outer = BoxShadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 6.0,
+            spread: 0.0,
+            color: BLUE,
+            inset: false,
+        };
+        let inner = BoxShadow {
+            inset: true,
+            ..outer
+        };
+        assert_eq!(
+            own.box_shadow.as_deref(),
+            Some(&[inner, outer][..])
+        );
+    }
+
+    #[test]
+    fn opacity_stays_within_what_it_can_be() {
+        assert_eq!(plain(&Style::new().opacity(1.5)).opacity, 1.0);
+        assert_eq!(plain(&Style::new().opacity(-1.0)).opacity, 0.0);
     }
 
     #[test]

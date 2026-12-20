@@ -153,51 +153,14 @@ impl Shadow {
         CastShadow {
             // An inset shadow's hole shrinks by the spread, so its
             // corners tighten as the outer shadow's widen.
-            shape: grow(
-                moved,
-                caster.radii(),
-                if self.inset { -spread } else { spread },
-            ),
+            shape: RoundedBox::new(moved, caster.radii())
+                .grown(if self.inset { -spread } else { spread }),
             caster,
             std_dev: self.std_dev(),
             color: self.color,
             inset: self.inset,
         }
     }
-}
-
-/// `rect` moved out by `by` on every side (in, if negative), with corners
-/// of `radii` growing with it and sharp ones staying sharp, as CSS grows a
-/// shadow's corners by its spread. Shrinking past nothing leaves an empty
-/// rectangle at the centre.
-pub(crate) fn grow(
-    rect: Rect,
-    radii: RoundedRectRadii,
-    by: f64,
-) -> RoundedBox {
-    let rect = rect.abs();
-    let grown = rect.inflate(by, by);
-    let shape = if grown.width() < 0.0 || grown.height() < 0.0 {
-        Rect::from_center_size(rect.center(), (0.0, 0.0))
-    } else {
-        grown
-    };
-    let corner = |radius: f64| {
-        if radius > 0.0 {
-            (radius + by).max(0.0)
-        } else {
-            0.0
-        }
-    };
-    RoundedBox::new(
-        shape,
-        RoundedRectRadii::new(
-            corner(radii.top_left),
-            corner(radii.top_right),
-            corner(radii.bottom_right),
-            corner(radii.bottom_left),
-        ),
-    )
 }
 
 /// A [`Shadow`] resolved against the box casting it, from

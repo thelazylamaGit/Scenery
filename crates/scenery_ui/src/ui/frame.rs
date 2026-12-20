@@ -2,8 +2,8 @@
 
 use std::collections::BinaryHeap;
 
-use kurbo::{Point, Rect, Size};
-use scenery_render::{DisplayList, Sink};
+use kurbo::{Affine, Point, Rect, Size};
+use scenery_render::{DisplayList, Mask, Sink};
 
 use super::Ui;
 use super::cascade::Matched;
@@ -12,11 +12,20 @@ use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
 use crate::node::{Kind, Node, NodeId};
 use crate::paint::{
-    Place, SurfaceSlot, push_clip, record_box, replay_at,
-    snapped_rect,
+    Place, SurfaceSlot, paint_outline, push_clip, record_box,
+    replay_at, snapped_rect, union,
 };
 use crate::style::{BoxStyle, Display, Overflow, Position};
 use crate::widget::PaintCx;
+
+/// Where a window is being painted.
+struct Painting<'a, S> {
+    /// The window's area, in logical pixels.
+    window: Rect,
+    scale: f64,
+    sink: &'a mut S,
+    surface: &'a mut dyn FnMut(SurfaceSlot, &mut S),
+}
 
 /// The passes' working lists, kept for their allocations.
 #[derive(Default)]
@@ -377,11 +386,9 @@ impl Ui {
             let mut ink = Rect::ZERO;
             let mut draws = false;
             if size.width > 0.0 && size.height > 0.0 {
-                record_box(
-                    self.store.get(self.styles[slot]),
-                    size,
-                    list,
-                );
+                let style = self.store.get(self.styles[slot]);
+                ink = record_box(style, size, list);
+                draws = style.has_outline();
                 let layout = self.layout.get(slot);
                 match kind {
                     Kind::Text(key) => {
@@ -406,12 +413,13 @@ impl Ui {
                             .texts
                             .get_mut(key)
                             .expect("a live text node has its text");
-                        ink = text.paint(
+                        let text = text.paint(
                             &mut self.fonts,
                             origin,
                             width.max(0.0),
                             list,
                         );
+                        ink = union(ink, text);
                     }
                     Kind::Custom(key) => {
                         let widget =
@@ -496,66 +504,151 @@ impl Ui {
         mut surface: impl FnMut(SurfaceSlot, &mut S),
     ) {
         let state = self.window(window);
+        let mut to = Painting {
+            window: state.size.to_rect(),
+            scale: state.scale,
+            sink,
+            surface: &mut surface,
+        };
         for root in [state.content, state.overlay] {
-            self.paint_node(root, state.scale, sink, &mut surface);
+            self.paint_node(root, &mut to);
         }
     }
 
+    /// Paints `id` and all in it, but not its outline, which is drawn
+    /// over its siblings: returns whether it has one.
     fn paint_node<S: Sink>(
         &self,
         id: NodeId,
-        scale: f64,
-        sink: &mut S,
-        surface: &mut dyn FnMut(SurfaceSlot, &mut S),
-    ) {
+        to: &mut Painting<'_, S>,
+    ) -> bool {
         let slot = id.slot();
         let style = self.store.get(self.styles[slot]);
-        if style.display == Display::None {
-            return;
+        if style.display == Display::None || style.opacity <= 0.0 {
+            return false;
         }
+        let faded = style.opacity < 1.0;
+        if faded {
+            let area = self.drawn_area(id).intersect(to.window);
+            if area.is_zero_area() {
+                return false;
+            }
+            // To whole pixels, so its edge fades nothing.
+            let area = (area.scale_from_origin(to.scale)).expand();
+            to.sink.push_mask(
+                Affine::IDENTITY,
+                Mask::rect(area).opacity(style.opacity),
+            );
+        }
+        self.paint_shown(id, style, to);
+        if faded {
+            to.sink.pop_mask();
+        }
+        style.has_outline()
+    }
+
+    /// The area `id` and all in it draw in.
+    fn drawn_area(&self, id: NodeId) -> Rect {
+        let place = &self.places[id.slot()];
+        let own = if place.draws {
+            place.area()
+        } else {
+            Rect::ZERO
+        };
+        let inside =
+            self.children(id).fold(Rect::ZERO, |area, id| {
+                union(area, self.drawn_area(id))
+            });
+        let inside = if place.reach.clips {
+            inside.intersect(place.rect)
+        } else {
+            inside
+        };
+        union(own, inside)
+    }
+
+    /// Paints `id`, styled `style`, and all in it, at full opacity.
+    fn paint_shown<S: Sink>(
+        &self,
+        id: NodeId,
+        style: &BoxStyle,
+        to: &mut Painting<'_, S>,
+    ) {
+        let slot = id.slot();
         let place: &Place = &self.places[slot];
         if let Some(recording) = &self.recordings[slot]
             && !recording.is_empty()
         {
-            replay_at(recording, place.rect, scale, sink);
+            replay_at(recording, place.rect, to.scale, to.sink);
         }
         let node =
             self.nodes.get(id.0).expect("linked nodes are live");
         if let Kind::Surface = node.kind
             && !place.rect.is_zero_area()
         {
-            push_clip(style, place.rect, scale, sink);
-            surface(
+            push_clip(style, place.rect, to.scale, to.sink);
+            (to.surface)(
                 SurfaceSlot {
                     node: id,
                     rect: place.rect,
-                    scale_factor: scale,
+                    scale_factor: to.scale,
                 },
-                sink,
+                to.sink,
             );
-            sink.pop_clip();
+            to.sink.pop_clip();
         }
         if node.first_child.is_none() {
             return;
         }
         let clip = style.overflow == Overflow::Hidden;
         if clip {
-            push_clip(style, place.rect, scale, sink);
+            push_clip(style, place.rect, to.scale, to.sink);
         }
         match self.layered_children(id, node) {
             None => {
-                for child in self.children(id) {
-                    self.paint_node(child, scale, sink, surface);
-                }
+                let children = || self.children(id);
+                self.paint_layer(children, to);
             }
             Some(children) => {
-                for child in children {
-                    self.paint_node(child, scale, sink, surface);
+                let in_flex = style.display == Display::Flex;
+                let layers = children.chunk_by(|&a, &b| {
+                    self.layer(a, in_flex) == self.layer(b, in_flex)
+                });
+                for layer in layers {
+                    let children = || layer.iter().copied();
+                    self.paint_layer(children, to);
                 }
             }
         }
         if clip {
-            sink.pop_clip();
+            to.sink.pop_clip();
+        }
+    }
+
+    /// Paints siblings, then their outlines, so that no sibling covers a
+    /// focused one's: as CSS does within a layer.
+    fn paint_layer<S: Sink, I: Iterator<Item = NodeId>>(
+        &self,
+        siblings: impl Fn() -> I,
+        to: &mut Painting<'_, S>,
+    ) {
+        let mut outlined = false;
+        for id in siblings() {
+            outlined |= self.paint_node(id, to);
+        }
+        if outlined {
+            for id in siblings() {
+                let slot = id.slot();
+                // Laid out with no size, as what is in a hidden node is,
+                // it draws nothing.
+                let place = &self.places[slot];
+                if place.draws {
+                    let style = self.store.get(self.styles[slot]);
+                    paint_outline(
+                        style, place.rect, to.scale, to.sink,
+                    );
+                }
+            }
         }
     }
 
@@ -573,21 +666,24 @@ impl Ui {
         if !node.flags().contains(Flags::LAYERED) {
             return None;
         }
-        let style =
-            |id: NodeId| self.store.get(self.styles[id.slot()]);
-        let in_flex = style(id).display == Display::Flex;
+        let in_flex = self.store.get(self.styles[id.slot()]).display
+            == Display::Flex;
         let mut children: Vec<_> = self.children(id).collect();
-        children.sort_by_key(|&child| {
-            let BoxStyle {
-                position, z_index, ..
-            } = *style(child);
-            let positioned = position != Position::Static;
-            let levelled = in_flex && z_index.is_some();
-            match positioned || levelled {
-                true => (z_index.unwrap_or(0), true),
-                false => (0, false),
-            }
-        });
+        children.sort_by_key(|&child| self.layer(child, in_flex));
         Some(children)
+    }
+
+    /// Where `id`, in a flex container or not, is painted among its
+    /// siblings: its level, and whether it is over those in the flow.
+    fn layer(&self, id: NodeId, in_flex: bool) -> (i32, bool) {
+        let BoxStyle {
+            position, z_index, ..
+        } = *self.store.get(self.styles[id.slot()]);
+        let positioned = position != Position::Static;
+        let levelled = in_flex && z_index.is_some();
+        match positioned || levelled {
+            true => (z_index.unwrap_or(0), true),
+            false => (0, false),
+        }
     }
 }

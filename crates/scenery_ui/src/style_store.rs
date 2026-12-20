@@ -8,6 +8,8 @@
 //! it: a new colour derives nothing again, and layout sees that nothing
 //! changed by comparing IDs.
 
+use std::sync::Arc;
+
 use cephal::compute::plan::StylePlan;
 use cephal::tree::NodeKind;
 use cephal::{Size as CSize, Style};
@@ -17,8 +19,9 @@ use peniko::Color;
 
 use crate::layout::engine_style;
 use crate::style::{
-    Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
-    FlexWrap, Justify, Overflow, PointerEvents, Position,
+    Align, BoxShadow, BoxStyle, Dimension, Display, Edges,
+    FlexDirection, FlexWrap, Justify, Overflow, PointerEvents,
+    Position,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -178,7 +181,7 @@ impl StyleStore {
     pub(crate) fn intern(&mut self, style: &BoxStyle) -> StyleId {
         let (layout, paint) = keys(style);
         let layout = self.intern_key(layout, style);
-        let hash = fold(u64::from(layout.0), &paint.0);
+        let hash = paint.hash(u64::from(layout.0));
         let key = (layout, paint);
         if let Some(at) = self.styles.find(&key, hash) {
             // It holds the layout already.
@@ -279,9 +282,37 @@ impl StyleStore {
 struct LayoutKey([u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4]);
 
 /// The rest of a style, as bits: its enums packed in one word, then its
-/// `z-index`, 2 colours of 2 and 4 radii.
-#[derive(PartialEq, Eq)]
-struct PaintKey([u64; 1 + 1 + 2 * 2 + 4]);
+/// `z-index`, 3 colours of 2, 4 radii and 3 numbers; and its shadows,
+/// which few have.
+#[derive(PartialEq)]
+struct PaintKey {
+    words: [u64; 1 + 1 + 3 * 2 + 4 + 3],
+    shadows: Option<Arc<[BoxShadow]>>,
+}
+
+impl PaintKey {
+    fn hash(&self, start: u64) -> u64 {
+        let Self { words, shadows } = self;
+        let shadows = shadows.as_deref().unwrap_or_default();
+        shadows.iter().fold(fold(start, words), |hash, shadow| {
+            let BoxShadow {
+                x,
+                y,
+                blur,
+                spread,
+                color,
+                inset,
+            } = *shadow;
+            let mut words = Words::<{ 4 + 2 + 1 }>::new();
+            for value in [x, y, blur, spread] {
+                words.number(value);
+            }
+            words.color(color);
+            words.push(inset.into());
+            fold(hash, &words.finish())
+        })
+    }
+}
 
 /// A multiply-rotate hash, as rustc's `FxHasher`: the words are already
 /// well spread bits, and the table needs speed, not resistance to chosen
@@ -331,6 +362,11 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         row_gap,
         overflow,
         pointer_events,
+        opacity,
+        box_shadow,
+        outline_width,
+        outline_color,
+        outline_offset,
         background,
         border_color,
         border_radius,
@@ -372,10 +408,12 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         border_color.is_some().into(),
         pointer_events.map_or(0, pointer_events_bits),
         z_index.is_some().into(),
+        outline_color.is_some().into(),
     ]));
     paint.push(z_index.unwrap_or(0).cast_unsigned().into());
     paint.color(background.unwrap_or(Color::TRANSPARENT));
     paint.color(border_color.unwrap_or(Color::TRANSPARENT));
+    paint.color(outline_color.unwrap_or(Color::TRANSPARENT));
     let RoundedRectRadii {
         top_left,
         top_right,
@@ -385,7 +423,14 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     for radius in [top_left, top_right, bottom_right, bottom_left] {
         paint.number(radius);
     }
-    (LayoutKey(layout.finish()), PaintKey(paint.finish()))
+    for value in [*opacity, *outline_width, *outline_offset] {
+        paint.number(value);
+    }
+    let paint = PaintKey {
+        words: paint.finish(),
+        shadows: box_shadow.clone(),
+    };
+    (LayoutKey(layout.finish()), paint)
 }
 
 fn sides<T>(edges: Edges<T>) -> [T; 4] {
@@ -580,7 +625,7 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 11] = [
+        let changes: [fn(&mut BoxStyle); 14] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
@@ -591,6 +636,18 @@ mod tests {
             |s| s.align_self = Some(Align::Center),
             |s| s.pointer_events = Some(PointerEvents::None),
             |s| s.border_radius.bottom_left = 4.0,
+            |s| s.opacity = 0.5,
+            |s| s.outline_offset = 0.5,
+            |s| {
+                s.box_shadow = Some(Arc::new([BoxShadow {
+                    x: 0.0,
+                    y: 0.0,
+                    blur: 1.0,
+                    spread: 0.0,
+                    color: Color::BLACK,
+                    inset: true,
+                }]));
+            },
             |s| s.border_color = Some(Color::from_rgb8(0, 0, 1)),
         ];
         let mut seen = vec![initial];

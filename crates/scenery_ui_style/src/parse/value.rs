@@ -10,8 +10,8 @@ use super::{Failure, fail};
 use crate::{
     Align, ColorValue, Display, Extent, FlexDirection, FlexWrap,
     FontFamily, FontStyle, FontVariantNumeric, Justify, Keyword,
-    Length, Overflow, PointerEvents, Position, TextAlign, Value, Var,
-    VarValue, WhiteSpace, ZIndex,
+    Length, Overflow, PointerEvents, Position, Shadow, Shadows,
+    TextAlign, Value, Var, VarValue, WhiteSpace, ZIndex,
 };
 
 type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -32,7 +32,7 @@ pub(crate) trait Css: Sized {
 /// CSS's numbers are read as `f32`; the shortest decimal that reads back
 /// the same is what was written, where widening would give 4.2 as
 /// 4.199999809.
-fn widen(value: f32) -> f64 {
+pub(super) fn widen(value: f32) -> f64 {
     value.to_string().parse().unwrap_or(f64::from(value))
 }
 
@@ -208,6 +208,104 @@ impl Css for ColorValue {
     }
 }
 
+impl Css for Shadows {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let none =
+            input.try_parse(|i| i.expect_ident_matching("none"));
+        if none.is_ok() {
+            return Ok(Self::new(&[]));
+        }
+        Ok(input.parse_comma_separated(Shadow::parse)?.into())
+    }
+
+    fn write(&self, out: &mut String) {
+        out.push_str("Shadows::new(&[");
+        for shadow in &**self {
+            shadow.write(out);
+            out.push(',');
+        }
+        out.push_str("])");
+    }
+}
+
+impl Css for Shadow {
+    /// Two to four lengths, and a colour and `inset` before or after
+    /// them.
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let mut lengths = Vec::with_capacity(4);
+        let mut color = None;
+        let mut inset = false;
+        while !input.is_exhausted() {
+            let word =
+                input.try_parse(|i| i.expect_ident_matching("inset"));
+            if word.is_ok() && !inset {
+                inset = true;
+                continue;
+            }
+            // A variable could be either: as the last part, after the
+            // lengths that must be there, it is the colour.
+            let is_color = lengths.len() >= 2
+                && color.is_none()
+                && is_last_var(input);
+            if !is_color
+                && let Ok(length) = input.try_parse(part::<Length>)
+            {
+                lengths.push(length);
+            } else if color.is_none() {
+                color = Some(part(input)?);
+            } else {
+                return Err(fail(input, "a shadow has one colour"));
+            }
+        }
+        let count = lengths.len();
+        let mut lengths = lengths.into_iter();
+        let (Some(x), Some(y), true) =
+            (lengths.next(), lengths.next(), count <= 4)
+        else {
+            return Err(fail(
+                input,
+                "a shadow takes two to four lengths: right, down, blur \
+                 and spread",
+            ));
+        };
+        let zero = Value::Is(Length::Px(0.0));
+        let blur = lengths.next().unwrap_or(zero.clone());
+        if blur.is_negative() {
+            return Err(fail(input, "a blur can't be negative"));
+        }
+        Ok(Self {
+            x,
+            y,
+            blur,
+            spread: lengths.next().unwrap_or(zero),
+            color: color.unwrap_or(Value::Is(ColorValue::Current)),
+            inset,
+        })
+    }
+
+    fn write(&self, out: &mut String) {
+        let Self {
+            x,
+            y,
+            blur,
+            spread,
+            color,
+            inset,
+        } = self;
+        out.push_str("Shadow {");
+        for (name, length) in
+            [("x", x), ("y", y), ("blur", blur), ("spread", spread)]
+        {
+            put!(out, "{name}: ");
+            length.write(out);
+            out.push_str(", ");
+        }
+        out.push_str("color: ");
+        color.write(out);
+        put!(out, ", inset: {inset} }}");
+    }
+}
+
 impl Css for FontFamily {
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
         let mut name = String::new();
@@ -288,6 +386,28 @@ fn is_var(input: &mut Parser<'_, '_>) -> bool {
     found
 }
 
+/// Reads part of a property's value: a `T` or a variable. The keywords
+/// for any property are only ever the whole of one.
+fn part<'i, T: Css>(
+    input: &mut Parser<'i, '_>,
+) -> Parsed<'i, Value<T>> {
+    if is_var(input) {
+        let (var, or) = parse_var(input)?;
+        return Ok(Value::Var(var, or));
+    }
+    T::parse(input).map(Value::Is)
+}
+
+/// Whether a variable is next and nothing but `inset` after it.
+fn is_last_var(input: &mut Parser<'_, '_>) -> bool {
+    let start = input.state();
+    let found = input.expect_function_matching("var").is_ok()
+        && (input.is_exhausted()
+            || input.expect_ident_matching("inset").is_ok());
+    input.reset(&start);
+    found
+}
+
 impl Css for VarValue {
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
         if is_var(input) {
@@ -337,11 +457,7 @@ impl<T: Css> Css for Value<T> {
                 return Ok(Self::Keyword(keyword));
             }
         }
-        if is_var(input) {
-            let (var, or) = parse_var(input)?;
-            return Ok(Self::Var(var, or));
-        }
-        T::parse(input).map(Self::Is)
+        part(input)
     }
 
     fn write(&self, out: &mut String) {

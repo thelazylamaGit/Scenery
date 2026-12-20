@@ -2,14 +2,14 @@
 
 use cssparser::Parser;
 
-use super::value::{Css, put, variable};
+use super::value::{Css, put, variable, widen};
 use super::{Failure, fail};
 use crate::property::{Declaration, is_property, parse_property};
 use crate::{ColorValue, Extent, Length, Value, VarValue};
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several, and `background-color`, all `background` takes here.
-const SHORTHANDS: [&str; 15] = [
+const SHORTHANDS: [&str; 16] = [
     "background-color",
     "border",
     "border-radius",
@@ -22,6 +22,7 @@ const SHORTHANDS: [&str; 15] = [
     "margin",
     "margin-block",
     "margin-inline",
+    "outline",
     "padding",
     "padding-block",
     "padding-inline",
@@ -129,7 +130,23 @@ pub(super) fn parse<'i>(
             let [row, column] = two(input, length)?;
             out.extend([D::RowGap(row), D::ColumnGap(column)]);
         }
-        "border" => border(input, out)?,
+        "border" => {
+            let (width, color) = line(&name, input)?;
+            out.extend(border_widths([
+                width.clone(),
+                width.clone(),
+                width.clone(),
+                width,
+            ]));
+            out.push(D::BorderColor(color));
+        }
+        "outline" => {
+            let (width, color) = line(&name, input)?;
+            out.extend([
+                D::OutlineWidth(width),
+                D::OutlineColor(color),
+            ]);
+        }
         "flex" => flex(input, out)?,
         "background-color" => out.push(single("background", input)?),
         _ => out.push(single(&name, input)?),
@@ -154,6 +171,10 @@ fn single<'i>(
         "font-weight" if word("bold").is_ok() => {
             Some(D::FontWeight(Value::Is(700.0)))
         }
+        "opacity" => input
+            .try_parse(Parser::expect_percentage)
+            .ok()
+            .map(|part| D::Opacity(Value::Is(widen(part)))),
         "letter-spacing" if word("normal").is_ok() => {
             Some(D::LetterSpacing(Value::Is(Length::Px(0.0))))
         }
@@ -183,7 +204,12 @@ pub(crate) fn signed<'i, T: Css>(
         || name.starts_with("inset")
         || matches!(
             name,
-            "top" | "right" | "bottom" | "left" | "letter-spacing"
+            "top"
+                | "right"
+                | "bottom"
+                | "left"
+                | "letter-spacing"
+                | "outline-offset"
         );
     if value.is_negative() && !takes_negative {
         Err(at.new_custom_error("it can't be negative"))
@@ -240,11 +266,12 @@ fn border_widths(
     ]
 }
 
-/// `border`: a width, `solid` and a colour, in any order, or `none`.
-fn border<'i>(
+/// What `border` and `outline` (`name`) take: a width, `solid` and a
+/// colour, in any order, or `none`.
+fn line<'i>(
+    name: &str,
     input: &mut Parser<'i, '_>,
-    out: &mut Vec<Declaration>,
-) -> Result<(), Failure<'i>> {
+) -> Result<(Value<Length>, Value<ColorValue>), Failure<'i>> {
     let mut width = None;
     let mut color = None;
     let mut styled = false;
@@ -262,7 +289,7 @@ fn border<'i>(
         // A variable could be either: before `solid` it is the width,
         // where widths are nearly always written.
         let as_width = input.try_parse(|input| {
-            match signed::<Value<Length>>("border-width", input)? {
+            match signed::<Value<Length>>(name, input)? {
                 Value::Var(..) if styled => Err(fail(input, "")),
                 width => Ok(width),
             }
@@ -275,28 +302,28 @@ fn border<'i>(
             _ => {
                 return Err(fail(
                     input,
-                    "`border` takes one width, `solid` and one colour",
+                    format!(
+                        "`{name}` takes one width, `solid` and one \
+                         colour"
+                    ),
                 ));
             }
         }
     }
-    if !styled {
+    // `border: 0` is as common as `border: none`.
+    let is_zero = width == Some(Value::Is(Length::Px(0.0)));
+    if !styled && !is_zero {
         return Err(fail(
             input,
-            "`border` needs its style too, as `1px solid red`",
+            format!(
+                "`{name}` needs its style too, as `1px solid red`"
+            ),
         ));
     }
     // CSS's `medium`, what a border is if only its style is given.
     let width = width.unwrap_or(Value::Is(Length::Px(3.0)));
     let color = color.unwrap_or(Value::Is(ColorValue::Current));
-    out.extend(border_widths([
-        width.clone(),
-        width.clone(),
-        width.clone(),
-        width,
-    ]));
-    out.push(Declaration::BorderColor(color));
-    Ok(())
+    Ok((width, color))
 }
 
 /// `flex`: `none`, `auto`, or how much to grow, to shrink and from what.

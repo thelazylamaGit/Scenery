@@ -1175,10 +1175,9 @@ states, inheritance and variables, and layout stored apart from paint.
 Then stylesheets: `include_css!` and `css!`, classes,
 [selectors](#selectors) and `@media` ([below](#stylesheets-as-built)).
 Then `position`, insets, `auto` margins and `z-index`
-([below](#positioning-as-built)).
-Still to come: hot reload, and the properties that need new painting
-(`opacity`, `box-shadow`, `outline`, `visibility`, `cursor`,
-`text-overflow`).
+([below](#positioning-as-built)), and `opacity`, `box-shadow` and
+`outline` ([below](#painting-as-built)).
+Still to come: hot reload, `visibility`, `cursor` and `text-overflow`.
 
 - **One table** (`style/property.rs`): a line for each property gives its
   method, its value type, where its computed value goes and whether it
@@ -1299,6 +1298,27 @@ Where it differs from CSS, on purpose:
 A test compares laying out only what changed against laying out afresh,
 over random changes. It found a bug from step 2: a node both restyled and
 changed in content wasn't laid out again if its style came out the same.
+
+#### Painting as built
+
+`opacity`, `box-shadow` and `outline` (2026-12-21), and borders whose sides
+have different widths, which were drawn as wide as the widest.
+
+- **`opacity`** fades a node and all in it as one picture, through the
+  renderer's mask. The mask covers only what is drawn in it, within the
+  window, worked out as it is painted: a node that isn't faded pays one
+  comparison. At 0 nothing is painted, but as in CSS it can still be
+  clicked.
+- **`box-shadow`** is CSS's, in all its parts. Each part can be a variable,
+  but not the whole: a theme sets the colours, and a class the shape. The
+  first `var()` after two lengths with nothing but `inset` after it is the
+  colour.
+- **`outline`** is drawn over the node's siblings in its layer, so a
+  neighbour doesn't cover a focus ring. Its colour is the text's unless
+  set. CSS draws it over the whole stacking context, so there a parent's
+  next sibling doesn't cover it either. Its corners follow the border's.
+- **Only `solid` lines,** for outlines as for borders; `auto`, the
+  browser's own focus ring, is an error.
 
 ## Decisions fixed now
 

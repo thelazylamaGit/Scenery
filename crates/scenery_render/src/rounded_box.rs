@@ -80,6 +80,47 @@ impl RoundedBox {
         }
     }
 
+    /// This box with every edge moved out by `by` (in, if negative), its
+    /// corners growing with it and sharp ones staying sharp, as CSS grows
+    /// a shadow's corners by its spread. Shrunk past nothing, it is empty
+    /// at its centre.
+    ///
+    /// ```
+    /// use kurbo::Rect;
+    /// use scenery_render::RoundedBox;
+    ///
+    /// let button = RoundedBox::new(Rect::new(0.0, 0.0, 60.0, 20.0), 4.0);
+    /// // A focus ring 2 units outside it.
+    /// let ring = button.grown(2.0);
+    /// assert_eq!(ring.rect(), Rect::new(-2.0, -2.0, 62.0, 22.0));
+    /// assert_eq!(ring.single_radius(), Some(6.0));
+    /// ```
+    #[must_use]
+    pub fn grown(&self, by: f64) -> Self {
+        let grown = self.rect.inflate(by, by);
+        let rect = if grown.width() < 0.0 || grown.height() < 0.0 {
+            Rect::from_center_size(self.rect.center(), (0.0, 0.0))
+        } else {
+            grown
+        };
+        let corner = |radius: f64| {
+            if radius > 0.0 {
+                (radius + by).max(0.0)
+            } else {
+                0.0
+            }
+        };
+        Self::new(
+            rect,
+            RoundedRectRadii::new(
+                corner(self.radii.top_left),
+                corner(self.radii.top_right),
+                corner(self.radii.bottom_right),
+                corner(self.radii.bottom_left),
+            ),
+        )
+    }
+
     /// The rectangle.
     #[must_use]
     pub fn rect(&self) -> Rect {

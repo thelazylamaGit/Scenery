@@ -42,7 +42,7 @@ impl Flags {
     /// what it draws changed.
     pub(crate) const PAINT_PART: Self = Self(1 << 6);
     /// How it and all in it are painted together changed: their order
-    /// among its siblings, or what clips them.
+    /// among its siblings, their opacity, or what clips them.
     pub(crate) const PAINT_BELOW: Self = Self(1 << 7);
     /// A pointer is over it, or over something in it.
     pub const HOVER: Self = Self(1 << 8);

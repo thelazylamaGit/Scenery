@@ -6,6 +6,7 @@ use std::mem;
 #[cfg(feature = "parse")]
 use super::parse::{Css, Failure, signed};
 use super::resolve::{Inherits, Picked, Resolving};
+use super::shadow::Shadows;
 use super::sheet::State;
 use super::value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
@@ -339,6 +340,17 @@ properties! {
     /// Whether the pointer finds it; its parent's, unless set.
     pointer_events PointerEvents: PointerEvents
         => boxed pointer_events;
+    /// How much of it, and all in it, shows, from 0 to 1. They fade as
+    /// one picture, so what overlaps in it doesn't show through.
+    opacity Opacity: f64 => boxed opacity;
+    /// The shadows its box casts, the first on top.
+    box_shadow BoxShadow: Shadows => boxed box_shadow;
+    /// The width of the line drawn around it, which takes no space.
+    outline_width OutlineWidth: Length => boxed outline_width;
+    /// Its outline's colour: its text's, unless set.
+    outline_color OutlineColor: ColorValue => boxed outline_color;
+    /// How far outside its border its outline is.
+    outline_offset OutlineOffset: Length => boxed outline_offset;
     /// The colour behind its content.
     background Background: ColorValue => boxed background;
     /// The colour of text in it.

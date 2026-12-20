@@ -14,6 +14,8 @@
 //! hidden from the documentation.
 #![warn(missing_docs)]
 
+use std::sync::Arc;
+
 use kurbo::RoundedRectRadii;
 use peniko::Color;
 
@@ -21,6 +23,7 @@ use peniko::Color;
 mod parse;
 mod property;
 mod resolve;
+mod shadow;
 mod sheet;
 mod tailwind;
 mod value;
@@ -33,6 +36,7 @@ pub use property::Declaration;
 pub use property::{Style, Styled};
 #[doc(hidden)]
 pub use resolve::{Cascade, Inherited};
+pub use shadow::{BoxShadow, Shadow, Shadows};
 pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
 pub use sheet::{ClassInfo, Compound, Media, Relation, Rule, State};
@@ -290,6 +294,16 @@ pub struct BoxStyle {
     /// Whether the pointer finds it; `None` follows its parent, as CSS's
     /// inherited value does.
     pub pointer_events: Option<PointerEvents>,
+    /// How much of it and all in it shows, from 0 to 1.
+    pub opacity: f64,
+    /// The shadows its box casts, the first on top, if any.
+    pub box_shadow: Option<Arc<[BoxShadow]>>,
+    /// The width of the line around it; zero for none.
+    pub outline_width: f64,
+    /// Its outline's colour; `None` if it has no outline to colour.
+    pub outline_color: Option<Color>,
+    /// How far outside its border its outline is.
+    pub outline_offset: f64,
     /// The colour behind its content, if any.
     pub background: Option<Color>,
     /// Its border's colour; `None` if it has no border to colour.
@@ -326,6 +340,11 @@ impl BoxStyle {
         row_gap: 0.0,
         overflow: Overflow::Visible,
         pointer_events: None,
+        opacity: 1.0,
+        box_shadow: None,
+        outline_width: 0.0,
+        outline_color: None,
+        outline_offset: 0.0,
         background: None,
         border_color: None,
         border_radius: RoundedRectRadii {
@@ -343,21 +362,11 @@ impl BoxStyle {
         self.border_width != Edges::ZERO
     }
 
-    /// Whether this paints anything behind content: a background or a
-    /// border.
+    /// Whether it has an outline.
+    #[doc(hidden)]
     #[must_use]
-    pub fn paints(&self) -> bool {
-        let Edges {
-            top,
-            right,
-            bottom,
-            left,
-        } = self.border_width;
-        self.background.is_some_and(|c| c.components[3] > 0.0)
-            || (self
-                .border_color
-                .is_some_and(|c| c.components[3] > 0.0)
-                && top.max(right).max(bottom).max(left) > 0.0)
+    pub fn has_outline(&self) -> bool {
+        self.outline_width > 0.0
     }
 }
 
