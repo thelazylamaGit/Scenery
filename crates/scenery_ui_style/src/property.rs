@@ -16,7 +16,7 @@ use super::value::{
 use super::{
     Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
     Justify, Overflow, PointerEvents, Position, Presence, TextAlign,
-    TextStyle, Visibility, WhiteSpace,
+    TextOverflow, TextStyle, Visibility, WhiteSpace,
 };
 
 /// Writes one property's value where it goes: into the box style, or a
@@ -345,6 +345,10 @@ properties! {
     row_gap RowGap: Length => boxed row_gap;
     /// Whether content outside it is drawn.
     overflow Overflow: Overflow => boxed overflow;
+    /// How a line of text too long for it ends. For this,
+    /// [`overflow`](Self::overflow) must cut it off, and
+    /// [`white_space`](Self::white_space) keep it on one line.
+    text_overflow TextOverflow: TextOverflow => boxed text_overflow;
     /// Whether it shows. Hidden, it keeps its place.
     visibility Visibility: Visibility => presence visibility;
     /// Whether the pointer finds it.

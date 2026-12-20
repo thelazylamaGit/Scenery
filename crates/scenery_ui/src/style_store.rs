@@ -21,6 +21,7 @@ use crate::layout::engine_style;
 use crate::style::{
     Align, BoxShadow, BoxStyle, Dimension, Display, Edges,
     FlexDirection, FlexWrap, Justify, Overflow, Position,
+    TextOverflow,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -360,6 +361,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         column_gap,
         row_gap,
         overflow,
+        text_overflow,
         opacity,
         box_shadow,
         outline_width,
@@ -406,6 +408,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         border_color.is_some().into(),
         z_index.is_some().into(),
         outline_color.is_some().into(),
+        (*text_overflow == TextOverflow::Ellipsis).into(),
     ]));
     paint.push(z_index.unwrap_or(0).cast_unsigned().into());
     paint.color(background.unwrap_or(Color::TRANSPARENT));
@@ -553,6 +556,7 @@ fn overflow_bits(value: Overflow) -> u64 {
     match value {
         Overflow::Visible => 1,
         Overflow::Hidden => 2,
+        Overflow::Clip => 3,
     }
 }
 
@@ -615,7 +619,7 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 13] = [
+        let changes: [fn(&mut BoxStyle); 14] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
@@ -626,6 +630,7 @@ mod tests {
             |s| s.align_self = Some(Align::Center),
             |s| s.border_radius.bottom_left = 4.0,
             |s| s.opacity = 0.5,
+            |s| s.text_overflow = TextOverflow::Ellipsis,
             |s| s.outline_offset = 0.5,
             |s| {
                 s.box_shadow = Some(Arc::new([BoxShadow {

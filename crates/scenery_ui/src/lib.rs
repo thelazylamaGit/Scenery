@@ -70,9 +70,9 @@ pub mod style {
         FlexWrap, FontFamily, FontStyle, FontVariantNumeric,
         IntoSides, IntoValue, Justify, Keyword, Length, Overflow,
         PointerEvents, Position, Presence, Shadow, Shadows, Style,
-        Styled, Stylesheet, Tailwind, TextAlign, TextStyle, Value,
-        Var, VarValue, Visibility, WhiteSpace, ZIndex, auto,
-        current_color, em, pct, px, rem, var,
+        Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
+        TextStyle, Value, Var, VarValue, Visibility, WhiteSpace,
+        ZIndex, auto, current_color, em, pct, px, rem, var,
     };
 }
 mod style_store;

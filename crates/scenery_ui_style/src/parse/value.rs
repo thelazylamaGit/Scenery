@@ -11,8 +11,8 @@ use crate::{
     Align, ColorValue, Cursor, Display, Extent, FlexDirection,
     FlexWrap, FontFamily, FontStyle, FontVariantNumeric, Justify,
     Keyword, Length, Overflow, PointerEvents, Position, Shadow,
-    Shadows, TextAlign, Value, Var, VarValue, Visibility, WhiteSpace,
-    ZIndex,
+    Shadows, TextAlign, TextOverflow, Value, Var, VarValue,
+    Visibility, WhiteSpace, ZIndex,
 };
 
 type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -581,7 +581,12 @@ words! {
         "space-around" => SpaceAround,
         "space-evenly" => SpaceEvenly,
     }
-    Overflow { "visible" => Visible, "hidden" => Hidden }
+    Overflow {
+        "visible" => Visible,
+        "hidden" => Hidden,
+        "clip" => Clip,
+    }
+    TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
     Visibility { "visible" => Visible, "hidden" => Hidden }
     PointerEvents { "auto" => Auto, "none" => None }
     WhiteSpace { "normal" => Normal, "nowrap" => NoWrap }

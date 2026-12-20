@@ -1178,7 +1178,8 @@ Then `position`, insets, `auto` margins and `z-index`
 ([below](#positioning-as-built)), and `opacity`, `box-shadow` and
 `outline` ([below](#painting-as-built)).
 Then `visibility` and `cursor` ([below](#showing-and-the-pointer)).
-Still to come: hot reload and `text-overflow`.
+Then `text-overflow` ([below](#text-that-doesnt-fit)).
+Still to come: hot reload.
 
 - **One table** (`style/property.rs`): a line for each property gives its
   method, its value type, where its computed value goes and whether it
@@ -1320,6 +1321,23 @@ have different widths, which were drawn as wide as the widest.
   next sibling doesn't cover it either. Its corners follow the border's.
 - **Only `solid` lines,** for outlines as for borders; `auto`, the
   browser's own focus ring, is an error.
+
+#### Text that doesn't fit
+
+`text-overflow: ellipsis` (2026-12-21), with the conditions CSS has:
+`overflow` cuts the text off and `white-space: nowrap` keeps it on one line.
+Tailwind's `truncate` sets all three.
+
+- **It works from the text's own style or that of the block around it,**
+  where CSS is usually written. In a flex container the text is an item of
+  its own, so there it must be on the text, as in CSS.
+- **The cut** falls between letters, after as many as fit beside the
+  ellipsis, and keeps at least the first. Layout doesn't change, so it is
+  worked out only when the text is drawn again.
+- **`overflow: hidden` now lets a flex item shrink below its content,** as
+  in CSS; it didn't before. `overflow: clip` has the old behaviour.
+- **Wrapped text** isn't cut short: CSS has no standard property for it yet
+  (`line-clamp`), and it can wait for one.
 
 #### Showing and the pointer
 

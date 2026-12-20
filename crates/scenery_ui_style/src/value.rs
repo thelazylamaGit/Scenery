@@ -13,7 +13,7 @@ use super::shadow::{Shadow, Shadows};
 use super::{
     Align, Cursor, Dimension, Display, FlexDirection, FlexWrap,
     Justify, Overflow, PointerEvents, Position, TextAlign,
-    Visibility, WhiteSpace,
+    TextOverflow, Visibility, WhiteSpace,
 };
 
 /// The size `rem` counts in, in logical pixels: CSS's default, so
@@ -590,6 +590,7 @@ keywords!(
     Align,
     Justify,
     Overflow,
+    TextOverflow,
     Visibility,
     PointerEvents,
     Cursor: CursorIcon,

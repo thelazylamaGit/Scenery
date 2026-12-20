@@ -6,8 +6,8 @@ use peniko::Color;
 use scenery_render::{DisplayList, Item, Paint, RoundedBox, Sink};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
-    Align, Display, FlexDirection, Overflow, Styled, WhiteSpace, pct,
-    px,
+    Align, Display, FlexDirection, Overflow, Styled, Tailwind,
+    WhiteSpace, pct, px,
 };
 use scenery_ui::{
     Available, Flags, MeasureCx, PaintCx, Space, Ui, Widget, custom,
@@ -424,4 +424,45 @@ fn edges_snap_to_device_pixels_and_paint_scales() {
         transform,
         Affine::scale(1.5) * Affine::translate((rect.x0, rect.y0))
     );
+}
+
+/// How many glyphs are painted.
+fn glyphs(h: &Harness) -> usize {
+    let list = h.paint();
+    list.items()
+        .map(|item| match item {
+            Item::Glyphs { glyphs, .. } => glyphs.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[test]
+fn text_too_long_for_its_box_ends_with_an_ellipsis() {
+    const NAME: &str = "a very long name";
+    let mut h = Harness::new();
+    // On the box around it, as it is written in CSS.
+    let cell = h.mount(sized(40.0, 20.0).nowrap().child(NAME));
+    h.frame();
+    assert_eq!(glyphs(&h), NAME.len());
+
+    h.ui_mut().set_style(cell, |s| s.truncate());
+    h.frame();
+    let cut = glyphs(&h);
+    assert!((2..NAME.len()).contains(&cut), "{cut}");
+    assert!(!h.ui().damage(h.window()).is_empty());
+
+    h.ui_mut().set_style(cell, |s| s.width(px(60.0)));
+    h.frame();
+    assert!(glyphs(&h) > cut);
+
+    // In a flex container the text is an item of its own.
+    h.ui_mut().set_style(cell, |s| s.display(Display::Flex));
+    h.frame();
+    assert_eq!(glyphs(&h), NAME.len());
+    let label = h.ui().children(cell).next().unwrap();
+    h.ui_mut().set_style(label, |s| s.truncate());
+    h.frame();
+    assert!(glyphs(&h) < NAME.len());
+    assert_eq!(h.rect(label).width(), 60.0, "shrunk below its text");
 }

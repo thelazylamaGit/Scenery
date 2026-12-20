@@ -15,9 +15,7 @@ use crate::paint::{
     Place, SurfaceSlot, paint_outline, push_clip, record_box,
     replay_at, snapped_rect, union,
 };
-use crate::style::{
-    BoxStyle, Display, Overflow, Position, Visibility,
-};
+use crate::style::{BoxStyle, Display, Position, Visibility};
 use crate::widget::PaintCx;
 
 /// Where a window is being painted.
@@ -609,7 +607,7 @@ impl Ui {
         if node.first_child.is_none() {
             return;
         }
-        let clip = style.overflow == Overflow::Hidden;
+        let clip = style.overflow.clips();
         if clip {
             push_clip(style, place.rect, to.scale, to.sink);
         }

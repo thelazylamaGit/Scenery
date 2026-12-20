@@ -7,7 +7,7 @@ use super::Ui;
 use super::cascade::Matched;
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
-use crate::style::{BoxStyle, Position};
+use crate::style::{BoxStyle, Display, Position};
 
 /// Whether a node's parent passes on something new, so it must be
 /// resolved whether or not its own style changed.
@@ -15,6 +15,13 @@ use crate::style::{BoxStyle, Position};
 pub(super) enum Parent {
     Same,
     Changed,
+}
+
+/// Whether a line of text in a node styled `style` ends with an ellipsis
+/// where it doesn't fit. A flex container's text is an item of its own,
+/// with its own style, as in CSS.
+fn ends_text_in_it(style: &BoxStyle) -> bool {
+    style.display == Display::Block && style.has_ellipsis()
 }
 
 impl Ui {
@@ -90,7 +97,7 @@ impl Ui {
 
         let before = &self.inherited[slot];
         let (had, has) = (before.presence, inherited.presence);
-        let passes_on = if *before == inherited {
+        let mut passes_on = if *before == inherited {
             // Kept, so what it already shares with the nodes in it
             // stays shared.
             inherited = before.clone();
@@ -103,9 +110,15 @@ impl Ui {
         if had.visibility != has.visibility {
             needs |= Flags::PAINT;
         }
+        let ends_text =
+            boxed.has_ellipsis() || ends_text_in_it(parent_box);
         let old = self.styles[slot];
         let was = self.store.get(old);
         if *was != boxed {
+            if ends_text_in_it(was) != ends_text_in_it(&boxed) {
+                // Its text nodes are styled by it, so they must look.
+                passes_on = Parent::Changed;
+            }
             needs |= Flags::STYLE | Flags::PAINT;
             if was.z_index != boxed.z_index
                 || was.position != boxed.position
@@ -130,6 +143,9 @@ impl Ui {
             self.nodes.get(id.0).map(|n| n.kind)
             && let Some(text) = self.texts.get_mut(key)
         {
+            if text.set_ellipsis(ends_text) {
+                needs |= Flags::PAINT;
+            }
             match text.set_style(&inherited.text) {
                 Some(true) => needs |= Flags::LAYOUT | Flags::PAINT,
                 Some(false) => needs |= Flags::PAINT,

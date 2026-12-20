@@ -292,9 +292,9 @@ pub(crate) fn engine_style(style: &BoxStyle) -> Style {
     };
     let overflow = match style.overflow {
         Overflow::Visible => COverflow::Visible,
-        // Clipped without scrolling, so it doesn't make a scroll
-        // container (which would zero its automatic minimum size).
-        Overflow::Hidden => COverflow::Clip,
+        // A scroll container, with an automatic minimum size of zero.
+        Overflow::Hidden => COverflow::Hidden,
+        Overflow::Clip => COverflow::Clip,
     };
     out.overflow = Point {
         x: overflow,

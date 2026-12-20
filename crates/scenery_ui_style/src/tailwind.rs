@@ -5,7 +5,8 @@ use super::value::{
     ColorValue, FontVariantNumeric, IntoValue, Length, pct, rem,
 };
 use super::{
-    Align, Display, FlexDirection, Justify, Position, WhiteSpace,
+    Align, Display, FlexDirection, Justify, Overflow, Position,
+    TextOverflow, WhiteSpace,
 };
 
 /// `steps` of Tailwind's spacing scale, a quarter of a `rem` (4 px) each.
@@ -142,6 +143,14 @@ pub trait Tailwind: Styled {
     /// `white-space: nowrap`.
     fn nowrap(self) -> Self {
         self.white_space(WhiteSpace::NoWrap)
+    }
+
+    /// Text on one line, ending with an ellipsis if it doesn't fit:
+    /// `overflow: hidden; text-overflow: ellipsis; white-space: nowrap`.
+    fn truncate(self) -> Self {
+        self.overflow(Overflow::Hidden)
+            .text_overflow(TextOverflow::Ellipsis)
+            .nowrap()
     }
 }
 

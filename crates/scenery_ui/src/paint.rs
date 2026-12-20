@@ -18,7 +18,7 @@ use scenery_render::{
 };
 
 use crate::node::NodeId;
-use crate::style::{BoxShadow, BoxStyle, Display, Edges, Overflow};
+use crate::style::{BoxShadow, BoxStyle, Display, Edges};
 use crate::ui::EMPTY;
 
 /// What a node's style says about finding it, and what is in it, under
@@ -36,7 +36,7 @@ impl Reach {
     pub(crate) fn of(style: &BoxStyle) -> Self {
         Self {
             hidden: style.display == Display::None,
-            clips: style.overflow == Overflow::Hidden,
+            clips: style.overflow.clips(),
         }
     }
 
@@ -413,7 +413,7 @@ pub(crate) fn paint_outline(
     stroke(transform, shape, width, color, sink);
 }
 
-/// The area `overflow: hidden` keeps, in the box's own space: its
+/// The area `overflow` keeps, in the box's own space: its
 /// padding box, with corners following the border's inner edge.
 pub(crate) fn clip_box(style: &BoxStyle, size: Size) -> RoundedBox {
     let Edges {
@@ -458,7 +458,7 @@ pub(crate) fn replay_at(
     recording.replay(&mut Transformed::new(sink, transform));
 }
 
-/// Pushes the clip `overflow: hidden` makes for a box at `rect`.
+/// Pushes the clip `overflow` makes for a box at `rect`.
 pub(crate) fn push_clip(
     style: &BoxStyle,
     rect: Rect,

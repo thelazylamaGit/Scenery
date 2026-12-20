@@ -216,8 +216,33 @@ pub enum Overflow {
     /// Drawn outside the box.
     #[default]
     Visible,
-    /// Cut off at the box's padding edge, following its corners.
+    /// Cut off at the box's padding edge, following its corners. As a
+    /// flex container's item, the box can be shrunk to less than its
+    /// content.
     Hidden,
+    /// Cut off as [`Hidden`](Self::Hidden) does, but laid out as
+    /// [`Visible`](Self::Visible).
+    Clip,
+}
+
+impl Overflow {
+    /// Whether content is cut off at the box's edge.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn clips(self) -> bool {
+        self != Self::Visible
+    }
+}
+
+/// How a line of text too long for its box ends, as CSS's
+/// `text-overflow`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOverflow {
+    /// Where the box cuts it off, if it does.
+    #[default]
+    Clip,
+    /// With an ellipsis (…), after as much as fits.
+    Ellipsis,
 }
 
 /// Whether a node shows, as CSS's `visibility`.
@@ -345,6 +370,9 @@ pub struct BoxStyle {
     pub row_gap: f64,
     /// Whether content outside the box is drawn.
     pub overflow: Overflow,
+    /// How a line of text that doesn't fit ends, if `overflow` cuts it
+    /// off.
+    pub text_overflow: TextOverflow,
     /// How much of it and all in it shows, from 0 to 1.
     pub opacity: f64,
     /// The shadows its box casts, the first on top, if any.
@@ -390,6 +418,7 @@ impl BoxStyle {
         column_gap: 0.0,
         row_gap: 0.0,
         overflow: Overflow::Visible,
+        text_overflow: TextOverflow::Clip,
         opacity: 1.0,
         box_shadow: None,
         outline_width: 0.0,
@@ -410,6 +439,14 @@ impl BoxStyle {
     #[must_use]
     pub fn has_border(&self) -> bool {
         self.border_width != Edges::ZERO
+    }
+
+    /// Whether a line of text too long for it ends with an ellipsis.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn has_ellipsis(&self) -> bool {
+        self.text_overflow == TextOverflow::Ellipsis
+            && self.overflow.clips()
     }
 
     /// Whether it has an outline.

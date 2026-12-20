@@ -116,6 +116,11 @@ fn css_and_rust_say_the_same() {
                 .cursor(Cursor::None)
                 .visibility(Visibility::Hidden)
         }),
+        (
+            "overflow: hidden; text-overflow: ellipsis; \
+             white-space: nowrap",
+            Style::new().truncate(),
+        ),
         ("font-weight: bold", Style::new().font_weight(700.0)),
         ("font-family: Fira Code", {
             Style::new().font_family("Fira Code")

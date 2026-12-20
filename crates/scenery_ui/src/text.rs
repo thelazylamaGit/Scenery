@@ -28,8 +28,11 @@ pub(crate) struct TextData {
     layout: LayoutStyle,
     /// On one line: the max-content size, and what paints when it fits.
     unwrapped: LayoutCache,
-    /// Wrapped to the last width asked for narrower than one line.
+    /// Wrapped to the last width asked for narrower than one line, or cut
+    /// short to fit it.
     wrapped: LayoutCache,
+    /// Whether one line that doesn't fit ends with an ellipsis.
+    ellipsis: bool,
     /// The min-content size and the font revision it was measured with.
     min_content: Option<(u64, Size)>,
 }
@@ -45,6 +48,7 @@ impl TextData {
             layout,
             unwrapped: LayoutCache::default(),
             wrapped: LayoutCache::default(),
+            ellipsis: false,
             min_content: None,
         }
     }
@@ -79,6 +83,12 @@ impl TextData {
             self.min_content = None;
         }
         Some(relayout)
+    }
+
+    /// Sets whether one line that doesn't fit ends with an ellipsis.
+    /// Returns whether that is new.
+    pub(crate) fn set_ellipsis(&mut self, ellipsis: bool) -> bool {
+        std::mem::replace(&mut self.ellipsis, ellipsis) != ellipsis
     }
 
     fn wraps(&self) -> bool {
@@ -149,10 +159,53 @@ impl TextData {
         width: f64,
     ) -> &PreparedText {
         let one_line = self.one_line(fonts).size;
-        if !self.wraps() || one_line.width <= width + FIT_TOLERANCE {
+        if one_line.width <= width + FIT_TOLERANCE {
             return self.one_line(fonts);
         }
-        self.wrapped_to(fonts, width)
+        if self.wraps() {
+            self.wrapped_to(fonts, width)
+        } else if self.ellipsis {
+            self.cut_to(fonts, width)
+        } else {
+            self.one_line(fonts)
+        }
+    }
+
+    /// As much of the one line as fits `width` with an ellipsis after it,
+    /// but at least its first letter, as in CSS.
+    fn cut_to(
+        &mut self,
+        fonts: &mut FontSystem,
+        width: f64,
+    ) -> &PreparedText {
+        const ELLIPSIS: &str = "\u{2026}";
+        let ellipsis = fonts.layout(ELLIPSIS.into(), &self.layout);
+        let spare = width + FIT_TOLERANCE - ellipsis.size.width;
+        let line = self.one_line(fonts);
+        // The advance of each cluster, in reading order: glyphs are in
+        // visual order, and those of one cluster share its bounds.
+        let mut clusters: Vec<_> = line
+            .runs
+            .iter()
+            .flat_map(|run| &run.glyphs)
+            .map(|glyph| (glyph.source.clone(), glyph.bounds.width()))
+            .collect();
+        clusters.sort_by_key(|(source, _)| source.start);
+        clusters.dedup_by_key(|(source, _)| source.start);
+        let first =
+            clusters.first().map_or(0, |(source, _)| source.end);
+        let kept = clusters
+            .iter()
+            .scan(0.0, |taken, (source, advance)| {
+                *taken += advance;
+                (*taken <= spare).then_some(source.end)
+            })
+            .last()
+            .unwrap_or(first);
+        let mut cut = String::with_capacity(kept + ELLIPSIS.len());
+        cut.push_str(&self.content[..kept]);
+        cut.push_str(ELLIPSIS);
+        self.wrapped.get(fonts, &cut.into(), &self.layout)
     }
 
     /// Paints the text in a content box of `width` whose top-left is at
@@ -286,6 +339,57 @@ mod tests {
             text.measure(&mut fonts, Width::Definite(10.0)),
             one_line
         );
+    }
+
+    #[test]
+    fn a_line_cut_short_keeps_what_fits_before_the_ellipsis() {
+        let mut fonts = FontSystem::default();
+        let mut text = data("Play from the start");
+        text.set_style(&Arc::new(TextStyle {
+            white_space: WhiteSpace::NoWrap,
+            ..TextStyle::default()
+        }));
+        let full = text.measure(&mut fonts, Width::MaxContent).width;
+        let shown = |text: &mut TextData, fonts: &mut _, width| {
+            let shown = text.laid_out(fonts, width);
+            (shown.source.to_string(), shown.size.width)
+        };
+        let (cut, _) = shown(&mut text, &mut fonts, full / 2.0);
+        assert_eq!(cut, "Play from the start", "not unless asked to");
+
+        assert!(text.set_ellipsis(true));
+        assert!(!text.set_ellipsis(true));
+        let (whole, _) = shown(&mut text, &mut fonts, full);
+        assert_eq!(whole, "Play from the start");
+        let mut last = usize::MAX;
+        for tenth in (2..10).rev() {
+            let room = full * f64::from(tenth) / 10.0;
+            let (cut, width) = shown(&mut text, &mut fonts, room);
+            let kept = cut.strip_suffix('\u{2026}').unwrap();
+            assert!("Play from the start".starts_with(kept));
+            assert!(width <= room + 0.5, "{cut}: {width} in {room}");
+            assert!(kept.len() < last, "{cut} in {room}");
+            last = kept.len();
+        }
+        let (least, _) = shown(&mut text, &mut fonts, 0.0);
+        assert_eq!(least, "P\u{2026}");
+    }
+
+    #[test]
+    fn a_cut_never_splits_a_letter() {
+        let mut fonts = FontSystem::default();
+        // An e and a combining accent, over and over.
+        let mut text = data(&"e\u{301}".repeat(12));
+        text.set_style(&Arc::new(TextStyle {
+            white_space: WhiteSpace::NoWrap,
+            ..TextStyle::default()
+        }));
+        text.set_ellipsis(true);
+        for width in 0..60 {
+            let cut = text.laid_out(&mut fonts, f64::from(width));
+            let letters = cut.source.trim_end_matches('\u{2026}');
+            assert_eq!(letters.len() % 3, 0, "{:?}", cut.source);
+        }
     }
 
     #[test]
