@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kurbo::{Rect, Size};
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
-use scenery_ui_style::{Difference, Inherited};
+use scenery_ui_style::{Difference, Inherited, Uses};
 
 use crate::arena::Arena;
 use crate::element::{Base, Element, ElementKind, IntoNode};
@@ -70,6 +70,8 @@ pub struct Ui {
     reloader: Option<reload::Reloader>,
     /// What each node passes on to those in it, by slot.
     inherited: Vec<Inherited>,
+    /// What each node uses of what its parent passes on, by slot.
+    uses: Vec<Uses>,
     /// What the roots inherit.
     initial: Inherited,
     layout: LayoutState,
@@ -179,6 +181,7 @@ impl Ui {
             #[cfg(feature = "hot-reload")]
             reloader: None,
             inherited: Vec::new(),
+            uses: Vec::new(),
             initial: Inherited::default(),
             layout: LayoutState::default(),
             places: Vec::new(),
@@ -236,6 +239,7 @@ impl Ui {
             self.styles.resize(slot + 1, self.store.initial());
             self.declared.resize_with(slot + 1, || None);
             self.inherited.resize(slot + 1, self.initial.clone());
+            self.uses.resize(slot + 1, Uses::ALL);
             self.places.resize_with(slot + 1, Place::default);
             self.recordings.resize_with(slot + 1, || None);
             self.handlers.resize_with(slot + 1, || None);
@@ -245,6 +249,7 @@ impl Ui {
         }
         self.declared[slot] = Declared::boxed(style, classes);
         self.inherited[slot] = self.initial.clone();
+        self.uses[slot] = Uses::ALL;
         // Until the next frame resolves it.
         let style = self.store.initial();
         self.store.hold(style);

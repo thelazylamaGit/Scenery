@@ -4,10 +4,10 @@ use std::collections::BinaryHeap;
 
 use kurbo::{Affine, Point, Rect, Size};
 use scenery_render::{DisplayList, Mask, Sink};
+use scenery_ui_style::Uses;
 
 use super::Ui;
 use super::cascade::Matched;
-use super::restyle::Parent;
 use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
 use crate::node::{Kind, Node, NodeId};
@@ -31,7 +31,7 @@ struct Painting<'a, S> {
 #[derive(Default)]
 pub(super) struct Work {
     /// The style pass's nodes still to visit.
-    restyle: Vec<(NodeId, Parent)>,
+    restyle: Vec<(NodeId, Uses)>,
     /// The rules a node matches.
     matched: Vec<Matched>,
     /// Nodes with dirty bits this frame, and their bits.

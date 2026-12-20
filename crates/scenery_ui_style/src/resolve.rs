@@ -3,10 +3,9 @@
 
 use std::sync::Arc;
 
-use peniko::Color;
-
 use super::property::{Declaration, Properties, Style};
 use super::sheet::{Rule, State};
+use super::uses::{Noted, Uses};
 use super::value::{
     Context, Keyword, Specified, Value, Var, VarValue,
 };
@@ -39,6 +38,51 @@ impl PartialEq for Inherited {
     }
 }
 
+impl Inherited {
+    /// What differs in `after` for the nodes in this one.
+    #[must_use]
+    pub fn changes(&self, after: &Self) -> Uses {
+        if self.disabled != after.disabled {
+            return Uses::ALL;
+        }
+        let mut changes = Uses::NONE;
+        if self.presence != after.presence {
+            changes |= Uses::PRESENCE;
+        }
+        if !Arc::ptr_eq(&self.text, &after.text)
+            && self.text != after.text
+        {
+            changes |= Uses::TEXT;
+            if self.text.font_size != after.text.font_size {
+                changes |= Uses::FONT_SIZE;
+            }
+            if self.text.color != after.text.color {
+                changes |= Uses::COLOR;
+            }
+        }
+        if !Arc::ptr_eq(&self.vars, &after.vars) {
+            changes |= self.vars.changes(&after.vars);
+        }
+        changes
+    }
+
+    /// What a node passes on once its parent does `parent`, where the
+    /// node uses nothing that changed and so needn't be resolved again:
+    /// the parent's, but for what it sets itself.
+    #[must_use]
+    pub fn kept_in(&self, uses: Uses, parent: &Self) -> Self {
+        let pick = |part| {
+            if uses.intersects(part) { self } else { parent }
+        };
+        Self {
+            text: Arc::clone(&pick(Uses::TEXT).text),
+            vars: Arc::clone(&pick(Uses::VARS).vars),
+            presence: pick(Uses::PRESENCE).presence,
+            disabled: self.disabled,
+        }
+    }
+}
+
 /// The custom properties that hold in some subtree.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Vars(Vec<(Var, VarValue)>);
@@ -46,6 +90,30 @@ pub(crate) struct Vars(Vec<(Var, VarValue)>);
 impl Vars {
     pub(super) fn get(&self, var: Var) -> Option<VarValue> {
         self.0.iter().find(|(v, _)| *v == var).map(|&(_, v)| v)
+    }
+
+    /// Each variable that differs in `after`, if any does.
+    fn changes(&self, after: &Self) -> Uses {
+        // Set by the same declarations, so in the same order.
+        let aligned = self.0.len() == after.0.len()
+            && self.0.iter().zip(&after.0).all(|(a, b)| a.0 == b.0);
+        let mut changes = Uses::NONE;
+        if aligned {
+            for (before, after) in self.0.iter().zip(&after.0) {
+                if before.1 != after.1 {
+                    changes |= Uses::VARS | Uses::var(before.0);
+                }
+            }
+            return changes;
+        }
+        for (one, other) in [(self, after), (after, self)] {
+            for &(var, value) in &one.0 {
+                if other.get(var) != Some(value) {
+                    changes |= Uses::VARS | Uses::var(var);
+                }
+            }
+        }
+        changes
     }
 
     /// Replaces each that stands for another with what that holds, and
@@ -81,6 +149,18 @@ impl Vars {
     }
 }
 
+/// What a node's style comes to.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resolved {
+    /// Its own box.
+    pub boxed: BoxStyle,
+    /// What it passes on.
+    pub inherited: Inherited,
+    /// What it uses of what its parent passes on.
+    pub uses: Uses,
+}
+
 /// Everything that styles a node: the rules it matches and its own style.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
@@ -111,8 +191,9 @@ impl Cascade<'_> {
         &self,
         parent: &Inherited,
         parent_box: &BoxStyle,
-    ) -> (BoxStyle, Inherited) {
-        let vars = self.resolve_vars(&parent.vars);
+    ) -> Resolved {
+        let uses = Noted::new();
+        let vars = self.resolve_vars(&parent.vars, &uses);
         let mut to = Resolving {
             boxed: BoxStyle::INITIAL,
             text: None,
@@ -125,6 +206,7 @@ impl Cascade<'_> {
                 font_size: parent.text.font_size,
                 color: parent.text.color,
                 vars: &vars,
+                uses,
             },
         };
         // The font size first, from the parent's, then the colour: what
@@ -155,10 +237,11 @@ impl Cascade<'_> {
             mut boxed,
             text,
             presence,
-            cx: Context { color, .. },
+            cx,
             ..
         } = to;
-        finish(&mut boxed, color);
+        finish(&mut boxed, &cx);
+        let uses = cx.uses.get();
         let text = match text {
             Some(text) if text != *parent.text => Arc::new(text),
             _ => Arc::clone(&parent.text),
@@ -169,7 +252,11 @@ impl Cascade<'_> {
             presence,
             disabled: self.state.contains(State::DISABLED),
         };
-        (boxed, inherited)
+        Resolved {
+            boxed,
+            inherited,
+            uses,
+        }
     }
 
     /// What this makes of a node that [`resolve`](Self::resolve) made
@@ -177,7 +264,8 @@ impl Cascade<'_> {
     /// what it sets `changed` to, as
     /// [`Difference::Values`](super::Difference) says.
     ///
-    /// Its rules don't matter, as its own style is over them all.
+    /// Its rules don't matter, as its own style is over them all. What
+    /// it uses is only what `changed` does.
     #[must_use]
     pub fn resolve_only(
         &self,
@@ -185,8 +273,7 @@ impl Cascade<'_> {
         (boxed, inherited): (&BoxStyle, &Inherited),
         parent: &Inherited,
         parent_box: &BoxStyle,
-    ) -> (BoxStyle, Inherited) {
-        let color = inherited.text.color;
+    ) -> Resolved {
         let mut to = Resolving {
             boxed: boxed.clone(),
             text: None,
@@ -197,8 +284,9 @@ impl Cascade<'_> {
             text_before: &inherited.text,
             cx: Context {
                 font_size: inherited.text.font_size,
-                color,
+                color: inherited.text.color,
                 vars: &inherited.vars,
+                uses: Noted::new(),
             },
         };
         let own = self.style.into_iter();
@@ -213,9 +301,11 @@ impl Cascade<'_> {
             mut boxed,
             text,
             presence,
+            cx,
             ..
         } = to;
-        finish(&mut boxed, color);
+        finish(&mut boxed, &cx);
+        let uses = cx.uses.get();
         let text = match text {
             Some(text) if text == *parent.text => {
                 Arc::clone(&parent.text)
@@ -229,16 +319,27 @@ impl Cascade<'_> {
             presence,
             disabled: inherited.disabled,
         };
-        (boxed, inherited)
+        Resolved {
+            boxed,
+            inherited,
+            uses,
+        }
     }
 
-    fn resolve_vars(&self, parent: &Arc<Vars>) -> Arc<Vars> {
+    fn resolve_vars(
+        &self,
+        parent: &Arc<Vars>,
+        uses: &Noted,
+    ) -> Arc<Vars> {
         let mut own: Option<Vars> = None;
         for declaration in self.holding() {
             if let &Declaration::Var(var, value) = declaration {
                 own.get_or_insert_with(|| Vars::clone(parent))
                     .set(var, value);
             }
+        }
+        if own.is_some() {
+            uses.add(Uses::VARS);
         }
         match own {
             Some(mut own) if own != **parent => {
@@ -250,15 +351,15 @@ impl Cascade<'_> {
     }
 }
 
-/// Settles what a box's declarations leave open, where text is `color`.
-fn finish(boxed: &mut BoxStyle, color: Color) {
+/// Settles what a box's declarations leave open.
+fn finish(boxed: &mut BoxStyle, cx: &Context<'_>) {
     // Only where they show, so text colours don't make styles that look
     // alike differ.
     if boxed.has_border() {
-        boxed.border_color.get_or_insert(color);
+        boxed.border_color.get_or_insert_with(|| cx.color());
     }
     if boxed.has_outline() {
-        boxed.outline_color.get_or_insert(color);
+        boxed.outline_color.get_or_insert_with(|| cx.color());
     }
     boxed.opacity = boxed.opacity.clamp(0.0, 1.0);
 }
@@ -294,6 +395,7 @@ pub(super) enum Picked<T> {
 impl Resolving<'_> {
     /// Its own text style.
     pub(super) fn text_mut(&mut self) -> &mut TextStyle {
+        self.cx.uses.add(Uses::TEXT);
         self.text.get_or_insert_with(|| self.text_before.clone())
     }
 
@@ -321,6 +423,8 @@ impl Resolving<'_> {
 
 #[cfg(test)]
 mod tests {
+    use peniko::Color;
+
     use super::super::{
         BoxShadow, Cursor, CursorIcon, Difference, Dimension, Edges,
         Shadow, Styled, current_color, em, pct, px, rem, var,
@@ -349,7 +453,10 @@ mod tests {
             style: Some(style),
             state,
         };
-        cascade.resolve(parent, parent_box)
+        let Resolved {
+            boxed, inherited, ..
+        } = cascade.resolve(parent, parent_box);
+        (boxed, inherited)
     }
 
     fn plain(style: &Style) -> BoxStyle {
@@ -612,13 +719,14 @@ mod tests {
                     style: Some(&after),
                     state,
                 };
+                let only = cascade.resolve_only(
+                    changed,
+                    (&boxed, &inherited),
+                    &parent,
+                    &parent_box,
+                );
                 assert_eq!(
-                    cascade.resolve_only(
-                        changed,
-                        (&boxed, &inherited),
-                        &parent,
-                        &parent_box,
-                    ),
+                    (only.boxed, only.inherited),
                     resolve_in(&after, state, &parent, &parent_box),
                     "change {at} in {state:?}"
                 );

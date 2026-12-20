@@ -4,7 +4,9 @@
 use kurbo::Rect;
 use peniko::Color;
 use scenery_ui::harness::Harness;
-use scenery_ui::style::{Style, Styled, Tailwind, px, var};
+use scenery_ui::style::{
+    Keyword, Style, Styled, Tailwind, current_color, em, px, var,
+};
 use scenery_ui::ui_events::keyboard::{Key, NamedKey};
 use scenery_ui::{Div, Flags, NodeId, div, text};
 
@@ -86,6 +88,80 @@ fn a_changed_value_reaches_what_inherits_it() {
     let inside = child(&h, id, 0);
     let style = h.ui().text_style(inside).expect("a live node");
     assert_eq!(style.font_weight, 700.0);
+}
+
+#[test]
+fn a_box_property_inherited_by_keyword_follows_the_parent() {
+    let mut h = Harness::new();
+    let inside = div().height(Keyword::Inherit);
+    let outer = h.mount(div().height(px(10.0)).child(inside));
+    h.frame();
+    let inside = child(&h, outer, 0);
+    assert_eq!(h.rect(inside).height(), 10.0);
+    h.ui_mut().set_style(outer, |s| s.height(px(20.0)));
+    h.frame();
+    assert_eq!(h.rect(inside).height(), 20.0);
+}
+
+/// Each way a node can use something set two levels above it, past one
+/// that uses nothing.
+#[test]
+fn what_is_set_above_reaches_only_what_uses_it() {
+    let mut h = Harness::new();
+    let accent = var("accent");
+    let outer = h.mount(
+        div()
+            .color(RED)
+            .font_size(px(10.0))
+            .set_var(accent, RED)
+            .child(
+                div()
+                    .child(div().background(accent))
+                    .child(div().background(current_color()))
+                    .child(div().border_width(px(1.0)))
+                    .child(div().height(em(2.0)))
+                    .child(
+                        div()
+                            .set_var(var("own"), accent)
+                            .child(div().background(var("own"))),
+                    )
+                    .child(div().font_weight(700.0).child("bold"))
+                    .child("text"),
+            ),
+    );
+    h.frame();
+    let middle = child(&h, outer, 0);
+    let at = |h: &Harness, n| child(h, middle, n);
+    let border = |h: &Harness| {
+        h.ui().style(at(h, 2)).expect("a live node").border_color
+    };
+
+    h.ui_mut().set_style(outer, |s| s.set_var(accent, BLUE));
+    h.frame();
+    assert_eq!(background(&h, at(&h, 0)), Some(BLUE));
+    assert_eq!(background(&h, at(&h, 1)), Some(RED));
+    let nested = child(&h, at(&h, 4), 0);
+    assert_eq!(background(&h, nested), Some(BLUE));
+
+    h.ui_mut().set_style(outer, |s| s.color(BLUE));
+    h.frame();
+    assert_eq!(background(&h, at(&h, 1)), Some(BLUE));
+    assert_eq!(border(&h), Some(BLUE));
+    let bold = child(&h, at(&h, 5), 0);
+    assert_eq!(text_color(&h, bold), BLUE);
+    assert_eq!(text_color(&h, at(&h, 6)), BLUE);
+
+    h.ui_mut().set_style(outer, |s| s.font_size(px(20.0)));
+    h.frame();
+    assert_eq!(h.rect(at(&h, 3)).height(), 40.0);
+
+    // A variable only now used, then changed.
+    let late = at(&h, 3);
+    h.ui_mut().set_style(late, |s| s.background(accent));
+    h.frame();
+    h.ui_mut().set_style(outer, |s| s.set_var(accent, RED));
+    h.frame();
+    assert_eq!(background(&h, late), Some(RED));
 }
 
 #[test]

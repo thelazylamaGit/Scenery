@@ -10,6 +10,7 @@ use peniko::Color;
 
 use super::resolve::Vars;
 use super::shadow::{Shadow, Shadows};
+use super::uses::{Noted, Uses};
 use super::{
     Align, Cursor, Dimension, Display, FlexDirection, FlexWrap,
     Justify, Overflow, PointerEvents, Position, TextAlign,
@@ -374,14 +375,28 @@ macro_rules! sides {
 sides!(Length, Extent);
 
 /// What relative values are relative to.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) struct Context<'a> {
     pub(crate) font_size: f64,
     pub(crate) color: Color,
     pub(crate) vars: &'a Vars,
+    /// Which of these were used, and what else of the parent's.
+    pub(crate) uses: Noted,
 }
 
 impl Context<'_> {
+    /// The node's font size, which is then one of the things it uses.
+    fn font_size(&self) -> f64 {
+        self.uses.add(Uses::FONT_SIZE);
+        self.font_size
+    }
+
+    /// The node's text colour, which is then one of the things it uses.
+    pub(crate) fn color(&self) -> Color {
+        self.uses.add(Uses::COLOR);
+        self.color
+    }
+
     /// What `value`, part of a property's value, is here: `None` if it
     /// is a variable that doesn't hold a `T`, or a keyword, which only
     /// whole values can be.
@@ -391,10 +406,13 @@ impl Context<'_> {
     ) -> Option<T> {
         match value {
             Value::Is(value) => Some(value.clone()),
-            Value::Var(var, or) => match self.vars.get(*var) {
-                Some(held) => T::from_var(held),
-                None => or.clone(),
-            },
+            Value::Var(var, or) => {
+                self.uses.add(Uses::var(*var));
+                match self.vars.get(*var) {
+                    Some(held) => T::from_var(held),
+                    None => or.clone(),
+                }
+            }
             Value::Keyword(_) => None,
         }
     }
@@ -417,7 +435,7 @@ impl Specified for Length {
     fn compute(&self, cx: &Context<'_>) -> f64 {
         match *self {
             Self::Px(value) => value,
-            Self::Em(value) => value * cx.font_size,
+            Self::Em(value) => value * cx.font_size(),
             Self::Rem(value) => value * ROOT_FONT_SIZE,
         }
     }
@@ -454,7 +472,7 @@ impl Specified for ColorValue {
     fn compute(&self, cx: &Context<'_>) -> Color {
         match *self {
             Self::Color(color) => color,
-            Self::Current => cx.color,
+            Self::Current => cx.color(),
         }
     }
 

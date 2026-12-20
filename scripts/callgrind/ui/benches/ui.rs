@@ -14,7 +14,7 @@ use kurbo::{Point, Size};
 use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_ui::style::{
-    Display, FlexDirection, FlexWrap, Styled, Tailwind, px,
+    Display, FlexDirection, FlexWrap, Styled, Tailwind, px, var,
 };
 use scenery_ui::ui_events::pointer::{
     PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
@@ -191,6 +191,31 @@ fn chip_frame(mut editor: Editor) -> Editor {
     black_box(editor)
 }
 
+/// The tree with a variable set at its root that the swatch uses.
+fn framed_accent() -> Editor {
+    let mut editor = framed();
+    let root = editor.ui.content(editor.window);
+    let red = Color::from_rgb8(255, 0, 0);
+    editor.ui.set_style(root, |s| s.set_var(var("accent"), red));
+    editor
+        .ui
+        .set_style(editor.swatch, |s| s.background(var("accent")));
+    editor.ui.frame();
+    editor
+}
+
+// A variable changing at the root that one node in it uses.
+#[library_benchmark]
+#[bench::accent(setup = framed_accent)]
+fn variable_frame(mut editor: Editor) -> Editor {
+    let root = editor.ui.content(editor.window);
+    editor
+        .ui
+        .set_style(root, |s| s.set_var(var("accent"), Color::WHITE));
+    editor.ui.frame();
+    black_box(editor)
+}
+
 // The window resized: everything laid out and placed again.
 #[library_benchmark]
 #[bench::wider(setup = framed)]
@@ -338,7 +363,7 @@ fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
 library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
-        colour_frame, chip_frame, resize_frame, paint, hit_editor, hit_wide,
+        colour_frame, chip_frame, variable_frame, resize_frame, paint, hit_editor, hit_wide,
         pointer_move
 );
 main!(library_benchmark_groups = ui);

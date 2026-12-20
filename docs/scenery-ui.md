@@ -572,6 +572,21 @@ differ. Interning the result still hashes all of it.
 only in values marks those properties. Transitions ([below](#animation))
 use it for each step.
 
+Within one node there is no finer tracking: CSS has few dependencies there
+and they are fixed (variables, then the font size, then the colour, then
+the rest), so resolving a button whole costs about 2,500 instructions more
+than one property of it.
+
+Below a node it matters more, as a variable set high up reaches every node
+(built 2026-12-21). Resolving a node notes what it uses of what its parent
+passes on (`Uses`, eight bytes a node): which variables, its font size for
+an `em`, its colour for `currentcolor`, its text style or variables by
+setting some over them, its box through `inherit`. When a parent passes on
+something new, only the nodes that use it are resolved again; the rest take
+it into the style they have. Stylo does this for variables, and so does
+zgui through it. Variables share 57 bits by a hash, so now and then a node
+is resolved that needn't be.
+
 ### Animation
 
 zgui's three tiers, chosen per property: colour and opacity transitions
@@ -1046,7 +1061,8 @@ is measured (below) before the next.
 - [ ] 5. **Reactivity and standalone apps** (1,200–1,900), in this order,
   each committed and measured on its own:
   1. resolving [only the property that changed](#only-what-changed-is-worked-out)
-     (done 2026-12-21);
+     (done 2026-12-21), and only the nodes that use what one above passes on
+     (added and done 2026-12-21);
   2. signals, memos, effects and bindings, with owners disposed with their
      nodes; closures for text, properties, `class_if` and `set_disabled`;
   3. `show`, `each` and `Selector`;
@@ -1203,6 +1219,12 @@ flags. Together (the other cases are within 1.3%):
 The pass still reads the flags of every sibling of what changed, so a
 change in a very long list costs more the longer it is. A list of the nodes
 that changed would avoid that, if such lists aren't virtual by then.
+
+Noting what each node uses (2026-12-21) took a variable changing at the
+root, with one of the 503 nodes using it, from 884,094 to 174,943. What is
+left is visiting the nodes to hand it on. An idle frame is 1,182, the
+playing movie 1,802, and the rest within about 1%. It also fixed
+`inherit` on a box property, which didn't follow the parent's changes.
 
 Interning makes a resize 27% cheaper: the roots' styles, and every style
 with no percentage, carry cephal's `StylePlan`, so their lengths resolve

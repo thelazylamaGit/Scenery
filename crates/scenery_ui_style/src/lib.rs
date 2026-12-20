@@ -27,6 +27,7 @@ mod resolve;
 mod shadow;
 mod sheet;
 mod tailwind;
+mod uses;
 mod value;
 
 #[cfg(feature = "parse")]
@@ -36,7 +37,7 @@ pub use parse::{ParseError, ParsedSheet};
 pub use property::{Declaration, Difference, Properties};
 pub use property::{Style, Styled};
 #[doc(hidden)]
-pub use resolve::{Cascade, Inherited};
+pub use resolve::{Cascade, Inherited, Resolved};
 pub use shadow::{BoxShadow, Shadow, Shadows};
 pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
@@ -44,6 +45,8 @@ pub use sheet::{
     ClassInfo, Compound, Contents, Media, Relation, Rule, State,
 };
 pub use tailwind::Tailwind;
+#[doc(hidden)]
+pub use uses::Uses;
 pub use value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
     IntoSides, IntoValue, Keyword, Length, Value, Var, VarValue,

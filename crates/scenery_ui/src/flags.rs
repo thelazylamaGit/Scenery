@@ -68,7 +68,11 @@ impl Flags {
     /// else [`STYLE`](Self::STYLE) is for.
     pub(crate) const PROPERTIES: Self = Self(1 << 16);
 
-    const NAMES: [(Self, &'static str); 17] = [
+    /// Some child of it takes or took part of its box style through
+    /// `inherit`, so it passes that on too.
+    pub(crate) const BOX_INHERITED: Self = Self(1 << 17);
+
+    const NAMES: [(Self, &'static str); 18] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -86,6 +90,7 @@ impl Flags {
         (Self::FOCUS_SCOPE, "FOCUS_SCOPE"),
         (Self::LAYERED, "LAYERED"),
         (Self::PROPERTIES, "PROPERTIES"),
+        (Self::BOX_INHERITED, "BOX_INHERITED"),
     ];
 
     /// The flags as bits.

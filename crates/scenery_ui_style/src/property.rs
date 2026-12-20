@@ -8,6 +8,7 @@ use super::parse::{Css, Failure, signed};
 use super::resolve::{Inherits, Picked, Resolving};
 use super::shadow::Shadows;
 use super::sheet::State;
+use super::uses::Uses;
 use super::value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
     IntoSides, IntoValue, Length, Specified, Value, Var, VarValue,
@@ -25,7 +26,10 @@ macro_rules! assign {
     (boxed, $to:ident, $value:ident, $($path:ident).+) => {{
         let value = match $to.pick($value, Inherits::No) {
             Picked::Is(value) => value.compute(&$to.cx).into(),
-            Picked::Inherit => $to.parent_box.$($path).+.clone(),
+            Picked::Inherit => {
+                $to.cx.uses.add(Uses::BOX);
+                $to.parent_box.$($path).+.clone()
+            }
             Picked::Initial => BoxStyle::INITIAL.$($path).+,
         };
         $to.boxed.$($path).+ = value;
@@ -36,6 +40,7 @@ macro_rules! assign {
             Picked::Inherit => $to.parent_presence.$($path).+,
             Picked::Initial => Presence::default().$($path).+,
         };
+        $to.cx.uses.add(Uses::PRESENCE);
         $to.presence.$($path).+ = value;
     }};
     (text, $to:ident, $value:ident, $($path:ident).+) => {{
