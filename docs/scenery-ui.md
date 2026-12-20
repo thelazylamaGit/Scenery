@@ -171,9 +171,11 @@ its controls; without it, it keeps the minimal controls.
   [widget](#custom-widgets)). Components are functions that build these,
   so they cost nothing at run time: most of a UI is plain boxes and text,
   never a virtual call.
-- **Roots:** one arena per `Ui`, with several roots: one per window, and
-  overlay layers above each (popovers, menus, tooltips: CSS's top layer),
-  painted after and hit-tested before what they cover, anchored to a node.
+- **Roots:** one arena per `Ui`, with a root per window. Popovers,
+  dialogs and tooltips are not under a root of their own: they stay where
+  they are declared, and are shown in the window's
+  [top layer](#the-top-layer). (Steps 1 to 4 have a second, overlay root
+  per window, which step 8 replaces.)
   A subtree moves between roots, windows included, by changing its parent,
   keeping its state, signals and focus: the basis for docking and
   tear-off windows.
@@ -436,7 +438,7 @@ for the atlas.
 
 ### Input, focus and keyboard
 
-- **Hit testing:** front to back over the overlay root, then the main
+- **Hit testing:** front to back over the top layer, then the window's
   root, skipping any subtree whose bounds miss and respecting clips;
   `pointer_events(None)` opts a node out, as CSS's. Exact shapes
   (rounded corners, paths) use kurbo's `contains` on the node's shape.
@@ -516,6 +518,74 @@ What keeps them cheap:
   layout property (`width`, `padding`) lays out, as in a browser.
 - The budget to add to the benchmarks: one colour transition's frame
   among 1,000 nodes, near `movie`'s cost and not `colour`'s.
+
+#### Transitions in CSS
+
+As CSS declares them (agreed 2026-12-20; to build in step 7):
+
+- **`transition`** lists properties with a duration, an easing and a
+  delay. Which properties can blend, and how, comes from the property
+  table.
+- **`@starting-style`** gives the values a node changes from when it first
+  appears, or when it stops being `display: none`: entry animations.
+- **`allow-discrete`** lets properties with nothing between their values
+  take part, `display` above all. It switches to `none` at the end of its
+  own duration, so a closing animation is seen. It waits for no other
+  transition: a fade needs `display` listed for at least as long.
+- **`overlay`** can only be listed in `transition`, never set. Listed, it
+  keeps a closing node in the [top layer](#the-top-layer) until its
+  duration ends; without it, a fading popover drops at once behind what it
+  covered.
+
+### The top layer
+
+Agreed 2026-12-20, replacing the overlay root: popovers, dialogs and
+tooltips as the web has them, with the parts a program or a stylesheet
+sees under the web's names.
+
+- **Nothing moves in the tree.** `showPopover()` and `showModal()` leave
+  an element where it is, and add it to the document's top layer: a list,
+  in the order opened, painted above everything else and free of its
+  ancestors' clips. Here the list is the window's. Styles, variables,
+  `.panel .menu`, events and focus go by the tree; only layout (against
+  the window), painting and hit testing go by the list. Mounted under a
+  root of its own, a popover would lose its panel's variables and rules,
+  and its events would have to be sent on to where it came from.
+- **Popovers** (the Popover API): `auto` ones close on Escape or a press
+  outside, and when another opens that isn't inside them, so nested menus
+  work; `manual` ones only when told; `hint` ones, for tooltips, close
+  other hints and leave `auto` ones open. Closing gives focus back.
+  `:popover-open` styles the open state.
+- **Dialogs:** a modal one makes everything behind it inert (no pointer, no
+  focus, nothing to a screen reader), keeps Tab inside it and closes on
+  Escape. `::backdrop` styles what covers the rest.
+- **Anchors** (CSS anchor positioning): a popover's anchor is the node that
+  opened it, or one named with `anchor-name` and `position-anchor`.
+  `position-area` places it beside the anchor, `position-try-fallbacks`
+  turns it over where it doesn't fit, `anchor-size()` makes a menu as wide
+  as its button, and `position-visibility` hides it once the anchor has
+  scrolled away. `anchor()` inside `calc()` waits until something needs
+  it.
+- **Tooltips** are `hint` popovers shown while the pointer or keyboard
+  focus is on their anchor (the web's interest invokers, `interestfor`),
+  after a delay set in CSS. They show for disabled controls too, as those
+  are still hovered.
+
+What a stylesheet says (nothing here reads it yet):
+
+```css
+.tooltip {
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  opacity: 0;
+  transition: opacity 120ms, overlay 120ms allow-discrete,
+              display 120ms allow-discrete;
+}
+.tooltip:popover-open { opacity: 1; }
+@starting-style {
+  .tooltip:popover-open { opacity: 0; }
+}
+```
 
 ### Accessibility
 
@@ -691,7 +761,9 @@ button("1x")
     .transition_colors(ms(120))
 ```
 
-A popover owns its open state and anchors to its trigger:
+A popover owns its open state and anchors to its trigger. This was
+written before [the top layer](#the-top-layer)'s design; step 8 settles the
+call, which then takes its place from CSS rather than from an argument:
 
 ```rust
 let open = signal(false);
@@ -802,7 +874,7 @@ out of the framework. The `Widget` trait gets, in step 3 unless noted:
 - **Shared services:** the text layout cache, style tokens and theme
   colours, so drawn content matches the rest.
 
-The editor's track is a custom widget in `zgui_editor` today; step 10
+The editor's track is a custom widget in `zgui_editor` today; step 12
 ports it as one.
 
 ### The DSL, later
@@ -881,27 +953,32 @@ is measured (below) before the next.
 - [ ] 5. **Reactivity and standalone apps** (800–1,300): the `reactive`
   wrapper, closure properties, `show`, `each`, owners disposed with
   nodes; a crate that opens a window on a `Ui` alone, sharing the
-  player's window and presenters ([below](#standing-alone)); a to-do list
+  player's window and presenters ([above](#standing-alone)); a to-do list
   on it, whose items are ticked, deleted and filtered (typing new ones
   waits for `text-input`).
 - [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
   projection, `accesskit_winit` in the player.
-- [ ] 7. **Widgets** (1,500–2,000): label, button and icon button
-  (the editor's icon paths), slider, popover, menu and a simple tooltip (the editor says why its
-  volume is disabled with one) on the overlay
-  root, with focus traps and dismissal (outside press, Escape).
-- [ ] 8. **Animation** (500–800): transitions in the three tiers, timers,
-  frames requested only while animating.
-- [ ] 9. **The player's controls on `scenery_ui`** (500–800): today's
+- [ ] 7. **Transitions** (600–900): [`transition`, `@starting-style` and
+  `allow-discrete`](#transitions-in-css) in the three tiers, timers, frames
+  requested only while animating. Before the top layer, as a closing
+  animation decides when a popover leaves it.
+- [ ] 8. **The top layer** (800–1,200): [popovers and modal
+  dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
+  dismissal, focus given back and kept in; the overlay root goes.
+- [ ] 9. **Anchors** (500–800): `position-area`, fallbacks, `anchor-size()`.
+- [ ] 10. **Widgets** (1,000–1,500): label, button and icon button
+  (the editor's icon paths), slider, menu and tooltip (the editor says why
+  its volume is disabled with one), on steps 8 and 9.
+- [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
   controls rebuilt; the editor's clock (direction, speed, shuttle, tempo)
   moved into the player.
-- [ ] 10. **Editor parity** (2,000–3,000): the list above, behind the
+- [ ] 12. **Editor parity** (2,000–3,000): the list above, behind the
   player's `editor` feature; the editor's timeline logic (viewport,
   ruler spacing, timecode) moved over; its interaction tests ported.
-- [ ] 11. **Remove `zgui_editor`** and the zgui fork; the facade's
+- [ ] 13. **Remove `zgui_editor`** and the zgui fork; the facade's
   `editor` feature selects the player's; docs updated.
 
-About 10,000–16,000 lines in all, most of it the framework rather than
+About 11,000–17,000 lines in all, most of it the framework rather than
 the editor.
 
 ### Measurement
@@ -941,7 +1018,7 @@ clipped, the font revision, each root's dirty bits, removals) and about
 420 of `frame` moving its reused `Work` out of the `Ui` and back, which
 lets the passes borrow both. Both are fixed costs, a fraction of a
 microsecond; what keeps an idle player cheap is not waking at all
-(step 8).
+(step 7).
 
 Step 3 (2026-12-20) changed the same cases, and added its own. These are
 the budgets now:
@@ -1059,7 +1136,8 @@ frames.
   rest. `Enter`, `Leave` and focus events go to their node alone.
 - **The overlay's events go on to the content root,** as the top layer's
   do in a browser, so an open popover doesn't cut off the root's
-  shortcuts. Step 7 can route them through the popover's anchor.
+  shortcuts. Step 8's popovers stay in the tree, so theirs bubble as
+  any node's do.
 - **Hover** is checked again inside `frame`, after compose, when any node
   moved. What its handlers change is done in the same frame, once: a
   hover that moves what it hovers settles, and never asks for a frame.
@@ -1073,7 +1151,7 @@ frames.
   if it ends there.
 - **Focus** (`ui/focus.rs`) is kept per window, and goes with a subtree moved to another.
   Tab goes from what was last focused or pressed, and stays in the nearest
-  `focus_scope`, the hook for step 7's focus traps.
+  `focus_scope`, the hook for step 8's modal dialogs.
 - **Enter and Space** click a focused node that has a click handler,
   Enter when pressed and Space when released. A handler that prevents the
   press prevents the click, so the root can take Space for playing even
@@ -1204,7 +1282,7 @@ rework:
 | Scrolling containers | Scroll offsets applied in the compose pass, so scrolling never re-runs layout (zgui's design); clips per node |
 | Virtualized lists and trees | Constant-time insert and remove; keyed `each` reuses nodes; a widget may create children as it is laid out |
 | Text input and IME | Text and composition events dispatched to the focused node; a caret rectangle query for the IME window |
-| Drag and drop | Drag events in the dispatch from the start; overlay layers for drag previews and drop zones |
+| Drag and drop | Drag events in the dispatch from the start; the top layer for drag previews and drop zones |
 | Custom title bars | Nodes can mark a window region (caption, resize edge, window button) that the host maps to the platform's window hit testing |
 | Developer tools | Debug names, style provenance and pass reports behind `devtools`; an inspector API as messages |
 | Several monitors | Scale factor per root (per window), not per `Ui` |
