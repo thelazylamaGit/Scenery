@@ -372,20 +372,30 @@ icon, a token set on one panel, `gap` for the space between items.
 
 #### Hot reload
 
-Development only, behind the `hot-reload` feature:
+Development only, behind the `hot-reload` feature (built 2026-12-21):
 
-1. `include_css!` also records each file's path and its classes.
-2. The `Ui` watches those files (the `notify` crate).
-3. A changed file is parsed again at run time; each class's new `Style`
-   replaces the old one in the table of shared styles.
-4. Nodes using a changed class are marked style-dirty and a frame is
-   requested: the change shows without rebuilding or restarting, and the
-   application keeps its state.
+1. `include_css!` also passes on the file's path, which is dropped while
+   compiling unless the feature is on.
+2. `Ui::hot_reload` starts a thread that looks at the files of the sheets
+   its nodes use, ten times a second, and reads one that changed and has
+   settled. It calls the program back: with the mistakes, if there are any
+   (the styles then stay as they were), or to ask its window for a frame.
+3. That frame puts the new rules in the sheet's place. Classes keep their
+   numbers by name, so the constants compiled into the program still hold;
+   a new class can be named by rules, but not from Rust until a build.
+4. Nodes with any of the sheet's classes are styled again, and the roots if
+   the sheet was added to the `Ui`: the change shows without rebuilding or
+   restarting, and the application keeps its state.
 
-Release builds pay nothing: the watcher and the run-time parser are
-compiled out, and nodes refer to shared styles by ID in every build
-anyway (identical styles are shared), so swapping the entry behind an ID
-adds no indirection. Styles written as Rust methods are code and need a
+This looks at files rather than using the `notify` crate, as first planned.
+A few files cost nothing to look at, it needs no dependencies, and it finds
+by itself what a watcher must be told: editors that save by putting a new
+file in the old one's place, and files still being written. CSS in a
+`css!` isn't reloaded, as it is part of a Rust file. No program in the
+repository turns it on yet: the first is step 5's standalone window.
+
+Other builds pay nothing: the thread, the parser and the paths are
+compiled out, and a sheet's rules are read straight from the program. Styles written as Rust methods are code and need a
 rebuild; keeping a component's look in its stylesheet and its structure in
 Rust is what makes it reloadable. Reloading Rust code itself is a separate,
 development-only tool (Dioxus's `subsecond` hot-patching) and isn't
@@ -941,7 +951,8 @@ is measured (below) before the next.
   lines with tests, the player and benchmarks; [below](#step-3-as-built)): `ui-events` in, hit testing with bounds
   pruning, bubbling, capture, interaction state, focus and tab order,
   key handlers; the player converts winit events with `ui-events-winit`.
-- [ ] 4. **Styles** (2,000–3,500 before tests): the property table and `Style`
+- [x] 4. **Styles** (2,000–3,500 before tests; done 2026-12-21;
+  [below](#step-4-as-built)): the property table and `Style`
   (CSS properties, per-corner radii included), classes over the
   interned styles step 2 keeps, with layout apart from paint and text
   styles shared, state refinements, [selectors](#selectors), width
@@ -1063,6 +1074,28 @@ layout apart from paint then took it to 19,974 and building to
 of a small change is walking past the 100 rows beside it, not making its
 style.
 
+The rest of step 4 (2026-12-21): `position` to `z-index`, painting, the
+inherited `Presence` and `text-overflow`. These are the budgets now:
+
+| Case | Before | Step 4 |
+| --- | --- | --- |
+| Idle frame | 1,146 | 1,132 |
+| Playing movie | 1,782 | 1,796 |
+| A swatch's colour | 19,177 | 20,535 |
+| A value's text | 93,397 | 93,503 |
+| A new window size | 2,473,596 | 2,493,154 |
+| Assembling the window | 184,420 | 206,019 |
+| Building the tree and its first frame | 31,563,656 | 32,220,436 |
+| The same, styled by classes | 31,585,326 | 32,192,304 |
+| Hit testing a value label | 7,090 | 6,840 |
+| Hit testing the first of 10,000 siblings | 580,900 | 550,936 |
+| The pointer moving inside a node, and a frame | 9,606 | 9,340 |
+| The pointer moving to the node beside it, and a frame | 12,326 | 11,686 |
+| The pointer moving onto a row that restyles | 35,733 | 37,453 |
+
+Assembling is 12% more, about 43 instructions a node: whether each is
+faded, has an outline, or is painted out of its siblings' order.
+
 Interning makes a resize 27% cheaper: the roots' styles, and every style
 with no percentage, carry cephal's `StylePlan`, so their lengths resolve
 once rather than on each question. A colour the tree hasn't used before
@@ -1168,7 +1201,7 @@ frames.
   It shows everything after a resize, a new background, or a redraw the
   system asked for.
 
-### Step 4 so far
+### Step 4 as built
 
 Built 2026-12-20: the property table, `Style` and its builder methods,
 states, inheritance and variables, and layout stored apart from paint.
@@ -1178,8 +1211,8 @@ Then `position`, insets, `auto` margins and `z-index`
 ([below](#positioning-as-built)), and `opacity`, `box-shadow` and
 `outline` ([below](#painting-as-built)).
 Then `visibility` and `cursor` ([below](#showing-and-the-pointer)).
-Then `text-overflow` ([below](#text-that-doesnt-fit)).
-Still to come: hot reload.
+Then `text-overflow` ([below](#text-that-doesnt-fit)) and
+[hot reload](#hot-reload).
 
 - **One table** (`style/property.rs`): a line for each property gives its
   method, its value type, where its computed value goes and whether it
@@ -1273,6 +1306,12 @@ Instructions, on the benchmarks' 503 nodes (2026-12-20):
 The rest moved little from before stylesheets: an idle frame is 1,146 (it
 was 1,134), a colour 19,177 (19,974), the pointer to a sibling 12,326
 (11,876).
+
+**Each rule's declarations are a static of their own** in what the macros
+write. At first they were one nested literal, which Rust refuses for
+values with a destructor, so a sheet with `font-family` (and later
+`box-shadow`) read well but didn't compile. A test now compiles a value of
+every type.
 
 #### Positioning as built
 

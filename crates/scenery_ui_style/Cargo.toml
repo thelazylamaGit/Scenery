@@ -6,9 +6,11 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-# Reading CSS text. Only `scenery_ui_macros` does, while compiling, so
-# programs hold no parser.
+# Reading CSS text. `scenery_ui_macros` does while compiling, so programs
+# hold no parser unless they enable `hot-reload`.
 parse = ["dep:cssparser"]
+# Stylesheets can be read again while a program runs.
+hot-reload = ["parse"]
 
 [dependencies]
 # The pointers a window can show, which winit takes as they are.

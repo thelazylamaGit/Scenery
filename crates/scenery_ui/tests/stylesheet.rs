@@ -33,6 +33,34 @@ mod theme {
     );
 }
 
+/// A value of every type a property takes, as each is written in Rust in
+/// its own way.
+mod every {
+    scenery_ui::css!(
+        "
+        .kind {
+            display: flex; position: relative; top: 1px; left: 10%;
+            right: auto; z-index: 2; flex-direction: column;
+            flex-wrap: wrap; align-items: center; align-self: end;
+            justify-content: space-between; flex: 1; width: 2em;
+            margin: 1rem; padding: var(--a, 2px); overflow: hidden;
+            text-overflow: ellipsis; visibility: visible;
+            pointer-events: none; cursor: ew-resize; opacity: 50%;
+            box-shadow: inset 0 1px 2px 3px #123, 0 0 var(--b) red,
+                1px 1px var(--c);
+            outline: 1px solid currentcolor; background: #1234;
+            color: var(--ink); font-family: 'Fira Code';
+            font-size: 12px; font-weight: bold; font-style: italic;
+            line-height: 1.5; letter-spacing: -0.5px;
+            font-variant-numeric: tabular-nums; text-align: center;
+            white-space: nowrap; border-color: inherit;
+            --b: 4px; --c: blue; --d: 1.5; --e: var(--b);
+        }
+        .kind:hover { box-shadow: none; cursor: none; }
+        "
+    );
+}
+
 /// Another sheet with a class of the same name.
 mod other {
     scenery_ui::css!(".a { background: black; }");
@@ -72,6 +100,20 @@ fn items(count: usize) -> (Harness, NodeId) {
     let list = h.mount(div().class(list::LIST).children(items));
     h.frame();
     (h, list)
+}
+
+#[test]
+fn values_of_every_type_can_be_compiled() {
+    let mut h = Harness::new();
+    let node = h.mount(div().class(every::KIND));
+    h.frame();
+    let style = h.ui().style(node).expect("a live node");
+    let shadows = style.box_shadow.as_deref().expect("it has some");
+    assert_eq!(shadows.len(), 3);
+    assert_eq!((shadows[1].blur, shadows[1].color), (4.0, RED));
+    assert_eq!((shadows[2].blur, shadows[2].color), (0.0, BLUE));
+    let text = h.ui().text_style(node).expect("a live node");
+    assert_eq!(&*text.font_family, "Fira Code");
 }
 
 #[test]
@@ -250,4 +292,15 @@ fn moving_a_node_changes_what_it_is_in() {
     h.frame();
     let width = h.ui().style(delete).unwrap().width;
     assert_eq!(width, scenery_ui::style::Dimension::Auto);
+}
+
+/// Hot reload must find it from wherever the program runs.
+#[cfg(feature = "hot-reload")]
+#[test]
+fn a_sheet_from_a_file_knows_where_it_is() {
+    let file = list::STYLESHEET.file().expect("it is from a file");
+    let file = std::path::Path::new(file);
+    assert!(file.is_absolute() && file.ends_with("tests/list.css"));
+    assert!(file.exists());
+    assert_eq!(order::STYLESHEET.file(), None);
 }

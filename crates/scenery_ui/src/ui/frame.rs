@@ -83,6 +83,9 @@ impl Ui {
             self.mark_texts();
         }
 
+        #[cfg(feature = "hot-reload")]
+        self.reload();
+
         self.run_passes(&mut work);
         self.settle_input();
         if self.is_dirty() {
@@ -106,6 +109,10 @@ impl Ui {
     /// changing nodes.
     #[must_use]
     pub fn needs_frame(&self) -> bool {
+        #[cfg(feature = "hot-reload")]
+        if self.reloader.as_ref().is_some_and(|r| r.is_waiting()) {
+            return true;
+        }
         self.is_dirty()
             || self.fonts.revision() != self.font_revision
             || self.windows.iter().any(|w| !w.pending.is_empty())

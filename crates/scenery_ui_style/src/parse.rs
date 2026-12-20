@@ -133,10 +133,29 @@ impl ParsedSheet {
     ///
     /// Everything wrong with it, in order: reading goes on after each.
     pub fn parse(css: &str) -> Result<Self, Vec<ParseError>> {
+        Self::default().read(css)
+    }
+
+    /// Reads `css`, whose classes called `names` are numbered as they
+    /// are there, whether or not it still has them.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) fn parse_again<'a>(
+        css: &str,
+        names: impl Iterator<Item = &'a str>,
+    ) -> Result<Self, Vec<ParseError>> {
+        let mut sheet = Self::default();
+        for name in names {
+            sheet.class(name);
+        }
+        sheet.read(css)
+    }
+
+    /// Adds the rules in `css` to this.
+    fn read(self, css: &str) -> Result<Self, Vec<ParseError>> {
         let mut input = ParserInput::new(css);
         let mut input = Parser::new(&mut input);
         let mut reader = Reader {
-            sheet: Self::default(),
+            sheet: self,
             media: (Media::ALL, String::new()),
             errors: Vec::new(),
         };

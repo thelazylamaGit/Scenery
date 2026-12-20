@@ -82,6 +82,10 @@ impl Ui {
             return;
         }
         self.sheets.push(sheet);
+        #[cfg(feature = "hot-reload")]
+        if let Some(reloader) = &mut self.reloader {
+            reloader.watch(sheet);
+        }
         for root in self.roots() {
             self.mark(root, Flags::STYLE);
         }
@@ -108,13 +112,22 @@ impl Ui {
             self.declared[id.slot()].get_or_insert_default();
         if on {
             declared.classes.push(class);
-            self.uses_media |= class.info().media;
+            self.use_class(class);
         } else {
             declared.classes.retain(|c| *c != class);
         }
         self.mark(id, Flags::STYLE);
         self.restyle_inside(id, class);
         true
+    }
+
+    /// Notes what giving a node `class` means for the rest of the UI.
+    pub(super) fn use_class(&mut self, class: Class) {
+        self.uses_media |= class.info().media;
+        #[cfg(feature = "hot-reload")]
+        if let Some(reloader) = &mut self.reloader {
+            reloader.watch(class.sheet());
+        }
     }
 
     /// Whether `id` is live and has the class.
@@ -323,7 +336,7 @@ impl Ui {
     }
 
     /// Marks `id` and the nodes in it that have a class `affected` picks.
-    fn restyle_classed(
+    pub(super) fn restyle_classed(
         &self,
         id: NodeId,
         affected: impl Fn(Class) -> bool,

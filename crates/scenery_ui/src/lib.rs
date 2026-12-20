@@ -91,6 +91,8 @@ pub use event::{
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
+#[cfg(feature = "hot-reload")]
+pub use ui::ReloadError;
 pub use ui::{TreeError, Ui, WindowId};
 /// The crate whose pointer and keyboard events [`Input`] carries.
 pub use ui_events;

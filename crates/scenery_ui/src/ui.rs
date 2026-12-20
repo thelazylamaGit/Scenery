@@ -26,10 +26,14 @@ mod focus;
 mod frame;
 mod hit;
 mod input;
+#[cfg(feature = "hot-reload")]
+mod reload;
 mod restyle;
 
 use cascade::Declared;
 pub(crate) use hit::EMPTY;
+#[cfg(feature = "hot-reload")]
+pub use reload::ReloadError;
 
 /// A user interface: every node of every window, in one arena, linked into
 /// trees.
@@ -61,6 +65,9 @@ pub struct Ui {
     sheets: Vec<&'static Stylesheet>,
     /// Whether any node has had a class with rules in an `@media`.
     uses_media: bool,
+    /// The thread that reads sheets again, if there is one.
+    #[cfg(feature = "hot-reload")]
+    reloader: Option<reload::Reloader>,
     /// What each node passes on to those in it, by slot.
     inherited: Vec<Inherited>,
     /// What the roots inherit.
@@ -169,6 +176,8 @@ impl Ui {
             declared: Vec::new(),
             sheets: Vec::new(),
             uses_media: false,
+            #[cfg(feature = "hot-reload")]
+            reloader: None,
             inherited: Vec::new(),
             initial: Inherited::default(),
             layout: LayoutState::default(),
@@ -231,8 +240,9 @@ impl Ui {
             self.recordings.resize_with(slot + 1, || None);
             self.handlers.resize_with(slot + 1, || None);
         }
-        self.uses_media |=
-            classes.iter().any(|class| class.info().media);
+        for &class in &classes {
+            self.use_class(class);
+        }
         self.declared[slot] = Declared::boxed(style, classes);
         self.inherited[slot] = self.initial.clone();
         // Until the next frame resolves it.

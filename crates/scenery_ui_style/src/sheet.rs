@@ -75,40 +75,107 @@ impl BitOrAssign for State {
 /// Its classes work without it being added anywhere. Adding it to a `Ui`
 /// applies its `:root` rules.
 pub struct Stylesheet {
-    classes: &'static [ClassInfo],
-    rules: &'static [Rule],
-    /// The rules for `:root` that name no class.
-    root: ClassInfo,
+    compiled: Contents,
+    /// The file it is from, if it isn't written in Rust.
+    #[cfg(feature = "hot-reload")]
+    file: Option<&'static str>,
+    /// What the file said when it was last read while running.
+    #[cfg(feature = "hot-reload")]
+    reread: std::sync::RwLock<Option<Contents>>,
+}
+
+/// What a [`Stylesheet`] says.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct Contents {
+    /// Its classes, by [`Class::index`].
+    pub classes: &'static [ClassInfo],
+    /// Its rules, in order.
+    pub rules: &'static [Rule],
+    /// What the `:root` rules that name no class are filed under.
+    pub root: &'static ClassInfo,
 }
 
 impl Stylesheet {
-    /// What the macros write.
+    /// What the macros write. Without the `hot-reload` feature `file`
+    /// goes no further, so a program doesn't hold where it was built.
     #[doc(hidden)]
     #[must_use]
     pub const fn new(
-        classes: &'static [ClassInfo],
-        rules: &'static [Rule],
-        root: ClassInfo,
+        contents: Contents,
+        file: Option<&'static str>,
     ) -> Self {
+        #[cfg(not(feature = "hot-reload"))]
+        let _ = file;
         Self {
-            classes,
-            rules,
-            root,
+            compiled: contents,
+            #[cfg(feature = "hot-reload")]
+            file,
+            #[cfg(feature = "hot-reload")]
+            reread: std::sync::RwLock::new(None),
         }
+    }
+
+    /// What it says now.
+    #[cfg(not(feature = "hot-reload"))]
+    fn contents(&self) -> Contents {
+        self.compiled
+    }
+
+    /// What it says now.
+    #[cfg(feature = "hot-reload")]
+    fn contents(&self) -> Contents {
+        self.reread
+            .read()
+            .expect("lock poisoned")
+            .unwrap_or(self.compiled)
     }
 
     /// Its rules, in order.
     #[doc(hidden)]
     #[must_use]
     pub fn rules(&self) -> &'static [Rule] {
-        self.rules
+        self.contents().rules
     }
 
     /// What a `:root` rule is filed under, if it names no class.
     #[doc(hidden)]
     #[must_use]
-    pub fn root(&self) -> &ClassInfo {
-        &self.root
+    pub fn root(&self) -> &'static ClassInfo {
+        self.contents().root
+    }
+}
+
+#[cfg(feature = "hot-reload")]
+impl Stylesheet {
+    /// The file it is from, if it isn't written in Rust.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn file(&self) -> Option<&'static str> {
+        self.file
+    }
+
+    /// Reads `css` as this sheet's, its classes keeping their numbers.
+    /// What it returns is never freed.
+    ///
+    /// # Errors
+    ///
+    /// Everything wrong with it, in order.
+    #[doc(hidden)]
+    pub fn read(
+        &self,
+        css: &str,
+    ) -> Result<Contents, Vec<super::ParseError>> {
+        let names = self.compiled.classes.iter().map(|c| c.name);
+        super::ParsedSheet::parse_again(css, names)
+            .map(super::ParsedSheet::leak)
+    }
+
+    /// Makes it say `contents`, which it [`read`](Self::read). Nodes
+    /// with its classes must be styled again.
+    #[doc(hidden)]
+    pub fn replace(&self, contents: Contents) {
+        *self.reread.write().expect("lock poisoned") = Some(contents);
     }
 }
 
@@ -124,7 +191,8 @@ impl Eq for Stylesheet {}
 
 impl fmt::Debug for Stylesheet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names = self.classes.iter().map(|class| class.name);
+        let classes = self.contents().classes;
+        let names = classes.iter().map(|class| class.name);
         f.debug_set().entries(names).finish()
     }
 }
@@ -171,7 +239,7 @@ impl Class {
     #[doc(hidden)]
     #[must_use]
     pub fn info(self) -> &'static ClassInfo {
-        &self.sheet.classes[usize::from(self.index)]
+        &self.sheet.contents().classes[usize::from(self.index)]
     }
 }
 

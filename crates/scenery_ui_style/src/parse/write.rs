@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use super::value::{Css, put};
 use super::{ParsedCompound, ParsedRule, ParsedSheet};
+#[cfg(feature = "hot-reload")]
+use crate::sheet::{ClassInfo, Compound, Contents, Rule};
 use crate::sheet::{Media, State};
 
 /// The name of every sheet's own static.
@@ -28,6 +30,27 @@ impl Filed {
         self.states |= rule.selector.subject.state;
         self.nested |= !rule.selector.around.is_empty();
         self.media |= rule.media != Media::ALL;
+    }
+
+    #[cfg(feature = "hot-reload")]
+    fn leak(self, name: String) -> ClassInfo {
+        let Self {
+            rules,
+            states,
+            nested,
+            media,
+            inside,
+            inside_states,
+        } = self;
+        ClassInfo {
+            name: name.leak(),
+            rules: rules.leak(),
+            states,
+            nested,
+            media,
+            inside: inside.leak(),
+            inside_states,
+        }
     }
 
     fn write(&self, name: &str, out: &mut String) {
@@ -54,13 +77,17 @@ impl Filed {
 impl ParsedSheet {
     /// The items to put in the module that includes this sheet.
     ///
-    /// They name what they use through `__scenery_ui`, which the macro
-    /// replaces with the path to it.
+    /// `file` is where it is from, if it isn't written in Rust. They name
+    /// what they use through `__scenery_ui`, which the macro replaces with
+    /// the path to it.
     ///
     /// # Errors
     ///
     /// If two classes would have the same constant.
-    pub fn write(&self) -> Result<String, String> {
+    pub fn write(
+        &self,
+        file: Option<&str>,
+    ) -> Result<String, String> {
         let mut out = String::new();
         let mut names = HashMap::from([(String::from(SHEET), None)]);
         for (index, class) in self.classes.iter().enumerate() {
@@ -87,11 +114,12 @@ impl ParsedSheet {
                  __scenery_ui::Class::new(&{SHEET}, {index}); "
             );
         }
-        self.write_sheet(&mut out);
+        self.write_sheet(file, &mut out);
         Ok(out)
     }
 
-    fn write_sheet(&self, out: &mut String) {
+    /// What is filed under each class, and under `:root`.
+    fn filed(&self) -> (Vec<Filed>, Filed) {
         let mut root = Filed::default();
         let mut filed: Vec<Filed> =
             self.classes.iter().map(|_| Filed::default()).collect();
@@ -112,45 +140,106 @@ impl ParsedSheet {
                 }
             }
         }
+        (filed, root)
+    }
 
+    fn write_sheet(&self, file: Option<&str>, out: &mut String) {
+        let (filed, root) = self.filed();
         put!(
             out,
             "#[doc = \"The stylesheet these classes are from.\"] \
              pub static {SHEET}: \
              __scenery_ui::Stylesheet = {{ \
-             use __scenery_ui::*; \
-             Stylesheet::new(&["
+             use __scenery_ui::*; "
         );
+        // Each rule's in a static of its own. Some hold what has a
+        // destructor, which a borrow of them inside another can't.
+        for (index, rule) in self.rules.iter().enumerate() {
+            let count = rule.declarations.len();
+            put!(
+                out,
+                "static SETS_{index}: [Declaration; {count}] = ["
+            );
+            for declaration in &rule.declarations {
+                declaration.write(out);
+                out.push(',');
+            }
+            out.push_str("]; ");
+        }
+        out.push_str("Stylesheet::new(Contents { classes: &[");
         for (class, filed) in self.classes.iter().zip(&filed) {
             filed.write(&class.name, out);
             out.push(',');
         }
-        out.push_str("], &[");
-        for rule in &self.rules {
-            rule.write(out);
+        out.push_str("], rules: &[");
+        for (index, rule) in self.rules.iter().enumerate() {
+            rule.write(index, out);
             out.push(',');
         }
-        out.push_str("], ");
+        out.push_str("], root: &");
         root.write("", out);
-        out.push_str(") };");
+        put!(out, " }}, {file:?}) }};");
+    }
+
+    /// This as a running program holds one, never to be freed.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) fn leak(self) -> Contents {
+        let (filed, root) = self.filed();
+        let classes: Vec<_> = self
+            .classes
+            .into_iter()
+            .zip(filed)
+            .map(|(class, filed)| filed.leak(class.name))
+            .collect();
+        let rules: Vec<_> =
+            self.rules.into_iter().map(ParsedRule::leak).collect();
+        Contents {
+            classes: classes.leak(),
+            rules: rules.leak(),
+            root: Box::leak(Box::new(root.leak(String::new()))),
+        }
     }
 }
 
 impl ParsedRule {
     /// How many classes and states its selector names.
-    fn specificity(&self) -> usize {
+    fn specificity(&self) -> u8 {
         let around =
             self.selector.around.iter().map(|(_, part)| part);
-        around
+        let count: usize = around
             .chain([&self.selector.subject])
             .map(|part| {
                 part.classes.len()
                     + part.state.bits().count_ones() as usize
             })
-            .sum()
+            .sum();
+        u8::try_from(count).unwrap_or(u8::MAX)
     }
 
-    fn write(&self, out: &mut String) {
+    #[cfg(feature = "hot-reload")]
+    fn leak(self) -> Rule {
+        let specificity = self.specificity();
+        let Self {
+            selector,
+            media,
+            declarations,
+        } = self;
+        let around: Vec<_> = selector
+            .around
+            .into_iter()
+            .map(|(relation, part)| (relation, part.leak()))
+            .collect();
+        Rule {
+            subject: selector.subject.leak(),
+            around: around.leak(),
+            specificity,
+            media,
+            declarations: declarations.leak(),
+        }
+    }
+
+    /// Writes it as rule `index`, whose declarations are already.
+    fn write(&self, index: usize, out: &mut String) {
         out.push_str("Rule { subject: ");
         self.selector.subject.write(out);
         out.push_str(", around: &[");
@@ -159,8 +248,7 @@ impl ParsedRule {
             part.write(out);
             out.push_str("),");
         }
-        let specificity =
-            u8::try_from(self.specificity()).unwrap_or(u8::MAX);
+        let specificity = self.specificity();
         put!(out, "], specificity: {specificity}, media: ");
         if self.media == Media::ALL {
             out.push_str("Media::ALL");
@@ -171,16 +259,19 @@ impl ParsedRule {
             self.media.max_width.write(out);
             out.push_str(" }");
         }
-        out.push_str(", declarations: &[");
-        for declaration in &self.declarations {
-            declaration.write(out);
-            out.push(',');
-        }
-        out.push_str("] }");
+        put!(out, ", declarations: &SETS_{index} }}");
     }
 }
 
 impl ParsedCompound {
+    #[cfg(feature = "hot-reload")]
+    fn leak(self) -> Compound {
+        Compound {
+            classes: self.classes.leak(),
+            state: self.state,
+        }
+    }
+
     fn write(&self, out: &mut String) {
         put!(
             out,

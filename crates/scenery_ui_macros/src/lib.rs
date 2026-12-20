@@ -3,8 +3,8 @@
 //! Use them as `scenery_ui::include_css!` and `scenery_ui::css!`, which
 //! pass on the path to `scenery_ui` itself and say what they do.
 
-use std::path::PathBuf;
-use std::{env, fs};
+use std::path::{Path, PathBuf};
+use std::{env, fs, path};
 
 use proc_macro2::{Group, Ident, Span, TokenStream, TokenTree};
 use quote::{quote, quote_spanned};
@@ -55,7 +55,10 @@ pub fn include_css(
             return error(literal.span(), &message).into();
         }
     };
-    let items = compile(&arguments, &css, &|line, column| {
+    // A program may run in another folder than it was compiled in.
+    let file = path::absolute(&path).ok();
+    let file = file.as_deref().and_then(Path::to_str);
+    let items = compile(&arguments, &css, file, &|line, column| {
         format!("{}:{line}:{column}", path.display())
     });
     quote! {
@@ -77,7 +80,7 @@ pub fn css(
     let css = arguments.literal.value();
     let file = span.unwrap().file();
     let first = span.unwrap().line();
-    compile(&arguments, &css, &|line, column| {
+    compile(&arguments, &css, None, &|line, column| {
         // Columns on the first line count from the string's own.
         match usize::try_from(line) {
             Ok(line) if line > 1 => {
@@ -145,11 +148,12 @@ fn search(written: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// The items `css` makes, and an error for everything wrong in it, each
+/// The items `css`, from `file` or written in Rust, makes, and an error for everything wrong in it, each
 /// naming its `place` from its line and column.
 fn compile(
     arguments: &Arguments,
     css: &str,
+    file: Option<&str>,
     place: &dyn Fn(u32, u32) -> String,
 ) -> TokenStream {
     let span = arguments.literal.span();
@@ -165,7 +169,7 @@ fn compile(
                 .collect();
         }
     };
-    let items = match sheet.write() {
+    let items = match sheet.write(file) {
         Ok(items) => items,
         Err(message) => return error(span, &message),
     };

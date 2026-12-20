@@ -40,7 +40,9 @@ pub use resolve::{Cascade, Inherited};
 pub use shadow::{BoxShadow, Shadow, Shadows};
 pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
-pub use sheet::{ClassInfo, Compound, Media, Relation, Rule, State};
+pub use sheet::{
+    ClassInfo, Compound, Contents, Media, Relation, Rule, State,
+};
 pub use tailwind::Tailwind;
 pub use value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,

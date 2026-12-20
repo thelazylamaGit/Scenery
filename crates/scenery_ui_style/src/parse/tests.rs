@@ -252,7 +252,7 @@ fn media_holds_for_the_rules_in_it() {
 #[test]
 fn names_that_meet_in_rust_are_refused() {
     let write = |css: &str| {
-        ParsedSheet::parse(css).expect("it is right").write()
+        ParsedSheet::parse(css).expect("it is right").write(None)
     };
     let rust = write(".play-button {}").expect("one name");
     assert!(rust.contains("pub const PLAY_BUTTON"), "{rust}");
