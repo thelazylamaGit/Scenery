@@ -53,8 +53,8 @@ mod ui;
 mod widget;
 
 pub use element::{
-    Custom, Div, Element, IntoNode, Movie, Text, custom, div, movie,
-    text,
+    Custom, Div, Element, IntoNode, Surface, Text, canvas, custom,
+    div, surface, text,
 };
 pub use event::{
     DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
@@ -62,7 +62,7 @@ pub use event::{
 };
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
-pub use paint::{Damage, MovieSlot};
+pub use paint::{Damage, SurfaceSlot};
 pub use ui::{TreeError, Ui, WindowId};
 /// The crate whose pointer and keyboard events [`Input`] carries.
 pub use ui_events;

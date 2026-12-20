@@ -29,7 +29,8 @@ Step 2, layout, text and paint:
 - Compose (places snapped to device pixels), per-node recordings kept
   until they change, damage per window, and `Ui::paint` assembling a
   window into any sink.
-- `movie()`: a box the host paints a movie into; `Widget::measure` and
+- `surface()`: a box the host paints into, such as a movie's;
+  `canvas(..)`: one drawn by a closure; `Widget::measure` and
   `Widget::paint` for custom nodes.
 
 Step 3, input:

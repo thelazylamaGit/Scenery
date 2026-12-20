@@ -52,8 +52,8 @@ pub enum NodeKind {
     Text,
     /// A [`Widget`] of the application's own.
     Custom,
-    /// A box the host draws a movie into, such as a player's preview.
-    Movie,
+    /// A box the host paints into, such as a movie's.
+    Surface,
 }
 
 /// A node's kind, with the key to its data in that kind's column.
@@ -62,7 +62,7 @@ pub(crate) enum Kind {
     Div,
     Text(Key<TextData>),
     Custom(Key<Box<dyn Widget>>),
-    Movie,
+    Surface,
 }
 
 impl Kind {
@@ -71,7 +71,7 @@ impl Kind {
             Self::Div => NodeKind::Div,
             Self::Text(_) => NodeKind::Text,
             Self::Custom(_) => NodeKind::Custom,
-            Self::Movie => NodeKind::Movie,
+            Self::Surface => NodeKind::Surface,
         }
     }
 

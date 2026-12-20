@@ -11,7 +11,7 @@ use scenery_ui::style::{
 };
 use scenery_ui::{
     Available, Flags, MeasureCx, PaintCx, Space, Ui, Widget, custom,
-    div, movie, text,
+    div, surface, text,
 };
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
@@ -257,7 +257,7 @@ fn overflow_hidden_clips_the_children() {
 }
 
 #[test]
-fn a_movie_is_painted_by_the_host_in_its_box_and_clipped() {
+fn a_surface_is_painted_by_the_host_in_its_box_and_clipped() {
     let mut h = Harness::new();
     h.resize(Size::new(200.0, 100.0));
     let column = h.mount(
@@ -265,7 +265,7 @@ fn a_movie_is_painted_by_the_host_in_its_box_and_clipped() {
             .display(Display::Flex)
             .flex_direction(FlexDirection::Column)
             .height(pct(100.0))
-            .child(movie().flex_grow(1.0))
+            .child(surface().flex_grow(1.0))
             .child(sized(10.0, 30.0)),
     );
     h.frame();

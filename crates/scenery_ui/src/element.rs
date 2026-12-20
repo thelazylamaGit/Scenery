@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use scenery_render::DisplayList;
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
@@ -11,7 +12,7 @@ use crate::event::{
 };
 use crate::flags::Flags;
 use crate::style::{Style, Styled};
-use crate::widget::Widget;
+use crate::widget::{PaintCx, Widget};
 
 /// A node not yet in a [`Ui`](crate::Ui), with its children: what the
 /// builders make, and what [`Ui::mount`](crate::Ui::mount) puts in.
@@ -34,7 +35,7 @@ pub(crate) enum ElementKind {
     Div,
     Text(Arc<str>),
     Custom(Box<dyn Widget>),
-    Movie,
+    Surface,
 }
 
 impl fmt::Debug for Element {
@@ -51,7 +52,7 @@ impl fmt::Debug for Element {
                 out.field("widget", &widget.name());
                 out
             }
-            ElementKind::Movie => f.debug_struct("Movie"),
+            ElementKind::Surface => f.debug_struct("Surface"),
         };
         if !self.children.is_empty() {
             out.field("children", &self.children);
@@ -312,19 +313,19 @@ impl IntoNode for Custom {
     }
 }
 
-/// A box the host draws a movie into; made with [`movie`].
+/// A box the host paints into; made with [`surface`].
 #[derive(Debug, Default)]
 #[must_use]
-pub struct Movie {
+pub struct Surface {
     base: Base,
 }
 
-common!(Movie);
+common!(Surface);
 
-impl IntoNode for Movie {
+impl IntoNode for Surface {
     fn into_element(self) -> Element {
         Element {
-            kind: ElementKind::Movie,
+            kind: ElementKind::Surface,
             base: self.base,
             children: Vec::new(),
         }
@@ -352,9 +353,60 @@ pub fn custom(widget: impl Widget) -> Custom {
     }
 }
 
-/// A box for a movie, which the host paints into it each frame: a
-/// player's preview. Size it with its style; it measures nothing.
-/// [`Ui::paint`](crate::Ui::paint) hands the host its place.
-pub fn movie() -> Movie {
-    Movie::default()
+/// A node that draws with `paint`: charts, curves, anything boxes and
+/// text can't express. What it draws is kept until its size changes or
+/// it is [marked](crate::Ui::mark_dirty) to be painted again. Size it
+/// with its style; it measures nothing.
+///
+/// `paint` is as [`Widget::paint`], which a widget of its own adds
+/// measuring, input and fields to reach later.
+///
+/// ```
+/// use kurbo::{Affine, Circle};
+/// use peniko::Color;
+/// use scenery_render::{Paint, Sink};
+/// use scenery_ui::canvas;
+/// use scenery_ui::style::Tailwind;
+///
+/// let dot = canvas(|cx, list| {
+///     let size = cx.size();
+///     list.circle(
+///         Affine::IDENTITY,
+///         Circle::new(size.to_rect().center(), size.width / 2.0),
+///         Paint {
+///             fill: Some(Color::WHITE.into()),
+///             stroke: None,
+///         },
+///     );
+/// })
+/// .size(4);
+/// ```
+pub fn canvas(
+    paint: impl FnMut(&mut PaintCx<'_>, &mut DisplayList) + 'static,
+) -> Custom {
+    custom(Canvas(paint))
+}
+
+struct Canvas<F>(F);
+
+impl<F> Widget for Canvas<F>
+where
+    F: FnMut(&mut PaintCx<'_>, &mut DisplayList) + 'static,
+{
+    fn paint(
+        &mut self,
+        cx: &mut PaintCx<'_>,
+        list: &mut DisplayList,
+    ) {
+        (self.0)(cx, list);
+    }
+}
+
+/// A box something outside the tree paints straight into the window, each
+/// time the window is painted: a movie, a game's view. Unlike a
+/// [`canvas`]'s, what it draws isn't kept and copied. Size it with its
+/// style; it measures nothing. [`Ui::paint`](crate::Ui::paint) hands the
+/// host its place.
+pub fn surface() -> Surface {
+    Surface::default()
 }

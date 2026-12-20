@@ -340,7 +340,7 @@ fn justify(justify: Justify) -> AlignContent {
 }
 
 /// The trees as cephal walks them: divs hold children; text, custom and
-/// movie nodes are leaves.
+/// surface nodes are leaves.
 struct Tree<'a> {
     nodes: &'a Arena<Node>,
     entries: &'a mut [LaidOut],
@@ -376,7 +376,7 @@ impl Tree<'_> {
     fn first_child(&self, node: &Node) -> Option<NodeId> {
         match node.kind {
             Kind::Div => node.first_child,
-            Kind::Text(_) | Kind::Custom(_) | Kind::Movie => None,
+            Kind::Text(_) | Kind::Custom(_) | Kind::Surface => None,
         }
     }
 }
@@ -446,13 +446,13 @@ impl LayoutTree for Tree<'_> {
         QueryMeta {
             hidden: self.store.engine(style).generates_no_box(),
             cheap_leaf: leaf
-                && matches!(record.kind, Kind::Div | Kind::Movie),
+                && matches!(record.kind, Kind::Div | Kind::Surface),
             dependency: self.store.dependency(style),
             kind: match record.kind {
                 _ if !leaf => self.store.container(style),
                 // Text and empty boxes measure the same whatever the
                 // height available.
-                Kind::Div | Kind::Movie | Kind::Text(_) => {
+                Kind::Div | Kind::Surface | Kind::Text(_) => {
                     EngineKind::LeafIgnoringHeight
                 }
                 Kind::Custom(_) => EngineKind::Leaf,
@@ -460,12 +460,12 @@ impl LayoutTree for Tree<'_> {
         }
     }
 
-    /// Empty boxes and movies measure nothing, so they cost less to
+    /// Empty boxes and surfaces measure nothing, so they cost less to
     /// recompute than to look up; text and widgets are what the cache is
     /// for.
     #[inline]
     fn leaf_is_cheap(&self, node: EngineId) -> bool {
-        matches!(self.node(node).kind, Kind::Div | Kind::Movie)
+        matches!(self.node(node).kind, Kind::Div | Kind::Surface)
     }
 
     #[inline]
@@ -486,7 +486,7 @@ impl LayoutTree for Tree<'_> {
             Kind::Text(_) | Kind::Custom(_) => {
                 compute_leaf_layout(self, node, inputs)
             }
-            Kind::Div | Kind::Movie => {
+            Kind::Div | Kind::Surface => {
                 compute_empty_leaf_layout(self, node, inputs)
             }
         }
@@ -555,7 +555,7 @@ impl LayoutTree for Tree<'_> {
                     available,
                 )
             }
-            Kind::Div | Kind::Movie => Size::ZERO,
+            Kind::Div | Kind::Surface => Size::ZERO,
         };
         MeasureOutput::from_size(CSize {
             width: known.width.unwrap_or(size.width as f32),

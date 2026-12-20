@@ -21,7 +21,7 @@ use scenery_ui::ui_events::pointer::{
     PointerUpdate,
 };
 use scenery_ui::{
-    Flags, Input, NodeId, Ui, WindowId, div, movie, text,
+    Flags, Input, NodeId, Ui, WindowId, div, surface, text,
 };
 
 const ROWS: usize = 100;
@@ -65,7 +65,7 @@ fn mounted() -> Editor {
         s.display(Display::Flex)
             .flex_direction(FlexDirection::Column)
     });
-    let screen = ui.mount(root, movie().flex_grow(1.0)).unwrap();
+    let screen = ui.mount(root, surface().flex_grow(1.0)).unwrap();
     let list =
         ui.mount(root, div().children((0..ROWS).map(row))).unwrap();
     let first = ui.children(list).next().unwrap();

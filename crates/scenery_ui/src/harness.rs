@@ -115,8 +115,8 @@ impl Harness {
         self.ui.rect(id).expect("the node is live")
     }
 
-    /// What the window paints, as the last frame left it, with no movie
-    /// painted in movie nodes.
+    /// What the window paints, as the last frame left it, with
+    /// surface nodes left empty.
     #[must_use]
     pub fn paint(&self) -> DisplayList {
         let mut list = DisplayList::new();
@@ -255,8 +255,8 @@ impl Harness {
                     self.ui.widget_name(id).unwrap_or_default();
                 writeln!(out, "{:indent$}custom {name}", "")
             }
-            Some(NodeKind::Movie) => {
-                writeln!(out, "{:indent$}movie", "")
+            Some(NodeKind::Surface) => {
+                writeln!(out, "{:indent$}surface", "")
             }
             None => return,
         };

@@ -117,7 +117,7 @@ pub enum TreeError {
     Root,
     /// The change would put a node inside itself.
     Cycle,
-    /// The new parent isn't a div: text, custom and movie nodes hold
+    /// The new parent isn't a div: text, custom and surface nodes hold
     /// no children.
     Leaf,
 }
@@ -614,7 +614,7 @@ impl Ui {
             ElementKind::Custom(widget) => {
                 Kind::Custom(self.widgets.insert(widget))
             }
-            ElementKind::Movie => Kind::Movie,
+            ElementKind::Surface => Kind::Surface,
         };
         let flags = if children.is_empty() {
             Flags::DIRTY
@@ -703,7 +703,7 @@ impl Ui {
         for &doomed in &doomed {
             let kind = self.node_mut(doomed).kind;
             match kind {
-                Kind::Div | Kind::Movie => {}
+                Kind::Div | Kind::Surface => {}
                 Kind::Text(key) => {
                     self.texts.remove(key);
                 }

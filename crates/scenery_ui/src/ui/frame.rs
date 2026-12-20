@@ -11,7 +11,8 @@ use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
 use crate::node::{Kind, NodeId};
 use crate::paint::{
-    MovieSlot, Place, push_clip, record_box, replay_at, snapped_rect,
+    Place, SurfaceSlot, push_clip, record_box, replay_at,
+    snapped_rect,
 };
 use crate::style::{Display, Overflow};
 use crate::widget::PaintCx;
@@ -300,7 +301,7 @@ impl Ui {
             let area = place.area();
             self.windows[window as usize].damage.add(area);
         }
-        // What a box draws depends on its size; a movie is drawn each
+        // What a box draws depends on its size; a surface is drawn each
         // frame by its host.
         if resized {
             repaint.push((id, true));
@@ -396,7 +397,7 @@ impl Ui {
                         );
                     }
                     Kind::Div => {}
-                    Kind::Movie => draws = true,
+                    Kind::Surface => draws = true,
                 }
                 draws |= !list.is_empty();
             }
@@ -449,11 +450,11 @@ impl Ui {
     /// left it: its content, then its overlay, each node's recording
     /// replayed at its place, in physical pixels.
     ///
-    /// Each movie node is handed to `movie` with its place, inside a clip
-    /// to its box, for the host to paint its movie with: wrap `sink` in a
+    /// Each surface node is handed to `surface` with its place, inside a clip
+    /// to its box, for the host to paint it with: wrap `sink` in a
     /// [`Transformed`](scenery_render::Transformed) with
-    /// [`MovieSlot::transform`], and give the movie a
-    /// [`View`](scenery_render::View) of [`MovieSlot::viewport`].
+    /// [`SurfaceSlot::transform`], and give a movie a
+    /// [`View`](scenery_render::View) of [`SurfaceSlot::viewport`].
     ///
     /// # Panics
     ///
@@ -462,11 +463,11 @@ impl Ui {
         &self,
         window: super::WindowId,
         sink: &mut S,
-        mut movie: impl FnMut(MovieSlot, &mut S),
+        mut surface: impl FnMut(SurfaceSlot, &mut S),
     ) {
         let state = self.window(window);
         for root in [state.content, state.overlay] {
-            self.paint_node(root, state.scale, sink, &mut movie);
+            self.paint_node(root, state.scale, sink, &mut surface);
         }
     }
 
@@ -475,7 +476,7 @@ impl Ui {
         id: NodeId,
         scale: f64,
         sink: &mut S,
-        movie: &mut dyn FnMut(MovieSlot, &mut S),
+        surface: &mut dyn FnMut(SurfaceSlot, &mut S),
     ) {
         let slot = id.slot();
         let style = self.store.get(self.styles[slot]);
@@ -490,12 +491,12 @@ impl Ui {
         }
         let node =
             self.nodes.get(id.0).expect("linked nodes are live");
-        if let Kind::Movie = node.kind
+        if let Kind::Surface = node.kind
             && !place.rect.is_zero_area()
         {
             push_clip(style, place.rect, scale, sink);
-            movie(
-                MovieSlot {
+            surface(
+                SurfaceSlot {
                     node: id,
                     rect: place.rect,
                     scale_factor: scale,
@@ -512,7 +513,7 @@ impl Ui {
             push_clip(style, place.rect, scale, sink);
         }
         for child in self.children(id) {
-            self.paint_node(child, scale, sink, movie);
+            self.paint_node(child, scale, sink, surface);
         }
         if clip {
             sink.pop_clip();

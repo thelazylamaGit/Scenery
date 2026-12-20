@@ -166,7 +166,7 @@ its controls; without it, it keeps the minimal controls.
   paint, accessibility) and the interaction state (hover, active, focus,
   focus-visible, disabled).
 - **Node kinds** are few and stored as data, not trait objects: `Div`
-  (a box, like `div`), `Text`, `Image`, `Movie` (a `scenery_render::Movie`
+  (a box, like `div`), `Text`, `Image`, `Surface` (a host's own content, such as a `scenery_render::Movie`
   painted in place: the player's preview), and `Custom` (a boxed
   [widget](#custom-widgets)). Components are functions that build these,
   so they cost nothing at run time: most of a UI is plain boxes and text,
@@ -504,6 +504,18 @@ springs. A running animation marks the node animating, which keeps frames
 coming; when none are, the window sleeps. UI animation runs forward on the
 clock; seekable animation stays in MotionGfx.
 
+What keeps them cheap:
+
+- A node that declares no transition pays for none: running transitions
+  are kept in a list of their own, not a column for every node.
+- Animated values stay out of the shared style store, where each frame's
+  in-between colour would be a new entry.
+- Each frame visits only what is running and marks it `PAINT` or placed,
+  so neither styles nor layout are resolved again; only a transition of a
+  layout property (`width`, `padding`) lays out, as in a browser.
+- The budget to add to the benchmarks: one colour transition's frame
+  among 1,000 nodes, near `movie`'s cost and not `colour`'s.
+
 ### Accessibility
 
 Every node has a role and a label; built-in widgets set theirs, and
@@ -518,7 +530,7 @@ and a click run the same code.
 ### Paint and the player
 
 The UI paints into the `DisplayList` the player presents, and the movie
-is a `Movie` node painted in place, inside its clip: one frame, one
+is a `Surface` node painted in place, inside its clip: one frame, one
 backend, no texture copy between them. Damage flows to the presenter:
 the CPU backend presents only damaged rectangles
 (softbuffer's `present_with_damage`), the biggest win for an idle editor
@@ -690,6 +702,29 @@ icon_button(icons::SPEAKER)
     })
 ```
 
+### Standing alone
+
+`scenery_ui` is for any application, of which the player is one (reviewed
+2026-12-20). It knows no movie, clock or player: the one node it had for
+the player, `Movie`, became `Surface`, a box its host paints into.
+
+- **Drawing:** `canvas(|cx, list| ..)` for a closure's drawing, kept until
+  it changes; `custom(widget)` for one with input and state of its own;
+  `surface()` for content painted straight into each frame without being
+  kept, such as a movie or a game's view. `scenery_motiongfx` scenes draw
+  through the same `Sink`, so any of the three shows one.
+- **Windows:** `scenery_ui` opens none, so it can live inside any event
+  loop. The player's winit and presenter code moves to a crate of its own
+  in step 5, which opens a window on a `Ui`; the player then becomes an
+  app on it.
+- **What it costs when unused:** features for what is heavy to build
+  ([above](#crates-and-features)), and nothing at run time for what isn't
+  used. Accessibility is a feature, on by default, and AccessKit asks for
+  the tree only once a screen reader or the like is running, so until
+  then it costs a check. Transitions stay in the core, in three tiers
+  ([Animation](#animation)), costing a node nothing unless it declares
+  one, and measured like the rest.
+
 ### Custom widgets
 
 For what boxes and text can't express (the timeline's track), one trait,
@@ -826,8 +861,8 @@ is measured (below) before the next.
   `scenery_text`, as scenery_2d's adapter measures them, each text node
   reading a resolved text style kept per node (defaults and direct
   setters now, filled by inheritance in step 4, so nothing is
-  reworked); per-node recordings, frame assembly, damage; the `Movie`
-  node. The player hosts a `Ui` and shows the movie through it, with its
+  reworked); per-node recordings, frame assembly, damage; the `Surface`
+  node (then `Movie`). The player hosts a `Ui` and shows the movie through it, with its
   current controls unchanged.
 - [x] 3. **Input** (1,000–1,500; done 2026-12-20, about 4,100
   lines with tests, the player and benchmarks; [below](#step-3-as-built)): `ui-events` in, hit testing with bounds
@@ -842,12 +877,17 @@ is measured (below) before the next.
   editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
   the `hot-reload` feature.
-- [ ] 5. **Reactivity** (400–700): the `reactive` wrapper, closure
-  properties, `show`, `each`, owners disposed with nodes.
+- [ ] 5. **Reactivity and standalone apps** (800–1,300): the `reactive`
+  wrapper, closure properties, `show`, `each`, owners disposed with
+  nodes; a crate that opens a window on a `Ui` alone, sharing the
+  player's window and presenters ([below](#standing-alone)); a to-do list
+  on it, whose items are ticked, deleted and filtered (typing new ones
+  waits for `text-input`).
 - [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
   projection, `accesskit_winit` in the player.
 - [ ] 7. **Widgets** (1,500–2,000): label, button and icon button
-  (the editor's icon paths), slider, popover and menu on the overlay
+  (the editor's icon paths), slider, popover, menu and a simple tooltip (the editor says why its
+  volume is disabled with one) on the overlay
   root, with focus traps and dismissal (outside press, Escape).
 - [ ] 8. **Animation** (500–800): transitions in the three tiers, timers,
   frames requested only while animating.
@@ -1113,7 +1153,7 @@ Not in the MVP, in a rough order of what a fuller editor needs first:
    setting its panes' flex basis; small on the MVP core.
 3. **Inspector widgets:** checkbox, toggle, dropdown, tabs, number fields
    dragged to change, colour picker, curve editor.
-4. **Tooltips and context menus,** on the popover.
+4. **Context menus,** on the popover.
 5. **Text input** (`text-input`): editing, selection, IME, clipboard.
 6. **Lists, trees and tables,** virtualized.
 7. **Developer tools** (`devtools`), from the first stable core onwards:

@@ -209,11 +209,11 @@ impl Damage {
     }
 }
 
-/// The box a movie node shows its movie in, for the host to paint it:
+/// Where a surface node is, for the host to paint it:
 /// see [`Ui::paint`](crate::Ui::paint).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MovieSlot {
-    /// The movie node.
+pub struct SurfaceSlot {
+    /// The surface node.
     pub node: NodeId,
     /// Its box in the window, in logical pixels.
     pub rect: Rect,
@@ -221,7 +221,7 @@ pub struct MovieSlot {
     pub scale_factor: f64,
 }
 
-impl MovieSlot {
+impl SurfaceSlot {
     /// The drawing area's size, in logical pixels: a
     /// [`View`](scenery_render::View)'s `viewport`.
     #[must_use]
@@ -229,7 +229,7 @@ impl MovieSlot {
         self.rect.size()
     }
 
-    /// From a movie painted as if its box were the whole target to the
+    /// From content painted as if the box were the whole target to the
     /// box's place in it: wrap the sink in a
     /// [`Transformed`] with this.
     #[must_use]
