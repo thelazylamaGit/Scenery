@@ -1,9 +1,13 @@
 //! Describing nodes before they are made: the builders and [`IntoNode`].
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
 use scenery_render::DisplayList;
+use scenery_ui_style::Declaration;
+#[cfg(feature = "reactive")]
+use scenery_ui_style::{Follow, Node};
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
@@ -11,6 +15,8 @@ use crate::event::{
     DragEvent, EventCx, FocusEvent, Handlers, TextEvent,
 };
 use crate::flags::Flags;
+#[cfg(feature = "reactive")]
+use crate::reactive::binding::Bound;
 use crate::style::{Class, Style, Styled};
 use crate::widget::{PaintCx, Widget};
 
@@ -30,6 +36,182 @@ pub(crate) struct Base {
     pub(crate) handlers: Handlers,
     /// State it starts with: focusable, a focus scope, disabled.
     pub(crate) flags: Flags,
+    /// What of it follows signals.
+    #[cfg(feature = "reactive")]
+    pub(crate) bindings: Vec<Bound>,
+}
+
+impl Base {
+    fn declare(&mut self, declaration: Declaration) {
+        #[cfg(feature = "reactive")]
+        self.bindings.retain_mut(|bound| bound.leave(&declaration));
+        self.style.replace(declaration);
+    }
+
+    fn merge(&mut self, style: Style) {
+        #[cfg(feature = "reactive")]
+        for declaration in style.declarations() {
+            self.bindings
+                .retain_mut(|bound| bound.leave(declaration));
+        }
+        self.style.merge(style);
+    }
+
+    #[cfg(feature = "reactive")]
+    fn bound(mut self, bound: Bound) -> Self {
+        self.bindings.push(bound);
+        self
+    }
+
+    fn add_class(&mut self, class: Class) {
+        #[cfg(feature = "reactive")]
+        self.leave_class(class);
+        if !self.classes.contains(&class) {
+            self.classes.push(class);
+        }
+    }
+
+    fn add_class_if(&mut self, condition: Condition, class: Class) {
+        #[cfg(feature = "reactive")]
+        self.leave_class(class);
+        #[cfg(feature = "reactive")]
+        if let Some(holds) = condition.follows {
+            self.bindings.push(Bound::Class(class, holds));
+            return;
+        }
+        if condition.holds {
+            self.add_class(class);
+        } else {
+            self.classes.retain(|held| *held != class);
+        }
+    }
+
+    /// Leaves whether it has `class` to what says so next.
+    #[cfg(feature = "reactive")]
+    fn leave_class(&mut self, class: Class) {
+        self.bindings.retain(
+            |b| !matches!(b, Bound::Class(c, _) if *c == class),
+        );
+    }
+
+    fn set_disabled(&mut self, disabled: Condition) {
+        #[cfg(feature = "reactive")]
+        {
+            self.bindings
+                .retain(|b| !matches!(b, Bound::Disabled(_)));
+            if let Some(disabled) = disabled.follows {
+                self.bindings.push(Bound::Disabled(disabled));
+                return;
+            }
+        }
+        self.set_flag(Flags::DISABLED, disabled.holds);
+    }
+
+    fn set_flag(&mut self, flag: Flags, on: bool) {
+        self.flags = if on {
+            self.flags | flag
+        } else {
+            self.flags.difference(flag)
+        };
+    }
+}
+
+/// What text shows: a string, or with the `reactive` feature a closure
+/// that returns one, called again when a signal it read changes.
+pub struct Content {
+    /// What it shows first; nothing if it follows a closure.
+    fixed: Arc<str>,
+    #[cfg(feature = "reactive")]
+    follows: Option<Box<dyn Fn() -> Arc<str>>>,
+}
+
+impl fmt::Debug for Content {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        #[cfg(feature = "reactive")]
+        if self.follows.is_some() {
+            return f.write_str("a closure");
+        }
+        self.fixed.fmt(f)
+    }
+}
+
+macro_rules! strings {
+    ($($from:ty),+) => {$(
+        impl From<$from> for Content {
+            fn from(content: $from) -> Self {
+                Self {
+                    fixed: content.into(),
+                    #[cfg(feature = "reactive")]
+                    follows: None,
+                }
+            }
+        }
+
+        impl IntoNode for $from {
+            fn into_element(self) -> Element {
+                text(self).into_element()
+            }
+        }
+    )+};
+}
+
+strings!(&str, String, Box<str>, Arc<str>, Cow<'_, str>);
+
+#[cfg(feature = "reactive")]
+impl<V: Into<Arc<str>>, F: Fn() -> V + 'static> From<F> for Content {
+    fn from(content: F) -> Self {
+        Self {
+            fixed: Arc::default(),
+            follows: Some(Box::new(move || content().into())),
+        }
+    }
+}
+
+/// Text that follows what it reads: `div().child(move || ..)`.
+#[cfg(feature = "reactive")]
+impl<V: Into<Arc<str>>, F: Fn() -> V + 'static> IntoNode for F {
+    fn into_element(self) -> Element {
+        text(self).into_element()
+    }
+}
+
+/// Whether something holds: a `bool`, or with the `reactive` feature a
+/// closure that returns one, called again when a signal it read changes.
+pub struct Condition {
+    /// Whether it does, unless it follows a closure.
+    holds: bool,
+    #[cfg(feature = "reactive")]
+    follows: Option<Box<dyn Fn() -> bool>>,
+}
+
+impl fmt::Debug for Condition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        #[cfg(feature = "reactive")]
+        if self.follows.is_some() {
+            return f.write_str("a closure");
+        }
+        self.holds.fmt(f)
+    }
+}
+
+impl From<bool> for Condition {
+    fn from(holds: bool) -> Self {
+        Self {
+            holds,
+            #[cfg(feature = "reactive")]
+            follows: None,
+        }
+    }
+}
+
+#[cfg(feature = "reactive")]
+impl<F: Fn() -> bool + 'static> From<F> for Condition {
+    fn from(holds: F) -> Self {
+        Self {
+            holds: false,
+            follows: Some(Box::new(holds)),
+        }
+    }
 }
 
 pub(crate) enum ElementKind {
@@ -82,6 +264,18 @@ macro_rules! common {
             fn style_mut(&mut self) -> &mut Style {
                 &mut self.base.style
             }
+
+            fn declare(&mut self, declaration: Declaration) {
+                self.base.declare(declaration);
+            }
+        }
+
+        #[cfg(feature = "reactive")]
+        impl Node for $builder {
+            fn follow(&mut self, follow: Follow) {
+                self.base.bindings.retain_mut(|b| b.leave_to(&follow));
+                self.base.bindings.push(Bound::Style(follow));
+            }
         }
 
         impl $builder {
@@ -89,7 +283,7 @@ macro_rules! common {
             /// single properties, use [`Styled`]'s methods on the
             /// builder itself.
             pub fn style(mut self, style: Style) -> Self {
-                self.base.style.merge(style);
+                self.base.merge(style);
                 self
             }
 
@@ -118,10 +312,21 @@ macro_rules! common {
                 classes: impl IntoIterator<Item = Class>,
             ) -> Self {
                 for class in classes {
-                    if !self.base.classes.contains(&class) {
-                        self.base.classes.push(class);
-                    }
+                    self.base.add_class(class);
                 }
+                self
+            }
+
+            /// This node with a stylesheet's class while `condition`
+            /// holds: a `bool`, or a closure, called again when a signal
+            /// it read changes. The look then stays in the stylesheet,
+            /// where its transitions will be too.
+            pub fn class_if(
+                mut self,
+                condition: impl Into<Condition>,
+                class: Class,
+            ) -> Self {
+                self.base.add_class_if(condition.into(), class);
                 self
             }
 
@@ -140,17 +345,19 @@ macro_rules! common {
 
             /// This node, with everything in it, ignoring input or not
             /// (as by default): see
-            /// [`Ui::set_disabled`](crate::Ui::set_disabled).
-            pub fn set_disabled(self, disabled: bool) -> Self {
-                self.flag(Flags::DISABLED, disabled)
+            /// [`Ui::set_disabled`](crate::Ui::set_disabled). Takes a
+            /// `bool`, or a closure, called again when a signal it read
+            /// changes.
+            pub fn set_disabled(
+                mut self,
+                disabled: impl Into<Condition>,
+            ) -> Self {
+                self.base.set_disabled(disabled.into());
+                self
             }
 
             fn flag(mut self, flag: Flags, on: bool) -> Self {
-                self.base.flags = if on {
-                    self.base.flags | flag
-                } else {
-                    self.base.flags.difference(flag)
-                };
+                self.base.set_flag(flag, on);
                 self
             }
 
@@ -285,7 +492,7 @@ impl IntoNode for Div {
 #[derive(Debug)]
 #[must_use]
 pub struct Text {
-    content: Arc<str>,
+    content: Content,
     base: Base,
 }
 
@@ -293,29 +500,17 @@ common!(Text);
 
 impl IntoNode for Text {
     fn into_element(self) -> Element {
+        let Self { content, base } = self;
+        #[cfg(feature = "reactive")]
+        let base = match content.follows {
+            Some(follows) => base.bound(Bound::Text(follows)),
+            None => base,
+        };
         Element {
-            kind: ElementKind::Text(self.content),
-            base: self.base,
+            kind: ElementKind::Text(content.fixed),
+            base,
             children: Vec::new(),
         }
-    }
-}
-
-impl IntoNode for &str {
-    fn into_element(self) -> Element {
-        text(self).into_element()
-    }
-}
-
-impl IntoNode for String {
-    fn into_element(self) -> Element {
-        text(self).into_element()
-    }
-}
-
-impl IntoNode for Arc<str> {
-    fn into_element(self) -> Element {
-        text(self).into_element()
     }
 }
 
@@ -370,8 +565,9 @@ pub fn div() -> Div {
     Div::default()
 }
 
-/// A run of text showing `content`.
-pub fn text(content: impl Into<Arc<str>>) -> Text {
+/// A run of text showing `content`: a string, or a closure that returns
+/// one, called again when a signal it read changes.
+pub fn text(content: impl Into<Content>) -> Text {
     Text {
         content: content.into(),
         base: Base::default(),

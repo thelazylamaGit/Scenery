@@ -1,8 +1,9 @@
 //! Short names for common settings of [`Styled`]'s properties.
 
+use super::prop::{IntoProp, One};
 use super::property::Styled;
 use super::value::{
-    ColorValue, FontVariantNumeric, IntoValue, Length, pct, rem,
+    ColorValue, FontVariantNumeric, Length, pct, rem,
 };
 use super::{
     Align, Display, FlexDirection, Justify, Overflow, Position,
@@ -126,7 +127,10 @@ pub trait Tailwind: Styled {
     }
 
     /// `background`.
-    fn bg(self, color: impl IntoValue<ColorValue>) -> Self {
+    fn bg<M>(
+        self,
+        color: impl IntoProp<Self, One<ColorValue>, M>,
+    ) -> Self {
         self.background(color)
     }
 

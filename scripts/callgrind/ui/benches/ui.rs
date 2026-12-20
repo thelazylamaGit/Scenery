@@ -21,7 +21,7 @@ use scenery_ui::ui_events::pointer::{
     PointerUpdate,
 };
 use scenery_ui::{
-    Div, Flags, Input, NodeId, Ui, WindowId, div, surface, text,
+    Div, Flags, Input, NodeId, RwSignal, Ui, WindowId, div, surface, text,
 };
 
 const ROWS: usize = 100;
@@ -216,6 +216,36 @@ fn variable_frame(mut editor: Editor) -> Editor {
     black_box(editor)
 }
 
+/// The tree with its swatch's colour following a signal.
+fn framed_signal() -> (Editor, RwSignal<Color>) {
+    let mut editor = framed();
+    let colour = RwSignal::new(Color::BLACK);
+    let row = editor.ui.parent(editor.swatch).unwrap();
+    editor.swatch = editor
+        .ui
+        .mount(
+            row,
+            div()
+                .width(px(12.0))
+                .height(px(12.0))
+                .background(move || colour.get()),
+        )
+        .unwrap();
+    editor.ui.frame();
+    (editor, colour)
+}
+
+// A signal changing that one property of one node follows.
+#[library_benchmark]
+#[bench::colour(setup = framed_signal)]
+fn signal_frame(
+    (mut editor, colour): (Editor, RwSignal<Color>),
+) -> Editor {
+    colour.set(Color::WHITE);
+    editor.ui.frame();
+    black_box(editor)
+}
+
 // The window resized: everything laid out and placed again.
 #[library_benchmark]
 #[bench::wider(setup = framed)]
@@ -363,7 +393,8 @@ fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
 library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
-        colour_frame, chip_frame, variable_frame, resize_frame, paint, hit_editor, hit_wide,
+        colour_frame, chip_frame, variable_frame,
+        signal_frame, resize_frame, paint, hit_editor, hit_wide,
         pointer_move
 );
 main!(library_benchmark_groups = ui);

@@ -1,0 +1,110 @@
+//! What a style's methods take: values, and on nodes closures that return
+//! them.
+
+use super::property::{Declaration, Styled};
+use super::value::{IntoSides, IntoValue, Value, Var, VarValue};
+
+/// Anything a property can be set to: a value of one of its types, or on a
+/// node, a closure that returns one and is called again when a signal it
+/// read changes.
+///
+/// ```compile_fail,E0277
+/// use scenery_ui_style::{Style, Styled, px};
+///
+/// // To follow a signal, set it on the node instead.
+/// let style = Style::new().width(|| px(4.0));
+/// ```
+///
+/// `S` is what the property is set on: closures need a node, as a
+/// [`Style`](super::Style) is data many nodes can share. `K` says which
+/// properties and what they hold, and `M` tells the two kinds apart, so
+/// callers never name either.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be set here",
+    note = "properties take their own types, variables (`var`) and \
+            `Keyword`s",
+    note = "closures that return one work only on nodes such as `div()`, \
+            not on a `Style`, and need the `reactive` feature"
+)]
+pub trait IntoProp<S, K, M> {
+    /// Sets `kind`'s properties on `on` to this.
+    #[doc(hidden)]
+    fn set(self, on: &mut S, kind: K);
+}
+
+/// [`IntoProp`]'s marker for values.
+#[derive(Debug)]
+pub struct Fixed(());
+
+/// [`IntoProp`]'s marker for closures.
+#[derive(Debug)]
+pub struct Follows(());
+
+/// Properties that each take the same value of type `T`.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct One<T: 'static>(
+    pub(super) &'static [fn(Value<T>) -> Declaration],
+);
+
+/// The same property of each side, or corner.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct Sides<T>(pub(super) [fn(Value<T>) -> Declaration; 4]);
+
+/// A custom property.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct CustomProperty(pub(super) Var);
+
+/// A value for properties of the kind `K`.
+#[doc(hidden)]
+pub trait Declares<K> {
+    /// Calls `set` with each property set to this.
+    fn declare(self, kind: &K, set: impl FnMut(Declaration));
+}
+
+impl<T: Clone, V: IntoValue<T>> Declares<One<T>> for V {
+    fn declare(
+        self,
+        kind: &One<T>,
+        mut set: impl FnMut(Declaration),
+    ) {
+        let Some((last, rest)) = kind.0.split_last() else {
+            return;
+        };
+        let value = self.into_value();
+        for declare in rest {
+            set(declare(value.clone()));
+        }
+        set(last(value));
+    }
+}
+
+impl<T, V: IntoSides<T>> Declares<Sides<T>> for V {
+    fn declare(
+        self,
+        kind: &Sides<T>,
+        mut set: impl FnMut(Declaration),
+    ) {
+        for (declare, value) in kind.0.iter().zip(self.into_sides()) {
+            set(declare(value));
+        }
+    }
+}
+
+impl<V: Into<VarValue>> Declares<CustomProperty> for V {
+    fn declare(
+        self,
+        kind: &CustomProperty,
+        mut set: impl FnMut(Declaration),
+    ) {
+        set(Declaration::Var(kind.0, self.into()));
+    }
+}
+
+impl<S: Styled, K, V: Declares<K>> IntoProp<S, K, Fixed> for V {
+    fn set(self, on: &mut S, kind: K) {
+        self.declare(&kind, |declaration| on.declare(declaration));
+    }
+}

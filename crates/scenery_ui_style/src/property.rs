@@ -5,14 +5,14 @@ use std::mem;
 
 #[cfg(feature = "parse")]
 use super::parse::{Css, Failure, signed};
+use super::prop::{CustomProperty, IntoProp, One, Sides};
 use super::resolve::{Inherits, Picked, Resolving};
 use super::shadow::Shadows;
 use super::sheet::State;
 use super::uses::Uses;
 use super::value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
-    IntoSides, IntoValue, Length, Specified, Value, Var, VarValue,
-    ZIndex,
+    Length, Specified, Value, Var, VarValue, ZIndex,
 };
 use super::{
     Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
@@ -141,15 +141,30 @@ macro_rules! properties {
         ///
         /// Each method sets the CSS property of the same name. Setting
         /// one again replaces it.
+        ///
+        /// On a node, with the `reactive` feature, each also takes a
+        /// closure that returns such a value. It is called again when a
+        /// signal it read changes, and only that property is worked out
+        /// again: see [`IntoProp`].
         pub trait Styled: Sized {
             /// The style the methods change.
             fn style_mut(&mut self) -> &mut Style;
 
+            /// Sets one property, in place of what set it before.
+            #[doc(hidden)]
+            fn declare(&mut self, declaration: Declaration) {
+                self.style_mut().insert(State::NONE, declaration);
+            }
+
             $(
                 $(#[$doc])*
-                fn $method(mut self, value: impl IntoValue<$ty>) -> Self {
-                    self.style_mut().declare(
-                        Declaration::$variant(value.into_value()),
+                fn $method<M>(
+                    mut self,
+                    value: impl IntoProp<Self, One<$ty>, M>,
+                ) -> Self {
+                    value.set(
+                        &mut self,
+                        One(&[Declaration::$variant]),
                     );
                     self
                 }
@@ -157,72 +172,103 @@ macro_rules! properties {
 
             /// Sets the custom property `var` on this node and all in
             /// it: CSS's `--name: value`.
-            fn set_var(
+            fn set_var<M>(
                 mut self,
                 var: Var,
-                value: impl Into<VarValue>,
+                value: impl IntoProp<Self, CustomProperty, M>,
             ) -> Self {
-                self.style_mut()
-                    .declare(Declaration::Var(var, value.into()));
+                value.set(&mut self, CustomProperty(var));
                 self
             }
 
             /// Sets how far each side is from its containing block's,
             /// once [`position`](Self::position) isn't static.
-            fn inset(self, value: impl IntoSides<Extent>) -> Self {
-                let [top, right, bottom, left] = value.into_sides();
-                self.top(top).right(right).bottom(bottom).left(left)
+            fn inset<M>(
+                mut self,
+                value: impl IntoProp<Self, Sides<Extent>, M>,
+            ) -> Self {
+                let sides = [
+                    Declaration::Top,
+                    Declaration::Right,
+                    Declaration::Bottom,
+                    Declaration::Left,
+                ];
+                value.set(&mut self, Sides(sides));
+                self
             }
 
             /// Sets the margin of each side. `auto()` takes what is to
             /// spare: the same on both sides centres it.
-            fn margin(self, value: impl IntoSides<Extent>) -> Self {
-                let [top, right, bottom, left] = value.into_sides();
-                self.margin_top(top)
-                    .margin_right(right)
-                    .margin_bottom(bottom)
-                    .margin_left(left)
+            fn margin<M>(
+                mut self,
+                value: impl IntoProp<Self, Sides<Extent>, M>,
+            ) -> Self {
+                let sides = [
+                    Declaration::MarginTop,
+                    Declaration::MarginRight,
+                    Declaration::MarginBottom,
+                    Declaration::MarginLeft,
+                ];
+                value.set(&mut self, Sides(sides));
+                self
             }
 
             /// Sets the padding of each side.
-            fn padding(self, value: impl IntoSides<Length>) -> Self {
-                let [top, right, bottom, left] = value.into_sides();
-                self.padding_top(top)
-                    .padding_right(right)
-                    .padding_bottom(bottom)
-                    .padding_left(left)
+            fn padding<M>(
+                mut self,
+                value: impl IntoProp<Self, Sides<Length>, M>,
+            ) -> Self {
+                let sides = [
+                    Declaration::PaddingTop,
+                    Declaration::PaddingRight,
+                    Declaration::PaddingBottom,
+                    Declaration::PaddingLeft,
+                ];
+                value.set(&mut self, Sides(sides));
+                self
             }
 
             /// Sets the border's width on each side.
-            fn border_width(
-                self,
-                value: impl IntoSides<Length>,
+            fn border_width<M>(
+                mut self,
+                value: impl IntoProp<Self, Sides<Length>, M>,
             ) -> Self {
-                let [top, right, bottom, left] = value.into_sides();
-                self.border_top_width(top)
-                    .border_right_width(right)
-                    .border_bottom_width(bottom)
-                    .border_left_width(left)
+                let sides = [
+                    Declaration::BorderTopWidth,
+                    Declaration::BorderRightWidth,
+                    Declaration::BorderBottomWidth,
+                    Declaration::BorderLeftWidth,
+                ];
+                value.set(&mut self, Sides(sides));
+                self
             }
 
             /// Sets each corner's radius: one for all, or four from the
             /// top left, clockwise. Two or three mean what they do in
             /// CSS.
-            fn border_radius(
-                self,
-                value: impl IntoSides<Length>,
+            fn border_radius<M>(
+                mut self,
+                value: impl IntoProp<Self, Sides<Length>, M>,
             ) -> Self {
-                let [tl, tr, br, bl] = value.into_sides();
-                self.border_top_left_radius(tl)
-                    .border_top_right_radius(tr)
-                    .border_bottom_right_radius(br)
-                    .border_bottom_left_radius(bl)
+                let sides = [
+                    Declaration::BorderTopLeftRadius,
+                    Declaration::BorderTopRightRadius,
+                    Declaration::BorderBottomRightRadius,
+                    Declaration::BorderBottomLeftRadius,
+                ];
+                value.set(&mut self, Sides(sides));
+                self
             }
 
             /// Sets the space between both rows and columns.
-            fn gap(self, value: impl IntoValue<Length>) -> Self {
-                let value = value.into_value();
-                self.row_gap(value.clone()).column_gap(value)
+            fn gap<M>(
+                mut self,
+                value: impl IntoProp<Self, One<Length>, M>,
+            ) -> Self {
+                let both =
+                    One(&[Declaration::RowGap, Declaration::ColumnGap]);
+                value.set(&mut self, both);
+                self
             }
 
             /// Styles it, with `change`, while a pointer is over it or
@@ -435,6 +481,11 @@ impl Properties {
         self.0 |= other.0;
     }
 
+    /// Takes out those in `other`.
+    pub fn remove(&mut self, other: Self) {
+        self.0 &= !other.0;
+    }
+
     /// Whether `declaration` sets one of them.
     pub(super) fn has(self, declaration: &Declaration) -> bool {
         declaration
@@ -457,6 +508,26 @@ pub enum Difference {
 }
 
 impl Declaration {
+    /// The property it sets, in a set; empty for a custom one.
+    #[cfg(feature = "reactive")]
+    pub(super) fn properties(&self) -> Properties {
+        self.property().unwrap_or_default()
+    }
+
+    /// What setting a node's property to this instead of `before`
+    /// changes.
+    fn difference(&self, before: &Self) -> Difference {
+        if self == before {
+            return Difference::None;
+        }
+        match self.property() {
+            Some(property) if !self.reaches_others() => {
+                Difference::Values(property)
+            }
+            _ => Difference::Whole,
+        }
+    }
+
     /// Whether other properties are worked out from this one's value:
     /// `em` from the font size, `currentcolor` from the colour, anything
     /// from a variable, and whether a border or an outline takes the
@@ -554,14 +625,12 @@ impl Style {
             if needs != needs_after || !before.same_property(after) {
                 return Difference::Whole;
             }
-            if before == after {
-                continue;
-            }
-            match after.property() {
-                Some(property) if !after.reaches_others() => {
+            match after.difference(before) {
+                Difference::None => {}
+                Difference::Values(property) => {
                     changed.insert(property);
                 }
-                _ => return Difference::Whole,
+                Difference::Whole => return Difference::Whole,
             }
         }
         if changed == Properties::NONE {
@@ -587,8 +656,38 @@ impl Style {
         }
     }
 
-    pub(crate) fn declare(&mut self, declaration: Declaration) {
-        self.insert(State::NONE, declaration);
+    /// Sets one property, in any state. Returns how that changes what
+    /// this does.
+    #[doc(hidden)]
+    pub fn replace(
+        &mut self,
+        declaration: Declaration,
+    ) -> Difference {
+        // Those that need no state come first.
+        let held = self
+            .declarations
+            .iter_mut()
+            .take_while(|(needs, _)| *needs == State::NONE)
+            .find(|(_, held)| held.same_property(&declaration));
+        match held {
+            Some((_, held)) => {
+                let difference = declaration.difference(held);
+                if difference != Difference::None {
+                    *held = declaration;
+                }
+                difference
+            }
+            None => {
+                self.insert(State::NONE, declaration);
+                Difference::Whole
+            }
+        }
+    }
+
+    /// What this sets in any state.
+    #[doc(hidden)]
+    pub fn declarations(&self) -> impl Iterator<Item = &Declaration> {
+        self.holding(State::NONE)
     }
 
     /// Adds `declaration` after those needing no more states, in place of

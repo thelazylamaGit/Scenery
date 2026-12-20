@@ -20,8 +20,11 @@ pub use cursor_icon::CursorIcon;
 use kurbo::RoundedRectRadii;
 use peniko::Color;
 
+#[cfg(feature = "reactive")]
+mod follow;
 #[cfg(feature = "parse")]
 mod parse;
+mod prop;
 mod property;
 mod resolve;
 mod shadow;
@@ -30,9 +33,15 @@ mod tailwind;
 mod uses;
 mod value;
 
+#[cfg(feature = "reactive")]
+#[doc(hidden)]
+pub use follow::{Follow, Node};
 #[cfg(feature = "parse")]
 #[doc(hidden)]
 pub use parse::{ParseError, ParsedSheet};
+#[doc(hidden)]
+pub use prop::{CustomProperty, One, Sides};
+pub use prop::{Fixed, Follows, IntoProp};
 #[doc(hidden)]
 pub use property::{Declaration, Difference, Properties};
 pub use property::{Style, Styled};

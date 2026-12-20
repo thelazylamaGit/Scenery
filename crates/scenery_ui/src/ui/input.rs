@@ -173,10 +173,13 @@ impl Ui {
         let Some(node) = self.nodes.get(id.0) else {
             return false;
         };
-        if disabled {
-            node.insert_flags(Flags::DISABLED);
+        let before = if disabled {
+            node.insert_flags(Flags::DISABLED)
         } else {
-            node.remove_flags(Flags::DISABLED);
+            node.remove_flags(Flags::DISABLED)
+        };
+        if before.contains(Flags::DISABLED) == disabled {
+            return true;
         }
         // All in it inherits being disabled.
         self.mark(id, Flags::STYLE | Flags::ACCESSIBILITY);

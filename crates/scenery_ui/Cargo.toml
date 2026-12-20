@@ -6,6 +6,13 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+default = ["reactive"]
+# Signals, and closures on nodes that follow them.
+reactive = [
+    "dep:reactive_graph",
+    "dep:send_wrapper",
+    "scenery_ui_style/reactive",
+]
 # For development: programs can read their CSS files again as they change,
 # with `Ui::hot_reload`. They then hold the parser and the files' paths.
 hot-reload = ["dep:notify", "scenery_ui_style/hot-reload"]
@@ -19,10 +26,15 @@ kurbo = "0.13"
 # The system's own news of changed files, for `hot-reload`.
 notify = { version = "9", optional = true }
 peniko = { workspace = true, features = ["std"] }
+# The graph of signals and what reads them; we run what follows ourselves,
+# so without its executor's effects.
+reactive_graph = { version = "0.2.14", optional = true }
 scenery_render = { workspace = true }
 scenery_text = { workspace = true }
 scenery_ui_macros = { workspace = true }
 scenery_ui_style = { workspace = true }
+# The graph's own, to hold values and closures that stay on one thread.
+send_wrapper = { version = "0.6", optional = true }
 # W3C-modelled pointer and keyboard events; see docs/scenery-ui.md.
 ui-events = { workspace = true }
 

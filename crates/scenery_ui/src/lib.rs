@@ -35,8 +35,14 @@
 //! The tree stays as it is while an event travels: handlers
 //! [defer](EventCx::defer) changes to it until after.
 //!
+//! With the `reactive` feature, on by default, text, properties, classes
+//! and whether a node is disabled also take closures. They are called
+//! again when an [`RwSignal`] or [`Memo`] they read changes, and set only
+//! what they are for. [`Ui::mount_view`] mounts a component: a function
+//! that makes its state and returns its nodes.
+//!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
-//! sets out; reactivity comes next.
+//! sets out; showing nodes by a condition and lists come next.
 #![warn(missing_docs)]
 
 pub mod arena;
@@ -48,6 +54,8 @@ pub mod harness;
 mod layout;
 mod node;
 mod paint;
+#[cfg(feature = "reactive")]
+mod reactive;
 /// What nodes look like and how they are laid out: CSS's properties, set
 /// in Rust or by stylesheets.
 ///
@@ -68,9 +76,9 @@ pub mod style {
         Align, BoxShadow, BoxStyle, Class, ColorValue, Cursor,
         CursorIcon, Dimension, Display, Edges, Extent, FlexDirection,
         FlexWrap, FontFamily, FontStyle, FontVariantNumeric,
-        IntoSides, IntoValue, Justify, Keyword, Length, Overflow,
-        PointerEvents, Position, Presence, Shadow, Shadows, Style,
-        Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
+        IntoProp, IntoSides, IntoValue, Justify, Keyword, Length,
+        Overflow, PointerEvents, Position, Presence, Shadow, Shadows,
+        Style, Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
         TextStyle, Value, Var, VarValue, Visibility, WhiteSpace,
         ZIndex, auto, current_color, em, pct, px, rem, var,
     };
@@ -81,8 +89,8 @@ mod ui;
 mod widget;
 
 pub use element::{
-    Custom, Div, Element, IntoNode, Surface, Text, canvas, custom,
-    div, surface, text,
+    Condition, Content, Custom, Div, Element, IntoNode, Surface,
+    Text, canvas, custom, div, surface, text,
 };
 pub use event::{
     DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
@@ -91,6 +99,8 @@ pub use event::{
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
+#[cfg(feature = "reactive")]
+pub use reactive::{Effect, Memo, RwSignal, on_cleanup, untrack};
 #[cfg(feature = "hot-reload")]
 pub use ui::ReloadError;
 pub use ui::{TreeError, Ui, WindowId};

@@ -493,8 +493,9 @@ for the atlas.
 
 ### Reactivity
 
-Designed 2026-12-21 for step 5; not built yet. Behind the `reactive`
-feature, wrapping `reactive_graph` (the engine under Leptos and zgui) with
+Designed 2026-12-21 for step 5; signals, memos, effects and closures on
+nodes are [built](#reactivity-as-built), `show`, `each` and `Selector` not
+yet. Behind the `reactive` feature, wrapping `reactive_graph` (the engine under Leptos and zgui) with
 zgui's rules: one UI thread runs effects, every effect and signal has an
 owner disposed with its node, and effects run only at the frame's flush, so
 a signal set ten times updates a node once.
@@ -1064,7 +1065,8 @@ is measured (below) before the next.
      (done 2026-12-21), and only the nodes that use what one above passes on
      (added and done 2026-12-21);
   2. signals, memos, effects and bindings, with owners disposed with their
-     nodes; closures for text, properties, `class_if` and `set_disabled`;
+     nodes; closures for text, properties, `class_if` and `set_disabled`
+     ([done](#reactivity-as-built) 2026-12-21);
   3. `show`, `each` and `Selector`;
   4. the presenters and the winit host, each a crate, taken out of the
      player ([above](#standing-alone)), which becomes an app on them;
@@ -1522,6 +1524,44 @@ knows whether it is found under the pointer without asking its ancestors.
 - **The host asks** `Ui::cursor(window)` after input and frames, rather than
   being told: a pure function of what is hovered needs no state to keep in
   step. The player does so once it uses `scenery_ui` (step 5).
+
+### Reactivity as built
+
+Step 5's second part (2026-12-21), in `scenery_ui/src/reactive` and
+`scenery_ui_style`'s `prop.rs` and `follow.rs`. What differs from the
+design, or was settled while building:
+
+- **`Ui::mount_view(parent, component)`** is new. A signal belongs to what
+  is being made when it is, so the component has to be called by the `Ui`,
+  not before `mount`. Its signals, memos and effects go when its nodes do.
+  `show` and `each` will do the same for what is in them.
+- **Signals made in a handler** belong to nothing and live as long as the
+  program, as a todo pushed onto a list by a button's click may. Giving them
+  to the button's component would panic once it was gone and the todo not.
+  What is made and dropped many times is better made in an `each` row.
+- **Two queues, not one.** An effect is made where no `Ui` is at hand, so
+  effects wait in the thread's queue and bindings in their `Ui`'s. A frame
+  runs effects until they settle, then bindings, so a node is set once to
+  what it ends as. After 100 rounds the rest waits for the next frame: two
+  effects that set each other don't stop the window.
+- **A closure runs once when its node is made,** so its text and style are
+  there before the first frame.
+- **What is set last wins,** closure or value: each closure knows which
+  properties it sets and leaves those set again after it, down to one side
+  of a padding.
+- **`Memo::new(move || ..)`** takes no previous value, which Leptos's and
+  Floem's do; none of ours has needed it.
+- **Closures work on sides, `gap` and variables** too, each calling the
+  closure once for all it sets.
+- **`reactive_graph` without its `effects` feature:** we run effects
+  ourselves, so need no executor. The feature would also print a warning
+  for each signal a handler reads, in debug builds. `zgui` turns it on for
+  any program built with both, until the editor has moved.
+- **`set_text` and `set_disabled`** now do nothing when nothing differs.
+
+A signal that one node's colour follows costs 14,953 instructions a frame
+among 504 nodes, where setting it by hand costs 12,982. The queues take an
+idle frame from 1,182 to 1,390 and building the tree up 0.4%.
 
 ## Decisions fixed now
 

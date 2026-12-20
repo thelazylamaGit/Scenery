@@ -4305,11 +4305,13 @@ dependencies = [
  "notify",
  "peniko",
  "png",
+ "reactive_graph",
  "scenery_render",
  "scenery_render_vello_cpu",
  "scenery_text",
  "scenery_ui_macros",
  "scenery_ui_style",
+ "send_wrapper",
  "ui-events",
 ]
 

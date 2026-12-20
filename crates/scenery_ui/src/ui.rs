@@ -7,6 +7,8 @@ use std::sync::Arc;
 use kurbo::{Rect, Size};
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
+#[cfg(feature = "reactive")]
+use scenery_ui_style::Declaration;
 use scenery_ui_style::{Difference, Inherited, Uses};
 
 use crate::arena::Arena;
@@ -16,6 +18,8 @@ use crate::flags::Flags;
 use crate::layout::LayoutState;
 use crate::node::{Kind, Node, NodeId, NodeKind};
 use crate::paint::{Damage, Place};
+#[cfg(feature = "reactive")]
+use crate::reactive::binding::Bindings;
 use crate::style::{BoxStyle, Class, Style, Stylesheet, TextStyle};
 use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
@@ -82,6 +86,9 @@ pub struct Ui {
     recordings: Vec<Option<Box<DisplayList>>>,
     /// What each node does about events, by slot.
     handlers: Vec<Option<Box<Handlers>>>,
+    /// What of each node follows signals.
+    #[cfg(feature = "reactive")]
+    pub(crate) bindings: Bindings,
     /// Areas widgets asked to be drawn again, in their own space.
     partial: Vec<(NodeId, Rect)>,
     /// Pointers, focus and what they are over.
@@ -187,6 +194,8 @@ impl Ui {
             places: Vec::new(),
             recordings: Vec::new(),
             handlers: Vec::new(),
+            #[cfg(feature = "reactive")]
+            bindings: Bindings::default(),
             partial: Vec::new(),
             input: input::InputState::default(),
             places_changed: 1,
@@ -389,6 +398,26 @@ impl Ui {
         true
     }
 
+    /// Sets one property of live `id`'s own style.
+    #[cfg(feature = "reactive")]
+    pub(crate) fn declare(
+        &mut self,
+        id: NodeId,
+        declaration: Declaration,
+    ) {
+        let declared =
+            self.declared[id.slot()].get_or_insert_default();
+        let flags = match declared.style.replace(declaration) {
+            Difference::None => return,
+            Difference::Values(changed) => {
+                declared.changed.insert(changed);
+                Flags::PROPERTIES
+            }
+            Difference::Whole => Flags::STYLE,
+        };
+        self.mark(id, flags);
+    }
+
     /// The text style `id` has and passes on to those in it, as the last
     /// [`frame`](Self::frame) resolved it, if it's live.
     #[must_use]
@@ -535,7 +564,11 @@ impl Ui {
         let Some(text) = self.texts.get_mut(key) else {
             return false;
         };
-        text.set_content(content.into());
+        let content = content.into();
+        if text.content == content {
+            return true;
+        }
+        text.set_content(content);
         self.mark(
             id,
             Flags::LAYOUT | Flags::PAINT | Flags::ACCESSIBILITY,
@@ -639,6 +672,8 @@ impl Ui {
                     classes,
                     handlers,
                     flags: state,
+                    #[cfg(feature = "reactive")]
+                    bindings,
                 },
             children,
         } = element;
@@ -663,6 +698,8 @@ impl Ui {
         if !handlers.is_empty() {
             self.handlers[id.slot()] = Some(Box::new(handlers));
         }
+        #[cfg(feature = "reactive")]
+        self.bind(id, bindings);
         for child in children {
             let child = self.build(child);
             self.link(id, child, None);
@@ -740,7 +777,11 @@ impl Ui {
         }
         let mut doomed = std::mem::take(&mut self.scratch);
         doomed.extend(self.descendants(id));
+        #[cfg(feature = "reactive")]
+        let mut owners = Vec::new();
         for &doomed in &doomed {
+            #[cfg(feature = "reactive")]
+            owners.extend(self.bindings.remove(doomed));
             let kind = self.node_mut(doomed).kind;
             match kind {
                 Kind::Div | Kind::Surface => {}
@@ -760,10 +801,18 @@ impl Ui {
         if let Some(parent) = parent {
             self.mark(parent, CHILDREN_CHANGED);
         }
+        // After every closure that could read what they hold.
+        #[cfg(feature = "reactive")]
+        for owner in owners {
+            owner.cleanup();
+        }
         Ok(())
     }
 
-    fn check_parent(&self, parent: NodeId) -> Result<(), TreeError> {
+    pub(crate) fn check_parent(
+        &self,
+        parent: NodeId,
+    ) -> Result<(), TreeError> {
         if self.node(parent)?.kind.holds_children() {
             Ok(())
         } else {

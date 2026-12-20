@@ -71,6 +71,9 @@ impl Ui {
     /// same frame, once. So a hover that moves what it hovers can't keep
     /// the window from settling.
     ///
+    /// It starts by running what follows the signals set since the last:
+    /// closures on nodes, and effects.
+    ///
     /// A frame with no changes does nothing but check.
     pub fn frame(&mut self) {
         let mut work = std::mem::take(&mut self.work);
@@ -86,8 +89,12 @@ impl Ui {
         #[cfg(feature = "hot-reload")]
         self.reload();
 
+        #[cfg(feature = "reactive")]
+        self.follow_signals();
         self.run_passes(&mut work);
         self.settle_input();
+        #[cfg(feature = "reactive")]
+        self.follow_signals();
         if self.is_dirty() {
             self.run_passes(&mut work);
         }
@@ -111,6 +118,10 @@ impl Ui {
     pub fn needs_frame(&self) -> bool {
         #[cfg(feature = "hot-reload")]
         if self.reloader.as_ref().is_some_and(|r| r.is_waiting()) {
+            return true;
+        }
+        #[cfg(feature = "reactive")]
+        if self.signals_changed() {
             return true;
         }
         self.is_dirty()

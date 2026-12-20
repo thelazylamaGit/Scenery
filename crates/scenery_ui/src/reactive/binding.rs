@@ -1,0 +1,247 @@
+//! Closures that parts of nodes follow.
+//!
+//! Where an [`Effect`](super::Effect) has an owner and a place in a map,
+//! a binding is a closure and what it read: nothing it makes is dropped
+//! between its runs, as all it does is return a value.
+
+use std::fmt;
+use std::mem;
+use std::sync::Arc;
+
+use reactive_graph::owner::Owner;
+use scenery_ui_style::{Declaration, Follow};
+
+use super::tracked::{Queue, Tracked};
+use super::{effects_waiting, run_effects};
+use crate::element::{Element, IntoNode};
+use crate::node::NodeId;
+use crate::style::Class;
+use crate::ui::{TreeError, Ui};
+
+/// How many times in one frame effects may set what others follow. Past
+/// it the rest wait for the next frame, so two that set each other for
+/// ever don't stop the window.
+const ROUNDS: usize = 100;
+
+/// A part of a node, and the closure it follows.
+pub(crate) enum Bound {
+    Style(Follow),
+    Text(Box<dyn Fn() -> Arc<str>>),
+    Class(Class, Box<dyn Fn() -> bool>),
+    Disabled(Box<dyn Fn() -> bool>),
+}
+
+impl Bound {
+    /// Leaves `declaration`'s property to it. Returns whether there is
+    /// more this sets.
+    pub(crate) fn leave(
+        &mut self,
+        declaration: &Declaration,
+    ) -> bool {
+        match self {
+            Self::Style(follow) => follow.leave(declaration),
+            _ => true,
+        }
+    }
+
+    /// Leaves what `other` sets to it. Returns whether there is more this
+    /// sets.
+    pub(crate) fn leave_to(&mut self, other: &Follow) -> bool {
+        match self {
+            Self::Style(follow) => follow.leave_to(other),
+            _ => true,
+        }
+    }
+}
+
+impl fmt::Debug for Bound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Style(_) => "Style",
+            Self::Text(_) => "Text",
+            Self::Class(..) => "Class",
+            Self::Disabled(_) => "Disabled",
+        })
+    }
+}
+
+/// Names a binding: its node, and its place among the node's.
+type Name = (NodeId, u32);
+
+struct Binding {
+    tracked: Tracked<Name>,
+    bound: Bound,
+}
+
+/// What of one node follows signals, or goes with it.
+#[derive(Default)]
+struct Reactive {
+    bindings: Vec<Binding>,
+    /// Holds the signals and effects made for it, if it was made by a
+    /// [`mount_view`](Ui::mount_view).
+    owner: Option<Owner>,
+}
+
+/// A `Ui`'s bindings.
+#[derive(Default)]
+pub(crate) struct Bindings {
+    /// Each node's, by slot; `None` if it has none.
+    nodes: Vec<Option<Box<Reactive>>>,
+    queue: Arc<Queue<Name>>,
+    /// Those being run, kept for its allocation.
+    running: Vec<Name>,
+}
+
+impl Bindings {
+    fn of(&mut self, id: NodeId) -> &mut Reactive {
+        let slot = id.slot();
+        if self.nodes.len() <= slot {
+            self.nodes.resize_with(slot + 1, || None);
+        }
+        self.nodes[slot].get_or_insert_default()
+    }
+
+    /// Drops the bindings of `id`, which was removed. Returns the owner of
+    /// what was made for it, to let go once nothing can read it.
+    pub(crate) fn remove(&mut self, id: NodeId) -> Option<Owner> {
+        self.nodes.get_mut(id.slot())?.take()?.owner
+    }
+}
+
+impl Ui {
+    /// Puts the nodes `view` makes in `parent`, as its last child, as
+    /// [`mount`](Self::mount) does. The signals, memos and effects made in
+    /// `view` belong to them, and go when they are removed.
+    ///
+    /// So a component is a function that makes its state and returns its
+    /// nodes. It runs once; after that only its closures do.
+    ///
+    /// ```
+    /// use scenery_ui::{IntoNode, RwSignal, Ui, div};
+    ///
+    /// fn counter() -> impl IntoNode {
+    ///     let count = RwSignal::new(0);
+    ///     div()
+    ///         .child(move || format!("Clicked {} times", count.get()))
+    ///         .on_click(move |_| count.update(|n| *n += 1))
+    /// }
+    ///
+    /// let mut ui = Ui::new();
+    /// let window = ui.add_window();
+    /// let id = ui.mount_view(ui.content(window), counter)?;
+    /// let label = ui.children(id).next().unwrap();
+    /// assert_eq!(ui.text(label), Some("Clicked 0 times"));
+    /// # Ok::<(), scenery_ui::TreeError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`mount`](Self::mount). `view` isn't called then.
+    pub fn mount_view<N: IntoNode>(
+        &mut self,
+        parent: NodeId,
+        view: impl FnOnce() -> N,
+    ) -> Result<NodeId, TreeError> {
+        self.check_parent(parent)?;
+        let owner = Owner::new();
+        // Built in it too, as a closure may make signals the first time.
+        let id = owner.with(|| {
+            let element: Element = view().into_element();
+            self.mount(parent, element)
+        })?;
+        self.bindings.of(id).owner = Some(owner);
+        Ok(id)
+    }
+
+    /// Has `id` follow `bound`, and sets it to what that is now.
+    pub(crate) fn bind(&mut self, id: NodeId, bound: Vec<Bound>) {
+        if bound.is_empty() {
+            return;
+        }
+        let queue = Arc::clone(&self.bindings.queue);
+        let reactive = self.bindings.of(id);
+        for (at, bound) in (0_u32..).zip(bound) {
+            let tracked = Tracked::new((id, at), &queue);
+            reactive.bindings.push(Binding { tracked, bound });
+        }
+        let Some(reactive) = self.bindings.nodes[id.slot()].take()
+        else {
+            return;
+        };
+        for binding in &reactive.bindings {
+            self.run_binding(id, binding);
+        }
+        self.bindings.nodes[id.slot()] = Some(reactive);
+    }
+
+    /// Calls `binding`'s closure if what it read changed, and sets the
+    /// part of `id` that follows it.
+    fn run_binding(&mut self, id: NodeId, binding: &Binding) {
+        match &binding.bound {
+            Bound::Style(follow) => {
+                binding.tracked.run(|| {
+                    follow.run(|declaration| {
+                        self.declare(id, declaration);
+                    });
+                });
+            }
+            Bound::Text(content) => {
+                if let Some(content) = binding.tracked.run(content) {
+                    self.set_text(id, content);
+                }
+            }
+            Bound::Class(class, holds) => {
+                if let Some(holds) = binding.tracked.run(holds) {
+                    self.set_class(id, *class, holds);
+                }
+            }
+            Bound::Disabled(disabled) => {
+                if let Some(disabled) = binding.tracked.run(disabled)
+                {
+                    self.set_disabled(id, disabled);
+                }
+            }
+        }
+    }
+
+    /// Whether anything waits to run because a signal changed.
+    pub(crate) fn signals_changed(&self) -> bool {
+        !self.bindings.queue.is_empty() || effects_waiting()
+    }
+
+    /// Runs what follows the signals that changed: effects until they
+    /// settle, then bindings, so a node is set once to what it ends as.
+    pub(crate) fn follow_signals(&mut self) {
+        for _ in 0..ROUNDS {
+            if run_effects() {
+                continue;
+            }
+            if self.bindings.queue.is_empty() {
+                return;
+            }
+            self.run_bindings();
+        }
+    }
+
+    fn run_bindings(&mut self) {
+        let mut running = mem::take(&mut self.bindings.running);
+        self.bindings.queue.take(&mut running);
+        for (id, at) in running.drain(..) {
+            if !self.contains(id) {
+                continue;
+            }
+            // Taken out while it runs, so the node can be changed.
+            let Some(reactive) =
+                self.bindings.nodes[id.slot()].take()
+            else {
+                continue;
+            };
+            if let Some(binding) = reactive.bindings.get(at as usize)
+            {
+                self.run_binding(id, binding);
+            }
+            self.bindings.nodes[id.slot()] = Some(reactive);
+        }
+        self.bindings.running = running;
+    }
+}

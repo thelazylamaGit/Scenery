@@ -11,6 +11,9 @@ license.workspace = true
 parse = ["dep:cssparser"]
 # Stylesheets can be read again while a program runs.
 hot-reload = ["parse"]
+# Properties of nodes take closures too, which `scenery_ui` calls again as
+# signals change.
+reactive = []
 
 [dependencies]
 # The pointers a window can show, which winit takes as they are.
