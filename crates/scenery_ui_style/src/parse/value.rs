@@ -8,10 +8,11 @@ use peniko::color::{Srgb, parse_color};
 
 use super::{Failure, fail};
 use crate::{
-    Align, ColorValue, Display, Extent, FlexDirection, FlexWrap,
-    FontFamily, FontStyle, FontVariantNumeric, Justify, Keyword,
-    Length, Overflow, PointerEvents, Position, Shadow, Shadows,
-    TextAlign, Value, Var, VarValue, WhiteSpace, ZIndex,
+    Align, ColorValue, Cursor, Display, Extent, FlexDirection,
+    FlexWrap, FontFamily, FontStyle, FontVariantNumeric, Justify,
+    Keyword, Length, Overflow, PointerEvents, Position, Shadow,
+    Shadows, TextAlign, Value, Var, VarValue, Visibility, WhiteSpace,
+    ZIndex,
 };
 
 type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -306,6 +307,31 @@ impl Css for Shadow {
     }
 }
 
+impl Css for Cursor {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let at = input.current_source_location();
+        let word = input.expect_ident_cloned()?.to_ascii_lowercase();
+        match word.as_str() {
+            "auto" => Ok(Self::Auto),
+            "none" => Ok(Self::None),
+            name => name.parse().map(Self::Icon).map_err(|_| {
+                at.new_custom_error(format!(
+                    "`{name}` isn't a cursor CSS names"
+                ))
+            }),
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Auto | Self::None => put!(out, "Cursor::{self:?}"),
+            Self::Icon(icon) => {
+                put!(out, "Cursor::Icon(CursorIcon::{icon:?})");
+            }
+        }
+    }
+}
+
 impl Css for FontFamily {
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
         let mut name = String::new();
@@ -556,6 +582,7 @@ words! {
         "space-evenly" => SpaceEvenly,
     }
     Overflow { "visible" => Visible, "hidden" => Hidden }
+    Visibility { "visible" => Visible, "hidden" => Hidden }
     PointerEvents { "auto" => Auto, "none" => None }
     WhiteSpace { "normal" => Normal, "nowrap" => NoWrap }
     TextAlign {

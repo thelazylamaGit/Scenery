@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::{
-    Position, Shadow, Style, Styled, Tailwind, auto, current_color,
-    em, pct, px, var,
+    Cursor, CursorIcon, Position, Shadow, Style, Styled, Tailwind,
+    Visibility, auto, current_color, em, pct, px, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -108,6 +108,14 @@ fn css_and_rust_say_the_same() {
                 ])
             },
         ),
+        ("cursor: ew-resize", {
+            Style::new().cursor(CursorIcon::EwResize)
+        }),
+        ("cursor: none; visibility: hidden", {
+            Style::new()
+                .cursor(Cursor::None)
+                .visibility(Visibility::Hidden)
+        }),
         ("font-weight: bold", Style::new().font_weight(700.0)),
         ("font-family: Fira Code", {
             Style::new().font_family("Fira Code")
@@ -177,6 +185,7 @@ fn what_isnt_supported_says_so() {
         (".a { box-shadow: 0 0 red blue }", "one colour"),
         (".a { box-shadow: 0 0 inherit }", "isn't a colour"),
         (".a { outline: 1px red }", "`outline` needs its style"),
+        (".a { cursor: hand }", "isn't a cursor"),
         (".a { z-index: 1.5 }", "didn't expect"),
         (".a { position: sticky }", "`sticky` isn't supported"),
         (".a { color: #ggg }", "isn't a colour"),

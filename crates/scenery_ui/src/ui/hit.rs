@@ -12,7 +12,6 @@ use super::Ui;
 use super::frame::Work;
 use crate::node::{Kind, NodeId};
 use crate::paint::{Reach, clip_box};
-use crate::style::PointerEvents;
 
 /// Bounds holding nothing: the identity of [`merge`].
 pub(crate) const EMPTY: Rect = Rect::new(
@@ -46,8 +45,10 @@ impl Ui {
     /// The node at `point` in `window`, in logical pixels, as the last
     /// [`frame`](Self::frame) placed them: the one painted last of those
     /// whose shape holds it, the overlay's before the content's. Clipped
-    /// content counts only where it shows, and nodes with
-    /// [`PointerEvents::None`] don't count. `None` outside the window.
+    /// content counts only where it shows, and nodes that are
+    /// hidden or have
+    /// [`PointerEvents::None`](crate::style::PointerEvents::None) don't
+    /// count. `None` outside the window.
     ///
     /// # Panics
     ///
@@ -74,33 +75,23 @@ impl Ui {
         }
         // The overlay's root is only a place to put things: where
         // nothing in it is hit, the content is.
-        self.hit_children(state.overlay, point, true)
-            .or_else(|| self.hit_node(state.content, point, true))
+        self.hit_children(state.overlay, point)
+            .or_else(|| self.hit_node(state.content, point))
     }
 
-    /// The topmost node at `point` of `id` and what is in it. `found`
-    /// says whether the pointer finds nodes that leave it to their
-    /// parent.
-    fn hit_node(
-        &self,
-        id: NodeId,
-        point: Point,
-        found: bool,
-    ) -> Option<NodeId> {
+    /// The topmost node at `point` of `id` and what is in it.
+    fn hit_node(&self, id: NodeId, point: Point) -> Option<NodeId> {
         let slot = id.slot();
         let place = &self.places[slot];
         if !place.hit.contains(point) {
             return None;
         }
-        let found = match place.reach.pointer_events {
-            None => found,
-            Some(PointerEvents::Auto) => true,
-            Some(PointerEvents::None) => false,
-        };
-        if let Some(hit) = self.hit_children(id, point, found) {
+        if let Some(hit) = self.hit_children(id, point) {
             return Some(hit);
         }
-        if !found || !place.rect.contains(point) {
+        if !self.inherited[slot].presence.is_found()
+            || !place.rect.contains(point)
+        {
             return None;
         }
         let local = point - place.rect.origin().to_vec2();
@@ -133,7 +124,6 @@ impl Ui {
         &self,
         id: NodeId,
         point: Point,
-        found: bool,
     ) -> Option<NodeId> {
         let node =
             self.nodes.get(id.0).expect("linked nodes are live");
@@ -147,13 +137,14 @@ impl Ui {
             }
         }
         if let Some(children) = self.layered_children(id, node) {
-            return children.into_iter().rev().find_map(|child| {
-                self.hit_node(child, point, found)
-            });
+            return children
+                .into_iter()
+                .rev()
+                .find_map(|child| self.hit_node(child, point));
         }
         let mut next = Some(last);
         while let Some(child) = next {
-            if let Some(hit) = self.hit_node(child, point, found) {
+            if let Some(hit) = self.hit_node(child, point) {
                 return Some(hit);
             }
             next = self

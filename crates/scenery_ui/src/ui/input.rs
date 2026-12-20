@@ -21,7 +21,7 @@ use crate::event::{
 };
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
-use crate::style::Display;
+use crate::style::{Cursor, CursorIcon, Display, Visibility};
 
 /// Which pointer: the adapters can give a touch the mouse's ID, so the
 /// type is part of it.
@@ -226,8 +226,47 @@ impl Ui {
         nearest
     }
 
-    /// Whether `id` is live, enabled, and not in a `display: none`.
+    /// What `window`'s pointer should look like, from the
+    /// [`cursor`](crate::style::Styled::cursor) of the node under it, or
+    /// the one that [captured](EventCx::capture_pointer) it: `None` for
+    /// nothing. Ask after each [`input`](Self::input) and
+    /// [`frame`](Self::frame), and tell the window when it changes.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    #[must_use]
+    pub fn cursor(&self, window: WindowId) -> Option<CursorIcon> {
+        let window = self.window_index(window);
+        let over = self
+            .input
+            .pointers
+            .iter()
+            .filter(|p| {
+                p.window == window
+                    && p.info.pointer_type != PointerType::Touch
+            })
+            .find_map(|p| p.captured.or(p.hover))
+            .filter(|&id| self.contains(id));
+        let cursor = over.map_or(Cursor::Auto, |id| {
+            self.inherited[id.slot()].presence.cursor
+        });
+        match cursor {
+            Cursor::Auto => Some(CursorIcon::Default),
+            Cursor::None => None,
+            Cursor::Icon(icon) => Some(icon),
+        }
+    }
+
+    /// Whether `id` is live, enabled, and showing: not
+    /// `visibility: hidden`, nor in a `display: none`.
     pub(super) fn reachable(&self, id: NodeId) -> bool {
+        if self.contains(id)
+            && self.inherited[id.slot()].presence.visibility
+                == Visibility::Hidden
+        {
+            return false;
+        }
         let mut at = Some(id);
         while let Some(id) = at {
             let Some(flags) = self.flags(id) else {

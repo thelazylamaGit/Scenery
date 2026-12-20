@@ -5,13 +5,15 @@ use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
 
+use cursor_icon::CursorIcon;
 use peniko::Color;
 
 use super::resolve::Vars;
 use super::shadow::{Shadow, Shadows};
 use super::{
-    Align, Dimension, Display, FlexDirection, FlexWrap, Justify,
-    Overflow, PointerEvents, Position, TextAlign, WhiteSpace,
+    Align, Cursor, Dimension, Display, FlexDirection, FlexWrap,
+    Justify, Overflow, PointerEvents, Position, TextAlign,
+    Visibility, WhiteSpace,
 };
 
 /// The size `rem` counts in, in logical pixels: CSS's default, so
@@ -563,7 +565,7 @@ accepts! {
 
 /// Properties that take one of a few keywords of their own.
 macro_rules! keywords {
-    ($($ty:ty),+ $(,)?) => {$(
+    ($($ty:ty $(: $from:ty)?),+ $(,)?) => {$(
         impl Specified for $ty {
             type Computed = Self;
 
@@ -576,7 +578,7 @@ macro_rules! keywords {
             }
         }
 
-        accepts! { $ty: $ty; }
+        accepts! { $ty: $ty $(, $from)?; }
     )+};
 }
 
@@ -588,7 +590,9 @@ keywords!(
     Align,
     Justify,
     Overflow,
+    Visibility,
     PointerEvents,
+    Cursor: CursorIcon,
     WhiteSpace,
     TextAlign,
     FontStyle,

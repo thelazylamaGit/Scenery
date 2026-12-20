@@ -9,7 +9,8 @@ use peniko::Color;
 use scenery_render::{DisplayList, Paint, RoundedBox, Sink};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
-    Display, Overflow, PointerEvents, Styled, px,
+    Cursor, CursorIcon, Display, Overflow, PointerEvents, Styled,
+    Visibility, px,
 };
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{
@@ -22,7 +23,7 @@ use scenery_ui::ui_events::pointer::{
 use scenery_ui::{
     Div, DragData, DragEvent, DragKind, EventCx, Flags, FocusEvent,
     Handlers, Input, NodeId, PaintCx, Phase, TextEvent, Widget,
-    custom, div,
+    custom, div, surface,
 };
 
 const MOUSE: PointerInfo = PointerInfo {
@@ -172,6 +173,74 @@ fn hidden_nodes_are_not_hit() {
     h.ui_mut().set_style(outer, |s| s.display(Display::Block));
     h.frame();
     assert_eq!(hit(&h, 5.0, 5.0), Some(child(&h, outer, 0)));
+}
+
+#[test]
+fn invisible_nodes_keep_their_place_but_nothing_finds_them() {
+    let mut h = Harness::new();
+    let outer = h.mount(
+        sized(40.0, 40.0)
+            .background(Color::BLACK)
+            .focusable(true)
+            .child(sized(40.0, 10.0).background(Color::BLACK))
+            .child(
+                sized(40.0, 10.0)
+                    .background(Color::WHITE)
+                    .visibility(Visibility::Visible),
+            )
+            .child(surface().width(px(5.0)).height(px(5.0))),
+    );
+    h.frame();
+    h.move_to((5.0, 5.0));
+    h.ui_mut().focus(outer);
+    let before = h.rect(outer);
+
+    h.ui_mut()
+        .set_style(outer, |s| s.visibility(Visibility::Hidden));
+    h.frame();
+    assert_eq!(h.rect(outer), before);
+    assert!(!h.ui().damage(h.window()).is_empty());
+    let mut surfaces = 0;
+    let mut list = DisplayList::new();
+    h.ui().paint(h.window(), &mut list, |_, _| surfaces += 1);
+    assert_eq!(list.items().count(), 1, "only the child that shows");
+    assert_eq!(surfaces, 0);
+    assert!(!has(&h, outer, Flags::FOCUS));
+    assert!(!has(&h, outer, Flags::HOVER), "the pointer is still");
+    assert_eq!(hit(&h, 5.0, 5.0), Some(h.root()));
+    assert_eq!(hit(&h, 5.0, 15.0), Some(child(&h, outer, 1)));
+    h.ui_mut().focus(outer);
+    assert!(!has(&h, outer, Flags::FOCUS));
+
+    h.ui_mut()
+        .set_style(outer, |s| s.visibility(Visibility::Visible));
+    h.frame();
+    assert!(has(&h, outer, Flags::HOVER));
+}
+
+#[test]
+fn the_cursor_is_that_of_the_node_under_the_pointer() {
+    let mut h = Harness::new();
+    let bar = h.mount(
+        sized(40.0, 40.0)
+            .cursor(CursorIcon::EwResize)
+            .child(sized(40.0, 10.0))
+            .child(sized(40.0, 10.0).cursor(Cursor::None)),
+    );
+    h.frame();
+    let cursor = |h: &Harness| h.ui().cursor(h.window());
+    assert_eq!(cursor(&h), Some(CursorIcon::Default));
+    h.move_to((5.0, 5.0));
+    assert_eq!(cursor(&h), Some(CursorIcon::EwResize), "inherited");
+    h.move_to((5.0, 15.0));
+    assert_eq!(cursor(&h), None);
+    h.move_to((5.0, 35.0));
+    assert_eq!(cursor(&h), Some(CursorIcon::EwResize));
+    h.ui_mut().set_style(bar, |s| s.cursor(CursorIcon::Grab));
+    h.frame();
+    assert_eq!(cursor(&h), Some(CursorIcon::Grab));
+    h.move_to((90.0, 90.0));
+    assert_eq!(cursor(&h), Some(CursorIcon::Default));
 }
 
 // The way events take.

@@ -1177,7 +1177,8 @@ Then stylesheets: `include_css!` and `css!`, classes,
 Then `position`, insets, `auto` margins and `z-index`
 ([below](#positioning-as-built)), and `opacity`, `box-shadow` and
 `outline` ([below](#painting-as-built)).
-Still to come: hot reload, `visibility`, `cursor` and `text-overflow`.
+Then `visibility` and `cursor` ([below](#showing-and-the-pointer)).
+Still to come: hot reload and `text-overflow`.
 
 - **One table** (`style/property.rs`): a line for each property gives its
   method, its value type, where its computed value goes and whether it
@@ -1311,14 +1312,29 @@ have different widths, which were drawn as wide as the widest.
   clicked.
 - **`box-shadow`** is CSS's, in all its parts. Each part can be a variable,
   but not the whole: a theme sets the colours, and a class the shape. The
-  first `var()` after two lengths with nothing but `inset` after it is the
-  colour.
+  `var()` after two lengths or more, with nothing but `inset` after it, is
+  the colour.
 - **`outline`** is drawn over the node's siblings in its layer, so a
   neighbour doesn't cover a focus ring. Its colour is the text's unless
   set. CSS draws it over the whole stacking context, so there a parent's
   next sibling doesn't cover it either. Its corners follow the border's.
 - **Only `solid` lines,** for outlines as for borders; `auto`, the
   browser's own focus ring, is an error.
+
+#### Showing and the pointer
+
+`visibility`, `pointer-events` and `cursor` (2026-12-21) inherit, as in CSS,
+in a small group passed down beside the text style (`Presence`). So a node
+knows whether it is found under the pointer without asking its ancestors.
+
+- **`visibility: hidden`** keeps a node's place and draws nothing; what is
+  in it can still be `visible`. It can't have focus or the pointer.
+- **`cursor`** takes every keyword of CSS's, through the `cursor-icon` crate
+  winit uses, but no images. `auto` is always the arrow: text here can't be
+  selected, so it has no I-beam.
+- **The host asks** `Ui::cursor(window)` after input and frames, rather than
+  being told: a pure function of what is hovered needs no state to keep in
+  step. The player does so once it uses `scenery_ui` (step 5).
 
 ## Decisions fixed now
 

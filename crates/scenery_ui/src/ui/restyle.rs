@@ -89,6 +89,7 @@ impl Ui {
             cascade.resolve(parent, parent_box);
 
         let before = &self.inherited[slot];
+        let (had, has) = (before.presence, inherited.presence);
         let passes_on = if *before == inherited {
             // Kept, so what it already shares with the nodes in it
             // stays shared.
@@ -99,6 +100,9 @@ impl Ui {
         };
 
         let mut needs = Flags::NONE;
+        if had.visibility != has.visibility {
+            needs |= Flags::PAINT;
+        }
         let old = self.styles[slot];
         let was = self.store.get(old);
         if *was != boxed {
@@ -133,6 +137,9 @@ impl Ui {
             }
         }
         self.inherited[slot] = inherited;
+        if had.is_found() != has.is_found() {
+            self.find_again();
+        }
         (passes_on, needs)
     }
 }

@@ -20,8 +20,7 @@ use peniko::Color;
 use crate::layout::engine_style;
 use crate::style::{
     Align, BoxShadow, BoxStyle, Dimension, Display, Edges,
-    FlexDirection, FlexWrap, Justify, Overflow, PointerEvents,
-    Position,
+    FlexDirection, FlexWrap, Justify, Overflow, Position,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -361,7 +360,6 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         column_gap,
         row_gap,
         overflow,
-        pointer_events,
         opacity,
         box_shadow,
         outline_width,
@@ -406,7 +404,6 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     paint.push(pack(&[
         background.is_some().into(),
         border_color.is_some().into(),
-        pointer_events.map_or(0, pointer_events_bits),
         z_index.is_some().into(),
         outline_color.is_some().into(),
     ]));
@@ -559,13 +556,6 @@ fn overflow_bits(value: Overflow) -> u64 {
     }
 }
 
-fn pointer_events_bits(value: PointerEvents) -> u64 {
-    match value {
-        PointerEvents::Auto => 1,
-        PointerEvents::None => 2,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,7 +615,7 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 14] = [
+        let changes: [fn(&mut BoxStyle); 13] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
@@ -634,7 +624,6 @@ mod tests {
             |s| s.position = Position::Fixed,
             |s| s.z_index = Some(0),
             |s| s.align_self = Some(Align::Center),
-            |s| s.pointer_events = Some(PointerEvents::None),
             |s| s.border_radius.bottom_left = 4.0,
             |s| s.opacity = 0.5,
             |s| s.outline_offset = 0.5,

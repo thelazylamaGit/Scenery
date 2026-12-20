@@ -8,7 +8,7 @@ use super::sheet::{Rule, State};
 use super::value::{
     Context, Keyword, Specified, Value, Var, VarValue,
 };
-use super::{BoxStyle, TextStyle};
+use super::{BoxStyle, Presence, TextStyle};
 
 /// What a node passes on to those in it. Shared: a node that changes
 /// none of it has its parent's.
@@ -18,6 +18,8 @@ pub struct Inherited {
     /// Its text style.
     pub text: Arc<TextStyle>,
     pub(super) vars: Arc<Vars>,
+    /// Whether it shows, and how it meets the pointer.
+    pub presence: Presence,
     /// Whether it ignores input, as all in it then do.
     pub disabled: bool,
 }
@@ -27,6 +29,7 @@ impl PartialEq for Inherited {
         // Nodes that override nothing share, so most comparisons end at
         // the pointer.
         self.disabled == other.disabled
+            && self.presence == other.presence
             && (Arc::ptr_eq(&self.text, &other.text)
                 || self.text == other.text)
             && (Arc::ptr_eq(&self.vars, &other.vars)
@@ -111,7 +114,9 @@ impl Cascade<'_> {
         let mut to = Resolving {
             boxed: BoxStyle::INITIAL,
             text: None,
+            presence: parent.presence,
             parent_box,
+            parent_presence: parent.presence,
             parent_text: &parent.text,
             cx: Context {
                 font_size: parent.text.font_size,
@@ -146,6 +151,7 @@ impl Cascade<'_> {
         let Resolving {
             mut boxed,
             text,
+            presence,
             cx: Context { color, .. },
             ..
         } = to;
@@ -165,6 +171,7 @@ impl Cascade<'_> {
         let inherited = Inherited {
             text,
             vars,
+            presence,
             disabled: self.state.contains(State::DISABLED),
         };
         (boxed, inherited)
@@ -193,7 +200,9 @@ pub(super) struct Resolving<'a> {
     pub(super) boxed: BoxStyle,
     /// Its text style, if it sets any of it.
     text: Option<TextStyle>,
+    pub(super) presence: Presence,
     pub(super) parent_box: &'a BoxStyle,
+    pub(super) parent_presence: Presence,
     pub(super) parent_text: &'a TextStyle,
     pub(super) cx: Context<'a>,
 }

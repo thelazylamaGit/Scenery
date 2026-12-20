@@ -16,6 +16,7 @@
 
 use std::sync::Arc;
 
+pub use cursor_icon::CursorIcon;
 use kurbo::RoundedRectRadii;
 use peniko::Color;
 
@@ -219,13 +220,66 @@ pub enum Overflow {
     Hidden,
 }
 
+/// Whether a node shows, as CSS's `visibility`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Visibility {
+    /// It shows.
+    #[default]
+    Visible,
+    /// It keeps its place, but draws nothing and can't be under the
+    /// pointer or have focus. What is in it can still be
+    /// [`Visible`](Self::Visible).
+    Hidden,
+}
+
 /// Whether a node can be under the pointer, as CSS's `pointer-events`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PointerEvents {
     /// The pointer finds it where its box is.
+    #[default]
     Auto,
     /// The pointer passes through it to what is behind.
     None,
+}
+
+/// What the pointer looks like over a node, as CSS's `cursor`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cursor {
+    /// The system's choice: its usual arrow.
+    #[default]
+    Auto,
+    /// Nothing.
+    None,
+    /// One of the system's pointers.
+    Icon(CursorIcon),
+}
+
+impl From<CursorIcon> for Cursor {
+    fn from(icon: CursorIcon) -> Self {
+        Self::Icon(icon)
+    }
+}
+
+/// Whether a node shows, and how it meets the pointer: the properties
+/// CSS inherits that aren't about text, resolved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Presence {
+    /// Whether it shows.
+    pub visibility: Visibility,
+    /// Whether the pointer finds it.
+    pub pointer_events: PointerEvents,
+    /// What the pointer looks like over it.
+    pub cursor: Cursor,
+}
+
+impl Presence {
+    /// Whether the pointer finds it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_found(self) -> bool {
+        self.visibility == Visibility::Visible
+            && self.pointer_events == PointerEvents::Auto
+    }
 }
 
 /// A node's box: its layout and what it paints behind its content.
@@ -291,9 +345,6 @@ pub struct BoxStyle {
     pub row_gap: f64,
     /// Whether content outside the box is drawn.
     pub overflow: Overflow,
-    /// Whether the pointer finds it; `None` follows its parent, as CSS's
-    /// inherited value does.
-    pub pointer_events: Option<PointerEvents>,
     /// How much of it and all in it shows, from 0 to 1.
     pub opacity: f64,
     /// The shadows its box casts, the first on top, if any.
@@ -339,7 +390,6 @@ impl BoxStyle {
         column_gap: 0.0,
         row_gap: 0.0,
         overflow: Overflow::Visible,
-        pointer_events: None,
         opacity: 1.0,
         box_shadow: None,
         outline_width: 0.0,

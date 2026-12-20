@@ -77,8 +77,9 @@ pub struct Ui {
     partial: Vec<(NodeId, Rect)>,
     /// Pointers, focus and what they are over.
     input: input::InputState,
-    /// Counts the frames in which any node moved, appeared or went, so a
-    /// pointer that stayed still is tested again only then. Never zero.
+    /// Counts up whenever any node moves, appears, goes, or is found or
+    /// not, so a pointer that stayed still is tested again only then.
+    /// Never zero.
     places_changed: u32,
     fonts: FontSystem,
     /// The fonts' revision when text was last measured.

@@ -14,9 +14,9 @@ use super::value::{
     ZIndex,
 };
 use super::{
-    Align, BoxStyle, Display, FlexDirection, FlexWrap, Justify,
-    Overflow, PointerEvents, Position, TextAlign, TextStyle,
-    WhiteSpace,
+    Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
+    Justify, Overflow, PointerEvents, Position, Presence, TextAlign,
+    TextStyle, Visibility, WhiteSpace,
 };
 
 /// Writes one property's value where it goes: into the box style, or a
@@ -30,6 +30,14 @@ macro_rules! assign {
         };
         $to.boxed.$($path).+ = value;
     }};
+    (presence, $to:ident, $value:ident, $($path:ident).+) => {{
+        let value = match $to.pick($value, Inherits::Yes) {
+            Picked::Is(value) => value.compute(&$to.cx).into(),
+            Picked::Inherit => $to.parent_presence.$($path).+,
+            Picked::Initial => Presence::default().$($path).+,
+        };
+        $to.presence.$($path).+ = value;
+    }};
     (text, $to:ident, $value:ident, $($path:ident).+) => {{
         let value = match $to.pick($value, Inherits::Yes) {
             Picked::Is(value) => value.compute(&$to.cx).into(),
@@ -41,8 +49,8 @@ macro_rules! assign {
 }
 
 /// Declares every property once: its method and CSS name, its type, and
-/// where its computed value goes. `text` properties inherit; `boxed` ones
-/// don't.
+/// where its computed value goes. `text` and `presence` properties
+/// inherit; `boxed` ones don't.
 macro_rules! properties {
     ($(
         $(#[$doc:meta])*
@@ -337,9 +345,13 @@ properties! {
     row_gap RowGap: Length => boxed row_gap;
     /// Whether content outside it is drawn.
     overflow Overflow: Overflow => boxed overflow;
-    /// Whether the pointer finds it; its parent's, unless set.
+    /// Whether it shows. Hidden, it keeps its place.
+    visibility Visibility: Visibility => presence visibility;
+    /// Whether the pointer finds it.
     pointer_events PointerEvents: PointerEvents
-        => boxed pointer_events;
+        => presence pointer_events;
+    /// What the pointer looks like over it.
+    cursor Cursor: Cursor => presence cursor;
     /// How much of it, and all in it, shows, from 0 to 1. They fade as
     /// one picture, so what overlaps in it doesn't show through.
     opacity Opacity: f64 => boxed opacity;

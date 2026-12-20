@@ -15,7 +15,9 @@ use crate::paint::{
     Place, SurfaceSlot, paint_outline, push_clip, record_box,
     replay_at, snapped_rect, union,
 };
-use crate::style::{BoxStyle, Display, Overflow, Position};
+use crate::style::{
+    BoxStyle, Display, Overflow, Position, Visibility,
+};
 use crate::widget::PaintCx;
 
 /// Where a window is being painted.
@@ -254,9 +256,14 @@ impl Ui {
         std::mem::swap(&mut work.dirty, &mut dirty);
         self.rebound(work);
         if changed {
-            self.places_changed =
-                self.places_changed.wrapping_add(1).max(1);
+            self.find_again();
         }
+    }
+
+    /// Has what is under each pointer looked for again.
+    pub(super) fn find_again(&mut self) {
+        self.places_changed =
+            self.places_changed.wrapping_add(1).max(1);
     }
 
     /// Damages where `id` and all in it draw. Those that also moved have
@@ -382,10 +389,12 @@ impl Ui {
             }
 
             let size = place.rect.size();
+            let presence = self.inherited[slot].presence;
+            let shows = presence.visibility == Visibility::Visible;
             list.clear();
             let mut ink = Rect::ZERO;
             let mut draws = false;
-            if size.width > 0.0 && size.height > 0.0 {
+            if shows && size.width > 0.0 && size.height > 0.0 {
                 let style = self.store.get(self.styles[slot]);
                 ink = record_box(style, size, list);
                 draws = style.has_outline();
@@ -584,7 +593,7 @@ impl Ui {
         let node =
             self.nodes.get(id.0).expect("linked nodes are live");
         if let Kind::Surface = node.kind
-            && !place.rect.is_zero_area()
+            && place.draws
         {
             push_clip(style, place.rect, to.scale, to.sink);
             (to.surface)(

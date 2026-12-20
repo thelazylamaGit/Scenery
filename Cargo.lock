@@ -4236,6 +4236,7 @@ name = "scenery_ui_style"
 version = "0.1.0"
 dependencies = [
  "cssparser",
+ "cursor-icon",
  "kurbo",
  "peniko",
 ]

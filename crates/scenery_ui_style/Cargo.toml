@@ -11,6 +11,8 @@ license.workspace = true
 parse = ["dep:cssparser"]
 
 [dependencies]
+# The pointers a window can show, which winit takes as they are.
+cursor-icon = { workspace = true }
 cssparser = { version = "0.37", default-features = false, optional = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }

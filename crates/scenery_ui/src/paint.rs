@@ -18,9 +18,7 @@ use scenery_render::{
 };
 
 use crate::node::NodeId;
-use crate::style::{
-    BoxShadow, BoxStyle, Display, Edges, Overflow, PointerEvents,
-};
+use crate::style::{BoxShadow, BoxStyle, Display, Edges, Overflow};
 use crate::ui::EMPTY;
 
 /// What a node's style says about finding it, and what is in it, under
@@ -32,7 +30,6 @@ pub(crate) struct Reach {
     pub(crate) hidden: bool,
     /// What is in it shows only inside it.
     pub(crate) clips: bool,
-    pub(crate) pointer_events: Option<PointerEvents>,
 }
 
 impl Reach {
@@ -40,7 +37,6 @@ impl Reach {
         Self {
             hidden: style.display == Display::None,
             clips: style.overflow == Overflow::Hidden,
-            pointer_events: style.pointer_events,
         }
     }
 
