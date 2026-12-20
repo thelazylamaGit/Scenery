@@ -44,7 +44,7 @@
 //! item of a list.
 //!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
-//! sets out; the crates that open windows for it come next.
+//! sets out. This crate opens no window: `scenery_ui_winit` does.
 #![warn(missing_docs)]
 
 pub mod arena;

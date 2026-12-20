@@ -20,6 +20,12 @@ fn counter() -> impl IntoNode {
 Window::new("Counter", (320.0, 200.0)).run(counter)?;
 ```
 
+The [`todo`](examples/todo/app.rs) example is a small application:
+
+```sh
+cargo run -p scenery_ui_winit --example todo --features hot-reload
+```
+
 `Window::run_app` takes an `App` instead, for one that has time pass
 between frames or paints surfaces, as
 [`scenery_player`](../scenery_player/README.md) does.

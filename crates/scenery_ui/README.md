@@ -46,7 +46,7 @@ Step 3, input:
   Tab, focus scopes and disabled subtrees.
 - `harness::Harness` has a mouse and a keyboard.
 
-Step 4, styles, so far:
+Step 4, styles:
 
 - `style::Style`: CSS's properties as typed values, with `.hover(..)` and
   the other states, variables (`var("surface")`) and inheritance; set on
@@ -59,4 +59,13 @@ Step 4, styles, so far:
   The properties and the CSS reader are in `scenery_ui_style`, the macros
   in `scenery_ui_macros`.
 
-Next: the rest of step 4, hot reload and more properties.
+Step 5, signals, behind the `reactive` feature (on by default):
+
+- `RwSignal`, `Memo`, `Effect` and `Selector`; text, properties, classes
+  and `set_disabled` take closures that follow them, and `show` and `each`
+  have nodes come and go. `Ui::mount_view` mounts a component.
+- The `hot-reload` feature reads CSS files again as they change.
+
+This crate opens no window:
+[`scenery_ui_winit`](../scenery_ui_winit/README.md) does, and its `todo`
+example is a small application. Next: accessibility.

@@ -1,7 +1,7 @@
 # Scenery UI
 
-**Status: designed 2026-12-18; steps 1 to 4 of the
-[MVP](#steps), and most of 5, are built (2026-12-21).** `scenery_ui` is Scenery's
+**Status: designed 2026-12-18; steps 1 to 5 of the
+[MVP](#steps) are built (2026-12-21).** `scenery_ui` is Scenery's
 retained UI framework. Its first user is
 [`scenery_player`](../crates/scenery_player/README.md), which grows the
 features of [`zgui_editor`](../crates/zgui_editor/README.md) on it; the
@@ -1059,7 +1059,8 @@ is measured (below) before the next.
   editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
   the `hot-reload` feature.
-- [ ] 5. **Reactivity and standalone apps** (1,200–1,900), in this order,
+- [x] 5. **Reactivity and standalone apps** (1,200–1,900; done
+  2026-12-21), in this order,
   each committed and measured on its own:
   1. resolving [only the property that changed](#only-what-changed-is-worked-out)
      (done 2026-12-21), and only the nodes that use what one above passes on
@@ -1074,7 +1075,8 @@ is measured (below) before the next.
      showing nodes' cursors and reloading stylesheets in development
      ([done](#hosts-as-built) 2026-12-21);
   5. a to-do list on it, whose items are ticked, deleted and filtered
-     (typing new ones waits for `text-input`).
+     (typing new ones waits for `text-input`)
+     ([done](../crates/scenery_ui_winit/examples/todo/app.rs) 2026-12-21).
 - [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
   projection, `accesskit_winit` in the player.
 - [ ] 7. **Transitions** (600–900): [`transition`, `@starting-style` and
@@ -1649,6 +1651,16 @@ What differs from the plan:
   before.
 - **Losing the window's keyboard stops the sound at once** rather than
   with the next frame, which a minimised window may not draw.
+
+**The to-do list** is `scenery_ui_winit`'s `todo` example: about 200
+lines of Rust and 170 of CSS, with two themes, and tests that click through
+it without a window. "Add" takes the next of a few items. Writing it
+changed nothing in `scenery_ui`, but showed what an app soon misses:
+scrolling, for a list longer than its window, and a fallback for characters
+the bundled font lacks (a "✓" draws as a missing glyph). Built for the CPU
+alone (`vello_cpu`) it is a 6.4 MB program that shows its first frame in 30
+ms, where the GPU takes about 380 ms, nearly all opening the device (this
+machine, release build, single launches).
 
 Left: several windows, text from input methods (with `text-input`), files
 dragged in, and waking the window from another thread, which nothing needs
