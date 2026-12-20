@@ -644,6 +644,9 @@ proposed in [large-scenes.md](large-scenes.md). Not implemented.
 
 ### Scripting, hot reload and documents
 
+[scripting.md](scripting.md) plans expressions, a language-neutral scripting API
+and live reload, with Rhai first. Not implemented.
+
 Future language adapters should reuse core timeline operations and graphics
 capabilities where practical; no Rhai/JS/TypeScript runtime is implemented.
 Language choice and a script execution/data model remain open.
