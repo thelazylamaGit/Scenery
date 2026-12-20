@@ -290,8 +290,11 @@ fn a_surface_is_painted_by_the_host_in_its_box_and_clipped() {
     });
     assert_eq!(slots.len(), 1);
     assert_eq!(slots[0].node, screen);
-    assert!(matches!(list.get(0), Some(Item::PushClip { .. })));
-    assert!(matches!(list.get(2), Some(Item::PopClip)));
+    // Between sections, as it changes when what is around it doesn't.
+    assert!(matches!(list.get(0), Some(Item::Section)));
+    assert!(matches!(list.get(1), Some(Item::PushClip { .. })));
+    assert!(matches!(list.get(3), Some(Item::PopClip)));
+    assert!(matches!(list.get(4), Some(Item::Section)));
 
     // A playing movie damages its box each frame, and nothing else.
     h.frame();

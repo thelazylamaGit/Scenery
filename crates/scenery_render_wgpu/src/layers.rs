@@ -47,8 +47,8 @@ pub(crate) struct Layers {
     /// The same for every item placed so far, anywhere: what a large item
     /// must come after.
     anywhere: [u32; 2],
-    /// The same for large items only: what every later item must come
-    /// after, since a large item is taken to cover it.
+    /// The same for large items, and for every item before the last
+    /// [split](Self::split): what every later item must come after.
     large: [u32; 2],
 }
 
@@ -105,6 +105,13 @@ impl Layers {
         }
         record(&mut self.anywhere, pipeline, layer);
         layer
+    }
+
+    /// Has every later item go in a layer after those placed so far.
+    pub fn split(&mut self) {
+        let [shapes, vello] = self.anywhere;
+        self.anywhere = [shapes.max(vello); 2];
+        self.large = self.anywhere;
     }
 
     /// The columns and rows of the cells `bounds` touches.

@@ -132,6 +132,14 @@ impl Plan {
                     self.clips.pop();
                     continue;
                 }
+                Item::Section => {
+                    // Not in a mask Vello draws as one group: split
+                    // between runs, it would fade each part on its own.
+                    if self.clips.current().1.entry.is_some() {
+                        self.layers.split();
+                    }
+                    continue;
+                }
                 _ => {}
             }
             let (mut clip, chain) = self.clips.current();
@@ -309,6 +317,7 @@ fn faded_overlap(
                 };
                 depth = outer;
             }
+            Item::Section => {}
             _ => {
                 boxes.push(screen_bounds(&item).unwrap_or(Rect::new(
                     f64::NEG_INFINITY,
@@ -411,6 +420,44 @@ mod tests {
 
     fn circle_at(x: f64, y: f64) -> (Affine, Circle) {
         (Affine::translate((x, y)), Circle::new(Point::ZERO, 10.0))
+    }
+
+    #[test]
+    fn a_section_has_runs_of_its_own() {
+        let style = Stroke::new(1.0).with_dashes(0.0, [2.0, 2.0]);
+        let mut list = DisplayList::new();
+        // With nothing before it, it adds no layer.
+        list.section();
+        let dashes = |list: &mut DisplayList, x| {
+            let (t, c) = circle_at(x, 50.0);
+            list.circle(t, c, dashed(&style));
+        };
+        dashes(&mut list, 50.0);
+        dashes(&mut list, 100.0);
+        list.section();
+        list.section();
+        // Far from both, so it would have joined their run.
+        dashes(&mut list, 300.0);
+        assert_eq!(
+            plan(&list).runs(),
+            [Run::Vector(0..2), Run::Vector(2..3)]
+        );
+    }
+
+    #[test]
+    fn a_group_faded_by_vello_is_not_split_by_a_section() {
+        let mut list = DisplayList::new();
+        let half = Mask::rect(Rect::new(0.0, 0.0, 400.0, 300.0))
+            .opacity(0.5);
+        list.push_mask(Affine::IDENTITY, half);
+        // They overlap, so must fade as one.
+        for x in [50.0, 55.0] {
+            list.section();
+            let (t, c) = circle_at(x, 50.0);
+            list.circle(t, c, filled(Color::WHITE));
+        }
+        list.pop_mask();
+        assert_eq!(plan(&list).runs(), [Run::Vector(0..2)]);
     }
 
     #[test]

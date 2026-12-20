@@ -611,6 +611,8 @@ impl Ui {
         if let Kind::Surface = node.kind
             && place.draws
         {
+            // It changes every frame, and what is around it rarely.
+            to.sink.section();
             push_clip(style, place.rect, to.scale, to.sink);
             (to.surface)(
                 SurfaceSlot {
@@ -621,6 +623,7 @@ impl Ui {
                 to.sink,
             );
             to.sink.pop_clip();
+            to.sink.section();
         }
         if node.first_child.is_none() {
             return;

@@ -56,6 +56,7 @@ fn painted(list: &DisplayList) -> Vec<String> {
                 format!("fade {} {}", mask.opacity, area(mask.rect))
             }
             Item::PopMask => "end".into(),
+            Item::Section => "section".into(),
             Item::Outline { .. } => "ring".into(),
             item => format!("{item:?}"),
         })

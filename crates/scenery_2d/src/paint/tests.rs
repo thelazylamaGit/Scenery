@@ -35,6 +35,7 @@ fn kinds(world: &World) -> Vec<&'static str> {
             Item::PopClip => "pop_clip",
             Item::PushMask { .. } => "push_mask",
             Item::PopMask => "pop_mask",
+            Item::Section => "section",
             Item::BoxShadow { .. } => "shadow",
             _ => "other",
         })

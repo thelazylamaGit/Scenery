@@ -91,6 +91,14 @@ pub trait Sink {
 
     /// Ends the mask pushed last.
     fn pop_mask(&mut self);
+
+    /// Marks that what follows changes on its own, apart from what came
+    /// before: a movie's frame, then the controls over it. It changes
+    /// nothing in the picture. A backend that keeps what it prepared for
+    /// the last frame keeps each section's apart, so a change in one
+    /// doesn't prepare the other again; the rest ignore it, as they do by
+    /// default.
+    fn section(&mut self) {}
 }
 
 /// The shape a clip keeps drawing within, in its own space.

@@ -154,6 +154,11 @@ impl<S: Sink> Sink for Transformed<'_, S> {
     fn pop_mask(&mut self) {
         self.sink.pop_mask();
     }
+
+    #[inline]
+    fn section(&mut self) {
+        self.sink.section();
+    }
 }
 
 #[cfg(test)]
@@ -240,6 +245,7 @@ mod tests {
                 out.push_mask(outer * transform, *mask);
             }
             Item::PopMask => out.pop_mask(),
+            Item::Section => out.section(),
         }
     }
 }

@@ -147,6 +147,8 @@ pub enum Item<'a> {
     },
     /// The end of the mask pushed last.
     PopMask,
+    /// The start of a [section](Sink::section), which draws nothing.
+    Section,
 }
 
 impl Item<'_> {
@@ -194,6 +196,7 @@ impl Item<'_> {
                 sink.push_mask(transform, *mask);
             }
             Item::PopMask => sink.pop_mask(),
+            Item::Section => sink.section(),
         }
     }
 }
@@ -231,6 +234,7 @@ enum Entry {
     PopClip,
     PushMask(u32),
     PopMask,
+    Section,
 }
 
 /// A [`Paint`] with its gradient and stroke stored in the list's tables.
@@ -516,6 +520,7 @@ impl DisplayList {
                 }
             }
             Entry::PopMask => Item::PopMask,
+            Entry::Section => Item::Section,
         }
     }
 
@@ -733,6 +738,10 @@ impl Sink for DisplayList {
     fn pop_mask(&mut self) {
         self.order.push(Entry::PopMask);
     }
+
+    fn section(&mut self) {
+        self.order.push(Entry::Section);
+    }
 }
 
 #[cfg(test)]
@@ -800,6 +809,9 @@ mod tests {
         }
         fn pop_mask(&mut self) {
             self.0.push("pop_mask".to_owned());
+        }
+        fn section(&mut self) {
+            self.0.push("section".to_owned());
         }
     }
 
@@ -875,7 +887,9 @@ mod tests {
                                 Affine::translate((1.0, 0.0))
                                     * *transform;
                         }
-                        Item::PopClip | Item::PopMask => pops = true,
+                        Item::PopClip
+                        | Item::PopMask
+                        | Item::Section => pops = true,
                     }
                 }
                 item.replay(&mut other);
