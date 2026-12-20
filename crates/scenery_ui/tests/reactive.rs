@@ -11,8 +11,8 @@ use scenery_ui::style::{
     Style, Styled, Tailwind, current_color, pct, px, var,
 };
 use scenery_ui::{
-    Effect, Flags, Memo, NodeId, RwSignal, Ui, div, on_cleanup, text,
-    untrack,
+    ArcRwSignal, Effect, Flags, Memo, NodeId, RwSignal, Ui, div,
+    on_cleanup, text, untrack,
 };
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
@@ -243,7 +243,7 @@ fn a_handler_sets_a_signal_and_the_next_frame_shows_it() {
 fn a_memo_passes_on_only_what_differs() {
     let mut h = Harness::new();
     let count = RwSignal::new(0);
-    let even = Memo::new(move || count.get() % 2 == 0);
+    let even = Memo::new(move |_| count.get() % 2 == 0);
     let calls = Calls::default();
     let counted = calls.clone();
     let id = h.mount(text(move || {
@@ -428,4 +428,133 @@ fn a_view_that_cant_be_mounted_isnt_made() {
         panic!("it has nowhere to go")
     });
     assert!(made.is_err());
+}
+
+#[test]
+fn a_memo_is_given_its_last_value() {
+    let count = RwSignal::new(3);
+    let most = Memo::new(move |before: Option<&i32>| {
+        before.map_or(count.get(), |&before| before.max(count.get()))
+    });
+    assert_eq!(most.get(), 3);
+    count.set(5);
+    assert_eq!(most.get(), 5);
+    count.set(1);
+    assert_eq!(most.get(), 5);
+}
+
+/// Makes a signal holding `held` in a click, as a handler would.
+fn hold_on_click(held: &Rc<()>) -> scenery_ui::Div {
+    let held = Rc::clone(held);
+    div().size(10).on_click(move |_| {
+        let _ = RwSignal::new(Rc::clone(&held));
+    })
+}
+
+#[test]
+fn what_a_handler_makes_goes_with_its_component() {
+    let mut h = Harness::new();
+    let held = Rc::new(());
+    let root = h.root();
+    // On a node inside the one `mount_view` returns.
+    let id = h
+        .ui_mut()
+        .mount_view(root, || div().child(hold_on_click(&held)))
+        .unwrap();
+    let button = h.ui().children(id).next().unwrap();
+    h.frame();
+    h.click(button);
+    h.click(button);
+    assert_eq!(Rc::strong_count(&held), 4, "and the handler's own");
+    h.ui_mut().remove(id).unwrap();
+    h.frame();
+    assert_eq!(Rc::strong_count(&held), 1);
+}
+
+#[test]
+fn what_a_handler_outside_a_component_makes_goes_with_the_ui() {
+    let held = Rc::new(());
+    let mut h = Harness::new();
+    let id = h.mount(hold_on_click(&held));
+    h.frame();
+    h.click(id);
+    h.ui_mut().remove(id).unwrap();
+    h.frame();
+    assert_eq!(Rc::strong_count(&held), 2);
+    drop(h);
+    assert_eq!(Rc::strong_count(&held), 1);
+}
+
+#[test]
+fn a_handler_can_replace_its_component_with_another() {
+    let mut h = Harness::new();
+    let root = h.root();
+    let count = RwSignal::new(0);
+    let next = move || {
+        let shown = RwSignal::new("next");
+        div()
+            .child(move || format!("{} {}", shown.get(), count.get()))
+    };
+    let first = move || {
+        div().size(10).on_click(move |cx| {
+            let first = cx.node();
+            let late = RwSignal::new("made in the click");
+            cx.defer(move |ui| {
+                assert_eq!(late.get(), "made in the click");
+                ui.remove(first).unwrap();
+                ui.mount_view(root, next).unwrap();
+            });
+        })
+    };
+    let id = h.ui_mut().mount_view(root, first).unwrap();
+    h.frame();
+    h.click(id);
+    h.frame();
+    let now = h.ui().children(root).next().unwrap();
+    let label = h.ui().children(now).next().unwrap();
+    assert_eq!(h.ui().text(label), Some("next 0"));
+    // The first one's going left its signal be.
+    count.set(1);
+    h.frame();
+    assert_eq!(h.ui().text(label), Some("next 1"));
+}
+
+#[test]
+fn a_shared_signal_outlives_where_it_was_made() {
+    let mut h = Harness::new();
+    let root = h.root();
+    let held = Rc::new(());
+    let kept = Rc::new(RefCell::new(Vec::new()));
+    let add = {
+        let (held, kept) = (Rc::clone(&held), Rc::clone(&kept));
+        move || {
+            div().size(10).on_click(move |_| {
+                let shared = ArcRwSignal::new(Rc::clone(&held));
+                kept.borrow_mut().push(shared);
+            })
+        }
+    };
+    let button = h.ui_mut().mount_view(root, add).unwrap();
+    h.frame();
+    h.click(button);
+    h.ui_mut().remove(button).unwrap();
+    h.frame();
+    assert_eq!(Rc::strong_count(&held), 2, "only the list's");
+
+    let shared = kept.borrow()[0].clone();
+    let view = move || {
+        let local = RwSignal::from(shared);
+        text(move || local.with(Rc::strong_count).to_string())
+    };
+    let label = h.ui_mut().mount_view(root, view).unwrap();
+    assert_eq!(h.ui().text(label), Some("2"));
+    let another = Rc::clone(&held);
+    kept.borrow()[0].set(another);
+    h.frame();
+    assert_eq!(h.ui().text(label), Some("2"));
+
+    kept.borrow_mut().clear();
+    assert_eq!(Rc::strong_count(&held), 2, "the view holds it");
+    h.ui_mut().remove(label).unwrap();
+    assert_eq!(Rc::strong_count(&held), 1);
 }

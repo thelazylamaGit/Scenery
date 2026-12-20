@@ -19,24 +19,35 @@ use send_wrapper::SendWrapper;
 /// use scenery_ui::{Memo, RwSignal};
 ///
 /// let count = RwSignal::new(1);
-/// let even = Memo::new(move || count.get() % 2 == 0);
+/// let even = Memo::new(move |_| count.get() % 2 == 0);
 /// assert!(!even.get());
 /// count.set(4);
 /// assert!(even.get());
+///
+/// // The most there has been: worked out from its own last value.
+/// let most = Memo::new(move |before: Option<&i32>| {
+///     count.get().max(before.copied().unwrap_or(0))
+/// });
+/// assert_eq!(most.get(), 4);
+/// count.set(1);
+/// assert_eq!(most.get(), 4);
 /// ```
 pub struct Memo<T: 'static>(computed::Memo<SendWrapper<T>>);
 
 impl<T: PartialEq + 'static> Memo<T> {
     /// What `f` returns, worked out when it is first read, and again when
-    /// it is read after a signal `f` read has changed.
+    /// it is read after a signal `f` read has changed. `f` is given what
+    /// it returned last, or `None` the first time.
     #[track_caller]
     #[must_use]
-    pub fn new(f: impl Fn() -> T + 'static) -> Self {
+    pub fn new(f: impl Fn(Option<&T>) -> T + 'static) -> Self {
         // The graph asks for what any thread could run. Wrapped, they can
         // be sent but panic if used on another thread.
         let f = SendWrapper::new(f);
         let memo = ArcMemo::new_with_compare(
-            move |_| SendWrapper::new(f()),
+            move |before: Option<&SendWrapper<T>>| {
+                SendWrapper::new(f(before.map(|v| &**v)))
+            },
             |before, after| {
                 before.map(|v| &**v) != after.map(|v| &**v)
             },

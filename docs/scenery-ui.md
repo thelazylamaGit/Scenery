@@ -1535,22 +1535,31 @@ design, or was settled while building:
   is being made when it is, so the component has to be called by the `Ui`,
   not before `mount`. Its signals, memos and effects go when its nodes do.
   `show` and `each` will do the same for what is in them.
-- **Signals made in a handler** belong to nothing and live as long as the
-  program, as a todo pushed onto a list by a button's click may. Giving them
-  to the button's component would panic once it was gone and the todo not.
-  What is made and dropped many times is better made in an `each` row.
+- **Signals made in a handler** belong to the nearest component the
+  handler's node is in, found as the event is delivered, and to the `Ui` if
+  it is in none. What the handler defers makes its signals there too. The
+  first version left them to nothing, so they were never freed.
+- **`ArcRwSignal` for signals kept in data,** such as a todo that a button's
+  click adds to a list, which may outlive the button. It lives while
+  something holds it, as Leptos's does; `RwSignal::from` gives a row a
+  handle that copies. An `RwSignal` there would panic once its component
+  went. Like the rest it stays on its thread, so it isn't `Send`.
+- **Components' owners aren't nested.** `reactive_graph` drops what is below
+  an owner with it, so a component mounted by another's handler would have
+  died with that one. Each goes with its own nodes, the innermost first.
 - **Two queues, not one.** An effect is made where no `Ui` is at hand, so
   effects wait in the thread's queue and bindings in their `Ui`'s. A frame
   runs effects until they settle, then bindings, so a node is set once to
   what it ends as. After 100 rounds the rest waits for the next frame: two
-  effects that set each other don't stop the window.
+  effects that set each other don't stop the window. Standard error then
+  says once where those effects were made.
 - **A closure runs once when its node is made,** so its text and style are
   there before the first frame.
 - **What is set last wins,** closure or value: each closure knows which
   properties it sets and leaves those set again after it, down to one side
   of a padding.
-- **`Memo::new(move || ..)`** takes no previous value, which Leptos's and
-  Floem's do; none of ours has needed it.
+- **`Memo::new(move |previous| ..)`** is given what it returned last, as
+  Leptos's and Floem's are: the memo keeps it anyway, to compare.
 - **Closures work on sides, `gap` and variables** too, each calling the
   closure once for all it sets.
 - **`reactive_graph` without its `effects` feature:** we run effects
@@ -1559,9 +1568,9 @@ design, or was settled while building:
   any program built with both, until the editor has moved.
 - **`set_text` and `set_disabled`** now do nothing when nothing differs.
 
-A signal that one node's colour follows costs 14,953 instructions a frame
-among 504 nodes, where setting it by hand costs 12,982. The queues take an
-idle frame from 1,182 to 1,390 and building the tree up 0.4%.
+A signal that one node's colour follows costs 15,042 instructions a frame
+among 504 nodes, where setting it by hand costs 13,197. The queues take an
+idle frame from 1,182 to 1,474 and building the tree up 0.4%.
 
 ## Decisions fixed now
 

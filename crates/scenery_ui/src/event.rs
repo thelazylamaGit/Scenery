@@ -537,6 +537,8 @@ impl EventCx<'_> {
     /// });
     /// ```
     pub fn defer(&mut self, f: impl FnOnce(&mut Ui) + 'static) {
+        #[cfg(feature = "reactive")]
+        let f = crate::reactive::owned_here(f);
         self.requests.deferred.push(Box::new(f));
     }
 }

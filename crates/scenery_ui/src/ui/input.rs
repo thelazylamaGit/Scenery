@@ -361,16 +361,19 @@ impl Ui {
         delivery: &Delivery<'_>,
         requests: &mut Requests,
     ) {
-        let handlers = self.handlers[id.slot()].as_deref_mut();
         let widget = match self.nodes.get(id.0).map(|n| n.kind) {
             Some(Kind::Custom(key)) if phase == Phase::Target => {
-                self.widgets.get_mut(key)
+                Some(key)
             }
             _ => None,
         };
-        if handlers.is_none() && widget.is_none() {
+        if self.handlers[id.slot()].is_none() && widget.is_none() {
             return;
         }
+        #[cfg(feature = "reactive")]
+        let owner = self.owner_of(id);
+        let mut handlers = self.handlers[id.slot()].as_deref_mut();
+        let widget = widget.and_then(|key| self.widgets.get_mut(key));
         let payload = delivery.payload;
         let mut cx = EventCx {
             nodes: &self.nodes,
@@ -383,27 +386,33 @@ impl Ui {
             point: delivery.point,
             modifiers: self.input.modifiers,
         };
-        let mut handlers = handlers;
-        if phase != Phase::Bubble
-            && let Some(handlers) = &mut handlers
-        {
-            handlers.call(true, &mut cx, payload);
-        }
-        if let Some(widget) = widget {
-            match payload {
-                Payload::Pointer(e) => widget.pointer(&mut cx, e),
-                Payload::Key(e) => widget.key(&mut cx, e),
-                Payload::Text(e) => widget.text(&mut cx, e),
-                Payload::Drag(e) => widget.drag(&mut cx, e),
-                Payload::Focus(e) => widget.focus(&mut cx, &e),
-                Payload::Click => {}
+        let call = || {
+            if phase != Phase::Bubble
+                && let Some(handlers) = &mut handlers
+            {
+                handlers.call(true, &mut cx, payload);
             }
-        }
-        if phase != Phase::Capture
-            && let Some(handlers) = &mut handlers
-        {
-            handlers.call(false, &mut cx, payload);
-        }
+            if let Some(widget) = widget {
+                match payload {
+                    Payload::Pointer(e) => widget.pointer(&mut cx, e),
+                    Payload::Key(e) => widget.key(&mut cx, e),
+                    Payload::Text(e) => widget.text(&mut cx, e),
+                    Payload::Drag(e) => widget.drag(&mut cx, e),
+                    Payload::Focus(e) => widget.focus(&mut cx, &e),
+                    Payload::Click => {}
+                }
+            }
+            if phase != Phase::Capture
+                && let Some(handlers) = &mut handlers
+            {
+                handlers.call(false, &mut cx, payload);
+            }
+        };
+        // So that what they make goes with the nodes they are on.
+        #[cfg(feature = "reactive")]
+        owner.with(call);
+        #[cfg(not(feature = "reactive"))]
+        call();
     }
 
     fn carry_out(

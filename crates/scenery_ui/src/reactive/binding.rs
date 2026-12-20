@@ -4,6 +4,7 @@
 //! a binding is a closure and what it read: nothing it makes is dropped
 //! between its runs, as all it does is return a value.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::mem;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use reactive_graph::owner::Owner;
 use scenery_ui_style::{Declaration, Follow};
 
 use super::tracked::{Queue, Tracked};
-use super::{effects_waiting, run_effects};
+use super::{effects_waiting, report_loop, run_effects};
 use crate::element::{Element, IntoNode};
 use crate::node::NodeId;
 use crate::style::Class;
@@ -22,6 +23,11 @@ use crate::ui::{TreeError, Ui};
 /// it the rest wait for the next frame, so two that set each other for
 /// ever don't stop the window.
 const ROUNDS: usize = 100;
+
+/// How many of the last of those rounds tell which effects are to blame:
+/// enough for any that take turns, few enough that what ran only at first
+/// isn't named.
+const LAST_ROUNDS: usize = 20;
 
 /// A part of a node, and the closure it follows.
 pub(crate) enum Bound {
@@ -90,6 +96,9 @@ pub(crate) struct Bindings {
     queue: Arc<Queue<Name>>,
     /// Those being run, kept for its allocation.
     running: Vec<Name>,
+    /// Holds what handlers make on nodes that no
+    /// [`mount_view`](Ui::mount_view) made.
+    owner: Owner,
 }
 
 impl Bindings {
@@ -143,7 +152,9 @@ impl Ui {
         view: impl FnOnce() -> N,
     ) -> Result<NodeId, TreeError> {
         self.check_parent(parent)?;
-        let owner = Owner::new();
+        // Not below the current owner: it goes with its nodes, and not
+        // with the component whose handler mounted it.
+        let owner = Owner::default();
         // Built in it too, as a closure may make signals the first time.
         let id = owner.with(|| {
             let element: Element = view().into_element();
@@ -151,6 +162,22 @@ impl Ui {
         })?;
         self.bindings.of(id).owner = Some(owner);
         Ok(id)
+    }
+
+    /// Holds what `id`'s handlers make: the owner of the nearest
+    /// [`mount_view`](Self::mount_view) it is in, or else the `Ui`'s.
+    pub(crate) fn owner_of(&self, id: NodeId) -> Owner {
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let reactive = self.bindings.nodes.get(id.slot());
+            if let Some(Some(reactive)) = reactive
+                && let Some(owner) = &reactive.owner
+            {
+                return owner.clone();
+            }
+            at = self.parent(id);
+        }
+        self.bindings.owner.clone()
     }
 
     /// Has `id` follow `bound`, and sets it to what that is now.
@@ -212,14 +239,23 @@ impl Ui {
     /// Runs what follows the signals that changed: effects until they
     /// settle, then bindings, so a node is set once to what it ends as.
     pub(crate) fn follow_signals(&mut self) {
-        for _ in 0..ROUNDS {
-            if run_effects() {
+        let mut looping = BTreeSet::new();
+        for round in 0..ROUNDS {
+            let ran = run_effects(|at| {
+                if round >= ROUNDS - LAST_ROUNDS {
+                    looping.insert(at);
+                }
+            });
+            if ran {
                 continue;
             }
             if self.bindings.queue.is_empty() {
                 return;
             }
             self.run_bindings();
+        }
+        if effects_waiting() {
+            report_loop(&looping);
         }
     }
 

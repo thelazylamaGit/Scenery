@@ -1,7 +1,8 @@
 //! Closures that act when what they read changes.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -39,6 +40,8 @@ struct Entry {
     run: RefCell<Box<dyn FnMut()>>,
     /// Holds what its last run made.
     owner: Owner,
+    /// Where it was made, to name it by in a report.
+    made_at: &'static Location<'static>,
 }
 
 /// This thread's effects. They are made where no `Ui` is at hand, so the
@@ -50,6 +53,8 @@ struct Effects {
     /// The next one's name; none is used twice.
     next: u64,
     queue: Arc<Queue<u64>>,
+    /// Those said to set each other for ever, to say it once.
+    reported: BTreeSet<&'static Location<'static>>,
 }
 
 thread_local! {
@@ -58,8 +63,16 @@ thread_local! {
 
 impl Effect {
     /// Has `f` run in the next frame, and whenever what it read changed.
+    ///
+    /// Effects that keep setting what each other read never settle. A
+    /// frame gives up on them after many rounds, and says so once on
+    /// standard error.
+    #[track_caller]
     pub fn new(f: impl FnMut() + 'static) -> Self {
-        let owner = Owner::new();
+        // Not below the current owner, which stops it on going: as one,
+        // it would also stay in that owner's list after it had stopped.
+        let owner = Owner::default();
+        let made_at = Location::caller();
         let effect = EFFECTS.with_borrow_mut(|effects| {
             let name = effects.next;
             effects.next += 1;
@@ -70,6 +83,7 @@ impl Effect {
                 tracked,
                 run: RefCell::new(run),
                 owner,
+                made_at,
             };
             effects.entries.insert(name, Rc::new(entry));
             Self(name)
@@ -97,9 +111,11 @@ pub(crate) fn effects_waiting() -> bool {
     EFFECTS.with_borrow(|effects| !effects.queue.is_empty())
 }
 
-/// Runs those waiting whose signals changed. Returns whether any were
-/// waiting.
-pub(crate) fn run_effects() -> bool {
+/// Runs those waiting whose signals changed, and tells `ran` where each
+/// was made. Returns whether any were waiting.
+pub(crate) fn run_effects(
+    mut ran: impl FnMut(&'static Location<'static>),
+) -> bool {
     let mut waiting = Vec::new();
     EFFECTS.with_borrow(|effects| effects.queue.take(&mut waiting));
     for name in &waiting {
@@ -112,7 +128,64 @@ pub(crate) fn run_effects() -> bool {
         entry.tracked.run(|| {
             untrack(|| entry.owner.cleanup());
             entry.owner.with(|| entry.run.borrow_mut()());
+            ran(entry.made_at);
         });
     }
     !waiting.is_empty()
+}
+
+/// Says that a frame gave up on the effects made at `looping`, unless it
+/// has been said of all of them.
+pub(crate) fn report_loop(
+    looping: &BTreeSet<&'static Location<'static>>,
+) {
+    let new = EFFECTS.with_borrow_mut(|effects| {
+        let before = effects.reported.len();
+        effects.reported.extend(looping);
+        effects.reported.len() > before
+    });
+    if new {
+        eprintln!("{}", loop_message(looping));
+    }
+}
+
+fn loop_message(
+    looping: &BTreeSet<&'static Location<'static>>,
+) -> String {
+    let mut message = String::from(
+        "effects keep setting signals that they or each other read, so \
+         they run in every frame and it never settles. They were made at:",
+    );
+    for at in looping {
+        message.push_str("\n  ");
+        message.push_str(&at.to_string());
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RwSignal, Ui};
+
+    #[test]
+    fn a_loop_is_reported_with_all_in_it_and_no_others() {
+        let mut ui = Ui::new();
+        let (a, b) = (RwSignal::new(0_u32), RwSignal::new(0_u32));
+        let first = Location::caller().line() + 1;
+        let there = Effect::new(move || b.set(a.get() + 1));
+        let back = Effect::new(move || a.set(b.get() + 1));
+        Effect::new(move || {
+            untrack(|| a.get());
+        });
+        ui.frame();
+        let reported =
+            EFFECTS.with_borrow(|effects| effects.reported.clone());
+        let lines: Vec<_> =
+            reported.iter().map(|at| at.line()).collect();
+        assert_eq!(lines, [first, first + 1]);
+        assert!(loop_message(&reported).contains("effect.rs"));
+        there.stop();
+        back.stop();
+    }
 }

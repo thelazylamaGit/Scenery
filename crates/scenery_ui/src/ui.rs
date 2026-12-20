@@ -801,9 +801,10 @@ impl Ui {
         if let Some(parent) = parent {
             self.mark(parent, CHILDREN_CHANGED);
         }
-        // After every closure that could read what they hold.
+        // After every closure that could read what they hold, and those
+        // inside first, as their cleanups may read what is around them.
         #[cfg(feature = "reactive")]
-        for owner in owners {
+        for owner in owners.into_iter().rev() {
             owner.cleanup();
         }
         Ok(())

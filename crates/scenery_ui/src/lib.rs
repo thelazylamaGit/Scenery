@@ -100,7 +100,9 @@ pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
 #[cfg(feature = "reactive")]
-pub use reactive::{Effect, Memo, RwSignal, on_cleanup, untrack};
+pub use reactive::{
+    ArcRwSignal, Effect, Memo, RwSignal, on_cleanup, untrack,
+};
 #[cfg(feature = "hot-reload")]
 pub use ui::ReloadError;
 pub use ui::{TreeError, Ui, WindowId};
