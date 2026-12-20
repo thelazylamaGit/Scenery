@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 # For development: programs can read their CSS files again as they change,
 # with `Ui::hot_reload`. They then hold the parser and the files' paths.
-hot-reload = ["scenery_ui_style/hot-reload"]
+hot-reload = ["dep:notify", "scenery_ui_style/hot-reload"]
 
 [dependencies]
 # Block and flex layout, driven through its tree traits; see layout.rs.
@@ -16,6 +16,8 @@ cephal = { workspace = true, features = ["block", "flex"] }
 # Interned styles keep their hashes, so the table never rehashes a key.
 hashbrown = { version = "0.17.1", default-features = false }
 kurbo = "0.13"
+# The system's own news of changed files, for `hot-reload`.
+notify = { version = "9", optional = true }
 peniko = { workspace = true, features = ["std"] }
 scenery_render = { workspace = true }
 scenery_text = { workspace = true }

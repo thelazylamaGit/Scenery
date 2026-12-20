@@ -1,49 +1,98 @@
 //! Hot reload: stylesheets' files read again as they change, while the
 //! program runs.
 //!
-//! A thread looks at the files and reads those that changed; the next
-//! frame puts what they say in place and styles the nodes with their
-//! classes again, so a sheet never changes in the middle of one. The
-//! thread ends with the [`Ui`].
+//! The system tells of changes in the files' folders (`notify`), and a
+//! thread, asleep until then, reads those that changed. The next frame
+//! puts what they say in place and styles the nodes with their classes
+//! again, so a sheet never changes in the middle of one. The thread ends
+//! with the [`Ui`].
 
 use std::error::Error;
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use scenery_ui_style::{Contents, ParseError};
 
 use super::Ui;
 use crate::flags::Flags;
 use crate::style::Stylesheet;
 
-/// How often files are looked at. An edit is read once two looks agree,
-/// so that a file isn't read while it is half written.
-const INTERVAL: Duration = Duration::from_millis(100);
+/// How long a file must be left alone before it is read: saving one can
+/// be several writes.
+const SETTLE: Duration = Duration::from_millis(50);
 
 /// Sheets read again, for the next frame.
 type Reread = Arc<Mutex<Vec<(&'static Stylesheet, Contents)>>>;
 
+/// What the thread is told.
+enum Message {
+    /// To read this file when it changes.
+    Read(File),
+    /// Something happened to these.
+    Changed(Vec<PathBuf>),
+    /// A file can't be watched.
+    Failed(notify::Error),
+}
+
+/// A stylesheet's file.
+struct File {
+    sheet: &'static Stylesheet,
+    /// With no links in its folder, as the system names it.
+    path: PathBuf,
+}
+
 /// A [`Ui`]'s end of hot reload.
 pub(super) struct Reloader {
-    /// Those the thread looks at.
     sheets: Vec<&'static Stylesheet>,
-    watch: Sender<&'static Stylesheet>,
+    watcher: RecommendedWatcher,
+    tell: Sender<Message>,
     reread: Reread,
 }
 
 impl Reloader {
-    /// Has the thread look at `sheet`'s file, if it has one.
+    /// Watches `sheet`'s file, if it has one.
     pub(super) fn watch(&mut self, sheet: &'static Stylesheet) {
-        if sheet.file().is_some() && !self.sheets.contains(&sheet) {
-            self.sheets.push(sheet);
-            // Fails only if the program's own function panicked there.
-            let _ = self.watch.send(sheet);
+        if self.sheets.contains(&sheet) {
+            return;
         }
+        self.sheets.push(sheet);
+        if let Some(file) = sheet.file()
+            && let Err(error) =
+                self.watch_file(sheet, Path::new(file))
+        {
+            self.tell(Message::Failed(error));
+        }
+    }
+
+    fn watch_file(
+        &mut self,
+        sheet: &'static Stylesheet,
+        file: &Path,
+    ) -> notify::Result<()> {
+        let (Some(folder), Some(name)) =
+            (file.parent(), file.file_name())
+        else {
+            return Err(notify::Error::path_not_found());
+        };
+        let folder = folder.canonicalize().map_err(|e| {
+            notify::Error::io(e).add_path(file.to_owned())
+        })?;
+        let path = folder.join(name);
+        self.tell(Message::Read(File { sheet, path }));
+        // The folder rather than the file: many editors save by putting
+        // a new file in the old one's place, which ends a file's watch.
+        self.watcher.watch(&folder, RecursiveMode::NonRecursive)
+    }
+
+    fn tell(&self, message: Message) {
+        // Fails only if the program's own function panicked there.
+        let _ = self.tell.send(message);
     }
 
     /// Whether the next frame has sheets to put in place.
@@ -58,9 +107,9 @@ impl Ui {
     /// [`frame`](Self::frame), without rebuilding or restarting. For
     /// development.
     ///
-    /// A thread calls `changed` after each change: with `Ok` when it was
-    /// read, for a program to ask its window for a frame, or with what is
-    /// wrong in it, when the styles stay as they were.
+    /// Another thread calls `changed` after each change: with `Ok` when it
+    /// was read, for a program to ask its window for a frame, or with what
+    /// is wrong in it, when the styles stay as they were.
     ///
     /// ```no_run
     /// # use scenery_ui::Ui;
@@ -69,7 +118,8 @@ impl Ui {
     /// ui.hot_reload(|read| match read {
     ///     Ok(()) => request_frame(),
     ///     Err(error) => eprintln!("{error}"),
-    /// });
+    /// })?;
+    /// # Ok::<_, scenery_ui::ReloadError>(())
     /// ```
     ///
     /// Rules can change, and come and go. A class that is new has no
@@ -80,15 +130,33 @@ impl Ui {
     /// A sheet is the same for every `Ui`, so those that share one and
     /// reload it must be on one thread. Each version read stays in memory
     /// until the program ends.
+    ///
+    /// # Errors
+    ///
+    /// If the system can't watch files. One file that can't be watched is
+    /// told to `changed`.
     pub fn hot_reload(
         &mut self,
         changed: impl FnMut(Result<(), ReloadError>) + Send + 'static,
-    ) {
-        let (watch, sheets) = mpsc::channel();
+    ) -> Result<(), ReloadError> {
+        let (tell, messages) = mpsc::channel();
+        let news = tell.clone();
+        let watcher = notify::recommended_watcher(
+            move |event: notify::Result<notify::Event>| {
+                let message = match event {
+                    Ok(event) if event.kind.is_access() => return,
+                    Ok(event) => Message::Changed(event.paths),
+                    Err(error) => Message::Failed(error),
+                };
+                let _ = news.send(message);
+            },
+        )
+        .map_err(|e| ReloadError(Wrong::Watch(e)))?;
         let reread = Reread::default();
         let mut reloader = Reloader {
             sheets: Vec::new(),
-            watch,
+            watcher,
+            tell,
             reread: Arc::clone(&reread),
         };
         let classes = self.declared.iter().flatten();
@@ -98,7 +166,8 @@ impl Ui {
             reloader.watch(sheet);
         }
         self.reloader = Some(reloader);
-        thread::spawn(move || look(&sheets, &reread, changed));
+        thread::spawn(move || listen(&messages, &reread, changed));
+        Ok(())
     }
 
     /// Puts sheets read since the last frame in place, and marks the
@@ -124,117 +193,114 @@ impl Ui {
     }
 }
 
-/// Looks at the files of the `sheets` sent, until their sender is gone.
-fn look(
-    sheets: &Receiver<&'static Stylesheet>,
+/// Reads the files it is told have changed, until no one is left to tell
+/// it.
+fn listen(
+    messages: &Receiver<Message>,
     reread: &Reread,
     mut changed: impl FnMut(Result<(), ReloadError>),
 ) {
-    let mut files = Vec::new();
+    let mut files: Vec<File> = Vec::new();
+    // Those that changed and may still be changing.
+    let mut waiting: Vec<PathBuf> = Vec::new();
     loop {
-        match sheets.recv_timeout(INTERVAL) {
-            Ok(sheet) => files.extend(Watched::new(sheet)),
-            Err(RecvTimeoutError::Disconnected) => return,
-            Err(RecvTimeoutError::Timeout) => {
-                for file in &mut files {
-                    let Some(css) = file.change() else {
-                        continue;
-                    };
-                    changed(match file.sheet.read(&css) {
-                        Ok(contents) => {
-                            let read = (file.sheet, contents);
-                            let mut reread =
-                                reread.lock().expect("lock poisoned");
-                            reread.push(read);
-                            Ok(())
-                        }
-                        Err(errors) => Err(ReloadError {
-                            path: file.path,
-                            errors,
-                        }),
-                    });
-                }
+        let message = if waiting.is_empty() {
+            messages.recv().map_err(RecvTimeoutError::from)
+        } else {
+            messages.recv_timeout(SETTLE)
+        };
+        match message {
+            Ok(Message::Read(file)) => files.push(file),
+            Ok(Message::Changed(paths)) => {
+                waiting.extend(paths.into_iter().filter(|path| {
+                    files.iter().any(|file| file.path == *path)
+                }));
             }
+            Ok(Message::Failed(error)) => {
+                changed(Err(ReloadError(Wrong::Watch(error))));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                for file in &files {
+                    if waiting.contains(&file.path)
+                        && let Some(read) = file.read(reread)
+                    {
+                        changed(read);
+                    }
+                }
+                waiting.clear();
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
         }
     }
 }
 
-/// When a file was last written, and its length.
-type Stamp = (SystemTime, u64);
-
-/// A stylesheet's file.
-struct Watched {
-    sheet: &'static Stylesheet,
-    path: &'static Path,
-    /// The file as it was read; first, as it was when watching began.
-    read: Option<Stamp>,
-    /// The file at the last look.
-    seen: Option<Stamp>,
-}
-
-impl Watched {
-    fn new(sheet: &'static Stylesheet) -> Option<Self> {
-        let path = Path::new(sheet.file()?);
-        let now = stamp(path);
-        Some(Self {
-            sheet,
-            path,
-            read: now,
-            seen: now,
+impl File {
+    /// Reads it, for the next frame. `None` if it isn't there, as while
+    /// an editor puts a new one in its place: that will be told too.
+    fn read(
+        &self,
+        reread: &Reread,
+    ) -> Option<Result<(), ReloadError>> {
+        let css = fs::read_to_string(&self.path).ok()?;
+        Some(match self.sheet.read(&css) {
+            Ok(contents) => {
+                reread
+                    .lock()
+                    .expect("lock poisoned")
+                    .push((self.sheet, contents));
+                Ok(())
+            }
+            Err(errors) => Err(ReloadError(Wrong::Css {
+                // As the program was built with it: it reads better.
+                path: self.sheet.file().unwrap_or_default(),
+                errors,
+            })),
         })
     }
-
-    /// What the file says, if it changed since it was read and has
-    /// settled. While it isn't there, as when an editor puts a new file
-    /// in its place, it hasn't.
-    fn change(&mut self) -> Option<String> {
-        let now = stamp(self.path);
-        let settled = now == self.seen;
-        self.seen = now;
-        if now.is_none() || !settled || now == self.read {
-            return None;
-        }
-        let css = fs::read_to_string(self.path).ok()?;
-        self.read = now;
-        Some(css)
-    }
 }
 
-fn stamp(path: &Path) -> Option<Stamp> {
-    let file = fs::metadata(path).ok()?;
-    Some((file.modified().ok()?, file.len()))
+/// Why a stylesheet's file isn't shown: mistakes in it, or that it can't
+/// be watched.
+#[derive(Debug)]
+pub struct ReloadError(Wrong);
+
+#[derive(Debug)]
+enum Wrong {
+    Css {
+        path: &'static str,
+        errors: Vec<ParseError>,
+    },
+    Watch(notify::Error),
 }
 
-/// What is wrong in a stylesheet that changed while the program ran.
-#[derive(Clone, Debug)]
-pub struct ReloadError {
-    path: &'static Path,
-    errors: Vec<ParseError>,
-}
-
-impl ReloadError {
-    /// The stylesheet's file.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        self.path
-    }
-}
-
-/// A line for each mistake, starting with where it is.
+/// For mistakes, a line for each, starting with where it is.
 impl fmt::Display for ReloadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let path = self.path.display();
-        for (index, error) in self.errors.iter().enumerate() {
-            if index > 0 {
-                writeln!(f)?;
+        match &self.0 {
+            Wrong::Css { path, errors } => {
+                for (index, error) in errors.iter().enumerate() {
+                    if index > 0 {
+                        writeln!(f)?;
+                    }
+                    write!(f, "{path}:{error}")?;
+                }
+                Ok(())
             }
-            write!(f, "{path}:{error}")?;
+            Wrong::Watch(_) => {
+                f.write_str("couldn't watch a stylesheet's file")
+            }
         }
-        Ok(())
     }
 }
 
-impl Error for ReloadError {}
+impl Error for ReloadError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match &self.0 {
+            Wrong::Css { .. } => None,
+            Wrong::Watch(error) => Some(error),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -276,15 +342,15 @@ mod tests {
     }
 
     /// A file that goes when the test ends.
-    struct File(std::path::PathBuf);
+    struct Temporary(PathBuf);
 
-    impl File {
+    impl Temporary {
         fn write(&self, css: &str) {
             fs::write(&self.0, css).expect("the folder is there");
         }
     }
 
-    impl Drop for File {
+    impl Drop for Temporary {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
         }
@@ -293,7 +359,7 @@ mod tests {
     #[test]
     fn a_changed_file_restyles_what_it_styles() {
         let name = format!("scenery_ui_reload_{}.css", process::id());
-        let file = File(env::temp_dir().join(name));
+        let file = Temporary(env::temp_dir().join(name));
         let css = ":root { --ink: red; } .a { width: 1px; } .b {}";
         file.write(css);
         let sheet = compiled(&file.0, css);
@@ -312,7 +378,8 @@ mod tests {
         let (tell, told) = mpsc::channel();
         ui.hot_reload(move |read| {
             let _ = tell.send(read.map_err(|e| e.to_string()));
-        });
+        })
+        .expect("files can be watched");
         ui.frame();
         assert!(!ui.needs_frame());
         let background =
@@ -347,6 +414,15 @@ mod tests {
         assert_eq!(background(&ui, outer), Some(BLUE));
         assert!(!ui.needs_frame());
 
+        // Saved as many editors do, by another file taking its place.
+        let other = file.0.with_extension("tmp");
+        fs::write(&other, ".b { background: red; }")
+            .expect("the folder is there");
+        fs::rename(&other, &file.0).expect("it can take its place");
+        assert_eq!(told.recv_timeout(wait), Ok(Ok(())));
+        ui.frame();
+        assert_eq!(background(&ui, inner), Some(RED));
+
         // A mistake changes nothing, and is told with its place.
         file.write(".a { width: 1px; }\n.b { widht: 1px; }");
         let told = told.recv_timeout(wait).expect("it is told");
@@ -354,6 +430,6 @@ mod tests {
         assert!(error.contains(".css:2:"), "{error}");
         assert!(error.contains("`widht`"), "{error}");
         assert!(!ui.needs_frame());
-        assert_eq!(background(&ui, inner), Some(BLUE));
+        assert_eq!(background(&ui, inner), Some(RED));
     }
 }

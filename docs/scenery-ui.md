@@ -376,10 +376,12 @@ Development only, behind the `hot-reload` feature (built 2026-12-21):
 
 1. `include_css!` also passes on the file's path, which is dropped while
    compiling unless the feature is on.
-2. `Ui::hot_reload` starts a thread that looks at the files of the sheets
-   its nodes use, ten times a second, and reads one that changed and has
-   settled. It calls the program back: with the mistakes, if there are any
-   (the styles then stay as they were), or to ask its window for a frame.
+2. `Ui::hot_reload` has the system tell it of changes in the folders of
+   the sheets its nodes use (the `notify` crate), so nothing runs until
+   there is one. A thread reads the file that changed, once it has been
+   left alone for 50 ms, and calls the program back: with the mistakes, if
+   there are any (the styles then stay as they were), or to ask its window
+   for a frame.
 3. That frame puts the new rules in the sheet's place. Classes keep their
    numbers by name, so the constants compiled into the program still hold;
    a new class can be named by rules, but not from Rust until a build.
@@ -387,12 +389,10 @@ Development only, behind the `hot-reload` feature (built 2026-12-21):
    the sheet was added to the `Ui`: the change shows without rebuilding or
    restarting, and the application keeps its state.
 
-This looks at files rather than using the `notify` crate, as first planned.
-A few files cost nothing to look at, it needs no dependencies, and it finds
-by itself what a watcher must be told: editors that save by putting a new
-file in the old one's place, and files still being written. CSS in a
-`css!` isn't reloaded, as it is part of a Rust file. No program in the
-repository turns it on yet: the first is step 5's standalone window.
+Folders are watched rather than files, as many editors save by putting a
+new file in the old one's place. CSS in a `css!` isn't reloaded, as it is
+part of a Rust file. No program in the repository turns this on yet: the
+first is step 5's standalone window.
 
 Other builds pay nothing: the thread, the parser and the paths are
 compiled out, and a sheet's rules are read straight from the program. Styles written as Rust methods are code and need a
