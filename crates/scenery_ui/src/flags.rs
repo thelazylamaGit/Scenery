@@ -33,13 +33,17 @@ impl Flags {
             | Self::TRANSFORM.0
             | Self::PAINT.0
             | Self::ACCESSIBILITY.0
-            | Self::PAINT_PART.0,
+            | Self::PAINT_PART.0
+            | Self::PAINT_BELOW.0,
     );
     /// Some node below it has a dirty bit set.
     pub const DIRTY_BELOW: Self = Self(1 << 5);
     /// Its recording needs redrawing, but only the areas asked for of
     /// what it draws changed.
     pub(crate) const PAINT_PART: Self = Self(1 << 6);
+    /// How it and all in it are painted together changed: their order
+    /// among its siblings, or what clips them.
+    pub(crate) const PAINT_BELOW: Self = Self(1 << 7);
     /// A pointer is over it, or over something in it.
     pub const HOVER: Self = Self(1 << 8);
     /// It, or something in it, is being pressed.
@@ -55,13 +59,18 @@ impl Flags {
     /// Tab stays among the nodes in it once one has focus.
     pub const FOCUS_SCOPE: Self = Self(1 << 14);
 
-    const NAMES: [(Self, &'static str); 14] = [
+    /// Some child of it is or was positioned or levelled by `z-index`, so
+    /// they may not be painted in their order in the tree.
+    pub(crate) const LAYERED: Self = Self(1 << 15);
+
+    const NAMES: [(Self, &'static str); 16] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
         (Self::PAINT, "PAINT"),
         (Self::ACCESSIBILITY, "ACCESSIBILITY"),
         (Self::PAINT_PART, "PAINT_PART"),
+        (Self::PAINT_BELOW, "PAINT_BELOW"),
         (Self::DIRTY_BELOW, "DIRTY_BELOW"),
         (Self::HOVER, "HOVER"),
         (Self::ACTIVE, "ACTIVE"),
@@ -70,6 +79,7 @@ impl Flags {
         (Self::DISABLED, "DISABLED"),
         (Self::FOCUSABLE, "FOCUSABLE"),
         (Self::FOCUS_SCOPE, "FOCUS_SCOPE"),
+        (Self::LAYERED, "LAYERED"),
     ];
 
     /// The flags as bits.

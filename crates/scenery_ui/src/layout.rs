@@ -21,7 +21,7 @@ use cephal::style::{
     AlignContent, AlignItems, Dimension as CDimension,
     Display as CDisplay, FlexDirection as CFlexDirection,
     FlexWrap as CFlexWrap, LengthPercentage, LengthPercentageAuto,
-    Overflow as COverflow,
+    Overflow as COverflow, Position as CPosition,
 };
 use cephal::tree::{
     AbsoluteContext, LayoutInput, LayoutOutput, MeasureInput,
@@ -38,7 +38,7 @@ use crate::arena::Arena;
 use crate::node::{Kind, Node, NodeId};
 use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
-    FlexWrap, Justify, Overflow,
+    FlexWrap, Justify, Overflow, Position,
 };
 use crate::style_store::{LayoutId, StyleId, StyleStore};
 use crate::text::{TextData, Width};
@@ -82,9 +82,11 @@ pub(crate) struct Inputs<'a> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Dirty {
     pub(crate) id: NodeId,
-    /// Its style changed: if what layout reads changed, lay out its
-    /// parent too.
+    /// Its style changed: if what layout reads changed, lay it and its
+    /// parent out.
     pub(crate) restyled: bool,
+    /// Its content or children changed: lay it out whatever its style.
+    pub(crate) changed: bool,
 }
 
 impl LayoutState {
@@ -154,7 +156,12 @@ impl LayoutState {
             generation: self.pass,
             speculation: 0,
         };
-        for &Dirty { id, restyled } in dirty {
+        for &Dirty {
+            id,
+            restyled,
+            changed,
+        } in dirty
+        {
             let Some(node) = nodes.get(id.0) else {
                 continue;
             };
@@ -170,7 +177,8 @@ impl LayoutState {
                         tree.store.intern_layout(&BoxStyle {
                             width: Dimension::Px(size.width),
                             height: Dimension::Px(size.height),
-                            margin: Edges::ZERO,
+                            margin: Edges::all(Dimension::ZERO),
+                            position: Position::Static,
                             ..tree.store.get(own).clone()
                         })
                     }
@@ -191,7 +199,8 @@ impl LayoutState {
                     }
                     self.scheduler.mark(&mut tree, engine_id(id));
                 }
-            } else {
+            }
+            if changed {
                 self.scheduler.mark(&mut tree, engine_id(id));
             }
         }
@@ -236,6 +245,13 @@ pub(crate) fn engine_style(style: &BoxStyle) -> Style {
         Display::Flex => CDisplay::Flex,
         Display::None => CDisplay::None,
     };
+    out.position = match style.position {
+        Position::Static => CPosition::Static,
+        Position::Relative => CPosition::Relative,
+        Position::Absolute => CPosition::Absolute,
+        Position::Fixed => CPosition::Fixed,
+    };
+    out.inset = edges(style.inset, auto_length);
     out.flex_direction = match style.flex_direction {
         FlexDirection::Row => CFlexDirection::Row,
         FlexDirection::Column => CFlexDirection::Column,
@@ -264,9 +280,7 @@ pub(crate) fn engine_style(style: &BoxStyle) -> Style {
         width: auto_length(style.max_width),
         height: auto_length(style.max_height),
     };
-    out.margin = edges(style.margin, |v| {
-        LengthPercentageAuto::length(v as f32)
-    });
+    out.margin = edges(style.margin, auto_length);
     out.padding =
         edges(style.padding, |v| LengthPercentage::length(v as f32));
     out.border = edges(style.border_width, |v| {
@@ -309,7 +323,10 @@ fn auto_length(value: Dimension) -> LengthPercentageAuto {
     }
 }
 
-fn edges<T>(edges: Edges, f: impl Fn(f64) -> T) -> cephal::Rect<T> {
+fn edges<T, U>(
+    edges: Edges<T>,
+    f: impl Fn(T) -> U,
+) -> cephal::Rect<U> {
     cephal::Rect {
         left: f(edges.left),
         right: f(edges.right),
@@ -611,6 +628,13 @@ impl LayoutTree for Tree<'_> {
         node: EngineId,
     ) -> Option<&AbsoluteContext> {
         self.entry(node).absolute.as_deref()
+    }
+
+    fn take_absolute_context(
+        &mut self,
+        node: EngineId,
+    ) -> Option<AbsoluteContext> {
+        self.entry_mut(node).absolute.take().map(|context| *context)
     }
 
     fn compute_child_layout(

@@ -9,7 +9,7 @@ use peniko::Color;
 
 use super::{
     Align, Dimension, Display, FlexDirection, FlexWrap, Justify,
-    Overflow, PointerEvents, TextAlign, WhiteSpace,
+    Overflow, PointerEvents, Position, TextAlign, WhiteSpace,
 };
 
 /// The size `rem` counts in, in logical pixels: CSS's default, so
@@ -43,7 +43,7 @@ impl Length {
 }
 
 /// A length that may also be `auto` or a percentage of the containing
-/// block: what sizes take. Made with [`auto`], [`pct`] or a length.
+/// block: what sizes, margins and insets take. Made with [`auto`], [`pct`] or a length.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Extent {
     /// Left to layout.
@@ -78,7 +78,7 @@ pub const fn pct(value: f64) -> Extent {
     Extent::Percent(value)
 }
 
-/// A size left to layout.
+/// A size, margin or inset left to layout.
 #[must_use]
 pub const fn auto() -> Extent {
     Extent::Auto
@@ -97,6 +97,22 @@ pub enum ColorValue {
 #[must_use]
 pub const fn current_color() -> ColorValue {
     ColorValue::Current
+}
+
+/// Which siblings a node is painted over, as CSS's `z-index`: a whole
+/// number, or `auto`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZIndex {
+    /// With those that set none.
+    Auto,
+    /// Over those with a lower number.
+    Level(i32),
+}
+
+impl From<i32> for ZIndex {
+    fn from(level: i32) -> Self {
+        Self::Level(level)
+    }
 }
 
 /// Upright or italic, as CSS's `font-style`.
@@ -290,60 +306,68 @@ impl<T> IntoValue<T> for Value<T> {
     }
 }
 
-/// Lengths for the four sides of a box, as CSS's shorthands take them:
+/// Values for the four sides of a box, as CSS's shorthands take them:
 /// one for all sides, `(vertical, horizontal)`, `(top, horizontal,
 /// bottom)` or `(top, right, bottom, left)`.
-pub trait IntoSides {
-    /// The top, right, bottom and left lengths.
-    fn into_sides(self) -> [Value<Length>; 4];
+pub trait IntoSides<T> {
+    /// The top, right, bottom and left values.
+    fn into_sides(self) -> [Value<T>; 4];
 }
 
-impl<V: IntoValue<Length>> IntoSides for V {
-    fn into_sides(self) -> [Value<Length>; 4] {
-        let all = self.into_value();
-        [all.clone(), all.clone(), all.clone(), all]
-    }
+/// Implements [`IntoSides`] for each type: for any `T` at once, the
+/// tuples' would overlap with the single value's.
+macro_rules! sides {
+    ($($ty:ty),+) => {$(
+        impl<V: IntoValue<$ty>> IntoSides<$ty> for V {
+            fn into_sides(self) -> [Value<$ty>; 4] {
+                let all = self.into_value();
+                [all.clone(), all.clone(), all.clone(), all]
+            }
+        }
+
+        impl<V, H> IntoSides<$ty> for (V, H)
+        where
+            V: IntoValue<$ty>,
+            H: IntoValue<$ty>,
+        {
+            fn into_sides(self) -> [Value<$ty>; 4] {
+                let (v, h) = (self.0.into_value(), self.1.into_value());
+                [v.clone(), h.clone(), v, h]
+            }
+        }
+
+        impl<A, H, B> IntoSides<$ty> for (A, H, B)
+        where
+            A: IntoValue<$ty>,
+            H: IntoValue<$ty>,
+            B: IntoValue<$ty>,
+        {
+            fn into_sides(self) -> [Value<$ty>; 4] {
+                let h = self.1.into_value();
+                [self.0.into_value(), h.clone(), self.2.into_value(), h]
+            }
+        }
+
+        impl<A, B, C, D> IntoSides<$ty> for (A, B, C, D)
+        where
+            A: IntoValue<$ty>,
+            B: IntoValue<$ty>,
+            C: IntoValue<$ty>,
+            D: IntoValue<$ty>,
+        {
+            fn into_sides(self) -> [Value<$ty>; 4] {
+                [
+                    self.0.into_value(),
+                    self.1.into_value(),
+                    self.2.into_value(),
+                    self.3.into_value(),
+                ]
+            }
+        }
+    )+};
 }
 
-impl<V, H> IntoSides for (V, H)
-where
-    V: IntoValue<Length>,
-    H: IntoValue<Length>,
-{
-    fn into_sides(self) -> [Value<Length>; 4] {
-        let (v, h) = (self.0.into_value(), self.1.into_value());
-        [v.clone(), h.clone(), v, h]
-    }
-}
-
-impl<A, H, B> IntoSides for (A, H, B)
-where
-    A: IntoValue<Length>,
-    H: IntoValue<Length>,
-    B: IntoValue<Length>,
-{
-    fn into_sides(self) -> [Value<Length>; 4] {
-        let h = self.1.into_value();
-        [self.0.into_value(), h.clone(), self.2.into_value(), h]
-    }
-}
-
-impl<A, B, C, D> IntoSides for (A, B, C, D)
-where
-    A: IntoValue<Length>,
-    B: IntoValue<Length>,
-    C: IntoValue<Length>,
-    D: IntoValue<Length>,
-{
-    fn into_sides(self) -> [Value<Length>; 4] {
-        [
-            self.0.into_value(),
-            self.1.into_value(),
-            self.2.into_value(),
-            self.3.into_value(),
-        ]
-    }
-}
+sides!(Length, Extent);
 
 /// What relative values are relative to.
 #[derive(Clone, Copy, Debug)]
@@ -433,6 +457,29 @@ impl Specified for f64 {
     }
 }
 
+impl Specified for ZIndex {
+    type Computed = Option<i32>;
+
+    fn compute(&self, _: &Context) -> Option<i32> {
+        match *self {
+            Self::Auto => None,
+            Self::Level(level) => Some(level),
+        }
+    }
+
+    fn from_var(value: VarValue) -> Option<Self> {
+        match value {
+            // Whole numbers only, as CSS's; every `i32` is an `f64`.
+            VarValue::Number(number)
+                if f64::from(number as i32) == number =>
+            {
+                Some(Self::Level(number as i32))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Specified for FontFamily {
     type Computed = Self;
 
@@ -487,6 +534,7 @@ accepts! {
     Extent: Extent, Length;
     ColorValue: ColorValue, Color;
     f64: f64;
+    ZIndex: ZIndex, i32;
     FontFamily: FontFamily, Arc<str>, &str;
 }
 
@@ -511,6 +559,7 @@ macro_rules! keywords {
 
 keywords!(
     Display,
+    Position,
     FlexDirection,
     FlexWrap,
     Align,

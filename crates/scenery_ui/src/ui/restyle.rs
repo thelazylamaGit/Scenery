@@ -7,7 +7,7 @@ use super::Ui;
 use super::cascade::Matched;
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
-use crate::style::BoxStyle;
+use crate::style::{BoxStyle, Position};
 
 /// Whether a node's parent passes on something new, so it must be
 /// resolved whether or not its own style changed.
@@ -100,10 +100,26 @@ impl Ui {
 
         let mut needs = Flags::NONE;
         let old = self.styles[slot];
-        if *self.store.get(old) != boxed {
+        let was = self.store.get(old);
+        if *was != boxed {
+            needs |= Flags::STYLE | Flags::PAINT;
+            if was.z_index != boxed.z_index
+                || was.position != boxed.position
+                || was.overflow != boxed.overflow
+            {
+                needs |= Flags::PAINT_BELOW;
+            }
             self.styles[slot] = self.store.intern(&boxed);
             self.store.release(old);
-            needs |= Flags::STYLE | Flags::PAINT;
+        }
+        // Kept on the parent even if it already has it, as a node may
+        // have moved here in the style it had.
+        if (boxed.position != Position::Static
+            || boxed.z_index.is_some())
+            && let Some(parent) = self.parent(id)
+            && let Some(parent) = self.nodes.get(parent.0)
+        {
+            parent.insert_flags(Flags::LAYERED);
         }
         if let Some(Kind::Text(key)) =
             self.nodes.get(id.0).map(|n| n.kind)

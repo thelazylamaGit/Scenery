@@ -1174,9 +1174,11 @@ Built 2026-12-20: the property table, `Style` and its builder methods,
 states, inheritance and variables, and layout stored apart from paint.
 Then stylesheets: `include_css!` and `css!`, classes,
 [selectors](#selectors) and `@media` ([below](#stylesheets-as-built)).
-Still to come: hot reload, and the properties that need new painting or
-layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
-`cursor`, `text-overflow`).
+Then `position`, insets, `auto` margins and `z-index`
+([below](#positioning-as-built)).
+Still to come: hot reload, and the properties that need new painting
+(`opacity`, `box-shadow`, `outline`, `visibility`, `cursor`,
+`text-overflow`).
 
 - **One table** (`style/property.rs`): a line for each property gives its
   method, its value type, where its computed value goes and whether it
@@ -1257,7 +1259,7 @@ div().class(styles::BUTTON).class(on.then_some(styles::SELECTED))
   one while they share a target folder; `rust-analyzer.cargo.targetDir`
   set to `true` gives the editor its own.
 - **Left out so far,** each an error: rules inside rules, `!important`,
-  `calc()`, percentages outside sizes, lists of font families and
+  `calc()`, percentages outside sizes, margins and insets, lists of font families and
   `border` on one side (`border-bottom-width` works).
 
 Instructions, on the benchmarks' 503 nodes (2026-12-20):
@@ -1270,6 +1272,33 @@ Instructions, on the benchmarks' 503 nodes (2026-12-20):
 The rest moved little from before stylesheets: an idle frame is 1,146 (it
 was 1,134), a colour 19,177 (19,974), the pointer to a sibling 12,326
 (11,876).
+
+#### Positioning as built
+
+`position` (`static`, `relative`, `absolute`, `fixed`), `top`, `right`,
+`bottom`, `left`, `inset` and its logical forms, `auto` and percentage
+margins, and `z-index` (2026-12-21). cephal places out-of-flow boxes as CSS
+does, against the nearest positioned ancestor or the window. Boxes stay
+children of where they were declared, so places, events and styles needed
+no change.
+
+Where it differs from CSS, on purpose:
+
+- **A clip cuts off everything in it.** In CSS, `overflow: hidden` on a box
+  that isn't positioned lets `absolute` boxes placed against something
+  further out escape, and `fixed` ones nearly always. Here what escapes
+  clips is [the top layer](#the-top-layer), as in GPUI, Floem and Masonry,
+  which clip by the tree too. Escaping would need a second set of hit
+  bounds on every node.
+- **`z-index` orders siblings only,** as if every node made a stacking
+  context: a `z-index` can't lift a node over its parent's siblings.
+  Positioned siblings are painted over those in the flow, as in CSS.
+- **`position: sticky`** waits for scrolling containers, and is an error in
+  a stylesheet until then.
+
+A test compares laying out only what changed against laying out afresh,
+over random changes. It found a bug from step 2: a node both restyled and
+changed in content wasn't laid out again if its style came out the same.
 
 ## Decisions fixed now
 

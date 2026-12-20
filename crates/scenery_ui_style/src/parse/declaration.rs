@@ -9,13 +9,16 @@ use crate::{ColorValue, Extent, Length, Value, VarValue};
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several, and `background-color`, all `background` takes here.
-const SHORTHANDS: [&str; 12] = [
+const SHORTHANDS: [&str; 15] = [
     "background-color",
     "border",
     "border-radius",
     "border-width",
     "flex",
     "gap",
+    "inset",
+    "inset-block",
+    "inset-inline",
     "margin",
     "margin-block",
     "margin-inline",
@@ -49,9 +52,29 @@ pub(super) fn parse<'i>(
     let length = |input: &mut Parser<'i, '_>| {
         signed::<Value<Length>>(&name, input)
     };
+    let extent = |input: &mut Parser<'i, '_>| {
+        signed::<Value<Extent>>(&name, input)
+    };
     match name.as_str() {
+        "inset" => {
+            let [top, right, bottom, left] = four(input, extent)?;
+            out.extend([
+                D::Top(top),
+                D::Right(right),
+                D::Bottom(bottom),
+                D::Left(left),
+            ]);
+        }
+        "inset-inline" => {
+            let [left, right] = two(input, extent)?;
+            out.extend([D::Left(left), D::Right(right)]);
+        }
+        "inset-block" => {
+            let [top, bottom] = two(input, extent)?;
+            out.extend([D::Top(top), D::Bottom(bottom)]);
+        }
         "margin" => {
-            let [top, right, bottom, left] = four(input, length)?;
+            let [top, right, bottom, left] = four(input, extent)?;
             out.extend([
                 D::MarginTop(top),
                 D::MarginRight(right),
@@ -81,11 +104,11 @@ pub(super) fn parse<'i>(
             ]);
         }
         "margin-inline" => {
-            let [left, right] = two(input, length)?;
+            let [left, right] = two(input, extent)?;
             out.extend([D::MarginLeft(left), D::MarginRight(right)]);
         }
         "margin-block" => {
-            let [top, bottom] = two(input, length)?;
+            let [top, bottom] = two(input, extent)?;
             out.extend([D::MarginTop(top), D::MarginBottom(bottom)]);
         }
         "padding-inline" => {
@@ -156,8 +179,12 @@ pub(crate) fn signed<'i, T: Css>(
     input.skip_whitespace();
     let at = input.current_source_location();
     let value = T::parse(input)?;
-    let takes_negative =
-        name.starts_with("margin") || name == "letter-spacing";
+    let takes_negative = name.starts_with("margin")
+        || name.starts_with("inset")
+        || matches!(
+            name,
+            "top" | "right" | "bottom" | "left" | "letter-spacing"
+        );
     if value.is_negative() && !takes_negative {
         Err(at.new_custom_error("it can't be negative"))
     } else {

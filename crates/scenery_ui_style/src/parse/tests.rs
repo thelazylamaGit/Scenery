@@ -1,7 +1,10 @@
 //! What CSS reads as, what is refused and how, and the Rust written.
 
 use super::*;
-use crate::{Style, Styled, Tailwind, current_color, em, px, var};
+use crate::{
+    Position, Style, Styled, Tailwind, auto, current_color, em, pct,
+    px, var,
+};
 
 /// The declarations of `.a { css }`.
 fn declarations(css: &str) -> Vec<Declaration> {
@@ -36,6 +39,21 @@ fn css_and_rust_say_the_same() {
         ("margin: 0 1px 2px", {
             Style::new().margin((px(0.0), px(1.0), px(2.0)))
         }),
+        ("margin: 0 auto; inset: -4px 10%", {
+            Style::new()
+                .margin((px(0.0), auto()))
+                .inset((px(-4.0), pct(10.0)))
+        }),
+        (
+            "position: absolute; inset-inline: 2px auto; z-index: -1",
+            {
+                Style::new()
+                    .position(Position::Absolute)
+                    .left(px(2.0))
+                    .right(auto())
+                    .z_index(-1)
+            },
+        ),
         ("border-radius: 1px 2px 3px 4px", {
             Style::new().border_radius((
                 px(1.0),
@@ -72,7 +90,7 @@ fn css_and_rust_say_the_same() {
         }),
         ("max-width: none; COLOR: Inherit", {
             Style::new()
-                .max_width(crate::auto())
+                .max_width(auto())
                 .color(crate::Keyword::Inherit)
         }),
     ] {
@@ -87,7 +105,7 @@ fn a_variable_can_have_a_fallback() {
     else {
         panic!("one width");
     };
-    let half = crate::pct(50.0);
+    let half = pct(50.0);
     assert_eq!(*value, crate::Value::Var(var("w"), Some(half)));
 }
 
@@ -125,6 +143,8 @@ fn what_isnt_supported_says_so() {
         (".a { .b { color: red } }", "rules inside rules"),
         ("@import 'x';", "`@import` isn't supported"),
         ("@media (height: 1px) {}", "`height` isn't supported"),
+        (".a { z-index: 1.5 }", "didn't expect"),
+        (".a { position: sticky }", "`sticky` isn't supported"),
         (".a { color: #ggg }", "isn't a colour"),
         (".a { color: }", "missing before the end"),
     ] {

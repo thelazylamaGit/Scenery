@@ -40,7 +40,7 @@ pub use tailwind::Tailwind;
 pub use value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
     IntoSides, IntoValue, Keyword, Length, Value, Var, VarValue,
-    auto, current_color, em, pct, px, rem, var,
+    ZIndex, auto, current_color, em, pct, px, rem, var,
 };
 
 /// A length that may be left to layout: CSS's `auto`, pixels or a
@@ -56,26 +56,34 @@ pub enum Dimension {
     Percent(f64),
 }
 
-/// Four lengths in logical pixels, one per side, in CSS's order.
+impl Dimension {
+    /// No length.
+    pub const ZERO: Self = Self::Px(0.0);
+}
+
+/// A value for each side of a box, in CSS's order: a length in logical
+/// pixels, unless `T` says otherwise.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Edges {
+pub struct Edges<T = f64> {
     /// The top side.
-    pub top: f64,
+    pub top: T,
     /// The right side.
-    pub right: f64,
+    pub right: T,
     /// The bottom side.
-    pub bottom: f64,
+    pub bottom: T,
     /// The left side.
-    pub left: f64,
+    pub left: T,
 }
 
 impl Edges {
     /// Nothing on any side.
     pub const ZERO: Self = Self::all(0.0);
+}
 
+impl<T: Copy> Edges<T> {
     /// `value` on every side.
     #[must_use]
-    pub const fn all(value: f64) -> Self {
+    pub const fn all(value: T) -> Self {
         Self {
             top: value,
             right: value,
@@ -87,7 +95,7 @@ impl Edges {
     /// `vertical` on the top and bottom, `horizontal` on the left and
     /// right.
     #[must_use]
-    pub const fn symmetric(vertical: f64, horizontal: f64) -> Self {
+    pub const fn symmetric(vertical: T, horizontal: T) -> Self {
         Self {
             top: vertical,
             right: horizontal,
@@ -108,6 +116,26 @@ pub enum Display {
     /// No box at all: the node and everything below it take no space
     /// and draw nothing.
     None,
+}
+
+/// How a box is placed, as CSS's `position`.
+///
+/// `sticky` waits for scrolling.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Position {
+    /// In the flow of its siblings.
+    #[default]
+    Static,
+    /// In the flow, then moved by its insets without moving anything
+    /// else. [`Absolute`](Self::Absolute) boxes in it are placed against
+    /// it.
+    Relative,
+    /// Out of the flow, taking no space, and placed by its insets against
+    /// the padding box of its nearest ancestor that isn't
+    /// [`Static`](Self::Static), or else the window.
+    Absolute,
+    /// As [`Absolute`](Self::Absolute), but always against the window.
+    Fixed,
 }
 
 /// The direction of a flex container's main axis.
@@ -206,6 +234,16 @@ pub enum PointerEvents {
 pub struct BoxStyle {
     /// How it lays out its children.
     pub display: Display,
+    /// Whether it is in the flow, and what its insets do.
+    pub position: Position,
+    /// How far each side is from its containing block's, for a box that
+    /// isn't [`Position::Static`]: CSS's `top`, `right`, `bottom` and
+    /// `left`.
+    pub inset: Edges<Dimension>,
+    /// Which siblings it is painted over, for a box that isn't
+    /// [`Position::Static`] or is a flex container's item: those with a
+    /// lower number, and those before it with the same. `None` is `auto`.
+    pub z_index: Option<i32>,
     /// A flex container's main axis.
     pub flex_direction: FlexDirection,
     /// Whether a flex container's items wrap.
@@ -237,8 +275,8 @@ pub struct BoxStyle {
     pub max_width: Dimension,
     /// The most height it may have.
     pub max_height: Dimension,
-    /// Space outside its border.
-    pub margin: Edges,
+    /// Space outside its border; `Auto` takes what is to spare.
+    pub margin: Edges<Dimension>,
     /// Space inside its border, around its content.
     pub padding: Edges,
     /// Its border's widths.
@@ -264,6 +302,9 @@ impl BoxStyle {
     /// CSS's initial values, the default.
     pub const INITIAL: Self = Self {
         display: Display::Block,
+        position: Position::Static,
+        inset: Edges::all(Dimension::Auto),
+        z_index: None,
         flex_direction: FlexDirection::Row,
         flex_wrap: FlexWrap::NoWrap,
         align_items: None,
@@ -278,7 +319,7 @@ impl BoxStyle {
         min_height: Dimension::Auto,
         max_width: Dimension::Auto,
         max_height: Dimension::Auto,
-        margin: Edges::ZERO,
+        margin: Edges::all(Dimension::ZERO),
         padding: Edges::ZERO,
         border_width: Edges::ZERO,
         column_gap: 0.0,

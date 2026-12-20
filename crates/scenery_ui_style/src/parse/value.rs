@@ -10,8 +10,8 @@ use super::{Failure, fail};
 use crate::{
     Align, ColorValue, Display, Extent, FlexDirection, FlexWrap,
     FontFamily, FontStyle, FontVariantNumeric, Justify, Keyword,
-    Length, Overflow, PointerEvents, TextAlign, Value, Var, VarValue,
-    WhiteSpace,
+    Length, Overflow, PointerEvents, Position, TextAlign, Value, Var,
+    VarValue, WhiteSpace, ZIndex,
 };
 
 type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -138,6 +138,21 @@ impl Css for Extent {
             Self::Percent(value) => *value < 0.0,
             Self::Length(length) => length.is_negative(),
         }
+    }
+}
+
+impl Css for ZIndex {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let auto =
+            input.try_parse(|i| i.expect_ident_matching("auto"));
+        if auto.is_ok() {
+            return Ok(Self::Auto);
+        }
+        Ok(Self::Level(input.expect_integer()?))
+    }
+
+    fn write(&self, out: &mut String) {
+        put!(out, "ZIndex::{self:?}");
     }
 }
 
@@ -392,6 +407,12 @@ macro_rules! words {
 
 words! {
     Display { "block" => Block, "flex" => Flex, "none" => None }
+    Position {
+        "static" => Static,
+        "relative" => Relative,
+        "absolute" => Absolute,
+        "fixed" => Fixed,
+    }
     FlexDirection {
         "row" => Row,
         "column" => Column,

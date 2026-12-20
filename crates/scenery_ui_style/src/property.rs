@@ -10,10 +10,12 @@ use super::sheet::State;
 use super::value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
     IntoSides, IntoValue, Length, Specified, Value, Var, VarValue,
+    ZIndex,
 };
 use super::{
     Align, BoxStyle, Display, FlexDirection, FlexWrap, Justify,
-    Overflow, PointerEvents, TextAlign, TextStyle, WhiteSpace,
+    Overflow, PointerEvents, Position, TextAlign, TextStyle,
+    WhiteSpace,
 };
 
 /// Writes one property's value where it goes: into the box style, or a
@@ -135,8 +137,16 @@ macro_rules! properties {
                 self
             }
 
-            /// Sets the margin of each side.
-            fn margin(self, value: impl IntoSides) -> Self {
+            /// Sets how far each side is from its containing block's,
+            /// once [`position`](Self::position) isn't static.
+            fn inset(self, value: impl IntoSides<Extent>) -> Self {
+                let [top, right, bottom, left] = value.into_sides();
+                self.top(top).right(right).bottom(bottom).left(left)
+            }
+
+            /// Sets the margin of each side. `auto()` takes what is to
+            /// spare: the same on both sides centres it.
+            fn margin(self, value: impl IntoSides<Extent>) -> Self {
                 let [top, right, bottom, left] = value.into_sides();
                 self.margin_top(top)
                     .margin_right(right)
@@ -145,7 +155,7 @@ macro_rules! properties {
             }
 
             /// Sets the padding of each side.
-            fn padding(self, value: impl IntoSides) -> Self {
+            fn padding(self, value: impl IntoSides<Length>) -> Self {
                 let [top, right, bottom, left] = value.into_sides();
                 self.padding_top(top)
                     .padding_right(right)
@@ -156,7 +166,7 @@ macro_rules! properties {
             /// Sets the border's width on each side.
             fn border_width(
                 self,
-                value: impl IntoSides,
+                value: impl IntoSides<Length>,
             ) -> Self {
                 let [top, right, bottom, left] = value.into_sides();
                 self.border_top_width(top)
@@ -170,7 +180,7 @@ macro_rules! properties {
             /// CSS.
             fn border_radius(
                 self,
-                value: impl IntoSides,
+                value: impl IntoSides<Length>,
             ) -> Self {
                 let [tl, tr, br, bl] = value.into_sides();
                 self.border_top_left_radius(tl)
@@ -233,6 +243,22 @@ macro_rules! properties {
 properties! {
     /// How it lays out its children.
     display Display: Display => boxed display;
+    /// Whether it is in the flow of its siblings, and what it is placed
+    /// against if not.
+    position Position: Position => boxed position;
+    /// How far its top is below its containing block's, unless it is in
+    /// the flow.
+    top Top: Extent => boxed inset.top;
+    /// How far its right side is inside its containing block's.
+    right Right: Extent => boxed inset.right;
+    /// How far its bottom is above its containing block's.
+    bottom Bottom: Extent => boxed inset.bottom;
+    /// How far its left side is inside its containing block's.
+    left Left: Extent => boxed inset.left;
+    /// Which siblings it is painted over: those with a lower number. For
+    /// items of a flex container, and nodes whose `position` isn't
+    /// static.
+    z_index ZIndex: ZIndex => boxed z_index;
     /// A flex container's main axis.
     flex_direction FlexDirection: FlexDirection
         => boxed flex_direction;
@@ -263,13 +289,13 @@ properties! {
     /// The most height it may have; `auto` for no limit.
     max_height MaxHeight: Extent => boxed max_height;
     /// Space above its border.
-    margin_top MarginTop: Length => boxed margin.top;
+    margin_top MarginTop: Extent => boxed margin.top;
     /// Space right of its border.
-    margin_right MarginRight: Length => boxed margin.right;
+    margin_right MarginRight: Extent => boxed margin.right;
     /// Space below its border.
-    margin_bottom MarginBottom: Length => boxed margin.bottom;
+    margin_bottom MarginBottom: Extent => boxed margin.bottom;
     /// Space left of its border.
-    margin_left MarginLeft: Length => boxed margin.left;
+    margin_left MarginLeft: Extent => boxed margin.left;
     /// Space inside its top border.
     padding_top PaddingTop: Length => boxed padding.top;
     /// Space inside its right border.

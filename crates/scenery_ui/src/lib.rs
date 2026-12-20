@@ -68,10 +68,10 @@ pub mod style {
         Align, BoxStyle, Class, ColorValue, Dimension, Display,
         Edges, Extent, FlexDirection, FlexWrap, FontFamily,
         FontStyle, FontVariantNumeric, IntoSides, IntoValue, Justify,
-        Keyword, Length, Overflow, PointerEvents, Style, Styled,
-        Stylesheet, Tailwind, TextAlign, TextStyle, Value, Var,
-        VarValue, WhiteSpace, auto, current_color, em, pct, px, rem,
-        var,
+        Keyword, Length, Overflow, PointerEvents, Position, Style,
+        Styled, Stylesheet, Tailwind, TextAlign, TextStyle, Value,
+        Var, VarValue, WhiteSpace, ZIndex, auto, current_color, em,
+        pct, px, rem, var,
     };
 }
 mod style_store;

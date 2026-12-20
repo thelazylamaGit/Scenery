@@ -137,7 +137,7 @@ impl Ui {
     ) -> Option<NodeId> {
         let node =
             self.nodes.get(id.0).expect("linked nodes are live");
-        let mut next = Some(node.last_child?);
+        let last = node.last_child?;
         let place = &self.places[id.slot()];
         if place.reach.clips {
             let local = point - place.rect.origin().to_vec2();
@@ -146,6 +146,12 @@ impl Ui {
                 return None;
             }
         }
+        if let Some(children) = self.layered_children(id, node) {
+            return children.into_iter().rev().find_map(|child| {
+                self.hit_node(child, point, found)
+            });
+        }
+        let mut next = Some(last);
         while let Some(child) = next {
             if let Some(hit) = self.hit_node(child, point, found) {
                 return Some(hit);
@@ -257,7 +263,7 @@ fn holds(shape: RoundedBox, point: Point) -> bool {
 mod tests {
     use super::*;
     use crate::style::{
-        Display, Overflow, PointerEvents, Styled, px,
+        Display, Overflow, PointerEvents, Position, Styled, px,
     };
     use crate::{Div, div};
 
@@ -286,6 +292,9 @@ mod tests {
             0 => node.overflow(Overflow::Hidden),
             1 => node.display(Display::None),
             2 | 3 => node.display(Display::Flex),
+            4 => node.position(Position::Relative).top(px(margin)),
+            5 => node.position(Position::Absolute).left(px(margin)),
+            6 => node.position(Position::Fixed).bottom(px(margin)),
             _ => node,
         }
     }

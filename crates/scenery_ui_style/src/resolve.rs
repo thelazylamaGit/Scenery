@@ -283,6 +283,15 @@ mod tests {
         resolve(style, State::NONE, &Inherited::default()).0
     }
 
+    fn in_px(edges: Edges) -> Edges<Dimension> {
+        Edges {
+            top: Dimension::Px(edges.top),
+            right: Dimension::Px(edges.right),
+            bottom: Dimension::Px(edges.bottom),
+            left: Dimension::Px(edges.left),
+        }
+    }
+
     #[test]
     fn sides_follow_css() {
         let style = Style::new()
@@ -291,9 +300,13 @@ mod tests {
             .border_width((px(1.0), px(2.0), px(3.0), px(4.0)));
         let style = plain(&style);
         assert_eq!(style.padding, Edges::symmetric(1.0, 2.0));
-        let margin = style.margin;
-        assert_eq!((margin.top, margin.bottom), (1.0, 3.0));
-        assert_eq!((margin.left, margin.right), (2.0, 2.0));
+        let margin = Edges {
+            top: 1.0,
+            right: 2.0,
+            bottom: 3.0,
+            left: 2.0,
+        };
+        assert_eq!(style.margin, in_px(margin));
         assert_eq!(style.border_width.left, 4.0);
     }
 
@@ -389,11 +402,25 @@ mod tests {
         let style = Style::new()
             .color(var("missing"))
             .background(var("gap"))
-            .width(var("gap"));
+            .width(var("gap"))
+            .z_index(var("gap"));
         let (own, inherited) = resolve(&style, State::NONE, &parent);
         assert_eq!(inherited.text.color, RED, "colour inherits");
         assert_eq!(own.background, None, "background doesn't");
         assert_eq!(own.width, Dimension::Px(4.0));
+        assert_eq!(own.z_index, None, "a length isn't a level");
+    }
+
+    #[test]
+    fn levels_are_whole_numbers() {
+        let style = Style::new().z_index(var("level"));
+        let level = |number: f64| {
+            plain(&style.clone().set_var(var("level"), number))
+                .z_index
+        };
+        assert_eq!(level(3.0), Some(3));
+        assert_eq!(level(1.5), None);
+        assert_eq!(level(1e12), None);
     }
 
     #[test]

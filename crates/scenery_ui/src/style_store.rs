@@ -18,7 +18,7 @@ use peniko::Color;
 use crate::layout::engine_style;
 use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
-    FlexWrap, Justify, Overflow, PointerEvents,
+    FlexWrap, Justify, Overflow, PointerEvents, Position,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -273,14 +273,15 @@ impl StyleStore {
 
 /// What layout reads of a style, as bits, with `-0.0` as `0.0`, so equal
 /// keys are equal styles and hash alike. Its enums are packed in one
-/// word, then 4 numbers, 7 dimensions of 2 and 3 edges of 4.
+/// word, then 4 numbers, 7 dimensions of 2, 2 edges of 4 dimensions and
+/// 2 of 4 numbers.
 #[derive(PartialEq, Eq)]
-struct LayoutKey([u64; 1 + 4 + 7 * 2 + 3 * 4]);
+struct LayoutKey([u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4]);
 
-/// The rest of a style, as bits: its enums packed in one word, then 2
-/// colours of 2 and 4 radii.
+/// The rest of a style, as bits: its enums packed in one word, then its
+/// `z-index`, 2 colours of 2 and 4 radii.
 #[derive(PartialEq, Eq)]
-struct PaintKey([u64; 1 + 2 * 2 + 4]);
+struct PaintKey([u64; 1 + 1 + 2 * 2 + 4]);
 
 /// A multiply-rotate hash, as rustc's `FxHasher`: the words are already
 /// well spread bits, and the table needs speed, not resistance to chosen
@@ -306,6 +307,9 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     // left out of its identity.
     let BoxStyle {
         display,
+        position,
+        inset,
+        z_index,
         flex_direction,
         flex_wrap,
         align_items,
@@ -340,6 +344,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         align_self.map_or(0, align_bits),
         justify_content.map_or(0, justify_bits),
         overflow_bits(*overflow),
+        position_bits(*position),
     ]));
     for value in [*flex_grow, *flex_shrink, *column_gap, *row_gap] {
         layout.number(value);
@@ -350,14 +355,13 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     ] {
         layout.dimension(*dimension);
     }
-    for edges in [margin, padding, border_width] {
-        let Edges {
-            top,
-            right,
-            bottom,
-            left,
-        } = *edges;
-        for value in [top, right, bottom, left] {
+    for edges in [inset, margin] {
+        for value in sides(*edges) {
+            layout.dimension(value);
+        }
+    }
+    for edges in [padding, border_width] {
+        for value in sides(*edges) {
             layout.number(value);
         }
     }
@@ -367,7 +371,9 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         background.is_some().into(),
         border_color.is_some().into(),
         pointer_events.map_or(0, pointer_events_bits),
+        z_index.is_some().into(),
     ]));
+    paint.push(z_index.unwrap_or(0).cast_unsigned().into());
     paint.color(background.unwrap_or(Color::TRANSPARENT));
     paint.color(border_color.unwrap_or(Color::TRANSPARENT));
     let RoundedRectRadii {
@@ -380,6 +386,16 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         paint.number(radius);
     }
     (LayoutKey(layout.finish()), PaintKey(paint.finish()))
+}
+
+fn sides<T>(edges: Edges<T>) -> [T; 4] {
+    let Edges {
+        top,
+        right,
+        bottom,
+        left,
+    } = edges;
+    [top, right, bottom, left]
 }
 
 /// A key being written.
@@ -438,6 +454,15 @@ fn display_bits(value: Display) -> u64 {
         Display::Block => 1,
         Display::Flex => 2,
         Display::None => 3,
+    }
+}
+
+fn position_bits(value: Position) -> u64 {
+    match value {
+        Position::Static => 1,
+        Position::Relative => 2,
+        Position::Absolute => 3,
+        Position::Fixed => 4,
     }
 }
 
@@ -555,10 +580,14 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 7] = [
+        let changes: [fn(&mut BoxStyle); 11] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
-            |s| s.margin.left = 2.0,
+            |s| s.margin.left = Dimension::Px(2.0),
+            |s| s.margin.left = Dimension::Auto,
+            |s| s.inset.left = Dimension::Px(2.0),
+            |s| s.position = Position::Fixed,
+            |s| s.z_index = Some(0),
             |s| s.align_self = Some(Align::Center),
             |s| s.pointer_events = Some(PointerEvents::None),
             |s| s.border_radius.bottom_left = 4.0,

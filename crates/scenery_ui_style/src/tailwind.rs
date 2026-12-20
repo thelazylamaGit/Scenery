@@ -4,7 +4,9 @@ use super::property::Styled;
 use super::value::{
     ColorValue, FontVariantNumeric, IntoValue, Length, pct, rem,
 };
-use super::{Align, Display, FlexDirection, Justify, WhiteSpace};
+use super::{
+    Align, Display, FlexDirection, Justify, Position, WhiteSpace,
+};
 
 /// `steps` of Tailwind's spacing scale, a quarter of a `rem` (4 px) each.
 fn step(steps: impl Into<f64>) -> Length {
@@ -55,6 +57,21 @@ pub trait Tailwind: Styled {
     /// `justify-content: space-between`.
     fn justify_between(self) -> Self {
         self.justify_content(Justify::SpaceBetween)
+    }
+
+    /// `position: relative`.
+    fn relative(self) -> Self {
+        self.position(Position::Relative)
+    }
+
+    /// `position: absolute`.
+    fn absolute(self) -> Self {
+        self.position(Position::Absolute)
+    }
+
+    /// `position: fixed`.
+    fn fixed(self) -> Self {
+        self.position(Position::Fixed)
     }
 
     /// `padding`, in steps.

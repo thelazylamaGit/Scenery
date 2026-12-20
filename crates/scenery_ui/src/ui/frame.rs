@@ -10,12 +10,12 @@ use super::cascade::Matched;
 use super::restyle::Parent;
 use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
-use crate::node::{Kind, NodeId};
+use crate::node::{Kind, Node, NodeId};
 use crate::paint::{
     Place, SurfaceSlot, push_clip, record_box, replay_at,
     snapped_rect,
 };
-use crate::style::{Display, Overflow};
+use crate::style::{BoxStyle, Display, Overflow, Position};
 use crate::widget::PaintCx;
 
 /// The passes' working lists, kept for their allocations.
@@ -151,6 +151,7 @@ impl Ui {
                     .then_some(Dirty {
                         id,
                         restyled: flags.contains(Flags::STYLE),
+                        changed: flags.contains(Flags::LAYOUT),
                     })
             },
         ));
@@ -235,11 +236,33 @@ impl Ui {
                 changed = true;
             }
         }
+        for &(id, flags) in &dirty {
+            if flags.contains(Flags::PAINT_BELOW) {
+                self.damage_all_in(id, &mut work.stack);
+                changed = true;
+            }
+        }
         std::mem::swap(&mut work.dirty, &mut dirty);
         self.rebound(work);
         if changed {
             self.places_changed =
                 self.places_changed.wrapping_add(1).max(1);
+        }
+    }
+
+    /// Damages where `id` and all in it draw. Those that also moved have
+    /// damaged where they were.
+    fn damage_all_in(&mut self, id: NodeId, stack: &mut Vec<NodeId>) {
+        stack.clear();
+        stack.push(id);
+        while let Some(id) = stack.pop() {
+            let place = &self.places[id.slot()];
+            if place.draws {
+                self.windows[place.window as usize]
+                    .damage
+                    .add(place.area());
+            }
+            stack.extend(self.children(id));
         }
     }
 
@@ -519,11 +542,52 @@ impl Ui {
         if clip {
             push_clip(style, place.rect, scale, sink);
         }
-        for child in self.children(id) {
-            self.paint_node(child, scale, sink, surface);
+        match self.layered_children(id, node) {
+            None => {
+                for child in self.children(id) {
+                    self.paint_node(child, scale, sink, surface);
+                }
+            }
+            Some(children) => {
+                for child in children {
+                    self.paint_node(child, scale, sink, surface);
+                }
+            }
         }
         if clip {
             sink.pop_clip();
         }
+    }
+
+    /// The children of `id`, which is `node`, in the order they are painted, if that may not be
+    /// their order in the tree.
+    ///
+    /// CSS's order, but among siblings only, as if every node made a
+    /// stacking context: those with a negative `z-index`, those in the
+    /// flow, then those positioned, by `z-index`.
+    pub(super) fn layered_children(
+        &self,
+        id: NodeId,
+        node: &Node,
+    ) -> Option<Vec<NodeId>> {
+        if !node.flags().contains(Flags::LAYERED) {
+            return None;
+        }
+        let style =
+            |id: NodeId| self.store.get(self.styles[id.slot()]);
+        let in_flex = style(id).display == Display::Flex;
+        let mut children: Vec<_> = self.children(id).collect();
+        children.sort_by_key(|&child| {
+            let BoxStyle {
+                position, z_index, ..
+            } = *style(child);
+            let positioned = position != Position::Static;
+            let levelled = in_flex && z_index.is_some();
+            match positioned || levelled {
+                true => (z_index.unwrap_or(0), true),
+                false => (0, false),
+            }
+        });
+        Some(children)
     }
 }
