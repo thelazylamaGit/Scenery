@@ -493,19 +493,81 @@ for the atlas.
 
 ### Reactivity
 
-Behind the `reactive` feature, wrapping `reactive_graph` (Leptos's
-engine) with zgui's rules: one UI thread runs effects, every effect and
-signal has an owner disposed with its node, and effects run only at the
-frame's flush.
+Designed 2026-12-21 for step 5; not built yet. Behind the `reactive`
+feature, wrapping `reactive_graph` (the engine under Leptos and zgui) with
+zgui's rules: one UI thread runs effects, every effect and signal has an
+owner disposed with its node, and effects run only at the frame's flush, so
+a signal set ten times updates a node once.
 
-- **Closure properties:** any property takes a value or a closure:
-  `.text(move || clock.timecode())`. The closure becomes an effect that
-  sets that node's field and marks its dirty bit: no diffing, no rebuild.
-- **Control flow:** `show(cond, ..)` and keyed `each(items, key, ..)`
-  insert and remove nodes as their signals change.
-- **Two-way binding:** widgets take signals: `slider(volume)`.
-- **Without the feature:** a `NodeId` handle and `ui.set(..)` methods do
-  the same by hand.
+**Wherever something can change, it takes a value or a closure that returns
+one.** A value costs nothing extra. A closure updates its own node, with no
+diffing and no rebuild:
+
+```rust
+fn todo_row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
+    div()
+        .class(styles::ROW)
+        .class_if(move || todo.done.get(), styles::DONE)
+        .child(
+            button(move || if todo.done.get() { "Undo" } else { "Done" })
+                .on_click(move |_| todo.done.update(|done| *done = !*done)),
+        )
+        .child(text(todo.title).class(styles::TITLE))
+        .child(button("Delete").on_click(move |_| {
+            todos.update(|all| all.retain(|t| t.id != todo.id));
+        }))
+}
+```
+
+- **A component is a function that runs once.** Only its closures run again.
+- **Signals** are `RwSignal::new(0)`, the name Leptos, Floem and zgui share,
+  and `Memo` and `Effect`. Ours hide where values are stored, which zgui's
+  callers write out (`RwSignal<f64, LocalStorage>`, `new_local`).
+- **Text** is a closure as a child, or `text(move || ..)`.
+- **Each style property takes its own closure:**
+  `.width(move || pct(progress.get()))`. Not one closure for a whole style,
+  which would work out everything in it whenever anything it read changed,
+  and make a new `Style` each time. A `Style` is data, shared by many nodes,
+  so there a closure is an error that says to set it on the node. The
+  methods stay one set, in the property table: what they take is marked as
+  fixed or following, as zgui's `IntoReactiveValue` does, and only builders
+  of nodes take what follows (a prototype compiles, shorthands included). In
+  a state, set a variable from a closure and use that.
+- **`class_if(condition, class)`,** for what switches together, so the look
+  stays in the stylesheet. Conditions come first, as in `show`.
+- **`show(condition, what)`,** with `.fallback(..)`, has nodes in the tree
+  only while the condition holds. What was made in them goes with them.
+- **`each(items, key, row)`** adds, moves and removes only the rows that
+  changed. Neither makes a box of its own.
+- **Without the feature,** a `NodeId` and the `Ui`'s methods do the same by
+  hand.
+
+**A closure on a node is a `Binding`,** zgui's `Sink` (`scenery_render` has
+that name): a closure, the sources it read, and whether it is queued, where
+an effect also has a task, a channel and an owner. It creates nothing in the
+graph, as nothing is cleaned up between its runs. Bindings and effects share
+one queue, run at the flush with the `Ui` in hand, so no executor is needed
+until something is asynchronous. zgui's `Selector` comes too: selecting
+another row of a long list runs two closures, not all of them.
+
+#### Only what changed is worked out
+
+When `progress` changes in the example above:
+
+1. The closure runs. If the value is what it was, nothing else happens.
+2. The value takes the old one's place in the node's declarations, without
+   a new `Style`.
+3. Only that property is resolved again. Today a change to any of a node's
+   properties resolves them all, copying what didn't change along with it.
+
+For the third, the declarations of that property alone are applied over the
+style the node has, in the cascade's order, so a class or state that
+overrides it still does. Some properties reach others, and resolve the whole
+node: `font-size` (for `em`), `color` (for `currentcolor`, borders and
+outlines) and variables. So do a change of class or state, where any
+property may differ. Interning the result still hashes all of it. It is
+kept if callgrind shows a saving, and then transitions
+([below](#animation)) use it for each step.
 
 ### Animation
 
@@ -719,7 +781,7 @@ of splitting the work.
 ## API
 
 Proposed, to show the shape; not final. Builder methods take values or
-closures (`IntoProp`).
+closures ([Reactivity](#reactivity)).
 
 A component is a function:
 
@@ -776,7 +838,7 @@ written before [the top layer](#the-top-layer)'s design; step 8 settles the
 call, which then takes its place from CSS rather than from an argument:
 
 ```rust
-let open = signal(false);
+let open = RwSignal::new(false);
 icon_button(icons::SPEAKER)
     .label("Volume")
     .on_click(move |_| open.update(|o| *o = !*o))
@@ -961,12 +1023,17 @@ is measured (below) before the next.
   editor's palettes),
   text inheritance; stylesheets through `cssparser` and `include_css!`;
   the `hot-reload` feature.
-- [ ] 5. **Reactivity and standalone apps** (800–1,300): the `reactive`
-  wrapper, closure properties, `show`, `each`, owners disposed with
-  nodes; a crate that opens a window on a `Ui` alone, sharing the
-  player's window and presenters ([above](#standing-alone)); a to-do list
-  on it, whose items are ticked, deleted and filtered (typing new ones
-  waits for `text-input`).
+- [ ] 5. **Reactivity and standalone apps** (1,200–1,900), in this order,
+  each committed and measured on its own:
+  1. resolving [only the property that changed](#only-what-changed-is-worked-out);
+  2. signals, memos, effects and bindings, with owners disposed with their
+     nodes; closures for text, properties, `class_if` and `set_disabled`;
+  3. `show`, `each` and `Selector`;
+  4. a crate that opens a window on a `Ui` alone, sharing the player's
+     window and presenters ([above](#standing-alone)), showing its nodes'
+     cursors and reloading stylesheets in development;
+  5. a to-do list on it, whose items are ticked, deleted and filtered
+     (typing new ones waits for `text-input`).
 - [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
   projection, `accesskit_winit` in the player.
 - [ ] 7. **Transitions** (600–900): [`transition`, `@starting-style` and
