@@ -859,9 +859,26 @@ the player, `Movie`, became `Surface`, a box its host paints into.
   kept, such as a movie or a game's view. `scenery_motiongfx` scenes draw
   through the same `Sink`, so any of the three shows one.
 - **Windows:** `scenery_ui` opens none, so it can live inside any event
-  loop. The player's winit and presenter code moves to a crate of its own
-  in step 5, which opens a window on a `Ui`; the player then becomes an
-  app on it.
+  loop: a host gives it `ui-events` input and a `Sink` to paint into, and
+  asks whether it needs a frame. It depends on neither winit nor wgpu,
+  and must not come to.
+- **Hosts:** about 1,000 of the player's 3,000 lines have nothing to do
+  with movies, and every app would need them. Step 5 moves them into two
+  crates (names to settle), so winit stays at the edge (decided
+  2026-12-21):
+  - *Presenters:* surfaces, the device, the pipeline cache and the choice
+    of backend. They take anything with a window handle
+    (`raw-window-handle`, which wgpu and softbuffer ask for) and its size
+    in pixels, not a winit window.
+  - *The winit host:* the event loop, opening, resizing and suspending,
+    pacing, cursors, and winit's events turned into `ui-events`. It opens
+    a window on a `Ui`.
+
+  The player becomes an app on the host, keeping playback, sound, capture
+  and how a movie paints. A browser or an embedded device gets a small
+  host of its own beside the winit one, or calls `Ui` from its own loop.
+  There is no platform trait to implement until a second host shows what
+  one would need.
 - **What it costs when unused:** features for what is heavy to build
   ([above](#crates-and-features)), and nothing at run time for what isn't
   used. Accessibility is a feature, on by default, and AccessKit asks for
@@ -1029,9 +1046,9 @@ is measured (below) before the next.
   2. signals, memos, effects and bindings, with owners disposed with their
      nodes; closures for text, properties, `class_if` and `set_disabled`;
   3. `show`, `each` and `Selector`;
-  4. a crate that opens a window on a `Ui` alone, sharing the player's
-     window and presenters ([above](#standing-alone)), showing its nodes'
-     cursors and reloading stylesheets in development;
+  4. the presenters and the winit host, each a crate, taken out of the
+     player ([above](#standing-alone)), which becomes an app on them;
+     showing nodes' cursors and reloading stylesheets in development;
   5. a to-do list on it, whose items are ticked, deleted and filtered
      (typing new ones waits for `text-input`).
 - [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
