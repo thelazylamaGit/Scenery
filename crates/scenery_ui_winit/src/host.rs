@@ -112,8 +112,8 @@ impl<A: App> Host<A> {
         }
     }
 
-    /// Opens the window, or reuses the one kept while suspended, and
-    /// connects the presenter to it.
+    /// Opens the window, or reuses the one kept while suspended, connects
+    /// the presenter to it and shows it with its first frame.
     fn open(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -134,14 +134,19 @@ impl<A: App> Host<A> {
                     .with_min_inner_size(LogicalSize::new(
                         min.width, min.height,
                     ))
-                    .with_title(&self.options.title);
+                    .with_title(&self.options.title)
+                    // Until its first frame is drawn: opening the GPU
+                    // takes long enough to see a blank window.
+                    .with_visible(false);
                 Arc::new(event_loop.create_window(attributes)?)
             }
         };
         self.presenter.open(window.clone())?;
-        let scale = window.scale_factor();
-        self.window = WindowState::Active(window);
-        self.resized(scale);
+        self.window = WindowState::Active(window.clone());
+        self.resized(window.scale_factor());
+        // Drawn here, as a hidden window isn't asked to redraw itself.
+        self.render()?;
+        window.set_visible(true);
         self.request_redraw();
         Ok(())
     }
