@@ -40,15 +40,15 @@ use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
     FlexWrap, Justify, Overflow,
 };
-use crate::style_store::{StyleId, StyleStore};
+use crate::style_store::{LayoutId, StyleId, StyleStore};
 use crate::text::{TextData, Width};
 use crate::widget::{Available, MeasureCx, Space, Widget};
 
 /// What layout keeps for each node.
 pub(crate) struct LaidOut {
-    /// The style layout reads: the node's own, or for a window's root,
-    /// one that fills the window. Held for as long as it's here.
-    style: StyleId,
+    /// What layout reads of its style: the node's own, or for a window's
+    /// root, one that fills the window. Held for as long as it's here.
+    style: LayoutId,
     cache: NodeCache,
     /// cephal's scheduling flags.
     flags: u8,
@@ -90,7 +90,7 @@ pub(crate) struct Dirty {
 impl LayoutState {
     /// A fresh entry for the node just made in `slot`, styled `style`,
     /// which the entry holds.
-    pub(crate) fn reset(&mut self, slot: usize, style: StyleId) {
+    pub(crate) fn reset(&mut self, slot: usize, style: LayoutId) {
         let entry = LaidOut {
             style,
             cache: NodeCache::default(),
@@ -116,7 +116,7 @@ impl LayoutState {
         slot: usize,
         store: &mut StyleStore,
     ) {
-        store.release(self.entries[slot].style);
+        store.release_layout(self.entries[slot].style);
     }
 
     /// The layout of the node in `slot`.
@@ -167,26 +167,21 @@ impl LayoutState {
                 {
                     // A root fills its window whatever its style says.
                     Some(&(_, size)) => {
-                        tree.store.intern(&BoxStyle {
+                        tree.store.intern_layout(&BoxStyle {
                             width: Dimension::Px(size.width),
                             height: Dimension::Px(size.height),
                             margin: Edges::ZERO,
                             ..tree.store.get(own).clone()
                         })
                     }
-                    None => {
-                        tree.store.hold(own);
-                        own
-                    }
+                    None => tree.store.hold_layout_of(own),
                 };
                 let before = std::mem::replace(
                     &mut tree.entries[slot].style,
                     style,
                 );
-                let relayout = tree.store.engine(before)
-                    != tree.store.engine(style);
-                tree.store.release(before);
-                if relayout {
+                tree.store.release_layout(before);
+                if before != style {
                     // As cephal's own tree does for an edit it can't
                     // narrow down: the node, and the container placing
                     // it.

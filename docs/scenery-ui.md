@@ -939,9 +939,11 @@ Step 4's first part, the style pass (2026-12-20), in the same cases:
 | The pointer moving to the node beside it, and a frame | 11,749 | 11,870 |
 
 Assembling didn't change: until now its case also counted dropping the
-whole `Ui`. A swatch's colour now goes through a declaration, and still
-makes a whole new entry, layout included; storing layout apart from paint
-is to bring it back down.
+whole `Ui`. A swatch's colour now goes through a declaration. Storing
+layout apart from paint then took it to 19,974 and building to
+31,438,141, with the rest within about 1%. That is less than hoped: most
+of a small change is walking past the 100 rows beside it, not making its
+style.
 
 Interning makes a resize 27% cheaper: the roots' styles, and every style
 with no percentage, carry cephal's `StylePlan`, so their lengths resolve
@@ -1050,8 +1052,8 @@ frames.
 ### Step 4 so far
 
 Built 2026-12-20: the property table, `Style` and its builder methods,
-states, inheritance and variables. Still to come: layout stored apart
-from paint, stylesheets (classes, [selectors](#selectors), `@media`,
+states, inheritance and variables, and layout stored apart from paint.
+Still to come: stylesheets (classes, [selectors](#selectors), `@media`,
 `include_css!`, hot reload), and the properties that need new painting or
 layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
 `cursor`, `text-overflow`).
@@ -1063,6 +1065,9 @@ layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
 - **A style is a list of declarations,** each with the states it needs,
   those needing more later. So `.hover(..)` beats the base in whatever
   order they were written, as `:hover` does in CSS.
+- **Storage** (`style_store.rs`): a style's entry holds an entry for what
+  layout reads of it, which styles that differ only in paint share. Layout
+  sees that nothing changed for it by comparing two IDs.
 - **The style pass** (`ui/restyle.rs`) is the walk that gathers dirty
   nodes: it resolves those marked, parents first, and walks on into a
   subtree only while what it passes on changes. A node that overrides

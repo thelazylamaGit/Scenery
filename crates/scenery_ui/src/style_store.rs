@@ -1,8 +1,12 @@
-//! Box styles interned: each distinct style is stored once, with what
-//! layout derives from it, and nodes refer to it by a [`StyleId`]. A UI
-//! has many nodes and few distinct styles, so this keeps a node's style
-//! to four bytes and converts each style to cephal's form once, as
-//! zgui's layout store does (`zgui-layout`'s `tree/store`).
+//! Box styles interned: each distinct style is stored once, and nodes
+//! refer to it by a [`StyleId`]. A UI has many nodes and few distinct
+//! styles, so this keeps a node's style to four bytes.
+//!
+//! What layout reads of a style is interned apart, by a [`LayoutId`],
+//! with what layout derives from it once, as zgui's layout store does
+//! (`zgui-layout`'s `tree/store`). Styles that differ only in paint share
+//! it: a new colour derives nothing again, and layout sees that nothing
+//! changed by comparing IDs.
 
 use cephal::compute::plan::StylePlan;
 use cephal::tree::NodeKind;
@@ -21,12 +25,119 @@ use crate::style::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct StyleId(u32);
 
-/// One distinct style, and what layout derives from it once.
-struct Entry {
-    style: BoxStyle,
-    key: Key,
+/// What layout reads of some interned styles: equal IDs lay out alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct LayoutId(u32);
+
+/// Distinct values, each stored once, counted by who holds it and dropped
+/// when no one does.
+struct Table<K, V> {
+    entries: Vec<Option<Entry<K, V>>>,
+    /// Vacant entries, to fill before growing.
+    free: Vec<u32>,
+    /// Each live entry's index, found by its hash.
+    index: HashTable<u32>,
+}
+
+struct Entry<K, V> {
+    key: K,
     /// `key`'s hash, kept so the table never works it out again.
     hash: u64,
+    value: V,
+    holders: u32,
+}
+
+impl<K: PartialEq, V> Table<K, V> {
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            free: Vec::new(),
+            index: HashTable::new(),
+        }
+    }
+
+    /// The live entry for `key`, held once more.
+    fn find(&mut self, key: &K, hash: u64) -> Option<u32> {
+        let entries = &self.entries;
+        let at = *self.index.find(hash, |&at| {
+            entries[at as usize]
+                .as_ref()
+                .is_some_and(|e| e.key == *key)
+        })?;
+        self.hold(at);
+        Some(at)
+    }
+
+    /// A new entry, held once.
+    fn insert(&mut self, key: K, hash: u64, value: V) -> u32 {
+        let entry = Some(Entry {
+            key,
+            hash,
+            value,
+            holders: 1,
+        });
+        let at = match self.free.pop() {
+            Some(at) => {
+                self.entries[at as usize] = entry;
+                at
+            }
+            None => {
+                self.entries.push(entry);
+                u32::try_from(self.entries.len() - 1)
+                    .expect("fewer than 2^32 distinct styles")
+            }
+        };
+        let entries = &self.entries;
+        self.index.insert_unique(hash, at, |&at| {
+            entries[at as usize].as_ref().map_or(0, |e| e.hash)
+        });
+        at
+    }
+
+    fn get(&self, at: u32) -> &V {
+        &self.entries[at as usize]
+            .as_ref()
+            .expect("a held style is live")
+            .value
+    }
+
+    fn hold(&mut self, at: u32) {
+        self.entry_mut(at).holders += 1;
+    }
+
+    /// Lets go of an entry once. Returns its value if that was the last.
+    fn release(&mut self, at: u32) -> Option<V> {
+        let entry = self.entry_mut(at);
+        entry.holders -= 1;
+        if entry.holders > 0 {
+            return None;
+        }
+        let entry = self.entries[at as usize]
+            .take()
+            .expect("checked live above");
+        self.index
+            .find_entry(entry.hash, |&other| other == at)
+            .expect("a live entry is indexed")
+            .remove();
+        self.free.push(at);
+        Some(entry.value)
+    }
+
+    fn entry_mut(&mut self, at: u32) -> &mut Entry<K, V> {
+        self.entries[at as usize]
+            .as_mut()
+            .expect("a held style is live")
+    }
+}
+
+/// One distinct style. Holds what layout reads of it.
+struct Styled {
+    style: BoxStyle,
+    layout: LayoutId,
+}
+
+/// What layout reads of a style, and derives from it once.
+struct Laid {
     /// The style as cephal reads it.
     engine: Style,
     /// What cephal derives from `engine` for each question.
@@ -35,26 +146,20 @@ struct Entry {
     plan: Option<StylePlan>,
     /// The algorithm a container with this style runs.
     container: NodeKind,
-    /// How many nodes hold it.
-    holders: u32,
 }
 
 /// Every style a live node holds, each once.
 pub(crate) struct StyleStore {
-    entries: Vec<Option<Entry>>,
-    /// Vacant entries, to fill before growing.
-    free: Vec<u32>,
-    /// Each live entry's index, found by its hash.
-    index: HashTable<u32>,
+    styles: Table<(LayoutId, PaintKey), Styled>,
+    layouts: Table<LayoutKey, Laid>,
     initial: StyleId,
 }
 
 impl StyleStore {
     pub(crate) fn new() -> Self {
         let mut store = Self {
-            entries: Vec::new(),
-            free: Vec::new(),
-            index: HashTable::new(),
+            styles: Table::new(),
+            layouts: Table::new(),
             initial: StyleId(0),
         };
         // Held by the store itself, so it is never freed: most nodes
@@ -71,229 +176,234 @@ impl StyleStore {
 
     /// The entry for `style`, made if it's new, held once more.
     pub(crate) fn intern(&mut self, style: &BoxStyle) -> StyleId {
-        let key = Key::of(style);
-        let hash = key.hash();
-        let entries = &self.entries;
-        let live = |at: &u32| entries[*at as usize].as_ref();
-        if let Some(&at) = self
-            .index
-            .find(hash, |at| live(at).is_some_and(|e| e.key == key))
-        {
-            let id = StyleId(at);
-            self.hold(id);
-            return id;
+        let (layout, paint) = keys(style);
+        let layout = self.intern_key(layout, style);
+        let hash = fold(u64::from(layout.0), &paint.0);
+        let key = (layout, paint);
+        if let Some(at) = self.styles.find(&key, hash) {
+            // It holds the layout already.
+            self.release_layout(layout);
+            return StyleId(at);
+        }
+        let style = Styled {
+            style: style.clone(),
+            layout,
+        };
+        StyleId(self.styles.insert(key, hash, style))
+    }
+
+    /// What layout reads of `style`, held once more, without keeping the
+    /// rest of it.
+    pub(crate) fn intern_layout(
+        &mut self,
+        style: &BoxStyle,
+    ) -> LayoutId {
+        self.intern_key(keys(style).0, style)
+    }
+
+    fn intern_key(
+        &mut self,
+        key: LayoutKey,
+        style: &BoxStyle,
+    ) -> LayoutId {
+        let hash = fold(0, &key.0);
+        if let Some(at) = self.layouts.find(&key, hash) {
+            return LayoutId(at);
         }
         let engine = engine_style(style);
-        let entry = Entry {
-            style: style.clone(),
-            key,
-            hash,
+        let laid = Laid {
             dependency: engine.parent_size_dependency(),
             plan: StylePlan::from_style(&engine),
             container: NodeKind::of_container(&engine),
             engine,
-            holders: 1,
         };
-        let at = match self.free.pop() {
-            Some(at) => {
-                self.entries[at as usize] = Some(entry);
-                at
-            }
-            None => {
-                self.entries.push(Some(entry));
-                u32::try_from(self.entries.len() - 1)
-                    .expect("fewer than 2^32 distinct styles")
-            }
-        };
-        let entries = &self.entries;
-        self.index.insert_unique(hash, at, |at| {
-            entries[*at as usize].as_ref().map_or(0, |e| e.hash)
-        });
-        StyleId(at)
+        LayoutId(self.layouts.insert(key, hash, laid))
     }
 
     /// Holds `id` once more.
     pub(crate) fn hold(&mut self, id: StyleId) {
-        self.entry_mut(id).holders += 1;
+        self.styles.hold(id.0);
     }
 
     /// Lets go of `id` once; the last holder frees it.
     pub(crate) fn release(&mut self, id: StyleId) {
-        let entry = self.entry_mut(id);
-        entry.holders -= 1;
-        if entry.holders == 0 {
-            let entry = self.entries[id.0 as usize]
-                .take()
-                .expect("checked live above");
-            self.index
-                .find_entry(entry.hash, |&at| at == id.0)
-                .expect("a live entry is indexed")
-                .remove();
-            self.free.push(id.0);
+        if let Some(style) = self.styles.release(id.0) {
+            self.release_layout(style.layout);
         }
     }
 
-    fn entry(&self, id: StyleId) -> &Entry {
-        self.entries[id.0 as usize]
-            .as_ref()
-            .expect("a held style is live")
+    /// What layout reads of `id`, held once more.
+    pub(crate) fn hold_layout_of(&mut self, id: StyleId) -> LayoutId {
+        let layout = self.styles.get(id.0).layout;
+        self.layouts.hold(layout.0);
+        layout
     }
 
-    fn entry_mut(&mut self, id: StyleId) -> &mut Entry {
-        self.entries[id.0 as usize]
-            .as_mut()
-            .expect("a held style is live")
+    /// Lets go of `id` once; the last holder frees it.
+    pub(crate) fn release_layout(&mut self, id: LayoutId) {
+        self.layouts.release(id.0);
     }
 
     pub(crate) fn get(&self, id: StyleId) -> &BoxStyle {
-        &self.entry(id).style
+        &self.styles.get(id.0).style
     }
 
-    pub(crate) fn engine(&self, id: StyleId) -> &Style {
-        &self.entry(id).engine
+    pub(crate) fn engine(&self, id: LayoutId) -> &Style {
+        &self.layouts.get(id.0).engine
     }
 
-    pub(crate) fn dependency(&self, id: StyleId) -> CSize<bool> {
-        self.entry(id).dependency
+    pub(crate) fn dependency(&self, id: LayoutId) -> CSize<bool> {
+        self.layouts.get(id.0).dependency
     }
 
-    pub(crate) fn plan(&self, id: StyleId) -> Option<&StylePlan> {
-        self.entry(id).plan.as_ref()
+    pub(crate) fn plan(&self, id: LayoutId) -> Option<&StylePlan> {
+        self.layouts.get(id.0).plan.as_ref()
     }
 
-    pub(crate) fn container(&self, id: StyleId) -> NodeKind {
-        self.entry(id).container
+    pub(crate) fn container(&self, id: LayoutId) -> NodeKind {
+        self.layouts.get(id.0).container
     }
 
-    /// How many distinct styles are held.
+    /// How many distinct styles are held, and distinct layouts.
     #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.index.len()
+    pub(crate) fn len(&self) -> (usize, usize) {
+        (self.styles.index.len(), self.layouts.index.len())
     }
 }
 
-/// A style's identity: every field as bits, with `-0.0` as `0.0`, so
-/// equal keys are equal styles and hash alike.
+/// What layout reads of a style, as bits, with `-0.0` as `0.0`, so equal
+/// keys are equal styles and hash alike. Its enums are packed in one
+/// word, then 4 numbers, 7 dimensions of 2 and 3 edges of 4.
 #[derive(PartialEq, Eq)]
-struct Key([u64; Key::LEN]);
+struct LayoutKey([u64; 1 + 4 + 7 * 2 + 3 * 4]);
 
-impl Key {
-    /// The words a style takes: its enums packed in one, then 4 numbers,
-    /// 7 dimensions of 2, 3 edges of 4, 2 colours of 2 and 4 radii.
-    const LEN: usize = 1 + 4 + 7 * 2 + 3 * 4 + 2 * 2 + 4;
+/// The rest of a style, as bits: its enums packed in one word, then 2
+/// colours of 2 and 4 radii.
+#[derive(PartialEq, Eq)]
+struct PaintKey([u64; 1 + 2 * 2 + 4]);
 
-    /// A multiply-rotate hash, as rustc's `FxHasher`: the words are
-    /// already well spread bits, and the table needs speed, not
-    /// resistance to chosen keys.
-    fn hash(&self) -> u64 {
-        const SEED: u64 = 0xf135_7aea_2e62_a9c5;
-        self.0.iter().fold(0, |hash: u64, &word| {
-            (hash ^ word).wrapping_mul(SEED).rotate_left(26)
-        })
+/// A multiply-rotate hash, as rustc's `FxHasher`: the words are already
+/// well spread bits, and the table needs speed, not resistance to chosen
+/// keys.
+fn fold(start: u64, words: &[u64]) -> u64 {
+    const SEED: u64 = 0xf135_7aea_2e62_a9c5;
+    words.iter().fold(start, |hash: u64, &word| {
+        (hash ^ word).wrapping_mul(SEED).rotate_left(26)
+    })
+}
+
+/// Four bits each: none has more than 15 values.
+fn pack(enums: &[u64]) -> u64 {
+    enums
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (at, &v)| bits | v << (at * 4))
+}
+
+/// `style`'s identity, in two parts.
+fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
+    // Every field by name, so a field added to `BoxStyle` can't be
+    // left out of its identity.
+    let BoxStyle {
+        display,
+        flex_direction,
+        flex_wrap,
+        align_items,
+        align_self,
+        justify_content,
+        flex_grow,
+        flex_shrink,
+        flex_basis,
+        width,
+        height,
+        min_width,
+        min_height,
+        max_width,
+        max_height,
+        margin,
+        padding,
+        border_width,
+        column_gap,
+        row_gap,
+        overflow,
+        pointer_events,
+        background,
+        border_color,
+        border_radius,
+    } = style;
+    let mut layout = Words::new();
+    layout.push(pack(&[
+        display_bits(*display),
+        direction_bits(*flex_direction),
+        wrap_bits(*flex_wrap),
+        align_items.map_or(0, align_bits),
+        align_self.map_or(0, align_bits),
+        justify_content.map_or(0, justify_bits),
+        overflow_bits(*overflow),
+    ]));
+    for value in [*flex_grow, *flex_shrink, *column_gap, *row_gap] {
+        layout.number(value);
+    }
+    for dimension in [
+        flex_basis, width, height, min_width, min_height, max_width,
+        max_height,
+    ] {
+        layout.dimension(*dimension);
+    }
+    for edges in [margin, padding, border_width] {
+        let Edges {
+            top,
+            right,
+            bottom,
+            left,
+        } = *edges;
+        for value in [top, right, bottom, left] {
+            layout.number(value);
+        }
     }
 
-    fn of(style: &BoxStyle) -> Self {
-        // Every field by name, so a field added to `BoxStyle` can't be
-        // left out of its identity.
-        let BoxStyle {
-            display,
-            flex_direction,
-            flex_wrap,
-            align_items,
-            align_self,
-            justify_content,
-            flex_grow,
-            flex_shrink,
-            flex_basis,
-            width,
-            height,
-            min_width,
-            min_height,
-            max_width,
-            max_height,
-            margin,
-            padding,
-            border_width,
-            column_gap,
-            row_gap,
-            overflow,
-            pointer_events,
-            background,
-            border_color,
-            border_radius,
-        } = style;
-        let mut out = Words {
-            words: [0; Self::LEN],
-            at: 0,
-        };
-        // Four bits each: none has more than 15 values.
-        let enums = [
-            display_bits(*display),
-            direction_bits(*flex_direction),
-            wrap_bits(*flex_wrap),
-            align_items.map_or(0, align_bits),
-            align_self.map_or(0, align_bits),
-            justify_content.map_or(0, justify_bits),
-            overflow_bits(*overflow),
-            u64::from(background.is_some())
-                | (u64::from(border_color.is_some()) << 1),
-            pointer_events.map_or(0, pointer_events_bits),
-        ];
-        out.push(
-            enums
-                .iter()
-                .enumerate()
-                .fold(0, |bits, (at, &v)| bits | v << (at * 4)),
-        );
-        for value in [*flex_grow, *flex_shrink, *column_gap, *row_gap]
-        {
-            out.number(value);
-        }
-        for dimension in [
-            flex_basis, width, height, min_width, min_height,
-            max_width, max_height,
-        ] {
-            out.dimension(*dimension);
-        }
-        for edges in [margin, padding, border_width] {
-            let Edges {
-                top,
-                right,
-                bottom,
-                left,
-            } = *edges;
-            for value in [top, right, bottom, left] {
-                out.number(value);
-            }
-        }
-        out.color(background.unwrap_or(Color::TRANSPARENT));
-        out.color(border_color.unwrap_or(Color::TRANSPARENT));
-        let RoundedRectRadii {
-            top_left,
-            top_right,
-            bottom_right,
-            bottom_left,
-        } = *border_radius;
-        for radius in [top_left, top_right, bottom_right, bottom_left]
-        {
-            out.number(radius);
-        }
-        debug_assert_eq!(
-            out.at,
-            Self::LEN,
-            "Key::LEN counts every word"
-        );
-        Self(out.words)
+    let mut paint = Words::new();
+    paint.push(pack(&[
+        background.is_some().into(),
+        border_color.is_some().into(),
+        pointer_events.map_or(0, pointer_events_bits),
+    ]));
+    paint.color(background.unwrap_or(Color::TRANSPARENT));
+    paint.color(border_color.unwrap_or(Color::TRANSPARENT));
+    let RoundedRectRadii {
+        top_left,
+        top_right,
+        bottom_right,
+        bottom_left,
+    } = *border_radius;
+    for radius in [top_left, top_right, bottom_right, bottom_left] {
+        paint.number(radius);
     }
+    (LayoutKey(layout.finish()), PaintKey(paint.finish()))
 }
 
 /// A key being written.
-struct Words {
-    words: [u64; Key::LEN],
+struct Words<const LEN: usize> {
+    words: [u64; LEN],
     at: usize,
 }
 
-impl Words {
+impl<const LEN: usize> Words<LEN> {
+    fn new() -> Self {
+        Self {
+            words: [0; LEN],
+            at: 0,
+        }
+    }
+
+    fn finish(self) -> [u64; LEN] {
+        debug_assert_eq!(
+            self.at, LEN,
+            "a key's length counts every word"
+        );
+        self.words
+    }
+
     fn push(&mut self, word: u64) {
         self.words[self.at] = word;
         self.at += 1;
@@ -399,17 +509,41 @@ mod tests {
         let a = store.intern(&red());
         let b = store.intern(&red());
         assert_eq!(a, b);
-        assert_eq!(store.len(), 2, "the initial style and red");
+        assert_eq!(
+            store.len(),
+            (2, 1),
+            "red lays out as the initial style does"
+        );
         store.release(a);
-        assert_eq!(store.len(), 2, "still held once");
+        assert_eq!(store.len(), (2, 1), "still held once");
         store.release(b);
-        assert_eq!(store.len(), 1);
+        assert_eq!(store.len(), (1, 1));
         // Its slot is reused.
         let c = store.intern(&BoxStyle {
             width: Dimension::Px(3.0),
             ..BoxStyle::INITIAL
         });
         assert_eq!(c, a);
+        assert_eq!(store.len(), (2, 2));
+        store.release(c);
+        assert_eq!(store.len(), (1, 1), "its layout goes with it");
+    }
+
+    #[test]
+    fn a_layout_outlives_the_style_it_came_from() {
+        let mut store = StyleStore::new();
+        let wide = BoxStyle {
+            width: Dimension::Px(3.0),
+            ..red()
+        };
+        let style = store.intern(&wide);
+        let layout = store.hold_layout_of(style);
+        store.release(style);
+        assert_eq!(store.len(), (1, 2));
+        assert_eq!(store.intern_layout(&wide), layout);
+        store.release_layout(layout);
+        store.release_layout(layout);
+        assert_eq!(store.len(), (1, 1));
     }
 
     #[test]
@@ -457,6 +591,8 @@ mod tests {
             width: Dimension::Percent(0.5),
             ..BoxStyle::INITIAL
         });
+        let fixed = store.hold_layout_of(fixed);
+        let relative = store.hold_layout_of(relative);
         assert!(store.plan(fixed).is_some());
         assert!(store.plan(relative).is_none());
     }

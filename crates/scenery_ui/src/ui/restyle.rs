@@ -97,10 +97,10 @@ impl Ui {
         };
 
         let mut needs = Flags::NONE;
-        let style = self.store.intern(&boxed);
-        let old = std::mem::replace(&mut self.styles[slot], style);
-        self.store.release(old);
-        if old != style {
+        let old = self.styles[slot];
+        if *self.store.get(old) != boxed {
+            self.styles[slot] = self.store.intern(&boxed);
+            self.store.release(old);
             needs |= Flags::STYLE | Flags::PAINT;
         }
         if let Some(Kind::Text(key)) =

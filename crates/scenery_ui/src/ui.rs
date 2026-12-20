@@ -228,8 +228,8 @@ impl Ui {
         if let Some(recording) = &mut self.recordings[slot] {
             recording.clear();
         }
-        self.store.hold(style);
-        self.layout.reset(slot, style);
+        let layout = self.store.hold_layout_of(style);
+        self.layout.reset(slot, layout);
     }
 
     fn window_index(&self, window: WindowId) -> usize {
@@ -1019,7 +1019,8 @@ mod tests {
     fn nodes_share_styles_and_the_last_to_go_frees_one() {
         let (mut ui, root) = new_ui();
         ui.frame();
-        // The initial style, and the two roots' window-filling one.
+        // The initial style; and, only laid out, the roots' that fills
+        // the window.
         let before = ui.store.len();
         let red = |v: crate::Div| v.background(peniko::Color::WHITE);
         let panel = ui
@@ -1031,17 +1032,21 @@ mod tests {
         ui.frame();
         assert_eq!(
             ui.store.len(),
-            before + 1,
-            "one entry for all three"
+            (before.0 + 1, before.1),
+            "one entry for all three, laid out as a plain div"
         );
 
         let first = ui.children(panel).next().unwrap();
         ui.set_style(first, |s| s.flex_grow(1.0));
         ui.frame();
-        assert_eq!(ui.store.len(), before + 2);
+        assert_eq!(ui.store.len(), (before.0 + 2, before.1 + 1));
         ui.set_style(first, |s| s.flex_grow(0.0));
         ui.frame();
-        assert_eq!(ui.store.len(), before + 1, "back to sharing");
+        assert_eq!(
+            ui.store.len(),
+            (before.0 + 1, before.1),
+            "back to sharing"
+        );
 
         ui.remove(panel).unwrap();
         ui.frame();
