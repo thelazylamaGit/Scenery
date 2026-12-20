@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use super::property::{Declaration, Style};
+use peniko::Color;
+
+use super::property::{Declaration, Properties, Style};
 use super::sheet::{Rule, State};
 use super::value::{
     Context, Keyword, Specified, Value, Var, VarValue,
@@ -118,6 +120,7 @@ impl Cascade<'_> {
             parent_box,
             parent_presence: parent.presence,
             parent_text: &parent.text,
+            text_before: &parent.text,
             cx: Context {
                 font_size: parent.text.font_size,
                 color: parent.text.color,
@@ -155,15 +158,7 @@ impl Cascade<'_> {
             cx: Context { color, .. },
             ..
         } = to;
-        // Only where they show, so text colours don't make styles that
-        // look alike differ.
-        if boxed.has_border() {
-            boxed.border_color.get_or_insert(color);
-        }
-        if boxed.has_outline() {
-            boxed.outline_color.get_or_insert(color);
-        }
-        boxed.opacity = boxed.opacity.clamp(0.0, 1.0);
+        finish(&mut boxed, color);
         let text = match text {
             Some(text) if text != *parent.text => Arc::new(text),
             _ => Arc::clone(&parent.text),
@@ -173,6 +168,66 @@ impl Cascade<'_> {
             vars,
             presence,
             disabled: self.state.contains(State::DISABLED),
+        };
+        (boxed, inherited)
+    }
+
+    /// What this makes of a node that [`resolve`](Self::resolve) made
+    /// `boxed` and `inherited` of, after its own style changed only in
+    /// what it sets `changed` to, as
+    /// [`Difference::Values`](super::Difference) says.
+    ///
+    /// Its rules don't matter, as its own style is over them all.
+    #[must_use]
+    pub fn resolve_only(
+        &self,
+        changed: Properties,
+        (boxed, inherited): (&BoxStyle, &Inherited),
+        parent: &Inherited,
+        parent_box: &BoxStyle,
+    ) -> (BoxStyle, Inherited) {
+        let color = inherited.text.color;
+        let mut to = Resolving {
+            boxed: boxed.clone(),
+            text: None,
+            presence: inherited.presence,
+            parent_box,
+            parent_presence: parent.presence,
+            parent_text: &parent.text,
+            text_before: &inherited.text,
+            cx: Context {
+                font_size: inherited.text.font_size,
+                color,
+                vars: &inherited.vars,
+            },
+        };
+        let own = self.style.into_iter();
+        for declaration in
+            own.flat_map(|style| style.holding(self.state))
+        {
+            if changed.has(declaration) {
+                declaration.apply(&mut to);
+            }
+        }
+        let Resolving {
+            mut boxed,
+            text,
+            presence,
+            ..
+        } = to;
+        finish(&mut boxed, color);
+        let text = match text {
+            Some(text) if text == *parent.text => {
+                Arc::clone(&parent.text)
+            }
+            Some(text) if text != *inherited.text => Arc::new(text),
+            _ => Arc::clone(&inherited.text),
+        };
+        let inherited = Inherited {
+            text,
+            vars: Arc::clone(&inherited.vars),
+            presence,
+            disabled: inherited.disabled,
         };
         (boxed, inherited)
     }
@@ -195,6 +250,19 @@ impl Cascade<'_> {
     }
 }
 
+/// Settles what a box's declarations leave open, where text is `color`.
+fn finish(boxed: &mut BoxStyle, color: Color) {
+    // Only where they show, so text colours don't make styles that look
+    // alike differ.
+    if boxed.has_border() {
+        boxed.border_color.get_or_insert(color);
+    }
+    if boxed.has_outline() {
+        boxed.outline_color.get_or_insert(color);
+    }
+    boxed.opacity = boxed.opacity.clamp(0.0, 1.0);
+}
+
 /// A node's style being worked out.
 pub(super) struct Resolving<'a> {
     pub(super) boxed: BoxStyle,
@@ -204,6 +272,8 @@ pub(super) struct Resolving<'a> {
     pub(super) parent_box: &'a BoxStyle,
     pub(super) parent_presence: Presence,
     pub(super) parent_text: &'a TextStyle,
+    /// What its own text style starts as.
+    text_before: &'a TextStyle,
     pub(super) cx: Context<'a>,
 }
 
@@ -222,9 +292,9 @@ pub(super) enum Picked<T> {
 }
 
 impl Resolving<'_> {
-    /// Its own text style, from the parent's.
+    /// Its own text style.
     pub(super) fn text_mut(&mut self) -> &mut TextStyle {
-        self.text.get_or_insert_with(|| self.parent_text.clone())
+        self.text.get_or_insert_with(|| self.text_before.clone())
     }
 
     /// Looks up variables, and what `unset` means for the property.
@@ -251,11 +321,9 @@ impl Resolving<'_> {
 
 #[cfg(test)]
 mod tests {
-    use peniko::Color;
-
     use super::super::{
-        BoxShadow, Dimension, Edges, Shadow, Styled, current_color,
-        em, pct, px, rem, var,
+        BoxShadow, Cursor, CursorIcon, Difference, Dimension, Edges,
+        Shadow, Styled, current_color, em, pct, px, rem, var,
     };
     use super::*;
 
@@ -491,6 +559,99 @@ mod tests {
             own.box_shadow.as_deref(),
             Some(&[inner, outer][..])
         );
+    }
+
+    /// Every kind of change: to a box, to what is inherited, to values
+    /// that depend on others, and in and out of a state.
+    #[test]
+    fn resolving_what_changed_is_as_resolving_it_all() {
+        let (parent_box, parent) = resolve(
+            &Style::new()
+                .font_size(px(20.0))
+                .width(px(7.0))
+                .set_var(var("gap"), px(3.0)),
+            State::NONE,
+            &Inherited::default(),
+        );
+        let base = Style::new()
+            .font_size(em(2.0))
+            .color(RED)
+            .width(px(1.0))
+            .background(RED)
+            .border_width(px(1.0))
+            .border_color(BLUE)
+            .font_weight(700.0)
+            .opacity(0.5)
+            .cursor(Cursor::Auto)
+            .hover(|s| s.height(px(1.0)).background(BLUE));
+        let changes: [fn(Style) -> Style; 11] = [
+            |s| s.width(em(1.0)),
+            |s| s.width(var("gap")),
+            |s| s.width(var("missing")),
+            |s| s.width(Keyword::Inherit),
+            |s| s.background(current_color()).opacity(4.0),
+            |s| s.border_color(current_color()),
+            |s| s.border_color(Keyword::Unset),
+            |s| s.font_weight(400.0),
+            |s| s.font_weight(Keyword::Inherit).width(px(2.0)),
+            |s| s.cursor(CursorIcon::Text),
+            |s| s.hover(|s| s.height(em(2.0))),
+        ];
+        for state in [State::NONE, State::HOVER] {
+            let (boxed, inherited) =
+                resolve_in(&base, state, &parent, &parent_box);
+            for (at, change) in changes.iter().enumerate() {
+                let after = change(base.clone());
+                let Difference::Values(changed) =
+                    base.difference(&after)
+                else {
+                    panic!("change {at} is only of values");
+                };
+                let cascade = Cascade {
+                    rules: &[],
+                    style: Some(&after),
+                    state,
+                };
+                assert_eq!(
+                    cascade.resolve_only(
+                        changed,
+                        (&boxed, &inherited),
+                        &parent,
+                        &parent_box,
+                    ),
+                    resolve_in(&after, state, &parent, &parent_box),
+                    "change {at} in {state:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_others_depend_on_changes_the_whole_style() {
+        let base = Style::new()
+            .width(px(1.0))
+            .color(RED)
+            .font_size(px(10.0))
+            .border_width(px(1.0))
+            .set_var(var("gap"), px(1.0));
+        let changes: [fn(Style) -> Style; 6] = [
+            |s| s.color(BLUE),
+            |s| s.font_size(px(12.0)),
+            |s| s.border_width(px(0.0)),
+            |s| s.set_var(var("gap"), px(2.0)),
+            |s| s.height(px(1.0)),
+            |_| Style::new().width(px(2.0)),
+        ];
+        for (at, change) in changes.iter().enumerate() {
+            let after = change(base.clone());
+            assert_eq!(
+                base.difference(&after),
+                Difference::Whole,
+                "change {at}"
+            );
+        }
+        let same = base.clone().width(px(1.0));
+        assert_eq!(base.difference(&same), Difference::None);
     }
 
     #[test]

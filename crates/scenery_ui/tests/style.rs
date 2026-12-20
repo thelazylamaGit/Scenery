@@ -57,6 +57,38 @@ fn hover_restyles_only_what_it_changes() {
 }
 
 #[test]
+fn a_changed_value_gives_way_to_a_state_that_sets_it_too() {
+    let mut h = Harness::new();
+    let id = h.mount(button());
+    h.move_to((5.0, 5.0));
+    h.frame();
+    let white =
+        |s: Style| s.background(Color::WHITE).height(px(12.0));
+    h.ui_mut().set_style(id, white);
+    h.frame();
+    assert_eq!(background(&h, id), Some(BLUE));
+    assert_eq!(h.rect(id).height(), 12.0);
+    // Both in one frame: a value, and the state it shows in.
+    h.move_to((50.0, 50.0));
+    h.ui_mut().set_style(id, |s| s.width(px(30.0)));
+    h.frame();
+    assert_eq!(background(&h, id), Some(Color::WHITE));
+    assert_eq!(h.rect(id).width(), 30.0);
+}
+
+#[test]
+fn a_changed_value_reaches_what_inherits_it() {
+    let mut h = Harness::new();
+    let id = h.mount(div().font_weight(400.0).child("inside"));
+    h.frame();
+    h.ui_mut().set_style(id, |s| s.font_weight(700.0));
+    h.frame();
+    let inside = child(&h, id, 0);
+    let style = h.ui().text_style(inside).expect("a live node");
+    assert_eq!(style.font_weight, 700.0);
+}
+
+#[test]
 fn hovering_what_no_style_depends_on_needs_no_frame() {
     let mut h = Harness::new();
     h.mount(div().size(5).background(RED));

@@ -48,6 +48,14 @@ mod styles {
         .value { font-variant-numeric: tabular-nums; }
         .spacer { flex-grow: 1; }
         .row:hover .swatch { background: white; }
+        .chip {
+            display: flex; align-items: center; gap: 4px;
+            padding: 2px 8px; border: 1px solid #333842;
+            border-radius: 6px; font-size: 12px; font-weight: 600;
+            background: #202329;
+        }
+        .chip:hover { background: #2a2e36; }
+        .chip:active { background: #16181d; }
         "
     );
 }
@@ -152,6 +160,30 @@ fn text_frame(mut editor: Editor) -> Editor {
 #[library_benchmark]
 #[bench::swatch(setup = framed)]
 fn colour_frame(mut editor: Editor) -> Editor {
+    editor
+        .ui
+        .set_style(editor.swatch, |s| s.background(Color::WHITE));
+    editor.ui.frame();
+    black_box(editor)
+}
+
+/// The tree with its swatch styled by a class of its own with many
+/// properties, and some set on it.
+fn framed_chip() -> Editor {
+    let mut editor = framed();
+    let swatch = editor.swatch;
+    editor.ui.set_class(swatch, styles::CHIP, true);
+    editor.ui.set_style(swatch, |s| {
+        s.min_width(px(10.0)).max_width(px(80.0)).flex_shrink(0.0)
+    });
+    editor.ui.frame();
+    editor
+}
+
+// The same on a node with as much style as a button has.
+#[library_benchmark]
+#[bench::chip(setup = framed_chip)]
+fn chip_frame(mut editor: Editor) -> Editor {
     editor
         .ui
         .set_style(editor.swatch, |s| s.background(Color::WHITE));
@@ -306,7 +338,7 @@ fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
 library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
-        colour_frame, resize_frame, paint, hit_editor, hit_wide,
+        colour_frame, chip_frame, resize_frame, paint, hit_editor, hit_wide,
         pointer_move
 );
 main!(library_benchmark_groups = ui);

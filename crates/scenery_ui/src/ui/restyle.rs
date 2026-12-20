@@ -1,7 +1,9 @@
 //! The style pass: resolving the styles that changed, and passing on what
 //! nodes inherit.
 
-use scenery_ui_style::Cascade;
+use std::mem;
+
+use scenery_ui_style::{Cascade, Properties};
 
 use super::Ui;
 use super::cascade::Matched;
@@ -29,6 +31,7 @@ impl Ui {
     /// walking only into subtrees marked as having some. On the way,
     /// parents first, it resolves the nodes marked
     /// [`STYLE`](Flags::STYLE) and those that inherit what that changes,
+    /// and the [`PROPERTIES`](Flags::PROPERTIES) alone of those marked so,
     /// and lists what their new styles need redone.
     pub(super) fn restyle(
         &mut self,
@@ -47,31 +50,59 @@ impl Ui {
                 .remove_flags(Flags::DIRTY | Flags::DIRTY_BELOW);
             let mut needs = flags & Flags::DIRTY;
             let mut passes_on = Parent::Same;
-            if parent == Parent::Changed
-                || flags.contains(Flags::STYLE)
+            let mut only = None;
+            if flags.contains(Flags::PROPERTIES)
+                && let Some(declared) = &mut self.declared[id.slot()]
             {
-                let (changed, more) = self.resolve_node(id, matched);
+                only = Some(mem::take(&mut declared.changed));
+            }
+            let whole = parent == Parent::Changed
+                || flags.contains(Flags::STYLE);
+            if whole {
+                only = None;
+            }
+            if whole || only.is_some() {
+                let (changed, more) =
+                    self.resolve_node(id, only, matched);
                 passes_on = changed;
                 needs |= more;
             }
             if needs != Flags::NONE {
                 dirty.push((id, needs));
             }
-            if passes_on == Parent::Changed
-                || flags.contains(Flags::DIRTY_BELOW)
-            {
+            if passes_on == Parent::Changed {
                 stack.extend(
                     self.children(id).map(|child| (child, passes_on)),
                 );
+            } else if flags.contains(Flags::DIRTY_BELOW) {
+                // Only those with something to do, as one row of a long
+                // list changes far more often than all of them.
+                let mut at =
+                    self.nodes.get(id.0).and_then(|n| n.first_child);
+                while let Some(child) = at {
+                    let node = self
+                        .nodes
+                        .get(child.0)
+                        .expect("linked nodes are live");
+                    if node
+                        .flags()
+                        .intersects(Flags::DIRTY | Flags::DIRTY_BELOW)
+                    {
+                        stack.push((child, passes_on));
+                    }
+                    at = node.next_sibling;
+                }
             }
         }
     }
 
-    /// Resolves `id`'s style. Returns whether what it passes on changed,
-    /// and what the new style needs redone.
+    /// Resolves `id`'s style, or `only` the properties of it that
+    /// changed. Returns whether what it passes on changed, and what the
+    /// new style needs redone.
     fn resolve_node(
         &mut self,
         id: NodeId,
+        only: Option<Properties>,
         matched: &mut Vec<Matched>,
     ) -> (Parent, Flags) {
         let slot = id.slot();
@@ -86,16 +117,28 @@ impl Ui {
             None => (&self.initial, &BoxStyle::INITIAL),
         };
         let state = self.state(id, parent.disabled);
-        self.match_rules(id, state, matched);
+        if only.is_none() {
+            self.match_rules(id, state, matched);
+        }
         let cascade = Cascade {
             rules: matched,
             style: self.declared[slot].as_deref().map(|d| &d.style),
             state,
         };
-        let (boxed, mut inherited) =
-            cascade.resolve(parent, parent_box);
-
         let before = &self.inherited[slot];
+        let (boxed, mut inherited) = match only {
+            None => cascade.resolve(parent, parent_box),
+            Some(changed) => {
+                let now = self.store.get(self.styles[slot]);
+                cascade.resolve_only(
+                    changed,
+                    (now, before),
+                    parent,
+                    parent_box,
+                )
+            }
+        };
+
         let (had, has) = (before.presence, inherited.presence);
         let mut passes_on = if *before == inherited {
             // Kept, so what it already shares with the nodes in it

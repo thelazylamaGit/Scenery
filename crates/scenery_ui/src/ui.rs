@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kurbo::{Rect, Size};
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
-use scenery_ui_style::Inherited;
+use scenery_ui_style::{Difference, Inherited};
 
 use crate::arena::Arena;
 use crate::element::{Base, Element, ElementKind, IntoNode};
@@ -365,11 +365,22 @@ impl Ui {
         let slot = id.slot();
         let before = self.declared[slot].as_deref().map(|d| &d.style);
         let style = change(before.cloned().unwrap_or_default());
-        if before.map_or(style.is_empty(), |b| *b == style) {
-            return true;
+        let difference = match before {
+            Some(before) => before.difference(&style),
+            None if style.is_empty() => Difference::None,
+            None => Difference::Whole,
+        };
+        let flags = match difference {
+            Difference::None => return true,
+            Difference::Values(_) => Flags::PROPERTIES,
+            Difference::Whole => Flags::STYLE,
+        };
+        let declared = self.declared[slot].get_or_insert_default();
+        declared.style = style;
+        if let Difference::Values(changed) = difference {
+            declared.changed.insert(changed);
         }
-        self.declared[slot].get_or_insert_default().style = style;
-        self.mark(id, Flags::STYLE);
+        self.mark(id, flags);
         true
     }
 

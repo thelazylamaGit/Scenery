@@ -34,7 +34,8 @@ impl Flags {
             | Self::PAINT.0
             | Self::ACCESSIBILITY.0
             | Self::PAINT_PART.0
-            | Self::PAINT_BELOW.0,
+            | Self::PAINT_BELOW.0
+            | Self::PROPERTIES.0,
     );
     /// Some node below it has a dirty bit set.
     pub const DIRTY_BELOW: Self = Self(1 << 5);
@@ -63,7 +64,11 @@ impl Flags {
     /// they may not be painted in their order in the tree.
     pub(crate) const LAYERED: Self = Self(1 << 15);
 
-    const NAMES: [(Self, &'static str); 16] = [
+    /// What its own style sets some properties to changed, and nothing
+    /// else [`STYLE`](Self::STYLE) is for.
+    pub(crate) const PROPERTIES: Self = Self(1 << 16);
+
+    const NAMES: [(Self, &'static str); 17] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -80,6 +85,7 @@ impl Flags {
         (Self::FOCUSABLE, "FOCUSABLE"),
         (Self::FOCUS_SCOPE, "FOCUS_SCOPE"),
         (Self::LAYERED, "LAYERED"),
+        (Self::PROPERTIES, "PROPERTIES"),
     ];
 
     /// The flags as bits.

@@ -5,7 +5,9 @@
 //! for it on a node around them, so a node looks at few rules, and a
 //! change reaches only nodes some rule connects to it.
 
-use scenery_ui_style::{Compound, Media, Relation, Rule, State};
+use scenery_ui_style::{
+    Compound, Media, Properties, Relation, Rule, State,
+};
 
 use super::{NodeId, Ui, WindowId};
 use crate::flags::Flags;
@@ -16,6 +18,9 @@ use crate::style::{Class, Style, Stylesheet};
 pub(super) struct Declared {
     pub(super) style: Style,
     pub(super) classes: Vec<Class>,
+    /// The properties whose values changed, while
+    /// [`PROPERTIES`](Flags::PROPERTIES) is set.
+    pub(super) changed: Properties,
 }
 
 impl Declared {
@@ -25,7 +30,13 @@ impl Declared {
         classes: Vec<Class>,
     ) -> Option<Box<Self>> {
         let styled = !style.is_empty() || !classes.is_empty();
-        styled.then(|| Box::new(Self { style, classes }))
+        styled.then(|| {
+            Box::new(Self {
+                style,
+                classes,
+                changed: Properties::NONE,
+            })
+        })
     }
 
     /// Whether its style depends on any of `state` being so of it.

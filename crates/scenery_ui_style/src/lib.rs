@@ -33,7 +33,7 @@ mod value;
 #[doc(hidden)]
 pub use parse::{ParseError, ParsedSheet};
 #[doc(hidden)]
-pub use property::Declaration;
+pub use property::{Declaration, Difference, Properties};
 pub use property::{Style, Styled};
 #[doc(hidden)]
 pub use resolve::{Cascade, Inherited};

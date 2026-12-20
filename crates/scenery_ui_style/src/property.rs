@@ -66,7 +66,23 @@ macro_rules! properties {
             Var(Var, VarValue),
         }
 
+        /// Each property's place in a set of [`Properties`].
+        enum Property {
+            $($variant,)+
+        }
+
         impl Declaration {
+            /// The property it sets, alone in a set; `None` for a
+            /// custom one.
+            fn property(&self) -> Option<Properties> {
+                match self {
+                    $(Self::$variant(_) => {
+                        Some(Properties(1 << Property::$variant as u32))
+                    })+
+                    Self::Var(..) => None,
+                }
+            }
+
             pub(super) fn apply(&self, to: &mut Resolving<'_>) {
                 match self {
                     $(Self::$variant(value) => {
@@ -400,7 +416,60 @@ fn is_method(css: &str, rust: &str) -> bool {
     css.bytes().eq(dashed)
 }
 
+/// A set of properties: a bit for each in the table.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Properties(u128);
+
+impl Properties {
+    /// No properties.
+    pub const NONE: Self = Self(0);
+
+    /// Adds those in `other`.
+    pub fn insert(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    /// Whether `declaration` sets one of them.
+    pub(super) fn has(self, declaration: &Declaration) -> bool {
+        declaration
+            .property()
+            .is_some_and(|property| self.0 & property.0 != 0)
+    }
+}
+
+/// How one [`Style`] differs from another.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Difference {
+    /// Not at all.
+    None,
+    /// Only in what it sets these to, which nothing else it computes
+    /// depends on.
+    Values(Properties),
+    /// In more than that, so all of it may compute differently.
+    Whole,
+}
+
 impl Declaration {
+    /// Whether other properties are worked out from this one's value:
+    /// `em` from the font size, `currentcolor` from the colour, anything
+    /// from a variable, and whether a border or an outline takes the
+    /// text's colour from whether it has a width.
+    fn reaches_others(&self) -> bool {
+        matches!(
+            self,
+            Self::Var(..)
+                | Self::FontSize(_)
+                | Self::Color(_)
+                | Self::BorderTopWidth(_)
+                | Self::BorderRightWidth(_)
+                | Self::BorderBottomWidth(_)
+                | Self::BorderLeftWidth(_)
+                | Self::OutlineWidth(_)
+        )
+    }
+
     /// Whether this and `other` set the same property.
     fn same_property(&self, other: &Self) -> bool {
         match (self, other) {
@@ -465,6 +534,38 @@ impl Style {
         self.declarations.is_empty()
     }
 
+    /// What changes for a node styled by this when `after` takes its
+    /// place.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn difference(&self, after: &Self) -> Difference {
+        if self.declarations.len() != after.declarations.len() {
+            return Difference::Whole;
+        }
+        let mut changed = Properties::NONE;
+        for ((needs, before), (needs_after, after)) in
+            self.declarations.iter().zip(&after.declarations)
+        {
+            if needs != needs_after || !before.same_property(after) {
+                return Difference::Whole;
+            }
+            if before == after {
+                continue;
+            }
+            match after.property() {
+                Some(property) if !after.reaches_others() => {
+                    changed.insert(property);
+                }
+                _ => return Difference::Whole,
+            }
+        }
+        if changed == Properties::NONE {
+            Difference::None
+        } else {
+            Difference::Values(changed)
+        }
+    }
+
     /// Adds all `other` sets, over what this does.
     #[doc(hidden)]
     pub fn merge(&mut self, other: Self) {
@@ -488,17 +589,27 @@ impl Style {
     /// Adds `declaration` after those needing no more states, in place of
     /// the same property's in the same states.
     fn insert(&mut self, needs: State, declaration: Declaration) {
+        let count = |needs: State| needs.bits().count_ones();
         if let Some(at) =
             self.declarations.iter().position(|(n, d)| {
                 *n == needs && d.same_property(&declaration)
             })
         {
+            // It goes after any as specific in another state, which it
+            // is now over. With none, its place can stay.
+            let stays =
+                self.declarations[at..].iter().all(|(n, _)| {
+                    *n == needs || count(*n) > count(needs)
+                });
+            if stays {
+                self.declarations[at].1 = declaration;
+                return;
+            }
             self.declarations.remove(at);
         }
-        let count = needs.bits().count_ones();
         let at = self
             .declarations
-            .partition_point(|(n, _)| n.bits().count_ones() <= count);
+            .partition_point(|(n, _)| count(*n) <= count(needs));
         self.declarations.insert(at, (needs, declaration));
         self.states |= needs;
     }

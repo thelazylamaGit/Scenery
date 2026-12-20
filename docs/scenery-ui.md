@@ -557,17 +557,20 @@ When `progress` changes in the example above:
 1. The closure runs. If the value is what it was, nothing else happens.
 2. The value takes the old one's place in the node's declarations, without
    a new `Style`.
-3. Only that property is resolved again. Today a change to any of a node's
-   properties resolves them all, copying what didn't change along with it.
+3. Only that property is resolved again (built 2026-12-21).
 
-For the third, the declarations of that property alone are applied over the
-style the node has, in the cascade's order, so a class or state that
-overrides it still does. Some properties reach others, and resolve the whole
-node: `font-size` (for `em`), `color` (for `currentcolor`, borders and
-outlines) and variables. So do a change of class or state, where any
-property may differ. Interning the result still hashes all of it. It is
-kept if callgrind shows a saving, and then transitions
-([below](#animation)) use it for each step.
+For the third, the node's own declarations of that property are applied
+over the style the node has, so a state that overrides it still does. Its
+classes' rules aren't matched: its own style is over them all. Some
+properties reach others, and resolve the whole node: `font-size` (for
+`em`), `color` (for `currentcolor`, borders and outlines), the widths of
+borders and outlines (which take the text's colour only where they show)
+and variables. So do a change of class or state, where any property may
+differ. Interning the result still hashes all of it.
+
+`set_style` gets the same: it compares the styles, and one that differs
+only in values marks those properties. Transitions ([below](#animation))
+use it for each step.
 
 ### Animation
 
@@ -1042,7 +1045,8 @@ is measured (below) before the next.
   the `hot-reload` feature.
 - [ ] 5. **Reactivity and standalone apps** (1,200–1,900), in this order,
   each committed and measured on its own:
-  1. resolving [only the property that changed](#only-what-changed-is-worked-out);
+  1. resolving [only the property that changed](#only-what-changed-is-worked-out)
+     (done 2026-12-21);
   2. signals, memos, effects and bindings, with owners disposed with their
      nodes; closures for text, properties, `class_if` and `set_disabled`;
   3. `show`, `each` and `Selector`;
@@ -1179,6 +1183,26 @@ inherited `Presence` and `text-overflow`. These are the budgets now:
 
 Assembling is 12% more, about 43 instructions a node: whether each is
 faded, has an outline, or is painted out of its siblings' order.
+
+Step 5, resolving only what changed (2026-12-21). Alone it saved less than
+hoped: a swatch's colour, with three properties to resolve, cost 4% more
+for finding which changed, and a node styled as a button (a new case) 10%
+less. Most of both was the style pass visiting the 100 rows beside the one
+that changed, so it now passes over those with nothing to do by their
+flags. Together (the other cases are within 1.3%):
+
+| Case | Step 4 | Now |
+| --- | --- | --- |
+| Idle frame | 1,132 | 1,145 |
+| Playing movie | 1,796 | 1,743 |
+| A swatch's colour | 20,535 | 12,674 |
+| The colour of a node styled as a button | 24,696 | 13,531 |
+| A value's text | 93,503 | 86,021 |
+| The pointer moving onto a row that restyles | 37,453 | 29,835 |
+
+The pass still reads the flags of every sibling of what changed, so a
+change in a very long list costs more the longer it is. A list of the nodes
+that changed would avoid that, if such lists aren't virtual by then.
 
 Interning makes a resize 27% cheaper: the roots' styles, and every style
 with no percentage, carry cephal's `StylePlan`, so their lengths resolve
