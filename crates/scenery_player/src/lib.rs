@@ -162,6 +162,7 @@ impl Window {
             self.title,
             (size.width, size.height),
         )
+        .min_size(player::min_window_size(size))
         .backend(self.backend);
         #[cfg_attr(
             not(feature = "audio"),

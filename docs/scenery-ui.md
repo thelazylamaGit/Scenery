@@ -1626,6 +1626,9 @@ softbuffer.
   `App::frame` returned `Next::Frame`. `App::frame` is told the time since
   the last frame only if that one asked for this; otherwise none passed, so
   an app never jumps by however long it waited.
+- **Least size:** `Window::min_size` is the window's, in logical pixels,
+  and none by default. It isn't taken from the content's CSS
+  (`min-height` and the like), as browsers and GPUI don't either.
 - **Cursors:** set after each event and frame, when `Ui::cursor` changed.
 - **Hot reload:** with the feature, every window watches its stylesheets;
   the watcher wakes the event loop, and errors go to stderr.

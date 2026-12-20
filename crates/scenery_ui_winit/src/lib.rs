@@ -54,6 +54,7 @@ use host::Host;
 pub struct Window {
     title: String,
     size: Size,
+    min_size: Size,
     backend: Backend,
     sheets: Vec<&'static Stylesheet>,
 }
@@ -82,9 +83,34 @@ impl Window {
         Self {
             title: title.into(),
             size: Size::new(width, height),
+            min_size: Size::ZERO,
             backend: Backend::default(),
             sheets: Vec::new(),
         }
+    }
+
+    /// Keep the content at least `(width, height)` logical pixels big as
+    /// the window is resized, and as it opens. It can be resized to nothing
+    /// otherwise, as a size of 0 allows in that direction.
+    ///
+    /// # Panics
+    ///
+    /// If the width or height isn't finite, or is negative.
+    #[must_use]
+    pub fn min_size(mut self, size: impl Into<(f64, f64)>) -> Self {
+        let (width, height) = size.into();
+        assert!(
+            width.is_finite() && width >= 0.0,
+            "minimum window width must be finite and not negative, \
+             got {width}"
+        );
+        assert!(
+            height.is_finite() && height >= 0.0,
+            "minimum window height must be finite and not negative, \
+             got {height}"
+        );
+        self.min_size = Size::new(width, height);
+        self
     }
 
     /// Draw with `backend` (see [`Backend::default`]).
@@ -129,5 +155,23 @@ impl Window {
         host.hot_reload(event_loop.create_proxy());
         event_loop.run_app(&mut host)?;
         host.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn min_size_may_bound_one_direction() {
+        let window =
+            Window::new("", (320.0, 200.0)).min_size((0.0, 120.0));
+        assert_eq!(window.min_size, Size::new(0.0, 120.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "got -1")]
+    fn min_size_is_not_negative() {
+        let _ = Window::new("", (320.0, 200.0)).min_size((-1.0, 0.0));
     }
 }

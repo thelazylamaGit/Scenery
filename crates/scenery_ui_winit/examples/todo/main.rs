@@ -12,5 +12,7 @@ mod app;
 use scenery_ui_winit::{Error, Window};
 
 fn main() -> Result<(), Error> {
-    Window::new("To do", (420.0, 560.0)).run(app::todo_app)
+    Window::new("To do", (420.0, 560.0))
+        .min_size((360.0, 240.0))
+        .run(app::todo_app)
 }

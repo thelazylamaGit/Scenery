@@ -124,11 +124,15 @@ impl<A: App> Host<A> {
         let window = match cached.take() {
             Some(window) => window,
             None => {
-                let size = self.options.size;
+                let min = self.options.min_size;
+                let size = self.options.size.max(min);
                 let attributes = WinitWindow::default_attributes()
                     .with_inner_size(LogicalSize::new(
                         size.width,
                         size.height,
+                    ))
+                    .with_min_inner_size(LogicalSize::new(
+                        min.width, min.height,
                     ))
                     .with_title(&self.options.title);
                 Arc::new(event_loop.create_window(attributes)?)

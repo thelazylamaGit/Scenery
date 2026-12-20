@@ -20,6 +20,9 @@ fn counter() -> impl IntoNode {
 Window::new("Counter", (320.0, 200.0)).run(counter)?;
 ```
 
+A window can be resized to nothing unless it is given a least size, as with
+`.min_size((240.0, 120.0))`.
+
 The [`todo`](examples/todo/app.rs) example is a small application:
 
 ```sh

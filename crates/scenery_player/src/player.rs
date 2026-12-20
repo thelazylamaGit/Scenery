@@ -87,6 +87,12 @@ pub(crate) fn window_size(canvas: Size) -> Size {
     canvas + Size::new(0.0, PlaybackControls::HEIGHT)
 }
 
+/// The least a window that starts `window` big can be resized to: enough to
+/// use the controls and still see the movie, unless it starts smaller.
+pub(crate) fn min_window_size(window: Size) -> Size {
+    window.min(Size::new(240.0, 3.0 * PlaybackControls::HEIGHT))
+}
+
 /// Has the controls at `id` carry out `command`.
 fn send(ui: &mut Ui, id: NodeId, command: Command) {
     if let Some(controls) = ui.widget_mut::<PlaybackControls>(id) {
