@@ -4,7 +4,7 @@
 use kurbo::Rect;
 use peniko::Color;
 use scenery_ui::harness::Harness;
-use scenery_ui::style::{Shorthand, Style, Styled, px, var};
+use scenery_ui::style::{Style, Styled, Tailwind, px, var};
 use scenery_ui::ui_events::keyboard::{Key, NamedKey};
 use scenery_ui::{Flags, NodeId, View, text, view};
 
@@ -157,7 +157,7 @@ fn a_theme_is_variables_on_the_root() {
 fn disabling_a_panel_styles_all_in_it_as_disabled() {
     let mut h = Harness::new();
     let panel = h.mount(view().child(
-        view().child(button().when_disabled(|s| s.bg(Color::BLACK))),
+        view().child(button().disabled(|s| s.bg(Color::BLACK))),
     ));
     h.frame();
     let inner = child(&h, child(&h, panel, 0), 0);

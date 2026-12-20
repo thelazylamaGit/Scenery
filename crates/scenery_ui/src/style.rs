@@ -1,7 +1,7 @@
 //! What nodes look like and how they are laid out: CSS's properties.
 //!
 //! A [`Style`] sets properties, with [`Styled`]'s methods (CSS's names)
-//! or [`Shorthand`]'s (Tailwind's, for the common ones), on the builders
+//! or [`Tailwind`]'s (short ones for common settings), on the builders
 //! or as a value of its own. Values can be variables ([`var`]), set on
 //! any node for all in it, which is how themes work.
 //!
@@ -16,13 +16,13 @@ use peniko::Color;
 
 mod property;
 mod resolve;
-mod shorthand;
+mod tailwind;
 mod value;
 
 pub(crate) use property::STATES;
 pub use property::{Style, Styled};
 pub(crate) use resolve::Inherited;
-pub use shorthand::Shorthand;
+pub use tailwind::Tailwind;
 pub use value::{
     ColorValue, Extent, FontStyle, FontVariantNumeric, IntoSides,
     IntoValue, Keyword, Length, Value, Var, VarValue, auto,

@@ -166,8 +166,9 @@ macro_rules! properties {
             }
 
             /// Styles it while it, or something it is in, is disabled:
-            /// `:disabled`.
-            fn when_disabled(
+            /// `:disabled`. To disable it, use the builders'
+            /// [`set_disabled`](crate::View::set_disabled).
+            fn disabled(
                 self,
                 change: impl FnOnce(Style) -> Style,
             ) -> Self {

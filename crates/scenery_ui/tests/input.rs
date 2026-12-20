@@ -711,7 +711,7 @@ fn tab_goes_round_the_tree_in_order_skipping_what_cant_focus() {
         view()
             .child(button("a", &log))
             .child(sized(10.0, 10.0))
-            .child(button("off", &log).disabled(true))
+            .child(button("off", &log).set_disabled(true))
             .child(view().child(button("b", &log)))
             .child(
                 view()

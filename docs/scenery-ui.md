@@ -1059,7 +1059,7 @@ layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
 - **One table** (`style/property.rs`): a line for each property gives its
   method, its value type, where its computed value goes and whether it
   inherits. `Styled` has the methods, for the builders and for `Style`;
-  `Shorthand` has Tailwind's names over them.
+  `Tailwind` has Tailwind's names over them.
 - **A style is a list of declarations,** each with the states it needs,
   those needing more later. So `.hover(..)` beats the base in whatever
   order they were written, as `:hover` does in CSS.
@@ -1070,8 +1070,10 @@ layout (`position`, `opacity`, `box-shadow`, `outline`, `visibility`,
 - **States restyle only what uses them.** A node whose style names no
   `:hover` isn't marked when hovered, and needs no frame.
 - **Disabled inherits,** so disabling a panel styles all in it as
-  disabled. The method is `.when_disabled(..)`, as `.disabled(bool)`
-  disables the node.
+  disabled. `.disabled(|s| ..)` styles that state, as `:disabled`, and
+  `.set_disabled(bool)` sets it, as HTML's `disabled` attribute: CSS and
+  HTML can share the name, one Rust builder can't. Floem names them the
+  same way.
 - **Borders** are the text's colour unless set, as in CSS.
 - **A variable** holds a colour, a length or a number. One that isn't set,
   or holds the wrong type, leaves the property unset.

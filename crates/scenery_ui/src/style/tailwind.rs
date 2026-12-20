@@ -16,7 +16,7 @@ fn step(steps: impl Into<f64>) -> Length {
 ///
 /// Spacing counts in Tailwind's steps of 4 px, and takes whole numbers or
 /// fractions: `.px(2)` is 8 px, `.py(0.5)` is 2 px.
-pub trait Shorthand: Styled {
+pub trait Tailwind: Styled {
     /// `display: flex`.
     fn flex(self) -> Self {
         self.display(Display::Flex)
@@ -128,4 +128,4 @@ pub trait Shorthand: Styled {
     }
 }
 
-impl<T: Styled> Shorthand for T {}
+impl<T: Styled> Tailwind for T {}

@@ -13,7 +13,7 @@ use std::io::BufWriter;
 use kurbo::Size;
 use peniko::Color;
 use scenery_render_vello_cpu::Renderer;
-use scenery_ui::style::{Shorthand, Style, Styled, Var, px, var};
+use scenery_ui::style::{Style, Styled, Tailwind, Var, px, var};
 use scenery_ui::ui_events::pointer::{
     PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
     PointerUpdate,
@@ -72,7 +72,7 @@ fn button_style() -> Style {
         .nowrap()
         .hover(|s| s.background(ACCENT))
         .active(|s| s.color(PRIMARY))
-        .when_disabled(|s| s.color(MUTED))
+        .disabled(|s| s.color(MUTED))
 }
 
 fn button(label: &str) -> View {
@@ -119,7 +119,7 @@ fn transport(theme: Style) -> View {
                 .child(button("Prev"))
                 .child(play_button())
                 .child(button("Next"))
-                .child(button("End").disabled(true)),
+                .child(button("End").set_disabled(true)),
         )
         .child(timecode("00:01:24"))
         .child(detail("/ 00:06:00"))

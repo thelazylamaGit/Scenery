@@ -14,7 +14,7 @@ use kurbo::{Point, Size};
 use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_ui::style::{
-    Display, FlexDirection, FlexWrap, Shorthand, Styled, px,
+    Display, FlexDirection, FlexWrap, Styled, Tailwind, px,
 };
 use scenery_ui::ui_events::pointer::{
     PointerEvent, PointerId, PointerInfo, PointerState, PointerType,

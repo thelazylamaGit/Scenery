@@ -107,7 +107,7 @@ macro_rules! common {
             /// This node, with everything in it, ignoring input or not
             /// (as by default): see
             /// [`Ui::set_disabled`](crate::Ui::set_disabled).
-            pub fn disabled(self, disabled: bool) -> Self {
+            pub fn set_disabled(self, disabled: bool) -> Self {
                 self.flag(Flags::DISABLED, disabled)
             }
 

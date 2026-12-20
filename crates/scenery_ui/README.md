@@ -50,6 +50,6 @@ Step 4, styles, so far:
 - `style::Style`: CSS's properties as typed values, with `.hover(..)` and
   the other states, variables (`var("surface")`) and inheritance; set on
   the builders (`Styled`), with Tailwind's names as shorthands
-  (`Shorthand`). `examples/transport.rs` shows it.
+  (`Tailwind`). `examples/transport.rs` shows it.
 
 Next: the rest of step 4, stylesheets first.
