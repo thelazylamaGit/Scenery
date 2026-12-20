@@ -6,32 +6,24 @@ backends are chosen and what's left to do.
 A native window that plays a `scenery_render::Movie`: anything with a
 duration, a background colour and a way to paint itself at a given time.
 `Window::new(title, canvas_size).run(movie)` fits the logical canvas into the
-window and paints the movie at the clock's time into a display list each
-frame, with the controls in a second one, whatever draws them. Any animation system can supply the movie;
+window and paints the movie at the clock's time each frame. Any animation
+system can supply the movie;
 MotionGfx scenes do through `scenery_motiongfx::canvas::PaintedScene`.
 
-Four backends draw the preview, each a feature of the same name, and a
-build holds only those it enables: `wgpu` (the default) draws simple
-shapes with `scenery_render_wgpu`'s instanced pipeline and the rest with
-`vello_gpu`; `vello_gpu` draws everything with `vello_gpu`; `vello` with
-classic Vello; and `vello_cpu` with `vello_cpu` on the CPU, shown through
-softbuffer, with no GPU at all (`vello_cpu_multithreading` draws on
-worker threads too). With one built, it's used. With several
-(Cargo unifies the features crates in one build enable), the first of
-`Wgpu`, `VelloGpu`, `Vello` and `VelloCpu` is, and `Window::backend`
-chooses another in code. Each renderer is made on the first frame that
-needs it.
-Which GPU backend opens (Vulkan first, then DX12, then GL), the Vulkan
-pipeline cache and the `SCENERY_STARTUP_TIMING` report are described,
-with how to change them, in [GPU.md](GPU.md).
+It is an app on [`scenery_ui_winit`](../scenery_ui_winit/README.md), which
+opens the window, and draws with any of the backends of
+[`scenery_present`](../scenery_present/README.md): `wgpu` (the default),
+`vello_gpu`, `vello` and `vello_cpu`, each a feature here too. With one
+built, it's used; with several, `Window::backend` chooses. Which GPU
+backend opens, the pipeline cache and the `SCENERY_STARTUP_TIMING` report
+are described in [GPU.md](../scenery_present/GPU.md).
 Duration comes from the track,
 including waits; the current preview requires a nonzero duration.
 
 The window is laid out as a `scenery_ui` tree: the movie is painted into
-a movie node above the space the controls take, clipped to its box. The
-window's input goes to that tree too, though the controls are still
-handled apart from it. On the CPU only what changed since the last frame
-is copied to the window.
+a surface node, clipped to its box, above the controls, a custom widget
+that holds the clock. On the CPU only what changed since the last frame is
+copied to the window.
 
 With the `capture` feature, `Window::capture(movie, times, scale, dir)`
 draws the whole window (movie, layout and controls, through the same

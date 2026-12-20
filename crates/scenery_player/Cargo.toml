@@ -1,24 +1,24 @@
 [package]
 name = "scenery_player"
-description = "A Winit window that plays Scenery movies with any scenery_render backend, with playback controls."
+description = "A window that plays Scenery movies with any scenery_render backend, with playback controls."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [features]
 default = ["wgpu"]
-# Each a `Backend` of the same name; at least one is needed. A build holds
-# only the backends it enables.
-# Instanced shapes, and `vello_gpu` for the rest (`Backend::Wgpu`).
-wgpu = ["dep:scenery_render_wgpu", "dep:wgpu", "dep:pollster"]
-# Classic Vello (`Backend::Vello`).
-vello = ["dep:vello", "dep:scenery_render_vello", "dep:wgpu", "dep:pollster"]
-# Everything with `vello_gpu` (`Backend::VelloGpu`).
-vello_gpu = ["dep:scenery_render_vello_gpu", "dep:wgpu", "dep:pollster"]
-# Everything on the CPU with `vello_cpu`, no GPU needed (`Backend::VelloCpu`).
-vello_cpu = ["dep:scenery_render_vello_cpu", "dep:softbuffer", "dep:bytemuck"]
+# Each a `Backend` of the same name (see scenery_present); at least one is
+# needed. A build holds only the backends it enables.
+wgpu = ["scenery_ui_winit/wgpu"]
+vello = ["scenery_ui_winit/vello"]
+vello_gpu = ["scenery_ui_winit/vello_gpu"]
+# No GPU needed.
+vello_cpu = ["scenery_ui_winit/vello_cpu"]
 # `vello_cpu` drawing on worker threads, for large or heavy frames.
-vello_cpu_multithreading = ["vello_cpu", "scenery_render_vello_cpu/multithreading"]
+vello_cpu_multithreading = [
+    "vello_cpu",
+    "scenery_ui_winit/vello_cpu_multithreading",
+]
 # Play a score (`Window::audio`) through the default output device.
 audio = ["dep:scenery_audio", "scenery_audio/cpal"]
 # Draw a window's frames into PNG files with no window or GPU
@@ -28,27 +28,16 @@ capture = ["dep:scenery_render_vello_cpu", "dep:png"]
 [dependencies]
 scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
-# Lays the window out and shows the movie in it.
-scenery_ui = { workspace = true }
+scenery_render_vello_cpu = { workspace = true, optional = true }
 # Lays out the controls' label in a bundled font.
 scenery_text = { workspace = true }
-scenery_render_vello = { workspace = true, optional = true }
-scenery_render_vello_cpu = { workspace = true, optional = true }
-scenery_render_vello_gpu = { workspace = true, optional = true }
-scenery_render_wgpu = { workspace = true, optional = true }
-bytemuck = { version = "1", optional = true }
-png = { version = "0.18", optional = true }
+# Lays the window out and shows the movie in it.
+scenery_ui = { workspace = true }
+# Opens the window.
+scenery_ui_winit = { workspace = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
-pollster = { workspace = true, optional = true }
-# Shows CPU-drawn frames in the window without a GPU.
-softbuffer = { version = "0.4", optional = true }
-vello = { workspace = true, optional = true }
-# The renderers' version, with its default backends.
-wgpu = { version = "30", optional = true }
-winit = { workspace = true }
-# Turns winit's events into the ones scenery_ui takes.
-ui-events-winit = { workspace = true }
+png = { version = "0.18", optional = true }
 
 [lints]
 workspace = true

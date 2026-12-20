@@ -1,0 +1,31 @@
+[package]
+name = "scenery_ui_winit"
+description = "Opens windows on scenery_ui, with winit and any scenery_render backend."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["wgpu"]
+# The backends frames are drawn with, each a `Backend` of the same name; at
+# least one is needed (see scenery_present).
+wgpu = ["scenery_present/wgpu"]
+vello = ["scenery_present/vello"]
+vello_gpu = ["scenery_present/vello_gpu"]
+vello_cpu = ["scenery_present/vello_cpu"]
+vello_cpu_multithreading = ["scenery_present/vello_cpu_multithreading"]
+# For development: a window's CSS files are read again as they change.
+hot-reload = ["scenery_ui/hot-reload"]
+
+[dependencies]
+scenery_present = { workspace = true }
+scenery_render = { workspace = true }
+scenery_ui = { workspace = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+winit = { workspace = true }
+# Turns winit's events into the ones scenery_ui takes.
+ui-events-winit = { workspace = true }
+
+[lints]
+workspace = true

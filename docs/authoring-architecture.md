@@ -61,13 +61,16 @@ culling to bindings. See [measurements](chart-retained-performance.md).
 | [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. The examples author it through `scenery_motiongfx::canvas`. See [scenery-2d.md](scenery-2d.md). |
 | [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations and compiled-scene scores. |
 | [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. Among the crates under `crates/`, only `scenery_motiongfx` depends on MotionGfx. The root `scenery` facade combines authoring and preview. `scenery_2d`'s `Painter` paints a world into any sink, and `canvas::PaintedScene` is a compiled scene as a `Movie`. See [render.md](render.md). |
-| [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
+| [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: playback clock, play/pause and scrubbing controls, sound and capture to PNG, as an app on `scenery_ui_winit`. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
+| [`scenery_present`](../crates/scenery_present/README.md) | Shows display lists in any window with `raw-window-handle`'s handles, with any backend: surfaces, the GPU device and pipeline cache, or a CPU pixel buffer. |
+| [`scenery_ui`](../crates/scenery_ui/README.md) | A retained UI framework: nodes, CSS styles, layout, input and signals, painted into any sink. Opens no window. See [scenery-ui.md](scenery-ui.md). |
+| [`scenery_ui_winit`](../crates/scenery_ui_winit/README.md) | Opens a winit window on a `scenery_ui` interface: event loop, resize/DPI handling, pacing, cursors, input. |
 | [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on the zgui fork by path, from the checkout next to this one. The examples use it with their `zgui` feature. |
 
 The two hosts have different jobs. `scenery_player` is the
 lightweight player: it is what a distributed single animation and the
 everyday example runs use, so it stays small in binary size and compile
-time, with its controls drawn by Vello and no UI framework. `zgui_editor` is
+time; its window and controls are `scenery_ui` nodes. `zgui_editor` is
 the start of a larger editor and may grow its own playback model; it depends
 on the player crate, never the other way round, so editor work costs the
 player nothing.
@@ -98,7 +101,8 @@ See [charts.md](charts.md) for the policy and source comparison.
   [shared finalisation/sampling](../crates/scenery_motiongfx/src/scene.rs), and
   [painting](../crates/scenery_2d/src/paint/mod.rs) into a
   [sink](../crates/scenery_render/src/sink.rs).
-- The [native host](../crates/scenery_player/src/lib.rs).
+- The [player](../crates/scenery_player/src/lib.rs) and the [window
+  host](../crates/scenery_ui_winit/src/lib.rs) it runs on.
 
 ## Shared model boundary
 

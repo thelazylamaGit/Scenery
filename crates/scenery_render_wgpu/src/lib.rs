@@ -26,7 +26,6 @@
 //!     Frame {
 //!         list,
 //!         background: Color::BLACK,
-//!         overlay: None,
 //!     },
 //!     Target {
 //!         view,

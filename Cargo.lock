@@ -4193,24 +4193,34 @@ dependencies = [
 name = "scenery_player"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "kurbo",
  "peniko",
  "png",
- "pollster",
  "scenery_audio",
+ "scenery_render",
+ "scenery_render_vello_cpu",
+ "scenery_text",
+ "scenery_ui",
+ "scenery_ui_winit",
+]
+
+[[package]]
+name = "scenery_present"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "kurbo",
+ "peniko",
+ "pollster",
+ "raw-window-handle",
  "scenery_render",
  "scenery_render_vello",
  "scenery_render_vello_cpu",
  "scenery_render_vello_gpu",
  "scenery_render_wgpu",
- "scenery_text",
- "scenery_ui",
  "softbuffer",
- "ui-events-winit",
  "vello",
  "wgpu",
- "winit",
 ]
 
 [[package]]
@@ -4333,6 +4343,19 @@ dependencies = [
  "cursor-icon",
  "kurbo",
  "peniko",
+]
+
+[[package]]
+name = "scenery_ui_winit"
+version = "0.1.0"
+dependencies = [
+ "kurbo",
+ "peniko",
+ "scenery_present",
+ "scenery_render",
+ "scenery_ui",
+ "ui-events-winit",
+ "winit",
 ]
 
 [[package]]

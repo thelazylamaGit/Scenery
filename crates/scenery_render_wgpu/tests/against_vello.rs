@@ -159,7 +159,6 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
             Frame {
                 list,
                 background: BACKGROUND,
-                overlay: None,
             },
             Target {
                 view: &view,
@@ -1170,18 +1169,19 @@ fn each_shape_alone() {
     }
 }
 
-/// A host's own content, such as playback controls, draws over the frame.
+/// A section, such as a host's playback controls over a movie, draws over
+/// what came before it.
 #[test]
-fn an_overlay_draws_on_top() {
+fn a_section_draws_on_top() {
     let Some(mut gpu) = gpu() else {
-        eprintln!("overlay: skipped, no GPU adapter");
+        eprintln!("section: skipped, no GPU adapter");
         return;
     };
     let mut list = DisplayList::new();
     shapes(&mut list);
-    let mut overlay = DisplayList::new();
+    list.section();
     let bar = Stroke::new(6.0);
-    overlay.segment(
+    list.segment(
         Affine::IDENTITY,
         Line::new((0.0, 100.0), (320.0, 100.0)),
         StrokePaint {
@@ -1189,50 +1189,9 @@ fn an_overlay_draws_on_top() {
             color: Color::from_rgba8(255, 255, 255, 200),
         },
     );
-
-    let ours = target(&gpu.device, false);
-    let view =
-        ours.create_view(&wgpu::TextureViewDescriptor::default());
-    Renderer::new(&gpu.device, None)
-        .render(
-            &gpu.device,
-            &gpu.queue,
-            Frame {
-                list: &list,
-                background: BACKGROUND,
-                overlay: Some(&overlay),
-            },
-            Target {
-                view: &view,
-                width: WIDTH,
-                height: HEIGHT,
-            },
-        )
-        .expect("the wgpu backend draws");
-
-    let theirs = target(&gpu.device, true);
-    let mut scene = vello::Scene::new();
-    list.replay(&mut scenery_render_vello::Recorder::new(&mut scene));
-    overlay
-        .replay(&mut scenery_render_vello::Recorder::new(&mut scene));
-    gpu.vello
-        .render_to_texture(
-            &gpu.device,
-            &gpu.queue,
-            &scene,
-            &theirs
-                .create_view(&wgpu::TextureViewDescriptor::default()),
-            &vello::RenderParams {
-                base_color: BACKGROUND,
-                width: WIDTH,
-                height: HEIGHT,
-                antialiasing_method: vello::AaConfig::Area,
-            },
-        )
-        .expect("vello draws");
-    let difference =
-        compare(&read(&gpu, &ours), &read(&gpu, &theirs));
-    eprintln!("overlay: {difference:?}");
+    let (ours, theirs) = both(&mut gpu, &list);
+    let difference = compare(&ours, &theirs);
+    eprintln!("section: {difference:?}");
     assert_eq!(difference.wrong, 0, "{difference:?}");
     assert!(difference.mean < 1.0, "{difference:?}");
 }
@@ -1303,12 +1262,11 @@ fn a_glyph_turns_about_its_origin() {
     );
 }
 
-/// `list` and `overlay` drawn by `renderer`, into a new target.
+/// `list` drawn by `renderer`, into a new target.
 fn drawn(
     gpu: &Gpu,
     renderer: &mut Renderer,
     list: &DisplayList,
-    overlay: Option<&DisplayList>,
 ) -> Vec<u8> {
     let texture = target(&gpu.device, false);
     let view =
@@ -1320,7 +1278,6 @@ fn drawn(
             Frame {
                 list,
                 background: BACKGROUND,
-                overlay,
             },
             Target {
                 view: &view,
@@ -1382,20 +1339,23 @@ fn unchanged_runs_are_drawn_again() {
         ("gradients", gradients),
         ("text", |list| word(list, 20.0)),
     ];
-    let mut overlay = DisplayList::new();
-    word(&mut overlay, 120.0);
     for (name, paint) in scenes {
+        let paint = |list: &mut DisplayList| {
+            paint(list);
+            list.section();
+            word(list, 120.0);
+        };
         let mut list = DisplayList::new();
         paint(&mut list);
         let mut renderer = Renderer::new(&gpu.device, None);
-        let first = drawn(&gpu, &mut renderer, &list, Some(&overlay));
+        let first = drawn(&gpu, &mut renderer, &list);
         assert_eq!(renderer.stats().reused_runs, 0, "{name}");
         let mut last = Vec::new();
         for _ in 0..200 {
             // Recorded afresh, as a host does: equal, not the same.
             list.clear();
             paint(&mut list);
-            last = drawn(&gpu, &mut renderer, &list, Some(&overlay));
+            last = drawn(&gpu, &mut renderer, &list);
         }
         let stats = renderer.stats();
         assert!(stats.vector_runs > 0, "{name}: {stats:?}");
@@ -1415,7 +1375,9 @@ fn changed_runs_are_prepared_again() {
     // Two runs of text with a shape between them, the second clipped.
     let scene = |first: f64, second: f64, clip: f64, runs: usize| {
         let mut list = DisplayList::new();
-        word(&mut list, first);
+        if runs > 0 {
+            word(&mut list, first);
+        }
         if runs > 1 {
             list.rect(
                 Affine::IDENTITY,
@@ -1434,29 +1396,30 @@ fn changed_runs_are_prepared_again() {
         }
         list
     };
-    let mut overlay = DisplayList::new();
-    word(&mut overlay, 60.0);
-    let mut other = DisplayList::new();
-    word(&mut other, 70.0);
+    // And a section over them, kept apart though nothing is between.
+    let under = |x: f64, mut list: DisplayList| {
+        list.section();
+        word(&mut list, x);
+        list
+    };
     let mut renderer = Renderer::new(&gpu.device, None);
     // Each frame, and how many of its runs the one before it had.
     let frames = [
-        (scene(20.0, 40.0, 200.0, 2), None, 0),
-        (scene(20.0, 40.0, 200.0, 2), Some(&overlay), 2),
-        (scene(20.0, 41.0, 200.0, 2), Some(&overlay), 1),
-        (scene(21.0, 41.0, 200.0, 2), Some(&other), 1),
-        (scene(21.0, 41.0, 150.0, 2), None, 1),
-        (scene(21.0, 41.0, 150.0, 1), Some(&other), 1),
-        (DisplayList::new(), Some(&other), 0),
-        (scene(21.0, 41.0, 150.0, 2), Some(&overlay), 0),
+        (scene(20.0, 40.0, 200.0, 2), 0),
+        (under(60.0, scene(20.0, 40.0, 200.0, 2)), 2),
+        (under(60.0, scene(20.0, 41.0, 200.0, 2)), 2),
+        (under(70.0, scene(21.0, 41.0, 200.0, 2)), 1),
+        (scene(21.0, 41.0, 150.0, 2), 1),
+        (under(70.0, scene(21.0, 41.0, 150.0, 1)), 1),
+        (under(80.0, scene(21.0, 41.0, 150.0, 1)), 1),
+        (under(80.0, scene(21.0, 41.0, 150.0, 0)), 0),
     ];
-    for (index, (list, overlay, reused)) in frames.iter().enumerate()
-    {
-        let kept = drawn(&gpu, &mut renderer, list, *overlay);
+    for (index, (list, reused)) in frames.iter().enumerate() {
+        let kept = drawn(&gpu, &mut renderer, list);
         let stats = renderer.stats();
         assert_eq!(stats.reused_runs, *reused, "{index}: {stats:?}");
         let mut fresh = Renderer::new(&gpu.device, None);
-        let fresh = drawn(&gpu, &mut fresh, list, *overlay);
+        let fresh = drawn(&gpu, &mut fresh, list);
         assert!(kept == fresh, "frame {index} differs");
     }
 }
@@ -1471,7 +1434,7 @@ fn a_new_size_prepares_every_run_again() {
     let mut list = DisplayList::new();
     mixed(&mut list);
     let mut renderer = Renderer::new(&gpu.device, None);
-    let first = drawn(&gpu, &mut renderer, &list, None);
+    let first = drawn(&gpu, &mut renderer, &list);
     let small = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("a smaller target"),
         size: wgpu::Extent3d {
@@ -1493,7 +1456,6 @@ fn a_new_size_prepares_every_run_again() {
             Frame {
                 list: &list,
                 background: BACKGROUND,
-                overlay: None,
             },
             Target {
                 view: &small.create_view(
@@ -1505,7 +1467,7 @@ fn a_new_size_prepares_every_run_again() {
         )
         .expect("the wgpu backend draws");
     assert_eq!(renderer.stats().reused_runs, 0);
-    let again = drawn(&gpu, &mut renderer, &list, None);
+    let again = drawn(&gpu, &mut renderer, &list);
     assert_eq!(renderer.stats().reused_runs, 0);
     assert!(first == again, "back at the first size, it differs");
 }

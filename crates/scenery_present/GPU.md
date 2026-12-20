@@ -1,9 +1,10 @@
-# GPU setup in the player
+# GPU setup
 
-How `scenery_player` picks a GPU backend, keeps compiled pipelines between
+How `scenery_present` picks a GPU backend, keeps compiled pipelines between
 runs and reports its startup time, and how to change each. The code is in
-[src/gpu.rs](src/gpu.rs) and [src/timing.rs](src/timing.rs); `open` in
-[src/lib.rs](src/lib.rs) puts them together.
+[src/device.rs](src/device.rs) and [src/timing.rs](src/timing.rs); `open`
+in [src/gpu.rs](src/gpu.rs) puts them together. It was the player's until
+2026-12-21, so older notes and measurements say "the player".
 
 ## Backend order: Vulkan first, then DX12, then GL
 
@@ -42,7 +43,7 @@ on setting up DX12 and GL, which then went unused.
   the integrated GPU. `WGPU_ADAPTER_NAME=<part of the name>` picks one by
   name. On a laptop this decides which GPU draws; it didn't change memory use
   in the measurements above.
-- **The order itself:** change `backend_tiers` in [src/gpu.rs](src/gpu.rs).
+- **The order itself:** change `backend_tiers` in [src/device.rs](src/device.rs).
 
 ## Pipeline cache (Vulkan only)
 
@@ -101,7 +102,9 @@ startup 355.5 ms: instance 107.9 ms, window 21.4 ms, device 212.8 ms, Vello pipe
   its drivers.
 - **window:** making the window, from the event loop's start.
 - **device:** finding an adapter, opening the device and making the surface,
-  including any fallback to later backend groups.
+  including any fallback to later backend groups. Until 2026-12-21 it
+  included setting the surface up for the window's size (about 150 ms on
+  the machine above), which is now part of the first frame.
 - **Vello pipelines:** `vello::Renderer::new`, during the first frame,
   only with `Backend::Vello`. Before 2026-12-18 it was
   made at startup for every backend.

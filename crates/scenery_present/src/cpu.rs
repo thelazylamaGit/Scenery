@@ -7,15 +7,13 @@ use std::sync::Arc;
 use kurbo::Rect;
 use peniko::Color;
 use scenery_render_vello_cpu::Renderer;
-use winit::window::Window as WinitWindow;
 
-use super::PresentFrame;
-use crate::Error;
 use crate::timing::StartupTiming;
+use crate::{Error, Frame, Handles};
 
 /// The window's pixel buffer.
 type Surface =
-    softbuffer::Surface<Arc<WinitWindow>, Arc<WinitWindow>>;
+    softbuffer::Surface<Arc<dyn Handles>, Arc<dyn Handles>>;
 
 /// Draws frames on the CPU into a window's pixel buffer.
 pub(crate) struct CpuPresenter {
@@ -44,8 +42,8 @@ impl CpuPresenter {
     /// Makes `window`'s pixel buffer.
     pub(crate) fn open(
         &mut self,
-        window: Arc<WinitWindow>,
-        startup: Option<&mut StartupTiming>,
+        window: Arc<dyn Handles>,
+        startup: &mut Option<StartupTiming>,
     ) -> Result<(), Error> {
         let context = softbuffer::Context::new(window.clone())?;
         self.surface = Some(Surface::new(&context, window)?);
@@ -63,11 +61,10 @@ impl CpuPresenter {
     }
 
     /// Draws `frame` and presents it. Returns whether a frame reached the
-    /// window: not without a buffer, or while the window has no area.
+    /// window: not without a buffer.
     pub(crate) fn present(
         &mut self,
-        frame: &PresentFrame<'_>,
-        _startup: Option<&mut StartupTiming>,
+        frame: &Frame<'_>,
     ) -> Result<bool, Error> {
         let Some(surface) = &mut self.surface else {
             return Ok(false);
@@ -104,7 +101,6 @@ impl CpuPresenter {
             renderer.resize(w, h);
         }
         frame.list.replay(renderer);
-        frame.overlay.replay(renderer);
 
         // Drawn straight into the window's buffer, then reordered there:
         // no second frame-sized buffer, and one pass over the pixels.

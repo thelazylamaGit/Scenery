@@ -251,7 +251,6 @@ impl Drawer {
                         Frame {
                             list,
                             background: BACKGROUND,
-                            overlay: None,
                         },
                         Target {
                             view,

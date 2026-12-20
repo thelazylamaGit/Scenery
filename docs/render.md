@@ -992,7 +992,10 @@ and with the same `vello_common::draw` types: the two are converging.
    `vello::Scene` for the low-level examples), and a demo that paints no
    display list is drawn by Vello alone, as its scene used to ride in the
    overlay. Those examples, `VelloDemo` and `labels::draw` were removed
-   later (2026-12-18): they demonstrated Vello, not Scenery.
+   later (2026-12-18): they demonstrated Vello, not Scenery. The overlay
+   itself went on 2026-12-21, for `Sink::section`: a mark in the list that
+   has what follows drawn in runs of its own, wherever in a frame a part
+   changes apart from the rest.
 5. The wgpu backend draws path runs with `vello_gpu`: each into the
    target with `SrcOver`, then submitted. Removed: the scratch texture,
    `CompositePipeline` and `composite.wgsl`, the Vello-only fallback

@@ -1,0 +1,32 @@
+# scenery_ui_winit
+
+Opens a window on a [`scenery_ui`](../scenery_ui/README.md) interface: the
+event loop, opening, resizing and suspending, pacing, pointers' looks, and
+winit's events turned into the ones nodes take. Frames are drawn and shown
+by [`scenery_present`](../scenery_present/README.md), whose backends are
+this crate's features (`wgpu` by default).
+
+```rust
+use scenery_ui::{IntoNode, RwSignal, div};
+use scenery_ui_winit::Window;
+
+fn counter() -> impl IntoNode {
+    let count = RwSignal::new(0);
+    div()
+        .child(move || format!("Clicked {} times", count.get()))
+        .on_click(move |_| count.update(|n| *n += 1))
+}
+
+Window::new("Counter", (320.0, 200.0)).run(counter)?;
+```
+
+`Window::run_app` takes an `App` instead, for one that has time pass
+between frames or paints surfaces, as
+[`scenery_player`](../scenery_player/README.md) does.
+
+A frame is drawn when something changed, or while the app asks for one
+after another; otherwise the event loop sleeps. With the `hot-reload`
+feature, for development, the window's CSS files are read again as they
+change, and what is wrong in one is printed to stderr.
+
+Not yet: several windows, text from input methods, and files dragged in.

@@ -26,7 +26,10 @@ example source is the reference for working usage.
   the `scenery_render_*` crates the backends; `scenery_audio` sound
   resources, voices, mixing, scores, clock-driven playback and output.
 - `scenery_player` is the lightweight player that ships with an animation:
-  keep it small in binary size and compile time, with no UI framework.
+  keep it small in binary size and compile time. It is an app on
+  `scenery_ui` and `scenery_ui_winit`, which opens its window;
+  `scenery_present` shows frames in any window. `scenery_ui` depends on
+  neither winit nor wgpu.
   `zgui_editor` is the main editor and may grow; it depends on the player,
   never the reverse. Keep window/GPU setup and playback controls out of
   animation descriptions.

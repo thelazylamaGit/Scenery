@@ -288,11 +288,7 @@ impl Drawer {
                 .render(
                     &gpu.device,
                     &gpu.queue,
-                    Frame {
-                        list,
-                        background,
-                        overlay: None,
-                    },
+                    Frame { list, background },
                     Target {
                         view: &gpu.view,
                         width: WIDTH,

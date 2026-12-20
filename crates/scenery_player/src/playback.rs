@@ -1,4 +1,4 @@
-//! The preview's clock and controls. Movies are painted at
+//! The player's clock and controls. Movies are painted at
 //! [`PlaybackState::time`], so seeking works as long as what they draw
 //! depends only on the time.
 
@@ -10,13 +10,17 @@ use kurbo::{
 };
 use peniko::Color;
 use scenery_render::{
-    Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink, StrokePaint,
+    DisplayList, Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox,
+    Sink, StrokePaint,
 };
-use scenery_text::{
-    FontSystem, LayoutCache, LayoutStyle, PreparedText,
+use scenery_text::{LayoutCache, LayoutStyle, PreparedText};
+use scenery_ui::ui_events::keyboard::{
+    Code, KeyState, KeyboardEvent,
 };
-use winit::event::{ElementState, MouseButton, WindowEvent};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use scenery_ui::ui_events::pointer::{
+    PointerButton, PointerButtonEvent, PointerEvent, PointerType,
+};
+use scenery_ui::{EventCx, PaintCx, Widget};
 
 /// What playback does when it reaches the end.
 #[derive(Clone, Copy, Debug, Default)]
@@ -176,14 +180,50 @@ impl Playback {
     }
 }
 
-/// The control strip along the bottom of the window, in logical window
-/// coordinates.
+/// Something for the clock to do.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Command {
+    /// Let this much time pass, if playing.
+    Advance(Duration),
+    /// Play if paused, pause if playing.
+    Toggle,
+    Pause,
+    /// Jump here, or to the end if it's later, and pause.
+    Seek(Duration),
+    /// Step this far back, and pause.
+    Back(Duration),
+    /// Step this far on, and pause.
+    Forward(Duration),
+}
+
+impl Command {
+    /// How far the arrow keys step.
+    const STEP: Duration = Duration::from_millis(250);
+
+    /// What `key` asks for, if anything: by where it is on the keyboard.
+    pub(crate) fn of(key: &KeyboardEvent) -> Option<Self> {
+        if key.state != KeyState::Down {
+            return None;
+        }
+        Some(match key.code {
+            // Held, it would flicker between the two.
+            Code::Space if key.repeat => return None,
+            Code::Space => Self::Toggle,
+            Code::ArrowLeft => Self::Back(Self::STEP),
+            Code::ArrowRight => Self::Forward(Self::STEP),
+            Code::Home => Self::Seek(Duration::ZERO),
+            Code::End => Self::Seek(Duration::MAX),
+            _ => return None,
+        })
+    }
+}
+
+/// The control strip below the movie: a button that plays and pauses, the
+/// time, and a bar to seek with. It holds the clock.
 pub(crate) struct PlaybackControls {
-    pub clock: Playback,
-    cursor: Option<Point>,
+    clock: Playback,
+    /// Whether the bar is held.
     dragging: bool,
-    /// The label's fonts, the bundled Fira Sans.
-    fonts: FontSystem,
     /// The label's style: small, with digits of equal width so the time
     /// doesn't jitter as it changes.
     style: LayoutStyle,
@@ -196,14 +236,21 @@ pub(crate) struct PlaybackControls {
 }
 
 impl PlaybackControls {
-    pub const HEIGHT: f64 = 56.0;
+    /// How tall the strip is, in logical pixels.
+    pub(crate) const HEIGHT: f64 = 56.0;
 
-    pub fn new(config: PlaybackConfig) -> Self {
+    /// How far across the button reaches.
+    const BUTTON: f64 = 48.0;
+
+    /// The key hints shown after the time, when they fit.
+    const HINTS: &str =
+        "Drag to seek · Space play/pause · Arrows step · Home/End";
+
+    /// Controls for a clock at time zero, playing.
+    pub(crate) fn new(config: PlaybackConfig) -> Self {
         Self {
             clock: Playback::new(config),
-            cursor: None,
             dragging: false,
-            fonts: FontSystem::default(),
             style: LayoutStyle {
                 size: 13.0,
                 tabular_numbers: true,
@@ -215,22 +262,37 @@ impl PlaybackControls {
         }
     }
 
-    /// The key hints shown after the time, when they fit.
-    const HINTS: &str =
-        "Drag to seek · Space play/pause · Arrows step · Home/End";
-
-    /// Where the controls are drawn in a window of `size`.
-    #[cfg(feature = "vello_cpu")]
-    pub fn area(size: Size) -> Rect {
-        let top = (size.height - Self::HEIGHT).max(0.0);
-        Rect::new(0.0, top, size.width, size.height)
+    /// Where the clock is.
+    pub(crate) fn state(&self) -> PlaybackState {
+        self.clock.state()
     }
 
+    /// Carries out `command`.
+    pub(crate) fn run(&mut self, command: Command) {
+        let now = self.clock.state().time;
+        match command {
+            Command::Advance(delta) => self.clock.advance(delta),
+            // Held, the bar says where playback is.
+            Command::Toggle if self.dragging => {}
+            Command::Toggle => self.clock.toggle(),
+            Command::Pause => self.clock.pause(),
+            Command::Seek(time) => self.clock.seek(time),
+            Command::Back(step) => {
+                self.clock.seek(now.saturating_sub(step));
+            }
+            Command::Forward(step) => {
+                self.clock.seek(now.saturating_add(step));
+            }
+        }
+    }
+
+    /// The bar in controls of `size`, in their own space.
     fn bar(size: Size) -> Line {
         let y = (size.height - 17.0).max(0.0);
         Line::new((60.0, y), ((size.width - 24.0).max(61.0), y))
     }
 
+    /// Jumps to the time at `x` along the bar.
     fn seek_x(&mut self, x: f64, size: Size) {
         let bar = Self::bar(size);
         let fraction =
@@ -238,103 +300,59 @@ impl PlaybackControls {
         let end = self.clock.state().duration;
         self.clock.seek(end.mul_f64(fraction));
     }
+}
 
-    pub fn resized(&mut self) {
-        self.cursor = None;
-        self.dragging = false;
+/// Whether `press` is of the mouse's main button, or a touch.
+fn is_primary(press: &PointerButtonEvent) -> bool {
+    match press.button {
+        Some(button) => button == PointerButton::Primary,
+        None => press.pointer.pointer_type == PointerType::Touch,
     }
+}
 
-    /// True when the controls consume the input rather than the demo.
-    pub fn handle_event(
+impl Widget for PlaybackControls {
+    fn pointer(
         &mut self,
-        event: &WindowEvent,
-        scale: f64,
-        size: Size,
-    ) -> bool {
-        match event {
-            WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = Some(Point::new(
-                    position.x / scale,
-                    position.y / scale,
-                ));
-                if self.dragging {
-                    self.seek_x(position.x / scale, size);
-                    return true;
-                }
-            }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
-                if *state == ElementState::Released {
-                    return std::mem::take(&mut self.dragging);
-                }
-                if let Some(cursor) = self.cursor {
-                    let top = (size.height - Self::HEIGHT).max(0.0);
-                    if cursor.y >= top && cursor.y <= size.height {
-                        if cursor.x < 48.0 {
-                            self.clock.toggle();
-                        } else {
-                            self.dragging = true;
-                            self.seek_x(cursor.x, size);
-                        }
-                        return true;
-                    }
-                }
-            }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed =>
-            {
-                let state = self.clock.state();
-                match event.physical_key {
-                    PhysicalKey::Code(KeyCode::Space) => {
-                        if !event.repeat && !self.dragging {
-                            self.clock.toggle();
-                        }
-                    }
-                    PhysicalKey::Code(KeyCode::ArrowLeft) => {
-                        self.clock.seek(state.time.saturating_sub(
-                            Duration::from_millis(250),
-                        ))
-                    }
-                    PhysicalKey::Code(KeyCode::ArrowRight) => {
-                        self.clock.seek(state.time.saturating_add(
-                            Duration::from_millis(250),
-                        ))
-                    }
-                    PhysicalKey::Code(KeyCode::Home) => {
-                        self.clock.seek(Duration::ZERO)
-                    }
-                    PhysicalKey::Code(KeyCode::End) => {
-                        self.clock.seek(state.duration)
-                    }
-                    _ => return false,
-                }
-                return true;
-            }
-            WindowEvent::Focused(false) => {
-                self.clock.pause();
-                self.resized();
-            }
-            WindowEvent::CursorLeft { .. } if !self.dragging => {
-                self.cursor = None
-            }
-            _ => {}
-        }
-        false
-    }
-
-    /// Paints the controls along the bottom of a window `size` logical
-    /// pixels big, `scale` physical pixels to the logical one.
-    pub fn draw(
-        &mut self,
-        sink: &mut impl Sink,
-        scale: f64,
-        size: Size,
+        cx: &mut EventCx<'_>,
+        event: &PointerEvent,
     ) {
-        let xf = Affine::scale(scale);
-        let top = (size.height - Self::HEIGHT).max(0.0);
+        let Some(point) = cx.point() else {
+            return;
+        };
+        match event {
+            PointerEvent::Down(press) if is_primary(press) => {
+                if point.x < Self::BUTTON {
+                    self.clock.toggle();
+                } else {
+                    self.dragging = true;
+                    self.seek_x(point.x, cx.size());
+                    // The bar follows it past the controls' edges.
+                    cx.capture_pointer();
+                }
+            }
+            PointerEvent::Move(_) if self.dragging => {
+                self.seek_x(point.x, cx.size());
+            }
+            PointerEvent::Up(press) if is_primary(press) => {
+                self.dragging = false;
+                return;
+            }
+            PointerEvent::Cancel(_) => {
+                self.dragging = false;
+                return;
+            }
+            _ => return,
+        }
+        cx.request_paint();
+    }
+
+    fn paint(
+        &mut self,
+        cx: &mut PaintCx<'_>,
+        sink: &mut DisplayList,
+    ) {
+        let size = cx.size();
+        let xf = Affine::IDENTITY;
         let ink = Color::from_rgb8(146, 157, 184);
         let accent = Color::from_rgb8(72, 222, 194);
         let fill = |color: Color| Paint {
@@ -343,12 +361,7 @@ impl PlaybackControls {
         };
         sink.rect(
             xf,
-            RoundedBox::sharp(Rect::new(
-                0.0,
-                top,
-                size.width,
-                size.height,
-            )),
+            RoundedBox::sharp(size.to_rect()),
             fill(Color::from_rgb8(17, 21, 34)),
         );
         let state = self.clock.state();
@@ -359,16 +372,13 @@ impl PlaybackControls {
             if state.reversing { " · reversing" } else { "" }
         )
         .into();
-        let origin = Point::new(60.0, top + 6.0);
+        let origin = Point::new(60.0, 6.0);
         let readout =
-            self.readout.get(&mut self.fonts, &readout, &self.style);
+            self.readout.get(cx.fonts(), &readout, &self.style);
         paint_text(sink, xf, origin, readout, ink);
         let hints_x = origin.x + readout.size.width + 20.0;
-        let hints = self.hints.get(
-            &mut self.fonts,
-            &self.hints_text,
-            &self.style,
-        );
+        let hints =
+            self.hints.get(cx.fonts(), &self.hints_text, &self.style);
         if hints_x + hints.size.width <= Self::bar(size).p1.x {
             paint_text(
                 sink,
@@ -385,18 +395,18 @@ impl PlaybackControls {
                     xf,
                     RoundedBox::sharp(Rect::new(
                         x,
-                        top + 18.0,
+                        18.0,
                         x + 5.0,
-                        top + 36.0,
+                        36.0,
                     )),
                     fill(accent),
                 );
             }
         } else {
             let mut triangle = BezPath::new();
-            triangle.move_to((20.0, top + 17.0));
-            triangle.line_to((20.0, top + 37.0));
-            triangle.line_to((35.0, top + 27.0));
+            triangle.move_to((20.0, 17.0));
+            triangle.line_to((20.0, 37.0));
+            triangle.line_to((35.0, 27.0));
             triangle.close_path();
             sink.outline(xf, triangle.elements(), fill(accent));
         }

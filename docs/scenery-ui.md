@@ -1,7 +1,7 @@
 # Scenery UI
 
-**Status: designed 2026-12-18; steps 1 to 3 of the
-[MVP](#steps) are built (2026-12-20).** `scenery_ui` is Scenery's
+**Status: designed 2026-12-18; steps 1 to 4 of the
+[MVP](#steps), and most of 5, are built (2026-12-21).** `scenery_ui` is Scenery's
 retained UI framework. Its first user is
 [`scenery_player`](../crates/scenery_player/README.md), which grows the
 features of [`zgui_editor`](../crates/zgui_editor/README.md) on it; the
@@ -881,10 +881,10 @@ the player, `Movie`, became `Surface`, a box its host paints into.
   loop: a host gives it `ui-events` input and a `Sink` to paint into, and
   asks whether it needs a frame. It depends on neither winit nor wgpu,
   and must not come to.
-- **Hosts:** about 1,000 of the player's 3,000 lines have nothing to do
-  with movies, and every app would need them. Step 5 moves them into two
-  crates (names to settle), so winit stays at the edge (decided
-  2026-12-21):
+- **Hosts:** about 1,000 of the player's 3,000 lines had nothing to do
+  with movies, and every app would need them. Step 5 moved them into two
+  crates ([as built](#hosts-as-built)), so winit stays at the edge
+  (decided 2026-12-21):
   - *Presenters:* surfaces, the device, the pipeline cache and the choice
     of backend. They take anything with a window handle
     (`raw-window-handle`, which wgpu and softbuffer ask for) and its size
@@ -1071,7 +1071,8 @@ is measured (below) before the next.
      ([done](#reactivity-as-built) 2026-12-21);
   4. the presenters and the winit host, each a crate, taken out of the
      player ([above](#standing-alone)), which becomes an app on them;
-     showing nodes' cursors and reloading stylesheets in development;
+     showing nodes' cursors and reloading stylesheets in development
+     ([done](#hosts-as-built) 2026-12-21);
   5. a to-do list on it, whose items are ticked, deleted and filtered
      (typing new ones waits for `text-input`).
 - [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
@@ -1600,6 +1601,58 @@ the list out and placing the rows that shift, and moving 83%: matching the
 rows costs `each` about 700 for each then. Markers cost each walk over children a comparison:
 1.7% of a resize, 1.8% of painting a window, and 2 instructions a sibling in
 hit testing.
+
+### Hosts as built
+
+Part 4 of step 5 (2026-12-21). The player went from about 3,000 lines to
+1,700, tests included, and no longer depends on winit, wgpu or
+softbuffer.
+
+- **[`scenery_present`](../crates/scenery_present/README.md)** (about
+  1,300 lines, nearly all moved): `Presenter::open(window)` takes anything
+  with `raw-window-handle`'s handles, `present(&Frame)` a size in pixels, a
+  background, a display list and its damage. It keeps the startup report
+  itself, so hosts needn't know of it. It depends on neither winit nor
+  `scenery_ui`.
+- **[`scenery_ui_winit`](../crates/scenery_ui_winit/README.md)** (about
+  800): `Window::new(title, size).run(component)` for an app that is nodes
+  and signals, `run_app(app)` for one that also has time pass or paints
+  surfaces. Its `App` trait names nothing of winit's; it can move when a
+  second host needs it.
+- **Frames:** the host draws one when an event or a stylesheet left
+  something to do (`Ui::needs_frame`), and after a frame whose
+  `App::frame` returned `Next::Frame`. `App::frame` is told the time since
+  the last frame only if that one asked for this; otherwise none passed, so
+  an app never jumps by however long it waited.
+- **Cursors:** set after each event and frame, when `Ui::cursor` changed.
+- **Hot reload:** with the feature, every window watches its stylesheets;
+  the watcher wakes the event loop, and errors go to stderr.
+
+What differs from the plan:
+
+- **The player's controls moved into the tree now,** as one custom widget
+  holding the clock, rather than waiting for step 11. Left out of it, the
+  host would have needed a hook for winit's raw events, a second display
+  list drawn over the first, and damage of its own, all for one user. Step
+  11 still rebuilds them from nodes and widgets. Captured frames are the
+  same to the byte.
+- **Sections.** That second list also kept the movie's paths from being
+  prepared again each time the controls' time changed
+  ([`PathRuns`](../crates/scenery_render_wgpu/src/paths.rs) prepares a
+  whole run again if any of it changes). `Sink::section` marks where
+  content that changes apart begins; the wgpu backend starts new runs
+  there, and others ignore it. `Ui::paint` marks one either side of a
+  surface, so this holds for any app and not only the player.
+- **A surface the system calls outdated is set up and asked again at
+  once,** where the frame used to be dropped. A movie draws another; an
+  interface waiting for a click wouldn't, and would show what it was
+  before.
+- **Losing the window's keyboard stops the sound at once** rather than
+  with the next frame, which a minimised window may not draw.
+
+Left: several windows, text from input methods (with `text-input`), files
+dragged in, and waking the window from another thread, which nothing needs
+while signals stay on one.
 
 ## Decisions fixed now
 

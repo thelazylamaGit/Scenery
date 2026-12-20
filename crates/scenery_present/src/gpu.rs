@@ -3,12 +3,9 @@
 
 use std::sync::Arc;
 
-use winit::window::Window as WinitWindow;
-
-use super::PresentFrame;
-use crate::Error;
-use crate::gpu::{self, Gpu, PipelineCache};
+use crate::device::{self, Gpu, PipelineCache};
 use crate::timing::StartupTiming;
+use crate::{Error, Frame, Handles};
 
 /// The format every renderer draws a frame in before it's copied to the
 /// window's surface: the one `scenery_render_wgpu` and classic Vello
@@ -54,6 +51,33 @@ struct WindowSurface {
     blitter: wgpu::util::TextureBlitter,
 }
 
+impl WindowSurface {
+    /// The texture to show next, if the system has one to give.
+    fn next_texture(
+        &self,
+        device: &wgpu::Device,
+    ) -> Option<wgpu::SurfaceTexture> {
+        use wgpu::CurrentSurfaceTexture::{
+            Lost, Outdated, Suboptimal, Success,
+        };
+        let mut texture = self.surface.get_current_texture();
+        if let Outdated | Lost = texture {
+            // Once set up again it is usually there. Without a second
+            // try, the change this frame shows would wait for another.
+            self.surface.configure(device, &self.config);
+            texture = self.surface.get_current_texture();
+        }
+        match texture {
+            Success(texture) => Some(texture),
+            Suboptimal(texture) => {
+                self.surface.configure(device, &self.config);
+                Some(texture)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The texture a frame is drawn into.
 struct Target {
     texture: wgpu::Texture,
@@ -75,12 +99,12 @@ impl GpuPresenter {
     /// A presenter drawing with `drawer`, with the first backends'
     /// instance and no device yet.
     pub(crate) fn new(drawer: Drawer) -> Self {
-        let mut fallbacks = gpu::backend_tiers().into_iter();
+        let mut fallbacks = device::backend_tiers().into_iter();
         let first =
             fallbacks.next().unwrap_or(wgpu::Backends::empty());
         Self {
             drawer,
-            instance: gpu::instance(first),
+            instance: device::instance(first),
             fallbacks,
             gpu: None,
             surface: None,
@@ -102,8 +126,8 @@ impl GpuPresenter {
     /// trying the later backends if the first find none.
     pub(crate) fn open(
         &mut self,
-        window: Arc<WinitWindow>,
-        mut startup: Option<&mut StartupTiming>,
+        window: Arc<dyn Handles>,
+        startup: &mut Option<StartupTiming>,
     ) -> Result<(), Error> {
         let surface = loop {
             let surface =
@@ -121,7 +145,7 @@ impl GpuPresenter {
             // No device: try the next backends, if any are left.
             let next =
                 self.fallbacks.next().ok_or(Error::NoDevice)?;
-            self.instance = gpu::instance(next);
+            self.instance = device::instance(next);
         };
         let gpu = self.gpu.as_ref().expect("opened above");
         let format = surface
@@ -136,22 +160,19 @@ impl GpuPresenter {
                 )
             })
             .ok_or(Error::SurfaceFormat)?;
-        let size = window.inner_size();
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
-            width: size.width,
-            height: size.height,
+            // Configured by the first frame, which knows its size.
+            width: 0,
+            height: 0,
             present_mode: wgpu::PresentMode::AutoVsync,
             desired_maximum_frame_latency: 2,
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: Vec::new(),
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
-        if size.width > 0 && size.height > 0 {
-            surface.configure(&gpu.device, &config);
-        }
-        if let Some(startup) = startup.as_deref_mut() {
+        if let Some(startup) = startup {
             startup.mark("device");
         }
         if self.pipeline_cache.is_none() {
@@ -184,12 +205,12 @@ impl GpuPresenter {
     }
 
     /// Draws `frame` and presents it. Returns whether a frame reached the
-    /// window: not without a surface, or when the surface had to be
-    /// remade first.
+    /// window: not without a surface, or when it has no texture to draw
+    /// to.
     pub(crate) fn present(
         &mut self,
-        frame: &PresentFrame<'_>,
-        startup: Option<&mut StartupTiming>,
+        frame: &Frame<'_>,
+        startup: &mut Option<StartupTiming>,
     ) -> Result<bool, Error> {
         let (Some(gpu), Some(surface)) =
             (&self.gpu, &mut self.surface)
@@ -203,22 +224,8 @@ impl GpuPresenter {
             surface.config.height = frame.height;
             surface.surface.configure(&gpu.device, &surface.config);
         }
-        let texture = match surface.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(texture) => texture,
-            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
-                surface
-                    .surface
-                    .configure(&gpu.device, &surface.config);
-                texture
-            }
-            wgpu::CurrentSurfaceTexture::Outdated
-            | wgpu::CurrentSurfaceTexture::Lost => {
-                surface
-                    .surface
-                    .configure(&gpu.device, &surface.config);
-                return Ok(false);
-            }
-            _ => return Ok(false),
+        let Some(texture) = surface.next_texture(&gpu.device) else {
+            return Ok(false);
         };
 
         let drawer = self.drawer;
@@ -245,9 +252,6 @@ impl GpuPresenter {
                 self.scene.reset();
                 frame
                     .list
-                    .replay(&mut Recorder::new(&mut self.scene));
-                frame
-                    .overlay
                     .replay(&mut Recorder::new(&mut self.scene));
                 let vello = match &mut self.vello {
                     Some(vello) => vello,
@@ -299,7 +303,6 @@ impl GpuPresenter {
                     scenery_render_wgpu::Frame {
                         list: frame.list,
                         background: frame.background,
-                        overlay: Some(frame.overlay),
                     },
                     scenery_render_wgpu::Target {
                         view: &target.view,
@@ -334,7 +337,6 @@ impl GpuPresenter {
                     renderer.resize(w, h);
                 }
                 frame.list.replay(renderer);
-                frame.overlay.replay(renderer);
                 renderer.render(
                     &mut encoder,
                     &target.view,
@@ -403,7 +405,7 @@ fn fit_target<'slot>(
     if !fits {
         let texture =
             device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("preview frame"),
+                label: Some("scenery frame"),
                 size: wgpu::Extent3d {
                     width,
                     height,

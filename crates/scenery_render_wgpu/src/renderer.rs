@@ -10,7 +10,7 @@ use scenery_render_vello_gpu::RenderError;
 use crate::clips::UNCLIPPED;
 use crate::instance::Instance;
 use crate::kind::BUILT_IN;
-use crate::paths::{PathRuns, Slot};
+use crate::paths::PathRuns;
 use crate::pipeline::{ShapePipeline, TARGET_FORMAT};
 use crate::plan::{Plan, Run};
 
@@ -23,9 +23,6 @@ pub struct Frame<'a> {
     /// is written as given, and both pipelines blend over it as though it
     /// were premultiplied, which it is only when opaque.
     pub background: Color,
-    /// Drawn on top of `list`: a host's own content, such as playback
-    /// controls, kept apart so it never changes how `list` is drawn.
-    pub overlay: Option<&'a DisplayList>,
 }
 
 impl fmt::Debug for Frame<'_> {
@@ -33,7 +30,6 @@ impl fmt::Debug for Frame<'_> {
         f.debug_struct("Frame")
             .field("list", self.list)
             .field("background", &self.background)
-            .field("overlay", &self.overlay.is_some())
             .finish()
     }
 }
@@ -225,7 +221,6 @@ impl Renderer {
                 }
                 Run::Vector(range) => {
                     runs.draw(
-                        Slot::Next,
                         draw.paths_size(),
                         draw.paths(paths, cache.as_ref()),
                         |run| {
@@ -240,17 +235,6 @@ impl Renderer {
                     )?;
                 }
             }
-        }
-        if let Some(overlay) = frame.overlay
-            && !overlay.is_empty()
-        {
-            runs.draw(
-                Slot::Overlay,
-                draw.paths_size(),
-                draw.paths(paths, cache.as_ref()),
-                |run| overlay.replay(run),
-                |paths| draw.vector(paths),
-            )?;
         }
         runs.end();
         draw.finish();

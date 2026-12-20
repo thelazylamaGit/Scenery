@@ -1,0 +1,353 @@
+//! [`Host`]: the event loop's side of a window.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use scenery_present::{Frame, Presenter};
+use scenery_ui::style::CursorIcon;
+use scenery_ui::{Input, Ui};
+use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::window::Window as WinitWindow;
+
+use crate::screen::Screen;
+use crate::{App, Error, Window};
+
+/// The refresh rate, in millihertz, of a display that doesn't say.
+const REFRESH: u32 = 60_000;
+
+/// Runs an app in a window.
+pub(crate) struct Host<A> {
+    app: A,
+    screen: Screen,
+    /// What the window is opened with.
+    options: Window,
+    window: WindowState,
+    presenter: Presenter,
+    /// Turns winit's events into the ones nodes take.
+    events: WindowEventReducer,
+    /// The pointer the window shows over it, if it shows one.
+    cursor: Option<CursorIcon>,
+    /// Whether a redraw was asked for. One that wasn't is the system's,
+    /// which has lost some of what the window showed.
+    redraw_asked: bool,
+    /// Whether to show all of the next frame, not only what changed.
+    show_all: bool,
+    /// Hidden behind other windows. Not every platform reports this.
+    occluded: bool,
+    /// The first failure, which stopped the event loop.
+    failed: Option<Error>,
+}
+
+/// Whether there's a window to draw to.
+enum WindowState {
+    /// Nothing to draw to; holds the window to reuse on resume, if one was
+    /// made.
+    Suspended(Option<Arc<WinitWindow>>),
+    /// Drawing to the window.
+    Active(Arc<WinitWindow>),
+}
+
+impl<A: App> Host<A> {
+    /// Builds `app`; its window opens when the event loop starts.
+    pub(crate) fn new(options: Window, mut app: A) -> Self {
+        // First, as the startup report begins with it.
+        let presenter = Presenter::new(options.backend);
+        let mut ui = Ui::new();
+        for sheet in &options.sheets {
+            ui.add_stylesheet(sheet);
+        }
+        Self {
+            screen: Screen::new(ui, &mut app),
+            app,
+            options,
+            window: WindowState::Suspended(None),
+            presenter,
+            events: WindowEventReducer::default(),
+            cursor: Some(CursorIcon::Default),
+            redraw_asked: false,
+            show_all: true,
+            occluded: false,
+            failed: None,
+        }
+    }
+
+    /// Reads the window's CSS files again as they change, waking the event
+    /// loop through `wake` to show them. Says on stderr what is wrong in
+    /// one, or that they can't be watched.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) fn hot_reload(
+        &mut self,
+        wake: winit::event_loop::EventLoopProxy<()>,
+    ) {
+        let watching =
+            self.screen.ui.hot_reload(move |read| match read {
+                // Fails only once the event loop is gone.
+                Ok(()) => drop(wake.send_event(())),
+                Err(error) => eprintln!("{error}"),
+            });
+        if let Err(error) = watching {
+            eprintln!("stylesheets won't reload: {error}");
+        }
+    }
+
+    /// The failure that stopped the event loop, if one did.
+    pub(crate) fn finish(self) -> Result<(), Error> {
+        self.failed.map_or(Ok(()), Err)
+    }
+
+    /// Stops the event loop with `error`, keeping only the first failure.
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: Error) {
+        self.failed.get_or_insert(error);
+        event_loop.exit();
+    }
+
+    fn request_redraw(&mut self) {
+        if let WindowState::Active(window) = &self.window {
+            self.redraw_asked = true;
+            window.request_redraw();
+        }
+    }
+
+    /// Opens the window, or reuses the one kept while suspended, and
+    /// connects the presenter to it.
+    fn open(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+    ) -> Result<(), Error> {
+        let WindowState::Suspended(cached) = &mut self.window else {
+            return Ok(());
+        };
+        let window = match cached.take() {
+            Some(window) => window,
+            None => {
+                let size = self.options.size;
+                let attributes = WinitWindow::default_attributes()
+                    .with_inner_size(LogicalSize::new(
+                        size.width,
+                        size.height,
+                    ))
+                    .with_title(&self.options.title);
+                Arc::new(event_loop.create_window(attributes)?)
+            }
+        };
+        self.presenter.open(window.clone())?;
+        let scale = window.scale_factor();
+        self.window = WindowState::Active(window);
+        self.resized(scale);
+        self.request_redraw();
+        Ok(())
+    }
+
+    /// Lays the nodes out for the window's size, at `scale`.
+    fn resized(&mut self, scale: f64) {
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        self.screen.resize(window.inner_size().into(), scale);
+        self.show_all = true;
+    }
+
+    /// Draws the frame for now and presents it.
+    fn render(&mut self) -> Result<(), Error> {
+        let WindowState::Active(window) = &self.window else {
+            return Ok(());
+        };
+        let (width, height) = window.inner_size().into();
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        self.screen.draw(&mut self.app, Instant::now());
+        let presented = self.presenter.present(&Frame {
+            width,
+            height,
+            background: self.app.background(),
+            list: &self.screen.list,
+            damage: (!self.show_all)
+                .then_some(&self.screen.damage[..]),
+        })?;
+        // One that didn't reach the window leaves its changes to the next.
+        self.show_all = !presented;
+        self.show_cursor();
+        Ok(())
+    }
+
+    /// Asks for the next frame after one that began at `started`, if it's
+    /// due as soon as the display can show it.
+    ///
+    /// Where presenting waits for the display, that paces the frames;
+    /// otherwise (on the CPU) the next waits until a display refresh after
+    /// `started`, rather than being drawn when no one can see it.
+    fn pace(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        started: Instant,
+    ) {
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        let size = window.inner_size();
+        let seen =
+            !self.occluded && size.width > 0 && size.height > 0;
+        if !seen || !self.screen.wants_frame() {
+            return;
+        }
+        if self.presenter.paced_by_display() {
+            self.request_redraw();
+            return;
+        }
+        let refresh = window
+            .current_monitor()
+            .and_then(|monitor| monitor.refresh_rate_millihertz())
+            .unwrap_or(REFRESH);
+        let interval = Duration::from_secs_f64(
+            1000.0 / f64::from(refresh.max(1)),
+        );
+        event_loop.set_control_flow(ControlFlow::WaitUntil(
+            started + interval,
+        ));
+    }
+
+    /// Sends `event` to the window's nodes, if it is input.
+    fn send(&mut self, event: &WindowEvent) {
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        if let WindowEvent::Focused(focused) = event {
+            self.focus(*focused);
+            return;
+        }
+        let input =
+            match self.events.reduce(window.scale_factor(), event) {
+                Some(WindowEventTranslation::Pointer(event)) => {
+                    Input::Pointer(event)
+                }
+                Some(WindowEventTranslation::Keyboard(event)) => {
+                    Input::Key(event)
+                }
+                None => return,
+            };
+        self.screen.ui.input(self.screen.window, &input);
+        self.show_cursor();
+    }
+
+    /// The window gained or lost the keyboard.
+    fn focus(&mut self, focused: bool) {
+        let Screen { ui, window, .. } = &mut self.screen;
+        ui.input(*window, &Input::WindowFocus(focused));
+        self.app.window_focus(ui, focused);
+    }
+
+    /// Gives the pointer the look the node under it asks for.
+    fn show_cursor(&mut self) {
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        let cursor = self.screen.ui.cursor(self.screen.window);
+        if cursor == self.cursor {
+            return;
+        }
+        if let Some(icon) = cursor {
+            window.set_cursor(icon);
+        }
+        window.set_cursor_visible(cursor.is_some());
+        self.cursor = cursor;
+    }
+}
+
+impl<A: App> ApplicationHandler for Host<A> {
+    fn new_events(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        cause: StartCause,
+    ) {
+        // The next frame is due; see `pace`.
+        if let StartCause::ResumeTimeReached { .. } = cause {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            self.request_redraw();
+        }
+    }
+
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if let Err(error) = self.open(event_loop) {
+            self.fail(event_loop, error);
+        }
+    }
+
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        self.window = WindowState::Suspended(Some(window.clone()));
+        self.presenter.suspend();
+        // Whatever was held is let go of, as when another window is used.
+        self.focus(false);
+        self.screen.stop_time();
+    }
+
+    /// A stylesheet was read again.
+    fn user_event(&mut self, _: &ActiveEventLoop, (): ()) {
+        if self.screen.ui.needs_frame() {
+            self.request_redraw();
+        }
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _id: winit::window::WindowId,
+        event: WindowEvent,
+    ) {
+        // Events can still arrive between a failure and the loop stopping.
+        if self.failed.is_some() {
+            return;
+        }
+        match event {
+            WindowEvent::RedrawRequested => {
+                let started = Instant::now();
+                if !std::mem::take(&mut self.redraw_asked) {
+                    self.show_all = true;
+                }
+                match self.render() {
+                    Ok(()) => self.pace(event_loop, started),
+                    Err(error) => self.fail(event_loop, error),
+                }
+            }
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(_) => {
+                if let WindowState::Active(window) = &self.window {
+                    self.resized(window.scale_factor());
+                }
+                // Draw now for smooth resizing; the request also restarts
+                // the frames after the window is restored.
+                if let Err(error) = self.render() {
+                    self.fail(event_loop, error);
+                    return;
+                }
+                self.request_redraw();
+            }
+            WindowEvent::ScaleFactorChanged {
+                scale_factor, ..
+            } => {
+                self.resized(scale_factor);
+                self.request_redraw();
+            }
+            WindowEvent::Occluded(occluded) => {
+                self.occluded = occluded;
+                if !occluded {
+                    self.show_all = true;
+                    self.request_redraw();
+                }
+            }
+            event => {
+                self.send(&event);
+                if self.screen.ui.needs_frame() {
+                    self.request_redraw();
+                }
+            }
+        }
+    }
+}

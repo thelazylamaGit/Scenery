@@ -1,0 +1,42 @@
+[package]
+name = "scenery_present"
+description = "Shows display lists in a window with any scenery_render backend, on the GPU or the CPU."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["wgpu"]
+# Each a `Backend` of the same name; at least one is needed. A build holds
+# only the backends it enables.
+# Instanced shapes, and `vello_gpu` for the rest (`Backend::Wgpu`).
+wgpu = ["dep:scenery_render_wgpu", "dep:wgpu", "dep:pollster"]
+# Classic Vello (`Backend::Vello`).
+vello = ["dep:vello", "dep:scenery_render_vello", "dep:wgpu", "dep:pollster"]
+# Everything with `vello_gpu` (`Backend::VelloGpu`).
+vello_gpu = ["dep:scenery_render_vello_gpu", "dep:wgpu", "dep:pollster"]
+# Everything on the CPU with `vello_cpu`, no GPU needed (`Backend::VelloCpu`).
+vello_cpu = ["dep:scenery_render_vello_cpu", "dep:softbuffer", "dep:bytemuck"]
+# `vello_cpu` drawing on worker threads, for large or heavy frames.
+vello_cpu_multithreading = ["vello_cpu", "scenery_render_vello_cpu/multithreading"]
+
+[dependencies]
+scenery_render = { workspace = true }
+scenery_render_vello = { workspace = true, optional = true }
+scenery_render_vello_cpu = { workspace = true, optional = true }
+scenery_render_vello_gpu = { workspace = true, optional = true }
+scenery_render_wgpu = { workspace = true, optional = true }
+bytemuck = { version = "1", optional = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+pollster = { workspace = true, optional = true }
+# What windows of any kind hand over for a surface to be made on them.
+raw-window-handle = "0.6"
+# Shows CPU-drawn frames in the window without a GPU.
+softbuffer = { version = "0.4", optional = true }
+vello = { workspace = true, optional = true }
+# The renderers' version, with its default backends.
+wgpu = { version = "30", optional = true }
+
+[lints]
+workspace = true

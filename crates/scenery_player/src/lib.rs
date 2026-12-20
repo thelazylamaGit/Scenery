@@ -1,7 +1,8 @@
 //! A native window that plays a [`Movie`] and adds play/pause and
 //! scrubbing controls. Any animation system can provide the movie, and any
 //! `scenery_render` backend can draw it, on the GPU or the CPU: each is a
-//! feature (see [`Backend`]).
+//! feature (see [`Backend`]). It is an app on `scenery_ui_winit`, which
+//! opens the window.
 //!
 //! ```no_run
 //! use std::time::Duration;
@@ -38,39 +39,21 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use kurbo::Size;
-use peniko::Color;
-use scenery_render::{Movie, Sink, View};
+use scenery_render::Movie;
 
-#[cfg(not(any(
-    feature = "wgpu",
-    feature = "vello",
-    feature = "vello_gpu",
-    feature = "vello_cpu"
-)))]
-compile_error!(
-    "scenery_player needs a backend: enable `wgpu`, `vello`, `vello_gpu` \
-     or `vello_cpu`"
-);
-
-mod app;
 #[cfg(feature = "audio")]
 pub mod audio;
 #[cfg(feature = "capture")]
 mod capture;
-mod frame;
-#[cfg(gpu)]
-mod gpu;
 pub mod playback;
-mod present;
-mod timing;
+mod player;
 
-use app::{App, Content};
-#[cfg(gpu)]
-pub use gpu::PIPELINE_CACHE_VARIABLE;
 pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
 };
-pub use timing::STARTUP_TIMING_VARIABLE;
+pub use scenery_ui_winit::Backend;
+
+use player::Player;
 
 /// The environment variable that makes [`Window::run`] draw frames into
 /// PNG files in the directory it names instead of opening a window: see
@@ -174,30 +157,27 @@ impl Window {
         if let Some(dir) = std::env::var_os(CAPTURE_VARIABLE) {
             return self.capture_from_env(movie, PathBuf::from(dir));
         }
-        let event_loop = winit::event_loop::EventLoop::new()?;
+        let size = player::window_size(self.canvas);
+        let window = scenery_ui_winit::Window::new(
+            self.title,
+            (size.width, size.height),
+        )
+        .backend(self.backend);
+        #[cfg_attr(
+            not(feature = "audio"),
+            expect(unused_mut, reason = "given its audio")
+        )]
+        let mut player =
+            Player::new(movie, self.canvas, self.playback_mode);
         #[cfg(feature = "audio")]
-        let audio = self.score.and_then(|score| {
+        player.set_audio(self.score.and_then(|score| {
             audio::AudioSync::open(score, self.playback_mode)
                 .unwrap_or_else(|error| {
                     eprintln!("playing without sound: {error}");
                     None
                 })
-        });
-        let mut app = App::new(
-            MovieContent {
-                movie,
-                title: self.title,
-                canvas: self.canvas,
-                playback_mode: self.playback_mode,
-            },
-            self.backend,
-        );
-        #[cfg(feature = "audio")]
-        {
-            app.audio = audio;
-        }
-        event_loop.run_app(&mut app)?;
-        app.failed.map_or(Ok(()), Err)
+        }));
+        Ok(window.run_app(player)?)
     }
 }
 
@@ -223,12 +203,8 @@ impl Window {
         dir: impl AsRef<std::path::Path>,
     ) -> Result<Vec<PathBuf>, Error> {
         capture::capture(
-            &mut MovieContent {
-                movie,
-                title: self.title,
-                canvas: self.canvas,
-                playback_mode: self.playback_mode,
-            },
+            Player::new(movie, self.canvas, self.playback_mode),
+            player::window_size(self.canvas),
             times,
             scale_factor,
             dir.as_ref(),
@@ -291,37 +267,11 @@ fn parse_times(value: &str) -> Option<Vec<Duration>> {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// The windowing event loop couldn't start, or failed.
-    EventLoop(winit::error::EventLoopError),
-    /// The window couldn't be created.
-    Window(winit::error::OsError),
-    /// The window's GPU surface couldn't be created.
-    #[cfg(gpu)]
-    Surface(wgpu::CreateSurfaceError),
-    /// No GPU adapter could draw to the window, or none could open a
-    /// device.
-    #[cfg(gpu)]
-    NoDevice,
-    /// The window's surface offers neither `Rgba8Unorm` nor `Bgra8Unorm`,
-    /// the formats frames are copied to it in.
-    #[cfg(gpu)]
-    SurfaceFormat,
-    /// The window is wider or taller than the renderer can draw, in
+    /// The window couldn't be opened or drawn to.
+    Window(scenery_ui_winit::Error),
+    /// The window to capture is wider or taller than can be drawn, in
     /// physical pixels.
-    FrameTooLarge(u32, u32),
-    /// Classic Vello couldn't create its renderer or draw a frame.
-    #[cfg(feature = "vello")]
-    Vello(vello::Error),
-    /// The wgpu backend couldn't draw a frame.
-    #[cfg(feature = "wgpu")]
-    Render(scenery_render_wgpu::Error),
-    /// `vello_gpu` couldn't draw a frame.
-    #[cfg(feature = "vello_gpu")]
-    VelloGpu(scenery_render_vello_gpu::RenderError),
-    /// The window's pixel buffer, for frames drawn on the CPU, couldn't
-    /// be made, resized or shown.
-    #[cfg(feature = "vello_cpu")]
-    CpuSurface(softbuffer::SoftBufferError),
+    CaptureTooLarge(u32, u32),
     /// A captured frame, or its directory, couldn't be written there.
     Capture(PathBuf, std::io::Error),
     /// A capture variable (named) holds a value that can't be read.
@@ -334,36 +284,12 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EventLoop(_) => {
-                f.write_str("the window's event loop failed")
-            }
-            Self::Window(_) => f.write_str("could not create the window"),
-            #[cfg(gpu)]
-            Self::Surface(_) => {
-                f.write_str("could not create the window's GPU surface")
-            }
-            #[cfg(gpu)]
-            Self::NoDevice => {
-                f.write_str("no GPU adapter can draw to the window")
-            }
-            #[cfg(gpu)]
-            Self::SurfaceFormat => f.write_str(
-                "the window's surface offers no RGBA8 or BGRA8 format",
-            ),
-            Self::FrameTooLarge(width, height) => write!(
+            // It says all this would.
+            Self::Window(error) => error.fmt(f),
+            Self::CaptureTooLarge(width, height) => write!(
                 f,
-                "the window, {width}x{height} pixels, is too large to draw"
+                "a frame of {width}x{height} pixels is too large to draw"
             ),
-            #[cfg(feature = "vello")]
-            Self::Vello(_) => f.write_str("vello failed"),
-            #[cfg(feature = "wgpu")]
-            Self::Render(_) => f.write_str("could not draw a frame"),
-            #[cfg(feature = "vello_gpu")]
-            Self::VelloGpu(_) => f.write_str("vello_gpu failed"),
-            #[cfg(feature = "vello_cpu")]
-            Self::CpuSurface(_) => {
-                f.write_str("could not show the frame in the window")
-            }
             Self::Capture(path, _) => {
                 write!(f, "could not write {}", path.display())
             }
@@ -382,147 +308,18 @@ impl fmt::Display for Error {
 impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
-            Self::EventLoop(error) => Some(error),
-            Self::Window(error) => Some(error),
-            #[cfg(gpu)]
-            Self::Surface(error) => Some(error),
-            #[cfg(gpu)]
-            Self::NoDevice | Self::SurfaceFormat => None,
-            Self::FrameTooLarge(..) => None,
-            #[cfg(feature = "vello")]
-            Self::Vello(error) => Some(error),
-            #[cfg(feature = "wgpu")]
-            Self::Render(error) => Some(error),
-            #[cfg(feature = "vello_gpu")]
-            Self::VelloGpu(error) => Some(error),
-            #[cfg(feature = "vello_cpu")]
-            Self::CpuSurface(error) => Some(error),
+            Self::Window(error) => error.source(),
             Self::Capture(_, error) => Some(error),
-            Self::CaptureSetting(..) | Self::CaptureUnavailable => {
-                None
-            }
+            Self::CaptureTooLarge(..)
+            | Self::CaptureSetting(..)
+            | Self::CaptureUnavailable => None,
         }
     }
 }
 
-impl From<winit::error::EventLoopError> for Error {
-    fn from(error: winit::error::EventLoopError) -> Self {
-        Self::EventLoop(error)
-    }
-}
-impl From<winit::error::OsError> for Error {
-    fn from(error: winit::error::OsError) -> Self {
+impl From<scenery_ui_winit::Error> for Error {
+    fn from(error: scenery_ui_winit::Error) -> Self {
         Self::Window(error)
-    }
-}
-#[cfg(gpu)]
-impl From<wgpu::CreateSurfaceError> for Error {
-    fn from(error: wgpu::CreateSurfaceError) -> Self {
-        Self::Surface(error)
-    }
-}
-#[cfg(feature = "vello_cpu")]
-impl From<softbuffer::SoftBufferError> for Error {
-    fn from(error: softbuffer::SoftBufferError) -> Self {
-        Self::CpuSurface(error)
-    }
-}
-#[cfg(feature = "vello")]
-impl From<vello::Error> for Error {
-    fn from(error: vello::Error) -> Self {
-        Self::Vello(error)
-    }
-}
-#[cfg(feature = "wgpu")]
-impl From<scenery_render_wgpu::Error> for Error {
-    fn from(error: scenery_render_wgpu::Error) -> Self {
-        Self::Render(error)
-    }
-}
-#[cfg(feature = "vello_gpu")]
-impl From<scenery_render_vello_gpu::RenderError> for Error {
-    fn from(error: scenery_render_vello_gpu::RenderError) -> Self {
-        Self::VelloGpu(error)
-    }
-}
-
-/// A [`Movie`] as the window's content, scaled from its canvas to the
-/// drawing area.
-struct MovieContent<M> {
-    movie: M,
-    title: &'static str,
-    canvas: Size,
-    playback_mode: PlaybackMode,
-}
-
-impl<M: Movie> Content for MovieContent<M> {
-    fn title(&self) -> &str {
-        self.title
-    }
-    fn initial_logical_size(&self) -> (f64, f64) {
-        (self.canvas.width, self.canvas.height)
-    }
-    fn background(&self) -> Color {
-        self.movie.background()
-    }
-    fn playback_config(&self) -> PlaybackConfig {
-        PlaybackConfig::new(self.movie.duration())
-            .with_mode(self.playback_mode)
-    }
-    fn paint(
-        &mut self,
-        sink: &mut impl Sink,
-        viewport: Size,
-        scale_factor: f64,
-        playback: PlaybackState,
-    ) {
-        let view = View {
-            viewport,
-            canvas: self.canvas,
-            scale_factor,
-        };
-        self.movie.paint(playback.time, view, sink);
-    }
-}
-
-/// Which `scenery_render` backend draws the preview. Each is there when
-/// its feature of the same name is, so a build holds only the backends it
-/// enables: one built with `vello_cpu` alone has no GPU code at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Backend {
-    /// Simple shapes with `scenery_render_wgpu`'s instanced pipeline,
-    /// everything else with `vello_gpu`.
-    #[cfg(feature = "wgpu")]
-    Wgpu,
-    /// Everything with classic Vello, in compute shaders.
-    #[cfg(feature = "vello")]
-    Vello,
-    /// Everything with `vello_gpu`.
-    #[cfg(feature = "vello_gpu")]
-    VelloGpu,
-    /// Everything on the CPU with `vello_cpu`, shown through softbuffer:
-    /// no GPU needed.
-    #[cfg(feature = "vello_cpu")]
-    VelloCpu,
-}
-
-impl Default for Backend {
-    /// The first built of `Wgpu`, `VelloGpu`, `Vello` and `VelloCpu`:
-    /// the one built, when there's one. Several can be built when crates
-    /// in one build enable different ones.
-    fn default() -> Self {
-        #[cfg(feature = "wgpu")]
-        return Self::Wgpu;
-        #[cfg(all(not(feature = "wgpu"), feature = "vello_gpu"))]
-        return Self::VelloGpu;
-        #[cfg(all(
-            not(feature = "wgpu"),
-            not(feature = "vello_gpu"),
-            feature = "vello"
-        ))]
-        return Self::Vello;
-        #[cfg(not(gpu))]
-        return Self::VelloCpu;
     }
 }
 

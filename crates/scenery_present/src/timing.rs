@@ -1,15 +1,15 @@
-//! How long the player takes to show its first frame, printed when asked.
+//! How long it takes to show the first frame, printed when asked.
 
 use std::time::{Duration, Instant};
 
 /// The environment variable that turns the startup report on.
 pub const STARTUP_TIMING_VARIABLE: &str = "SCENERY_STARTUP_TIMING";
 
-/// The phases of startup measured so far, from the app's creation to its
-/// first presented frame.
+/// The phases of startup measured so far, from the presenter's creation
+/// to its first presented frame.
 #[derive(Debug)]
 pub(crate) struct StartupTiming {
-    /// When the app was created, before the event loop ran.
+    /// When the presenter was created.
     start: Instant,
     /// When the previous phase ended.
     last: Instant,

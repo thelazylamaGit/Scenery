@@ -67,7 +67,6 @@ impl<M: Movie + 'static> SurfaceRenderer for Preview<M> {
             Frame {
                 list: &self.list,
                 background: self.movie.background(),
-                overlay: None,
             },
             Target {
                 view: cx.view,

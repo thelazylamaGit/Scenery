@@ -24,8 +24,10 @@ is turned, rounded or a mask. A mask's soft edge is computed in the shader
 too (Vello's blurred rounded rectangle, ported). Shapes go to Vello, which
 gets the clips as layers, inside a path clip, a second such box, or a mask
 whose items overlap where it fades them, which only layers fade as one
-group. Items off the frame or outside their clip are skipped, and a frame can carry an overlay display list drawn last (a
-host's controls).
+group. Items off the frame or outside their clip are skipped. What follows
+a `Sink::section` goes in runs after those before it, so a host's controls,
+drawn over a movie, don't have the movie's paths prepared again when they
+change, nor theirs by the movie.
 
 `Renderer::render(device, queue, frame, target)` draws into an
 `Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` usage.

@@ -87,7 +87,9 @@ share with the player is the presenter: a window that shows
 `scenery_render` frames with any backend, one of the policy-free shared
 libraries (windowing and input) the plan lists. Build it as its own module
 in the player, free of movie and clock types, and move it into a crate
-(say `scenery_window`) when a second user needs it.
+(say `scenery_window`) when a second user needs it. Moved (2026-12-21) into
+[`scenery_present`](../crates/scenery_present/README.md), for apps on
+[`scenery_ui`](scenery-ui.md#hosts-as-built).
 
 **Examples know no backend.** Every example plays a movie, so one package
 holds them all and its backend is a feature, not a copy of the package per
@@ -100,7 +102,7 @@ demonstrated Vello rather than Scenery.
 
 ### 1. Baseline and shared controls
 
-- [x] Record the existing [startup report](../crates/scenery_player/GPU.md)
+- [x] Record the existing [startup report](../crates/scenery_present/GPU.md)
   with `SCENERY_STARTUP_TIMING=1` before changing initialization. Repeat
   release launches with the same movie, window size, adapter and driver.
   Separate cold and warm pipeline caches. Record median time to first
@@ -112,7 +114,9 @@ demonstrated Vello rather than Scenery.
   logical viewport, control hit regions and display scaling. Use rectangles,
   segments and circles. Done (2026-12-18): the wgpu backend draws them as
   `Frame::overlay`, a display list apart from the movie's, so their
-  triangle and pixel-font label never change how the movie is drawn.
+  triangle and pixel-font label never change how the movie is drawn. Since
+  2026-12-21 they are `scenery_ui` nodes in the same list, kept apart by
+  `Sink::section`, and the overlay is gone.
 - [x] Separate the [window lifecycle](../crates/scenery_player/src/lib.rs)
   from Vello-specific types: the movie path paints into display lists for
   every backend, and the presenter is chosen before any GPU instance is
@@ -242,9 +246,8 @@ with `vello_cpu` today still gives the editor on the GPU.
   CPU one could implement, in the zgui fork. The preview would then draw
   with `scenery_render_vello_cpu` into the same frame. Sized once that
   contract has been read.
-- [ ] Share the player's presenter (`present.rs`) rather than copying it,
-  if both draw a frame the same way: the point at which it moves into its
-  own crate (`scenery_window`, see the design above).
+- [x] Share the player's presenter rather than copying it: it is
+  `scenery_present` since 2026-12-21.
 
 ### 6. Acceptance checks
 

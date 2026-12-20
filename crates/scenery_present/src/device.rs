@@ -1,4 +1,4 @@
-//! Which GPU backend the player opens, the device it opens on it, and the
+//! Which GPU backend frames are drawn on, the device it opens on it, and the
 //! Vulkan pipeline cache it keeps between runs. The crate's `GPU.md` says
 //! why, with measurements, and how to change them.
 
@@ -71,7 +71,7 @@ impl Gpu {
             | wgpu::Features::PIPELINE_CACHE;
         let (device, queue) = pollster::block_on(
             adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("scenery_player"),
+                label: Some("scenery"),
                 required_features: adapter.features() & wanted,
                 ..Default::default()
             }),
@@ -121,7 +121,7 @@ impl PipelineCache {
         let cache = unsafe {
             gpu.device.create_pipeline_cache(
                 &wgpu::PipelineCacheDescriptor {
-                    label: Some("scenery_player pipelines"),
+                    label: Some("scenery pipelines"),
                     data: data.as_deref(),
                     fallback: true,
                 },
