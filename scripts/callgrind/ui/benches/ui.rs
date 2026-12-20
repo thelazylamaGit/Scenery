@@ -21,7 +21,8 @@ use scenery_ui::ui_events::pointer::{
     PointerUpdate,
 };
 use scenery_ui::{
-    Div, Flags, Input, NodeId, RwSignal, Ui, WindowId, div, surface, text,
+    Div, Flags, Input, NodeId, RwSignal, Selector, Ui, WindowId, div,
+    each, surface, text,
 };
 
 const ROWS: usize = 100;
@@ -246,6 +247,60 @@ fn signal_frame(
     black_box(editor)
 }
 
+/// A list of 1,000 rows that follows its items, and what one is selected.
+struct List {
+    ui: Box<Ui>,
+    items: RwSignal<Vec<usize>>,
+    selected: RwSignal<usize>,
+}
+
+fn framed_list() -> List {
+    let mut ui = Ui::new();
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
+    let root = ui.content(window);
+    let items = RwSignal::new((0..1_000).collect::<Vec<_>>());
+    let selected = RwSignal::new(0);
+    let selector = Selector::new(move || selected.get());
+    let list = div().child(each(
+        move || items.get(),
+        |item| *item,
+        move |item| {
+            div()
+                .class_if(
+                    move || selector.is_selected(&item),
+                    styles::CHIP,
+                )
+                .child(format!("Item {item}"))
+        },
+    ));
+    ui.mount(root, list).unwrap();
+    ui.frame();
+    List {
+        ui: Box::new(ui),
+        items,
+        selected,
+    }
+}
+
+fn changed(change: fn(&List)) -> (List, fn(&List)) {
+    (framed_list(), change)
+}
+
+// One row of 1,000 added, removed or moved, all of them replaced, and
+// another selected.
+#[library_benchmark]
+#[bench::add(changed(|list| list.items.update(|all| all.insert(500, 1_000))))]
+#[bench::remove(changed(|list| list.items.update(|all| drop(all.remove(500)))))]
+#[bench::shift(changed(|list| list.items.update(|all| all.rotate_right(1))))]
+#[bench::replace(changed(|list| list.items.set((1_000..2_000).collect())))]
+#[bench::select(changed(|list| list.selected.set(500)))]
+fn list_frame((mut list, change): (List, fn(&List))) -> List {
+    change(&list);
+    list.ui.frame();
+    black_box(list)
+}
+
 // The window resized: everything laid out and placed again.
 #[library_benchmark]
 #[bench::wider(setup = framed)]
@@ -394,7 +449,7 @@ library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame,
-        signal_frame, resize_frame, paint, hit_editor, hit_wide,
+        signal_frame, list_frame, resize_frame, paint, hit_editor, hit_wide,
         pointer_move
 );
 main!(library_benchmark_groups = ui);

@@ -459,7 +459,7 @@ impl Ui {
                             list,
                         );
                     }
-                    Kind::Div => {}
+                    Kind::Div | Kind::Marker => {}
                     Kind::Surface => draws = true,
                 }
                 draws |= !list.is_empty();

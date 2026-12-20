@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::arena::Key;
+use crate::arena::{Arena, Key};
 use crate::flags::Flags;
 use crate::text::TextData;
 use crate::widget::Widget;
@@ -63,16 +63,24 @@ pub(crate) enum Kind {
     Text(Key<TextData>),
     Custom(Key<Box<dyn Widget>>),
     Surface,
+    /// Where the nodes a region puts in go. It is linked among its
+    /// siblings, but no pass sees it and no one is given its ID.
+    #[cfg_attr(
+        not(feature = "reactive"),
+        expect(dead_code, reason = "only `show` and `each` make it")
+    )]
+    Marker,
 }
 
 impl Kind {
-    pub(crate) fn public(self) -> NodeKind {
-        match self {
+    pub(crate) fn public(self) -> Option<NodeKind> {
+        Some(match self {
             Self::Div => NodeKind::Div,
             Self::Text(_) => NodeKind::Text,
             Self::Custom(_) => NodeKind::Custom,
             Self::Surface => NodeKind::Surface,
-        }
+            Self::Marker => return None,
+        })
     }
 
     /// Whether it may hold children.
@@ -113,6 +121,12 @@ impl Node {
         }
     }
 
+    /// Whether it only [marks](Kind::Marker) a place among its siblings.
+    #[inline]
+    pub(crate) fn is_marker(&self) -> bool {
+        matches!(self.kind, Kind::Marker)
+    }
+
     pub(crate) fn flags(&self) -> Flags {
         Flags::from_bits(self.flags.load(Ordering::Relaxed))
     }
@@ -130,6 +144,24 @@ impl Node {
             self.flags.fetch_and(!flags.bits(), Ordering::Relaxed),
         )
     }
+}
+
+/// The node at `at`, or if it is a marker, the first that isn't in the
+/// direction of `step`.
+#[inline]
+pub(crate) fn past_markers(
+    nodes: &Arena<Node>,
+    mut at: Option<NodeId>,
+    step: impl Fn(&Node) -> Option<NodeId>,
+) -> Option<NodeId> {
+    while let Some(id) = at {
+        let node = nodes.get(id.0).expect("linked nodes are live");
+        if !node.is_marker() {
+            break;
+        }
+        at = step(node);
+    }
+    at
 }
 
 #[cfg(test)]

@@ -92,7 +92,17 @@ impl<T: 'static> Memo<T> {
     where
         T: Clone,
     {
-        self.0.with_untracked(|value| T::clone(value))
+        self.with_untracked(T::clone)
+    }
+
+    /// Calls `f` with its value, without cloning or following it.
+    ///
+    /// # Panics
+    ///
+    /// If it was dropped with what it was made for.
+    #[track_caller]
+    pub fn with_untracked<U>(&self, f: impl FnOnce(&T) -> U) -> U {
+        self.0.with_untracked(|value| f(value))
     }
 }
 

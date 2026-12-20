@@ -1,8 +1,9 @@
 //! Closures that parts of nodes follow.
 //!
 //! Where an [`Effect`](super::Effect) has an owner and a place in a map,
-//! a binding is a closure and what it read: nothing it makes is dropped
-//! between its runs, as all it does is return a value.
+//! a binding is a closure and what it read. All it does is return a value,
+//! so nothing is dropped between its runs: what it makes all the same goes
+//! with its component.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use reactive_graph::owner::Owner;
 use scenery_ui_style::{Declaration, Follow};
 
+use super::region::{Region, RegionName};
 use super::tracked::{Queue, Tracked};
 use super::{effects_waiting, report_loop, run_effects};
 use crate::element::{Element, IntoNode};
@@ -81,11 +83,13 @@ struct Binding {
 
 /// What of one node follows signals, or goes with it.
 #[derive(Default)]
-struct Reactive {
+pub(super) struct Reactive {
     bindings: Vec<Binding>,
     /// Holds the signals and effects made for it, if it was made by a
-    /// [`mount_view`](Ui::mount_view).
-    owner: Option<Owner>,
+    /// [`mount_view`](Ui::mount_view), or for a region.
+    pub(super) owner: Option<Owner>,
+    /// What keeps the nodes before it, if it is a marker.
+    pub(super) region: Option<Region>,
 }
 
 /// A `Ui`'s bindings.
@@ -94,6 +98,9 @@ pub(crate) struct Bindings {
     /// Each node's, by slot; `None` if it has none.
     nodes: Vec<Option<Box<Reactive>>>,
     queue: Arc<Queue<Name>>,
+    pub(super) regions: Arc<Queue<RegionName>>,
+    /// How many regions were made, to order them by.
+    pub(super) regions_made: u64,
     /// Those being run, kept for its allocation.
     running: Vec<Name>,
     /// Holds what handlers make on nodes that no
@@ -102,12 +109,17 @@ pub(crate) struct Bindings {
 }
 
 impl Bindings {
-    fn of(&mut self, id: NodeId) -> &mut Reactive {
+    pub(super) fn of(&mut self, id: NodeId) -> &mut Reactive {
         let slot = id.slot();
         if self.nodes.len() <= slot {
             self.nodes.resize_with(slot + 1, || None);
         }
         self.nodes[slot].get_or_insert_default()
+    }
+
+    /// The region whose marker is `id`, unless it is being updated.
+    pub(super) fn region(&self, id: NodeId) -> Option<&Region> {
+        self.nodes.get(id.slot())?.as_ref()?.region.as_ref()
     }
 
     /// Drops the bindings of `id`, which was removed. Returns the owner of
@@ -233,24 +245,33 @@ impl Ui {
 
     /// Whether anything waits to run because a signal changed.
     pub(crate) fn signals_changed(&self) -> bool {
-        !self.bindings.queue.is_empty() || effects_waiting()
+        !self.bindings.queue.is_empty()
+            || !self.bindings.regions.is_empty()
+            || effects_waiting()
     }
 
-    /// Runs what follows the signals that changed: effects until they
-    /// settle, then bindings, so a node is set once to what it ends as.
+    /// Runs what follows the signals that changed: regions and effects
+    /// until they settle, then bindings, so a node is set once to what it
+    /// ends as.
+    ///
+    /// Regions go first, and after each effect, so that nothing in one
+    /// runs when it is about to be taken out, perhaps as what it reads is
+    /// no longer there.
     pub(crate) fn follow_signals(&mut self) {
         let mut looping = BTreeSet::new();
         for round in 0..ROUNDS {
+            if !self.signals_changed() {
+                return;
+            }
+            self.run_regions();
             let ran = run_effects(|at| {
                 if round >= ROUNDS - LAST_ROUNDS {
                     looping.insert(at);
                 }
+                self.run_regions();
             });
             if ran {
                 continue;
-            }
-            if self.bindings.queue.is_empty() {
-                return;
             }
             self.run_bindings();
         }
@@ -274,7 +295,11 @@ impl Ui {
             };
             if let Some(binding) = reactive.bindings.get(at as usize)
             {
-                self.run_binding(id, binding);
+                let owner = match &reactive.owner {
+                    Some(owner) => owner.clone(),
+                    None => self.owner_of(id),
+                };
+                owner.with(|| self.run_binding(id, binding));
             }
             self.bindings.nodes[id.slot()] = Some(reactive);
         }

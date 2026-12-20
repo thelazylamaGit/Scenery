@@ -39,10 +39,12 @@
 //! and whether a node is disabled also take closures. They are called
 //! again when an [`RwSignal`] or [`Memo`] they read changes, and set only
 //! what they are for. [`Ui::mount_view`] mounts a component: a function
-//! that makes its state and returns its nodes.
+//! that makes its state and returns its nodes. In one, [`show`] has nodes
+//! there only while a condition holds, and [`each`] keeps a row for each
+//! item of a list.
 //!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
-//! sets out; showing nodes by a condition and lists come next.
+//! sets out; the crates that open windows for it come next.
 #![warn(missing_docs)]
 
 pub mod arena;
@@ -89,8 +91,8 @@ mod ui;
 mod widget;
 
 pub use element::{
-    Condition, Content, Custom, Div, Element, IntoNode, Surface,
-    Text, canvas, custom, div, surface, text,
+    Child, Condition, Content, Custom, Div, Element, IntoChild,
+    IntoNode, Surface, Text, canvas, custom, div, surface, text,
 };
 pub use event::{
     DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
@@ -101,7 +103,8 @@ pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
 #[cfg(feature = "reactive")]
 pub use reactive::{
-    ArcRwSignal, Effect, Memo, RwSignal, on_cleanup, untrack,
+    ArcRwSignal, Each, Effect, Memo, RwSignal, Selector, Show, each,
+    on_cleanup, show, untrack,
 };
 #[cfg(feature = "hot-reload")]
 pub use ui::ReloadError;

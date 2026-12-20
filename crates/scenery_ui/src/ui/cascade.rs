@@ -11,6 +11,7 @@ use scenery_ui_style::{
 
 use super::{NodeId, Ui, WindowId};
 use crate::flags::Flags;
+use crate::node::{Node, past_markers};
 use crate::style::{Class, Style, Stylesheet};
 
 /// What a node is styled with itself.
@@ -177,10 +178,12 @@ impl Ui {
         if node.is_root {
             return state | State::ROOT;
         }
-        if node.prev_sibling.is_none() {
+        let before = |n: &Node| n.prev_sibling;
+        if past_markers(&self.nodes, before(node), before).is_none() {
             state |= State::FIRST_CHILD;
         }
-        if node.next_sibling.is_none() {
+        let after = |n: &Node| n.next_sibling;
+        if past_markers(&self.nodes, after(node), after).is_none() {
             state |= State::LAST_CHILD;
         }
         state
@@ -394,9 +397,15 @@ impl Ui {
     /// `parent`'s first and last children, to see later
     /// [whether they changed](Self::ends_changed).
     pub(super) fn ends(&self, parent: NodeId) -> [Option<NodeId>; 2] {
-        self.nodes
-            .get(parent.0)
-            .map_or([None; 2], |n| [n.first_child, n.last_child])
+        let Some(parent) = self.nodes.get(parent.0) else {
+            return [None; 2];
+        };
+        let first = parent.first_child;
+        let last = parent.last_child;
+        [
+            past_markers(&self.nodes, first, |n| n.next_sibling),
+            past_markers(&self.nodes, last, |n| n.prev_sibling),
+        ]
     }
 
     /// Marks what the children that were or became `parent`'s first and

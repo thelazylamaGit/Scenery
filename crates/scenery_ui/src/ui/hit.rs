@@ -144,14 +144,16 @@ impl Ui {
         }
         let mut next = Some(last);
         while let Some(child) = next {
-            if let Some(hit) = self.hit_node(child, point) {
-                return Some(hit);
-            }
-            next = self
+            let node = self
                 .nodes
                 .get(child.0)
-                .expect("linked nodes are live")
-                .prev_sibling;
+                .expect("linked nodes are live");
+            if !node.is_marker()
+                && let Some(hit) = self.hit_node(child, point)
+            {
+                return Some(hit);
+            }
+            next = node.prev_sibling;
         }
         None
     }

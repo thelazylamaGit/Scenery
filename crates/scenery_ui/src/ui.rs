@@ -5,6 +5,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use kurbo::{Rect, Size};
+#[cfg(feature = "reactive")]
+use reactive_graph::owner::Owner;
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
 #[cfg(feature = "reactive")]
@@ -12,7 +14,9 @@ use scenery_ui_style::Declaration;
 use scenery_ui_style::{Difference, Inherited, Uses};
 
 use crate::arena::Arena;
-use crate::element::{Base, Element, ElementKind, IntoNode};
+use crate::element::{
+    Base, Child, ChildKind, Element, ElementKind, IntoNode,
+};
 use crate::event::Handlers;
 use crate::flags::Flags;
 use crate::layout::LayoutState;
@@ -471,7 +475,7 @@ impl Ui {
     /// What `id` is, if it's live.
     #[must_use]
     pub fn kind(&self, id: NodeId) -> Option<NodeKind> {
-        Some(self.nodes.get(id.0)?.kind.public())
+        self.nodes.get(id.0)?.kind.public()
     }
 
     /// `id`'s flags, if it's live.
@@ -494,18 +498,30 @@ impl Ui {
         let mut next =
             self.nodes.get(id.0).and_then(|node| node.first_child);
         std::iter::from_fn(move || {
-            let child = next?;
-            next = self
-                .nodes
-                .get(child.0)
-                .and_then(|node| node.next_sibling);
-            Some(child)
+            loop {
+                let child = next?;
+                let node = self.nodes.get(child.0)?;
+                next = node.next_sibling;
+                if !node.is_marker() {
+                    return Some(child);
+                }
+            }
         })
     }
 
     /// `id` and everything below it, parents before children (preorder);
     /// nothing if it was removed. Walks the links, with no stack.
     pub fn descendants(
+        &self,
+        id: NodeId,
+    ) -> impl Iterator<Item = NodeId> + '_ {
+        self.linked_below(id).filter(|id| {
+            self.nodes.get(id.0).is_some_and(|n| !n.is_marker())
+        })
+    }
+
+    /// As [`descendants`](Self::descendants), with the markers.
+    fn linked_below(
         &self,
         id: NodeId,
     ) -> impl Iterator<Item = NodeId> + '_ {
@@ -653,13 +669,57 @@ impl Ui {
         element: impl IntoNode,
     ) -> Result<NodeId, TreeError> {
         self.check_parent(parent)?;
-        let id = self.build(element.into_element());
+        let child = Child::from(element.into_element());
+        #[cfg(feature = "reactive")]
+        if Owner::current().is_none() {
+            // What its closures make goes with the component it is in.
+            let owner = self.owner_of(parent);
+            return Ok(
+                owner.with(|| self.insert_child(parent, child, None))
+            );
+        }
+        Ok(self.insert_child(parent, child, None))
+    }
+
+    /// Makes `child` one of `parent`'s, before `before` (another of them)
+    /// or last. Returns its ID, or its marker's if it is a region.
+    pub(crate) fn insert_child(
+        &mut self,
+        parent: NodeId,
+        child: Child,
+        before: Option<NodeId>,
+    ) -> NodeId {
         let ends = self.ends(parent);
-        self.link(parent, id, None);
+        let id = self.build_child(parent, child, before);
         self.ends_changed(parent, ends);
-        self.mark(id, Flags::DIRTY);
-        self.mark(parent, CHILDREN_CHANGED);
-        Ok(id)
+        // It and all in it were made dirty.
+        self.mark(parent, CHILDREN_CHANGED | Flags::DIRTY_BELOW);
+        id
+    }
+
+    /// Makes `child`'s nodes and links them in `parent`.
+    fn build_child(
+        &mut self,
+        parent: NodeId,
+        child: Child,
+        before: Option<NodeId>,
+    ) -> NodeId {
+        match child.0 {
+            ChildKind::Node(element) => {
+                let id = self.build(element);
+                self.link(parent, id, before);
+                id
+            }
+            #[cfg(feature = "reactive")]
+            ChildKind::Region(contents) => {
+                let node = Node::new(Kind::Marker, Flags::NONE);
+                let id = NodeId(self.nodes.insert(node));
+                self.reset_columns(id, Style::new(), Vec::new());
+                self.link(parent, id, before);
+                self.start_region(id, contents);
+                id
+            }
+        }
     }
 
     /// Makes `element`'s nodes, linked to each other but not to the tree.
@@ -701,8 +761,7 @@ impl Ui {
         #[cfg(feature = "reactive")]
         self.bind(id, bindings);
         for child in children {
-            let child = self.build(child);
-            self.link(id, child, None);
+            self.build_child(id, child, None);
         }
         id
     }
@@ -776,7 +835,7 @@ impl Ui {
             self.ends_changed(parent, ends);
         }
         let mut doomed = std::mem::take(&mut self.scratch);
-        doomed.extend(self.descendants(id));
+        doomed.extend(self.linked_below(id));
         #[cfg(feature = "reactive")]
         let mut owners = Vec::new();
         for &doomed in &doomed {
@@ -784,7 +843,7 @@ impl Ui {
             owners.extend(self.bindings.remove(doomed));
             let kind = self.node_mut(doomed).kind;
             match kind {
-                Kind::Div | Kind::Surface => {}
+                Kind::Div | Kind::Surface | Kind::Marker => {}
                 Kind::Text(key) => {
                     self.texts.remove(key);
                 }

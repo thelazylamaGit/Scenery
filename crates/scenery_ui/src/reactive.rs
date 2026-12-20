@@ -1,13 +1,16 @@
 //! Signals, and what follows them.
 //!
 //! The graph of what depends on what is `reactive_graph`'s, the engine
-//! under Leptos. What runs when it changes is ours: closures on nodes
-//! ([`binding`]) and [`Effect`]s wait in queues that a frame empties, so
-//! no executor is needed and a signal set ten times updates a node once.
+//! under Leptos. What runs when it changes is ours: [`show`] and [`each`]
+//! ([`region`]), [`Effect`]s, and closures on nodes ([`binding`]) wait in
+//! queues that a frame empties, so no executor is needed and a signal set
+//! ten times updates a node once.
 
 pub(crate) mod binding;
 mod effect;
 mod memo;
+pub(crate) mod region;
+mod selector;
 mod signal;
 mod tracked;
 
@@ -20,6 +23,8 @@ use crate::ui::Ui;
 pub use effect::Effect;
 pub(crate) use effect::{effects_waiting, report_loop, run_effects};
 pub use memo::Memo;
+pub use region::{Each, Show, each, show};
+pub use selector::Selector;
 pub use signal::{ArcRwSignal, RwSignal};
 
 /// Calls `f` without following the signals it reads.

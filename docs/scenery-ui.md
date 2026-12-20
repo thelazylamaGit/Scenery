@@ -493,9 +493,7 @@ for the atlas.
 
 ### Reactivity
 
-Designed 2026-12-21 for step 5; signals, memos, effects and closures on
-nodes are [built](#reactivity-as-built), `show`, `each` and `Selector` not
-yet. Behind the `reactive` feature, wrapping `reactive_graph` (the engine under Leptos and zgui) with
+Designed 2026-12-21 for step 5, and [built](#reactivity-as-built). Behind the `reactive` feature, wrapping `reactive_graph` (the engine under Leptos and zgui) with
 zgui's rules: one UI thread runs effects, every effect and signal has an
 owner disposed with its node, and effects run only at the frame's flush, so
 a signal set ten times updates a node once.
@@ -506,12 +504,14 @@ diffing and no rebuild:
 
 ```rust
 fn todo_row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
+    // Kept in the todo as an `ArcRwSignal`, as it outlives its row.
+    let done = RwSignal::from(todo.done);
     div()
         .class(styles::ROW)
-        .class_if(move || todo.done.get(), styles::DONE)
+        .class_if(move || done.get(), styles::DONE)
         .child(
-            button(move || if todo.done.get() { "Undo" } else { "Done" })
-                .on_click(move |_| todo.done.update(|done| *done = !*done)),
+            button(move || if done.get() { "Undo" } else { "Done" })
+                .on_click(move |_| done.update(|done| *done = !*done)),
         )
         .child(text(todo.title).class(styles::TITLE))
         .child(button("Delete").on_click(move |_| {
@@ -1067,7 +1067,8 @@ is measured (below) before the next.
   2. signals, memos, effects and bindings, with owners disposed with their
      nodes; closures for text, properties, `class_if` and `set_disabled`
      ([done](#reactivity-as-built) 2026-12-21);
-  3. `show`, `each` and `Selector`;
+  3. `show`, `each` and `Selector`
+     ([done](#reactivity-as-built) 2026-12-21);
   4. the presenters and the winit host, each a crate, taken out of the
      player ([above](#standing-alone)), which becomes an app on them;
      showing nodes' cursors and reloading stylesheets in development;
@@ -1534,7 +1535,7 @@ design, or was settled while building:
 - **`Ui::mount_view(parent, component)`** is new. A signal belongs to what
   is being made when it is, so the component has to be called by the `Ui`,
   not before `mount`. Its signals, memos and effects go when its nodes do.
-  `show` and `each` will do the same for what is in them.
+  `show` and `each` do the same for what is in them.
 - **Signals made in a handler** belong to the nearest component the
   handler's node is in, found as the event is delivered, and to the `Ui` if
   it is in none. What the handler defers makes its signals there too. The
@@ -1553,6 +1554,26 @@ design, or was settled while building:
   what it ends as. After 100 rounds the rest waits for the next frame: two
   effects that set each other don't stop the window. Standard error then
   says once where those effects were made.
+- **`show` and `each` leave a marker** among their parent's children, as
+  web frameworks leave a comment, and put their nodes before it. No pass,
+  `children` or `:first-child` sees it, so they make no box, nest in each
+  other, and nodes put beside them by hand stay where they are. The rejected
+  alternative was a node like CSS's `display: contents`: moving one is a
+  single step, but then layout, `inherit`, selectors and `parent` would all
+  have to look through it.
+- **What goes in a div is an `IntoChild`,** new: any `IntoNode`, or `show`
+  and `each`, which have no node of their own to return from `mount`.
+- **From the outside in.** `show` and `each` wait in a queue of their own,
+  run before anything else and after each effect, the outermost first. So
+  a closure in `show(move || user.with(Option::is_some), ..)` can unwrap the
+  user: when there is none it is gone before it would run. In the order
+  signals tell them, it could run first.
+- **`each` moves the fewest rows** it can (the longest run already in order
+  stays), and skips the rows before and after a change without a map. Items
+  with the same key are told apart by their order, where zgui panics.
+- **`Selector` forgets a key** with the last component that asked about it,
+  as zgui's does. For that a node's closures run in their component's owner
+  each time, not only the first, which also frees what they make.
 - **A closure runs once when its node is made,** so its text and style are
   there before the first frame.
 - **What is set last wins,** closure or value: each closure knows which
@@ -1568,9 +1589,17 @@ design, or was settled while building:
   any program built with both, until the editor has moved.
 - **`set_text` and `set_disabled`** now do nothing when nothing differs.
 
-A signal that one node's colour follows costs 15,042 instructions a frame
-among 504 nodes, where setting it by hand costs 13,197. The queues take an
-idle frame from 1,182 to 1,474 and building the tree up 0.4%.
+A signal that one node's colour follows costs 15,537 instructions a frame
+among 504 nodes, where setting it by hand costs 13,417. The queues take an
+idle frame from 1,182 to 1,537 and building the tree up 0.7%.
+
+In a list of 1,000 rows, each a box around a label, adding one in the
+middle costs 3.34 million instructions, removing one 3.24 million and
+moving the last to the front 4.37 million. Adding is 99% laying
+the list out and placing the rows that shift, and moving 83%: matching the
+rows costs `each` about 700 for each then. Markers cost each walk over children a comparison:
+1.7% of a resize, 1.8% of painting a window, and 2 instructions a sibling in
+hit testing.
 
 ## Decisions fixed now
 

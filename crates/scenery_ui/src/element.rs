@@ -16,7 +16,7 @@ use crate::event::{
 };
 use crate::flags::Flags;
 #[cfg(feature = "reactive")]
-use crate::reactive::binding::Bound;
+use crate::reactive::{binding::Bound, region::Contents};
 use crate::style::{Class, Style, Styled};
 use crate::widget::{PaintCx, Widget};
 
@@ -25,7 +25,7 @@ use crate::widget::{PaintCx, Widget};
 pub struct Element {
     pub(crate) kind: ElementKind,
     pub(crate) base: Base,
-    pub(crate) children: Vec<Element>,
+    pub(crate) children: Vec<Child>,
 }
 
 /// What a description of any kind of node holds.
@@ -194,6 +194,15 @@ impl fmt::Debug for Condition {
     }
 }
 
+#[cfg(feature = "reactive")]
+impl Condition {
+    /// A closure that says whether it holds.
+    pub(crate) fn into_closure(self) -> Box<dyn Fn() -> bool> {
+        let holds = self.holds;
+        self.follows.unwrap_or_else(|| Box::new(move || holds))
+    }
+}
+
 impl From<bool> for Condition {
     fn from(holds: bool) -> Self {
         Self {
@@ -241,6 +250,61 @@ impl fmt::Debug for Element {
             out.field("children", &self.children);
         }
         out.finish_non_exhaustive()
+    }
+}
+
+/// What goes in a div: a node, or with the `reactive` feature nodes that
+/// come and go. Any [`IntoChild`] makes one.
+pub struct Child(pub(crate) ChildKind);
+
+pub(crate) enum ChildKind {
+    Node(Element),
+    #[cfg(feature = "reactive")]
+    Region(Box<dyn Contents>),
+}
+
+#[cfg(feature = "reactive")]
+impl Child {
+    pub(crate) fn region(contents: Box<dyn Contents>) -> Self {
+        Self(ChildKind::Region(contents))
+    }
+}
+
+impl From<Element> for Child {
+    fn from(element: Element) -> Self {
+        Self(ChildKind::Node(element))
+    }
+}
+
+impl fmt::Debug for Child {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            ChildKind::Node(element) => element.fmt(f),
+            #[cfg(feature = "reactive")]
+            ChildKind::Region(_) => {
+                f.write_str("nodes that come and go")
+            }
+        }
+    }
+}
+
+/// Anything that can go in a [`Div`]: what describes a node
+/// ([`IntoNode`]), and with the `reactive` feature `show` and `each`. A
+/// component that returns one of those returns `impl IntoChild`.
+pub trait IntoChild {
+    /// What this puts in a div.
+    fn into_child(self) -> Child;
+}
+
+impl<T: IntoNode> IntoChild for T {
+    fn into_child(self) -> Child {
+        self.into_element().into()
+    }
+}
+
+impl IntoChild for Child {
+    fn into_child(self) -> Child {
+        self
     }
 }
 
@@ -454,15 +518,15 @@ macro_rules! common {
 #[must_use]
 pub struct Div {
     base: Base,
-    children: Vec<Element>,
+    children: Vec<Child>,
 }
 
 common!(Div);
 
 impl Div {
     /// This div with `child` after its other children.
-    pub fn child(mut self, child: impl IntoNode) -> Self {
-        self.children.push(child.into_element());
+    pub fn child(mut self, child: impl IntoChild) -> Self {
+        self.children.push(child.into_child());
         self
     }
 
@@ -470,10 +534,10 @@ impl Div {
     pub fn children<I>(mut self, children: I) -> Self
     where
         I: IntoIterator,
-        I::Item: IntoNode,
+        I::Item: IntoChild,
     {
         self.children
-            .extend(children.into_iter().map(IntoNode::into_element));
+            .extend(children.into_iter().map(IntoChild::into_child));
         self
     }
 }

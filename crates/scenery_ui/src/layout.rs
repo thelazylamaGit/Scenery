@@ -35,7 +35,7 @@ use kurbo::Size;
 use scenery_text::FontSystem;
 
 use crate::arena::Arena;
-use crate::node::{Kind, Node, NodeId};
+use crate::node::{Kind, Node, NodeId, past_markers};
 use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
     FlexWrap, Justify, Overflow, Position,
@@ -396,8 +396,15 @@ impl Tree<'_> {
     #[inline]
     fn first_child(&self, node: &Node) -> Option<NodeId> {
         match node.kind {
-            Kind::Div => node.first_child,
-            Kind::Text(_) | Kind::Custom(_) | Kind::Surface => None,
+            Kind::Div => {
+                past_markers(self.nodes, node.first_child, |n| {
+                    n.next_sibling
+                })
+            }
+            Kind::Text(_)
+            | Kind::Custom(_)
+            | Kind::Surface
+            | Kind::Marker => None,
         }
     }
 }
@@ -413,13 +420,17 @@ impl Iterator for Children<'_> {
 
     #[inline]
     fn next(&mut self) -> Option<EngineId> {
-        let child = self.next?;
-        self.next = self
-            .nodes
-            .get(child.0)
-            .expect("linked nodes are live")
-            .next_sibling;
-        Some(engine_id(child))
+        loop {
+            let child = self.next?;
+            let node = self
+                .nodes
+                .get(child.0)
+                .expect("linked nodes are live");
+            self.next = node.next_sibling;
+            if !node.is_marker() {
+                return Some(engine_id(child));
+            }
+        }
     }
 }
 
@@ -473,9 +484,10 @@ impl LayoutTree for Tree<'_> {
                 _ if !leaf => self.store.container(style),
                 // Text and empty boxes measure the same whatever the
                 // height available.
-                Kind::Div | Kind::Surface | Kind::Text(_) => {
-                    EngineKind::LeafIgnoringHeight
-                }
+                Kind::Div
+                | Kind::Surface
+                | Kind::Text(_)
+                | Kind::Marker => EngineKind::LeafIgnoringHeight,
                 Kind::Custom(_) => EngineKind::Leaf,
             },
         }
@@ -507,7 +519,7 @@ impl LayoutTree for Tree<'_> {
             Kind::Text(_) | Kind::Custom(_) => {
                 compute_leaf_layout(self, node, inputs)
             }
-            Kind::Div | Kind::Surface => {
+            Kind::Div | Kind::Surface | Kind::Marker => {
                 compute_empty_leaf_layout(self, node, inputs)
             }
         }
@@ -576,7 +588,7 @@ impl LayoutTree for Tree<'_> {
                     available,
                 )
             }
-            Kind::Div | Kind::Surface => Size::ZERO,
+            Kind::Div | Kind::Surface | Kind::Marker => Size::ZERO,
         };
         MeasureOutput::from_size(CSize {
             width: known.width.unwrap_or(size.width as f32),
