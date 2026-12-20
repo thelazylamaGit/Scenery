@@ -24,13 +24,13 @@ use crate::ui::{Ui, WindowId};
 ///
 /// ```
 /// use scenery_ui::harness::Harness;
-/// use scenery_ui::{text, view};
+/// use scenery_ui::{div, text};
 ///
 /// let mut harness = Harness::new();
-/// harness.mount(view().child(text("Play")).child("Stop"));
+/// harness.mount(div().child(text("Play")).child("Stop"));
 /// assert_eq!(
 ///     harness.outline(),
-///     "window\n  view\n    text \"Play\"\n    text \"Stop\"\noverlay\n",
+///     "window\n  div\n    text \"Play\"\n    text \"Stop\"\noverlay\n",
 /// );
 /// ```
 #[derive(Debug)]
@@ -243,8 +243,8 @@ impl Harness {
     fn write_node(&self, out: &mut String, id: NodeId, depth: usize) {
         let indent = depth * 2;
         let _ = match self.ui.kind(id) {
-            Some(NodeKind::View) => {
-                writeln!(out, "{:indent$}view", "")
+            Some(NodeKind::Div) => {
+                writeln!(out, "{:indent$}div", "")
             }
             Some(NodeKind::Text) => {
                 let text = self.ui.text(id).unwrap_or_default();
@@ -275,7 +275,7 @@ impl Default for Harness {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Widget, custom, view};
+    use crate::{Widget, custom, div};
 
     struct Track;
     impl Widget for Track {}
@@ -284,13 +284,13 @@ mod tests {
     fn outlines_show_both_roots_and_every_kind() {
         let mut harness = Harness::new();
         let menu =
-            harness.mount(view().child("Open").child(custom(Track)));
+            harness.mount(div().child("Open").child(custom(Track)));
         let overlay = harness.ui().overlay(harness.window());
         harness.ui_mut().append(overlay, menu).unwrap();
         harness.frame();
         assert_eq!(
             harness.outline(),
-            "window\noverlay\n  view\n    text \"Open\"\n    custom Track\n"
+            "window\noverlay\n  div\n    text \"Open\"\n    custom Track\n"
         );
     }
 }

@@ -6,7 +6,7 @@ use peniko::Color;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Style, Styled, Tailwind, px, var};
 use scenery_ui::ui_events::keyboard::{Key, NamedKey};
-use scenery_ui::{Flags, NodeId, View, text, view};
+use scenery_ui::{Div, Flags, NodeId, div, text};
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);
@@ -23,8 +23,8 @@ fn text_color(h: &Harness, id: NodeId) -> Color {
     h.ui().text_style(id).expect("a live node").color
 }
 
-fn button() -> View {
-    view()
+fn button() -> Div {
+    div()
         .width(px(20.0))
         .height(px(10.0))
         .background(RED)
@@ -34,7 +34,7 @@ fn button() -> View {
 #[test]
 fn hover_restyles_only_what_it_changes() {
     let mut h = Harness::new();
-    let row = h.mount(view().flex().child(button()).child(button()));
+    let row = h.mount(div().flex().child(button()).child(button()));
     h.frame();
     let (a, b) = (child(&h, row, 0), child(&h, row, 1));
     h.move_to((5.0, 5.0));
@@ -59,7 +59,7 @@ fn hover_restyles_only_what_it_changes() {
 #[test]
 fn hovering_what_no_style_depends_on_needs_no_frame() {
     let mut h = Harness::new();
-    h.mount(view().size(5).background(RED));
+    h.mount(div().size(5).background(RED));
     h.frame();
     h.move_to((5.0, 5.0));
     assert!(!h.ui().needs_frame());
@@ -68,8 +68,8 @@ fn hovering_what_no_style_depends_on_needs_no_frame() {
 #[test]
 fn a_hover_that_comes_from_a_move_shows_in_the_same_frame() {
     let mut h = Harness::new();
-    let column = h
-        .mount(view().child(view().height(px(10.0))).child(button()));
+    let column =
+        h.mount(div().child(div().height(px(10.0))).child(button()));
     h.frame();
     h.move_to((5.0, 5.0));
     h.frame();
@@ -86,10 +86,10 @@ fn a_hover_that_comes_from_a_move_shows_in_the_same_frame() {
 fn text_takes_its_style_from_what_it_is_in() {
     let mut h = Harness::new();
     let outer = h.mount(
-        view()
+        div()
             .color(RED)
             .font_size(px(20.0))
-            .child(view().child("deep"))
+            .child(div().child("deep"))
             .child(text("own").color(BLUE)),
     );
     h.frame();
@@ -111,8 +111,8 @@ fn text_takes_its_style_from_what_it_is_in() {
 #[test]
 fn a_node_moved_takes_what_its_new_parent_passes_on() {
     let mut h = Harness::new();
-    let from = h.mount(view().color(RED).child("moves"));
-    let to = h.mount(view().color(BLUE));
+    let from = h.mount(div().color(RED).child("moves"));
+    let to = h.mount(div().color(BLUE));
     h.frame();
     let moved = child(&h, from, 0);
     h.ui_mut().append(to, moved).unwrap();
@@ -132,10 +132,10 @@ fn a_theme_is_variables_on_the_root() {
     h.ui_mut()
         .set_style(root, |s| theme(s, Color::BLACK, Color::WHITE));
     let panel = h.mount(
-        view().background(var("surface")).child("label").child(
-            view()
+        div().background(var("surface")).child("label").child(
+            div()
                 .set_var(var("surface"), RED)
-                .child(view().background(var("surface"))),
+                .child(div().background(var("surface"))),
         ),
     );
     h.frame();
@@ -156,8 +156,8 @@ fn a_theme_is_variables_on_the_root() {
 #[test]
 fn disabling_a_panel_styles_all_in_it_as_disabled() {
     let mut h = Harness::new();
-    let panel = h.mount(view().child(
-        view().child(button().disabled(|s| s.bg(Color::BLACK))),
+    let panel = h.mount(div().child(
+        div().child(button().disabled(|s| s.bg(Color::BLACK))),
     ));
     h.frame();
     let inner = child(&h, child(&h, panel, 0), 0);
@@ -198,8 +198,8 @@ fn focus_shows_only_where_it_should() {
 fn a_shared_style_is_set_over_and_added_to() {
     let chip = Style::new().px(2).py(0.5).bg(RED);
     let mut h = Harness::new();
-    let plain = h.mount(view().style(chip.clone()));
-    let wide = h.mount(view().bg(BLUE).style(chip).px(4));
+    let plain = h.mount(div().style(chip.clone()));
+    let wide = h.mount(div().bg(BLUE).style(chip).px(4));
     h.frame();
     let style = |id| h.ui().style(id).unwrap().clone();
     assert_eq!(style(plain).padding.left, 8.0);

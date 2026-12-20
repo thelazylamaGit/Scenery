@@ -8,7 +8,7 @@ use kurbo::Size;
 use kurbo::{Affine, Rect};
 use scenery_render::{DisplayList, Transformed};
 use scenery_ui::style::{Styled, Tailwind, px};
-use scenery_ui::{Flags, Input, NodeId, Ui, WindowId, movie, view};
+use scenery_ui::{Flags, Input, NodeId, Ui, WindowId, div, movie};
 
 use crate::app::Content;
 use crate::playback::{PlaybackControls, PlaybackState};
@@ -45,7 +45,7 @@ impl Frame {
             .expect("the root holds children");
         ui.mount(
             root,
-            view()
+            div()
                 .height(px(PlaybackControls::HEIGHT))
                 .flex_shrink(0.0),
         )

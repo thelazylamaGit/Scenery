@@ -21,7 +21,7 @@ use scenery_ui::ui_events::pointer::{
     PointerUpdate,
 };
 use scenery_ui::{
-    Flags, Input, NodeId, Ui, WindowId, movie, text, view,
+    Flags, Input, NodeId, Ui, WindowId, div, movie, text,
 };
 
 const ROWS: usize = 100;
@@ -39,20 +39,20 @@ struct Editor {
     swatch: NodeId,
 }
 
-fn row(index: usize) -> scenery_ui::View {
-    view()
+fn row(index: usize) -> scenery_ui::Div {
+    div()
         .display(Display::Flex)
         .padding((px(2.0), px(8.0)))
         .column_gap(px(6.0))
         .child(format!("Property {index}"))
         .child(
-            view()
+            div()
                 .width(px(12.0))
                 .height(px(12.0))
                 .background(Color::from_rgb8(255, 134, 47)),
         )
         .child(text(format!("{index}.00")).tabular_nums())
-        .child(view().flex_grow(1.0))
+        .child(div().flex_grow(1.0))
 }
 
 /// The tree, built and mounted but not yet framed.
@@ -67,7 +67,7 @@ fn mounted() -> Editor {
     });
     let screen = ui.mount(root, movie().flex_grow(1.0)).unwrap();
     let list =
-        ui.mount(root, view().children((0..ROWS).map(row))).unwrap();
+        ui.mount(root, div().children((0..ROWS).map(row))).unwrap();
     let first = ui.children(list).next().unwrap();
     let swatch = ui.children(first).nth(1).unwrap();
     let value = ui.children(first).nth(2).unwrap();
@@ -183,11 +183,11 @@ fn wide() -> Editor {
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
-    let dot = || view().width(px(8.0)).height(px(8.0));
+    let dot = || div().width(px(8.0)).height(px(8.0));
     let field = ui
         .mount(
             root,
-            view()
+            div()
                 .display(Display::Flex)
                 .flex_wrap(FlexWrap::Wrap)
                 .children((0..10_000).map(|_| dot())),

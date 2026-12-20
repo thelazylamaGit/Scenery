@@ -167,7 +167,7 @@ macro_rules! properties {
 
             /// Styles it while it, or something it is in, is disabled:
             /// `:disabled`. To disable it, use the builders'
-            /// [`set_disabled`](crate::View::set_disabled).
+            /// [`set_disabled`](crate::Div::set_disabled).
             fn disabled(
                 self,
                 change: impl FnOnce(Style) -> Style,
@@ -323,7 +323,7 @@ pub(crate) const STATES: Flags = Flags::from_bits(
 ///
 /// ```
 /// use scenery_ui::style::{Style, Styled, px, var};
-/// use scenery_ui::view;
+/// use scenery_ui::div;
 ///
 /// fn chip() -> Style {
 ///     Style::new()
@@ -333,7 +333,7 @@ pub(crate) const STATES: Flags = Flags::from_bits(
 ///         .hover(|s| s.background(var("surface-hover")))
 /// }
 ///
-/// let wide = view().style(chip()).width(px(120.0));
+/// let wide = div().style(chip()).width(px(120.0));
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[must_use]

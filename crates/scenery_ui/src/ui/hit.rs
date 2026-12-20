@@ -259,7 +259,7 @@ mod tests {
     use crate::style::{
         Display, Overflow, PointerEvents, Styled, px,
     };
-    use crate::{View, view};
+    use crate::{Div, div};
 
     /// What every node's bounds should be, from scratch.
     fn expected(ui: &Ui, id: NodeId) -> Rect {
@@ -275,10 +275,10 @@ mod tests {
         bounds
     }
 
-    fn random_view(next: &mut impl FnMut(usize) -> usize) -> View {
+    fn random_div(next: &mut impl FnMut(usize) -> usize) -> Div {
         let (w, h) = (next(80) as f64, next(40) as f64);
         let margin = next(60) as f64 - 30.0;
-        let node = view()
+        let node = div()
             .width(px(w))
             .height(px(h))
             .margin((px(margin), px(-margin)));
@@ -311,7 +311,7 @@ mod tests {
                 let b = nodes[next(nodes.len())];
                 match next(8) {
                     0..=2 => {
-                        ui.mount(a, random_view(&mut next)).unwrap();
+                        ui.mount(a, random_div(&mut next)).unwrap();
                     }
                     3 => drop(ui.append(a, b)),
                     4 => drop(ui.insert_before(a, b)),

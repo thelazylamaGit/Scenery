@@ -47,7 +47,7 @@ impl fmt::Debug for NodeId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NodeKind {
     /// A box that holds other nodes, as HTML's `div`.
-    View,
+    Div,
     /// A run of text.
     Text,
     /// A [`Widget`] of the application's own.
@@ -59,7 +59,7 @@ pub enum NodeKind {
 /// A node's kind, with the key to its data in that kind's column.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
-    View,
+    Div,
     Text(Key<TextData>),
     Custom(Key<Box<dyn Widget>>),
     Movie,
@@ -68,7 +68,7 @@ pub(crate) enum Kind {
 impl Kind {
     pub(crate) fn public(self) -> NodeKind {
         match self {
-            Self::View => NodeKind::View,
+            Self::Div => NodeKind::Div,
             Self::Text(_) => NodeKind::Text,
             Self::Custom(_) => NodeKind::Custom,
             Self::Movie => NodeKind::Movie,
@@ -77,7 +77,7 @@ impl Kind {
 
     /// Whether it may hold children.
     pub(crate) fn holds_children(self) -> bool {
-        matches!(self, Self::View)
+        matches!(self, Self::Div)
     }
 }
 

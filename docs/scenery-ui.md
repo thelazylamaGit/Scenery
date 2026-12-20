@@ -165,7 +165,7 @@ its controls; without it, it keeps the minimal controls.
   by kind. One flags word holds the dirty bits (style, layout, transform,
   paint, accessibility) and the interaction state (hover, active, focus,
   focus-visible, disabled).
-- **Node kinds** are few and stored as data, not trait objects: `View`
+- **Node kinds** are few and stored as data, not trait objects: `Div`
   (a box, like `div`), `Text`, `Image`, `Movie` (a `scenery_render::Movie`
   painted in place: the player's preview), and `Custom` (a boxed
   [widget](#custom-widgets)). Components are functions that build these,
@@ -809,7 +809,7 @@ Sizes are rough, in lines including tests. Each step lands on its own and
 is measured (below) before the next.
 
 - [x] 1. **Core** (1,500–2,000; done 2026-12-18, about 2,100): `scenery_ui`
-  crate and arena; node record, links, flags; `View`, `Text` and
+  crate and arena; node record, links, flags; `Div`, `Text` and
   `Custom` kinds; builder; `Ui` with `frame`; headless test harness.
   Only views hold children (text and custom nodes are layout's leaves),
   and tree changes on stale keys are refused with a `TreeError`, since

@@ -10,12 +10,12 @@ Built so far (step 1, the core):
   as long as they live, keys are 8 bytes (`Option` of one too), a stale
   key resolves to nothing, and removed values stay readable until
   `recycle`, once per frame, drops them and reuses their slots.
-- `Ui`: windows with a content root and an overlay; nodes (`View`,
+- `Ui`: windows with a content root and an overlay; nodes (`Div`,
   `Text`, `Custom`) linked as trees, each record one cache line; mount,
   move (keeping state, across roots and windows) and remove, refused with
   a `TreeError` rather than a panic; preorder walks over the links; dirty
   flags marked up to the first ancestor that already knows.
-- Builders: `view()`, `text(..)`, `custom(widget)` and strings, through
+- Builders: `div()`, `text(..)`, `custom(widget)` and strings, through
   `IntoNode`.
 - `harness::Harness`: one window, no event loop or GPU, and an outline of
   the trees for tests.

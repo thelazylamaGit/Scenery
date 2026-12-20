@@ -525,10 +525,10 @@ impl EventCx<'_> {
     /// travelling: how a handler changes the tree, or another node.
     ///
     /// ```
-    /// use scenery_ui::{text, view};
+    /// use scenery_ui::{div, text};
     ///
     /// // A row that removes itself when clicked.
-    /// let row = view().child(text("Dismiss")).on_click(|cx| {
+    /// let row = div().child(text("Dismiss")).on_click(|cx| {
     ///     let row = cx.node();
     ///     cx.defer(move |ui| {
     ///         // Refused, harmlessly, if something else removed it.

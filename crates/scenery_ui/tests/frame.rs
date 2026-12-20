@@ -11,17 +11,17 @@ use scenery_ui::style::{
 };
 use scenery_ui::{
     Available, Flags, MeasureCx, PaintCx, Space, Ui, Widget, custom,
-    movie, text, view,
+    div, movie, text,
 };
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 
-fn sized(width: f64, height: f64) -> scenery_ui::View {
-    view().width(px(width)).height(px(height))
+fn sized(width: f64, height: f64) -> scenery_ui::Div {
+    div().width(px(width)).height(px(height))
 }
 
-fn row() -> scenery_ui::View {
-    view().display(Display::Flex)
+fn row() -> scenery_ui::Div {
+    div().display(Display::Flex)
 }
 
 fn rects(list: &DisplayList) -> Vec<(Affine, Rect)> {
@@ -78,7 +78,7 @@ fn a_growing_item_takes_the_spare_space() {
     let bar = h.mount(
         row()
             .child(sized(10.0, 8.0))
-            .child(view().flex_grow(1.0))
+            .child(div().flex_grow(1.0))
             .child(sized(10.0, 8.0)),
     );
     h.frame();
@@ -92,7 +92,7 @@ fn a_growing_item_takes_the_spare_space() {
 fn blocks_stack_and_text_wraps_to_its_box() {
     let mut h = Harness::new();
     let column = h.mount(
-        view()
+        div()
             .width(px(60.0))
             .child("Play from the start of the movie")
             .child(text("End").white_space(WhiteSpace::NoWrap)),
@@ -261,7 +261,7 @@ fn a_movie_is_painted_by_the_host_in_its_box_and_clipped() {
     let mut h = Harness::new();
     h.resize(Size::new(200.0, 100.0));
     let column = h.mount(
-        view()
+        div()
             .display(Display::Flex)
             .flex_direction(FlexDirection::Column)
             .height(pct(100.0))
@@ -307,7 +307,7 @@ fn a_movie_is_painted_by_the_host_in_its_box_and_clipped() {
 #[test]
 fn a_new_size_lays_out_again_and_damages_everything() {
     let mut h = Harness::new();
-    let fill = h.mount(view().height(px(5.0)));
+    let fill = h.mount(div().height(px(5.0)));
     h.frame();
     h.resize(Size::new(320.0, 240.0));
     h.frame();

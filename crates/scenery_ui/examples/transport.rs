@@ -18,9 +18,7 @@ use scenery_ui::ui_events::pointer::{
     PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
     PointerUpdate,
 };
-use scenery_ui::{
-    Input, NodeId, Text, Ui, View, WindowId, text, view,
-};
+use scenery_ui::{Div, Input, NodeId, Text, Ui, WindowId, div, text};
 
 const CARD: Var = var("card");
 const FOREGROUND: Var = var("foreground");
@@ -75,11 +73,11 @@ fn button_style() -> Style {
         .disabled(|s| s.color(MUTED))
 }
 
-fn button(label: &str) -> View {
-    view().style(button_style()).focusable(true).child(label)
+fn button(label: &str) -> Div {
+    div().style(button_style()).focusable(true).child(label)
 }
 
-fn play_button() -> View {
+fn play_button() -> Div {
     button("Play")
         .margin((px(0.0), px(4.0)))
         .background(PRIMARY)
@@ -99,8 +97,8 @@ fn detail(content: &str) -> Text {
         .nowrap()
 }
 
-fn transport(theme: Style) -> View {
-    view()
+fn transport(theme: Style) -> Div {
+    div()
         .style(theme)
         .flex()
         .items_center()
@@ -110,7 +108,7 @@ fn transport(theme: Style) -> View {
         .background(CARD)
         .color(FOREGROUND)
         .child(
-            view()
+            div()
                 .flex()
                 .shrink_0()
                 .items_center()
@@ -123,7 +121,7 @@ fn transport(theme: Style) -> View {
         )
         .child(timecode("00:01:24"))
         .child(detail("/ 00:06:00"))
-        .child(view().flex_1())
+        .child(div().flex_1())
         .child(detail("frame 84"))
         .child(
             button("1.5×")

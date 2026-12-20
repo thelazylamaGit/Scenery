@@ -31,7 +31,7 @@ pub(crate) struct Base {
 }
 
 pub(crate) enum ElementKind {
-    View,
+    Div,
     Text(Arc<str>),
     Custom(Box<dyn Widget>),
     Movie,
@@ -40,7 +40,7 @@ pub(crate) enum ElementKind {
 impl fmt::Debug for Element {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = match &self.kind {
-            ElementKind::View => f.debug_struct("View"),
+            ElementKind::Div => f.debug_struct("Div"),
             ElementKind::Text(content) => {
                 let mut out = f.debug_struct("Text");
                 out.field("content", content);
@@ -208,24 +208,24 @@ macro_rules! common {
     };
 }
 
-/// A box that holds other nodes, as HTML's `div`; made with [`view`].
+/// A box that holds other nodes, as HTML's `div`; made with [`div`].
 #[derive(Debug, Default)]
 #[must_use]
-pub struct View {
+pub struct Div {
     base: Base,
     children: Vec<Element>,
 }
 
-common!(View);
+common!(Div);
 
-impl View {
-    /// This view with `child` after its other children.
+impl Div {
+    /// This div with `child` after its other children.
     pub fn child(mut self, child: impl IntoNode) -> Self {
         self.children.push(child.into_element());
         self
     }
 
-    /// This view with `children` after its other children.
+    /// This div with `children` after its other children.
     pub fn children<I>(mut self, children: I) -> Self
     where
         I: IntoIterator,
@@ -237,10 +237,10 @@ impl View {
     }
 }
 
-impl IntoNode for View {
+impl IntoNode for Div {
     fn into_element(self) -> Element {
         Element {
-            kind: ElementKind::View,
+            kind: ElementKind::Div,
             base: self.base,
             children: self.children,
         }
@@ -332,8 +332,8 @@ impl IntoNode for Movie {
 }
 
 /// An empty box to put other nodes in.
-pub fn view() -> View {
-    View::default()
+pub fn div() -> Div {
+    Div::default()
 }
 
 /// A run of text showing `content`.

@@ -395,7 +395,7 @@ impl Ui {
                             list,
                         );
                     }
-                    Kind::View => {}
+                    Kind::Div => {}
                     Kind::Movie => draws = true,
                 }
                 draws |= !list.is_empty();

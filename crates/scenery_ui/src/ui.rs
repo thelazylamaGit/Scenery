@@ -117,7 +117,7 @@ pub enum TreeError {
     Root,
     /// The change would put a node inside itself.
     Cycle,
-    /// The new parent isn't a view: text, custom and movie nodes hold
+    /// The new parent isn't a div: text, custom and movie nodes hold
     /// no children.
     Leaf,
 }
@@ -128,7 +128,7 @@ impl fmt::Display for TreeError {
             Self::Dead => "the node was removed or is from another Ui",
             Self::Root => "a window's roots can't be moved, removed or given siblings",
             Self::Cycle => "a node can't be put inside itself",
-            Self::Leaf => "only views hold children",
+            Self::Leaf => "only divs hold children",
         })
     }
 }
@@ -196,7 +196,7 @@ impl Ui {
     }
 
     fn add_root(&mut self) -> NodeId {
-        let mut node = Node::new(Kind::View, Flags::DIRTY);
+        let mut node = Node::new(Kind::Div, Flags::DIRTY);
         node.is_root = true;
         let id = NodeId(self.nodes.insert(node));
         self.reset_columns(id, Style::new());
@@ -607,7 +607,7 @@ impl Ui {
             children,
         } = element;
         let kind = match kind {
-            ElementKind::View => Kind::View,
+            ElementKind::Div => Kind::Div,
             ElementKind::Text(content) => {
                 Kind::Text(self.texts.insert(TextData::new(content)))
             }
@@ -703,7 +703,7 @@ impl Ui {
         for &doomed in &doomed {
             let kind = self.node_mut(doomed).kind;
             match kind {
-                Kind::View | Kind::Movie => {}
+                Kind::Div | Kind::Movie => {}
                 Kind::Text(key) => {
                     self.texts.remove(key);
                 }
@@ -862,7 +862,7 @@ mod tests {
 
     use super::*;
     use crate::style::{Dimension, Styled, px};
-    use crate::{custom, text, view};
+    use crate::{custom, div, text};
 
     fn new_ui() -> (Ui, NodeId) {
         let mut ui = Ui::new();
@@ -881,14 +881,14 @@ mod tests {
         let row = ui
             .mount(
                 root,
-                view().child("a").child(text("b")).child(view()),
+                div().child("a").child(text("b")).child(div()),
             )
             .unwrap();
         let kids = children(&ui, row);
         assert_eq!(kids.len(), 3);
         assert_eq!(ui.text(kids[0]), Some("a"));
         assert_eq!(ui.text(kids[1]), Some("b"));
-        assert_eq!(ui.kind(kids[2]), Some(NodeKind::View));
+        assert_eq!(ui.kind(kids[2]), Some(NodeKind::Div));
         assert_eq!(ui.parent(kids[1]), Some(row));
         assert_eq!(ui.parent(row), Some(root));
         assert_eq!(ui.parent(root), None);
@@ -900,7 +900,7 @@ mod tests {
         let top = ui
             .mount(
                 root,
-                view().child(view().child("a").child("b")).child("c"),
+                div().child(div().child("a").child("b")).child("c"),
             )
             .unwrap();
         let texts: Vec<_> = ui
@@ -920,7 +920,7 @@ mod tests {
         let window = ui.add_window();
         let (content, overlay) =
             (ui.content(window), ui.overlay(window));
-        let menu = ui.mount(content, view().child("Open")).unwrap();
+        let menu = ui.mount(content, div().child("Open")).unwrap();
         ui.append(overlay, menu).unwrap();
         assert_eq!(children(&ui, content), []);
         assert_eq!(children(&ui, overlay), [menu]);
@@ -950,7 +950,7 @@ mod tests {
     #[test]
     fn refused_changes_say_why_and_change_nothing() {
         let (mut ui, root) = new_ui();
-        let outer = ui.mount(root, view().child(view())).unwrap();
+        let outer = ui.mount(root, div().child(div())).unwrap();
         let inner = ui.children(outer).next().unwrap();
         let label = ui.mount(root, "label").unwrap();
 
@@ -990,7 +990,7 @@ mod tests {
         let panel = ui
             .mount(
                 root,
-                view()
+                div()
                     .child("title")
                     .child(custom(Held(Rc::clone(&held)))),
             )
@@ -1021,11 +1021,11 @@ mod tests {
         ui.frame();
         // The initial style, and the two roots' window-filling one.
         let before = ui.store.len();
-        let red = |v: crate::View| v.background(peniko::Color::WHITE);
+        let red = |v: crate::Div| v.background(peniko::Color::WHITE);
         let panel = ui
             .mount(
                 root,
-                red(view()).child(red(view())).child(red(view())),
+                red(div()).child(red(div())).child(red(div())),
             )
             .unwrap();
         ui.frame();
@@ -1090,9 +1090,8 @@ mod tests {
     #[test]
     fn marks_reach_up_until_an_ancestor_already_knows() {
         let (mut ui, root) = new_ui();
-        let deep = ui
-            .mount(root, view().child(view().child("leaf")))
-            .unwrap();
+        let deep =
+            ui.mount(root, div().child(div().child("leaf"))).unwrap();
         let middle = ui.children(deep).next().unwrap();
         let leaf = ui.children(middle).next().unwrap();
         for id in [root, deep, middle] {
@@ -1104,7 +1103,7 @@ mod tests {
 
         // Without passes to clear them yet, a fresh UI shows the stop.
         let (mut ui, root) = new_ui();
-        let a = ui.mount(root, view()).unwrap();
+        let a = ui.mount(root, div()).unwrap();
         assert!(ui.mark_dirty(a, Flags::PAINT | Flags::HOVER));
         let flags = ui.flags(a).unwrap();
         assert!(flags.contains(Flags::PAINT));
@@ -1120,7 +1119,7 @@ mod tests {
     struct Model {
         parent: HashMap<NodeId, Option<NodeId>>,
         children: HashMap<NodeId, Vec<NodeId>>,
-        views: Vec<NodeId>,
+        divs: Vec<NodeId>,
     }
 
     impl Model {
@@ -1128,15 +1127,15 @@ mod tests {
             &mut self,
             parent: Option<NodeId>,
             id: NodeId,
-            view: bool,
+            div: bool,
         ) {
             self.parent.insert(id, parent);
             self.children.insert(id, Vec::new());
             if let Some(parent) = parent {
                 self.children.get_mut(&parent).unwrap().push(id);
             }
-            if view {
-                self.views.push(id);
+            if div {
+                self.divs.push(id);
             }
         }
 
@@ -1165,7 +1164,7 @@ mod tests {
                 self.drop_subtree(child);
             }
             self.parent.remove(&id);
-            self.views.retain(|&v| v != id);
+            self.divs.retain(|&v| v != id);
         }
     }
 
@@ -1191,17 +1190,17 @@ mod tests {
                 model.parent.keys().copied().collect();
             let any = nodes[next(nodes.len())];
             let other = nodes[next(nodes.len())];
-            let parent = model.views[next(model.views.len())];
+            let parent = model.divs[next(model.divs.len())];
             match next(10) {
                 0..=3 => {
-                    let view = next(2) == 0;
-                    let element = if view {
+                    let div = next(2) == 0;
+                    let element = if div {
                         view_element()
                     } else {
                         "leaf".into_element()
                     };
                     let id = ui.mount(parent, element).unwrap();
-                    model.add(Some(parent), id, view);
+                    model.add(Some(parent), id, div);
                 }
                 4 | 5 => {
                     let expected = if model.parent[&any].is_none() {
@@ -1230,7 +1229,7 @@ mod tests {
                         continue;
                     };
                     let expected =
-                        if !model.views.contains(&sibling_parent) {
+                        if !model.divs.contains(&sibling_parent) {
                             Err(TreeError::Leaf)
                         } else if model.parent[&any].is_none() {
                             Err(TreeError::Root)
@@ -1278,7 +1277,7 @@ mod tests {
     }
 
     fn view_element() -> Element {
-        view().into_element()
+        div().into_element()
     }
 
     fn check(ui: &Ui, model: &Model) {

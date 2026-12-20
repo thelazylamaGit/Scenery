@@ -20,9 +20,9 @@ use scenery_ui::ui_events::pointer::{
     PointerState, PointerType,
 };
 use scenery_ui::{
-    DragData, DragEvent, DragKind, EventCx, Flags, FocusEvent,
-    Handlers, Input, NodeId, PaintCx, Phase, TextEvent, View, Widget,
-    custom, view,
+    Div, DragData, DragEvent, DragKind, EventCx, Flags, FocusEvent,
+    Handlers, Input, NodeId, PaintCx, Phase, TextEvent, Widget,
+    custom, div,
 };
 
 const MOUSE: PointerInfo = PointerInfo {
@@ -58,16 +58,16 @@ fn name(event: &PointerEvent) -> &'static str {
     }
 }
 
-fn sized(width: f64, height: f64) -> View {
-    view().width(px(width)).height(px(height))
+fn sized(width: f64, height: f64) -> Div {
+    div().width(px(width)).height(px(height))
 }
 
-fn row() -> View {
-    view().display(Display::Flex)
+fn row() -> Div {
+    div().display(Display::Flex)
 }
 
 /// `node`, logging its pointer events and clicks as `label`.
-fn logged(node: View, label: &'static str, log: &Log) -> View {
+fn logged(node: Div, label: &'static str, log: &Log) -> Div {
     let (pointer, click) = (log.clone(), log.clone());
     node.on_pointer(move |_, e| {
         pointer.add(format!("{label} {}", name(e)));
@@ -180,7 +180,7 @@ fn hidden_nodes_are_not_hit() {
 fn events_go_down_to_the_target_and_back_up() {
     let mut h = Harness::new();
     let log = Log::default();
-    let listen = |node: View, label: &'static str| {
+    let listen = |node: Div, label: &'static str| {
         let (down, up) = (log.clone(), log.clone());
         node.on_pointer(move |cx, e| {
             if let PointerEvent::Down(_) = e {
@@ -194,7 +194,7 @@ fn events_go_down_to_the_target_and_back_up() {
         })
     };
     let outer = h.mount(
-        listen(view(), "outer")
+        listen(div(), "outer")
             .child(listen(sized(10.0, 10.0), "inner")),
     );
     h.frame();
@@ -218,7 +218,7 @@ fn stopping_keeps_an_event_from_nodes_further_on() {
     let log = Log::default();
     let inner = logged(sized(10.0, 10.0), "inner", &log)
         .on_pointer(|cx, _| cx.stop_propagation());
-    h.mount(logged(view(), "outer", &log).child(inner));
+    h.mount(logged(div(), "outer", &log).child(inner));
     h.frame();
     h.move_to((5.0, 5.0));
     log.take();
@@ -267,7 +267,7 @@ fn deferred_changes_wait_until_the_event_has_passed() {
         cx.defer(move |ui| ui.remove(id).unwrap());
     });
     let seen = log.clone();
-    let outer = h.mount(view().child(inner).on_click(move |cx| {
+    let outer = h.mount(div().child(inner).on_click(move |cx| {
         seen.add(format!("still {:?}", cx.target()));
     }));
     h.frame();
@@ -316,7 +316,7 @@ fn a_click_needs_the_press_and_release_in_one_node() {
 fn disabled_nodes_cover_but_get_nothing() {
     let mut h = Harness::new();
     let log = Log::default();
-    let outer = h.mount(logged(view(), "outer", &log).child(
+    let outer = h.mount(logged(div(), "outer", &log).child(
         logged(sized(10.0, 10.0), "inner", &log).focusable(true),
     ));
     h.frame();
@@ -377,7 +377,7 @@ fn hover_moves_between_nodes_touching_only_those_that_differ() {
 fn hover_follows_content_moving_under_a_still_pointer() {
     let mut h = Harness::new();
     let column = h.mount(
-        view().child(sized(10.0, 10.0)).child(sized(10.0, 50.0)),
+        div().child(sized(10.0, 10.0)).child(sized(10.0, 50.0)),
     );
     h.frame();
     let (a, b) = (child(&h, column, 0), child(&h, column, 1));
@@ -591,7 +591,7 @@ fn losing_a_captured_pointer_says_so() {
 fn another_node_can_take_the_pointer() {
     let mut h = Harness::new();
     let log = Log::default();
-    h.mount(view().child(scrubber(&log)).on_pointer(|cx, e| {
+    h.mount(div().child(scrubber(&log)).on_pointer(|cx, e| {
         if let PointerEvent::Move(_) = e {
             cx.capture_pointer();
         }
@@ -610,7 +610,7 @@ fn another_node_can_take_the_pointer() {
 fn removing_what_has_the_pointer_lets_it_go() {
     let mut h = Harness::new();
     let log = Log::default();
-    let panel = h.mount(view().child(scrubber(&log)));
+    let panel = h.mount(div().child(scrubber(&log)));
     h.frame();
     h.move_to((15.0, 15.0));
     h.press();
@@ -691,7 +691,7 @@ fn two_touches_hold_their_own_nodes() {
 
 // Focus and the keyboard.
 
-fn button(label: &'static str, log: &Log) -> View {
+fn button(label: &'static str, log: &Log) -> Div {
     let (click, focus) = (log.clone(), log.clone());
     sized(10.0, 10.0)
         .focusable(true)
@@ -708,13 +708,13 @@ fn tab_goes_round_the_tree_in_order_skipping_what_cant_focus() {
     let mut h = Harness::new();
     let log = Log::default();
     let panel = h.mount(
-        view()
+        div()
             .child(button("a", &log))
             .child(sized(10.0, 10.0))
             .child(button("off", &log).set_disabled(true))
-            .child(view().child(button("b", &log)))
+            .child(div().child(button("b", &log)))
             .child(
-                view()
+                div()
                     .display(Display::None)
                     .child(button("hidden", &log)),
             ),
@@ -755,7 +755,7 @@ fn a_focus_scope_keeps_tab_in_it() {
         .ui_mut()
         .mount(
             overlay,
-            view()
+            div()
                 .focus_scope(true)
                 .child(button("a", &log))
                 .child(button("b", &log)),
@@ -892,7 +892,7 @@ fn text_goes_to_the_focused_widget_which_says_where_its_caret_is() {
 fn focus_goes_with_a_subtree_moved_to_another_window() {
     let mut h = Harness::new();
     let log = Log::default();
-    let panel = h.mount(view().child(button("a", &log)));
+    let panel = h.mount(div().child(button("a", &log)));
     h.frame();
     let a = child(&h, panel, 0);
     h.ui_mut().focus(a);

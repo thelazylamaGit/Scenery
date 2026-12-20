@@ -344,7 +344,7 @@ fn justify(justify: Justify) -> AlignContent {
     }
 }
 
-/// The trees as cephal walks them: views hold children; text, custom and
+/// The trees as cephal walks them: divs hold children; text, custom and
 /// movie nodes are leaves.
 struct Tree<'a> {
     nodes: &'a Arena<Node>,
@@ -376,17 +376,17 @@ impl Tree<'_> {
         &mut self.entries[node_id(id).slot()]
     }
 
-    /// Whether cephal sees `node`'s children: only a view's.
+    /// Whether cephal sees `node`'s children: only a div's.
     #[inline]
     fn first_child(&self, node: &Node) -> Option<NodeId> {
         match node.kind {
-            Kind::View => node.first_child,
+            Kind::Div => node.first_child,
             Kind::Text(_) | Kind::Custom(_) | Kind::Movie => None,
         }
     }
 }
 
-/// A view's children, in order.
+/// A div's children, in order.
 struct Children<'a> {
     nodes: &'a Arena<Node>,
     next: Option<NodeId>,
@@ -451,13 +451,13 @@ impl LayoutTree for Tree<'_> {
         QueryMeta {
             hidden: self.store.engine(style).generates_no_box(),
             cheap_leaf: leaf
-                && matches!(record.kind, Kind::View | Kind::Movie),
+                && matches!(record.kind, Kind::Div | Kind::Movie),
             dependency: self.store.dependency(style),
             kind: match record.kind {
                 _ if !leaf => self.store.container(style),
                 // Text and empty boxes measure the same whatever the
                 // height available.
-                Kind::View | Kind::Movie | Kind::Text(_) => {
+                Kind::Div | Kind::Movie | Kind::Text(_) => {
                     EngineKind::LeafIgnoringHeight
                 }
                 Kind::Custom(_) => EngineKind::Leaf,
@@ -470,7 +470,7 @@ impl LayoutTree for Tree<'_> {
     /// for.
     #[inline]
     fn leaf_is_cheap(&self, node: EngineId) -> bool {
-        matches!(self.node(node).kind, Kind::View | Kind::Movie)
+        matches!(self.node(node).kind, Kind::Div | Kind::Movie)
     }
 
     #[inline]
@@ -491,7 +491,7 @@ impl LayoutTree for Tree<'_> {
             Kind::Text(_) | Kind::Custom(_) => {
                 compute_leaf_layout(self, node, inputs)
             }
-            Kind::View | Kind::Movie => {
+            Kind::Div | Kind::Movie => {
                 compute_empty_leaf_layout(self, node, inputs)
             }
         }
@@ -560,7 +560,7 @@ impl LayoutTree for Tree<'_> {
                     available,
                 )
             }
-            Kind::View | Kind::Movie => Size::ZERO,
+            Kind::Div | Kind::Movie => Size::ZERO,
         };
         MeasureOutput::from_size(CSize {
             width: known.width.unwrap_or(size.width as f32),
