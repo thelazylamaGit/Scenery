@@ -693,10 +693,10 @@ and a click run the same code.
 
 The UI paints into the `DisplayList` the player presents, and the movie
 is a `Surface` node painted in place, inside its clip: one frame, one
-backend, no texture copy between them. Damage flows to the presenter:
-the CPU backend presents only damaged rectangles
+backend, no texture copy between them. Damage flows to the presenter.
+The CPU backend draws only damaged rectangles and presents only those
 (softbuffer's `present_with_damage`), the biggest win for an idle editor
-on the CPU. GPU backends redraw whole frames at first: still retained
+on the CPU (below). GPU backends redraw whole frames at first: still retained
 (the tree, styles, layout and every node's recording are kept and
 redone only where dirty, and an unchanged window draws no frame), only
 the last step, replaying recordings into the frame and drawing it, is
@@ -708,6 +708,42 @@ about 300–600 lines, on what the core has from the start (damage as
 rectangles from the UI, and a plan that leaves out items outside an
 area). It adds a whole-window copy per frame, so it pays only for small
 changes; measured before it is built.
+
+zgui's wgpu renderer is the reference
+(`crates/zgui-render-wgpu/src/frame/` in the zgui fork: `damage.rs`,
+`present.rs`, `target/acquire.rs`). What it settled, to keep:
+
+- frames compose into a target that outlives them, scissored to the
+  damage; the copy to the surface is always whole, because an acquired
+  surface texture counts as uninitialised and a partial copy would leave
+  the rest black;
+- damage is retired when a frame's work is submitted, not when it is
+  presented: a frame that drew and then failed to acquire has still
+  updated the target;
+- damage touching a `backdrop-filter` widens to all the filter reads,
+  or the filter samples its own last output and smears further each
+  frame;
+- its Vello path draws only the items that meet the damage.
+
+Worth it where frames are large and changes small: a 4K window, a
+laptop's battery, or a heavy Vello scene beside a hovered button. It
+competes with nothing on the CPU path and shares its damage.
+
+**The CPU backend as built (2026-12-21).** Each changed rectangle is drawn
+on its own (`scenery_render_vello_cpu::Renderer::render_area`, `vello_cpu`
+rendering at an offset into a small buffer), then reordered into the
+window's buffer as it is copied. Whether the window's buffer still holds
+the last frame is softbuffer's `age`: one frame old, it redraws this
+frame's changes; two frames old (double-buffered platforms), the last
+frame's too; otherwise, or when the rectangles add up to the whole window,
+the whole frame as before. softbuffer reports one frame on Windows, X11 and
+the web, and nothing on macOS and Android, which draw whole frames. Each
+further rectangle costs about 0.01 ms however small, so rectangles aren't
+merged. Measured with the same `vello_cpu` calls on the to-do app (one
+thread): a hovered row draws in 0.06 ms rather than 0.14 at 630×840, and
+0.95 rather than 2.4 at 4K, with the colour swap shrinking to the same
+area (from ~4.8 ms for a whole 4K frame). In the real window, frames moving
+keyboard focus matched a whole frame drawn afterwards pixel for pixel.
 
 ### Developer tools
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kurbo::Rect;
 use peniko::Color;
-use scenery_render_vello_cpu::Renderer;
+use scenery_render_vello_cpu::{Area, Renderer};
 
 use crate::timing::StartupTiming;
 use crate::{Error, Frame, Handles};
@@ -26,6 +26,12 @@ pub(crate) struct CpuPresenter {
     background: Option<Color>,
     /// Made on the first frame, and kept for its buffers and glyph caches.
     renderer: Option<Renderer>,
+    /// What the last frame changed, in the window: what a buffer two
+    /// frames old misses besides this frame's changes.
+    last_changed: Vec<softbuffer::Rect>,
+    /// One area as `vello_cpu` draws it, before it is reordered into the
+    /// window's buffer; kept for its memory.
+    scratch: Vec<u32>,
 }
 
 impl CpuPresenter {
@@ -36,6 +42,8 @@ impl CpuPresenter {
             size: (0, 0),
             background: None,
             renderer: None,
+            last_changed: Vec::new(),
+            scratch: Vec::new(),
         }
     }
 
@@ -102,31 +110,153 @@ impl CpuPresenter {
         }
         frame.list.replay(renderer);
 
-        // Drawn straight into the window's buffer, then reordered there:
-        // no second frame-sized buffer, and one pass over the pixels.
+        let changed: Option<Vec<_>> = damage.map(|damage| {
+            damage
+                .iter()
+                .filter_map(|&r| {
+                    covering(r, frame.width, frame.height)
+                })
+                .collect()
+        });
         let mut buffer = surface.buffer_mut()?;
-        renderer.render(
-            frame.background,
-            bytemuck::cast_slice_mut(&mut buffer),
-        );
-        for pixel in buffer.iter_mut() {
-            *pixel = to_window_pixel(*pixel);
-        }
-        // The whole frame was drawn, but only what changed needs copying
-        // to the window.
-        match damage {
-            Some(damage) => {
-                let damage: Vec<_> = damage
-                    .iter()
-                    .filter_map(|&r| {
-                        covering(r, frame.width, frame.height)
-                    })
-                    .collect();
-                buffer.present_with_damage(&damage)?;
+        let window = u64::from(frame.width) * u64::from(frame.height);
+        let age = buffer.age();
+        match redraw(
+            changed.as_deref(),
+            age,
+            &self.last_changed,
+            window,
+        ) {
+            Redraw::Areas(areas) => {
+                for area in areas {
+                    draw_area(
+                        renderer,
+                        frame.background,
+                        area,
+                        &mut self.scratch,
+                        &mut buffer,
+                        frame.width,
+                    );
+                }
             }
+            Redraw::Whole => {
+                // Drawn straight into the window's buffer, then reordered
+                // there: no second frame-sized buffer, and one pass over
+                // the pixels.
+                renderer.render(
+                    frame.background,
+                    bytemuck::cast_slice_mut(&mut buffer),
+                );
+                for pixel in buffer.iter_mut() {
+                    *pixel = to_window_pixel(*pixel);
+                }
+            }
+        }
+        // Only what changed needs copying to the window, whatever was
+        // drawn into the buffer.
+        match &changed {
+            Some(changed) => buffer.present_with_damage(changed)?,
             None => buffer.present()?,
         }
+        self.last_changed = changed.unwrap_or_else(|| {
+            vec![softbuffer::Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            }]
+        });
         Ok(true)
+    }
+}
+
+/// What a frame draws into the window's buffer.
+#[derive(Debug, PartialEq, Eq)]
+enum Redraw {
+    /// Only these areas; the rest of the buffer already holds the frame.
+    Areas(Vec<Area>),
+    /// The whole frame.
+    Whole,
+}
+
+/// What to draw into a buffer last shown `age` frames ago (0: never, or
+/// unknown), when this frame `changed` these areas (`None`: anything)
+/// and the last one `last_changed` those, in a window of `window` pixels.
+///
+/// A buffer shown one frame ago misses only this frame's changes; one
+/// shown two frames ago, the last frame's too. Older, as softbuffer
+/// doesn't keep more frames, or unknown, it is drawn whole. So is a frame
+/// whose areas add up to the whole window, as drawing it whole costs no
+/// more and needs no copying.
+fn redraw(
+    changed: Option<&[softbuffer::Rect]>,
+    age: u8,
+    last_changed: &[softbuffer::Rect],
+    window: u64,
+) -> Redraw {
+    let Some(changed) = changed else {
+        return Redraw::Whole;
+    };
+    let areas: Vec<_> = match age {
+        1 => changed.iter().map(area).collect(),
+        2 => changed.iter().chain(last_changed).map(area).collect(),
+        _ => return Redraw::Whole,
+    };
+    let pixels: u64 = areas
+        .iter()
+        .map(|a| u64::from(a.width) * u64::from(a.height))
+        .sum();
+    if pixels >= window {
+        Redraw::Whole
+    } else {
+        Redraw::Areas(areas)
+    }
+}
+
+/// `rect` as an area of the frame.
+///
+/// # Panics
+///
+/// If it doesn't fit in `u16`s, which the frame was checked to.
+fn area(rect: &softbuffer::Rect) -> Area {
+    let pixels = |v: u32| {
+        u16::try_from(v).expect("the frame was checked to fit in u16")
+    };
+    Area {
+        x: pixels(rect.x),
+        y: pixels(rect.y),
+        width: pixels(rect.width.get()),
+        height: pixels(rect.height.get()),
+    }
+}
+
+/// Draws `area` of the frame into `scratch`, then reorders it into the
+/// window's `buffer`, a frame `stride` pixels wide.
+fn draw_area(
+    renderer: &mut Renderer,
+    background: Color,
+    area: Area,
+    scratch: &mut Vec<u32>,
+    buffer: &mut [u32],
+    stride: u32,
+) {
+    let width = usize::from(area.width);
+    scratch.clear();
+    scratch.resize(width * usize::from(area.height), 0);
+    renderer.render_area(
+        background,
+        area,
+        bytemuck::cast_slice_mut(scratch),
+    );
+    let stride = stride as usize;
+    for (row, from) in scratch.chunks_exact(width).enumerate() {
+        let start = (usize::from(area.y) + row) * stride
+            + usize::from(area.x);
+        for (to, &from) in
+            buffer[start..start + width].iter_mut().zip(from)
+        {
+            *to = to_window_pixel(from);
+        }
     }
 }
 
@@ -175,6 +305,62 @@ mod tests {
             Some((0, 40, 100, 10))
         );
         assert_eq!(covered(Rect::new(120.0, 0.0, 130.0, 9.0)), None);
+    }
+
+    fn rect(
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) -> softbuffer::Rect {
+        softbuffer::Rect {
+            x,
+            y,
+            width: NonZeroU32::new(width).expect("not empty"),
+            height: NonZeroU32::new(height).expect("not empty"),
+        }
+    }
+
+    #[test]
+    fn a_buffer_redraws_what_changed_since_it_was_shown() {
+        let now = [rect(0, 0, 4, 4)];
+        let last = [rect(10, 10, 2, 2)];
+        let window = 100 * 100;
+        // Shown last frame: it misses only this frame's changes.
+        assert_eq!(
+            redraw(Some(&now), 1, &last, window),
+            Redraw::Areas(vec![area(&now[0])])
+        );
+        // Shown two frames ago: the last frame's too.
+        assert_eq!(
+            redraw(Some(&now), 2, &last, window),
+            Redraw::Areas(vec![area(&now[0]), area(&last[0])])
+        );
+        // Unknown, older, or anything changed: all of it.
+        assert_eq!(
+            redraw(Some(&now), 0, &last, window),
+            Redraw::Whole
+        );
+        assert_eq!(
+            redraw(Some(&now), 3, &last, window),
+            Redraw::Whole
+        );
+        assert_eq!(redraw(None, 1, &last, window), Redraw::Whole);
+        // Nothing changed: nothing to draw.
+        assert_eq!(
+            redraw(Some(&[]), 1, &last, window),
+            Redraw::Areas(vec![])
+        );
+    }
+
+    #[test]
+    fn areas_covering_the_window_draw_it_whole() {
+        let halves = [rect(0, 0, 10, 5), rect(0, 5, 10, 5)];
+        assert_eq!(redraw(Some(&halves), 1, &[], 100), Redraw::Whole);
+        assert_eq!(
+            redraw(Some(&halves[..1]), 1, &[], 100),
+            Redraw::Areas(vec![area(&halves[0])])
+        );
     }
 
     #[test]

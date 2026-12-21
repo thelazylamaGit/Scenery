@@ -17,7 +17,8 @@ enables:
 - `vello` with classic Vello;
 - `vello_cpu` on the CPU, shown through softbuffer, with no GPU at all.
   `vello_cpu_multithreading` draws on worker threads too. Only what changed
-  is copied to the window.
+  is drawn, where the window's buffer still holds the last frame, and
+  copied to the window.
 
 With one built, it's `Backend::default()`. With several (Cargo unifies the
 features crates in one build enable), the first of `Wgpu`, `VelloGpu`,

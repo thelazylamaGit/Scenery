@@ -172,9 +172,12 @@ since the patch is small and drops out cleanly on wgpu 31.
 machines, the layout Windows and most other platforms use. So
 `scenery_present`'s CPU presenter (`to_window_pixel` in
 [cpu.rs](../crates/scenery_present/src/cpu.rs)) converts every pixel after
-every frame, swapping red and blue.
+every pixel it draws, swapping red and blue. Since 2026-12-21 it draws
+only what changed, so a small change converts few pixels; a resize, a new
+theme or anything else drawn whole converts them all.
 
-**Cost**, measured on the to-do app, one thread, per frame:
+**Cost**, measured on the to-do app, one thread, per frame, with a test
+program making the same `vello_cpu` calls as the presenter:
 
 | | 630×840 window | 4K window |
 |---|---|---|
@@ -183,18 +186,22 @@ every frame, swapping red and blue.
 | Fill only what changed (one hovered row) | 0.06 ms | 0.95 ms |
 | Convert to window pixels | 0.11 ms | ~4.8 ms |
 
-At 4K the conversion costs more than drawing.
+At 4K the conversion costs more than drawing. Each further area drawn
+costs about 0.01 ms whatever its size (one pixel: 0.008 ms at 630×840,
+0.013 ms at 4K).
 
 **Fixes.**
 
 - **Upstream:** Vello issue #2010 asks for a `PixelFormat::Bgra8` option. It
-  is open with no PR. vello_cpu already turns its internal colour into bytes
-  in one final pack step, so writing BGRA there should cost nothing extra. This is
-  a good first upstream change: small, wanted, and nothing else waits on it.
-- **Ours, related:** draw and convert only what changed. vello_cpu can render
-  one region into a small pixmap (`RasterizerSettings` with an `offset` and
-  `target_init`), which the table measures as "Fill only what changed".
-  Pixel-identical to a full frame in that test.
+  is open with no PR. `RasterizerSettings` already has a `pixel_format`
+  field, a `PixelFormat` enum whose only variant is `Rgba8`, so the option
+  has a place waiting. vello_cpu turns its internal colour into bytes in
+  one final pack step, so writing BGRA there should cost nothing extra.
+  This is a good first upstream change: small, wanted, and nothing else
+  waits on it.
+- **Ours, done:** draw and convert only what changed, which the table
+  measures as "Fill only what changed": see
+  [scenery-ui.md](scenery-ui.md#paint-and-the-player).
 
 ## 5. Shaders compiled at every launch
 

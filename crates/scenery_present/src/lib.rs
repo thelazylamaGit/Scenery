@@ -120,8 +120,9 @@ pub struct Frame<'a> {
     /// What to draw, in physical pixels.
     pub list: &'a DisplayList,
     /// What changed since the last frame, in physical pixels; `None` if
-    /// the window may hold something else now. The whole frame is drawn
-    /// either way: on the CPU, only this is copied to the window.
+    /// the window may hold something else now. On the CPU, only this is
+    /// drawn, where the window's buffer allows, and copied to the window;
+    /// GPU backends draw the whole frame.
     pub damage: Option<&'a [Rect]>,
 }
 
