@@ -35,7 +35,8 @@ impl Flags {
             | Self::ACCESSIBILITY.0
             | Self::PAINT_PART.0
             | Self::PAINT_BELOW.0
-            | Self::PROPERTIES.0,
+            | Self::PROPERTIES.0
+            | Self::SCROLL.0,
     );
     /// Some node below it has a dirty bit set.
     pub const DIRTY_BELOW: Self = Self(1 << 5);
@@ -72,7 +73,10 @@ impl Flags {
     /// `inherit`, so it passes that on too.
     pub(crate) const BOX_INHERITED: Self = Self(1 << 17);
 
-    const NAMES: [(Self, &'static str); 18] = [
+    /// What is in it was scrolled, all of it together.
+    pub(crate) const SCROLL: Self = Self(1 << 18);
+
+    const NAMES: [(Self, &'static str); 19] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -91,6 +95,7 @@ impl Flags {
         (Self::LAYERED, "LAYERED"),
         (Self::PROPERTIES, "PROPERTIES"),
         (Self::BOX_INHERITED, "BOX_INHERITED"),
+        (Self::SCROLL, "SCROLL"),
     ];
 
     /// The flags as bits.

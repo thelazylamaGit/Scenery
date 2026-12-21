@@ -79,7 +79,8 @@ impl Ui {
             .or_else(|| self.hit_node(state.content, point))
     }
 
-    /// The topmost node at `point` of `id` and what is in it.
+    /// The topmost node at `point`, in the space `id` is in, of `id` and
+    /// what is in it.
     fn hit_node(&self, id: NodeId, point: Point) -> Option<NodeId> {
         let slot = id.slot();
         let place = &self.places[slot];
@@ -118,8 +119,8 @@ impl Ui {
         Some(id)
     }
 
-    /// The topmost node at `point` of those in `id`: its children, last
-    /// painted first, where `id` lets them show.
+    /// The topmost node at `point`, in the space `id` is in, of those in
+    /// `id`: its children, last painted first, where `id` lets them show.
     fn hit_children(
         &self,
         id: NodeId,
@@ -136,6 +137,10 @@ impl Ui {
                 return None;
             }
         }
+        let point = match place.scrolls {
+            true => point - self.shift_within(id),
+            false => point,
+        };
         if let Some(children) = self.layered_children(id, node) {
             return children
                 .into_iter()

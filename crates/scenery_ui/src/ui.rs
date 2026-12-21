@@ -25,6 +25,7 @@ use crate::node::{Kind, Node, NodeId, NodeKind};
 use crate::paint::{Damage, Place};
 #[cfg(feature = "reactive")]
 use crate::reactive::binding::Bindings;
+use crate::space::Spaces;
 use crate::style::{BoxStyle, Class, Style, Stylesheet, TextStyle};
 use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
@@ -39,6 +40,7 @@ mod input;
 #[cfg(feature = "hot-reload")]
 mod reload;
 mod restyle;
+mod scroll;
 
 use cascade::Declared;
 pub(crate) use hit::EMPTY;
@@ -87,6 +89,8 @@ pub struct Ui {
     layout: LayoutState,
     /// Where every node is and what it drew, by slot.
     places: Vec<Place>,
+    /// What places are measured in.
+    spaces: Spaces,
     /// What each node draws, in its own space, by slot; `None` for nodes
     /// that draw nothing.
     recordings: Vec<Option<Box<DisplayList>>>,
@@ -125,6 +129,8 @@ pub struct WindowId(NodeId);
 struct Window {
     content: NodeId,
     overlay: NodeId,
+    /// The space both are in.
+    space: u32,
     /// The drawing area, in logical pixels.
     size: Size,
     /// Physical pixels per logical pixel.
@@ -205,6 +211,7 @@ impl Ui {
             initial: Inherited::default(),
             layout: LayoutState::default(),
             places: Vec::new(),
+            spaces: Spaces::default(),
             recordings: Vec::new(),
             handlers: Vec::new(),
             access: Vec::new(),
@@ -228,9 +235,11 @@ impl Ui {
     pub fn add_window(&mut self) -> WindowId {
         let content = self.add_root();
         let overlay = self.add_root();
+        let space = self.spaces.add_window(self.windows.len() as u32);
         self.windows.push(Window {
             content,
             overlay,
+            space,
             size: Size::new(800.0, 600.0),
             scale: 1.0,
             damage: Damage::default(),
@@ -375,7 +384,13 @@ impl Ui {
     /// removed. Zero-sized until a frame lays it out.
     #[must_use]
     pub fn rect(&self, id: NodeId) -> Option<Rect> {
-        self.contains(id).then(|| self.places[id.slot()].rect)
+        self.contains(id).then(|| self.window_rect(id))
+    }
+
+    /// Where live `id`'s border box is in its window.
+    fn window_rect(&self, id: NodeId) -> Rect {
+        let place = &self.places[id.slot()];
+        place.rect + self.spaces.to_window(place.space)
     }
 
     /// `id`'s box style as the last [`frame`](Self::frame) resolved it,

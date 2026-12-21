@@ -21,6 +21,7 @@ use crate::arena::Arena;
 use crate::flags::Flags;
 use crate::node::{Node, NodeId};
 use crate::paint::Place;
+use crate::space::Spaces;
 use crate::ui::{Ui, mark};
 
 /// Something that happened in a window, for [`Ui::input`].
@@ -397,6 +398,7 @@ pub(crate) enum CaptureRequest {
 pub struct EventCx<'a> {
     pub(crate) nodes: &'a Arena<Node>,
     pub(crate) places: &'a [Place],
+    pub(crate) spaces: &'a Spaces,
     /// Areas widgets asked to be drawn again, in their own space.
     pub(crate) partial: &'a mut Vec<(NodeId, Rect)>,
     pub(crate) requests: &'a mut Requests,
@@ -436,7 +438,9 @@ impl EventCx<'_> {
     /// such as keys, and a click made with one.
     #[must_use]
     pub fn point(&self) -> Option<Point> {
-        let origin = self.place().rect.origin().to_vec2();
+        let place = self.place();
+        let origin = place.rect.origin().to_vec2()
+            + self.spaces.to_window(place.space);
         self.point.map(|point| point - origin)
     }
 

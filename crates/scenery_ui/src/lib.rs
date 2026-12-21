@@ -91,6 +91,7 @@ pub mod style {
         ZIndex, auto, current_color, em, pct, px, rem, var,
     };
 }
+mod space;
 mod style_store;
 mod text;
 mod ui;

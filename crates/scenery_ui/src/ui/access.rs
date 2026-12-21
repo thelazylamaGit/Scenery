@@ -272,7 +272,7 @@ impl Ui {
         let style = self.store.get(self.styles[slot]);
         let place = &self.places[slot];
         let inherited = &self.inherited[slot];
-        let window = &self.windows[place.window as usize];
+        let window = &self.windows[self.spaces.window(place.space)];
 
         let mut role = self.role(id);
         let clickable = self.is_clickable(id);
@@ -293,7 +293,7 @@ impl Ui {
         }
 
         let mut node = Node::new(role);
-        node.set_bounds(rect(place.rect));
+        node.set_bounds(rect(self.window_rect(id)));
         node.set_children(
             self.children(id).map(name).collect::<Vec<_>>(),
         );
@@ -363,7 +363,7 @@ impl Ui {
             nodes.push((name(id), node));
             return;
         };
-        let place = self.places[id.slot()].rect;
+        let place = self.window_rect(id);
         let mut said = Vec::new();
         let presence = self.inherited[id.slot()].presence;
         if presence.visibility == Visibility::Visible
@@ -508,8 +508,8 @@ impl Ui {
                 [(marked, false), (painted, true)]
             {
                 for &id in ids {
-                    let window = self.places[id.slot()].window;
-                    if window as usize == at {
+                    let space = self.places[id.slot()].space;
+                    if self.spaces.window(space) == at {
                         self.describe_into(
                             id,
                             may_be_same,

@@ -113,7 +113,7 @@ impl Ui {
             return None;
         };
         let caret = self.widgets.get(key)?.caret()?;
-        Some(caret + self.places[id.slot()].rect.origin().to_vec2())
+        Some(caret + self.window_rect(id).origin().to_vec2())
     }
 
     pub(super) fn focus_allowed(&self, id: NodeId) -> bool {

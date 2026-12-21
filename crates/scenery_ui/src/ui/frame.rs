@@ -2,7 +2,7 @@
 
 use std::collections::BinaryHeap;
 
-use kurbo::{Affine, Point, Rect, Size};
+use kurbo::{Affine, Point, Rect, Size, Vec2};
 use scenery_render::{DisplayList, Mask, Sink};
 use scenery_ui_style::Uses;
 
@@ -23,6 +23,8 @@ struct Painting<'a, S> {
     /// The window's area, in logical pixels.
     window: Rect,
     scale: f64,
+    /// From the space being painted in to the window.
+    shift: Vec2,
     sink: &'a mut S,
     surface: &'a mut dyn FnMut(SurfaceSlot, &mut S),
 }
@@ -265,6 +267,12 @@ impl Ui {
             let reach = self.reach(id);
             let restyled = self.places[slot].reach != reach;
             self.places[slot].reach = reach;
+            if self.places[slot].scrolls
+                && (restyled || flags.contains(Flags::SCROLL))
+            {
+                self.scroll_settled(id, restyled);
+                changed = true;
+            }
             if restyled || flags.contains(Flags::LAYOUT) {
                 self.list_bounds(id, work);
                 changed = true;
@@ -297,9 +305,7 @@ impl Ui {
         while let Some(id) = stack.pop() {
             let place = &self.places[id.slot()];
             if place.draws {
-                self.windows[place.window as usize]
-                    .damage
-                    .add(place.area());
+                self.damage_in(place.space, place.area());
             }
             stack.extend(self.children(id));
         }
@@ -325,53 +331,57 @@ impl Ui {
         let slot = id.slot();
         let reach = self.reach(id);
         let parent = self.parent(id);
-        let (origin, window) = match parent {
+        let (origin, space) = match parent {
             Some(parent) => {
                 let place = &self.places[parent.slot()];
                 let location = self.layout.get(slot).location;
                 let offset =
                     (f64::from(location.x), f64::from(location.y));
-                (place.origin + offset, place.window)
+                (place.origin + offset, self.space_in(parent))
             }
             None => {
                 let window = self
                     .windows
                     .iter()
-                    .position(|w| w.content == id || w.overlay == id)
+                    .find(|w| w.content == id || w.overlay == id)
                     .expect("a node without a parent is a root");
-                (Point::ZERO, window as u32)
+                (Point::ZERO, window.space)
             }
         };
         let size = self.layout.get(slot).size;
         let size =
             Size::new(f64::from(size.width), f64::from(size.height));
-        let scale = self.windows[window as usize].scale;
+        let scale = self.windows[self.spaces.window(space)].scale;
         let rect = snapped_rect(origin, size, scale);
 
         let place = &self.places[slot];
         let placed_before = place.composed != 0;
         let changed = !placed_before
             || place.rect != rect
-            || place.window != window;
+            || place.space != space;
         if changed && self.access_changes.wanted {
             self.access_changes.marked.push(id);
         }
         if changed && placed_before && place.shows() {
-            let area = place.area();
-            self.windows[place.window as usize].damage.add(area);
+            self.damage_in(place.space, place.area());
         }
+        let place = &self.places[slot];
+        let clips_again = place.reach.clips != reach.clips;
         let resized =
             !placed_before || place.rect.size() != rect.size();
         let place = &mut self.places[slot];
         place.origin = origin;
         place.rect = rect;
-        place.window = window;
+        place.space = space;
         place.composed = self.pass;
         place.reach = reach;
         place.hit = place.own_hit();
+        let (scrolls, area) = (place.scrolls, place.area());
         if changed && place.shows() {
-            let area = place.area();
-            self.windows[window as usize].damage.add(area);
+            self.damage_in(space, area);
+        }
+        if scrolls {
+            self.scroll_settled(id, clips_again);
         }
         // What a box draws depends on its size; a surface is drawn each
         // frame by its host.
@@ -409,10 +419,11 @@ impl Ui {
             if place.recorded == self.pass {
                 continue;
             }
-            let window = place.window as usize;
+            let space = place.space;
             if whole && place.shows() {
-                self.windows[window].damage.add(place.area());
+                self.damage_in(space, place.area());
             }
+            let place = &self.places[slot];
 
             let size = place.rect.size();
             let presence = self.inherited[slot].presence;
@@ -489,34 +500,43 @@ impl Ui {
             place.recorded = self.pass;
             if whole && place.shows() {
                 let area = place.area();
-                self.windows[window].damage.add(area);
+                self.damage_in(space, area);
             }
         }
-        for (id, area) in self.partial.drain(..) {
+        let mut partial = std::mem::take(&mut self.partial);
+        for (id, area) in partial.drain(..) {
             if !self.nodes.contains(id.0) {
                 continue;
             }
             let place = &self.places[id.slot()];
             let area = area + place.rect.origin().to_vec2();
-            self.windows[place.window as usize]
-                .damage
-                .add(area.intersect(place.area()));
+            self.damage_in(place.space, area.intersect(place.area()));
         }
+        self.partial = partial;
     }
 
     /// Damages where each node removed this frame drew, and drops its
-    /// handlers.
+    /// handlers and the space of what was in it.
     fn finish_removed(&mut self) {
-        for (key, _) in self.nodes.removed() {
-            let slot = key.index() as usize;
+        let mut removed = std::mem::take(&mut self.scratch);
+        removed
+            .extend(self.nodes.removed().map(|(key, _)| NodeId(key)));
+        for id in &removed {
+            let slot = id.slot();
             self.handlers[slot] = None;
             let place = &self.places[slot];
             if place.draws && place.composed != 0 {
-                self.windows[place.window as usize]
-                    .damage
-                    .add(place.area());
+                self.damage_in(place.space, place.area());
             }
         }
+        // Once nothing that was in them is left to look at.
+        for &id in &removed {
+            if self.places[id.slot()].scrolls {
+                self.spaces.remove_within(id);
+            }
+        }
+        removed.clear();
+        self.scratch = removed;
     }
 
     /// Paints `window` into `sink`, as the last [`frame`](Self::frame)
@@ -542,6 +562,7 @@ impl Ui {
         let mut to = Painting {
             window: state.size.to_rect(),
             scale: state.scale,
+            shift: Vec2::ZERO,
             sink,
             surface: &mut surface,
         };
@@ -564,7 +585,8 @@ impl Ui {
         }
         let faded = style.opacity < 1.0;
         if faded {
-            let area = self.drawn_area(id).intersect(to.window);
+            let area =
+                (self.drawn_area(id) + to.shift).intersect(to.window);
             if area.is_zero_area() {
                 return false;
             }
@@ -582,7 +604,7 @@ impl Ui {
         style.has_outline()
     }
 
-    /// The area `id` and all in it draw in.
+    /// The area `id` and all in it draw in, in the space `id` is in.
     fn drawn_area(&self, id: NodeId) -> Rect {
         let place = &self.places[id.slot()];
         let own = if place.draws {
@@ -594,6 +616,11 @@ impl Ui {
             self.children(id).fold(Rect::ZERO, |area, id| {
                 union(area, self.drawn_area(id))
             });
+        let inside = if place.scrolls {
+            inside + self.shift_within(id)
+        } else {
+            inside
+        };
         let inside = if place.reach.clips {
             inside.intersect(place.rect)
         } else {
@@ -611,10 +638,11 @@ impl Ui {
     ) {
         let slot = id.slot();
         let place: &Place = &self.places[slot];
+        let rect = place.rect + to.shift;
         if let Some(recording) = &self.recordings[slot]
             && !recording.is_empty()
         {
-            replay_at(recording, place.rect, to.scale, to.sink);
+            replay_at(recording, rect, to.scale, to.sink);
         }
         let node =
             self.nodes.get(id.0).expect("linked nodes are live");
@@ -623,11 +651,11 @@ impl Ui {
         {
             // It changes every frame, and what is around it rarely.
             to.sink.section();
-            push_clip(style, place.rect, to.scale, to.sink);
+            push_clip(style, rect, to.scale, to.sink);
             (to.surface)(
                 SurfaceSlot {
                     node: id,
-                    rect: place.rect,
+                    rect,
                     scale_factor: to.scale,
                 },
                 to.sink,
@@ -640,7 +668,11 @@ impl Ui {
         }
         let clip = style.overflow.clips();
         if clip {
-            push_clip(style, place.rect, to.scale, to.sink);
+            push_clip(style, rect, to.scale, to.sink);
+        }
+        let shift = to.shift;
+        if place.scrolls {
+            to.shift += self.shift_within(id);
         }
         match self.layered_children(id, node) {
             None => {
@@ -658,6 +690,7 @@ impl Ui {
                 }
             }
         }
+        to.shift = shift;
         if clip {
             to.sink.pop_clip();
         }
@@ -682,9 +715,8 @@ impl Ui {
                 let place = &self.places[slot];
                 if place.draws {
                     let style = self.store.get(self.styles[slot]);
-                    paint_outline(
-                        style, place.rect, to.scale, to.sink,
-                    );
+                    let rect = place.rect + to.shift;
+                    paint_outline(style, rect, to.scale, to.sink);
                 }
             }
         }

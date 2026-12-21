@@ -1161,10 +1161,15 @@ built between any of them; they are in the order they need each other.
 
 First, what makes scrolling cheap (decided 2026-12-22), in this order:
 
-- [ ] 1. **Coordinate spaces:** a node's place is kept in the content of
-  the scroll container it is in, or its window, not always in its window.
-  Scrolling then changes one offset, in whole physical pixels, and places
-  nothing again. No change in behaviour by itself.
+- [x] 1. **Coordinate spaces** (done 2026-12-22): a node's place is kept
+  in the content of the scroll container it is in, or its window, not
+  always in its window. Scrolling then changes one offset, in whole
+  physical pixels, and places nothing again. No change in behaviour by
+  itself: `Ui::scroll_to` is still private, for scrolling (A) to build on.
+  A node gets a space the first time it scrolls, and keeps it. Left to A:
+  `position: fixed` in a scrolled node moves with it, where CSS keeps it
+  still, and assistive technology is told every scrolled node's place, not
+  only the container's (AccessKit takes a transform).
 - [ ] 2. **Culling:** `Ui::paint` is given the area to draw and leaves out
   the nodes outside it, by what they draw rather than by their boxes;
   then whole branches, if walking them still shows. It takes several

@@ -384,6 +384,7 @@ impl Ui {
         let mut cx = EventCx {
             nodes: &self.nodes,
             places: &self.places,
+            spaces: &self.spaces,
             partial: &mut self.partial,
             requests,
             node: id,

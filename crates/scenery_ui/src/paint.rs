@@ -49,24 +49,26 @@ impl Reach {
 /// Where a node is, and what it last drew.
 #[derive(Clone, Debug)]
 pub(crate) struct Place {
-    /// Its border box's top-left in its window before snapping, in
-    /// logical pixels: what its children are placed from.
+    /// Its border box's top-left in its [space](crate::space) before
+    /// snapping, in logical pixels: what its children are placed from.
     pub(crate) origin: Point,
-    /// Its border box in its window, edges snapped to device pixels.
+    /// Its border box in its space, edges snapped to device pixels.
     pub(crate) rect: Rect,
     /// The area of what it draws that may reach past its box (its text,
     /// shadows and outline), in its own space, from its last recording;
     /// zero if it has none.
     pub(crate) ink: Rect,
     /// What covers everywhere it, or anything in it, can be under the
-    /// pointer: its box and theirs.
+    /// pointer, in its space: its box and theirs.
     pub(crate) hit: Rect,
     pub(crate) reach: Reach,
     /// Whether it draws anything: changes to a node that doesn't damage
     /// nothing.
     pub(crate) draws: bool,
-    /// The window it is in, by index.
-    pub(crate) window: u32,
+    /// Whether what is in it has a space of its own.
+    pub(crate) scrolls: bool,
+    /// The space it is in, by index.
+    pub(crate) space: u32,
     /// The frame it was last composed in, so a subtree is composed once
     /// a frame however many of its nodes moved; zero until it is placed.
     pub(crate) composed: u32,
@@ -83,7 +85,8 @@ impl Default for Place {
             hit: EMPTY,
             reach: Reach::default(),
             draws: false,
-            window: 0,
+            scrolls: false,
+            space: 0,
             composed: 0,
             recorded: 0,
         }
@@ -107,7 +110,7 @@ impl Place {
         self.draws || self.reach.clips
     }
 
-    /// The area it draws in its window, from its box and its ink.
+    /// The area it draws in its space, from its box and its ink.
     pub(crate) fn area(&self) -> Rect {
         if self.ink.is_zero_area() {
             return self.rect;
