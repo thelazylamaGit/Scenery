@@ -1,7 +1,7 @@
 # Scenery UI
 
-**Status: designed 2026-12-18; steps 1 to 5 of the
-[MVP](#steps) are built (2026-12-21).** `scenery_ui` is Scenery's
+**Status: designed 2026-12-18; steps 1 to 6 of the
+[MVP](#steps) are built (2026-12-22).** `scenery_ui` is Scenery's
 retained UI framework. Its first user is
 [`scenery_player`](../crates/scenery_player/README.md), which grows the
 features of [`zgui_editor`](../crates/zgui_editor/README.md) on it; the
@@ -108,8 +108,8 @@ objects workload, already has its own world (`scenery_2d`).
 ### Crates and features
 
 `scenery_ui` depends on `scenery_render`, `scenery_text`, cephal, kurbo,
-peniko and `motiongfx_interp` (easing and springs), and not on winit or
-any GPU API. Input arrives as `ui-events` types (W3C-modelled pointer
+peniko, AccessKit's vocabulary (`accesskit`) and `motiongfx_interp`
+(easing and springs), and not on winit or any GPU API. Input arrives as `ui-events` types (W3C-modelled pointer
 and keyboard events, with a winit adapter, `ui-events-winit`, used by
 Masonry), so the player converts winit's events with an existing crate
 and tests drive the UI headlessly.
@@ -136,7 +136,7 @@ text events keep its names, to be replaced by its types once released.
 | Feature | Default | What it adds |
 | --- | --- | --- |
 | `reactive` | yes | Signals and closure properties (`reactive_graph`, behind our own wrapper) |
-| `a11y` | yes | The AccessKit projection |
+| `a11y` | yes | The platform's accessibility adapter: on the host and the player, not here ([below](#accessibility-as-built)) |
 | `widgets` | yes | The built-in widgets (button, slider, popover, menu, …) |
 | `hot-reload` | no | Watch stylesheets and restyle on change; development only ([below](#hot-reload)) |
 | `devtools` | no | The inspector and its instrumentation; development only ([below](#developer-tools)) |
@@ -426,7 +426,7 @@ and run-time stylesheets. Rejected for `scenery_ui`:
 `Text` nodes keep a `scenery_text::LayoutCache`: laid out again only when
 their text, style or the fonts change, and painted through `Sink::glyphs`
 as scene text is. One `FontSystem` per `Ui`. Editable text is the
-`text-input` feature, after the MVP.
+`text-input` feature ([alongside the steps](#alongside-the-steps)).
 
 How glyphs are drawn is the renderer's text method
 ([scenery-plan.md](scenery-plan.md)), not the UI's. UI text is small,
@@ -683,11 +683,13 @@ What a stylesheet says (nothing here reads it yet):
 Every node has a role and a label; built-in widgets set theirs, and
 components pass labels through (`icon_button(..).label("Play")`).
 Actions come from registered handlers (a click handler means a `Click`
-action). The projection sends only changed nodes, with relations
-(`labelled_by`, `controls`, popup ownership) checked before they're
-written. The player connects it through `accesskit_winit`. AccessKit
-actions are dispatched as ordinary events, so a screen reader's "press"
-and a click run the same code.
+action). The projection sends only changed nodes. The winit host connects
+it through `accesskit_winit`. AccessKit actions are dispatched as ordinary
+events, so a screen reader's "press" and a click run the same code.
+
+Built in step 6 ([as built](#accessibility-as-built)), apart from
+relations (`labelled_by`, `controls`, popup ownership), which come with
+step 8.
 
 ### Paint and the player
 
@@ -964,7 +966,11 @@ impl Widget for Track {
         // Press: capture and scrub. Wheel: scroll or zoom.
     }
     fn accessibility(&self, cx: &mut AccessCx) {
-        cx.role(Role::Slider).label("Playhead").value(self.clock.timecode());
+        // The playhead, as an item: an AccessKit node, not one of ours.
+        let mut playhead = accesskit::Node::new(Role::Slider);
+        playhead.set_label("Playhead");
+        playhead.set_value(self.clock.timecode());
+        cx.item(0, playhead);
     }
 }
 
@@ -1113,8 +1119,9 @@ is measured (below) before the next.
   5. a to-do list on it, whose items are ticked, deleted and filtered
      (typing new ones waits for `text-input`)
      ([done](../crates/scenery_ui_winit/examples/todo/app.rs) 2026-12-21).
-- [ ] 6. **Accessibility** (500–800): roles, labels, actions, the
-  projection, `accesskit_winit` in the player.
+- [x] 6. **Accessibility** (500–800; done 2026-12-22, about 1,900 with
+  tests; [below](#accessibility-as-built)): roles, labels, actions, the
+  projection, `accesskit_winit` in the winit host.
 - [ ] 7. **Transitions** (600–900): [`transition`, `@starting-style` and
   `allow-discrete`](#transitions-in-css) in the three tiers, timers, frames
   requested only while animating. Before the top layer, as a closing
@@ -1137,6 +1144,29 @@ is measured (below) before the next.
 
 About 11,000–17,000 lines in all, most of it the framework rather than
 the editor.
+
+#### Alongside the steps
+
+Moved up from [after the MVP](#beyond-the-mvp) (2026-12-22). The editor
+doesn't need them, but every other application does, the to-do list
+included. None waits for steps 7 to 13 or holds them up, so they can be
+built between any of them; they are in the order they need each other.
+
+- [ ] A. **Scrolling:** containers that scroll, by wheel, keyboard and
+  scrollbar, with offsets applied in the compose pass; then momentum and
+  overscroll. `zgui-scroll` (2,800 lines) is the reference. The to-do
+  list scrolls once it is longer than its window.
+- [ ] B. **Text input** (`text-input`): editing, selection, clipboard and
+  input methods. `zgui-edit` (3,800 lines) is the reference. Text longer
+  than its field scrolls, so after A. The to-do list's items can be typed.
+- [ ] C. **Virtualized lists:** `each` over more rows than are made, only
+  those near the view being nodes. After A. Trees and tables follow later.
+- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): needs none
+  of the others for picking a node and showing its box, style and damage;
+  its tree panel wants A and C. The earlier it comes, the more it helps
+  with the rest. `zgui-devtools` is 4,800 lines.
+
+A is suggested first, as two of the others need it.
 
 ### Measurement
 
@@ -1701,9 +1731,69 @@ alone (`vello_cpu`) it is a 6.4 MB program that shows its first frame in 30
 ms, where the GPU takes about 380 ms, nearly all opening the device (this
 machine, release build, single launches).
 
-Left: several windows, text from input methods (with `text-input`), files
-dragged in, and waking the window from another thread, which nothing needs
-while signals stay on one.
+Left: several windows, text from input methods (with
+[`text-input`](#alongside-the-steps)), files dragged in, and waking the
+window from another thread, which nothing needs while signals stay on one.
+
+### Accessibility as built
+
+Step 6 (2026-12-22). `Ui` keeps the tree and `scenery_ui_winit` hands it
+to the platform.
+
+- **What a node is** follows from what it does, so most need nothing
+  said: text is a label, what is both focusable and clickable a button,
+  and a plain div is left out while what is in it isn't. The builders add
+  `.role(..)`, `.label(..)`, `.toggled(..)` and `.selected(..)`; all but
+  the role also take closures. `Ui::set_access` changes a node already
+  made.
+- **Names:** buttons, checkboxes, tabs, headings and the like are called
+  by the text in them, worked out here. AccessKit does so for some roles,
+  but then tells no one when that text changes. The text is then left out
+  as a node of its own, so it isn't read twice.
+- **Custom widgets** describe themselves in `Widget::accessibility`, with
+  *items* for what isn't a node: the player's button and its bar are two.
+  What is asked of an item arrives in `Widget::access` with its key. A
+  widget is described again when it is painted again, and sent only if it
+  says something else, so it should round a value that keeps changing: the
+  player's time is told once a second.
+- **Updates:** the passes list the nodes that changed as they go, and the
+  end of the frame describes those alone. AccessKit panics on an update
+  that names a node it wasn't sent, so one the host didn't take is made up
+  for by a whole tree. A random test sends 6,000 changes to two windows
+  through AccessKit's own consumer, and compares what they add up to with
+  the windows described anew.
+- **Requests** arrive as `Input::Access`. A press is the same click a
+  pointer makes. Those for nodes disabled, hidden or gone since do
+  nothing.
+- **When nothing listens** nothing is listed or built. The host starts it
+  when the platform asks for the tree.
+
+What differs from the plan:
+
+- **The feature is the host's.** `a11y` is on `scenery_ui_winit`,
+  `scenery_player` and `scenery`, on by default, and switches the
+  platform's adapter. `scenery_ui` always depends on `accesskit`, which is
+  only the vocabulary (it and `uuid`), so a component can say
+  `.role(..)` without asking whether the feature is on.
+- **Relations wait for step 8.** A builder has no way to name another
+  node yet, and popovers need one too.
+
+Checked on Windows through UI Automation, which Narrator reads: the to-do
+list's tree, its places at 150% scale, and pressing, ticking, deleting and
+focusing. Not yet listened to in a screen reader, nor run on macOS or
+Linux.
+
+**Costs** when nothing listens, by callgrind against the commit before:
+an idle frame takes 12 instructions more (1,537 → 1,549) and a movie's 21.
+Building 1,000 rows takes 0.3% more at most, list changes 0.5–2.2%, one
+node's change 1.9–2.6%, and a variable read by many nodes 4.8%, the most
+of any case. Painting and hit testing are unchanged. `a11y` adds 0.49 MB
+to the to-do list's release build (6.43 → 6.93 MB). A frame while
+something listens hasn't been measured.
+
+Left: scrolling a node into view (with [scrolling](#alongside-the-steps)),
+text editing's selection and caret (with `text-input`), and more of ARIA's
+states, such as expanded, as widgets need them.
 
 ## Decisions fixed now
 
@@ -1724,32 +1814,29 @@ rework:
 
 ## Beyond the MVP
 
-Not in the MVP, in a rough order of what a fuller editor needs first:
+Not in the MVP, in a rough order of what a fuller editor needs first.
+Scrolling, text input, virtualized lists and developer tools were here,
+and are now [alongside the steps](#alongside-the-steps).
 
-1. **Scrolling containers:** scroll views, scrollbars, momentum and
-   overscroll (zgui's `zgui-scroll` as reference).
-2. **Resizable panels:** a splitter widget, capturing the pointer and
+1. **Resizable panels:** a splitter widget, capturing the pointer and
    setting its panes' flex basis; small on the MVP core.
-3. **Inspector widgets:** checkbox, toggle, dropdown, tabs, number fields
+2. **Inspector widgets:** checkbox, toggle, dropdown, tabs, number fields
    dragged to change, colour picker, curve editor.
-4. **Context menus,** on the popover.
-5. **Text input** (`text-input`): editing, selection, IME, clipboard.
-6. **Lists, trees and tables,** virtualized.
-7. **Developer tools** (`devtools`), from the first stable core onwards:
-   they pay for themselves while building everything else.
-8. **Multiple windows,** then **docking:** a layout of splits and tabs,
+3. **Context menus,** on the popover.
+4. **Trees and tables,** virtualized.
+5. **Multiple windows,** then **docking:** a layout of splits and tabs,
    with drag and drop and drop-zone previews; tear-off panels become
    windows.
-9. **Custom title bars:** the window without the OS frame, with drag and
+6. **Custom title bars:** the window without the OS frame, with drag and
    resize regions. Per platform: Windows 11's snap-layout menu on the
    maximise button needs Windows' own hit testing (`WM_NCHITTEST`), which
    winit doesn't expose; Wayland asks for client-side decorations
    differently.
-10. **Images** (loading and decoding for `Image` nodes), **drag and drop
-    with the OS,** **commands** (shortcut maps, a command palette,
-    application undo and redo), **right-to-left layout** and
-    **internationalisation.**
-11. **The DSL.**
+7. **Images** (loading and decoding for `Image` nodes), **drag and drop
+   with the OS,** **commands** (shortcut maps, a command palette,
+   application undo and redo), **right-to-left layout** and
+   **internationalisation.**
+8. **The DSL.**
 
 Render work the UI benefits from, tracked in [render.md](render.md): the
 bitmap glyph atlas ([text](#text)). Per-corner radii, which came before
@@ -1768,8 +1855,6 @@ and the editor's widgets.
   at run time from the start instead of at compile time, which keeps
   `include_css!` simpler, but then development and release behave a
   little differently.
-- **Text input** (`text-input`), drag and drop, and clipboard are after
-  the MVP; zgui's `zgui-edit` is the reference.
 
 ## References
 
