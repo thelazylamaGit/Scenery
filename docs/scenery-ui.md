@@ -748,7 +748,8 @@ frame's too; otherwise, or when the rectangles add up to the whole window,
 the whole frame as before. softbuffer reports one frame on Windows, X11 and
 the web, and nothing on macOS and Android, which draw whole frames. Each
 further rectangle costs about 0.01 ms however small, so rectangles aren't
-merged. Measured with the same `vello_cpu` calls on the to-do app (one
+merged. Since 2026-12-22 the rectangles are chosen before anything is
+painted, and only what is in them is. Measured with the same `vello_cpu` calls on the to-do app (one
 thread): a hovered row draws in 0.06 ms rather than 0.14 at 630×840, and
 0.95 rather than 2.4 at 4K, with the colour swap shrinking to the same
 area (from ~4.8 ms for a whole 4K frame). In the real window, frames moving
@@ -1182,10 +1183,17 @@ First, what makes scrolling cheap (decided 2026-12-22), in this order:
   callgrind, painting 1,000 rows of which 40 show takes 193k instructions
   rather than 2.16M (1.27M without the branches' bounds), and the bench's
   window 101k rather than 215k; list changes take 3–5% more.
-- [ ] 3. **The area chosen before painting:** the presenter says what must
-  be drawn (the damage, or more if the window's buffer is older), so
-  `vello_cpu` prepares only that too, and an unchanged surface beside a
-  change isn't painted.
+- [x] 3. **The area chosen before painting** (done 2026-12-22): the
+  presenter takes a closure rather than a painted list, and says which
+  areas it will draw (the damage, or more if the window's buffer is
+  older), so `vello_cpu` prepares only that too, and an unchanged surface
+  beside a change isn't painted. GPU backends ask for everything, which is
+  where partial redraw on `wgpu` would start. A movie's background is
+  known only once it is painted: when it changes, everything is painted
+  again, and the next frame asks for everything at once. In the to-do
+  app's window (420×560, release), moving the pointer and keyboard focus
+  takes a median 0.11 ms a frame to paint and draw, rather than 0.31, and
+  50 such frames matched whole ones pixel for pixel.
 - [ ] 4. **[Atlas text](render.md#text-methods-planned-2026-12-19)** on the
   `wgpu` backend. `vello_gpu` prepares text again whenever it moves, and
   scrolling moves all of it; an atlas glyph is one more instance.
@@ -1734,8 +1742,8 @@ softbuffer.
 
 - **[`scenery_present`](../crates/scenery_present/README.md)** (about
   1,300 lines, nearly all moved): `Presenter::open(window)` takes anything
-  with `raw-window-handle`'s handles, `present(&Frame)` a size in pixels, a
-  background, a display list and its damage. It keeps the startup report
+  with `raw-window-handle`'s handles, `present(&Frame, paint)` a size in pixels, its
+  damage and a closure that paints the areas asked for. It keeps the startup report
   itself, so hosts needn't know of it. It depends on neither winit nor
   `scenery_ui`.
 - **[`scenery_ui_winit`](../crates/scenery_ui_winit/README.md)** (about

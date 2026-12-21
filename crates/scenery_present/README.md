@@ -3,8 +3,10 @@
 Shows `scenery_render` display lists in a window, drawn by any backend, on
 the GPU or the CPU. It knows nothing of what it draws, nor of the library
 that opened the window: a `Presenter` is opened on anything with
-`raw-window-handle`'s handles, and given a `Frame` (a size in pixels, a
-background, a display list and what changed) whenever one is due.
+`raw-window-handle`'s handles, and given a `Frame` (a size in pixels and
+what changed) whenever one is due, with a closure that paints it. The
+presenter tells the closure which areas it will draw, so only those are
+painted.
 [`scenery_ui_winit`](../scenery_ui_winit/README.md) does so for winit's
 windows.
 
@@ -17,7 +19,7 @@ enables:
 - `vello` with classic Vello;
 - `vello_cpu` on the CPU, shown through softbuffer, with no GPU at all.
   `vello_cpu_multithreading` draws on worker threads too. Only what changed
-  is drawn, where the window's buffer still holds the last frame, and
+  is painted and drawn, where the window's buffer still holds the last frame, and
   copied to the window.
 
 With one built, it's `Backend::default()`. With several (Cargo unifies the

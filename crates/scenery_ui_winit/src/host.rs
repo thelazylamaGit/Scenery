@@ -200,17 +200,20 @@ impl<A: App> Host<A> {
         if width == 0 || height == 0 {
             return Ok(());
         }
-        self.screen.draw(&mut self.app, Instant::now());
+        self.screen.frame(&mut self.app, Instant::now());
         #[cfg(feature = "a11y")]
         self.access.tell(&mut self.screen.ui, self.screen.window);
-        let presented = self.presenter.present(&Frame {
+        let (app, screen) = (&mut self.app, &self.screen);
+        let frame = Frame {
             width,
             height,
-            background: self.app.background(),
-            list: &self.screen.list,
-            damage: (!self.show_all)
-                .then_some(&self.screen.damage[..]),
-        })?;
+            damage: (!self.show_all).then_some(&screen.damage[..]),
+        };
+        let presented =
+            self.presenter.present(&frame, |areas, list| {
+                screen.paint(app, areas, list);
+                app.background()
+            })?;
         // One that didn't reach the window leaves its changes to the next.
         self.show_all = !presented;
         self.show_cursor();

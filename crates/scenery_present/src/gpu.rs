@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 
+use scenery_render::DisplayList;
+
 use crate::device::{self, Gpu, PipelineCache};
 use crate::timing::StartupTiming;
-use crate::{Error, Frame, Handles};
+use crate::{Error, Frame, Handles, Paint};
 
 /// The format every renderer draws a frame in before it's copied to the
 /// window's surface: the one `scenery_render_wgpu` and classic Vello
@@ -204,12 +206,15 @@ impl GpuPresenter {
         self.surface = None;
     }
 
-    /// Draws `frame` and presents it. Returns whether a frame reached the
+    /// Draws `frame`, all of which `paint` puts into `list`, and presents
+    /// it. Returns whether a frame reached the
     /// window: not without a surface, or when it has no texture to draw
     /// to.
     pub(crate) fn present(
         &mut self,
         frame: &Frame<'_>,
+        list: &mut DisplayList,
+        paint: &mut Paint<'_>,
         startup: &mut Option<StartupTiming>,
     ) -> Result<bool, Error> {
         let (Some(gpu), Some(surface)) =
@@ -227,6 +232,8 @@ impl GpuPresenter {
         let Some(texture) = surface.next_texture(&gpu.device) else {
             return Ok(false);
         };
+        list.clear();
+        let background = paint(None, list);
 
         let drawer = self.drawer;
         let (width, height) = (frame.width, frame.height);
@@ -250,9 +257,7 @@ impl GpuPresenter {
                 use scenery_render_vello::Recorder;
 
                 self.scene.reset();
-                frame
-                    .list
-                    .replay(&mut Recorder::new(&mut self.scene));
+                list.replay(&mut Recorder::new(&mut self.scene));
                 let vello = match &mut self.vello {
                     Some(vello) => vello,
                     None => {
@@ -281,7 +286,7 @@ impl GpuPresenter {
                     &self.scene,
                     &target.view,
                     &vello::RenderParams {
-                        base_color: frame.background,
+                        base_color: background,
                         width,
                         height,
                         antialiasing_method: vello::AaConfig::Area,
@@ -300,10 +305,7 @@ impl GpuPresenter {
                 renderer.render(
                     &gpu.device,
                     &gpu.queue,
-                    scenery_render_wgpu::Frame {
-                        list: frame.list,
-                        background: frame.background,
-                    },
+                    scenery_render_wgpu::Frame { list, background },
                     scenery_render_wgpu::Target {
                         view: &target.view,
                         width,
@@ -336,11 +338,11 @@ impl GpuPresenter {
                 } else {
                     renderer.resize(w, h);
                 }
-                frame.list.replay(renderer);
+                list.replay(renderer);
                 renderer.render(
                     &mut encoder,
                     &target.view,
-                    Some(frame.background),
+                    Some(background),
                 )?;
             }
         }

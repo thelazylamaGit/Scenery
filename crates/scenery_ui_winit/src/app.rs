@@ -28,7 +28,9 @@ pub trait App {
     }
 
     /// Paints the surface node at `slot` into `sink`, as if its box were
-    /// the whole target, in physical pixels.
+    /// the whole target, in physical pixels. Called only when the surface
+    /// is in what is drawn of a frame, so mark it changed for it to be;
+    /// more than once if the [background](Self::background) changes.
     fn paint(&mut self, slot: SurfaceSlot, sink: &mut impl Sink) {
         let _ = (slot, sink);
     }

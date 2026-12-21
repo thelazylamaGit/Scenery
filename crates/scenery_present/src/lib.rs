@@ -4,15 +4,14 @@
 //! A [`Presenter`] knows nothing of what it draws, nor of the library that
 //! opened the window, which only needs `raw-window-handle`'s handles. What
 //! owns the event loop [opens](Presenter::open) it on a window and
-//! [presents](Presenter::present) a [`Frame`] whenever one is due.
-//! `scenery_ui_winit` does, for winit's windows.
+//! [presents](Presenter::present) a [`Frame`] whenever one is due, painting
+//! as much of it as the presenter asks for. `scenery_ui_winit` does, for
+//! winit's windows.
 //!
 //! ```no_run
 //! use peniko::Color;
 //! use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 //! use scenery_present::{Backend, Error, Frame, Presenter};
-//! use scenery_render::DisplayList;
-//!
 //! /// Fills `window`, `size` pixels, with a colour.
 //! fn show(
 //!     window: impl HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
@@ -20,13 +19,12 @@
 //! ) -> Result<(), Error> {
 //!     let mut presenter = Presenter::new(Backend::default());
 //!     presenter.open(window)?;
-//!     presenter.present(&Frame {
+//!     let frame = Frame {
 //!         width: size.0,
 //!         height: size.1,
-//!         background: Color::BLACK,
-//!         list: &DisplayList::new(),
 //!         damage: None,
-//!     })?;
+//!     };
+//!     presenter.present(&frame, |_areas, _list| Color::BLACK)?;
 //!     Ok(())
 //! }
 //! ```
@@ -115,20 +113,22 @@ pub struct Frame<'a> {
     pub width: u32,
     /// Its height in physical pixels.
     pub height: u32,
-    /// The colour under everything, which should be opaque.
-    pub background: Color,
-    /// What to draw, in physical pixels.
-    pub list: &'a DisplayList,
     /// What changed since the last frame, in physical pixels; `None` if
     /// the window may hold something else now. On the CPU, only this is
-    /// drawn, where the window's buffer allows, and copied to the window;
-    /// GPU backends draw the whole frame.
+    /// painted, where the window's buffer allows, and copied to the
+    /// window; GPU backends draw the whole frame.
     pub damage: Option<&'a [Rect]>,
 }
+
+/// Paints a frame: see [`Presenter::present`].
+type Paint<'a> =
+    dyn FnMut(Option<&[Rect]>, &mut DisplayList) -> Color + 'a;
 
 /// Draws frames into a window, with the backend it was made for.
 pub struct Presenter {
     kind: Kind,
+    /// What the last frame painted, kept for its memory.
+    list: DisplayList,
     /// The startup report, until the first frame is shown.
     startup: Option<StartupTiming>,
 }
@@ -182,7 +182,11 @@ impl Presenter {
                 Kind::Cpu(Box::new(cpu::CpuPresenter::new()))
             }
         };
-        Self { kind, startup }
+        Self {
+            kind,
+            list: DisplayList::new(),
+            startup,
+        }
     }
 
     /// Starts drawing to `window`, which is kept open for as long as it
@@ -240,23 +244,36 @@ impl Presenter {
     /// window: not without one, while it has no area, or when the system
     /// can't show it now. What it changed is then for the next to show.
     ///
+    /// `paint` puts the frame into the list it's given, in physical
+    /// pixels, and returns the colour under everything, which should be
+    /// opaque. It is told which areas are drawn, in whole pixels, and may
+    /// leave out what isn't in them; `None` is all of it. They are the
+    /// frame's damage, or more where the window's pixels are older than
+    /// the last frame. It isn't called for a frame that can't be shown,
+    /// and again, for everything, if the colour turns out to have changed.
+    ///
     /// # Errors
     ///
     /// If it can't be drawn, or is too large: see [`Error`].
     pub fn present(
         &mut self,
         frame: &Frame<'_>,
+        mut paint: impl FnMut(Option<&[Rect]>, &mut DisplayList) -> Color,
     ) -> Result<bool, Error> {
         if frame.width == 0 || frame.height == 0 {
             return Ok(false);
         }
+        let list = &mut self.list;
         let presented = match &mut self.kind {
             #[cfg(gpu)]
             Kind::Gpu(presenter) => {
-                presenter.present(frame, &mut self.startup)?
+                let startup = &mut self.startup;
+                presenter.present(frame, list, &mut paint, startup)?
             }
             #[cfg(feature = "vello_cpu")]
-            Kind::Cpu(presenter) => presenter.present(frame)?,
+            Kind::Cpu(presenter) => {
+                presenter.present(frame, list, &mut paint)?
+            }
         };
         if presented && let Some(startup) = self.startup.take() {
             startup.finish();

@@ -1,11 +1,11 @@
-//! [`Screen`]: a window's nodes and what they were last drawn into. Free
+//! [`Screen`]: a window's nodes, and what each frame changes of them. Free
 //! of winit and of any presenter.
 
 use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Rect, Size};
 use scenery_render::{DisplayList, Transformed};
-use scenery_ui::{Ui, WindowId};
+use scenery_ui::{SurfaceSlot, Ui, WindowId};
 
 use crate::{App, Next};
 
@@ -13,11 +13,9 @@ use crate::{App, Next};
 pub(crate) struct Screen {
     pub(crate) ui: Ui,
     pub(crate) window: WindowId,
-    /// What the last frame draws, in physical pixels.
-    pub(crate) list: DisplayList,
-    /// What it changed, in physical pixels.
+    /// What the last frame changed, in physical pixels.
     pub(crate) damage: Vec<Rect>,
-    /// When the last frame was drawn, if it asked for another.
+    /// When the last frame was, if it asked for another.
     moving: Option<Instant>,
 }
 
@@ -29,7 +27,6 @@ impl Screen {
         Self {
             ui,
             window,
-            list: DisplayList::new(),
             damage: Vec::new(),
             moving: None,
         }
@@ -46,9 +43,9 @@ impl Screen {
         self.ui.set_viewport(self.window, size, scale);
     }
 
-    /// Draws `app`'s frame for `now` into [`list`](Self::list) and
+    /// Readies `app`'s frame for `now`, whose changes are
     /// [`damage`](Self::damage).
-    pub(crate) fn draw(&mut self, app: &mut impl App, now: Instant) {
+    pub(crate) fn frame(&mut self, app: &mut impl App, now: Instant) {
         let elapsed = self.moving.map_or(Duration::ZERO, |last| {
             now.saturating_duration_since(last)
         });
@@ -56,13 +53,6 @@ impl Screen {
         self.moving = (next == Next::Frame).then_some(now);
 
         self.ui.frame();
-        self.list.clear();
-        self.ui.paint(self.window, &mut self.list, |slot, sink| {
-            app.paint(
-                slot,
-                &mut Transformed::new(sink, slot.transform()),
-            );
-        });
         let (_, scale) = self.ui.viewport(self.window);
         let scale = Affine::scale(scale);
         let changed = self.ui.damage(self.window).rects();
@@ -70,6 +60,32 @@ impl Screen {
         self.damage.extend(
             changed.iter().map(|&r| scale.transform_rect_bbox(r)),
         );
+    }
+
+    /// Paints the frame into `list`: what is in `areas` of it, or all.
+    pub(crate) fn paint(
+        &self,
+        app: &mut impl App,
+        areas: Option<&[Rect]>,
+        list: &mut DisplayList,
+    ) {
+        let surface = |slot: SurfaceSlot, sink: &mut DisplayList| {
+            app.paint(
+                slot,
+                &mut Transformed::new(sink, slot.transform()),
+            );
+        };
+        match areas {
+            Some(areas) => {
+                self.ui.paint_areas(
+                    self.window,
+                    areas,
+                    list,
+                    surface,
+                );
+            }
+            None => self.ui.paint(self.window, list, surface),
+        }
     }
 
     /// Whether to draw another frame as soon as the display can show it.
@@ -88,7 +104,7 @@ mod tests {
     use peniko::Color;
     use scenery_render::{Item, Paint, RoundedBox, Sink};
     use scenery_ui::style::{Styled, px};
-    use scenery_ui::{Flags, NodeId, SurfaceSlot, div, surface};
+    use scenery_ui::{Flags, NodeId, div, surface};
 
     use super::*;
 
@@ -138,15 +154,15 @@ mod tests {
         let start = Instant::now();
         let ms = Duration::from_millis;
         for at in [100, 116, 133] {
-            screen.draw(&mut app, start + ms(at));
+            screen.frame(&mut app, start + ms(at));
         }
         // The last asked for none, so the wait for this one isn't time.
         assert!(!screen.wants_frame());
         app.frames = 2;
-        screen.draw(&mut app, start + ms(5000));
+        screen.frame(&mut app, start + ms(5000));
         assert!(screen.wants_frame());
         screen.stop_time();
-        screen.draw(&mut app, start + ms(9000));
+        screen.frame(&mut app, start + ms(9000));
         assert_eq!(
             app.elapsed,
             [ms(0), ms(16), ms(17), ms(0), ms(0)]
@@ -158,21 +174,29 @@ mod tests {
         let mut app = Film::default();
         let mut screen = Screen::new(Ui::new(), &mut app);
         screen.resize((200, 100), 2.0);
-        screen.draw(&mut app, Instant::now());
-        let painted =
-            screen.list.items().find_map(|item| match item {
+        screen.frame(&mut app, Instant::now());
+        let mut painted = |areas: Option<&[Rect]>| {
+            let mut list = DisplayList::new();
+            screen.paint(&mut app, areas, &mut list);
+            list.items().find_map(|item| match item {
                 Item::Rect { transform, .. } => Some(transform),
                 _ => None,
-            });
-        assert_eq!(painted, Some(Affine::translate((0.0, 20.0))));
+            })
+        };
+        let at = Some(Affine::translate((0.0, 20.0)));
+        assert_eq!(painted(None), at);
+        let bar = Rect::new(0.0, 0.0, 200.0, 10.0);
+        assert_eq!(painted(Some(&[bar])), None);
+        let below = Rect::new(0.0, 50.0, 10.0, 60.0);
+        assert_eq!(painted(Some(&[bar, below])), at);
 
         app.frames = 1;
-        screen.draw(&mut app, Instant::now());
+        screen.frame(&mut app, Instant::now());
         assert_eq!(
             screen.damage,
             [Rect::new(0.0, 20.0, 200.0, 60.0)]
         );
-        screen.draw(&mut app, Instant::now());
+        screen.frame(&mut app, Instant::now());
         assert!(screen.damage.is_empty());
     }
 }
