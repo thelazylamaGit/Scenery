@@ -1179,8 +1179,9 @@ splitting runs at every label.
 
 1. `GlyphMethod` on `GlyphRun`, set by the producers; backends read
    only `Vector` (small).
-2. The atlas, for `scenery_ui` (after its MVP, as
-   [scenery-ui.md](scenery-ui.md#text) plans): 1,000–1,500 lines.
+2. The atlas, for `scenery_ui` (before its scrolling, as
+   [scenery-ui.md](scenery-ui.md#alongside-the-steps) plans): 1,000–1,500
+   lines.
 3. Slug, for scene text: 1,500–2,500 lines, measured against vector
    at typical sizes.
 

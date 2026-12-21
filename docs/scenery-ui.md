@@ -440,8 +440,9 @@ hint; their strength, text sharp under scale and rotation, is what Slug
 covers for scene text, exactly. If a case for MSDF appears (heavy
 zoomed text with no Slug yet), `fdsm` is the pure-Rust generator, with a
 skrifa importer (`fdsm-skrifa`). The CPU backends draw glyphs
-themselves and need none of this. The atlas is render work after the
-MVP: until then UI text draws as scene text does. Which method a run
+themselves and need none of this. The atlas comes before scrolling
+([alongside the steps](#alongside-the-steps)): until then UI text draws as
+scene text does. Which method a run
 uses, and how features and run-time choice divide it, is
 [render.md](render.md#text-methods-planned-2026-12-19)'s: `Text` nodes ask
 for the atlas.
@@ -1158,6 +1159,31 @@ doesn't need them, but every other application does, the to-do list
 included. None waits for steps 7 to 13 or holds them up, so they can be
 built between any of them; they are in the order they need each other.
 
+First, what makes scrolling cheap (decided 2026-12-22), in this order:
+
+- [ ] 1. **Coordinate spaces:** a node's place is kept in the content of
+  the scroll container it is in, or its window, not always in its window.
+  Scrolling then changes one offset, in whole physical pixels, and places
+  nothing again. No change in behaviour by itself.
+- [ ] 2. **Culling:** `Ui::paint` is given the area to draw and leaves out
+  the nodes outside it, by what they draw rather than by their boxes;
+  then whole branches, if walking them still shows.
+- [ ] 3. **The area chosen before painting:** the presenter says what must
+  be drawn (the damage, or more if the window's buffer is older), so
+  `vello_cpu` prepares only that too, and an unchanged surface beside a
+  change isn't painted.
+- [ ] 4. **[Atlas text](render.md#text-methods-planned-2026-12-19)** on the
+  `wgpu` backend. `vello_gpu` prepares text again whenever it moves, and
+  scrolling moves all of it; an atlas glyph is one more instance.
+
+**Partial redraw on `wgpu`** stays possible and optional: measured after
+atlas text, and built only if whole frames then cost too much. The steps
+above leave room for it: the area to draw is an argument, the presenter
+chooses it, the frame is already drawn into a texture that is kept, and
+atlas glyphs are kept inside an area as boxes are. Left to it are keeping
+the texture's contents, clearing only the damage, and clipping what
+`vello_gpu` still draws (icons, paths).
+
 - [ ] A. **Scrolling:** containers that scroll, by wheel, keyboard and
   scrollbar, with offsets applied in the compose pass; then momentum and
   overscroll. `zgui-scroll` (2,800 lines) is the reference. The to-do
@@ -1172,7 +1198,7 @@ built between any of them; they are in the order they need each other.
   its tree panel wants A and C. The earlier it comes, the more it helps
   with the rest. `zgui-devtools` is 4,800 lines.
 
-A is suggested first, as two of the others need it.
+A comes first of these, as two of the others need it.
 
 ### Measurement
 
