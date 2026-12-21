@@ -356,7 +356,7 @@ impl Ui {
         if changed && self.access_changes.wanted {
             self.access_changes.marked.push(id);
         }
-        if changed && placed_before && place.draws {
+        if changed && placed_before && place.shows() {
             let area = place.area();
             self.windows[place.window as usize].damage.add(area);
         }
@@ -369,7 +369,7 @@ impl Ui {
         place.composed = self.pass;
         place.reach = reach;
         place.hit = place.own_hit();
-        if changed && place.draws {
+        if changed && place.shows() {
             let area = place.area();
             self.windows[window as usize].damage.add(area);
         }
@@ -410,7 +410,7 @@ impl Ui {
                 continue;
             }
             let window = place.window as usize;
-            if whole && place.draws {
+            if whole && place.shows() {
                 self.windows[window].damage.add(place.area());
             }
 
@@ -487,7 +487,7 @@ impl Ui {
             place.ink = ink;
             place.draws = draws;
             place.recorded = self.pass;
-            if whole && draws {
+            if whole && place.shows() {
                 let area = place.area();
                 self.windows[window].damage.add(area);
             }

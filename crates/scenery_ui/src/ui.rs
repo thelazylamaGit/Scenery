@@ -176,7 +176,8 @@ const MOVED: Flags = Flags::from_bits(
     Flags::STYLE.bits()
         | Flags::LAYOUT.bits()
         | Flags::TRANSFORM.bits()
-        | Flags::PAINT.bits(),
+        | Flags::PAINT.bits()
+        | Flags::PAINT_BELOW.bits(),
 );
 const CHILDREN_CHANGED: Flags = Flags::from_bits(
     Flags::LAYOUT.bits() | Flags::ACCESSIBILITY.bits(),

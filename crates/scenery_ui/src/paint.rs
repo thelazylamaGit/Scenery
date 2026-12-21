@@ -101,6 +101,12 @@ impl Place {
         }
     }
 
+    /// Whether its box is seen: by what it draws, or by where it cuts off
+    /// what is in it.
+    pub(crate) fn shows(&self) -> bool {
+        self.draws || self.reach.clips
+    }
+
     /// The area it draws in its window, from its box and its ink.
     pub(crate) fn area(&self) -> Rect {
         if self.ink.is_zero_area() {

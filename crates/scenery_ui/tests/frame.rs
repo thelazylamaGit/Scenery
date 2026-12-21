@@ -469,3 +469,34 @@ fn text_too_long_for_its_box_ends_with_an_ellipsis() {
     assert!(glyphs(&h) < NAME.len());
     assert_eq!(h.rect(label).width(), 60.0, "shrunk below its text");
 }
+
+#[test]
+fn a_clip_that_grows_damages_what_it_uncovers() {
+    let mut h = Harness::new();
+    let clip = h.mount(
+        sized(10.0, 10.0)
+            .overflow(Overflow::Hidden)
+            .child(sized(40.0, 10.0).background(RED)),
+    );
+    h.frame();
+    h.ui_mut().set_style(clip, |s| s.width(px(30.0)));
+    h.frame();
+    let damage = h.ui().damage(h.window()).bounds();
+    assert_eq!(damage, Some(Rect::new(0.0, 0.0, 30.0, 10.0)));
+}
+
+#[test]
+fn moving_to_another_parent_damages_what_is_inside() {
+    let mut h = Harness::new();
+    let row = h.mount(
+        div().child(div().child(sized(10.0, 10.0).background(RED))),
+    );
+    let faded = h.mount(div().opacity(0.5));
+    h.frame();
+    // It stays where it was, but fades with its new parent.
+    let moved = h.ui().children(row).next().unwrap();
+    h.ui_mut().append(faded, moved).unwrap();
+    h.frame();
+    let damage = h.ui().damage(h.window()).bounds();
+    assert_eq!(damage, Some(Rect::new(0.0, 0.0, 10.0, 10.0)));
+}
