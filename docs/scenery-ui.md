@@ -1167,7 +1167,10 @@ First, what makes scrolling cheap (decided 2026-12-22), in this order:
   nothing again. No change in behaviour by itself.
 - [ ] 2. **Culling:** `Ui::paint` is given the area to draw and leaves out
   the nodes outside it, by what they draw rather than by their boxes;
-  then whole branches, if walking them still shows.
+  then whole branches, if walking them still shows. It takes several
+  areas, as damage is several, and keeps nothing between frames. Inside
+  them the picture is the same as painting everything, which tests check:
+  partial redraw and moving pixels both rest on that.
 - [ ] 3. **The area chosen before painting:** the presenter says what must
   be drawn (the damage, or more if the window's buffer is older), so
   `vello_cpu` prepares only that too, and an unchanged surface beside a
@@ -1183,6 +1186,16 @@ chooses it, the frame is already drawn into a texture that is kept, and
 atlas glyphs are kept inside an area as boxes are. Left to it are keeping
 the texture's contents, clearing only the damage, and clipping what
 `vello_gpu` still draws (icons, paths).
+
+**Moving pixels** is optional too, measured once scrolling works, at 4K
+above all: the presenter copies the part of a scrolled area still in view
+to its new place in the last frame, and only what came into view is drawn.
+`Ui` would report the area and how far it moved, and only when that gives
+the same picture: one container moved, by whole pixels, over an opaque
+background, with nothing drawn on top. `vello_cpu` first, whose presenter
+has the last frame wherever softbuffer reports its age (not macOS, which
+would need a copy of our own); `wgpu` only with partial redraw. zgui does
+this (`zgui-runtime`'s `window/scroll/shift.rs`).
 
 - [ ] A. **Scrolling:** containers that scroll, by wheel, keyboard and
   scrollbar, with offsets applied in the compose pass; then momentum and
