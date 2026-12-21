@@ -43,10 +43,16 @@
 //! there only while a condition holds, and [`each`] keeps a row for each
 //! item of a list.
 //!
+//! Assistive technology, such as a screen reader, is told of nodes by what
+//! they are and do, and what the builders say of them ([`Div::role`],
+//! [`Div::label`] and the like). A host passes that on from
+//! [`Ui::take_access_update`].
+//!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
 //! sets out. This crate opens no window: `scenery_ui_winit` does.
 #![warn(missing_docs)]
 
+mod access;
 pub mod arena;
 mod css;
 mod element;
@@ -90,6 +96,11 @@ mod text;
 mod ui;
 mod widget;
 
+pub use access::{Access, AccessCx, AccessEvent};
+/// The crate whose words for what nodes are to assistive technology
+/// [`Access`] and [`AccessCx`] use.
+pub use accesskit;
+pub use accesskit::Role;
 pub use element::{
     Child, Condition, Content, Custom, Div, Element, IntoChild,
     IntoNode, Surface, Text, canvas, custom, div, surface, text,

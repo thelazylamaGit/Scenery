@@ -19,12 +19,26 @@ use crate::{App, Error, Window};
 /// The refresh rate, in millihertz, of a display that doesn't say.
 const REFRESH: u32 = 60_000;
 
+/// What wakes the event loop that isn't an event of the window's.
+#[derive(Debug)]
+pub(crate) enum Wake {
+    /// A stylesheet was read again.
+    #[cfg(feature = "hot-reload")]
+    Reloaded,
+    /// Assistive technology asks for something.
+    #[cfg(feature = "a11y")]
+    Access(accesskit_winit::Event),
+}
+
 /// Runs an app in a window.
 pub(crate) struct Host<A> {
     app: A,
     screen: Screen,
     /// What the window is opened with.
     options: Window,
+    /// Before the window, as it must be let go of first.
+    #[cfg(feature = "a11y")]
+    access: crate::access::Access,
     window: WindowState,
     presenter: Presenter,
     /// Turns winit's events into the ones nodes take.
@@ -64,6 +78,8 @@ impl<A: App> Host<A> {
             screen: Screen::new(ui, &mut app),
             app,
             options,
+            #[cfg(feature = "a11y")]
+            access: crate::access::Access::default(),
             window: WindowState::Suspended(None),
             presenter,
             events: WindowEventReducer::default(),
@@ -81,17 +97,28 @@ impl<A: App> Host<A> {
     #[cfg(feature = "hot-reload")]
     pub(crate) fn hot_reload(
         &mut self,
-        wake: winit::event_loop::EventLoopProxy<()>,
+        wake: winit::event_loop::EventLoopProxy<Wake>,
     ) {
         let watching =
             self.screen.ui.hot_reload(move |read| match read {
                 // Fails only once the event loop is gone.
-                Ok(()) => drop(wake.send_event(())),
+                Ok(()) => drop(wake.send_event(Wake::Reloaded)),
                 Err(error) => eprintln!("{error}"),
             });
         if let Err(error) = watching {
             eprintln!("stylesheets won't reload: {error}");
         }
+    }
+
+    /// Tells assistive technology what is in the window, once it opens.
+    /// What that asks for arrives through `wake`.
+    #[cfg(feature = "a11y")]
+    pub(crate) fn accessible(
+        &mut self,
+        wake: winit::event_loop::EventLoopProxy<Wake>,
+    ) {
+        let Screen { ui, window, .. } = &mut self.screen;
+        self.access.start(wake, ui, *window, &self.options.title);
     }
 
     /// The failure that stopped the event loop, if one did.
@@ -138,7 +165,11 @@ impl<A: App> Host<A> {
                     // Until its first frame is drawn: opening the GPU
                     // takes long enough to see a blank window.
                     .with_visible(false);
-                Arc::new(event_loop.create_window(attributes)?)
+                let window =
+                    Arc::new(event_loop.create_window(attributes)?);
+                #[cfg(feature = "a11y")]
+                self.access.open(event_loop, &window);
+                window
             }
         };
         self.presenter.open(window.clone())?;
@@ -170,6 +201,8 @@ impl<A: App> Host<A> {
             return Ok(());
         }
         self.screen.draw(&mut self.app, Instant::now());
+        #[cfg(feature = "a11y")]
+        self.access.tell(&mut self.screen.ui, self.screen.window);
         let presented = self.presenter.present(&Frame {
             width,
             height,
@@ -267,7 +300,7 @@ impl<A: App> Host<A> {
     }
 }
 
-impl<A: App> ApplicationHandler for Host<A> {
+impl<A: App> ApplicationHandler<Wake> for Host<A> {
     fn new_events(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -297,8 +330,19 @@ impl<A: App> ApplicationHandler for Host<A> {
         self.screen.stop_time();
     }
 
-    /// A stylesheet was read again.
-    fn user_event(&mut self, _: &ActiveEventLoop, (): ()) {
+    #[cfg(any(feature = "hot-reload", feature = "a11y"))]
+    fn user_event(&mut self, _: &ActiveEventLoop, wake: Wake) {
+        match wake {
+            // The frame reads it.
+            #[cfg(feature = "hot-reload")]
+            Wake::Reloaded => {}
+            #[cfg(feature = "a11y")]
+            Wake::Access(event) => {
+                let Screen { ui, window, .. } = &mut self.screen;
+                self.access.hear(ui, *window, event.window_event);
+                self.show_cursor();
+            }
+        }
         if self.screen.ui.needs_frame() {
             self.request_redraw();
         }
@@ -313,6 +357,10 @@ impl<A: App> ApplicationHandler for Host<A> {
         // Events can still arrive between a failure and the loop stopping.
         if self.failed.is_some() {
             return;
+        }
+        #[cfg(feature = "a11y")]
+        if let WindowState::Active(window) = &self.window {
+            self.access.follow(window, &event);
         }
         match event {
             WindowEvent::RedrawRequested => {

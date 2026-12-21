@@ -184,6 +184,11 @@ impl Ui {
             {
                 needs |= Flags::PAINT_BELOW;
             }
+            if was.display != boxed.display
+                || was.overflow != boxed.overflow
+            {
+                needs |= Flags::ACCESSIBILITY;
+            }
             self.styles[slot] = self.store.intern(&boxed);
             self.store.release(old);
         }
@@ -233,11 +238,14 @@ impl Ui {
                 None => {}
             }
         }
+        if self.inherited[slot].disabled != inherited.disabled {
+            needs |= Flags::ACCESSIBILITY;
+        }
         let has = inherited.presence;
         let had = mem::replace(&mut self.inherited[slot], inherited)
             .presence;
         if had.visibility != has.visibility {
-            needs |= Flags::PAINT;
+            needs |= Flags::PAINT | Flags::ACCESSIBILITY;
         }
         if had.is_found() != has.is_found() {
             self.find_again();

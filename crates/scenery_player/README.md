@@ -38,6 +38,9 @@ The existing play/pause and scrub controls are shared with all examples:
 Space toggles playback, the bottom bar supports click/drag seeking, arrows
 step by 250ms, and Home/End seek to the endpoints. Seeking pauses playback.
 
+With the `a11y` feature, on by default, screen readers can play, pause and
+seek.
+
 With the `audio` feature, `Window::new(..).audio(score).run(movie)` plays a
 `scenery_audio::Score` through the default output device. Sound follows the clock: it plays while time moves,
 continues across loop wraps and ping-pong turns, and stops on a pause, seek

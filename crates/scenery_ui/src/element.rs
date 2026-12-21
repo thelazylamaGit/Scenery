@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
+use accesskit::Role;
 use scenery_render::DisplayList;
 use scenery_ui_style::Declaration;
 #[cfg(feature = "reactive")]
@@ -11,6 +12,7 @@ use scenery_ui_style::{Follow, Node};
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
+use crate::access::Access;
 use crate::event::{
     DragEvent, EventCx, FocusEvent, Handlers, TextEvent,
 };
@@ -36,6 +38,7 @@ pub(crate) struct Base {
     pub(crate) handlers: Handlers,
     /// State it starts with: focusable, a focus scope, disabled.
     pub(crate) flags: Flags,
+    pub(crate) access: Access,
     /// What of it follows signals.
     #[cfg(feature = "reactive")]
     pub(crate) bindings: Vec<Bound>,
@@ -105,6 +108,43 @@ impl Base {
             }
         }
         self.set_flag(Flags::DISABLED, disabled.holds);
+    }
+
+    fn set_label(&mut self, label: Content) {
+        #[cfg(feature = "reactive")]
+        {
+            self.bindings.retain(|b| !matches!(b, Bound::Label(_)));
+            if let Some(label) = label.follows {
+                self.bindings.push(Bound::Label(label));
+                return;
+            }
+        }
+        self.access.label = Some(label.fixed);
+    }
+
+    fn set_toggled(&mut self, toggled: Condition) {
+        #[cfg(feature = "reactive")]
+        {
+            self.bindings.retain(|b| !matches!(b, Bound::Toggled(_)));
+            if let Some(toggled) = toggled.follows {
+                self.bindings.push(Bound::Toggled(toggled));
+                return;
+            }
+        }
+        self.access.toggled = Some(toggled.holds);
+    }
+
+    fn set_selected(&mut self, selected: Condition) {
+        #[cfg(feature = "reactive")]
+        {
+            self.bindings
+                .retain(|b| !matches!(b, Bound::Selected(_)));
+            if let Some(selected) = selected.follows {
+                self.bindings.push(Bound::Selected(selected));
+                return;
+            }
+        }
+        self.access.selected = Some(selected.holds);
     }
 
     fn set_flag(&mut self, flag: Flags, on: bool) {
@@ -417,6 +457,47 @@ macro_rules! common {
                 disabled: impl Into<Condition>,
             ) -> Self {
                 self.base.set_disabled(disabled.into());
+                self
+            }
+
+            /// This node, told to assistive technology to be a `role`:
+            /// a [`Role::CheckBox`], say. One that doesn't say has one
+            /// by what it is: see [`Access`].
+            pub fn role(mut self, role: Role) -> Self {
+                self.base.access.role = Some(role);
+                self
+            }
+
+            /// This node, called `label` by assistive technology rather
+            /// than by the text in it: for a button that is only an
+            /// icon, say. Takes a string, or a closure that returns
+            /// one, called again when a signal it read changes.
+            pub fn label(mut self, label: impl Into<Content>) -> Self {
+                self.base.set_label(label.into());
+                self
+            }
+
+            /// This node, told to assistive technology to be ticked or
+            /// on, or not: for a checkbox, a switch or a button that
+            /// stays pressed. It looks the same; give it a class for
+            /// that. Takes a `bool`, or a closure, called again when a
+            /// signal it read changes.
+            pub fn toggled(
+                mut self,
+                toggled: impl Into<Condition>,
+            ) -> Self {
+                self.base.set_toggled(toggled.into());
+                self
+            }
+
+            /// This node, told to assistive technology to be the chosen
+            /// one of several, or not: for a tab or an option. Takes
+            /// what [`toggled`](Self::toggled) does.
+            pub fn selected(
+                mut self,
+                selected: impl Into<Condition>,
+            ) -> Self {
+                self.base.set_selected(selected.into());
                 self
             }
 

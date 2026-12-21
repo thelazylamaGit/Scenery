@@ -38,4 +38,8 @@ after another; otherwise the event loop sleeps. With the `hot-reload`
 feature, for development, the window's CSS files are read again as they
 change, and what is wrong in one is printed to stderr.
 
+With the `a11y` feature, on by default, screen readers and other assistive
+technology are told what is in the window and can use it, through
+AccessKit. It costs nothing at run time until one asks.
+
 Not yet: several windows, text from input methods, and files dragged in.

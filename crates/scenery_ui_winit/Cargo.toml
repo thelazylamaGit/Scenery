@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["wgpu"]
+default = ["wgpu", "a11y"]
 # The backends frames are drawn with, each a `Backend` of the same name; at
 # least one is needed (see scenery_present).
 wgpu = ["scenery_present/wgpu"]
@@ -14,6 +14,9 @@ vello = ["scenery_present/vello"]
 vello_gpu = ["scenery_present/vello_gpu"]
 vello_cpu = ["scenery_present/vello_cpu"]
 vello_cpu_multithreading = ["scenery_present/vello_cpu_multithreading"]
+# Tells screen readers and other assistive technology what is in the
+# window, through the platform's own interface for them.
+a11y = ["dep:accesskit_winit"]
 # For development: a window's CSS files are read again as they change.
 hot-reload = ["scenery_ui/hot-reload"]
 
@@ -24,6 +27,7 @@ scenery_ui = { workspace = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 winit = { workspace = true }
+accesskit_winit = { workspace = true, optional = true }
 # Turns winit's events into the ones scenery_ui takes.
 ui-events-winit = { workspace = true }
 

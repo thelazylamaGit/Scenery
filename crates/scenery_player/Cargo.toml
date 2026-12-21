@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["wgpu"]
+default = ["wgpu", "a11y"]
 # Each a `Backend` of the same name (see scenery_present); at least one is
 # needed. A build holds only the backends it enables.
 wgpu = ["scenery_ui_winit/wgpu"]
@@ -19,6 +19,9 @@ vello_cpu_multithreading = [
     "vello_cpu",
     "scenery_ui_winit/vello_cpu_multithreading",
 ]
+# Tells screen readers and the like what is in the window (see
+# scenery_ui_winit).
+a11y = ["scenery_ui_winit/a11y"]
 # Play a score (`Window::audio`) through the default output device.
 audio = ["dep:scenery_audio", "scenery_audio/cpal"]
 # Draw a window's frames into PNG files with no window or GPU

@@ -8,7 +8,7 @@ use peniko::Color;
 use scenery_render::{Movie, Sink, View};
 use scenery_ui::style::{Styled, Tailwind, px};
 use scenery_ui::{
-    Flags, Handlers, NodeId, SurfaceSlot, Ui, WindowId, custom,
+    Flags, Handlers, NodeId, Role, SurfaceSlot, Ui, WindowId, custom,
     surface,
 };
 use scenery_ui_winit::{App, Next};
@@ -107,7 +107,13 @@ impl<M: Movie> App for Player<M> {
         let root = ui.content(window);
         ui.set_style(root, Tailwind::flex_col);
         let screen = ui
-            .mount(root, surface().flex_grow(1.0))
+            .mount(
+                root,
+                surface()
+                    .flex_grow(1.0)
+                    .role(Role::Video)
+                    .label("Movie"),
+            )
             .expect("the root holds children");
         let controls = custom(PlaybackControls::new(config))
             .height(px(PlaybackControls::HEIGHT))
@@ -185,6 +191,9 @@ impl<M: Movie> App for Player<M> {
 mod tests {
     use scenery_render::DisplayList;
     use scenery_ui::Input;
+    use scenery_ui::accesskit::{
+        Action, ActionData, ActionRequest, Node, TreeId,
+    };
     use scenery_ui::ui_events::keyboard::{
         Code, Key, KeyState, KeyboardEvent, NamedKey,
     };
@@ -383,6 +392,59 @@ mod tests {
         test.pressed();
         test.released();
         assert_eq!(test.at(), (0, false));
+    }
+
+    #[test]
+    fn a_screen_reader_can_play_and_seek() {
+        let mut test = Test::new();
+        test.ui.set_accessible(test.window, true);
+        test.frame(0);
+        let update = test.ui.take_access_update(test.window).unwrap();
+        let (play, _) = labelled(&update.nodes, "Pause");
+        let (time, node) = labelled(&update.nodes, "Time");
+        assert_eq!(node.max_numeric_value(), Some(10.0));
+
+        // It hears of the time once a second.
+        let updates = (0..60).filter(|_| {
+            test.frame(50);
+            test.ui.take_access_update(test.window).is_some()
+        });
+        assert_eq!(updates.count(), 3);
+
+        let ask = |test: &mut Test, target_node, action, data| {
+            let request = ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node,
+                data,
+            };
+            test.ui.input(test.window, &Input::Access(request));
+            test.at()
+        };
+        let set = |to| Some(ActionData::NumericValue(to));
+        let act = Action::Click;
+        assert_eq!(ask(&mut test, play, act, None), (3000, false));
+        test.frame(0);
+        let update = test.ui.take_access_update(test.window).unwrap();
+        assert_eq!(labelled(&update.nodes, "Play").0, play);
+
+        let act = Action::SetValue;
+        assert_eq!(ask(&mut test, time, act, set(4.5)).0, 4500);
+        assert_eq!(ask(&mut test, time, act, set(-1.0)).0, 0);
+        assert_eq!(ask(&mut test, time, act, set(1e30)).0, 10_000);
+        let act = Action::Decrement;
+        assert_eq!(ask(&mut test, time, act, None).0, 9750);
+    }
+
+    fn labelled<'a, Id: Copy>(
+        nodes: &'a [(Id, Node)],
+        label: &str,
+    ) -> (Id, &'a Node) {
+        let mut nodes = nodes.iter();
+        let (id, node) = nodes
+            .find(|(_, node)| node.label() == Some(label))
+            .unwrap();
+        (*id, node)
     }
 
     #[test]

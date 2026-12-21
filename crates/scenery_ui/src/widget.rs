@@ -8,6 +8,7 @@ use scenery_text::FontSystem;
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
+use crate::access::{AccessCx, AccessEvent};
 use crate::event::{DragEvent, EventCx, FocusEvent, TextEvent};
 
 /// A node that draws and behaves by its own code, for what boxes and text
@@ -93,6 +94,25 @@ pub trait Widget: Any {
 
     /// Handles its node gaining or losing focus.
     fn focus(&mut self, cx: &mut EventCx<'_>, event: &FocusEvent) {
+        let _ = (cx, event);
+    }
+
+    /// Describes the widget to assistive technology: what it is, its
+    /// value, what can be done with it, and
+    /// [things in it](AccessCx::item) that aren't nodes of their own.
+    /// Called, while something listens, when it is painted again or its
+    /// node changes. By default it is only what its node says.
+    ///
+    /// Round a value that keeps changing, as each change may be read
+    /// out.
+    fn accessibility(&self, cx: &mut AccessCx<'_>) {
+        let _ = cx;
+    }
+
+    /// Does what assistive technology asks: one of the actions
+    /// [`accessibility`](Self::accessibility) said it has. Clicks and
+    /// focus asked of a node that has them go through those instead.
+    fn access(&mut self, cx: &mut EventCx<'_>, event: &AccessEvent) {
         let _ = (cx, event);
     }
 

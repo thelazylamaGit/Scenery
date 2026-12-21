@@ -66,6 +66,16 @@ Step 5, signals, behind the `reactive` feature (on by default):
   have nodes come and go. `Ui::mount_view` mounts a component.
 - The `hot-reload` feature reads CSS files again as they change.
 
+Step 6, accessibility:
+
+- Screen readers and the like are told of nodes by what they are and do:
+  text, buttons (focusable and clickable), what is disabled or focused.
+  The builders add `.role(..)`, `.label(..)`, `.toggled(..)` and
+  `.selected(..)`; a `Widget` describes itself, and things in it that are
+  no nodes, in `Widget::accessibility`.
+- A host passes on `Ui::take_access_update` after each frame, and what is
+  asked for as `Input::Access`.
+
 This crate opens no window:
 [`scenery_ui_winit`](../scenery_ui_winit/README.md) does, and its `todo`
-example is a small application. Next: accessibility.
+example is a small application. Next: transitions.

@@ -7,7 +7,7 @@ repository.workspace = true
 publish = false
 
 [features]
-default = ["math", "wgpu"]
+default = ["math", "wgpu", "a11y"]
 math = ["scenery/math"]
 # The player's backend: one of these (see scenery_player's `Backend`). For
 # no GPU, `--no-default-features --features vello_cpu`.
@@ -19,6 +19,8 @@ vello_cpu_multithreading = ["scenery/vello_cpu_multithreading"]
 # Run an example with `SCENERY_CAPTURE=<dir>` to draw its window into
 # PNG files instead of opening it.
 capture = ["scenery/capture"]
+# Tell screen readers and the like what is in the examples' windows.
+a11y = ["scenery/a11y"]
 # Open the examples in the zgui editor instead of the winit preview.
 zgui = ["scenery/editor"]
 

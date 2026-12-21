@@ -99,6 +99,9 @@ impl Ui {
             self.run_passes(&mut work);
         }
         self.finish_removed();
+        if self.access_changes.wanted {
+            self.update_access();
+        }
 
         for window in &mut self.windows {
             let area =
@@ -127,6 +130,7 @@ impl Ui {
         self.is_dirty()
             || self.fonts.revision() != self.font_revision
             || self.windows.iter().any(|w| !w.pending.is_empty())
+            || self.access_waiting()
     }
 
     /// Whether any node is waiting for a pass.
@@ -147,6 +151,9 @@ impl Ui {
         );
         self.run_layout(work);
         self.compose(work);
+        if self.access_changes.wanted {
+            self.list_access(&work.dirty);
+        }
         self.record(work);
     }
 
@@ -346,6 +353,9 @@ impl Ui {
         let changed = !placed_before
             || place.rect != rect
             || place.window != window;
+        if changed && self.access_changes.wanted {
+            self.access_changes.marked.push(id);
+        }
         if changed && placed_before && place.draws {
             let area = place.area();
             self.windows[place.window as usize].damage.add(area);

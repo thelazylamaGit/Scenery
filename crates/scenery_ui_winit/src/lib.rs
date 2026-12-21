@@ -28,10 +28,15 @@
 //! focus reach the nodes; text from input methods and dragged files don't
 //! yet.
 //!
+//! With the `a11y` feature, on by default, screen readers and other
+//! assistive technology are told what is in the window, and can use it.
+//!
 //! With the `hot-reload` feature, for development, the CSS files of the
 //! window's stylesheets are read again as they change.
 #![warn(missing_docs)]
 
+#[cfg(feature = "a11y")]
+mod access;
 mod app;
 mod error;
 mod host;
@@ -47,7 +52,7 @@ pub use error::Error;
 pub use scenery_present::Backend;
 
 use app::Component;
-use host::Host;
+use host::{Host, Wake};
 
 /// A window to open.
 #[derive(Debug, Clone)]
@@ -149,8 +154,11 @@ impl Window {
     ///
     /// As [`run`](Self::run).
     pub fn run_app(self, app: impl App) -> Result<(), Error> {
-        let event_loop = EventLoop::new()?;
+        let event_loop =
+            EventLoop::<Wake>::with_user_event().build()?;
         let mut host = Host::new(self, app);
+        #[cfg(feature = "a11y")]
+        host.accessible(event_loop.create_proxy());
         #[cfg(feature = "hot-reload")]
         host.hot_reload(event_loop.create_proxy());
         event_loop.run_app(&mut host)?;

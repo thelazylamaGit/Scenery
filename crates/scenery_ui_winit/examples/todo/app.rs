@@ -3,8 +3,8 @@
 
 use scenery_ui::style::Class;
 use scenery_ui::{
-    ArcRwSignal, Content, Div, IntoNode, Memo, RwSignal, div, each,
-    show, text,
+    ArcRwSignal, Content, Div, IntoNode, Memo, Role, RwSignal, div,
+    each, show, text,
 };
 
 mod styles {
@@ -86,6 +86,7 @@ pub fn todo_app() -> impl IntoNode {
     let tab = move |label: &'static str, to| {
         button(label, styles::TAB)
             .class_if(move || filter.get() == to, styles::SELECTED)
+            .toggled(move || filter.get() == to)
             .on_click(move |_| filter.set(to))
     };
 
@@ -95,7 +96,11 @@ pub fn todo_app() -> impl IntoNode {
         .child(
             div()
                 .class(styles::BAR)
-                .child(text("To do").class(styles::HEADING))
+                .child(
+                    text("To do")
+                        .class(styles::HEADING)
+                        .role(Role::Heading),
+                )
                 .child(
                     button(
                         move || {
@@ -113,6 +118,8 @@ pub fn todo_app() -> impl IntoNode {
         .child(
             div()
                 .class(styles::LIST)
+                .role(Role::List)
+                .label("To do")
                 .child(each(
                     shown,
                     |todo| todo.id,
@@ -131,7 +138,9 @@ pub fn todo_app() -> impl IntoNode {
                         1 => "1 item left".to_owned(),
                         left => format!("{left} items left"),
                     })
-                    .class(styles::COUNT),
+                    .class(styles::COUNT)
+                    // Read out as it changes.
+                    .role(Role::Status),
                 )
                 .child(tab("All", Filter::All))
                 .child(tab("Active", Filter::Active))
@@ -156,20 +165,28 @@ fn row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
     let done = RwSignal::from(done);
     div()
         .class(styles::ROW)
+        .role(Role::ListItem)
         .class_if(move || done.get(), styles::DONE)
         .child(
             div()
                 .class(styles::TICK)
                 .focusable(true)
+                .role(Role::CheckBox)
+                .label(title)
+                .toggled(move || done.get())
                 .child(div().class(styles::MARK))
                 .on_click(move |_| {
                     done.update(|done| *done = !*done)
                 }),
         )
         .child(text(title).class(styles::TITLE))
-        .child(button("Delete", styles::DELETE).on_click(move |_| {
-            todos.update(|all| all.retain(|t| t.id != id));
-        }))
+        .child(
+            button("Delete", styles::DELETE)
+                .label(format!("Delete {title}"))
+                .on_click(move |_| {
+                    todos.update(|all| all.retain(|t| t.id != id));
+                }),
+        )
 }
 
 fn button(label: impl Into<Content>, look: Class) -> Div {

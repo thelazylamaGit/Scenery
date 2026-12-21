@@ -16,6 +16,7 @@ use kurbo::{Point, Rect, Size};
 use ui_events::keyboard::{KeyboardEvent, Modifiers};
 use ui_events::pointer::PointerEvent;
 
+use crate::access::AccessEvent;
 use crate::arena::Arena;
 use crate::flags::Flags;
 use crate::node::{Node, NodeId};
@@ -36,6 +37,10 @@ pub enum Input {
     Drag(DragEvent),
     /// The window gained (`true`) or lost the keyboard.
     WindowFocus(bool),
+    /// Assistive technology asks for something: a click or focus, which
+    /// do as the pointer's and keyboard's would, or what a widget
+    /// [said it can do](crate::Widget::accessibility).
+    Access(accesskit::ActionRequest),
 }
 
 impl From<PointerEvent> for Input {
@@ -173,6 +178,7 @@ pub(crate) enum Payload<'a> {
     Text(&'a TextEvent),
     Drag(&'a DragEvent),
     Focus(FocusEvent),
+    Access(&'a AccessEvent),
 }
 
 type Callback<E> = Box<dyn FnMut(&mut EventCx<'_>, &E)>;

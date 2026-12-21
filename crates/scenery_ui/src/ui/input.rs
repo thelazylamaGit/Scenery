@@ -135,6 +135,9 @@ impl Ui {
                 self.window_focus_input(window, *gained);
                 (None, Reply::default())
             }
+            Input::Access(request) => {
+                self.access_input(window, request)
+            }
         };
         Outcome {
             target,
@@ -154,9 +157,12 @@ impl Ui {
         if !self.contains(id) {
             return false;
         }
+        let role = self.role(id);
         self.handlers[id.slot()]
             .get_or_insert_default()
             .append(handlers);
+        self.mark(id, Flags::ACCESSIBILITY);
+        self.role_changed(id, role);
         true
     }
 
@@ -399,6 +405,7 @@ impl Ui {
                     Payload::Text(e) => widget.text(&mut cx, e),
                     Payload::Drag(e) => widget.drag(&mut cx, e),
                     Payload::Focus(e) => widget.focus(&mut cx, &e),
+                    Payload::Access(e) => widget.access(&mut cx, e),
                     Payload::Click => {}
                 }
             }

@@ -37,6 +37,9 @@ pub(crate) enum Bound {
     Text(Box<dyn Fn() -> Arc<str>>),
     Class(Class, Box<dyn Fn() -> bool>),
     Disabled(Box<dyn Fn() -> bool>),
+    Label(Box<dyn Fn() -> Arc<str>>),
+    Toggled(Box<dyn Fn() -> bool>),
+    Selected(Box<dyn Fn() -> bool>),
 }
 
 impl Bound {
@@ -69,6 +72,9 @@ impl fmt::Debug for Bound {
             Self::Text(_) => "Text",
             Self::Class(..) => "Class",
             Self::Disabled(_) => "Disabled",
+            Self::Label(_) => "Label",
+            Self::Toggled(_) => "Toggled",
+            Self::Selected(_) => "Selected",
         })
     }
 }
@@ -238,6 +244,22 @@ impl Ui {
                 if let Some(disabled) = binding.tracked.run(disabled)
                 {
                     self.set_disabled(id, disabled);
+                }
+            }
+            Bound::Label(label) => {
+                if let Some(label) = binding.tracked.run(label) {
+                    self.set_access(id, |a| a.label(label));
+                }
+            }
+            Bound::Toggled(toggled) => {
+                if let Some(toggled) = binding.tracked.run(toggled) {
+                    self.set_access(id, |a| a.toggled(toggled));
+                }
+            }
+            Bound::Selected(selected) => {
+                if let Some(selected) = binding.tracked.run(selected)
+                {
+                    self.set_access(id, |a| a.selected(selected));
                 }
             }
         }

@@ -18,6 +18,9 @@ reactive = [
 hot-reload = ["dep:notify", "scenery_ui_style/hot-reload"]
 
 [dependencies]
+# Only its words for what nodes are: the adapters that speak to a platform
+# are the host's, behind its `a11y` feature.
+accesskit = { workspace = true }
 # Block and flex layout, driven through its tree traits; see layout.rs.
 cephal = { workspace = true, features = ["block", "flex"] }
 # Interned styles keep their hashes, so the table never rehashes a key.
@@ -39,6 +42,8 @@ send_wrapper = { version = "0.6", optional = true }
 ui-events = { workspace = true }
 
 [dev-dependencies]
+# Reads updates as the platforms' adapters do, and refuses a broken one.
+accesskit_consumer = "0.39"
 # The styling example draws to an image.
 png = "0.18"
 scenery_render_vello_cpu = { workspace = true }

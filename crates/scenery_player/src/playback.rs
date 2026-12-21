@@ -14,13 +14,16 @@ use scenery_render::{
     Sink, StrokePaint,
 };
 use scenery_text::{LayoutCache, LayoutStyle, PreparedText};
+use scenery_ui::accesskit::{self, Action, ActionData, Node};
 use scenery_ui::ui_events::keyboard::{
     Code, KeyState, KeyboardEvent,
 };
 use scenery_ui::ui_events::pointer::{
     PointerButton, PointerButtonEvent, PointerEvent, PointerType,
 };
-use scenery_ui::{EventCx, PaintCx, Widget};
+use scenery_ui::{
+    AccessCx, AccessEvent, EventCx, PaintCx, Role, Widget,
+};
 
 /// What playback does when it reaches the end.
 #[derive(Clone, Copy, Debug, Default)]
@@ -242,6 +245,11 @@ impl PlaybackControls {
     /// How far across the button reaches.
     const BUTTON: f64 = 48.0;
 
+    /// The button and the bar, as assistive technology's requests name
+    /// them.
+    const PLAY: u64 = 0;
+    const TIME: u64 = 1;
+
     /// The key hints shown after the time, when they fit.
     const HINTS: &str =
         "Drag to seek · Space play/pause · Arrows step · Home/End";
@@ -343,6 +351,71 @@ impl Widget for PlaybackControls {
             }
             _ => return,
         }
+        cx.request_paint();
+    }
+
+    fn accessibility(&self, cx: &mut AccessCx<'_>) {
+        let state = self.clock.state();
+        let size = cx.size();
+        cx.node().set_role(Role::Toolbar);
+        cx.node().set_label("Playback");
+
+        let mut play = Node::new(Role::Button);
+        play.set_label(if state.playing { "Pause" } else { "Play" });
+        play.set_bounds(accesskit::Rect::new(
+            0.0,
+            0.0,
+            Self::BUTTON,
+            size.height,
+        ));
+        play.add_action(Action::Click);
+        cx.item(Self::PLAY, play);
+
+        let mut time = Node::new(Role::Slider);
+        time.set_label("Time");
+        let bar = Self::bar(size);
+        time.set_bounds(accesskit::Rect::new(
+            bar.p0.x,
+            bar.p0.y - 6.0,
+            bar.p1.x,
+            bar.p0.y + 6.0,
+        ));
+        let (now, end) =
+            (state.time.as_secs_f64(), state.duration.as_secs_f64());
+        // Once a second, not each frame.
+        let now = if state.playing { now.floor() } else { now };
+        time.set_min_numeric_value(0.0);
+        time.set_max_numeric_value(end);
+        time.set_numeric_value(now);
+        time.set_numeric_value_step(Command::STEP.as_secs_f64());
+        time.set_value(format!("{now:.2} of {end:.2} seconds"));
+        time.add_action(Action::SetValue);
+        time.add_action(Action::Decrement);
+        time.add_action(Action::Increment);
+        cx.item(Self::TIME, time);
+    }
+
+    fn access(&mut self, cx: &mut EventCx<'_>, event: &AccessEvent) {
+        let command = match (event.item, event.action, &event.data) {
+            (Some(Self::PLAY), Action::Click, _) => Command::Toggle,
+            (Some(Self::TIME), Action::Decrement, _) => {
+                Command::Back(Command::STEP)
+            }
+            (Some(Self::TIME), Action::Increment, _) => {
+                Command::Forward(Command::STEP)
+            }
+            (
+                Some(Self::TIME),
+                Action::SetValue,
+                Some(ActionData::NumericValue(to)),
+            ) => {
+                // Below nothing is the start; past counting, the end.
+                let to = Duration::try_from_secs_f64(to.max(0.0));
+                Command::Seek(to.unwrap_or(Duration::MAX))
+            }
+            _ => return,
+        };
+        self.run(command);
         cx.request_paint();
     }
 

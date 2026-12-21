@@ -13,6 +13,7 @@ use scenery_text::FontSystem;
 use scenery_ui_style::Declaration;
 use scenery_ui_style::{Difference, Inherited, Uses};
 
+use crate::access::Access;
 use crate::arena::Arena;
 use crate::element::{
     Base, Child, ChildKind, Element, ElementKind, IntoNode,
@@ -29,6 +30,7 @@ use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
 use crate::widget::Widget;
 
+mod access;
 mod cascade;
 mod focus;
 mod frame;
@@ -90,6 +92,10 @@ pub struct Ui {
     recordings: Vec<Option<Box<DisplayList>>>,
     /// What each node does about events, by slot.
     handlers: Vec<Option<Box<Handlers>>>,
+    /// What each node says of itself to assistive technology, by slot;
+    /// `None` if nothing.
+    access: Vec<Option<Box<Access>>>,
+    access_changes: access::Changes,
     /// What of each node follows signals.
     #[cfg(feature = "reactive")]
     pub(crate) bindings: Bindings,
@@ -132,6 +138,8 @@ struct Window {
     focus: Option<NodeId>,
     /// Where Tab moves on from: what was last focused or pressed.
     navigate_from: Option<NodeId>,
+    /// What assistive technology was told, if any listens.
+    listening: Option<Box<access::Listening>>,
 }
 
 /// Why a change to a [`Ui`]'s trees was refused. A refused change changes
@@ -198,6 +206,8 @@ impl Ui {
             places: Vec::new(),
             recordings: Vec::new(),
             handlers: Vec::new(),
+            access: Vec::new(),
+            access_changes: access::Changes::default(),
             #[cfg(feature = "reactive")]
             bindings: Bindings::default(),
             partial: Vec::new(),
@@ -226,6 +236,7 @@ impl Ui {
             pending: Damage::default(),
             focus: None,
             navigate_from: None,
+            listening: None,
         });
         WindowId(content)
     }
@@ -256,11 +267,13 @@ impl Ui {
             self.places.resize_with(slot + 1, Place::default);
             self.recordings.resize_with(slot + 1, || None);
             self.handlers.resize_with(slot + 1, || None);
+            self.access.resize_with(slot + 1, || None);
         }
         for &class in &classes {
             self.use_class(class);
         }
         self.declared[slot] = Declared::boxed(style, classes);
+        self.access[slot] = None;
         self.inherited[slot] = self.initial.clone();
         self.uses[slot] = Uses::ALL;
         // Until the next frame resolves it.
@@ -315,7 +328,11 @@ impl Ui {
         state.pending.add(Rect::from_origin_size((0.0, 0.0), size));
         let (content, overlay) = (state.content, state.overlay);
         for root in [content, overlay] {
-            self.mark(root, Flags::STYLE | Flags::LAYOUT);
+            // The scale is told to assistive technology by the root.
+            self.mark(
+                root,
+                Flags::STYLE | Flags::LAYOUT | Flags::ACCESSIBILITY,
+            );
             // Every edge snaps to a new grid at a new scale.
             if rescaled {
                 self.mark_subtree(root, Flags::TRANSFORM);
@@ -732,6 +749,7 @@ impl Ui {
                     classes,
                     handlers,
                     flags: state,
+                    access,
                     #[cfg(feature = "reactive")]
                     bindings,
                 },
@@ -757,6 +775,9 @@ impl Ui {
         self.reset_columns(id, style, classes);
         if !handlers.is_empty() {
             self.handlers[id.slot()] = Some(Box::new(handlers));
+        }
+        if !access.is_empty() {
+            self.access[id.slot()] = Some(Box::new(access));
         }
         #[cfg(feature = "reactive")]
         self.bind(id, bindings);
@@ -921,6 +942,10 @@ impl Ui {
         }
         self.mark(parent, CHILDREN_CHANGED);
         self.mark(child, MOVED);
+        // Text in it may be the name of what it is in now.
+        if self.access_changes.wanted {
+            self.mark_subtree(child, Flags::ACCESSIBILITY);
+        }
     }
 
     /// Links a parentless `child` under `parent`, before `before` (one of
