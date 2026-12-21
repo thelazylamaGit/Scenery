@@ -500,3 +500,62 @@ fn moving_to_another_parent_damages_what_is_inside() {
     let damage = h.ui().damage(h.window()).bounds();
     assert_eq!(damage, Some(Rect::new(0.0, 0.0, 10.0, 10.0)));
 }
+
+/// What painting `areas` of the window draws, at one physical pixel per
+/// logical one, and how many surfaces it hands over.
+fn painted_in(h: &Harness, areas: &[Rect]) -> (Vec<Rect>, usize) {
+    let (mut list, mut surfaces) = (DisplayList::new(), 0);
+    let window = h.window();
+    h.ui().paint_areas(window, areas, &mut list, |_, _| {
+        surfaces += 1;
+    });
+    let rects = rects(&list)
+        .into_iter()
+        .map(|(transform, r)| transform.transform_rect_bbox(r))
+        .collect();
+    (rects, surfaces)
+}
+
+#[test]
+fn painting_areas_leaves_out_what_is_between_them() {
+    let mut h = Harness::new();
+    h.mount(row().children(
+        (0..10).map(|_| sized(20.0, 20.0).background(RED)),
+    ));
+    h.mount(surface().width(px(50.0)).height(px(50.0)));
+    h.frame();
+    let at = |x: f64| Rect::new(x, 0.0, x + 20.0, 20.0);
+    let inside = |x: f64| Rect::new(x + 5.0, 5.0, x + 15.0, 15.0);
+    let (rects, surfaces) =
+        painted_in(&h, &[inside(0.0), inside(160.0)]);
+    assert_eq!(rects, [at(0.0), at(160.0)]);
+    assert_eq!(surfaces, 0, "a surface out of them isn't painted");
+    let below = Rect::new(0.0, 30.0, 5.0, 40.0);
+    assert_eq!(painted_in(&h, &[below]), (vec![], 1));
+    assert_eq!(painted_in(&h, &[]), (vec![], 0));
+}
+
+#[test]
+fn what_draws_past_a_box_out_of_view_is_painted() {
+    let mut h = Harness::new();
+    h.resize(Size::new(100.0, 100.0));
+    // Out of the window, but for the child that overflows it.
+    h.mount(
+        sized(20.0, 20.0)
+            .absolute()
+            .left(px(-30.0))
+            .background(RED)
+            .child(sized(50.0, 10.0).background(RED)),
+    );
+    // Out of the window with all in it.
+    h.mount(
+        sized(20.0, 20.0)
+            .absolute()
+            .top(px(150.0))
+            .child(sized(10.0, 10.0).background(RED)),
+    );
+    h.frame();
+    let child = Rect::new(-30.0, 0.0, 20.0, 10.0);
+    let whole = Rect::new(0.0, 0.0, 100.0, 100.0);
+    assert_eq!(painted_in(&h, &[whole]).0, [child]);
+}

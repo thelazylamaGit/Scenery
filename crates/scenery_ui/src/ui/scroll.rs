@@ -105,7 +105,7 @@ impl Ui {
 mod tests {
     use kurbo::{Point, Size};
     use peniko::Color;
-    use scenery_render_vello_cpu::Renderer;
+    use scenery_render_vello_cpu::{Area, Renderer};
 
     use super::*;
     use crate::harness::Harness;
@@ -163,18 +163,65 @@ mod tests {
         }
     }
 
-    /// The whole window, drawn from nothing.
+    /// The whole window drawn from nothing, with nothing left out.
     fn drawn(
         ui: &Ui,
         window: WindowId,
         renderer: &mut Renderer,
     ) -> Vec<[u8; 4]> {
         renderer.reset();
-        ui.paint(window, renderer, |_, _| {});
+        let all = Rect::ZERO.inflate(1e6, 1e6);
+        ui.paint_within(window, all, &[all], renderer, |_, _| {});
         let pixels = usize::from(SIZE.0) * usize::from(SIZE.1);
         let mut rgba = vec![[0; 4]; pixels];
         renderer.render(Color::WHITE, rgba.as_flattened_mut());
         rgba
+    }
+
+    /// Draws the last frame's damage alone into `kept`, which holds the
+    /// frame before.
+    fn redraw(
+        ui: &Ui,
+        window: WindowId,
+        renderer: &mut Renderer,
+        kept: &mut [[u8; 4]],
+    ) {
+        let (_, scale) = ui.viewport(window);
+        let (w, h) = (f64::from(SIZE.0), f64::from(SIZE.1));
+        let all = Rect::new(0.0, 0.0, w, h);
+        let areas: Vec<_> = ui
+            .damage(window)
+            .rects()
+            .iter()
+            .map(|r| r.scale_from_origin(scale).expand())
+            .map(|r| r.intersect(all))
+            .collect();
+        renderer.reset();
+        ui.paint_areas(window, &areas, renderer, |_, _| {});
+        for area in areas {
+            let (x, y) = (area.x0 as u16, area.y0 as u16);
+            let (width, height) =
+                (area.width() as u16, area.height() as u16);
+            let area = Area {
+                x,
+                y,
+                width,
+                height,
+            };
+            let row = usize::from(width);
+            let mut rgba = vec![[0; 4]; row * usize::from(height)];
+            renderer.render_area(
+                Color::WHITE,
+                area,
+                rgba.as_flattened_mut(),
+            );
+            for (at, from) in rgba.chunks_exact(row).enumerate() {
+                let start = (usize::from(y) + at)
+                    * usize::from(SIZE.0)
+                    + usize::from(x);
+                kept[start..start + row].copy_from_slice(from);
+            }
+        }
     }
 
     /// Whether two colours look the same: a blurred shadow fades out a
@@ -215,10 +262,10 @@ mod tests {
         }
     }
 
-    /// Drawing only what each frame damages leaves the window as drawing
-    /// all of it does, whatever scrolls, moves or goes.
+    /// Painting and drawing only what each frame damages leaves the
+    /// window as doing all of it does, whatever scrolls, moves or goes.
     #[test]
-    fn damage_covers_every_changed_pixel() {
+    fn redrawing_the_damage_is_redrawing_everything() {
         for scale in [1.0, 1.5] {
             let mut next = random(0x9E37_79B9_7F4A_7C15);
             let mut ui = Ui::new();
@@ -234,21 +281,11 @@ mod tests {
                 }
                 ui.frame();
                 let now = drawn(&ui, window, &mut renderer);
-                let stride = usize::from(SIZE.0);
-                for rect in ui.damage(window).rects() {
-                    let area = rect.scale_from_origin(scale).expand();
-                    for y in area.y0 as usize..area.y1 as usize {
-                        for x in area.x0 as usize..area.x1 as usize {
-                            let at = y * stride + x;
-                            if x < stride && at < kept.len() {
-                                kept[at] = now[at];
-                            }
-                        }
-                    }
-                }
+                redraw(&ui, window, &mut renderer, &mut kept);
                 if let Some(at) = (0..now.len())
                     .find(|&at| !same(kept[at], now[at]))
                 {
+                    let stride = usize::from(SIZE.0);
                     let (x, y) = (at % stride, at / stride);
                     panic!(
                         "frame {frame} at {scale}: {x}, {y} is {:?}, \

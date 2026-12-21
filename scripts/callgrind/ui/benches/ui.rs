@@ -332,6 +332,38 @@ fn paint(
     black_box((editor, list))
 }
 
+/// 1,000 rows in a window that shows about 40 of them.
+fn painted_long() -> (Editor, DisplayList) {
+    let mut ui = Ui::new();
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
+    let root = ui.content(window);
+    let list =
+        ui.mount(root, div().children((0..1_000).map(row))).unwrap();
+    ui.frame();
+    let mut list_of = DisplayList::new();
+    ui.paint(window, &mut list_of, |_, _| {});
+    list_of.clear();
+    let editor = Editor {
+        ui: Box::new(ui),
+        window,
+        screen: list,
+        value: list,
+        swatch: list,
+    };
+    (editor, list_of)
+}
+
+// Assembling a window most of whose nodes are out of view.
+#[library_benchmark]
+#[bench::rows(setup = painted_long)]
+fn paint_long(
+    (editor, mut list): (Editor, DisplayList),
+) -> (Editor, DisplayList) {
+    editor.ui.paint(editor.window, &mut list, |_, _| {});
+    black_box((editor, list))
+}
+
 /// The middle of `id`.
 fn middle(editor: &Editor, id: NodeId) -> Point {
     editor.ui.rect(id).unwrap().center()
@@ -449,7 +481,7 @@ library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame,
-        signal_frame, list_frame, resize_frame, paint, hit_editor, hit_wide,
-        pointer_move
+        signal_frame, list_frame, resize_frame, paint, paint_long,
+        hit_editor, hit_wide, pointer_move
 );
 main!(library_benchmark_groups = ui);

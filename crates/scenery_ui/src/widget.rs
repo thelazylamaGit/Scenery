@@ -49,6 +49,9 @@ pub trait Widget: Any {
     /// first shown, when its size changes, and when it asks to be painted
     /// again; the recording is kept and replayed in between. Its box's
     /// background and border are painted before it.
+    ///
+    /// Keep to the box: when the recording changes only the box is drawn
+    /// again, and while the box is out of view none of it is.
     fn paint(
         &mut self,
         cx: &mut PaintCx<'_>,

@@ -61,6 +61,10 @@ pub(crate) struct Place {
     /// What covers everywhere it, or anything in it, can be under the
     /// pointer, in its space: its box and theirs.
     pub(crate) hit: Rect,
+    /// What covers everywhere it, or anything in it, draws, in its space.
+    /// It may be larger: it grows at once, and shrinks only when the
+    /// node is placed again.
+    pub(crate) drawn: Rect,
     pub(crate) reach: Reach,
     /// Whether it draws anything: changes to a node that doesn't damage
     /// nothing.
@@ -83,6 +87,7 @@ impl Default for Place {
             rect: Rect::ZERO,
             ink: Rect::ZERO,
             hit: EMPTY,
+            drawn: EMPTY,
             reach: Reach::default(),
             draws: false,
             scrolls: false,
@@ -101,6 +106,15 @@ impl Place {
             EMPTY
         } else {
             self.rect
+        }
+    }
+
+    /// What it alone adds to where its parent may draw.
+    pub(crate) fn own_drawn(&self) -> Rect {
+        if self.reach.hidden {
+            EMPTY
+        } else {
+            self.area()
         }
     }
 

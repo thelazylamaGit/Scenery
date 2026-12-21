@@ -1170,12 +1170,18 @@ First, what makes scrolling cheap (decided 2026-12-22), in this order:
   `position: fixed` in a scrolled node moves with it, where CSS keeps it
   still, and assistive technology is told every scrolled node's place, not
   only the container's (AccessKit takes a transform).
-- [ ] 2. **Culling:** `Ui::paint` is given the area to draw and leaves out
-  the nodes outside it, by what they draw rather than by their boxes;
-  then whole branches, if walking them still shows. It takes several
-  areas, as damage is several, and keeps nothing between frames. Inside
-  them the picture is the same as painting everything, which tests check:
-  partial redraw and moving pixels both rest on that.
+- [x] 2. **Culling** (done 2026-12-22): `Ui::paint_areas` is given the
+  areas to draw, several as damage is several, and leaves out the nodes
+  outside them, by what they draw rather than by their boxes; `Ui::paint`
+  gives it the window. It keeps nothing between frames. Inside the areas
+  the picture is the same as painting everything, which a test checks
+  pixel for pixel over random trees: partial redraw and moving pixels both
+  rest on that. Whole branches are left out by the bounds of what is drawn
+  in them, kept beside the hit bounds. They may be too large, never too
+  small: they grow at once and shrink when a node is placed again. By
+  callgrind, painting 1,000 rows of which 40 show takes 193k instructions
+  rather than 2.16M (1.27M without the branches' bounds), and the bench's
+  window 101k rather than 215k; list changes take 3–5% more.
 - [ ] 3. **The area chosen before painting:** the presenter says what must
   be drawn (the damage, or more if the window's buffer is older), so
   `vello_cpu` prepares only that too, and an unchanged surface beside a

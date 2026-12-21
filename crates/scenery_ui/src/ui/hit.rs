@@ -3,7 +3,8 @@
 //! Each node has hit bounds: its border box and its descendants', so a
 //! subtree whose bounds miss a point is skipped whole. Compose keeps them
 //! exact, touching only the nodes that moved and the ancestors their
-//! bounds reach.
+//! bounds reach. Beside them it keeps bounds of all a subtree draws, for
+//! painting to skip it by, which needn't be exact.
 
 use kurbo::{Point, Rect};
 use scenery_render::RoundedBox;
@@ -11,7 +12,7 @@ use scenery_render::RoundedBox;
 use super::Ui;
 use super::frame::Work;
 use crate::node::{Kind, NodeId};
-use crate::paint::{Reach, clip_box};
+use crate::paint::{Place, Reach, clip_box};
 
 /// Bounds holding nothing: the identity of [`merge`].
 pub(crate) const EMPTY: Rect = Rect::new(
@@ -167,14 +168,41 @@ impl Ui {
     /// first, from the bottom up.
     pub(super) fn bound_placed(&mut self, placed: &[NodeId]) {
         for &id in placed.iter().skip(1).rev() {
-            let hit = self.places[id.slot()].hit;
+            let Place { hit, drawn, .. } = self.places[id.slot()];
             let parent = self
                 .parent(id)
                 .expect("a node below another has a parent");
             let parent = &mut self.places[parent.slot()];
             if !parent.reach.bounds_itself() {
                 parent.hit = merge(parent.hit, hit);
+                parent.drawn = merge(parent.drawn, drawn);
             }
+        }
+    }
+
+    /// Has `id`'s bounds of what is drawn in it cover `area`, and its
+    /// ancestors' too.
+    pub(super) fn draws_in(&mut self, id: NodeId, area: Rect) {
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let place = &mut self.places[id.slot()];
+            let grown = merge(place.drawn, area);
+            if grown == place.drawn {
+                return;
+            }
+            place.drawn = grown;
+            at = self.parent(id).filter(|parent| {
+                !self.places[parent.slot()].reach.bounds_itself()
+            });
+        }
+    }
+
+    /// Has the parent of `id`, just placed, cover what is drawn in it.
+    pub(super) fn report_drawn(&mut self, id: NodeId) {
+        if let Some(parent) = self.parent(id)
+            && !self.places[parent.slot()].reach.bounds_itself()
+        {
+            self.draws_in(parent, self.places[id.slot()].drawn);
         }
     }
 
@@ -269,10 +297,14 @@ mod tests {
     fn expected(ui: &Ui, id: NodeId) -> Rect {
         let place = &ui.places[id.slot()];
         let mut bounds = place.own_hit();
+        let covers = |area| merge(place.drawn, area) == place.drawn;
+        assert!(covers(place.own_drawn()), "{id:?}");
         for child in ui.children(id) {
-            let child = expected(ui, child);
+            let hit = expected(ui, child);
             if !place.reach.bounds_itself() {
-                bounds = merge(bounds, child);
+                bounds = merge(bounds, hit);
+                let drawn = ui.places[child.slot()].drawn;
+                assert!(covers(drawn), "{child:?} in {id:?}");
             }
         }
         assert_eq!(place.hit, bounds, "{id:?}");

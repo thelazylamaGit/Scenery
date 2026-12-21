@@ -25,8 +25,32 @@ struct Painting<'a, S> {
     scale: f64,
     /// From the space being painted in to the window.
     shift: Vec2,
+    /// Where what is being painted isn't cut off, in the window's logical
+    /// pixels: the bounds of the clips it is in.
+    clip: Rect,
+    /// What is asked for, in physical pixels.
+    areas: &'a [Rect],
     sink: &'a mut S,
     surface: &'a mut dyn FnMut(SurfaceSlot, &mut S),
+}
+
+impl<S> Painting<'_, S> {
+    /// How far past its bounds something may draw, in physical pixels:
+    /// to a whole pixel, and one more that a renderer smooths its edge
+    /// over.
+    const MARGIN: f64 = 2.0;
+
+    /// Whether what draws in `area`, in the window's logical pixels,
+    /// draws where it is asked for.
+    fn wants(&self, area: Rect) -> bool {
+        let margin = Self::MARGIN / self.scale;
+        let shown = area.inflate(margin, margin).intersect(self.clip);
+        if shown.is_zero_area() {
+            return false;
+        }
+        let shown = shown.scale_from_origin(self.scale);
+        self.areas.iter().any(|area| area.overlaps(shown))
+    }
 }
 
 /// The passes' working lists, kept for their allocations.
@@ -251,6 +275,7 @@ impl Ui {
             }
             self.bound_placed(&work.placed);
             self.report_bounds(top, before, work);
+            self.report_drawn(top);
         }
         let mut changed = !compose.is_empty();
         compose.clear();
@@ -272,6 +297,14 @@ impl Ui {
             {
                 self.scroll_settled(id, restyled);
                 changed = true;
+            }
+            if restyled {
+                // What it clipped or hid may draw past it now.
+                self.draws_in(id, self.places[slot].own_drawn());
+                let children: Vec<_> = self.children(id).collect();
+                for child in children {
+                    self.report_drawn(child);
+                }
             }
             if restyled || flags.contains(Flags::LAYOUT) {
                 self.list_bounds(id, work);
@@ -376,6 +409,7 @@ impl Ui {
         place.composed = self.pass;
         place.reach = reach;
         place.hit = place.own_hit();
+        place.drawn = place.own_drawn();
         let (scrolls, area) = (place.scrolls, place.area());
         if changed && place.shows() {
             self.damage_in(space, area);
@@ -498,8 +532,10 @@ impl Ui {
             place.ink = ink;
             place.draws = draws;
             place.recorded = self.pass;
-            if whole && place.shows() {
-                let area = place.area();
+            let (area, shows) = (place.own_drawn(), place.shows());
+            self.draws_in(id, area);
+            if whole && shows {
+                let area = self.places[slot].area();
                 self.damage_in(space, area);
             }
         }
@@ -541,7 +577,8 @@ impl Ui {
 
     /// Paints `window` into `sink`, as the last [`frame`](Self::frame)
     /// left it: its content, then its overlay, each node's recording
-    /// replayed at its place, in physical pixels.
+    /// replayed at its place, in physical pixels. Leaves out what is
+    /// wholly out of view; [`paint_areas`](Self::paint_areas) paints less.
     ///
     /// Each surface node is handed to `surface` with its place, inside a clip
     /// to its box, for the host to paint it with: wrap `sink` in a
@@ -556,6 +593,46 @@ impl Ui {
         &self,
         window: super::WindowId,
         sink: &mut S,
+        surface: impl FnMut(SurfaceSlot, &mut S),
+    ) {
+        let state = self.window(window);
+        let size = state.size.to_rect();
+        let all = [size.scale_from_origin(state.scale)];
+        self.paint_within(window, size, &all, sink, surface);
+    }
+
+    /// Paints what [`paint`](Self::paint) does of `areas` of `window`, in
+    /// physical pixels, leaving out what draws nothing there. Drawn over
+    /// the same background, the pixels in them are the same; those
+    /// outside may not be, so keep to the areas what is drawn. Surfaces
+    /// that aren't in them aren't handed to `surface`.
+    ///
+    /// Give it the window's [`damage`](Self::damage), scaled and rounded
+    /// out to whole pixels, to redo only what changed in pixels that hold
+    /// the last frame.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    pub fn paint_areas<S: Sink>(
+        &self,
+        window: super::WindowId,
+        areas: &[Rect],
+        sink: &mut S,
+        surface: impl FnMut(SurfaceSlot, &mut S),
+    ) {
+        let size = self.window(window).size.to_rect();
+        self.paint_within(window, size, areas, sink, surface);
+    }
+
+    /// Paints what draws in `clip`, in logical pixels, and in `areas`, in
+    /// physical ones.
+    pub(super) fn paint_within<S: Sink>(
+        &self,
+        window: super::WindowId,
+        clip: Rect,
+        areas: &[Rect],
+        sink: &mut S,
         mut surface: impl FnMut(SurfaceSlot, &mut S),
     ) {
         let state = self.window(window);
@@ -563,6 +640,8 @@ impl Ui {
             window: state.size.to_rect(),
             scale: state.scale,
             shift: Vec2::ZERO,
+            clip,
+            areas,
             sink,
             surface: &mut surface,
         };
@@ -579,6 +658,9 @@ impl Ui {
         to: &mut Painting<'_, S>,
     ) -> bool {
         let slot = id.slot();
+        if !to.wants(self.places[slot].drawn + to.shift) {
+            return false;
+        }
         let style = self.store.get(self.styles[slot]);
         if style.display == Display::None || style.opacity <= 0.0 {
             return false;
@@ -639,15 +721,19 @@ impl Ui {
         let slot = id.slot();
         let place: &Place = &self.places[slot];
         let rect = place.rect + to.shift;
+        let node =
+            self.nodes.get(id.0).expect("linked nodes are live");
+        // With nothing in it, it was looked at as a whole.
+        let leaf = node.first_child.is_none();
         if let Some(recording) = &self.recordings[slot]
             && !recording.is_empty()
+            && (leaf || to.wants(place.area() + to.shift))
         {
             replay_at(recording, rect, to.scale, to.sink);
         }
-        let node =
-            self.nodes.get(id.0).expect("linked nodes are live");
         if let Kind::Surface = node.kind
             && place.draws
+            && to.wants(rect)
         {
             // It changes every frame, and what is around it rarely.
             to.sink.section();
@@ -663,14 +749,18 @@ impl Ui {
             to.sink.pop_clip();
             to.sink.section();
         }
-        if node.first_child.is_none() {
+        if leaf {
             return;
         }
-        let clip = style.overflow.clips();
-        if clip {
+        let clips = style.overflow.clips();
+        let (clip, shift) = (to.clip, to.shift);
+        if clips {
+            if !to.wants(rect) {
+                return;
+            }
             push_clip(style, rect, to.scale, to.sink);
+            to.clip = clip.intersect(rect);
         }
-        let shift = to.shift;
         if place.scrolls {
             to.shift += self.shift_within(id);
         }
@@ -690,8 +780,8 @@ impl Ui {
                 }
             }
         }
-        to.shift = shift;
-        if clip {
+        (to.clip, to.shift) = (clip, shift);
+        if clips {
             to.sink.pop_clip();
         }
     }
@@ -713,7 +803,7 @@ impl Ui {
                 // Laid out with no size, as what is in a hidden node is,
                 // it draws nothing.
                 let place = &self.places[slot];
-                if place.draws {
+                if place.draws && to.wants(place.area() + to.shift) {
                     let style = self.store.get(self.styles[slot]);
                     let rect = place.rect + to.shift;
                     paint_outline(style, rect, to.scale, to.sink);
