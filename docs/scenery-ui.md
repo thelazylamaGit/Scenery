@@ -711,6 +711,12 @@ rectangles from the UI, and a plan that leaves out items outside an
 area). It adds a whole-window copy per frame, so it pays only for small
 changes; measured before it is built.
 
+**Which backends** (decided 2026-12-22): `wgpu` is the GPU renderer meant
+for UI and `vello_cpu` the CPU one, so only those two need partial redraw.
+`vello` and `vello_gpu` on their own are for scenes, and keep drawing whole
+frames. The `wgpu` backend draws text and paths with `vello_gpu`, so those
+must be kept inside the damage too.
+
 zgui's wgpu renderer is the reference
 (`crates/zgui-render-wgpu/src/frame/` in the zgui fork: `damage.rs`,
 `present.rs`, `target/acquire.rs`). What it settled, to keep:
