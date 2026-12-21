@@ -13,9 +13,9 @@ By priority, highest first:
 | # | Issue | Platforms | Plan |
 |---|---|---|---|
 | 1 | [CPU backend: content jumps while dragging the left edge](#1-cpu-backend-content-jumps-while-dragging-the-left-edge) | Windows | Fix ourselves, after a real-drag test |
-| 2 | [Flicker when dragged between monitors of different scale](#2-flicker-when-dragged-between-monitors-of-different-scale) | Windows | Patch winit 0.30 now, or wait for 0.31 |
+| 2 | [Flicker when dragged between monitors of different scale](#2-flicker-when-dragged-between-monitors-of-different-scale) | Windows | Waiting for winit 0.31 |
 | 3 | [Vulkan: black bars while resizing](#3-vulkan-black-bars-while-resizing) | Windows (Vulkan) | Patch wgpu-hal 30 now, or wait for Vello on wgpu 31 |
-| 4 | [vello_cpu writes RGBA, the window wants BGRA](#4-vello_cpu-writes-rgba-the-window-wants-bgra) | All (CPU backend) | Upstream a pixel format option to Vello |
+| 4 | [vello_cpu writes RGBA, the window wants BGRA](#4-vello_cpu-writes-rgba-the-window-wants-bgra) | All (CPU backend) | Pixel format option submitted to Vello |
 | 5 | [Shaders compiled at every launch](#5-shaders-compiled-at-every-launch) | DX12 most, Metal | Precompile at build time; later |
 | 6 | [Vello's own shaders can't be precompiled](#6-vellos-own-shaders-cant-be-precompiled) | As 5 | Change to Vello, after 5 |
 
@@ -121,7 +121,8 @@ Windows suggests, and the two fight (winit #4041, #4600).
   0.3 and `accesskit_winit` 0.34 support only winit 0.30, so moving to 0.31
   waits on them too.
 
-Recommended: patch now and move to 0.31 once it and those two crates are out.
+Decided (2026-12-22): wait, and move to 0.31 once it and those two crates
+are out.
 
 ## 3. Vulkan: black bars while resizing
 
@@ -192,13 +193,12 @@ costs about 0.01 ms whatever its size (one pixel: 0.008 ms at 630×840,
 
 **Fixes.**
 
-- **Upstream:** Vello issue #2010 asks for a `PixelFormat::Bgra8` option. It
-  is open with no PR. `RasterizerSettings` already has a `pixel_format`
-  field, a `PixelFormat` enum whose only variant is `Rgba8`, so the option
-  has a place waiting. vello_cpu turns its internal colour into bytes in
+- **Upstream:** Vello issue #2010 asks for a `PixelFormat::Bgra8` option,
+  and our PR for it is submitted (2026-12-22). `RasterizerSettings`
+  already has a `pixel_format` field, a `PixelFormat` enum whose only
+  variant is `Rgba8`, so the option has a place waiting. vello_cpu turns its internal colour into bytes in
   one final pack step, so writing BGRA there should cost nothing extra.
-  This is a good first upstream change: small, wanted, and nothing else
-  waits on it.
+  Nothing else waits on it.
 - **Ours, done:** draw and convert only what changed, which the table
   measures as "Fill only what changed": see
   [scenery-ui.md](scenery-ui.md#paint-and-the-player).
