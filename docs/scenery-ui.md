@@ -1191,7 +1191,7 @@ First, what makes scrolling cheap (decided 2026-12-22), in this order:
   where partial redraw on `wgpu` would start. A movie's background is
   known only once it is painted: when it changes, everything is painted
   again, and the next frame asks for everything at once. In the to-do
-  app's window (420×560, release), moving the pointer and keyboard focus
+  app's window (630×840, release), moving the pointer and keyboard focus
   takes a median 0.11 ms a frame to paint and draw, rather than 0.31, and
   50 such frames matched whole ones pixel for pixel.
 - [ ] 4. **[Atlas text](render.md#text-methods-planned-2026-12-19)** on the
