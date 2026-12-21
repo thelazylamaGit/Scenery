@@ -6,8 +6,9 @@ tests, and machines without compute shaders.
 
 A `Renderer` is a `Sink`: paint a frame into it, then `render` it over a
 background into a premultiplied RGBA8 buffer (`width × height × 4` bytes).
-`reset` starts the next frame; the renderer keeps its buffers and glyph
-caches. Rectangles, circles and segments are built into one reused path at
+`render_area` draws one `Area` of it instead, into a buffer that size, for
+redrawing only what changed. `reset` starts the next frame; the renderer
+keeps its buffers and glyph caches. Rectangles, circles and segments are built into one reused path at
 Vello's 0.1 tolerance, sharp rectangles take `vello_cpu`'s rectangle fast
 path, and glyph hinting is off to match Vello: it draws through
 [`scenery_render_vello_common`](../scenery_render_vello_common/README.md)'s

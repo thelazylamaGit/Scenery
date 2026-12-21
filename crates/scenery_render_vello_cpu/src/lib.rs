@@ -53,6 +53,19 @@ pub struct Renderer {
     canvas: Canvas<Cpu>,
 }
 
+/// A rectangle of whole pixels in a frame, from its top-left corner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Area {
+    /// Its left edge, in pixels from the frame's.
+    pub x: u16,
+    /// Its top edge, in pixels from the frame's.
+    pub y: u16,
+    /// Its width in pixels.
+    pub width: u16,
+    /// Its height in pixels.
+    pub height: u16,
+}
+
 /// `vello_cpu`'s render context and the glyph caches its glyph runs use.
 #[derive(Debug)]
 struct Cpu {
@@ -108,21 +121,55 @@ impl Renderer {
     ///
     /// If `rgba` isn't exactly `width × height × 4` bytes long.
     pub fn render(&mut self, background: Color, rgba: &mut [u8]) {
-        let (width, height) = (self.width(), self.height());
+        let whole = Area {
+            x: 0,
+            y: 0,
+            width: self.width(),
+            height: self.height(),
+        };
+        self.render_area(background, whole, rgba);
+    }
+
+    /// Draws only `area` of the painted frame over `background` into
+    /// `rgba`, as [`render`](Self::render) does the whole frame: the
+    /// pixels are the same as that part of a whole frame. `rgba` holds
+    /// the area alone, `area.width × area.height × 4` bytes. A part of
+    /// `area` outside the frame is left as `background`.
+    ///
+    /// Each call goes over the frame's drawing again, so several small
+    /// areas cost about as much as one each.
+    ///
+    /// # Panics
+    ///
+    /// If `rgba` isn't exactly `area.width × area.height × 4` bytes long.
+    pub fn render_area(
+        &mut self,
+        background: Color,
+        area: Area,
+        rgba: &mut [u8],
+    ) {
+        let Area {
+            x,
+            y,
+            width,
+            height,
+        } = area;
         let len = rgba.len();
         let target = PixmapMut::new(width, height, rgba).unwrap_or_else(|| {
             panic!(
-                "a {width}×{height} frame needs {} bytes, got {len}",
+                "a {width}×{height} area needs {} bytes, got {len}",
                 usize::from(width) * usize::from(height) * 4
             )
         });
         let Cpu { context, resources } = self.canvas.context_mut();
+        // Needed once a frame with worker threads, and then does nothing.
         context.flush();
         context.render_with(
             target,
             resources,
             RasterizerSettings {
                 target_init: TargetInit::Clear(background),
+                offset: (-i32::from(x), -i32::from(y)),
                 ..RasterizerSettings::default()
             },
         );
@@ -580,6 +627,54 @@ mod tests {
                 .chunks(4)
                 .all(|p| p == [0, 0, 0, 255])
         );
+    }
+
+    #[test]
+    fn an_area_is_drawn_as_that_part_of_the_whole_frame() {
+        let font = FontData::new(Blob::new(Arc::new([0u8; 4])), 0);
+        let mut renderer = Renderer::new(64, 48);
+        frame(&mut renderer, &font, Glyphs::Without);
+        let [r, g, b, _] = BACKGROUND;
+        let background = Color::from_rgb8(r, g, b);
+        let mut whole = vec![0; 64 * 48 * 4];
+        renderer.render(background, &mut whole);
+
+        // Across the shapes' anti-aliased edges, and off the frame's right
+        // edge.
+        for area in [
+            Area {
+                x: 29,
+                y: 17,
+                width: 23,
+                height: 19,
+            },
+            Area {
+                x: 50,
+                y: 40,
+                width: 20,
+                height: 8,
+            },
+        ] {
+            let mut part = vec![
+                0;
+                usize::from(area.width)
+                    * usize::from(area.height)
+                    * 4
+            ];
+            renderer.render_area(background, area, &mut part);
+            for y in 0..area.height {
+                for x in 0..area.width {
+                    let got = pixel(&part, area.width, x, y);
+                    let (fx, fy) = (area.x + x, area.y + y);
+                    let want = if fx < 64 {
+                        pixel(&whole, 64, fx, fy)
+                    } else {
+                        BACKGROUND
+                    };
+                    assert_eq!(got, want, "{area:?} at ({x}, {y})");
+                }
+            }
+        }
     }
 
     /// The centre of the ink in `pixels`, by coverage over `BACKGROUND`.
