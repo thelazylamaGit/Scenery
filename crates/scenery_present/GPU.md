@@ -174,8 +174,11 @@ shader translated ahead of time, which skips the slower steps at launch:
   falls back to FXC here only because there's no statically linked DXC and
   no `dxcompiler.dll` on the PATH. Either enabling wgpu's `static-dxc`
   feature or shipping `dxcompiler.dll` next to the executable would switch
-  it. `WGPU_DX12_COMPILER=dxc` forces it. This hasn't been tried or
-  measured, and `static-dxc` makes the build and the binary larger.
+  it. `WGPU_DX12_COMPILER=dxc` forces it. `static-dxc` makes the build and
+  the binary larger. Measured on the to-do app in December 2026, DXC cut
+  DX12's startup from ~755 to ~510 ms (Vulkan: ~410 ms); see
+  [platform-issues.md](../../docs/platform-issues.md#5-shaders-compiled-at-every-launch),
+  which also covers how Rune precompiles.
 - **Warming the cache ahead:** a first launch could build the pipelines
   before the window opens, or an installer could run the player once
   headless. Either fills the pipeline cache for that machine.
