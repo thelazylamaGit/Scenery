@@ -433,7 +433,7 @@ impl Ui {
             ScrollPhase::Discrete => {
                 let gesture = std::mem::take(&mut self.input.gesture);
                 self.end_gesture(gesture, false);
-                self.scroll_chain(from, step, true);
+                self.scroll_chain(from, step, self.wheel_glides);
             }
             ScrollPhase::Started => {
                 let gesture = std::mem::take(&mut self.input.gesture);
@@ -707,6 +707,13 @@ impl Ui {
     /// as scrolls ([`ScrollPhase::Momentum`]).
     pub fn set_coasting(&mut self, coasts: bool) {
         self.coasts = coasts;
+    }
+
+    /// Sets whether a wheel's notch glides to where it scrolls, as
+    /// browsers do, or jumps there at once, as terminals and code editors
+    /// do; on by default. Keys and the scrollbar glide either way.
+    pub fn set_wheel_glides(&mut self, glides: bool) {
+        self.wheel_glides = glides;
     }
 
     /// Lets what is in `id` coast on from `speed`, on each axis a person
@@ -1412,6 +1419,30 @@ mod tests {
         h.wait(super::super::motion::GLIDE);
         assert!((offset(&h, list).y - 2.0 * by).abs() < 1e-9);
         assert_eq!(h.ui().next_frame(), None, "it has stopped");
+    }
+
+    #[test]
+    fn a_notch_can_jump_instead() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        h.ui_mut().set_wheel_glides(false);
+        let by = notch(&h, list);
+        h.move_to((20.0, 40.0));
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        assert!((offset(&h, list).y - by).abs() < 1e-9);
+        assert_eq!(h.ui().next_frame(), None, "nothing moves on");
+        // Caught mid-glide, it goes on from what shows.
+        h.ui_mut().set_wheel_glides(true);
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        h.wait(Duration::from_millis(16));
+        let shown = offset(&h, list).y;
+        h.ui_mut().set_wheel_glides(false);
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        assert!((offset(&h, list).y - (shown + by)).abs() < 1e-9);
+        assert_eq!(h.ui().next_frame(), None);
     }
 
     #[test]

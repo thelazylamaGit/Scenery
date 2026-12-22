@@ -131,6 +131,8 @@ pub struct Ui {
     coasts: bool,
     /// Whether a touchpad's gesture pulls past the ends.
     overscrolls: bool,
+    /// Whether a wheel's notch glides, rather than jumps.
+    wheel_glides: bool,
     /// The containers whose content shows past its ends.
     edges: Vec<scroll::Edge>,
 }
@@ -243,6 +245,7 @@ impl Ui {
             motions: motion::Motions::default(),
             coasts: true,
             overscrolls: false,
+            wheel_glides: true,
             edges: Vec::new(),
         }
     }

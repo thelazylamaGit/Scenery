@@ -1551,6 +1551,16 @@ and measured on its own:
    `objc2-app-kit`, the versions already in the lock) are compiled only
    for macOS; clippy checks it for `aarch64-apple-darwin`, and it has yet
    to run on a Mac. Measured by callgrind: no change (a notch 3 instructions more).
+6. *A notch that jumps* (done 2026-12-23): `Ui::set_wheel_glides(false)`
+   makes a wheel's notch jump to where it scrolls, as terminals and code
+   editors do (VS Code's `editor.smoothScrolling` is off by default),
+   rather than glide; keys and the scrollbar glide either way. A glide
+   it catches goes on from what shows. Overscroll and momentum stay
+   macOS's: as winit is read, Windows sends a precision touchpad as
+   fractional wheel lines with no phases (unconfirmed on hardware), so
+   there a touchpad glides or jumps as a notch does. Turning overscroll
+   on without phases would also need a gesture to time out on the
+   frame clock, not only at the next scroll.
 
 **Left room for:**
 
