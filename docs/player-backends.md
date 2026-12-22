@@ -44,6 +44,22 @@ run time would mean building backends a program doesn't use. Comparing
 backends without a rebuild can come back as its own opt-in if it proves
 worth it.
 
+**Later (noted 2026-12-23), nothing built yet.** Three uses of the CPU
+backend, each its own decision:
+
+- *CPU builds on purpose*, already possible with the `vello_cpu` feature
+  alone: no wgpu in the binary, for machines or uses with no GPU.
+- *Falling back to it* when no GPU device opens, if `vello_cpu` is built
+  in. A no-device error fails the window today. Small to wire up. Whether
+  default builds include `vello_cpu` for it depends on its binary size,
+  measured before deciding, since the player is meant to stay light. Few
+  machines have no GPU at all: Windows has WARP behind DX12, Linux usually
+  has Mesa's llvmpipe or lavapipe, and every current Mac has Metal. What's
+  left is virtual machines, remote desktops and broken drivers.
+- *An editor setting* to switch between the CPU and GPU at run time, with
+  both built in: the presenter is made again with the other `Backend`.
+  It fits the editor, which is large anyway, better than the player.
+
 One `Backend` per `scenery_render` backend:
 
 | `Backend` | Painted into | Drawn by | Presented by |
