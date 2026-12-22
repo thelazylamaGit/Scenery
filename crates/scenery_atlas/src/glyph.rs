@@ -77,15 +77,26 @@ pub struct Snapped {
 /// Snaps a glyph's origin at `(x, y)` physical pixels: `x` to the nearest
 /// quarter, `y` to the nearest whole pixel. Moving text by whole pixels,
 /// as scrolling does, then needs no new glyph images.
+/// Halves round up.
 #[must_use]
 pub fn snap(x: f64, y: f64) -> Snapped {
     let steps = i64::from(SUBPIXEL_STEPS);
-    let quarters = (x * steps as f64).round() as i64;
+    let quarters = nearest(x * steps as f64);
     Snapped {
         x: quarters.div_euclid(steps) as i32,
-        y: y.round() as i32,
+        y: nearest(y) as i32,
         subpixel: quarters.rem_euclid(steps) as u8,
     }
+}
+
+/// `v` rounded to the nearest whole number, halves up. `f64::round` is a
+/// call into a software routine without SSE4.1, a third of the cost of
+/// snapping; a truncating conversion isn't.
+fn nearest(v: f64) -> i64 {
+    let up = v + 0.5;
+    let truncated = up as i64;
+    // Truncation goes towards zero: below zero, one more down to floor.
+    truncated - i64::from((truncated as f64) > up)
 }
 
 /// A run's font, coordinates and size, checked for the atlas.
