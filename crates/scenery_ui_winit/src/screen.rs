@@ -17,6 +17,8 @@ pub(crate) struct Screen {
     pub(crate) damage: Vec<Rect>,
     /// When the last frame was, if it asked for another.
     moving: Option<Instant>,
+    /// What the UI's clock counts from.
+    origin: Instant,
 }
 
 impl Screen {
@@ -29,6 +31,7 @@ impl Screen {
             window,
             damage: Vec::new(),
             moving: None,
+            origin: Instant::now(),
         }
     }
 
@@ -52,7 +55,7 @@ impl Screen {
         let next = app.frame(&mut self.ui, elapsed);
         self.moving = (next == Next::Frame).then_some(now);
 
-        self.ui.frame();
+        self.ui.frame(now.saturating_duration_since(self.origin));
         let (_, scale) = self.ui.viewport(self.window);
         let scale = Affine::scale(scale);
         let changed = self.ui.damage(self.window).rects();
@@ -88,9 +91,14 @@ impl Screen {
         }
     }
 
-    /// Whether to draw another frame as soon as the display can show it.
-    pub(crate) fn wants_frame(&self) -> bool {
-        self.moving.is_some() || self.ui.needs_frame()
+    /// When the next frame is due, if anything waits for one: no later
+    /// than the last frame for as soon as the display can show it.
+    pub(crate) fn next_frame(&self) -> Option<Instant> {
+        let ui = self.ui.next_frame().map(|at| self.origin + at);
+        match (self.moving, ui) {
+            (Some(app), Some(ui)) => Some(app.min(ui)),
+            (app, ui) => app.or(ui),
+        }
     }
 
     /// Forgets when the last frame was: no time passes until the next.
@@ -157,10 +165,10 @@ mod tests {
             screen.frame(&mut app, start + ms(at));
         }
         // The last asked for none, so the wait for this one isn't time.
-        assert!(!screen.wants_frame());
+        assert_eq!(screen.next_frame(), None);
         app.frames = 2;
         screen.frame(&mut app, start + ms(5000));
-        assert!(screen.wants_frame());
+        assert_eq!(screen.next_frame(), Some(start + ms(5000)));
         screen.stop_time();
         screen.frame(&mut app, start + ms(9000));
         assert_eq!(

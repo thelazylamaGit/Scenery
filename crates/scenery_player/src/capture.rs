@@ -55,7 +55,9 @@ pub(crate) fn capture(
     for (index, &time) in times.iter().enumerate() {
         player.send(&mut ui, Command::Seek(time));
         player.frame(&mut ui, Duration::ZERO);
-        ui.frame();
+        // The controls as they settle: seeks go back, the UI's time
+        // doesn't, so none of it passes.
+        ui.frame(Duration::ZERO);
         renderer.reset();
         ui.paint(window, &mut renderer, |slot, sink| {
             let sink = &mut Transformed::new(sink, slot.transform());

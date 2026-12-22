@@ -9,6 +9,7 @@
 use std::error::Error;
 use std::fs::File;
 use std::io::BufWriter;
+use std::time::Duration;
 
 use kurbo::Size;
 use peniko::Color;
@@ -85,11 +86,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let root = ui.content(window);
     let bar = ui.mount(root, transport(styles::DARK))?;
     ui.mount(root, transport(styles::LIGHT))?;
-    ui.frame();
+    ui.frame(Duration::ZERO);
     let buttons = ui.children(bar).next().expect("the buttons");
     let next = ui.children(buttons).nth(3).expect("the next button");
     hover(&mut ui, window, next, SCALE);
-    ui.frame();
+    ui.frame(Duration::ZERO);
 
     let (width, height) =
         ((size.width * SCALE) as u16, (size.height * SCALE) as u16);

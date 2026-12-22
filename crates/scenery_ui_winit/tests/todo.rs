@@ -130,7 +130,7 @@ fn buttons_show_a_hand_and_answer_the_keyboard() {
     todo.harness.key(Key::Named(NamedKey::Enter));
     todo.harness.frame();
     assert_eq!(todo.titles().len(), 4);
-    assert!(!todo.ui().needs_frame());
+    assert!(!todo.ui().next_frame().is_some());
 }
 
 #[test]

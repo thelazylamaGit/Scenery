@@ -379,7 +379,7 @@ mod tests {
                     }
                 }
             }
-            ui.frame();
+            ui.frame(std::time::Duration::ZERO);
             expected(&ui, root);
         }
     }

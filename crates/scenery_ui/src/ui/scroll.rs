@@ -596,7 +596,7 @@ mod tests {
                 for _ in 0..=next(2) {
                     change(&mut ui, root, &mut next);
                 }
-                ui.frame();
+                ui.frame(std::time::Duration::ZERO);
                 let now = drawn(&ui, window, &mut renderer);
                 redraw(&ui, window, &mut renderer, &mut kept);
                 if let Some(at) = (0..now.len())

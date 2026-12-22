@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::time::Duration;
 
 use accesskit_consumer::{
     NodeRef, Tree, TreeChangeHandler, common_filter,
@@ -55,7 +56,7 @@ impl Reader {
         harness.mount(content);
         let window = harness.window();
         harness.ui_mut().set_accessible(window, true);
-        assert!(harness.ui().needs_frame());
+        assert!(harness.ui().next_frame().is_some());
         harness.frame();
         let update = harness.ui_mut().take_access_update(window);
         let tree = Tree::new(update.unwrap(), true);
@@ -233,7 +234,7 @@ fn only_what_changed_is_sent() {
                 .children((0..50).map(|n| format!("Row {n}"))),
         );
     assert_eq!(reader.frame(), None);
-    assert!(!reader.harness.ui().needs_frame());
+    assert!(!reader.harness.ui().next_frame().is_some());
 
     on.set(true);
     let (sent, renamed) = reader.frame().unwrap();
@@ -260,7 +261,7 @@ fn focus_is_told_without_anything_else_changing() {
     let id = reader.ask("Two", Action::Focus, None).unwrap();
     let window = reader.harness.window();
     assert_eq!(reader.harness.ui().focused(window), Some(id));
-    assert!(reader.harness.ui().needs_frame());
+    assert!(reader.harness.ui().next_frame().is_some());
     assert_eq!(reader.frame(), Some((0, vec![])));
     assert!(reader.find("Two").is_focused());
 
@@ -435,7 +436,7 @@ fn an_update_left_behind_is_made_up_for() {
     let root = reader.harness.root();
     let ui = reader.harness.ui_mut();
     let two = ui.mount(root, "Two").unwrap();
-    ui.frame();
+    ui.frame(Duration::ZERO);
     ui.mount(root, "Three").unwrap();
     ui.remove(two).unwrap();
     reader.frame().unwrap();
@@ -501,7 +502,7 @@ impl Told {
     #[track_caller]
     fn check(&mut self, ui: &mut Ui) {
         ui.set_accessible(self.window, true);
-        ui.frame();
+        ui.frame(Duration::ZERO);
         let update: TreeUpdate =
             ui.take_access_update(self.window).unwrap();
         assert_eq!(update.focus, self.focus);
@@ -626,7 +627,7 @@ fn changes_add_up_to_the_whole() {
         if next(3) > 0 {
             continue;
         }
-        ui.frame();
+        ui.frame(Duration::ZERO);
         for told in &mut told {
             // Now and then the host misses one.
             if next(10) > 0 || told.tree.is_none() {

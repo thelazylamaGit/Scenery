@@ -4,6 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use peniko::Color;
 use scenery_ui::harness::Harness;
@@ -52,14 +53,14 @@ fn text_follows_a_signal() {
     let child = h.ui().children(parent).next().unwrap();
     assert_eq!(h.ui().text(label), Some("0 left"), "before a frame");
     h.frame();
-    assert!(!h.ui().needs_frame());
+    assert!(!h.ui().next_frame().is_some());
 
     count.set(3);
-    assert!(h.ui().needs_frame());
+    assert!(h.ui().next_frame().is_some());
     h.frame();
     assert_eq!(h.ui().text(label), Some("3 left"));
     assert_eq!(h.ui().text(child), Some("3"));
-    assert!(!h.ui().needs_frame());
+    assert!(!h.ui().next_frame().is_some());
 }
 
 #[test]
@@ -233,7 +234,7 @@ fn a_handler_sets_a_signal_and_the_next_frame_shows_it() {
     );
     h.frame();
     h.click(id);
-    assert!(h.ui().needs_frame());
+    assert!(h.ui().next_frame().is_some());
     h.frame();
     let label = h.ui().children(id).next().unwrap();
     assert_eq!(h.ui().text(label), Some("1"));
@@ -329,9 +330,9 @@ fn an_effect_drops_what_it_made_before_it_runs_again() {
             });
         }
     });
-    ui.frame();
+    ui.frame(Duration::ZERO);
     from.set(2);
-    ui.frame();
+    ui.frame(Duration::ZERO);
     effect.stop();
     assert_eq!(
         log.borrow().as_slice(),
@@ -356,7 +357,7 @@ fn an_effect_can_stop_itself() {
     })));
     for n in 0..4 {
         from.set(n);
-        ui.frame();
+        ui.frame(Duration::ZERO);
     }
     assert_eq!(calls.take(), 2);
 }
@@ -370,12 +371,12 @@ fn effects_that_set_each_other_for_ever_dont_stop_the_frame() {
         count.get();
         count.update(|n| *n += 1);
     });
-    ui.frame();
-    assert!(ui.needs_frame(), "the rest is for the next");
+    ui.frame(Duration::ZERO);
+    assert!(ui.next_frame().is_some(), "the rest is for the next");
     effect.stop();
     again.stop();
-    ui.frame();
-    assert!(!ui.needs_frame());
+    ui.frame(Duration::ZERO);
+    assert!(!ui.next_frame().is_some());
 }
 
 #[test]

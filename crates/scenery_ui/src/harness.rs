@@ -1,6 +1,7 @@
 //! A [`Ui`] with one window and no event loop or renderer, for tests.
 
 use std::fmt::Write;
+use std::time::Duration;
 
 use kurbo::{Point, Rect, Size};
 use scenery_render::DisplayList;
@@ -41,6 +42,8 @@ pub struct Harness {
     mouse: PointerState,
     /// The modifier keys held, with the mouse and with keys.
     modifiers: Modifiers,
+    /// The time frames are for, from when the harness was made.
+    now: Duration,
 }
 
 /// The mouse, as `ui-events-winit` reports it.
@@ -61,6 +64,7 @@ impl Harness {
             window,
             mouse: PointerState::default(),
             modifiers: Modifiers::empty(),
+            now: Duration::ZERO,
         }
     }
 
@@ -94,9 +98,21 @@ impl Harness {
             .expect("the content root is live and holds children")
     }
 
-    /// Runs a frame.
+    /// Runs a frame, at the time the last was for: no time passes.
     pub fn frame(&mut self) {
-        self.ui.frame();
+        self.ui.frame(self.now);
+    }
+
+    /// Lets `time` pass, then runs a frame.
+    pub fn wait(&mut self, time: Duration) {
+        self.now += time;
+        self.frame();
+    }
+
+    /// The time frames are for, from when the harness was made.
+    #[must_use]
+    pub fn now(&self) -> Duration {
+        self.now
     }
 
     /// Sets the window's drawing area, in logical pixels, at a scale

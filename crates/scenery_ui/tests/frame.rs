@@ -13,6 +13,7 @@ use scenery_ui::{
     Available, Flags, MeasureCx, PaintCx, Space, Ui, Widget, custom,
     div, surface, text,
 };
+use std::time::Duration;
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 
@@ -416,7 +417,7 @@ fn edges_snap_to_device_pixels_and_paint_scales() {
                 .child(sized(10.0, 10.0).background(RED)),
         )
         .unwrap();
-    ui.frame();
+    ui.frame(Duration::ZERO);
     let second = ui.children(bar).nth(1).unwrap();
     let rect = ui.rect(second).unwrap();
     assert_eq!(rect.x0 * 1.5, (rect.x0 * 1.5).round());

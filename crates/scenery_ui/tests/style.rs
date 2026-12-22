@@ -170,7 +170,7 @@ fn hovering_what_no_style_depends_on_needs_no_frame() {
     h.mount(div().size(5).background(RED));
     h.frame();
     h.move_to((5.0, 5.0));
-    assert!(!h.ui().needs_frame());
+    assert!(!h.ui().next_frame().is_some());
 }
 
 #[test]

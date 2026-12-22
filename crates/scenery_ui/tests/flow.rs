@@ -75,7 +75,7 @@ fn show_puts_nodes_in_where_it_is_and_takes_them_out() {
     h.frame();
     assert_eq!(texts(h.ui(), id), ["before", "after"]);
     assert_eq!(h.ui().rect(after).unwrap(), closed);
-    assert!(!h.ui().needs_frame());
+    assert!(!h.ui().next_frame().is_some());
 }
 
 #[test]

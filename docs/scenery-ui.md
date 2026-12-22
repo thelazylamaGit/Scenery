@@ -914,6 +914,19 @@ paint, laying out many text nodes, and laying out independent subtrees.
 Each goes parallel only above a node count measured to be worth the cost
 of splitting the work.
 
+Motion off the main thread, as a browser's compositor runs scrolling and
+`transform` and `opacity` animations while script blocks (and as Rune
+aims to: today it does so only for an opt-in retained layer's pose, and
+on macOS with Metal), waits for layers: a second thread can only move or
+fade what is already drawn. The way there is moving pixels, then layers
+(`will-change`), then a thread that presents a layer's transform,
+opacity and scroll offset from copies of its tracks. The
+[animation store](#the-foundation-agreed-2026-12-22) allows it: a track is
+worked out from its start and settings alone, so a copy samples the same
+anywhere, and the paths that need neither restyle nor layout are the ones
+it could take. Worth measuring first where the app's own work holds the
+main thread, such as drawing the movie.
+
 ## API
 
 Proposed, to show the shape; not final. Builder methods take values or
@@ -1436,9 +1449,14 @@ bars' colours; hit testing is unchanged. Left:
 [animation foundation](#the-foundation-agreed-2026-12-22), each committed
 and measured on its own:
 
-1. *The clock*: `Ui::frame(now)`, `Ui::next_frame()` in place of
-   `needs_frame`, and the winit host's frames on a phase. An idle frame
-   must cost what it did.
+1. *The clock* (done 2026-12-23): `Ui::frame(now)`, `Ui::next_frame()`
+   in place of `needs_frame`, and the winit host's frames on a phase
+   (`Cadence`, in `scenery_ui_winit`). The host's clock counts from when
+   its screen was made; the harness keeps its own, moved on by
+   `Harness::wait`; capturing stills passes no time, as a seek goes back
+   and the UI's time doesn't. Measured by callgrind (`AB_OWN_HARNESS=1`,
+   as the harness's calls changed): every frame takes 16 instructions
+   more, keeping the time (idle 1,603 → 1,619); nothing else changed.
 2. *The store, and glide*: a wheel's notch, a key's step and a page glide
    to where they ask over 240 ms (zgui's duration); a notch while one
    glides adds to where it goes and keeps its speed. Pixel deltas, from a

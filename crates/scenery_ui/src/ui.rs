@@ -3,6 +3,7 @@
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kurbo::{Rect, Size};
 #[cfg(feature = "reactive")]
@@ -121,6 +122,8 @@ pub struct Ui {
     scratch: Vec<NodeId>,
     /// Reused by each frame's passes.
     work: frame::Work,
+    /// The time the last frame was for.
+    now: Duration,
 }
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
@@ -227,6 +230,7 @@ impl Ui {
             pass: 0,
             scratch: Vec::new(),
             work: frame::Work::default(),
+            now: Duration::ZERO,
         }
     }
 
@@ -1206,7 +1210,7 @@ mod tests {
             2,
             "kept until the frame ends"
         );
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(Rc::strong_count(&held), 1);
         assert_eq!(ui.nodes.len(), 2, "the window's two roots");
     }
@@ -1214,7 +1218,7 @@ mod tests {
     #[test]
     fn nodes_share_styles_and_the_last_to_go_frees_one() {
         let (mut ui, root) = new_ui();
-        ui.frame();
+        ui.frame(Duration::ZERO);
         // The initial style; and, only laid out, the roots' that fills
         // the window.
         let before = ui.store.len();
@@ -1225,7 +1229,7 @@ mod tests {
                 red(div()).child(red(div())).child(red(div())),
             )
             .unwrap();
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(
             ui.store.len(),
             (before.0 + 1, before.1),
@@ -1234,10 +1238,10 @@ mod tests {
 
         let first = ui.children(panel).next().unwrap();
         ui.set_style(first, |s| s.flex_grow(1.0));
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(ui.store.len(), (before.0 + 2, before.1 + 1));
         ui.set_style(first, |s| s.flex_grow(0.0));
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(
             ui.store.len(),
             (before.0 + 1, before.1),
@@ -1245,7 +1249,7 @@ mod tests {
         );
 
         ui.remove(panel).unwrap();
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(ui.store.len(), before);
     }
 
@@ -1253,7 +1257,7 @@ mod tests {
     fn a_window_root_fills_the_window_through_its_own_style() {
         let (mut ui, root) = new_ui();
         ui.set_style(root, |s| s.width(px(10.0)));
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(
             ui.style(root).unwrap().width,
             Dimension::Px(10.0),
@@ -1270,7 +1274,7 @@ mod tests {
     fn widgets_are_reached_by_type() {
         let (mut ui, root) = new_ui();
         let id = ui.mount(root, custom(Counter(1))).unwrap();
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(ui.widget::<Counter>(id), Some(&Counter(1)));
         assert_eq!(ui.widget::<Held>(id).map(|_| ()), None);
         assert_eq!(ui.widget_name(id), Some("Counter"));
@@ -1468,7 +1472,7 @@ mod tests {
                         model.drop_subtree(any);
                     }
                 }
-                _ => ui.frame(),
+                _ => ui.frame(Duration::ZERO),
             }
             if step % 50 == 0 {
                 check(&ui, &model);

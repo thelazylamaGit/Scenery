@@ -1,6 +1,7 @@
 //! A frame's passes over what changed, and painting a window.
 
 use std::collections::BinaryHeap;
+use std::time::Duration;
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use scenery_render::{DisplayList, Mask, Paint, Sink};
@@ -103,8 +104,14 @@ impl Ui {
     /// It starts by running what follows the signals set since the last:
     /// closures on nodes, and effects.
     ///
+    /// `now` is the moment the frame is for, measured from any fixed
+    /// moment the caller keeps: what moves on its own is shown as it is
+    /// then. Time doesn't go back, so an earlier `now` is taken as the
+    /// last.
+    ///
     /// A frame with no changes does nothing but check.
-    pub fn frame(&mut self) {
+    pub fn frame(&mut self, now: Duration) {
+        self.now = self.now.max(now);
         let mut work = std::mem::take(&mut self.work);
         for window in &mut self.windows {
             std::mem::swap(&mut window.damage, &mut window.pending);
@@ -143,11 +150,20 @@ impl Ui {
         self.work = work;
     }
 
-    /// Whether the next [`frame`](Self::frame) has work to do: whether
-    /// to ask the window for one after [`input`](Self::input), or after
-    /// changing nodes.
+    /// When the next [`frame`](Self::frame) is wanted, on the clock its
+    /// `now` is measured by: `None` if nothing waits for one, so the
+    /// window can sleep until something changes. Ask after
+    /// [`input`](Self::input), after changing nodes and after each frame.
+    ///
+    /// A time no later than the last frame's means as soon as the display
+    /// can show it: something changed, or moves.
     #[must_use]
-    pub fn needs_frame(&self) -> bool {
+    pub fn next_frame(&self) -> Option<Duration> {
+        self.has_work().then_some(self.now)
+    }
+
+    /// Whether the next frame has changes to bring up to date.
+    fn has_work(&self) -> bool {
         #[cfg(feature = "hot-reload")]
         if self.reloader.as_ref().is_some_and(|r| r.is_waiting()) {
             return true;

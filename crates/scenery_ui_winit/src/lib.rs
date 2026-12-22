@@ -38,6 +38,7 @@
 #[cfg(feature = "a11y")]
 mod access;
 mod app;
+mod cadence;
 mod error;
 mod host;
 mod screen;

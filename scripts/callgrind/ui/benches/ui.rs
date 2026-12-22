@@ -8,6 +8,7 @@
 //! growing spacer, 503 nodes in all. Hit testing also has its worst case:
 //! one parent with 10,000 children.
 use std::hint::black_box;
+use std::time::Duration;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use kurbo::{Point, Size, Vec2};
@@ -120,7 +121,7 @@ fn framed() -> Editor {
 
 fn framed_with(row: fn(usize) -> Div) -> Editor {
     let mut editor = mounted(row);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     editor
 }
 
@@ -130,14 +131,14 @@ fn framed_with(row: fn(usize) -> Div) -> Editor {
 #[bench::classed(classed_row)]
 fn build(row: fn(usize) -> Div) -> Editor {
     let mut editor = mounted(row);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
 #[library_benchmark]
 #[bench::idle(setup = framed)]
 fn idle_frame(mut editor: Editor) -> Editor {
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -146,7 +147,7 @@ fn idle_frame(mut editor: Editor) -> Editor {
 #[bench::playing(setup = framed)]
 fn movie_frame(mut editor: Editor) -> Editor {
     editor.ui.mark_dirty(editor.screen, Flags::PAINT);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -155,7 +156,7 @@ fn movie_frame(mut editor: Editor) -> Editor {
 #[bench::value(setup = framed)]
 fn text_frame(mut editor: Editor) -> Editor {
     editor.ui.set_text(editor.value, "1.25");
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -166,7 +167,7 @@ fn colour_frame(mut editor: Editor) -> Editor {
     editor
         .ui
         .set_style(editor.swatch, |s| s.background(Color::WHITE));
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -179,7 +180,7 @@ fn framed_chip() -> Editor {
     editor.ui.set_style(swatch, |s| {
         s.min_width(px(10.0)).max_width(px(80.0)).flex_shrink(0.0)
     });
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     editor
 }
 
@@ -190,7 +191,7 @@ fn chip_frame(mut editor: Editor) -> Editor {
     editor
         .ui
         .set_style(editor.swatch, |s| s.background(Color::WHITE));
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -203,7 +204,7 @@ fn framed_accent() -> Editor {
     editor
         .ui
         .set_style(editor.swatch, |s| s.background(var("accent")));
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     editor
 }
 
@@ -215,7 +216,7 @@ fn variable_frame(mut editor: Editor) -> Editor {
     editor
         .ui
         .set_style(root, |s| s.set_var(var("accent"), Color::WHITE));
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -234,7 +235,7 @@ fn framed_signal() -> (Editor, RwSignal<Color>) {
                 .background(move || colour.get()),
         )
         .unwrap();
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     (editor, colour)
 }
 
@@ -245,7 +246,7 @@ fn signal_frame(
     (mut editor, colour): (Editor, RwSignal<Color>),
 ) -> Editor {
     colour.set(Color::WHITE);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -277,7 +278,7 @@ fn framed_list() -> List {
         },
     ));
     ui.mount(root, list).unwrap();
-    ui.frame();
+    ui.frame(Duration::ZERO);
     List {
         ui: Box::new(ui),
         items,
@@ -299,7 +300,7 @@ fn changed(change: fn(&List)) -> (List, fn(&List)) {
 #[bench::select(changed(|list| list.selected.set(500)))]
 fn list_frame((mut list, change): (List, fn(&List))) -> List {
     change(&list);
-    list.ui.frame();
+    list.ui.frame(Duration::ZERO);
     black_box(list)
 }
 
@@ -311,7 +312,7 @@ fn resize_frame(mut editor: Editor) -> Editor {
     editor
         .ui
         .set_viewport(window, Size::new(1440.0, 900.0), 1.0);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 
@@ -342,7 +343,7 @@ fn painted_long() -> (Editor, DisplayList) {
     let root = ui.content(window);
     let list =
         ui.mount(root, div().children((0..1_000).map(row))).unwrap();
-    ui.frame();
+    ui.frame(Duration::ZERO);
     let mut list_of = DisplayList::new();
     ui.paint(window, &mut list_of, |_, _| {});
     list_of.clear();
@@ -379,11 +380,11 @@ fn scrolling() -> (Editor, DisplayList, Input) {
         .overflow(Overflow::Auto)
         .children((0..1_000).map(row));
     let list = ui.mount(root, list).unwrap();
-    ui.frame();
+    ui.frame(Duration::ZERO);
     ui.scroll_to(list, Vec2::new(0.0, 4_000.0));
     let over = pointer_at(Point::new(640.0, 400.0));
     ui.input(window, &over);
-    ui.frame();
+    ui.frame(Duration::ZERO);
     let mut painted = DisplayList::new();
     ui.paint(window, &mut painted, |_, _| {});
     painted.clear();
@@ -395,11 +396,12 @@ fn scrolling() -> (Editor, DisplayList, Input) {
     else {
         unreachable!("a move")
     };
-    let notch = Input::Pointer(PointerEvent::Scroll(PointerScrollEvent {
-        pointer,
-        delta: ScrollDelta::LineDelta(0.0, -1.0),
-        state: current,
-    }));
+    let notch =
+        Input::Pointer(PointerEvent::Scroll(PointerScrollEvent {
+            pointer,
+            delta: ScrollDelta::LineDelta(0.0, -1.0),
+            state: current,
+        }));
     let editor = Editor {
         ui: Box::new(ui),
         window,
@@ -418,7 +420,7 @@ fn scroll_frame(
     (mut editor, mut painted, notch): (Editor, DisplayList, Input),
 ) -> (Editor, DisplayList) {
     editor.ui.input(editor.window, &notch);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     editor.ui.paint(editor.window, &mut painted, |_, _| {});
     black_box((editor, painted))
 }
@@ -454,7 +456,7 @@ fn wide() -> Editor {
                 .children((0..10_000).map(|_| dot())),
         )
         .unwrap();
-    ui.frame();
+    ui.frame(Duration::ZERO);
     let first = ui.children(field).next().unwrap();
     Editor {
         ui: Box::new(ui),
@@ -502,7 +504,7 @@ fn hovering_in(
 ) -> (Editor, Input) {
     let at = pointer_at(middle(&editor, editor.swatch));
     editor.ui.input(editor.window, &at);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     let next = pointer_at(next(&editor));
     (editor, next)
 }
@@ -532,7 +534,7 @@ fn onto_row() -> (Editor, Input) {
 #[bench::onto_row(setup = onto_row)]
 fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
     editor.ui.input(editor.window, &input);
-    editor.ui.frame();
+    editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
 

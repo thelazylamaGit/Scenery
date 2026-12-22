@@ -344,9 +344,9 @@ fn deferred_changes_wait_until_the_event_has_passed() {
     h.click(inner);
     assert_eq!(log.take(), [format!("still {inner:?}")]);
     assert!(!h.ui().contains(inner));
-    assert!(h.ui().needs_frame());
+    assert!(h.ui().next_frame().is_some());
     h.frame();
-    assert!(!h.ui().needs_frame());
+    assert!(!h.ui().next_frame().is_some());
     // Its hover went with it, to what is there now.
     assert!(has(&h, h.root(), Flags::HOVER));
 }
@@ -439,7 +439,10 @@ fn hover_moves_between_nodes_touching_only_those_that_differ() {
     h.input(PointerEvent::Leave(MOUSE));
     assert_eq!(log.take(), ["b leave", "row leave"]);
     assert!(!has(&h, h.root(), Flags::HOVER));
-    assert!(!h.ui().needs_frame(), "hover alone draws nothing");
+    assert!(
+        !h.ui().next_frame().is_some(),
+        "hover alone draws nothing"
+    );
 }
 
 #[test]
@@ -477,7 +480,7 @@ fn a_hover_that_moves_what_it_hovers_settles() {
     h.move_to((5.0, 5.0));
     h.frame();
     // Moved away and left, which moved it back: one round, then rest.
-    assert!(!h.ui().needs_frame());
+    assert!(!h.ui().next_frame().is_some());
     assert!(h.rect(shy).x0 == 0.0 && !has(&h, shy, Flags::HOVER));
 }
 

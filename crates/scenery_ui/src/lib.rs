@@ -8,6 +8,8 @@
 //! moved between parents, roots and windows keeping their state.
 //!
 //! ```
+//! use std::time::Duration;
+//!
 //! use scenery_ui::{Ui, div, text};
 //!
 //! let mut ui = Ui::new();
@@ -16,7 +18,7 @@
 //!     .mount(ui.content(window), div().child(text("Play")).child("Stop"))
 //!     .unwrap();
 //! assert_eq!(ui.children(controls).count(), 2);
-//! ui.frame();
+//! ui.frame(Duration::ZERO);
 //! ```
 //!
 //! Nodes are styled with CSS's properties ([`style`]), on the builders or

@@ -13,6 +13,7 @@ use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::Window as WinitWindow;
 
+use crate::cadence::Cadence;
 use crate::screen::Screen;
 use crate::{App, Error, Window};
 
@@ -52,6 +53,8 @@ pub(crate) struct Host<A> {
     show_all: bool,
     /// Hidden behind other windows. Not every platform reports this.
     occluded: bool,
+    /// When the next frame of what moves is due.
+    cadence: Cadence,
     /// The first failure, which stopped the event loop.
     failed: Option<Error>,
 }
@@ -87,6 +90,7 @@ impl<A: App> Host<A> {
             redraw_asked: false,
             show_all: true,
             occluded: false,
+            cadence: Cadence::default(),
             failed: None,
         }
     }
@@ -220,12 +224,13 @@ impl<A: App> Host<A> {
         Ok(())
     }
 
-    /// Asks for the next frame after one that began at `started`, if it's
-    /// due as soon as the display can show it.
+    /// Asks for the next frame after one that began at `started`, when
+    /// it's due: as soon as the display can show it if something changed
+    /// or moves, later if that is when something is due, or not at all.
     ///
     /// Where presenting waits for the display, that paces the frames;
-    /// otherwise (on the CPU) the next waits until a display refresh after
-    /// `started`, rather than being drawn when no one can see it.
+    /// otherwise (on the CPU) they are kept on the display's refresh
+    /// phase ([`Cadence`]), rather than drawn when no one can see them.
     fn pace(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -237,7 +242,14 @@ impl<A: App> Host<A> {
         let size = window.inner_size();
         let seen =
             !self.occluded && size.width > 0 && size.height > 0;
-        if !seen || !self.screen.wants_frame() {
+        let due = self.screen.next_frame().filter(|_| seen);
+        let Some(due) = due else {
+            self.cadence.park();
+            return;
+        };
+        if due > Instant::now() {
+            self.cadence.park();
+            event_loop.set_control_flow(ControlFlow::WaitUntil(due));
             return;
         }
         if self.presenter.paced_by_display() {
@@ -251,9 +263,23 @@ impl<A: App> Host<A> {
         let interval = Duration::from_secs_f64(
             1000.0 / f64::from(refresh.max(1)),
         );
-        event_loop.set_control_flow(ControlFlow::WaitUntil(
-            started + interval,
-        ));
+        let due = self.cadence.advance(started, interval);
+        event_loop.set_control_flow(ControlFlow::WaitUntil(due));
+    }
+
+    /// Asks for a frame after something outside one changed the nodes,
+    /// as soon as it can be drawn, or waits for when one is due.
+    fn changed(&mut self, event_loop: &ActiveEventLoop) {
+        match self.screen.next_frame() {
+            Some(due) if due <= Instant::now() => {
+                self.request_redraw()
+            }
+            Some(due) => {
+                event_loop
+                    .set_control_flow(ControlFlow::WaitUntil(due));
+            }
+            None => {}
+        }
     }
 
     /// Sends `event` to the window's nodes, if it is input.
@@ -331,10 +357,15 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
         // Whatever was held is let go of, as when another window is used.
         self.focus(false);
         self.screen.stop_time();
+        self.cadence.park();
     }
 
     #[cfg(any(feature = "hot-reload", feature = "a11y"))]
-    fn user_event(&mut self, _: &ActiveEventLoop, wake: Wake) {
+    fn user_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        wake: Wake,
+    ) {
         match wake {
             // The frame reads it.
             #[cfg(feature = "hot-reload")]
@@ -346,9 +377,7 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
                 self.show_cursor();
             }
         }
-        if self.screen.ui.needs_frame() {
-            self.request_redraw();
-        }
+        self.changed(event_loop);
     }
 
     fn window_event(
@@ -404,9 +433,7 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
             }
             event => {
                 self.send(&event);
-                if self.screen.ui.needs_frame() {
-                    self.request_redraw();
-                }
+                self.changed(event_loop);
             }
         }
     }

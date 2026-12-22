@@ -224,6 +224,8 @@ mod tests {
         window: WindowId,
         player: Player<Blank>,
         mouse: PointerState,
+        /// The time frames are for.
+        now: Duration,
     }
 
     impl Test {
@@ -244,6 +246,7 @@ mod tests {
                 window,
                 player,
                 mouse,
+                now: Duration::ZERO,
             };
             test.frame(0);
             test
@@ -252,7 +255,8 @@ mod tests {
         fn frame(&mut self, ms: u64) -> Next {
             let elapsed = Duration::from_millis(ms);
             let next = self.player.frame(&mut self.ui, elapsed);
-            self.ui.frame();
+            self.now += elapsed;
+            self.ui.frame(self.now);
             let mut list = DisplayList::new();
             let player = &mut self.player;
             self.ui.paint(self.window, &mut list, |slot, sink| {
@@ -334,9 +338,9 @@ mod tests {
         assert_eq!(test.frame(20_000), Next::Change);
         assert_eq!(test.at(), (10_000, false));
         // Nothing is left to draw, until it is played again.
-        assert!(!test.ui.needs_frame());
+        assert!(!test.ui.next_frame().is_some());
         test.key(Code::Space, false);
-        assert!(test.ui.needs_frame());
+        assert!(test.ui.next_frame().is_some());
         assert_eq!(test.at(), (0, true));
     }
 
@@ -361,7 +365,7 @@ mod tests {
         test.frame(0);
         // Keys it has no use for draw nothing.
         test.key(Code::KeyA, false);
-        assert!(!test.ui.needs_frame());
+        assert!(!test.ui.next_frame().is_some());
     }
 
     #[test]

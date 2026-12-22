@@ -28,9 +28,10 @@ use super::{on_cleanup, untrack};
 /// let volume = RwSignal::new(0.5);
 /// Effect::new(move || println!("the volume is {}", volume.get()));
 /// # let mut ui = Ui::new();
-/// ui.frame(); // the volume is 0.5
+/// # let now = std::time::Duration::ZERO;
+/// ui.frame(now); // the volume is 0.5
 /// volume.set(0.7);
-/// ui.frame(); // the volume is 0.7
+/// ui.frame(now); // the volume is 0.7
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Effect(u64);
@@ -178,7 +179,7 @@ mod tests {
         Effect::new(move || {
             untrack(|| a.get());
         });
-        ui.frame();
+        ui.frame(std::time::Duration::ZERO);
         let reported =
             EFFECTS.with_borrow(|effects| effects.reported.clone());
         let lines: Vec<_> =

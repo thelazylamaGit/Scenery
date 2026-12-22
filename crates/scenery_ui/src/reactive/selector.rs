@@ -192,7 +192,7 @@ mod tests {
         };
         assert_eq!(asked(), 100);
         count.set(10);
-        ui.frame();
+        ui.frame(std::time::Duration::ZERO);
         assert_eq!(asked(), 10);
         ui.remove(id).unwrap();
         assert_eq!(asked(), 0);

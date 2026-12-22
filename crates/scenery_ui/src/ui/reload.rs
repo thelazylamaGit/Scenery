@@ -380,8 +380,8 @@ mod tests {
             let _ = tell.send(read.map_err(|e| e.to_string()));
         })
         .expect("files can be watched");
-        ui.frame();
-        assert!(!ui.needs_frame());
+        ui.frame(Duration::ZERO);
+        assert!(!ui.next_frame().is_some());
         let background =
             |ui: &Ui, id: NodeId| ui.style(id).unwrap().background;
 
@@ -394,13 +394,13 @@ mod tests {
         );
         let wait = Duration::from_secs(10);
         assert_eq!(told.recv_timeout(wait), Ok(Ok(())));
-        assert!(ui.needs_frame());
+        assert!(ui.next_frame().is_some());
         assert_eq!(
             background(&ui, inner),
             None,
             "not before a frame"
         );
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(background(&ui, inner), Some(BLUE));
         assert_eq!(background(&ui, outer), Some(RED));
         let rect = ui.rect(outer).expect("a live node");
@@ -410,9 +410,9 @@ mod tests {
             "no width now"
         );
         ui.set_viewport(window, Size::new(90.0, 200.0), 1.0);
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(background(&ui, outer), Some(BLUE));
-        assert!(!ui.needs_frame());
+        assert!(!ui.next_frame().is_some());
 
         // Saved as many editors do, by another file taking its place.
         let other = file.0.with_extension("tmp");
@@ -420,7 +420,7 @@ mod tests {
             .expect("the folder is there");
         fs::rename(&other, &file.0).expect("it can take its place");
         assert_eq!(told.recv_timeout(wait), Ok(Ok(())));
-        ui.frame();
+        ui.frame(Duration::ZERO);
         assert_eq!(background(&ui, inner), Some(RED));
 
         // A mistake changes nothing, and is told with its place.
@@ -429,7 +429,7 @@ mod tests {
         let error = told.expect_err("`widht` isn't a property");
         assert!(error.contains(".css:2:"), "{error}");
         assert!(error.contains("`widht`"), "{error}");
-        assert!(!ui.needs_frame());
+        assert!(!ui.next_frame().is_some());
         assert_eq!(background(&ui, inner), Some(RED));
     }
 }
