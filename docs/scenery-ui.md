@@ -1327,6 +1327,40 @@ takes 16 instructions more (1,588 → 1,604), a restyle 1.0–1.9% more, list
 changes 0.3–0.6%, building 0.05%; painting and hit testing are
 unchanged.
 
+**Part 2 as built (2026-12-22)**, in `ui/scrollbar.rs`. Each axis a person
+can scroll, with something to scroll, has a bar in a 12 px strip at the
+padding edge (8 px when `thin`); where both are, the one across stops
+short of the corner. The thumb is drawn 6 px thick (4 thin) in the middle
+of the strip, as a capsule, and never shorter than 20 px; the track is
+clear. The default thumb is grey at 60% (`#80808096`), seen on light and
+dark. Bars aren't recorded: they are drawn over what is in the container
+as it is painted, inside its clip and not moved by its scrolling, so
+scrolling records nothing again. A press on a bar is the bar's, not the
+content's: on the thumb it drags it, which draws it 8 px thick (6 thin)
+while held; on the track it pages toward the press, once. What changes a
+bar damages its strips: scrolling damages the whole container already,
+content that reaches further its strips, and a new `scrollbar-color` the
+same. `scrollbar-width: auto | thin | none` and `scrollbar-color: auto |
+<thumb> <track>` are CSS's, the colours inherited; in Rust,
+`scrollbar_width` and `scrollbar_color(thumb, track)`, with the two halves
+also apart as `scrollbar-thumb-color` and `scrollbar-track-color`.
+
+Measured by callgrind against part 1: the notch over 1,000 rows, its bar
+now drawn, takes 0.4% more (257k → 258k); painting a window with nothing
+that scrolls 0.08% more, as only a node that can scroll calls the bars'
+painter, kept apart from the rest (drawn inline, building their shapes
+for every node cost painting 4–8%). Styles reaching many nodes take
+1.2–1.7% more and building 0.4%, as the inherited text style carries the
+bars' colours; hit testing is unchanged. Left:
+
+- *Paging while the track is held*, and the bar widening on hover and
+  fading when idle, need timers and animation: transitions (step 7). The
+  paint settings (`Look`) have the opacity they will animate.
+- *Where bars go* is one function (`Ui::scrollbars`); a bar that takes
+  room would change it and keep a gutter in layout, as zgui's do.
+- *Pseudo-elements* (`::scrollbar-thumb` and the rest) fill `Look` from
+  rules rather than properties.
+
 **Left room for:**
 
 - *The scrollbar*: an overlay at the padding edge on each axis that
