@@ -109,6 +109,22 @@ impl Harness {
         self.frame();
     }
 
+    /// Runs frames a sixtieth of a second apart, as a display would,
+    /// until nothing waits for one: what moves has stopped.
+    ///
+    /// # Panics
+    ///
+    /// If something still moves after a minute.
+    pub fn settle(&mut self) {
+        const REFRESH: Duration = Duration::from_nanos(16_666_667);
+        self.frame();
+        let until = self.now + Duration::from_secs(60);
+        while self.ui.next_frame().is_some() {
+            assert!(self.now < until, "still moving after a minute");
+            self.wait(REFRESH);
+        }
+    }
+
     /// The time frames are for, from when the harness was made.
     #[must_use]
     pub fn now(&self) -> Duration {

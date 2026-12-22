@@ -112,6 +112,9 @@ impl Ui {
     /// A frame with no changes does nothing but check.
     pub fn frame(&mut self, now: Duration) {
         self.now = self.now.max(now);
+        if !self.motions.is_idle() {
+            self.animate(self.now);
+        }
         let mut work = std::mem::take(&mut self.work);
         for window in &mut self.windows {
             std::mem::swap(&mut window.damage, &mut window.pending);
@@ -159,7 +162,8 @@ impl Ui {
     /// can show it: something changed, or moves.
     #[must_use]
     pub fn next_frame(&self) -> Option<Duration> {
-        self.has_work().then_some(self.now)
+        (self.has_work() || !self.motions.is_idle())
+            .then_some(self.now)
     }
 
     /// Whether the next frame has changes to bring up to date.

@@ -412,8 +412,12 @@ fn scrolling() -> (Editor, DisplayList, Input) {
     (editor, painted, notch)
 }
 
-// One notch of the wheel over 1,000 rows, about 40 in view: the event,
-// its frame, and painting the window.
+/// A display refresh at 60 Hz.
+const REFRESH: Duration = Duration::from_nanos(16_666_667);
+
+// One notch of the wheel over 1,000 rows, about 40 in view, until it
+// first moves them: the event, the frame that starts its glide, the next,
+// and painting the window.
 #[library_benchmark]
 #[bench::notch(setup = scrolling)]
 fn scroll_frame(
@@ -421,6 +425,30 @@ fn scroll_frame(
 ) -> (Editor, DisplayList) {
     editor.ui.input(editor.window, &notch);
     editor.ui.frame(Duration::ZERO);
+    editor.ui.frame(REFRESH);
+    editor.ui.paint(editor.window, &mut painted, |_, _| {});
+    black_box((editor, painted))
+}
+
+/// The same list, a frame into a notch's glide.
+fn gliding() -> (Editor, DisplayList) {
+    let (mut editor, mut painted, notch) = scrolling();
+    editor.ui.input(editor.window, &notch);
+    editor.ui.frame(Duration::ZERO);
+    editor.ui.frame(REFRESH);
+    editor.ui.paint(editor.window, &mut painted, |_, _| {});
+    painted.clear();
+    (editor, painted)
+}
+
+// A frame in the middle of a glide, of the 15 or so a notch takes, and
+// painting the window.
+#[library_benchmark]
+#[bench::gliding(setup = gliding)]
+fn glide_frame(
+    (mut editor, mut painted): (Editor, DisplayList),
+) -> (Editor, DisplayList) {
+    editor.ui.frame(REFRESH * 2);
     editor.ui.paint(editor.window, &mut painted, |_, _| {});
     black_box((editor, painted))
 }
@@ -543,7 +571,7 @@ library_benchmark_group!(
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame,
         signal_frame, list_frame, resize_frame, paint, paint_long,
-        scroll_frame,
+        scroll_frame, glide_frame,
         hit_editor, hit_wide, pointer_move
 );
 main!(library_benchmark_groups = ui);

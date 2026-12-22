@@ -38,6 +38,7 @@ mod focus;
 mod frame;
 mod hit;
 mod input;
+mod motion;
 #[cfg(feature = "hot-reload")]
 mod reload;
 mod restyle;
@@ -124,6 +125,8 @@ pub struct Ui {
     work: frame::Work,
     /// The time the last frame was for.
     now: Duration,
+    /// What moves on its own.
+    motions: motion::Motions,
 }
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
@@ -231,6 +234,7 @@ impl Ui {
             scratch: Vec::new(),
             work: frame::Work::default(),
             now: Duration::ZERO,
+            motions: motion::Motions::default(),
         }
     }
 

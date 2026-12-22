@@ -636,13 +636,18 @@ render again each frame something moves, is what this avoids.
   start:
   - *Tween*: a CSS easing over a duration (`cubic-bezier()`, `steps()`,
     `linear()` and the named ones), for transitions.
-  - *Glide*: a cubic from where a value is, at the speed it moves, to
-    rest on a destination; from rest, it is zgui's ease-out
-    `1 − (1 − t)³`.
+  - *Glide*: zgui's ease-out `1 − (1 − t)³` from where a value is to
+    rest on a destination, over 240 ms, or sooner when what it takes over
+    from already moves that way faster than that starts: so a glide added
+    to never slows, and none overshoots.
   - *Decay*: speed spent exponentially, for momentum.
   - *Spring*: MotionGfx's closed form, started away from its target and
     moving, for an edge springing back. Solved once when it starts, then
     evaluated at each frame's time.
+- **When a segment starts.** A new one starts at the first frame that
+  shows it, as input doesn't carry the frames' clock; one taking over
+  from a track starts at the last frame's time, where the old one was
+  sampled for its value and speed, so a glide added to doesn't pause.
 - **Interrupting.** A CSS transition is interrupted as CSS says: going
   back to the value it left, it reverses over the part it ran (the
   reversing shortening factor); otherwise the new one starts from the
@@ -1457,11 +1462,19 @@ and measured on its own:
    and the UI's time doesn't. Measured by callgrind (`AB_OWN_HARNESS=1`,
    as the harness's calls changed): every frame takes 16 instructions
    more, keeping the time (idle 1,603 → 1,619); nothing else changed.
-2. *The store, and glide*: a wheel's notch, a key's step and a page glide
+2. *The store, and glide* (done 2026-12-23, in `ui/motion.rs`): a
+   wheel's notch, a key's step and a press on a scrollbar's track glide
    to where they ask over 240 ms (zgui's duration); a notch while one
    glides adds to where it goes and keeps its speed. Pixel deltas, from a
-   touchpad, still move at once: the fingers are the motion. The offset
-   is clamped as it moves, as `scroll_to` clamps.
+   touchpad, still move at once, from what shows: the fingers are the
+   motion. `Ui::scroll_to` goes at once and stops a glide; the offset is
+   clamped as it moves, as `scroll_to` clamps. `Harness::settle` runs
+   frames until nothing moves. Measured by callgrind: a frame with
+   nothing moving takes 4 instructions more (1,619 → 1,623); a notch over
+   1,000 rows up to its first frame that moves them 1.3% less than the
+   notch did at once (256k), as it moves less; each frame of the glide
+   about what that notch took (255k, painting about 193k of it), some 15
+   to a notch, which moving pixels is to cut.
 3. *The phase, and momentum*: the host passes the phase of a scroll on.
    Where the system doesn't coast for the app (Windows, Linux), letting
    go of a touchpad gesture coasts from the gesture's speed, spent

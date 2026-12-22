@@ -663,7 +663,13 @@ impl Ui {
                     let scale = self.windows[window].scale;
                     let step =
                         Step::of_wheel(&scroll.delta, shift, scale);
-                    self.scroll_chain(from, step);
+                    // A notch glides; pixels, from a touchpad, follow
+                    // the fingers.
+                    let glide = !matches!(
+                        scroll.delta,
+                        ui_events::ScrollDelta::PixelDelta(_)
+                    );
+                    self.scroll_chain(from, step, glide);
                 }
                 (target, reply)
             }

@@ -150,7 +150,7 @@ fn a_list_longer_than_its_window_scrolls() {
     for _ in 0..40 {
         todo.harness.scroll(ScrollDelta::LineDelta(0.0, -1.0));
     }
-    todo.harness.frame();
+    todo.harness.settle();
     assert!(offset(&todo).y > 0.0);
     let shown = todo.harness.rect(last);
     assert!(shown.y1 <= port.y1 && shown.y0 >= port.y0, "{shown:?}");
@@ -159,6 +159,6 @@ fn a_list_longer_than_its_window_scrolls() {
     let title = todo.ui().children(last).nth(1).unwrap();
     todo.harness.click(title);
     todo.harness.key(Key::Named(NamedKey::Home));
-    todo.harness.frame();
+    todo.harness.settle();
     assert_eq!(offset(&todo).y, 0.0);
 }

@@ -6,6 +6,7 @@ use kurbo::{Rect, Vec2};
 use ui_events::ScrollDelta;
 
 use super::Ui;
+use super::motion::{Segment, What};
 use crate::flags::Flags;
 use crate::node::NodeId;
 
@@ -102,6 +103,9 @@ impl Ui {
     /// once it is laid out, and again whenever its content changes so
     /// that it no longer reaches that far.
     ///
+    /// It goes there at once, stopping a glide or anything else moving
+    /// what is in `id`.
+    ///
     /// [`Hidden`]: crate::style::Overflow::Hidden
     /// [`Scroll`]: crate::style::Overflow::Scroll
     /// [`Auto`]: crate::style::Overflow::Auto
@@ -109,10 +113,19 @@ impl Ui {
         if !self.contains(id) {
             return false;
         }
+        for x in [true, false] {
+            self.motions.stop(id, What::scroll(x));
+        }
+        self.set_scroll(id, to);
+        true
+    }
+
+    /// Scrolls what is in live `id` to `to`, leaving what moves it.
+    pub(super) fn set_scroll(&mut self, id: NodeId, to: Vec2) {
         let place = &mut self.places[id.slot()];
         if !place.scrolls {
             if to == Vec2::ZERO {
-                return true;
+                return;
             }
             // What is in it is placed in a space of its own from the
             // first time, so scrolling costs the same however much that
@@ -127,7 +140,6 @@ impl Ui {
             self.spaces.scroll(space, to);
             self.mark(id, Flags::SCROLL);
         }
-        true
     }
 
     /// How far what is in `id` is scrolled, in logical pixels: zero
@@ -190,12 +202,13 @@ impl Ui {
 
     /// Scrolls the containers `from` is in that a person can scroll, the
     /// innermost first, each by what it has room for of `step` and
-    /// passing what is left outward, each axis on its own. Returns
-    /// whether any moved.
+    /// passing what is left outward, each axis on its own; gliding there
+    /// if `glide`, else at once. Returns whether any moved.
     pub(super) fn scroll_chain(
         &mut self,
         from: NodeId,
         step: Step,
+        glide: bool,
     ) -> bool {
         let mut left = None;
         let mut moved = false;
@@ -213,7 +226,7 @@ impl Ui {
             // Measured by the container it is aimed at, as zgui does.
             let by: &mut Vec2 =
                 left.get_or_insert_with(|| self.step_in(id, step));
-            let taken = self.scroll_by(id, *by, axes);
+            let taken = self.scroll_by(id, *by, axes, glide);
             *by -= taken;
             moved |= taken != Vec2::ZERO;
             // What is left of a fraction of a pixel moves nothing.
@@ -224,33 +237,68 @@ impl Ui {
         moved
     }
 
-    /// Scrolls `id` alone by `step`, as far as it goes.
+    /// Glides `id` alone by `step`, as far as it goes.
     pub(super) fn scroll_alone(&mut self, id: NodeId, step: Step) {
         let by = self.step_in(id, step);
-        self.scroll_by(id, by, (true, true));
+        self.scroll_by(id, by, (true, true), true);
     }
 
     /// Scrolls `id` by what it has room for of `by`, along the `axes`
-    /// that may move. Returns how far it moved.
+    /// that may move: gliding if `glide`, from where a glide already
+    /// goes, else at once, stopping one. Returns how far it goes.
     fn scroll_by(
         &mut self,
         id: NodeId,
         by: Vec2,
         axes: (bool, bool),
+        glide: bool,
     ) -> Vec2 {
         let range = self.scroll_range(id);
         let offset = self.scroll_offset(id).unwrap_or_default();
-        let mut to = offset;
-        if axes.0 {
-            to.x = (offset.x + by.x).clamp(0.0, range.x);
+        let mut taken = Vec2::ZERO;
+        let mut at = offset;
+        for (x, moves) in [(true, axes.0), (false, axes.1)] {
+            if !moves {
+                continue;
+            }
+            let what = What::scroll(x);
+            let (shown, by, range) = if x {
+                (offset.x, by.x, range.x)
+            } else {
+                (offset.y, by.y, range.y)
+            };
+            let segment = self.motions.segment(id, what);
+            let from = match segment {
+                Some(segment) if glide => segment.end(),
+                _ => shown,
+            };
+            let to = (from + by).clamp(0.0, range);
+            if to == from {
+                continue;
+            }
+            if glide {
+                // Taking over from a glide, from where it was at the last
+                // frame, without a frame's pause.
+                let now = self.now;
+                let sampled = self.motions.sample(id, what, now);
+                let (value, speed) = sampled.unwrap_or((shown, 0.0));
+                let start = sampled.map(|_| now);
+                let segment = Segment::glide(value, speed, to);
+                self.motions.start(id, what, segment, start);
+            } else {
+                self.motions.stop(id, what);
+                if x { at.x = to } else { at.y = to }
+            }
+            if x {
+                taken.x = to - from
+            } else {
+                taken.y = to - from
+            }
         }
-        if axes.1 {
-            to.y = (offset.y + by.y).clamp(0.0, range.y);
+        if at != offset {
+            self.set_scroll(id, at);
         }
-        if to != offset {
-            self.scroll_to(id, to);
-        }
-        to - offset
+        taken
     }
 
     /// `step` in logical pixels, in `id`.
@@ -418,6 +466,8 @@ fn clamp(offset: Vec2, range: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use dpi::PhysicalPosition;
+    use std::time::Duration;
+
     use kurbo::{Point, Size};
     use peniko::Color;
     use scenery_render_vello_cpu::{Area, Renderer};
@@ -780,9 +830,10 @@ mod tests {
         let by = notch(&h, list);
         h.move_to((20.0, 40.0));
         h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
-        h.frame();
+        h.settle();
         assert!((offset(&h, list).y - by).abs() < 1e-9);
         h.scroll(ScrollDelta::LineDelta(0.0, 1.0));
+        h.settle();
         h.scroll(ScrollDelta::PixelDelta(PhysicalPosition::new(
             0.0, -7.0,
         )));
@@ -794,8 +845,61 @@ mod tests {
         h.ui_mut().set_style(list, |s| s.overflow(Overflow::Hidden));
         h.frame();
         h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
-        h.frame();
+        h.settle();
         assert_eq!(offset(&h, list), Vec2::new(0.0, 7.0));
+    }
+
+    #[test]
+    fn a_notch_glides_and_notches_add_up() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        let by = notch(&h, list);
+        h.move_to((20.0, 40.0));
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        // The frame that starts it shows where it starts.
+        assert_eq!(offset(&h, list).y, 0.0);
+        assert!(h.ui().next_frame().is_some());
+        h.wait(Duration::from_millis(16));
+        let early = offset(&h, list).y;
+        assert!(early > 0.0 && early < by, "{early}");
+        // A second notch adds to where it goes.
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.wait(Duration::from_millis(16));
+        assert!(offset(&h, list).y > early);
+        h.wait(super::super::motion::GLIDE);
+        assert!((offset(&h, list).y - 2.0 * by).abs() < 1e-9);
+        assert_eq!(h.ui().next_frame(), None, "it has stopped");
+    }
+
+    #[test]
+    fn pixels_during_a_glide_go_on_from_what_shows() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        h.move_to((20.0, 40.0));
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        h.wait(Duration::from_millis(16));
+        let shown = offset(&h, list).y;
+        h.scroll(ScrollDelta::PixelDelta(PhysicalPosition::new(
+            0.0, -5.0,
+        )));
+        h.frame();
+        assert!((offset(&h, list).y - (shown + 5.0)).abs() < 1e-9);
+        // The fingers took over: nothing glides on.
+        assert_eq!(h.ui().next_frame(), None);
+    }
+
+    #[test]
+    fn scroll_to_stops_a_glide() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        h.move_to((20.0, 40.0));
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, 3.0));
+        h.wait(Duration::from_millis(100));
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 3.0));
     }
 
     #[test]
@@ -852,24 +956,24 @@ mod tests {
         let page = 50.0 - notch(&h, list) / 3.0;
         h.click(rows[0]);
         h.key(Key::Named(NamedKey::PageDown));
-        h.frame();
+        h.settle();
         assert_eq!(offset(&h, list), Vec2::new(0.0, page));
         h.key(Key::Named(NamedKey::End));
-        h.frame();
+        h.settle();
         assert_eq!(offset(&h, list), Vec2::new(0.0, 150.0));
         h.key(Key::Named(NamedKey::ArrowUp));
-        h.frame();
+        h.settle();
         assert_eq!(
             offset(&h, list),
             Vec2::new(0.0, 150.0 - notch(&h, list))
         );
         h.hold(Modifiers::SHIFT);
         h.key(Key::Character(" ".into()));
-        h.frame();
+        h.settle();
         let up = 150.0 - notch(&h, list) - page;
         assert_eq!(offset(&h, list), Vec2::new(0.0, up));
         h.key(Key::Named(NamedKey::Home));
-        h.frame();
+        h.settle();
         assert_eq!(offset(&h, list), Vec2::ZERO);
     }
 

@@ -490,7 +490,7 @@ mod tests {
         h.move_to((44.0, 75.0));
         h.press();
         h.release();
-        h.frame();
+        h.settle();
         let offset = h.ui().scroll_offset(id).unwrap();
         assert!((offset.y - page).abs() < 1e-9, "{offset:?}");
         // The press wasn't the content's.

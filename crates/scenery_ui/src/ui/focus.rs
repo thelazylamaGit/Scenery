@@ -64,7 +64,7 @@ impl Ui {
                 .or(state.navigate_from)
                 .filter(|&id| self.contains(id))
                 .unwrap_or(state.content);
-            self.scroll_chain(from, step);
+            self.scroll_chain(from, step, true);
         } else if !event.repeat
             && let Some(focus) = self.windows[window].focus
             && self.handlers[focus.slot()]
