@@ -5,11 +5,13 @@ use cssparser::Parser;
 use super::value::{Css, put, variable, widen};
 use super::{Failure, fail};
 use crate::property::{Declaration, is_property, parse_property};
-use crate::{ColorValue, Extent, Length, Overflow, Value, VarValue};
+use crate::{
+    ColorValue, Extent, Keyword, Length, Overflow, Value, VarValue,
+};
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several, and `background-color`, all `background` takes here.
-const SHORTHANDS: [&str; 17] = [
+const SHORTHANDS: [&str; 18] = [
     "background-color",
     "border",
     "border-radius",
@@ -27,6 +29,7 @@ const SHORTHANDS: [&str; 17] = [
     "padding",
     "padding-block",
     "padding-inline",
+    "scrollbar-color",
 ];
 
 /// Whether there is a property CSS calls `name`.
@@ -152,6 +155,23 @@ pub(super) fn parse<'i>(
             let [x, y] =
                 two(input, |i| signed::<Value<Overflow>>(&name, i))?;
             out.extend([D::OverflowX(x), D::OverflowY(y)]);
+        }
+        "scrollbar-color" => {
+            // `auto` is what they are unless styled: their initial value.
+            let auto = input
+                .try_parse(|i| i.expect_ident_matching("auto"))
+                .is_ok();
+            let [thumb, track] = if auto {
+                let initial = || Value::Keyword(Keyword::Initial);
+                [initial(), initial()]
+            } else {
+                let thumb = Value::<ColorValue>::parse(input)?;
+                [thumb, Value::<ColorValue>::parse(input)?]
+            };
+            out.extend([
+                D::ScrollbarThumbColor(thumb),
+                D::ScrollbarTrackColor(track),
+            ]);
         }
         "flex" => flex(input, out)?,
         "background-color" => out.push(single("background", input)?),

@@ -10,9 +10,9 @@ use super::{Failure, fail};
 use crate::{
     Align, ColorValue, Cursor, Display, Extent, FlexDirection,
     FlexWrap, FontFamily, FontStyle, FontVariantNumeric, Justify,
-    Keyword, Length, Overflow, PointerEvents, Position, Shadow,
-    Shadows, TextAlign, TextOverflow, Value, Var, VarValue,
-    Visibility, WhiteSpace, ZIndex,
+    Keyword, Length, Overflow, PointerEvents, Position,
+    ScrollbarWidth, Shadow, Shadows, TextAlign, TextOverflow, Value,
+    Var, VarValue, Visibility, WhiteSpace, ZIndex,
 };
 
 type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -589,6 +589,7 @@ words! {
         "auto" => Auto,
     }
     TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
+    ScrollbarWidth { "auto" => Auto, "thin" => Thin, "none" => None }
     Visibility { "visible" => Visible, "hidden" => Hidden }
     PointerEvents { "auto" => Auto, "none" => None }
     WhiteSpace { "normal" => Normal, "nowrap" => NoWrap }

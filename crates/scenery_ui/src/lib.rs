@@ -85,10 +85,11 @@ pub mod style {
         CursorIcon, Dimension, Display, Edges, Extent, FlexDirection,
         FlexWrap, FontFamily, FontStyle, FontVariantNumeric,
         IntoProp, IntoSides, IntoValue, Justify, Keyword, Length,
-        Overflow, PointerEvents, Position, Presence, Shadow, Shadows,
-        Style, Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
-        TextStyle, Value, Var, VarValue, Visibility, WhiteSpace,
-        ZIndex, auto, current_color, em, pct, px, rem, var,
+        Overflow, PointerEvents, Position, Presence, ScrollbarWidth,
+        Shadow, Shadows, Style, Styled, Stylesheet, Tailwind,
+        TextAlign, TextOverflow, TextStyle, Value, Var, VarValue,
+        Visibility, WhiteSpace, ZIndex, auto, current_color, em, pct,
+        px, rem, var,
     };
 }
 mod space;

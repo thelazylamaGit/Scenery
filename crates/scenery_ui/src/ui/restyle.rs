@@ -2,6 +2,7 @@
 //! nodes inherit.
 
 use std::mem;
+use std::sync::Arc;
 
 use scenery_ui_style::{
     Cascade, Inherited, Properties, Resolved, Uses,
@@ -244,6 +245,15 @@ impl Ui {
         }
         if self.inherited[slot].disabled != inherited.disabled {
             needs |= Flags::ACCESSIBILITY;
+        }
+        let (was, is) = (&self.inherited[slot].text, &inherited.text);
+        if !Arc::ptr_eq(was, is)
+            && (was.scrollbar_thumb_color != is.scrollbar_thumb_color
+                || was.scrollbar_track_color
+                    != is.scrollbar_track_color)
+        {
+            // Its scrollbars, which aren't recorded.
+            self.damage_scrollbars(id);
         }
         let has = inherited.presence;
         let had = mem::replace(&mut self.inherited[slot], inherited)

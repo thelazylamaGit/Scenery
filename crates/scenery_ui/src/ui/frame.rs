@@ -3,7 +3,7 @@
 use std::collections::BinaryHeap;
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
-use scenery_render::{DisplayList, Mask, Sink};
+use scenery_render::{DisplayList, Mask, Paint, Sink};
 use scenery_ui_style::Uses;
 
 use super::Ui;
@@ -293,6 +293,8 @@ impl Ui {
                 // How far it scrolls is told.
                 self.access_changes.marked.push(id);
             }
+            // Its thumbs show how much of its content is in view.
+            self.damage_scrollbars(id);
             if self.places[id.slot()].scrolls
                 && self.places[id.slot()].composed != self.pass
             {
@@ -801,8 +803,37 @@ impl Ui {
             }
         }
         (to.clip, to.shift) = (clip, shift);
+        // Over what is in it, and not moved by its scrolling.
+        if style.overflow_x.user_scrolls()
+            || style.overflow_y.user_scrolls()
+        {
+            self.paint_scrollbars(id, to);
+        }
         if clips {
             to.sink.pop_clip();
+        }
+    }
+
+    /// Paints `id`'s scrollbars, if it shows any. Apart, so painting
+    /// what has none pays nothing for them.
+    #[inline(never)]
+    fn paint_scrollbars<S: Sink>(
+        &self,
+        id: NodeId,
+        to: &mut Painting<'_, S>,
+    ) {
+        let transform =
+            Affine::scale(to.scale) * Affine::translate(to.shift);
+        for (area, shape, color) in
+            self.scrollbar_shapes(id).into_iter().flatten()
+        {
+            if to.wants(area + to.shift) {
+                let paint = Paint {
+                    fill: Some(color.into()),
+                    stroke: None,
+                };
+                to.sink.rect(transform, shape.into(), paint);
+            }
         }
     }
 

@@ -213,26 +213,44 @@ impl Ui {
             // Measured by the container it is aimed at, as zgui does.
             let by: &mut Vec2 =
                 left.get_or_insert_with(|| self.step_in(id, step));
-            let range = self.scroll_range(id);
-            let offset = self.scroll_offset(id).unwrap_or_default();
-            let mut to = offset;
-            if axes.0 {
-                to.x = (offset.x + by.x).clamp(0.0, range.x);
-            }
-            if axes.1 {
-                to.y = (offset.y + by.y).clamp(0.0, range.y);
-            }
-            *by -= to - offset;
-            if to != offset {
-                self.scroll_to(id, to);
-                moved = true;
-            }
+            let taken = self.scroll_by(id, *by, axes);
+            *by -= taken;
+            moved |= taken != Vec2::ZERO;
             // What is left of a fraction of a pixel moves nothing.
             if by.x.abs() < 0.01 && by.y.abs() < 0.01 {
                 break;
             }
         }
         moved
+    }
+
+    /// Scrolls `id` alone by `step`, as far as it goes.
+    pub(super) fn scroll_alone(&mut self, id: NodeId, step: Step) {
+        let by = self.step_in(id, step);
+        self.scroll_by(id, by, (true, true));
+    }
+
+    /// Scrolls `id` by what it has room for of `by`, along the `axes`
+    /// that may move. Returns how far it moved.
+    fn scroll_by(
+        &mut self,
+        id: NodeId,
+        by: Vec2,
+        axes: (bool, bool),
+    ) -> Vec2 {
+        let range = self.scroll_range(id);
+        let offset = self.scroll_offset(id).unwrap_or_default();
+        let mut to = offset;
+        if axes.0 {
+            to.x = (offset.x + by.x).clamp(0.0, range.x);
+        }
+        if axes.1 {
+            to.y = (offset.y + by.y).clamp(0.0, range.y);
+        }
+        if to != offset {
+            self.scroll_to(id, to);
+        }
+        to - offset
     }
 
     /// `step` in logical pixels, in `id`.
@@ -255,7 +273,7 @@ impl Ui {
 
     /// The padding box of `id` in its space: where what scrolls in it
     /// shows.
-    fn scrollport(&self, id: NodeId) -> Rect {
+    pub(super) fn scrollport(&self, id: NodeId) -> Rect {
         let rect = self.places[id.slot()].rect;
         let border = self.layout.get(id.slot()).border;
         Rect::new(

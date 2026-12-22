@@ -16,8 +16,9 @@ use super::value::{
 };
 use super::{
     Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
-    Justify, Overflow, PointerEvents, Position, Presence, TextAlign,
-    TextOverflow, TextStyle, Visibility, WhiteSpace,
+    Justify, Overflow, PointerEvents, Position, Presence,
+    ScrollbarWidth, TextAlign, TextOverflow, TextStyle, Visibility,
+    WhiteSpace,
 };
 
 /// Writes one property's value where it goes: into the box style, or a
@@ -190,6 +191,18 @@ macro_rules! properties {
                 let axes = &[Declaration::OverflowX, Declaration::OverflowY];
                 value.set(&mut self, One(axes));
                 self
+            }
+
+            /// Sets the colours of its scrollbars, and those of all in
+            /// it: their thumbs, which move, and the tracks they move
+            /// along. CSS's `scrollbar-color`.
+            fn scrollbar_color<T, U>(
+                self,
+                thumb: impl IntoProp<Self, One<ColorValue>, T>,
+                track: impl IntoProp<Self, One<ColorValue>, U>,
+            ) -> Self {
+                self.scrollbar_thumb_color(thumb)
+                    .scrollbar_track_color(track)
             }
 
             /// Sets how far each side is from its containing block's,
@@ -430,6 +443,18 @@ properties! {
     /// [`overflow_x`](Self::overflow_x) must cut it off, and
     /// [`white_space`](Self::white_space) keep it on one line.
     text_overflow TextOverflow: TextOverflow => boxed text_overflow;
+    /// How wide its scrollbars are; `ScrollbarWidth::None` hides them,
+    /// and it scrolls all the same.
+    scrollbar_width ScrollbarWidth: ScrollbarWidth
+        => boxed scrollbar_width;
+    /// The colour of its scrollbars' thumbs, and those of all in it. Set
+    /// both colours at once with
+    /// [`scrollbar_color`](Self::scrollbar_color).
+    scrollbar_thumb_color ScrollbarThumbColor: ColorValue
+        => text scrollbar_thumb_color;
+    /// The colour of its scrollbars' tracks, and those of all in it.
+    scrollbar_track_color ScrollbarTrackColor: ColorValue
+        => text scrollbar_track_color;
     /// Whether it shows. Hidden, it keeps its place.
     visibility Visibility: Visibility => presence visibility;
     /// Whether the pointer finds it.

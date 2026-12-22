@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::{
-    Cursor, CursorIcon, Overflow, Position, Shadow, Style, Styled,
-    Tailwind, Visibility, auto, current_color, em, pct, px, var,
+    Cursor, CursorIcon, Keyword, Overflow, Position, ScrollbarWidth,
+    Shadow, Style, Styled, Tailwind, Visibility, auto, current_color,
+    em, pct, px, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -128,6 +129,14 @@ fn css_and_rust_say_the_same() {
                 .overflow_y(Overflow::Scroll)
         }),
         ("overflow-y: auto", Style::new().overflow_y(Overflow::Auto)),
+        ("scrollbar-color: red var(--track)", {
+            Style::new().scrollbar_color(red, var("track"))
+        }),
+        ("scrollbar-color: auto; scrollbar-width: thin", {
+            Style::new()
+                .scrollbar_color(Keyword::Initial, Keyword::Initial)
+                .scrollbar_width(ScrollbarWidth::Thin)
+        }),
         ("font-weight: bold", Style::new().font_weight(700.0)),
         ("font-family: Fira Code", {
             Style::new().font_family("Fira Code")

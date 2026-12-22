@@ -41,6 +41,7 @@ mod input;
 mod reload;
 mod restyle;
 mod scroll;
+mod scrollbar;
 
 use cascade::Declared;
 pub(crate) use hit::EMPTY;

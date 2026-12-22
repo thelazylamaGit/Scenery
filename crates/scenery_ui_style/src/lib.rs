@@ -270,6 +270,19 @@ impl Overflow {
     }
 }
 
+/// How wide a scroll container's scrollbars are, as CSS's
+/// `scrollbar-width`. They float over the content, so this takes no room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScrollbarWidth {
+    /// As wide as they are unless styled.
+    #[default]
+    Auto,
+    /// Narrower.
+    Thin,
+    /// None shown; it scrolls all the same.
+    None,
+}
+
 /// How a line of text too long for its box ends, as CSS's
 /// `text-overflow`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -411,6 +424,8 @@ pub struct BoxStyle {
     /// How a line of text that doesn't fit ends, if `overflow` cuts it
     /// off.
     pub text_overflow: TextOverflow,
+    /// How wide its scrollbars are, if it has any.
+    pub scrollbar_width: ScrollbarWidth,
     /// How much of it and all in it shows, from 0 to 1.
     pub opacity: f64,
     /// The shadows its box casts, the first on top, if any.
@@ -458,6 +473,7 @@ impl BoxStyle {
         overflow_x: Overflow::Visible,
         overflow_y: Overflow::Visible,
         text_overflow: TextOverflow::Clip,
+        scrollbar_width: ScrollbarWidth::Auto,
         opacity: 1.0,
         box_shadow: None,
         outline_width: 0.0,
@@ -566,6 +582,12 @@ pub struct TextStyle {
     pub white_space: WhiteSpace,
     /// The text's colour.
     pub color: Color,
+    /// The colour of a scrollbar's thumb in it, the part that moves;
+    /// `None` for the one it has unless styled.
+    pub scrollbar_thumb_color: Option<Color>,
+    /// The colour of a scrollbar's track in it, which the thumb moves
+    /// along; `None` for the one it has unless styled.
+    pub scrollbar_track_color: Option<Color>,
 }
 
 impl TextStyle {
@@ -590,6 +612,8 @@ impl Default for TextStyle {
             text_align: TextAlign::Start,
             white_space: WhiteSpace::Normal,
             color: Color::BLACK,
+            scrollbar_thumb_color: None,
+            scrollbar_track_color: None,
         }
     }
 }

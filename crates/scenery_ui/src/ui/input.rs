@@ -15,6 +15,7 @@ use ui_events::pointer::{
 };
 
 use super::scroll::Step;
+use super::scrollbar::Axis;
 use super::{Ui, WindowId};
 use crate::event::{
     CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
@@ -59,6 +60,16 @@ pub(super) struct Pointer {
     implicit: bool,
 }
 
+/// A scrollbar's thumb being dragged.
+#[derive(Clone, Copy)]
+pub(super) struct BarDrag {
+    key: PointerKey,
+    container: NodeId,
+    axis: Axis,
+    /// How far along the thumb it was grabbed.
+    grab: f64,
+}
+
 /// What is being dragged over a node.
 struct Dragged {
     over: Option<NodeId>,
@@ -76,6 +87,8 @@ pub(super) struct InputState {
     /// The focused node Space is held on, to be clicked on release.
     pub(super) armed: Option<NodeId>,
     dragged: Option<Dragged>,
+    /// The scrollbar thumb a pointer drags, if one does.
+    bar: Option<BarDrag>,
     /// An event's path, target first; kept for its allocation.
     path: Vec<NodeId>,
     /// The [`Ui::places_changed`] hover and focus were last checked at.
@@ -620,6 +633,9 @@ impl Ui {
                     &update.pointer,
                     &update.current,
                 );
+                if self.drag_bar(key) {
+                    return (None, Reply::default());
+                }
                 self.hover_again(key);
                 let target = self.aim(key);
                 let target = target.and_then(|id| self.enabled(id));
@@ -676,9 +692,87 @@ impl Ui {
                 let primary =
                     is_primary(release.button, release.pointer);
                 let last = release.state.buttons.is_empty();
+                if primary
+                    && let Some(drag) = self.input.bar
+                    && drag.key == key
+                {
+                    self.input.bar = None;
+                    self.damage_scrollbars(drag.container);
+                    if last
+                        && let Some(pointer) = self.pointer_mut(key)
+                    {
+                        pointer.down = false;
+                    }
+                    return (None, Reply::default());
+                }
                 self.release(key, primary, last, payload)
             }
         }
+    }
+
+    /// A press of `key` on a scrollbar, if it is on one: what the press
+    /// then did.
+    fn press_on_bar(
+        &mut self,
+        key: PointerKey,
+    ) -> Option<(Option<NodeId>, Reply)> {
+        let point = self.pointer(key)?.point;
+        let under = self.under(key);
+        let (id, bar, part) = self.bar_at(under, point)?;
+        if let Some(grab) = self.press_bar(id, &bar, part) {
+            self.input.bar = Some(BarDrag {
+                key,
+                container: id,
+                axis: bar.axis,
+                grab,
+            });
+            // Drawn thicker while dragged.
+            self.damage_scrollbars(id);
+        }
+        if let Some(pointer) = self.pointer_mut(key) {
+            pointer.down = true;
+        }
+        Some((None, Reply::default()))
+    }
+
+    /// Moves the thumb `key` drags, if it drags one, to where it is.
+    /// Returns whether it does.
+    fn drag_bar(&mut self, key: PointerKey) -> bool {
+        let Some(drag) = self.input.bar.filter(|d| d.key == key)
+        else {
+            return false;
+        };
+        let Some(point) = self.pointer(key).map(|p| p.point) else {
+            return true;
+        };
+        let id = drag.container;
+        let bars = self.scrollbars(id);
+        let Some(bar) =
+            bars.into_iter().flatten().find(|b| b.axis == drag.axis)
+        else {
+            return true;
+        };
+        let space = self.places[id.slot()].space;
+        let inside = point - self.spaces.to_window(space);
+        let along = bar.offset_at(bar.start_for(inside, drag.grab));
+        let mut to = self.scroll_offset(id).unwrap_or_default();
+        match drag.axis {
+            Axis::Across => to.x = along,
+            Axis::Down => to.y = along,
+        }
+        self.scroll_to(id, to);
+        true
+    }
+
+    /// Whether `id`'s bar along `axis` is being dragged.
+    pub(super) fn dragging_bar(
+        &self,
+        id: NodeId,
+        axis: Axis,
+    ) -> bool {
+        self.input
+            .bar
+            .is_some_and(|d| d.container == id && d.axis == axis)
     }
 
     fn press(
@@ -690,6 +784,10 @@ impl Ui {
     ) -> (Option<NodeId>, Reply) {
         self.input.keyboard = false;
         self.hover_again(key);
+        // Over what is in the container, so before it is told.
+        if primary && let Some(bar) = self.press_on_bar(key) {
+            return bar;
+        }
         let target = self.aim(key);
         let target = target.and_then(|id| self.enabled(id));
         self.windows[window].navigate_from = target;
@@ -1082,6 +1180,12 @@ impl Ui {
             && self.is_below(dragged.over, top)
         {
             self.input.dragged = None;
+        }
+        if let Some(drag) = self.input.bar
+            && !moving
+            && self.is_below(Some(drag.container), top)
+        {
+            self.input.bar = None;
         }
         for at in 0..self.windows.len() {
             if moving {

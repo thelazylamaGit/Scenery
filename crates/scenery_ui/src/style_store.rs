@@ -21,7 +21,7 @@ use crate::layout::engine_style;
 use crate::style::{
     Align, BoxShadow, BoxStyle, Dimension, Display, Edges,
     FlexDirection, FlexWrap, Justify, Overflow, Position,
-    TextOverflow,
+    ScrollbarWidth, TextOverflow,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -363,6 +363,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         overflow_x,
         overflow_y,
         text_overflow,
+        scrollbar_width,
         opacity,
         box_shadow,
         outline_width,
@@ -411,6 +412,11 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         z_index.is_some().into(),
         outline_color.is_some().into(),
         (*text_overflow == TextOverflow::Ellipsis).into(),
+        match scrollbar_width {
+            ScrollbarWidth::Auto => 0,
+            ScrollbarWidth::Thin => 1,
+            ScrollbarWidth::None => 2,
+        },
     ]));
     paint.push(z_index.unwrap_or(0).cast_unsigned().into());
     paint.color(background.unwrap_or(Color::TRANSPARENT));
