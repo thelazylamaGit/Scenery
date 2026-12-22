@@ -566,6 +566,9 @@ impl Ui {
         // Momentum with the fingers down means they lifted unseen.
         self.lift();
         if self.input.gesture.spent {
+            // Dropped, but not over: forgotten, the rest of it would
+            // start a gesture of its own.
+            self.input.gesture.last = Some(at);
             return;
         }
         let step = self.input.gesture.along(step);
@@ -832,7 +835,9 @@ impl Ui {
                 _ => shown,
             };
             let to = (from + by).clamp(0.0, range);
-            if to == from {
+            // Not exactly: at the far end of a stretched container, the
+            // offset, what shows less the stretch, is rounded.
+            if (to - from).abs() < 1e-6 {
                 continue;
             }
             if glide {
@@ -1963,6 +1968,57 @@ mod tests {
         }
         assert_eq!(offset(&h, list).y, 0.0);
         assert!(h.ui().edges.is_empty(), "none left stretched");
+    }
+
+    #[test]
+    fn momentum_after_a_stretched_edge_is_let_go_never_throws_it() {
+        // The system's momentum outlasts the spring, at either end.
+        for down in [-1.0, 1.0] {
+            let mut h = Harness::new();
+            let list = stretching_list(&mut h);
+            h.ui_mut().set_coasting(false);
+            // 120 to scroll: stretched past 128, a power of two, what
+            // shows is rounded, and less the stretch isn't quite 120.
+            h.ui_mut().set_style(list, |s| s.height(px(80.0)));
+            h.frame();
+            let end = if down > 0.0 { 120.0 } else { 0.0 };
+            h.ui_mut().scroll_to(list, Vec2::new(0.0, end));
+            h.frame();
+            drag(&mut h, 0.0, ScrollPhase::Started);
+            for _ in 0..5 {
+                drag(&mut h, 31.7 * down, ScrollPhase::Moved);
+            }
+            drag(&mut h, 0.0, ScrollPhase::Ended);
+            let mut last = (offset(&h, list).y - end) * down;
+            assert!(last > 20.0, "stretched {last}");
+            for i in 0..80 {
+                let by = 40.0 * 0.95f64.powi(i);
+                drag(&mut h, by * down, ScrollPhase::Momentum);
+                let past = (offset(&h, list).y - end) * down;
+                assert!(
+                    past <= last + 1e-9,
+                    "thrown from {last} to {past}, toward {down}"
+                );
+                last = past;
+            }
+            h.settle();
+            assert_eq!(offset(&h, list).y, end);
+        }
+    }
+
+    #[test]
+    fn momentum_dropped_at_an_end_never_reaches_the_page() {
+        let mut h = Harness::new();
+        let (page, list) = list_in_a_page(&mut h);
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, 140.0));
+        h.frame();
+        swipe(&mut h, 2.0, 3);
+        // Longer than a gesture without a scroll lasts.
+        for _ in 0..30 {
+            drag(&mut h, 10.0, ScrollPhase::Momentum);
+        }
+        assert_eq!(offset(&h, list).y, 150.0);
+        assert_eq!(offset(&h, page).y, 0.0);
     }
 
     #[test]
