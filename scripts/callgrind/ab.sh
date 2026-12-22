@@ -18,6 +18,11 @@
 # arguments go in GUNGRAUN_ARGS, e.g. a filter. Each side builds in its own target directory: a shared one lets
 # Cargo reuse one side's binary for the other.
 #
+# Both sides run the working tree's harness, so they measure the same
+# workload. When an API the harness calls changes between them (the same
+# workload spelled differently), AB_OWN_HARNESS=1 gives the "before" side
+# the harness from its own revision.
+#
 # Needs valgrind and `cargo install gungraun-runner --version 0.20.1`.
 set -euo pipefail
 
@@ -27,7 +32,7 @@ set -euo pipefail
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 
 if [ $# -lt 4 ]; then
-    sed -n '2,18p' "$0"
+    sed -n '2,26p' "$0"
     exit 1
 fi
 name=$1 before=$2 harness=$3
@@ -68,7 +73,14 @@ prepare() {
             cp -r "$repo/crates/$crate" "$dir/crates/"
         done
     fi
-    cp -r "$repo/$harness" "$dir/bench"
+    if [ "$side" = before ] && [ "${AB_OWN_HARNESS:-}" = 1 ]; then
+        mkdir -p "$dir/bench"
+        "${git[@]}" archive "$before" "$harness" |
+            tar -x -C "$dir/bench" --strip-components="$(
+                tr -cd / <<<"${harness%/}/" | wc -c)"
+    else
+        cp -r "$repo/$harness" "$dir/bench"
+    fi
     # A crate move can change imports without changing the measured workload.
     if [ -f "$dir/bench/Cargo.$side.toml" ]; then
         cp "$dir/bench/Cargo.$side.toml" "$dir/bench/Cargo.toml"
