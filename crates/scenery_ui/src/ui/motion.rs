@@ -8,7 +8,9 @@
 
 use std::time::Duration;
 
-use motiongfx_interp::spring::{MovingSpring, presets};
+use motiongfx_interp::spring::{
+    MovingSpring, PhysicalSpring, Spring,
+};
 
 use super::Ui;
 use crate::node::NodeId;
@@ -26,9 +28,19 @@ const LEFT_AFTER_A_SECOND: f64 = 0.002;
 /// would move less than a pixel a frame.
 const STOPPED: f64 = 1.0;
 
-/// How much of the speed a coast meets an end with carries it past, as
-/// it springs back: AppKit's rubber band's (zgui's). 3,000 pixels a
-/// second goes about 27 past.
+/// How fast a rubber band goes back: how many times a second the stretch
+/// shrinks by a factor of e. AppKit's, measured from its own functions:
+/// a stretch of `x` let go at `v` is `(x + THROWN·v·t)·e^(−BACK_RATE·t)`.
+const BACK_RATE: f64 = 12.5;
+
+/// The spring that does so, without a bounce: its stiffness is the
+/// rate squared.
+const RUBBER: PhysicalSpring =
+    Spring::physical(BACK_RATE * BACK_RATE).bounce(0.0);
+
+/// How much of the speed an edge is let go or met at carries it on
+/// past, as it springs back: AppKit's. 3,000 pixels a second from the
+/// end goes about 27 past.
 const THROWN: f64 = 0.31;
 
 /// Within this many logical pixels of where it springs to, and slower
@@ -80,8 +92,7 @@ pub(super) enum Segment {
         thrown: bool,
     },
     /// Springing to rest on `target`, as an edge pulled or thrown past
-    /// its end does to zero: MotionGfx's `SMOOTH`, without a bounce,
-    /// near AppKit's.
+    /// its end does to zero, as AppKit's rubber band.
     Spring { target: f64, spring: MovingSpring },
 }
 
@@ -146,25 +157,30 @@ impl Segment {
         })
     }
 
-    /// A spring from `value`, moving at `speed` a second, to rest on
-    /// `target`; `None` if it is there and still.
-    pub(super) fn spring(
-        value: f64,
-        speed: f64,
-        target: f64,
-    ) -> Option<Self> {
-        let curve = presets::SMOOTH.prepare().ok()?;
+    /// An edge let go `stretch` past its end, by fingers or a coast
+    /// moving at `speed` a second, springing back to it; `None` if it is
+    /// there and still.
+    ///
+    /// It falls back at once, rather than gathering speed, as AppKit's
+    /// does. A speed back toward the end adds nothing: it would carry
+    /// the content on past it, inward.
+    pub(super) fn let_go(stretch: f64, speed: f64) -> Option<Self> {
+        let out = if stretch * speed < 0.0 { 0.0 } else { speed };
+        let speed = THROWN * out - BACK_RATE * stretch;
+        let curve = RUBBER.prepare().ok()?;
         let spring = curve
-            .moving(value - target, speed, BACK, STILL)
+            .moving(stretch, speed, BACK, STILL)
             .ok()
             .filter(|spring| !spring.duration().is_zero())?;
-        Some(Self::Spring { target, spring })
+        Some(Self::Spring {
+            target: 0.0,
+            spring,
+        })
     }
 
-    /// An edge's stretch thrown from its end at `speed` a second: it
-    /// runs on past by [`THROWN`] of the speed and comes back.
+    /// An edge's stretch thrown from its end at `speed` a second.
     pub(super) fn thrown(speed: f64) -> Option<Self> {
-        Self::spring(0.0, speed * THROWN, 0.0)
+        Self::let_go(0.0, speed)
     }
 
     /// What it throws the edge into when it ends: a coast that meets an
@@ -462,6 +478,30 @@ mod tests {
         let back =
             Segment::coast(40.0, -300.0, (0.0, 50.0), false).unwrap();
         assert!(back.end() < 40.0 && back.end() >= 0.0);
+    }
+
+    #[test]
+    fn an_edge_let_go_moves_as_appkits() {
+        // `_NSElasticDeltaForTimeDelta` on macOS 26.3, every 50 ms, from
+        // a stretch and a speed out.
+        for (stretch, speed, appkit) in [
+            (100.0, 0.0, [100.0, 53.526, 28.650, 15.335, 8.208]),
+            (0.0, 1000.0, [0.0, 8.297, 8.882, 7.131, 5.089]),
+        ] {
+            let edge = Segment::let_go(stretch, speed).unwrap();
+            for (i, expected) in appkit.into_iter().enumerate() {
+                let (at, _) = edge.at(i as f64 * 0.05);
+                assert!(
+                    (at - expected).abs() < 0.001,
+                    "{at}, not {expected}"
+                );
+            }
+        }
+        // Moving back already, it doesn't go on in past its end.
+        let edge = Segment::let_go(10.0, -5000.0).unwrap();
+        assert!(
+            (0..50).all(|i| edge.at(f64::from(i) * 0.01).0 >= 0.0)
+        );
     }
 
     #[test]

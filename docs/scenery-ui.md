@@ -1497,10 +1497,10 @@ and measured on its own:
    notch takes 0.16% more (256k to 257k), passing through the gesture's
    bookkeeping; nothing else changed.
 4. *Overscroll* (done 2026-12-23): while a gesture pulls past an end,
-   the content follows by AppKit's rubber band (`d·(1 − 1/(0.55·x/d +
-   1))`, `d` the scrollport's size on that axis): the fingers' place is
+   the content follows by a twentieth of the pull, as AppKit's rubber
+   band does (`scroll::STIFFNESS`, below): the fingers' place is
    worked back from the offset and the stretch, moved, and split again
-   into an offset within the ends and a banded stretch, so pushing
+   into an offset within the ends and a stretch, so pushing
    back as far returns exactly where it started. The stretch is kept
    apart from the offset, as zgui's is: a sparse list of the containers
    stretched (`scroll::Edge`), each shown at its offset plus its
@@ -1513,13 +1513,26 @@ and measured on its own:
    scroll stretches the outermost container that scrolls its way, as a
    page does. Fingers hold the edges they touch; when they lift, a
    gesture goes stale or a notch arrives, every edge not already going
-   back springs back to its end with no bounce (MotionGfx's `SMOOTH`,
+   back springs back to its end with no bounce (`motion::RUBBER`,
    from the fork's `SpringCurve::moving`, which starts from where it is
    and moving, settling within a quarter pixel and under 4 px/s), so no
    edge is left stretched. New fingers grip an edge still going back.
    A coast meeting an end throws the edge past it, springing from there
    at 0.31 of its speed (AppKit's, zgui's): 3,000 px/s goes about 27
    past. Wheel notches and keys never overscroll.
+
+   *Matched to macOS 26.3 (2026-12-23)*: AppKit's own
+   `_NSElasticDeltaForReboundDelta` divides the pull by 20, and
+   `_NSElasticDeltaForTimeDelta` moves an edge `x` past, let go at `v`,
+   by `(x + 0.31·v·t)·e^(−12.5·t)`: a critically damped spring (stiffness
+   12.5²) started at `0.31·v − 12.5·x`, so it falls back at once rather
+   than from a standstill. An `NSScrollView` given the same made-up
+   gesture (840 px in steps of 60) peaks 61.5 px past and is 24 past
+   after 203 ms; ours, 63 and 28, about a frame behind. That view was
+   on AppKit's older scrolling path, as made-up events don't move one on
+   the newer. The band before (`d·(1 − 1/(0.55·x/d + 1))`) is UIKit's,
+   and gave up to eleven times as easily. WebKit's source names a newer,
+   hyperbolic band in AppKit, which 26.3 doesn't have.
 
    *Fixed 2026-12-23*: at first the stretch was the offset itself, left
    unclamped while the fingers held it or a spring moved it. On a Mac, a

@@ -25,28 +25,10 @@ const STALE: Duration = Duration::from_millis(100);
 /// scrolls the system sent together.
 const COALESCED: Duration = Duration::from_millis(1);
 
-/// How stiff the rubber band past an end is: the share of the first
-/// pixels pulled that move the content (AppKit's, zgui's).
-const BAND: f64 = 0.55;
-
-/// How far the content moves past an end for `pulled` past it, against
-/// a view `extent` long: AppKit's `d·(1 − 1/(c·x/d + 1))`, which no pull
-/// takes a whole view.
-fn band(pulled: f64, extent: f64) -> f64 {
-    let extent = extent.max(1.0);
-    pulled.signum()
-        * extent
-        * (1.0 - 1.0 / (BAND * pulled.abs() / extent + 1.0))
-}
-
-/// How far was pulled for the content to be `past` an end: [`band`]'s
-/// inverse.
-fn unband(past: f64, extent: f64) -> f64 {
-    let extent = extent.max(1.0);
-    let past_abs = past.abs().min(extent * 0.999);
-    past.signum() * extent / BAND
-        * (1.0 / (1.0 - past_abs / extent) - 1.0)
-}
+/// How stiff the rubber band past an end is: how many pixels the fingers
+/// pull for the content to move one. AppKit's, measured from its own
+/// functions and an `NSScrollView`.
+const STIFFNESS: f64 = 20.0;
 
 /// A touchpad's gesture, from the fingers coming down to their lifting.
 ///
@@ -529,11 +511,13 @@ impl Ui {
         {
             gesture.spent = true;
         }
-        self.release_edges();
+        let thrown = gesture.latched.zip(gesture.speed);
+        self.release_edges(thrown);
     }
 
-    /// Springs back each edge that isn't going back already.
-    fn release_edges(&mut self) {
+    /// Springs back each edge that isn't going back already; one the
+    /// fingers `thrown` were moving, from their speed.
+    fn release_edges(&mut self, thrown: Option<(NodeId, Vec2)>) {
         let mut i = 0;
         while i < self.edges.len() {
             let Edge { node, stretch } = self.edges[i];
@@ -542,12 +526,17 @@ impl Ui {
                 continue;
             }
             i += 1;
-            for (x, value) in [(true, stretch.x), (false, stretch.y)]
-            {
+            let speed = thrown
+                .filter(|&(id, _)| id == node)
+                .map_or(Vec2::ZERO, |(_, speed)| speed);
+            for (x, value, speed) in [
+                (true, stretch.x, speed.x),
+                (false, stretch.y, speed.y),
+            ] {
                 let what = What::stretch(x);
                 if self.motions.segment(node, what).is_none()
                     && let Some(segment) =
-                        Segment::spring(value, 0.0, 0.0)
+                        Segment::let_go(value, speed)
                 {
                     self.motions.start(node, what, segment, None);
                 }
@@ -636,7 +625,7 @@ impl Ui {
         {
             self.coast(id, speed);
         }
-        self.release_edges();
+        self.release_edges(None);
     }
 
     /// Moves `id` by the fingers' `by` along `axes`, past an end by
@@ -644,7 +633,6 @@ impl Ui {
     /// would be with no end, less what the band takes.
     fn pull(&mut self, id: NodeId, by: Vec2, axes: (bool, bool)) {
         let range = self.scroll_range(id);
-        let port = self.scrollport(id).size();
         let offset = self.scroll_offset(id).unwrap_or_default();
         let stretch = self.stretch(id);
         let (mut to, mut past) = (offset, stretch);
@@ -652,14 +640,14 @@ impl Ui {
             if !moves {
                 continue;
             }
-            let (offset, stretch, by, range, extent) = if x {
-                (offset.x, stretch.x, by.x, range.x, port.width)
+            let (offset, stretch, by, range) = if x {
+                (offset.x, stretch.x, by.x, range.x)
             } else {
-                (offset.y, stretch.y, by.y, range.y, port.height)
+                (offset.y, stretch.y, by.y, range.y)
             };
-            let fingers = offset + unband(stretch, extent) + by;
+            let fingers = offset + stretch * STIFFNESS + by;
             let end = fingers.clamp(0.0, range);
-            let shown = band(fingers - end, extent);
+            let shown = (fingers - end) / STIFFNESS;
             for what in [What::scroll(x), What::stretch(x)] {
                 self.motions.stop(id, what);
             }
@@ -1777,6 +1765,20 @@ mod tests {
         h.frame();
     }
 
+    /// Checks that an edge let go of, seen `past` its end at each frame,
+    /// goes on out as the fingers did, then back, and out no more.
+    #[track_caller]
+    fn goes_back_once(past: &[f64]) {
+        let mut back = false;
+        for pair in past.windows(2) {
+            let out = pair[1] - pair[0];
+            assert!(out.abs() < 12.0, "a jump: {past:?}");
+            assert!(!back || out <= 1e-9, "thrown again: {past:?}");
+            back |= out < -1e-9;
+        }
+        assert!(back, "{past:?}");
+    }
+
     /// A list that overscrolls, under the pointer.
     fn stretching_list(h: &mut Harness) -> NodeId {
         let (list, _) = scrolling_list(h);
@@ -1791,9 +1793,9 @@ mod tests {
         let list = stretching_list(&mut h);
         drag(&mut h, 0.0, ScrollPhase::Started);
         drag(&mut h, -20.0, ScrollPhase::Moved);
-        // 50·(1 − 1/(0.55·20/50 + 1)) of the 50 tall list.
+        // A twentieth of the pull.
         let stretched = offset(&h, list).y;
-        assert!((stretched + 9.016).abs() < 0.001, "{stretched}");
+        assert!((stretched + 1.0).abs() < 1e-9, "{stretched}");
         // Only shown: the offset a program reads stays at the end.
         assert_eq!(h.ui().scroll_offset(list), Some(Vec2::ZERO));
         drag(&mut h, -20.0, ScrollPhase::Moved);
@@ -1979,9 +1981,12 @@ mod tests {
         drag(&mut h, 0.0, ScrollPhase::Started);
         drag(&mut h, -30.0, ScrollPhase::Moved);
         drag(&mut h, 0.0, ScrollPhase::Ended);
-        let returning = offset(&h, list).y;
-        drag(&mut h, -10.0, ScrollPhase::Momentum);
-        assert!(offset(&h, list).y > returning, "it goes on back");
+        let mut past = vec![-offset(&h, list).y];
+        for _ in 0..12 {
+            drag(&mut h, -10.0, ScrollPhase::Momentum);
+            past.push(-offset(&h, list).y);
+        }
+        goes_back_once(&past);
         h.settle();
         assert_eq!(offset(&h, list).y, 0.0);
     }
@@ -1998,7 +2003,7 @@ mod tests {
             drag(&mut h, -30.0, ScrollPhase::Moved);
         }
         drag(&mut h, 0.0, ScrollPhase::Ended);
-        let mut shown = vec![offset(&h, list).y];
+        let mut past = vec![-offset(&h, list).y];
         for phase in [
             ScrollPhase::Momentum,
             ScrollPhase::Momentum,
@@ -2006,22 +2011,16 @@ mod tests {
             ScrollPhase::Momentum,
         ] {
             drag(&mut h, -20.0, phase);
-            shown.push(offset(&h, list).y);
+            past.push(-offset(&h, list).y);
         }
         drag(&mut h, 0.0, ScrollPhase::Ended);
         for _ in 0..60 {
             h.wait(Duration::from_millis(16));
             h.frame();
-            shown.push(offset(&h, list).y);
+            past.push(-offset(&h, list).y);
         }
-        assert!(shown[0] < -20.0, "{shown:?}");
-        for pair in shown.windows(2) {
-            // Back toward the end, a few pixels a frame at most.
-            assert!(
-                pair[1] >= pair[0] && pair[1] - pair[0] < 8.0,
-                "{shown:?}"
-            );
-        }
+        assert!(past[0] > 5.0, "{past:?}");
+        goes_back_once(&past);
         assert_eq!(offset(&h, list).y, 0.0);
         assert!(h.ui().edges.is_empty(), "none left stretched");
     }
@@ -2045,20 +2044,16 @@ mod tests {
                 drag(&mut h, 31.7 * down, ScrollPhase::Moved);
             }
             drag(&mut h, 0.0, ScrollPhase::Ended);
-            let mut last = (offset(&h, list).y - end) * down;
-            assert!(last > 20.0, "stretched {last}");
+            let mut past = vec![(offset(&h, list).y - end) * down];
+            assert!(past[0] > 5.0, "{past:?}");
             for i in 0..80 {
                 let by = 40.0 * 0.95f64.powi(i);
                 drag(&mut h, by * down, ScrollPhase::Momentum);
-                let past = (offset(&h, list).y - end) * down;
-                assert!(
-                    past <= last + 1e-9,
-                    "thrown from {last} to {past}, toward {down}"
-                );
-                last = past;
+                past.push((offset(&h, list).y - end) * down);
             }
+            goes_back_once(&past);
             h.settle();
-            assert_eq!(offset(&h, list).y, end);
+            assert!((offset(&h, list).y - end).abs() < 1e-9);
         }
     }
 
