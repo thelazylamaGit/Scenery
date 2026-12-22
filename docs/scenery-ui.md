@@ -1570,8 +1570,13 @@ and measured on its own:
    event moves too, as an `NSScrollView`'s does. A movement after the lift is taken as momentum, and
    momentum with the fingers still down lifts them first (zgui's). The monitor and its two dependencies (`block2`,
    `objc2-app-kit`, the versions already in the lock) are compiled only
-   for macOS; clippy checks it for `aarch64-apple-darwin`, and it has yet
-   to run on a Mac. Measured by callgrind: no change (a notch 3 instructions more).
+   for macOS; clippy checks it for `aarch64-apple-darwin`, and it ran on
+   an M4 Mac (macOS 26.3) on 2026-12-23, with momentum read as such.
+   Measured by callgrind: no change (a notch 3 instructions more). The
+   Mac's fixes and tuning that followed (c1831a5 to 4865d93) cost a
+   notch and a glide 0.02% each, and nothing else. Windows sends every
+   scroll, a touchpad's included, as wheel lines with no phase (winit
+   0.30), so none of the gesture code runs there.
 6. *A notch that jumps* (done 2026-12-23): `Ui::set_wheel_glides(false)`
    makes a wheel's notch jump to where it scrolls, as terminals and code
    editors do (VS Code's `editor.smoothScrolling` is off by default),
