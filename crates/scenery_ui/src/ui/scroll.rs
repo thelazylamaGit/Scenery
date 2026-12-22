@@ -12,6 +12,7 @@ use super::motion::{Segment, What};
 use crate::event::ScrollPhase;
 use crate::flags::Flags;
 use crate::node::NodeId;
+use crate::paint::snap;
 
 /// How many lines a wheel's notch, or an arrow key, scrolls.
 const LINES_PER_STEP: f64 = 3.0;
@@ -684,6 +685,27 @@ impl Ui {
             .map_or(Vec2::ZERO, |edge| edge.stretch)
     }
 
+    /// How far what is in `id` is drawn past its ends: its stretch in
+    /// the whole physical pixels it moves by, so that what follows it
+    /// changes only when the content does, and is drawn again with it.
+    pub(super) fn drawn_stretch(&self, id: NodeId) -> Vec2 {
+        let stretch = self.stretch(id);
+        if stretch == Vec2::ZERO {
+            return stretch;
+        }
+        let window = self.spaces.window(self.places[id.slot()].space);
+        let scale = self.windows[window].scale;
+        let offset = self.scroll_offset(id).unwrap_or_default();
+        let past = |offset: f64, stretch: f64| {
+            // Negated, as the content is moved.
+            snap(-offset, scale) - snap(-(offset + stretch), scale)
+        };
+        Vec2::new(
+            past(offset.x, stretch.x),
+            past(offset.y, stretch.y),
+        )
+    }
+
     /// The outermost container `from` is in that a person can scroll the
     /// way `step` goes.
     fn outermost(&self, from: NodeId, step: Step) -> Option<NodeId> {
@@ -1231,6 +1253,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// So does it while an edge springs back, which squeezes the thumb
+    /// even as the content comes to rest within a pixel.
+    #[test]
+    fn a_springing_edge_is_redrawn_with_its_thumb() {
+        let mut h = Harness::new();
+        let window = h.window();
+        let (w, end) = (f64::from(SIZE.0), 120.0);
+        let size = Size::new(w, f64::from(SIZE.1));
+        h.ui_mut().set_viewport(window, size, 1.0);
+        let list = stretching_list(&mut h);
+        h.ui_mut()
+            .set_style(list, |s| s.height(px(80.0)).top(px(5.0)));
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, end));
+        h.frame();
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        drag(&mut h, 60.0, ScrollPhase::Moved);
+        let mut renderer = Renderer::new(SIZE.0, SIZE.1);
+        let mut kept = drawn(h.ui(), window, &mut renderer);
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        let mut frames = 0;
+        while h.ui().next_frame().is_some() {
+            redraw(h.ui(), window, &mut renderer, &mut kept);
+            let now = drawn(h.ui(), window, &mut renderer);
+            assert!(
+                kept.iter().zip(&now).all(|(&a, &b)| same(a, b)),
+                "frame {frames}, {} past",
+                h.ui().stretch(list).y
+            );
+            h.wait(Duration::from_millis(8));
+            frames += 1;
+        }
+        assert!(frames > 20, "it sprang back over {frames} frames");
     }
 
     /// A list of ten 20 px rows in a 50 px box at (10, 30).

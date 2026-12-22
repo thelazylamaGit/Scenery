@@ -1505,7 +1505,11 @@ and measured on its own:
    apart from the offset, as zgui's is: a sparse list of the containers
    stretched (`scroll::Edge`), each shown at its offset plus its
    stretch, while layout always clamps the offset and the scrollbar and
-   `Ui::scroll_offset` read it alone. A gesture with nothing left to
+   `Ui::scroll_offset` read it alone. The scrollbar's thumb is squeezed
+   against the end pulled past, by the share of the view left empty, as
+   macOS's is: worked out from the stretch as the bar is painted, in the
+   whole pixels the content moves by, so it needs no state or damage of
+   its own. A gesture with nothing left to
    scroll stretches the outermost container that scrolls its way, as a
    page does. Fingers hold the edges they touch; when they lift, a
    gesture goes stale or a notch arrives, every edge not already going

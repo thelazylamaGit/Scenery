@@ -191,40 +191,50 @@ impl Ui {
         let down = axes.1 && range.y > 0.0;
         let port = self.scrollport(id);
         let offset = self.scroll_offset(id).unwrap_or_default();
+        let stretch = self.drawn_stretch(id);
         // Where both are, the one across stops short of the corner.
         let corner = |both: bool| if both { look.grab } else { 0.0 };
-        let bar =
-            |axis, track: Rect, shown: f64, range: f64, at: f64| {
-                let length = match axis {
-                    Axis::Across => track.width(),
-                    Axis::Down => track.height(),
-                };
-                let thumb = (length * shown / (shown + range))
-                    .clamp(MIN_THUMB.min(length), length);
-                let travel = length - thumb;
-                let start = travel * (at / range).clamp(0.0, 1.0);
-                let thumb = match axis {
-                    Axis::Across => Rect::new(
-                        track.x0 + start,
-                        track.y0,
-                        track.x0 + start + thumb,
-                        track.y1,
-                    ),
-                    Axis::Down => Rect::new(
-                        track.x0,
-                        track.y0 + start,
-                        track.x1,
-                        track.y0 + start + thumb,
-                    ),
-                };
-                Bar {
-                    axis,
-                    track,
-                    thumb,
-                    travel,
-                    range,
-                }
+        let bar = |axis,
+                   track: Rect,
+                   shown: f64,
+                   range: f64,
+                   at: f64,
+                   past: f64| {
+            let length = match axis {
+                Axis::Across => track.width(),
+                Axis::Down => track.height(),
             };
+            let thumb = (length * shown / (shown + range))
+                .clamp(MIN_THUMB.min(length), length);
+            // Pulled past an end, it is squeezed against that end by
+            // the share of the view with no content in it, as
+            // macOS's are, down to about as long as it is wide.
+            let left = 1.0 - past.abs() / shown.max(1.0);
+            let thumb = (thumb * left).max(look.grab.min(thumb));
+            let travel = length - thumb;
+            let start = travel * (at / range).clamp(0.0, 1.0);
+            let thumb = match axis {
+                Axis::Across => Rect::new(
+                    track.x0 + start,
+                    track.y0,
+                    track.x0 + start + thumb,
+                    track.y1,
+                ),
+                Axis::Down => Rect::new(
+                    track.x0,
+                    track.y0 + start,
+                    track.x1,
+                    track.y0 + start + thumb,
+                ),
+            };
+            Bar {
+                axis,
+                track,
+                thumb,
+                travel,
+                range,
+            }
+        };
         [
             across.then(|| {
                 let track = Rect::new(
@@ -239,6 +249,7 @@ impl Ui {
                     port.width(),
                     range.x,
                     offset.x,
+                    stretch.x,
                 )
             }),
             down.then(|| {
@@ -254,6 +265,7 @@ impl Ui {
                     port.height(),
                     range.y,
                     offset.y,
+                    stretch.y,
                 )
             }),
         ]
@@ -433,6 +445,33 @@ mod tests {
         h.frame();
         let down = bars(&h, id)[1].unwrap();
         assert_eq!(down.thumb, Rect::new(38.0, 80.0, 50.0, 130.0));
+    }
+
+    #[test]
+    fn a_thumb_is_squeezed_against_the_end_pulled_past() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        // Half shows: the thumb is 50 of the track's 100, from 30.
+        h.ui_mut().set_style(id, |s| s.height(px(100.0)));
+        h.frame();
+        let span = |h: &Harness| bars(h, id)[1].unwrap().thumb_span();
+        for (end, past, thumb) in [
+            (0.0, -20.0, (30.0, 70.0)),
+            (100.0, 20.0, (90.0, 130.0)),
+            // Never shorter than its strip is wide.
+            (100.0, 95.0, (118.0, 130.0)),
+            (100.0, 0.0, (80.0, 130.0)),
+        ] {
+            h.ui_mut().scroll_to(id, Vec2::new(0.0, end));
+            h.ui_mut().set_stretch(id, Vec2::new(0.0, past));
+            h.frame();
+            let (from, to) = span(&h);
+            assert!(
+                (from - thumb.0).abs() < 1e-9
+                    && (to - thumb.1).abs() < 1e-9,
+                "{past} past {end}: {from} to {to}"
+            );
+        }
     }
 
     #[test]
