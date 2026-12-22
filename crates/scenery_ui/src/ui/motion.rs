@@ -17,6 +17,15 @@ use crate::node::NodeId;
 /// enough not to fight a held key (zgui's).
 pub(super) const GLIDE: Duration = Duration::from_millis(240);
 
+/// How much of a coast's speed is left after a second: spent
+/// exponentially, so a gentle flick and a hard one feel alike and go
+/// different distances (zgui's rate).
+const LEFT_AFTER_A_SECOND: f64 = 0.002;
+
+/// Below this speed, in logical pixels a second, a coast has stopped: it
+/// would move less than a pixel a frame.
+const STOPPED: f64 = 1.0;
+
 /// What a track moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum What {
@@ -39,6 +48,14 @@ pub(super) enum Segment {
     /// From `from` to rest on `to` over `seconds`, fast at first:
     /// `1 − (1 − t)³`, zgui's ease-out.
     Glide { from: f64, to: f64, seconds: f64 },
+    /// From `from` at `speed` a second, slowing exponentially, until it
+    /// stops or reaches `end` after `seconds`.
+    Decay {
+        from: f64,
+        speed: f64,
+        seconds: f64,
+        end: f64,
+    },
 }
 
 impl Segment {
@@ -61,9 +78,52 @@ impl Segment {
         }
     }
 
+    /// A coast from `value` at `speed` a second, as far as it goes
+    /// before it stops or reaches `low` or `high`; `None` if it wouldn't
+    /// move.
+    pub(super) fn coast(
+        value: f64,
+        speed: f64,
+        low: f64,
+        high: f64,
+    ) -> Option<Self> {
+        let rate = -LEFT_AFTER_A_SECOND.ln();
+        let bound = if speed > 0.0 { high } else { low };
+        if speed.abs() < STOPPED || (bound - value) * speed <= 0.0 {
+            return None;
+        }
+        // Until it is too slow to see: speed · e^(−rate·t) = STOPPED.
+        let mut seconds = (speed.abs() / STOPPED).ln() / rate;
+        let mut end =
+            value + speed * (1.0 - (-rate * seconds).exp()) / rate;
+        // It reaches the bound first if it would travel past it:
+        // value + speed · (1 − e^(−rate·t)) / rate = bound.
+        let left = 1.0 - rate * (bound - value) / speed;
+        if (bound - value) / (end - value) < 1.0 && left > 0.0 {
+            seconds = -left.ln() / rate;
+            end = bound;
+        }
+        Some(Self::Decay {
+            from: value,
+            speed,
+            seconds,
+            end,
+        })
+    }
+
+    /// Whether it glides to where it ends.
+    pub(super) const fn is_glide(self) -> bool {
+        matches!(self, Self::Glide { .. })
+    }
+
     /// The value and its speed a second, `time` seconds after the start.
     fn at(self, time: f64) -> (f64, f64) {
         match self {
+            Self::Decay { from, speed, .. } => {
+                let rate = -LEFT_AFTER_A_SECOND.ln();
+                let left = (-rate * time).exp();
+                (from + speed * (1.0 - left) / rate, speed * left)
+            }
             Self::Glide { from, to, seconds } => {
                 let left = 1.0 - (time / seconds).clamp(0.0, 1.0);
                 let distance = to - from;
@@ -78,14 +138,17 @@ impl Segment {
     /// How long after the start it ends, in seconds.
     fn seconds(self) -> f64 {
         match self {
-            Self::Glide { seconds, .. } => seconds,
+            Self::Glide { seconds, .. }
+            | Self::Decay { seconds, .. } => seconds,
         }
     }
 
     /// Where it ends.
     pub(super) fn end(self) -> f64 {
         match self {
-            Self::Glide { to, .. } => to,
+            Self::Glide { to: end, .. } | Self::Decay { end, .. } => {
+                end
+            }
         }
     }
 }
@@ -244,6 +307,35 @@ mod tests {
                 last = value;
             }
         }
+    }
+
+    #[test]
+    fn a_coast_slows_and_stops_or_stops_at_an_end() {
+        let free = Segment::coast(0.0, 1_000.0, 0.0, 1e9).unwrap();
+        let (_, early) = free.at(0.1);
+        let (_, late) = free.at(0.5);
+        assert!(late < early && early < 1_000.0);
+        // A thousand pixels a second goes about 160.
+        let far = free.end();
+        assert!(
+            (far - 1_000.0 / 0.002f64.ln().abs()).abs() < 1.0,
+            "{far}"
+        );
+        assert!((free.at(free.seconds()).0 - far).abs() < 1e-9);
+
+        let stopped =
+            Segment::coast(0.0, 1_000.0, 0.0, 50.0).unwrap();
+        assert_eq!(stopped.end(), 50.0);
+        assert!(stopped.seconds() < free.seconds());
+        assert!(
+            (stopped.at(stopped.seconds()).0 - 50.0).abs() < 1e-9
+        );
+
+        // Going nowhere, or already at the end it goes toward.
+        assert_eq!(Segment::coast(0.0, 0.5, 0.0, 50.0), None);
+        assert_eq!(Segment::coast(0.0, -300.0, 0.0, 50.0), None);
+        let back = Segment::coast(40.0, -300.0, 0.0, 50.0).unwrap();
+        assert!(back.end() < 40.0 && back.end() >= 0.0);
     }
 
     #[test]

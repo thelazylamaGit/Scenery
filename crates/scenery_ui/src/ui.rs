@@ -127,6 +127,8 @@ pub struct Ui {
     now: Duration,
     /// What moves on its own.
     motions: motion::Motions,
+    /// Whether letting go of a touchpad's gesture coasts on.
+    coasts: bool,
 }
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
@@ -235,6 +237,7 @@ impl Ui {
             work: frame::Work::default(),
             now: Duration::ZERO,
             motions: motion::Motions::default(),
+            coasts: true,
         }
     }
 

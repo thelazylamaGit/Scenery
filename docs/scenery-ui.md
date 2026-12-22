@@ -1475,12 +1475,27 @@ and measured on its own:
    notch did at once (256k), as it moves less; each frame of the glide
    about what that notch took (255k, painting about 193k of it), some 15
    to a notch, which moving pixels is to cut.
-3. *The phase, and momentum*: the host passes the phase of a scroll on.
-   Where the system doesn't coast for the app (Windows, Linux), letting
-   go of a touchpad gesture coasts from the gesture's speed, spent
-   exponentially to 0.2% a second (zgui's rate); a new gesture or a press
-   stops it. On macOS the system's own momentum arrives as deltas, once
-   the host can tell them apart (below).
+3. *The phase, and momentum* (done 2026-12-23): `Input::Scroll` carries
+   a scroll with its `ScrollPhase` (`Discrete`, `Started`, `Moved`,
+   `Momentum`, `Ended`), for hosts that know it; a scroll sent as
+   `ui_events`' alone is a notch for lines and pages and fingers moving
+   for pixels (`ScrollPhase::of`), as before. The winit host reads the
+   phase from winit's `MouseWheel`, a line delta being a notch whatever
+   its phase. A gesture's first movement latches it to the container
+   that takes it, as browsers and AppKit do: the rest of it moves that
+   alone. Its speed is measured from the events' times (theirs, not the
+   frames' clock: only gaps are used), averaging each with the last, and
+   a gap over 100 ms means none (zgui's). Letting go coasts from that
+   speed, spent exponentially to 0.2% a second (zgui's rate), worked out
+   in closed form to where it stops (below a pixel a second) or meets an
+   end, which overscroll will take past; new fingers or a press catch
+   it. `Ui::set_coasting(false)` leaves it to the system, which the winit
+   host does on macOS, where the system's momentum arrives as scrolls;
+   until the host reads AppKit's phases (below), winit gives them as a
+   second gesture, which is followed as one. Rails, a gesture kept to the
+   axis it started along (zgui's), are left. Measured by callgrind: a
+   notch takes 0.16% more (256k to 257k), passing through the gesture's
+   bookkeeping; nothing else changed.
 4. *Overscroll*: while a gesture pulls past an end, the content follows
    by AppKit's rubber band (`d·(1 − 1/(0.55·x/d + 1))`, `d` the visible
    size), and letting go springs it back, from where it is and moving,

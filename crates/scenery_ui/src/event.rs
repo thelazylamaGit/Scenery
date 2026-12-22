@@ -13,8 +13,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use kurbo::{Point, Rect, Size};
+use ui_events::ScrollDelta;
 use ui_events::keyboard::{KeyboardEvent, Modifiers};
-use ui_events::pointer::PointerEvent;
+use ui_events::pointer::{PointerEvent, PointerScrollEvent};
 
 use crate::access::AccessEvent;
 use crate::arena::Arena;
@@ -29,7 +30,14 @@ use crate::ui::{Ui, mark};
 pub enum Input {
     /// A mouse, pen or touch did something. Positions are in the window's
     /// physical pixels; the event's own scale factor is ignored.
+    ///
+    /// A scroll sent this way is in the phase [`ScrollPhase::of`] its
+    /// delta gives; [`Scroll`](Self::Scroll) says which it is.
     Pointer(PointerEvent),
+    /// A scroll, and where it is in a gesture. Handlers are sent it as a
+    /// [`PointerEvent::Scroll`]. For hosts that know the phase, which
+    /// `ui_events` doesn't carry.
+    Scroll(PointerScrollEvent, ScrollPhase),
     /// A key was pressed or released.
     Key(KeyboardEvent),
     /// Text was entered or is being composed.
@@ -65,6 +73,39 @@ impl From<TextEvent> for Input {
 impl From<DragEvent> for Input {
     fn from(event: DragEvent) -> Self {
         Self::Drag(event)
+    }
+}
+
+/// Where a scroll is in a gesture: what lets a touchpad's content coast
+/// on, or an edge spring back, when the fingers lift.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ScrollPhase {
+    /// One scroll on its own, as each notch of a wheel is.
+    #[default]
+    Discrete,
+    /// The fingers came down: what coasts under them stops.
+    Started,
+    /// The fingers moved.
+    Moved,
+    /// The fingers lifted, and the system moves the content on, as macOS
+    /// does: the content follows, and coasts no further of its own.
+    Momentum,
+    /// The gesture is over: the fingers lifted, or the system's momentum
+    /// ran out.
+    Ended,
+}
+
+impl ScrollPhase {
+    /// The phase of a scroll by `delta` that says nothing more: a notch
+    /// for lines and pages, which glide, and the fingers moving for
+    /// pixels, which follow at once.
+    #[must_use]
+    pub fn of(delta: &ScrollDelta) -> Self {
+        match delta {
+            ScrollDelta::PixelDelta(_) => Self::Moved,
+            _ => Self::Discrete,
+        }
     }
 }
 

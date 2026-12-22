@@ -5,11 +5,14 @@ use std::time::{Duration, Instant};
 
 use scenery_present::{Frame, Presenter};
 use scenery_ui::style::CursorIcon;
-use scenery_ui::{Input, Ui};
+use scenery_ui::ui_events::pointer::PointerEvent;
+use scenery_ui::{Input, ScrollPhase, Ui};
 use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{StartCause, WindowEvent};
+use winit::event::{
+    MouseScrollDelta, StartCause, TouchPhase, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::Window as WinitWindow;
 
@@ -74,6 +77,9 @@ impl<A: App> Host<A> {
         // First, as the startup report begins with it.
         let presenter = Presenter::new(options.backend);
         let mut ui = Ui::new();
+        // The system moves the content on after a touchpad's fingers
+        // lift, sending it as scrolls.
+        ui.set_coasting(!cfg!(target_os = "macos"));
         for sheet in &options.sheets {
             ui.add_stylesheet(sheet);
         }
@@ -291,16 +297,29 @@ impl<A: App> Host<A> {
             self.focus(*focused);
             return;
         }
-        let input =
-            match self.events.reduce(window.scale_factor(), event) {
-                Some(WindowEventTranslation::Pointer(event)) => {
-                    Input::Pointer(event)
-                }
-                Some(WindowEventTranslation::Keyboard(event)) => {
-                    Input::Key(event)
-                }
-                None => return,
-            };
+        let input = match self
+            .events
+            .reduce(window.scale_factor(), event)
+        {
+            // ui-events drops the phase; it is read from winit's.
+            Some(WindowEventTranslation::Pointer(
+                PointerEvent::Scroll(scroll),
+            )) if let WindowEvent::MouseWheel {
+                delta,
+                phase,
+                ..
+            } = event =>
+            {
+                Input::Scroll(scroll, scroll_phase(*delta, *phase))
+            }
+            Some(WindowEventTranslation::Pointer(event)) => {
+                Input::Pointer(event)
+            }
+            Some(WindowEventTranslation::Keyboard(event)) => {
+                Input::Key(event)
+            }
+            None => return,
+        };
         self.screen.ui.input(self.screen.window, &input);
         self.show_cursor();
     }
@@ -436,5 +455,55 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
                 self.changed(event_loop);
             }
         }
+    }
+}
+
+/// Where a scroll by `delta` is in a gesture, from winit's `phase`.
+///
+/// A wheel's notch is one on its own, whatever its phase: winit gives a
+/// notch the phase of fingers moving on X11, Wayland and Windows alike,
+/// and taken as one, a notch would jump rather than glide (zgui's rule).
+fn scroll_phase(
+    delta: MouseScrollDelta,
+    phase: TouchPhase,
+) -> ScrollPhase {
+    match (delta, phase) {
+        (MouseScrollDelta::LineDelta(..), _) => ScrollPhase::Discrete,
+        (_, TouchPhase::Started) => ScrollPhase::Started,
+        (_, TouchPhase::Moved) => ScrollPhase::Moved,
+        (_, TouchPhase::Ended | TouchPhase::Cancelled) => {
+            ScrollPhase::Ended
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use winit::dpi::PhysicalPosition;
+
+    use super::*;
+
+    #[test]
+    fn a_notch_is_on_its_own_and_pixels_keep_their_phase() {
+        let notch = MouseScrollDelta::LineDelta(0.0, 1.0);
+        let pixels = MouseScrollDelta::PixelDelta(
+            PhysicalPosition::new(0.0, 4.0),
+        );
+        assert_eq!(
+            scroll_phase(notch, TouchPhase::Moved),
+            ScrollPhase::Discrete
+        );
+        assert_eq!(
+            scroll_phase(pixels, TouchPhase::Started),
+            ScrollPhase::Started
+        );
+        assert_eq!(
+            scroll_phase(pixels, TouchPhase::Moved),
+            ScrollPhase::Moved
+        );
+        assert_eq!(
+            scroll_phase(pixels, TouchPhase::Cancelled),
+            ScrollPhase::Ended
+        );
     }
 }

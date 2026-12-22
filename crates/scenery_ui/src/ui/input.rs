@@ -11,15 +11,15 @@ use kurbo::{Point, Rect};
 use ui_events::keyboard::Modifiers;
 use ui_events::pointer::{
     PointerButton, PointerEvent, PointerId, PointerInfo,
-    PointerState, PointerType,
+    PointerScrollEvent, PointerState, PointerType,
 };
 
-use super::scroll::Step;
+use super::scroll::{Gesture, Step};
 use super::scrollbar::Axis;
 use super::{Ui, WindowId};
 use crate::event::{
     CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
-    Outcome, Payload, Phase, Requests,
+    Outcome, Payload, Phase, Requests, ScrollPhase,
 };
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
@@ -89,6 +89,8 @@ pub(super) struct InputState {
     dragged: Option<Dragged>,
     /// The scrollbar thumb a pointer drags, if one does.
     bar: Option<BarDrag>,
+    /// The touchpad's gesture, if one is under way.
+    pub(super) gesture: Gesture,
     /// An event's path, target first; kept for its allocation.
     path: Vec<NodeId>,
     /// The [`Ui::places_changed`] hover and focus were last checked at.
@@ -138,6 +140,10 @@ impl Ui {
         let (target, reply) = match input {
             Input::Pointer(event) => {
                 self.pointer_input(window, event)
+            }
+            Input::Scroll(scroll, phase) => {
+                let event = &PointerEvent::Scroll(scroll.clone());
+                self.scroll_input(window, event, scroll, *phase)
             }
             Input::Key(event) => self.key_input(window, event),
             Input::Text(event) => {
@@ -641,38 +647,12 @@ impl Ui {
                 let target = target.and_then(|id| self.enabled(id));
                 (target, self.send_pointer(key, target, payload))
             }
-            PointerEvent::Scroll(scroll) => {
-                let key = self.locate(
-                    window,
-                    &scroll.pointer,
-                    &scroll.state,
-                );
-                // To what is under the pointer even while captured, as
-                // the W3C's wheel events, which capture leaves alone.
-                let under = self.under(key);
-                let target = under.and_then(|id| self.enabled(id));
-                let reply = self.send_pointer(key, target, payload);
-                // What is disabled still scrolls what it is in.
-                if !reply.default_prevented
-                    && let Some(from) =
-                        under.filter(|&id| self.contains(id))
-                {
-                    let shift = scroll.state.modifiers.contains(
-                        ui_events::keyboard::Modifiers::SHIFT,
-                    );
-                    let scale = self.windows[window].scale;
-                    let step =
-                        Step::of_wheel(&scroll.delta, shift, scale);
-                    // A notch glides; pixels, from a touchpad, follow
-                    // the fingers.
-                    let glide = !matches!(
-                        scroll.delta,
-                        ui_events::ScrollDelta::PixelDelta(_)
-                    );
-                    self.scroll_chain(from, step, glide);
-                }
-                (target, reply)
-            }
+            PointerEvent::Scroll(scroll) => self.scroll_input(
+                window,
+                event,
+                scroll,
+                ScrollPhase::of(&scroll.delta),
+            ),
             PointerEvent::Gesture(gesture) => {
                 let key = self.locate(
                     window,
@@ -781,6 +761,37 @@ impl Ui {
             .is_some_and(|d| d.container == id && d.axis == axis)
     }
 
+    /// Sends a scroll, `event` and its `scroll`, to what is under the
+    /// pointer, then scrolls what it is in, in `phase` of a gesture.
+    fn scroll_input(
+        &mut self,
+        window: usize,
+        event: &PointerEvent,
+        scroll: &PointerScrollEvent,
+        phase: ScrollPhase,
+    ) -> (Option<NodeId>, Reply) {
+        let key = self.locate(window, &scroll.pointer, &scroll.state);
+        // To what is under the pointer even while captured, as the
+        // W3C's wheel events, which capture leaves alone.
+        let under = self.under(key);
+        let target = under.and_then(|id| self.enabled(id));
+        let reply =
+            self.send_pointer(key, target, Payload::Pointer(event));
+        // What is disabled still scrolls what it is in.
+        if !reply.default_prevented
+            && let Some(from) = under.filter(|&id| self.contains(id))
+        {
+            let shift =
+                scroll.state.modifiers.contains(Modifiers::SHIFT);
+            let scale = self.windows[window].scale;
+            let step = Step::of_wheel(&scroll.delta, shift, scale);
+            let at =
+                std::time::Duration::from_nanos(scroll.state.time);
+            self.scroll_by_wheel(from, step, phase, at);
+        }
+        (target, reply)
+    }
+
     fn press(
         &mut self,
         window: usize,
@@ -790,6 +801,10 @@ impl Ui {
     ) -> (Option<NodeId>, Reply) {
         self.input.keyboard = false;
         self.hover_again(key);
+        // A press catches what coasts under it.
+        if let Some(under) = self.under(key) {
+            self.stop_coasting(under);
+        }
         // Over what is in the container, so before it is told.
         if primary && let Some(bar) = self.press_on_bar(key) {
             return bar;

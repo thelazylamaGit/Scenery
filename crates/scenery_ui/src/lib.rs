@@ -111,7 +111,7 @@ pub use element::{
 };
 pub use event::{
     DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
-    Input, Outcome, Phase, TextEvent,
+    Input, Outcome, Phase, ScrollPhase, TextEvent,
 };
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};

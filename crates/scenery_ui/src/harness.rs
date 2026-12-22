@@ -14,7 +14,7 @@ use ui_events::pointer::{
 };
 
 use crate::element::IntoNode;
-use crate::event::{Input, Outcome};
+use crate::event::{Input, Outcome, ScrollPhase};
 use crate::node::{NodeId, NodeKind};
 use crate::ui::{Ui, WindowId};
 
@@ -169,6 +169,9 @@ impl Harness {
     fn mouse(&self) -> PointerState {
         PointerState {
             modifiers: self.modifiers,
+            // Events are stamped on the frames' clock.
+            time: u64::try_from(self.now.as_nanos())
+                .unwrap_or(u64::MAX),
             ..self.mouse.clone()
         }
     }
@@ -225,6 +228,21 @@ impl Harness {
             delta,
             state: self.mouse(),
         }))
+    }
+
+    /// Scrolls by `delta` in `phase` of a gesture, as a touchpad does,
+    /// at where the mouse is.
+    pub fn scroll_in(
+        &mut self,
+        delta: ScrollDelta,
+        phase: ScrollPhase,
+    ) -> Outcome {
+        let event = PointerScrollEvent {
+            pointer: MOUSE,
+            delta,
+            state: self.mouse(),
+        };
+        self.input(Input::Scroll(event, phase))
     }
 
     /// Presses `key` down.

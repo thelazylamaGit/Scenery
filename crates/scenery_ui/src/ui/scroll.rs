@@ -2,16 +2,59 @@
 //! space it is placed in; and what asks for it, from the wheel and the
 //! keys to a node brought into view.
 
+use std::time::Duration;
+
 use kurbo::{Rect, Vec2};
 use ui_events::ScrollDelta;
 
 use super::Ui;
 use super::motion::{Segment, What};
+use crate::event::ScrollPhase;
 use crate::flags::Flags;
 use crate::node::NodeId;
 
 /// How many lines a wheel's notch, or an arrow key, scrolls.
 const LINES_PER_STEP: f64 = 3.0;
+
+/// A gap between a gesture's scrolls longer than this says nothing of
+/// its speed, and a gesture that long without one is over (zgui's).
+const STALE: Duration = Duration::from_millis(100);
+
+/// A gap shorter than this is too short to measure a speed over: two
+/// scrolls the system sent together.
+const COALESCED: Duration = Duration::from_millis(1);
+
+/// A touchpad's gesture, from the fingers coming down to their lifting.
+///
+/// Its first movement latches it to the container that takes it, which
+/// alone it moves after, as browsers and AppKit do: a list that reaches
+/// its end partway doesn't pass the rest on to the page.
+#[derive(Debug, Default)]
+pub(super) struct Gesture {
+    latched: Option<NodeId>,
+    /// In logical pixels a second, once measured.
+    speed: Option<Vec2>,
+    /// When its last scroll was, by the events' clock.
+    last: Option<Duration>,
+}
+
+impl Gesture {
+    /// Takes in that the fingers moved `by` at `at`.
+    fn measure(&mut self, by: Vec2, at: Duration) {
+        let Some(last) = self.last.replace(at) else {
+            return;
+        };
+        let gap = at.saturating_sub(last);
+        if gap < COALESCED {
+            self.last = Some(last);
+            return;
+        }
+        let now = by / gap.as_secs_f64();
+        // Each after the first averaged with what was measured.
+        self.speed =
+            Some(self.speed.map_or(now, |speed| (speed + now) / 2.0));
+    }
+}
 
 /// How far to scroll, before it is known what scrolls.
 #[derive(Clone, Copy, Debug)]
@@ -203,15 +246,15 @@ impl Ui {
     /// Scrolls the containers `from` is in that a person can scroll, the
     /// innermost first, each by what it has room for of `step` and
     /// passing what is left outward, each axis on its own; gliding there
-    /// if `glide`, else at once. Returns whether any moved.
+    /// if `glide`, else at once. Returns the innermost that moved.
     pub(super) fn scroll_chain(
         &mut self,
         from: NodeId,
         step: Step,
         glide: bool,
-    ) -> bool {
+    ) -> Option<NodeId> {
         let mut left = None;
-        let mut moved = false;
+        let mut moved = None;
         let mut at = Some(from);
         while let Some(id) = at {
             at = self.parent(id);
@@ -228,13 +271,144 @@ impl Ui {
                 left.get_or_insert_with(|| self.step_in(id, step));
             let taken = self.scroll_by(id, *by, axes, glide);
             *by -= taken;
-            moved |= taken != Vec2::ZERO;
+            if taken != Vec2::ZERO {
+                moved.get_or_insert(id);
+            }
             // What is left of a fraction of a pixel moves nothing.
             if by.x.abs() < 0.01 && by.y.abs() < 0.01 {
                 break;
             }
         }
         moved
+    }
+
+    /// Scrolls by a wheel's or touchpad's `step` over `from`, in `phase`
+    /// of a gesture, at `at` by the events' clock: a notch glides along
+    /// the chain; a gesture moves the container its first movement
+    /// latched to, at once, and coasts on when the fingers lift.
+    pub(super) fn scroll_by_wheel(
+        &mut self,
+        from: NodeId,
+        step: Step,
+        phase: ScrollPhase,
+        at: Duration,
+    ) {
+        let gesture = &mut self.input.gesture;
+        if gesture
+            .last
+            .is_some_and(|last| at.saturating_sub(last) > STALE)
+        {
+            *gesture = Gesture::default();
+        }
+        match phase {
+            ScrollPhase::Discrete => {
+                self.scroll_chain(from, step, true);
+            }
+            ScrollPhase::Started => {
+                self.stop_coasting(from);
+                self.input.gesture = Gesture::default();
+                self.input.gesture.last = Some(at);
+            }
+            ScrollPhase::Moved | ScrollPhase::Momentum => {
+                let latched = self
+                    .input
+                    .gesture
+                    .latched
+                    .filter(|&id| self.contains(id));
+                let by = match latched {
+                    Some(id) => {
+                        let by = self.step_in(id, step);
+                        let axes = self.user_axes(id);
+                        self.scroll_by(id, by, axes, false);
+                        by
+                    }
+                    None => {
+                        let moved =
+                            self.scroll_chain(from, step, false);
+                        self.input.gesture.latched = moved;
+                        moved.map_or(Vec2::ZERO, |id| {
+                            self.step_in(id, step)
+                        })
+                    }
+                };
+                // The system's own momentum is followed, not measured.
+                if phase == ScrollPhase::Moved {
+                    self.input.gesture.measure(by, at);
+                }
+            }
+            ScrollPhase::Ended => {
+                let gesture = std::mem::take(&mut self.input.gesture);
+                if self.coasts
+                    && let (Some(id), Some(speed)) =
+                        (gesture.latched, gesture.speed)
+                    && self.contains(id)
+                {
+                    self.coast(id, speed);
+                }
+            }
+        }
+    }
+
+    /// Sets whether letting go of a touchpad's gesture coasts on, slowing
+    /// as it goes; on by default. Hosts turn it off where the system
+    /// moves the content on itself, as macOS does, sending its momentum
+    /// as scrolls ([`ScrollPhase::Momentum`]).
+    pub fn set_coasting(&mut self, coasts: bool) {
+        self.coasts = coasts;
+    }
+
+    /// Lets what is in `id` coast on from `speed`, on each axis a person
+    /// can scroll, until it stops or reaches an end.
+    fn coast(&mut self, id: NodeId, speed: Vec2) {
+        let range = self.scroll_range(id);
+        let offset = self.scroll_offset(id).unwrap_or_default();
+        let axes = self.user_axes(id);
+        for (x, moves) in [(true, axes.0), (false, axes.1)] {
+            let (value, speed, range) = if x {
+                (offset.x, speed.x, range.x)
+            } else {
+                (offset.y, speed.y, range.y)
+            };
+            if let Some(segment) = moves
+                .then(|| Segment::coast(value, speed, 0.0, range))
+                .flatten()
+            {
+                self.motions.start(
+                    id,
+                    What::scroll(x),
+                    segment,
+                    None,
+                );
+            }
+        }
+    }
+
+    /// Stops what coasts in the containers `from` is in, as fingers or a
+    /// press coming down catch it.
+    pub(super) fn stop_coasting(&mut self, from: NodeId) {
+        let mut at = Some(from);
+        while let Some(id) = at {
+            at = self.parent(id);
+            for x in [true, false] {
+                let what = What::scroll(x);
+                if self
+                    .motions
+                    .segment(id, what)
+                    .is_some_and(|segment| !segment.is_glide())
+                {
+                    self.motions.stop(id, what);
+                }
+            }
+        }
+    }
+
+    /// Along which axes a person can scroll `id`.
+    fn user_axes(&self, id: NodeId) -> (bool, bool) {
+        let style = self.store.get(self.styles[id.slot()]);
+        (
+            style.overflow_x.user_scrolls(),
+            style.overflow_y.user_scrolls(),
+        )
     }
 
     /// Glides `id` alone by `step`, as far as it goes.
@@ -269,7 +443,9 @@ impl Ui {
             };
             let segment = self.motions.segment(id, what);
             let from = match segment {
-                Some(segment) if glide => segment.end(),
+                Some(segment) if glide && segment.is_glide() => {
+                    segment.end()
+                }
                 _ => shown,
             };
             let to = (from + by).clamp(0.0, range);
@@ -474,6 +650,7 @@ mod tests {
     use ui_events::keyboard::{Key, Modifiers, NamedKey};
 
     use super::*;
+    use crate::event::ScrollPhase;
     use crate::harness::Harness;
     use crate::style::{
         Display, Overflow, Position, Shadow, Styled, px,
@@ -921,6 +1098,126 @@ mod tests {
         )));
         h.frame();
         assert_eq!(offset(&h, strip), Vec2::new(40.0, 0.0));
+    }
+
+    /// Fingers moving `by` logical pixels down, `times` times, 10 ms
+    /// apart, after coming down; then lifting 10 ms on.
+    fn swipe(h: &mut Harness, by: f64, times: usize) {
+        let pixels = |y: f64| {
+            ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -y))
+        };
+        h.scroll_in(pixels(0.0), ScrollPhase::Started);
+        for _ in 0..times {
+            h.wait(Duration::from_millis(10));
+            h.scroll_in(pixels(by), ScrollPhase::Moved);
+        }
+        h.wait(Duration::from_millis(10));
+        h.scroll_in(pixels(0.0), ScrollPhase::Ended);
+    }
+
+    #[test]
+    fn letting_go_of_a_swipe_coasts_on_to_a_stop() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        h.move_to((20.0, 40.0));
+        swipe(&mut h, 2.0, 3);
+        // 1,000 rows' worth would leave the list; this list has 150.
+        assert_eq!(offset(&h, list).y, 6.0);
+        assert!(h.ui().next_frame().is_some(), "it coasts");
+        h.settle();
+        // 200 px a second goes on about 32 more.
+        let coasted = offset(&h, list).y - 6.0;
+        assert!(
+            (coasted - 200.0 / 500f64.ln()).abs() < 1.0,
+            "{coasted}"
+        );
+
+        // Faster, it stops at the end.
+        swipe(&mut h, 20.0, 3);
+        h.settle();
+        assert_eq!(offset(&h, list).y, 150.0);
+    }
+
+    #[test]
+    fn a_press_or_new_fingers_catch_a_coast() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        h.move_to((20.0, 40.0));
+        swipe(&mut h, 2.0, 3);
+        h.frame();
+        h.wait(Duration::from_millis(30));
+        h.press();
+        h.release();
+        let caught = offset(&h, list);
+        h.settle();
+        assert_eq!(offset(&h, list), caught);
+
+        swipe(&mut h, 2.0, 3);
+        h.frame();
+        h.wait(Duration::from_millis(30));
+        let pixels =
+            ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 0.0));
+        h.scroll_in(pixels, ScrollPhase::Started);
+        let caught = offset(&h, list);
+        h.settle();
+        assert_eq!(offset(&h, list), caught);
+    }
+
+    #[test]
+    fn fingers_held_still_before_lifting_dont_coast() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        h.move_to((20.0, 40.0));
+        let pixels = |y: f64| {
+            ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -y))
+        };
+        h.scroll_in(pixels(0.0), ScrollPhase::Started);
+        h.wait(Duration::from_millis(10));
+        h.scroll_in(pixels(5.0), ScrollPhase::Moved);
+        h.wait(Duration::from_millis(300));
+        h.scroll_in(pixels(0.0), ScrollPhase::Ended);
+        assert_eq!(h.ui().next_frame(), None);
+        assert_eq!(offset(&h, list).y, 5.0);
+    }
+
+    #[test]
+    fn coasting_can_be_left_to_the_system() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        h.ui_mut().set_coasting(false);
+        h.move_to((20.0, 40.0));
+        swipe(&mut h, 2.0, 3);
+        assert_eq!(h.ui().next_frame(), None);
+        // Its momentum is followed as it comes.
+        let pixels =
+            ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -4.0));
+        h.scroll_in(pixels, ScrollPhase::Momentum);
+        h.frame();
+        assert_eq!(offset(&h, list).y, 10.0);
+    }
+
+    #[test]
+    fn a_swipe_moves_only_what_it_first_moved() {
+        let mut h = Harness::new();
+        let (outer, rows) = scrolling_list(&mut h);
+        let inner = h
+            .ui_mut()
+            .mount(
+                outer,
+                div()
+                    .height(px(30.0))
+                    .overflow(Overflow::Auto)
+                    .child(div().height(px(40.0))),
+            )
+            .unwrap();
+        h.ui_mut().insert_before(rows[0], inner).unwrap();
+        h.frame();
+        h.move_to((20.0, 35.0));
+        // 12 px in 4 moves: the inner has 10 to give, and keeps the rest.
+        swipe(&mut h, 3.0, 4);
+        h.settle();
+        assert_eq!(offset(&h, inner), Vec2::new(0.0, 10.0));
+        assert_eq!(offset(&h, outer), Vec2::ZERO);
     }
 
     #[test]
