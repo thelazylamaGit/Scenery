@@ -10,15 +10,17 @@
 use std::hint::black_box;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
-use kurbo::{Point, Size};
+use kurbo::{Point, Size, Vec2};
 use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_ui::style::{
-    Display, FlexDirection, FlexWrap, Styled, Tailwind, px, var,
+    Display, FlexDirection, FlexWrap, Overflow, Styled, Tailwind, px,
+    var,
 };
+use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::pointer::{
-    PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
-    PointerUpdate,
+    PointerEvent, PointerId, PointerInfo, PointerScrollEvent,
+    PointerState, PointerType, PointerUpdate,
 };
 use scenery_ui::{
     Div, Flags, Input, NodeId, RwSignal, Selector, Ui, WindowId, div,
@@ -364,6 +366,63 @@ fn paint_long(
     black_box((editor, list))
 }
 
+/// 1,000 rows in a list that fills the window and scrolls, scrolled
+/// once so its content has a space of its own, with the pointer over it
+/// and one notch of the wheel to come.
+fn scrolling() -> (Editor, DisplayList, Input) {
+    let mut ui = Ui::new();
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
+    let root = ui.content(window);
+    let list = div()
+        .height(px(800.0))
+        .overflow(Overflow::Auto)
+        .children((0..1_000).map(row));
+    let list = ui.mount(root, list).unwrap();
+    ui.frame();
+    ui.scroll_to(list, Vec2::new(0.0, 4_000.0));
+    let over = pointer_at(Point::new(640.0, 400.0));
+    ui.input(window, &over);
+    ui.frame();
+    let mut painted = DisplayList::new();
+    ui.paint(window, &mut painted, |_, _| {});
+    painted.clear();
+    let Input::Pointer(PointerEvent::Move(PointerUpdate {
+        pointer,
+        current,
+        ..
+    })) = over
+    else {
+        unreachable!("a move")
+    };
+    let notch = Input::Pointer(PointerEvent::Scroll(PointerScrollEvent {
+        pointer,
+        delta: ScrollDelta::LineDelta(0.0, -1.0),
+        state: current,
+    }));
+    let editor = Editor {
+        ui: Box::new(ui),
+        window,
+        screen: list,
+        value: list,
+        swatch: list,
+    };
+    (editor, painted, notch)
+}
+
+// One notch of the wheel over 1,000 rows, about 40 in view: the event,
+// its frame, and painting the window.
+#[library_benchmark]
+#[bench::notch(setup = scrolling)]
+fn scroll_frame(
+    (mut editor, mut painted, notch): (Editor, DisplayList, Input),
+) -> (Editor, DisplayList) {
+    editor.ui.input(editor.window, &notch);
+    editor.ui.frame();
+    editor.ui.paint(editor.window, &mut painted, |_, _| {});
+    black_box((editor, painted))
+}
+
 /// The middle of `id`.
 fn middle(editor: &Editor, id: NodeId) -> Point {
     editor.ui.rect(id).unwrap().center()
@@ -482,6 +541,7 @@ library_benchmark_group!(
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame,
         signal_frame, list_frame, resize_frame, paint, paint_long,
+        scroll_frame,
         hit_editor, hit_wide, pointer_move
 );
 main!(library_benchmark_groups = ui);
