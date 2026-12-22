@@ -1221,10 +1221,11 @@ has the last frame wherever softbuffer reports its age (not macOS, which
 would need a copy of our own); `wgpu` only with partial redraw. zgui does
 this (`zgui-runtime`'s `window/scroll/shift.rs`).
 
-- [ ] A. **Scrolling:** containers that scroll, by wheel, keyboard and
-  scrollbar, with offsets applied in the compose pass; then momentum and
-  overscroll. `zgui-scroll` (2,800 lines) is the reference. The to-do
-  list scrolls once it is longer than its window.
+- [ ] A. **[Scrolling](#scrolling-planned-2026-12-22):** containers that
+  scroll, by wheel, keyboard and scrollbar, with offsets applied in the
+  compose pass; then momentum and overscroll. `zgui-scroll` (2,800 lines)
+  is the reference. The to-do list scrolls once it is longer than its
+  window.
 - [ ] B. **Text input** (`text-input`): editing, selection, clipboard and
   input methods. `zgui-edit` (3,800 lines) is the reference. Text longer
   than its field scrolls, so after A. The to-do list's items can be typed.
@@ -1236,6 +1237,96 @@ this (`zgui-runtime`'s `window/scroll/shift.rs`).
   with the rest. `zgui-devtools` is 4,800 lines.
 
 A comes first of these, as two of the others need it.
+
+#### Scrolling (planned 2026-12-22)
+
+zgui's design, in `scenery_ui`'s `ui/scroll.rs` rather than a crate of its
+own: scroll state is bound up with `Ui`'s spaces, places and damage, and a
+crate would need a public API to reach them. Momentum and elastic edges
+are plain arithmetic, and move out (a small crate, or `motiongfx_interp`
+beside its springs) only if the timeline or a canvas wants them too.
+
+In three parts, each finished and measured before the next:
+
+1. **Scrolling** in both axes, made cheap.
+2. **The scrollbar**, an overlay.
+3. **Momentum and overscroll.**
+
+Moving pixels follows, measured on `vello_cpu`, and none of the three may
+stand in its way.
+
+**What scrolls.** `overflow-x` and `overflow-y`, with `overflow` setting
+both from one value or two; each `visible`, `hidden`, `clip`, `scroll` or
+`auto`. As CSS computes them, an axis that is `visible` or `clip` beside
+one that isn't becomes `auto` or `hidden`. `hidden` scrolls only when the
+program asks (`Ui::scroll_to`, a node brought into view); `scroll` and
+`auto` also by wheel, keys and scrollbar. With overlay bars the two lay
+out alike, as cephal's `hidden`, so no space is kept for a bar and
+nothing shifts when one appears. A box clips both axes when either clips:
+`overflow-x: clip` beside `visible`, which clips one axis alone, is left
+for when something needs it.
+
+**How far.** cephal works out each box's scrollable overflow as CSS does,
+from the padding box's corner and with the container's end padding, so
+how far a container scrolls is that less its padding box, never below
+zero. An offset is clamped when it is written, and again when layout
+moves the end past it (zgui's rule: never move a reader who is still
+inside the content). Offsets are kept in logical pixels; what is drawn
+moves by whole physical pixels, as the spaces already do.
+
+**Input**, after listeners, who can prevent it:
+
+- **Wheel**: the innermost container under the pointer that can scroll
+  that way takes what it has room for, and passes what is left outward,
+  each axis on its own (zgui's chain). A line is the container's own line
+  height, and a wheel's notch three of them; a page is the visible height
+  less one line, as in zgui; pixels pass as they are. Shift turns a
+  vertical wheel horizontal, as on Windows and Linux.
+- **Keys**, with nothing focused that takes them and no modifier: arrows
+  move three lines, Page Up and Page Down or Space and Shift+Space a page,
+  Home and End to the ends. They scroll the nearest container that can,
+  from the focused node or else what was last pressed.
+- **Focus**: moving it by keyboard brings the focused node into view, by
+  as little as shows it, in each container it is in. `Ui::scroll_into_view`
+  does the same for a program.
+
+**What it costs.** A scroll writes one offset and marks one node: no
+style is resolved, nothing is laid out or recorded, and only the
+container's space is settled again. Culling leaves out what is outside
+the container's view. Measured by callgrind on a list of 1,000 rows
+scrolled by one notch, painting included.
+
+**Fixed boxes and assistive technology.** `position: fixed` in a
+scrolled container stays where it is in the window, as in CSS, where it
+moved with the container until now. AccessKit is told a container's
+scroll position and range; its descendants' places are given relative to
+it, through the container's transform, so scrolling sends one node rather
+than every one in it.
+
+**Left room for:**
+
+- *The scrollbar*: an overlay at the padding edge on each axis that
+  scrolls, the thumb slimmer than where it can be grabbed, the track
+  clear. Drawn and hit from one struct of paint settings, which later
+  styling fills. `scrollbar-width: auto | thin | none` (`none` scrolls
+  with no bar) and `scrollbar-color` first; `::scrollbar`,
+  `::scrollbar-thumb`, `::scrollbar-track` and `::scrollbar-corner`
+  pseudo-elements later. The bar's width on hover and its fading when
+  idle wait for transitions (step 7), which draw them: the paint
+  settings keep a hover width and an opacity from the start. Where the
+  bar is placed is an enum with `Overlay` alone, so a bar that takes room
+  (`Inline`) can come.
+- *Momentum and smooth scrolling*: animations of their own, driven by a
+  physics rather than an easing, which keep frames coming while they move
+  through the same mark that transitions (step 7) use, so there is one
+  such path and not two.
+- *Moving pixels*: each frame, which containers moved and by how far in
+  whole physical pixels, kept as zgui's `Scrolled` reports are, so a
+  presenter can be told when one container moved alone over an opaque
+  background with nothing drawn on top. An overlay bar inside the moved
+  area is drawn again on top, which that allows.
+- *Scroll events* for listeners (virtualized lists need them), from the
+  same record.
 
 ### Measurement
 
