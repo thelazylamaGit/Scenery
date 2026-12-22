@@ -467,10 +467,11 @@ impl Ui {
                 let by = match latched {
                     Some(id) => {
                         let by = self.step_in(id, step);
-                        let axes = self.user_axes(id);
                         if self.overscrolls {
+                            let axes = self.stretch_axes(id);
                             self.pull(id, by, axes);
                         } else {
+                            let axes = self.user_axes(id);
                             self.scroll_by(id, by, axes, false);
                         }
                         by
@@ -484,7 +485,7 @@ impl Ui {
                             moved = self.outermost(from, step);
                             if let Some(id) = moved {
                                 let by = self.step_in(id, step);
-                                let axes = self.user_axes(id);
+                                let axes = self.stretch_axes(id);
                                 self.pull(id, by, axes);
                             }
                         }
@@ -590,9 +591,11 @@ impl Ui {
         let past = |moves: bool, by: f64, taken: f64| {
             moves && (by - taken).abs() > 1e-6
         };
+        // Only an end the edge can go past spends it.
+        let ends = self.stretch_axes(id);
         let past = (
-            past(axes.0, by.x, taken.x),
-            past(axes.1, by.y, taken.y),
+            past(ends.0, by.x, taken.x),
+            past(ends.1, by.y, taken.y),
         );
         if !(past.0 || past.1) {
             return;
@@ -685,7 +688,7 @@ impl Ui {
         let mut at = Some(from);
         while let Some(id) = at {
             at = self.parent(id);
-            let axes = self.user_axes(id);
+            let axes = self.stretch_axes(id);
             let by = self.step_in(id, step);
             if (axes.0 && by.x != 0.0) || (axes.1 && by.y != 0.0) {
                 found = Some(id);
@@ -722,7 +725,10 @@ impl Ui {
         let range = self.scroll_range(id);
         let offset = self.scroll_offset(id).unwrap_or_default();
         let axes = self.user_axes(id);
-        for (x, moves) in [(true, axes.0), (false, axes.1)] {
+        let ends = self.stretch_axes(id);
+        for (x, moves, stretches) in
+            [(true, axes.0, ends.0), (false, axes.1, ends.1)]
+        {
             let (value, speed, range) = if x {
                 (offset.x, speed.x, range.x)
             } else {
@@ -734,7 +740,7 @@ impl Ui {
                         value,
                         speed,
                         (0.0, range),
-                        self.overscrolls,
+                        self.overscrolls && stretches,
                     )
                 })
                 .flatten()
@@ -768,6 +774,15 @@ impl Ui {
                 }
             }
         }
+    }
+
+    /// Along which axes what is in `id` stretches past its ends: down
+    /// whenever a person can scroll it that way, as macOS's lists do even
+    /// when short; across only when there is something to scroll, as
+    /// AppKit's are. CSS makes a box that scrolls down scroll across too.
+    fn stretch_axes(&self, id: NodeId) -> (bool, bool) {
+        let (x, y) = self.user_axes(id);
+        (x && self.scroll_range(id).x > 0.0, y)
     }
 
     /// Along which axes a person can scroll `id`.
@@ -1969,5 +1984,24 @@ mod tests {
         h.settle();
         assert_eq!(offset(&h, list).y, 0.0);
         assert!(h.ui().edges.is_empty());
+    }
+
+    #[test]
+    fn nothing_to_scroll_across_doesnt_stretch_across() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        let across = |x: f64| {
+            ScrollDelta::PixelDelta(PhysicalPosition::new(-x, 0.0))
+        };
+        h.scroll_in(across(0.0), ScrollPhase::Started);
+        h.wait(Duration::from_millis(10));
+        h.scroll_in(across(-30.0), ScrollPhase::Moved);
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::ZERO);
+        // Down still stretches.
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        drag(&mut h, -30.0, ScrollPhase::Moved);
+        assert!(offset(&h, list).y < 0.0);
     }
 }
