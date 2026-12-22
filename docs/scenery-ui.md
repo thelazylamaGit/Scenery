@@ -444,7 +444,7 @@ themselves and need none of this. The atlas comes before scrolling
 ([alongside the steps](#alongside-the-steps)): until then UI text draws as
 scene text does. Which method a run
 uses, and how features and run-time choice divide it, is
-[render.md](render.md#text-methods-planned-2026-12-19)'s: `Text` nodes ask
+[render.md](render.md#text-methods-planned-2026-12-19-decided-2026-12-22)'s: `Text` nodes ask
 for the atlas.
 
 ### Input, focus and keyboard
@@ -1194,7 +1194,7 @@ First, what makes scrolling cheap (decided 2026-12-22), in this order:
   app's window (630×840, release), moving the pointer and keyboard focus
   takes a median 0.11 ms a frame to paint and draw, rather than 0.31, and
   50 such frames matched whole ones pixel for pixel.
-- [ ] 4. **[Atlas text](render.md#text-methods-planned-2026-12-19)** on the
+- [ ] 4. **[Atlas text](render.md#text-methods-planned-2026-12-19-decided-2026-12-22)** on the
   `wgpu` backend. `vello_gpu` prepares text again whenever it moves, and
   scrolling moves all of it; an atlas glyph is one more instance.
 

@@ -1120,70 +1120,124 @@ renderer, or strip caching or threads in `vello_gpu`.
 - Text: `glyph_run` takes the renderer's `Resources` (its glyph atlas),
   which the sink borrows per run.
 
-## Text methods (planned, 2026-12-19)
+## Text methods (planned 2026-12-19, decided 2026-12-22)
 
 Every producer (scenery_2d's painter, so scenery_motiongfx's scenes, and
 `scenery_ui`) lays text out with `scenery_text` and hands glyph runs to
-`Sink::glyphs`. How a run is drawn is the backend's, so any method a
-backend gains reaches every producer, with no change to them.
+`Sink::glyphs`. Each run says how it is to be drawn; a backend draws it
+that way if it can, and otherwise as vector outlines.
 
 ### Methods
 
 | Method | Suits | Where |
 | --- | --- | --- |
-| Vector (`vello_gpu`) | anything; the fallback | today |
-| Bitmap atlas | small, static, axis-aligned text (UI labels), hinted | `scenery_render_wgpu`, feature `text-atlas` |
-| Slug | text under any scale, rotation or perspective, exact | `scenery_render_wgpu`, feature `text-slug` |
+| Vector (`vello_gpu`) | anything; the default and the fallback | today |
+| Atlas | small, axis-aligned text (UI labels), hinted | `scenery_render_wgpu`, feature `text-atlas` (default) |
+| Slug | text under any scale, rotation or perspective, exact | added when built, behind its own feature |
 | MSDF | none yet: only for a measured case Slug and the atlas don't cover | not planned |
 
-The CPU backends draw glyphs with `vello_cpu` and take none of these.
+The CPU backends draw every run with `vello_cpu`'s glyph path.
 
-**Ours, not glyphon.** glyphon lays text out with cosmic-text (its
-`TextArea` holds a cosmic-text `Buffer`) and draws in a render pass of
-its own; our layout is Parley's and our frames interleave text with
-shapes in paint order. The parts worth reusing are crates: skrifa for
-outlines and hinting, swash's scaler to rasterise, etagere to pack (as
-zgui's `zgui-atlas` does). Ours is the GPU side, modelled on zgui's
-atlas and wgpu renderer. Slug has no Rust crate: a port of the published
-method, outlines from skrifa.
+### Choosing one: the producer says, explicitly
 
-**Kinds of the shape pipeline, not pipelines of their own.** An atlas
-glyph is a quad sampling the atlas; a Slug glyph is a quad reading its
-curve bands. Both fit the shape pipeline's kinds (`kind.rs` composes the
-shader from the kinds built), with the atlas texture and curve buffers
-in its bind group. UI frames alternate boxes and text constantly, and as
-kinds they batch with the boxes into one draw per run instead of
-splitting runs at every label.
+- `GlyphRun::method` is a `GlyphMethod`: `Vector` (the default, today's
+  drawing) or `Atlas`. `Slug` joins it when it is built. There is no
+  `Auto`: a run says what it wants.
+- `scenery_ui` sets `Atlas`. scenery_2d and scenery_motiongfx leave the
+  default; their choice is designed later, in those crates.
+- **Never per-frame heuristics.** Choosing by the current transform would
+  switch a run between methods as it animates, and hinted atlas glyphs
+  differ visibly from exact outlines: text would pop when it starts to
+  move. Moving and scrolling never switch method.
+- **Falling back.** An `Atlas` run the atlas can't draw is drawn as vector
+  outlines, never an error: one turned, skewed, flipped or scaled
+  unevenly, a glyph with its own transform, a stroked run, one over 128
+  physical pixels, one whose font has colour glyphs, or one that doesn't
+  fit even after eviction. A uniform scale (the window's scale factor) is
+  not a fallback: it is part of the size.
 
-### Choosing one: features build them, the run picks
+### Crates
 
-- **Features** decide which methods are compiled in (`text-atlas`,
-  `text-slug`), so a build carries only what it uses; vector is always
-  there, as paths need `vello_gpu` anyway.
-- **At run time each glyph run asks for a method**: a field of
-  `GlyphRun`, `GlyphMethod::{Auto, Atlas, Slug, Vector}`. The producer
-  sets it from what it knows, not the backend from one frame's
-  transform: `scenery_ui` asks for the atlas, scenery_2d for `Auto`,
-  and an author can override per text object (a static caption on the
-  atlas, say). The backend's `Auto` is Slug when built, else vector.
-- **Never per-frame heuristics.** Choosing by the current transform
-  would switch a run between methods as it animates, and hinted atlas
-  glyphs differ visibly from exact outlines: text would pop when it
-  starts to move. A run keeps its method for its life.
-- **Falling back.** A method not built, or an atlas run under a
-  transform the atlas can't draw (turned, skewed, or scaled past its
-  sizes), draws with the next available, in the order Slug, then vector;
-  never an error.
+- **`scenery_atlas`**, no wgpu: a general atlas over opaque keys and
+  texture kinds, modelled on zgui's `zgui-atlas`. etagere packs; one
+  page per kind starts at 1024 texels, doubles up to the device's limit
+  (the GPU side copies what it holds into the larger texture), then
+  evicts. Eviction is least-recently-used by generations (one per frame),
+  one generation at a step, never anything the current frame uses, with
+  a soft limit on the texels held. Uploads wait in a queue until the
+  renderer sends them. Its tests use made-up images; there is no
+  rasteriser trait until a second rasteriser exists.
+- **Its `glyph` module**: swash's greyscale coverage and the glyph key.
+  swash stays inside the module: the atlas, its keys and the wgpu side
+  never name swash types. A font is identified by its bytes (the blob's
+  id and the index in it) and its variation coordinates. Only greyscale
+  glyphs are built now; colour emoji, SVG icons and images are later
+  users of the same atlas, not atlases of their own.
+- **`scenery_render_wgpu`**, feature `text-atlas`: the texture and its
+  uploads, and an image kind in the shape pipeline (`kind.rs` composes
+  the shader). It fits the 64-byte `Instance`, so glyphs batch with boxes
+  and share their clips and masks. The kind draws a stored image tinted
+  by a colour; an untinted (colour) image waits for an RGBA texture kind.
 
-### Order
+### Glyph pixels
 
-1. `GlyphMethod` on `GlyphRun`, set by the producers; backends read
-   only `Vector` (small).
-2. The atlas, for `scenery_ui` (before its scrolling, as
-   [scenery-ui.md](scenery-ui.md#alongside-the-steps) plans): 1,000–1,500
-   lines.
-3. Slug, for scene text: 1,500–2,500 lines, measured against vector
-   at typical sizes.
+- swash's greyscale coverage (about 130 KB, measured; the same skrifa
+  0.44 as Parley), through one `ScaleContext` with a stable cache id per
+  face, as zgui's `identity` builds it
+  (`zgui-text-parley/src/raster/glyphs.rs`), so a face's hinting
+  programs run once, not once per glyph.
+- Hinting on for Windows and Linux, off on macOS, as native text there.
+- Not glifo's atlas, which `vello_cpu` has: it records draw commands for a
+  Vello renderer to run, its pages are RGBA, it would add submits, and it
+  calls itself experimental. Its cache key is borrowed
+  (`glifo/src/atlas/key.rs`: font, index, glyph, size, hinted, subpixel
+  bucket, variation coordinates), and its limits: 4 horizontal subpixel
+  positions, 128 px.
+
+### Placement and sampling
+
+- The key holds the size in physical pixels, so a change of scale makes
+  new entries, and eviction removes the old.
+- A glyph's origin snaps to whole pixels vertically and to quarter pixels
+  horizontally: whole-pixel scrolling then never needs new glyphs.
+- Glyphs are read exactly (`textureLoad`), never filtered: a glyph's
+  image lies on whole pixels.
+
+### The texture
+
+- One R8 texture per renderer, so every window on a device shares it.
+- New glyphs are rasterised while the frame is planned, before it is
+  recorded, and uploaded together.
+- If the device is lost, the CPU side drops every entry and rebuilds what
+  the next frame asks for, by key.
+
+### Gamma and contrast
+
+- The standard correction (Windows Terminal's `dwrite.hlsl` formula, as
+  GPUI's `shaders.wgsl` and zgui-render-wgpu's globals use it: gamma
+  2.2, greyscale contrast 0.5), behind a switch. Its default is chosen by
+  comparing the same font against native text and against `vello_gpu`'s
+  text. Vector fallback text is uncorrected.
+- Greyscale only; no LCD subpixel text.
+
+### Stats
+
+`Stats` gains atlas hits, misses, glyphs drawn and the texture's size.
+
+### Order (about 1,000–1,500 lines with tests)
+
+1. `GlyphRun::method`; `scenery_ui` sets `Atlas`; every backend still
+   draws vector.
+2. `scenery_atlas`, with tests that need no GPU: the atlas core with
+   made-up images (keys, packing, growth, eviction, never evicting what
+   the frame uses); the glyph module (hinted against unhinted output,
+   subpixel buckets, scale changes).
+3. The image kind in `scenery_render_wgpu`: WGSL, instances, plan,
+   uploads, fallback, `Stats`.
+4. Checks and measurements: compared with vector text by image; frames
+   with moving and scrolled text before and after (callgrind on
+   `scripts/callgrind/wgpu_plan`, and GPU timing); the gamma and contrast
+   default.
 
 ## Later
 
@@ -1207,8 +1261,26 @@ splitting runs at every label.
   here; reusing a single path's strips needs support in `vello_gpu`,
   offered upstream.
 - **Text:** layout and shaping stay on Parley; how glyphs are drawn is
-  planned in "Text methods": the atlas for UI text, Slug for scene
-  text, vector as the fallback, MSDF only for a measured case.
+  in "Text methods": the atlas for UI text, Slug for scene text, vector
+  as the fallback, MSDF only for a measured case. Room is left for, not
+  built:
+  - colour emoji (an RGBA texture kind, swash's colour sources);
+  - SVG icons drawn once per size, tinted if single-colour, else colour;
+  - images, sampled filtered;
+  - LCD subpixel text, as a texture kind;
+  - synthetic bold and italic in the glyph key (zgui and glifo have
+    them);
+  - `text-shadow` as a blur of the glyph image;
+  - native rasterisers per platform (DirectWrite, Core Text, perhaps
+    through font-kit) in place of swash in the glyph module;
+  - hinting `Atlas` runs in `vello_cpu`, so CPU and GPU UI text match;
+  - measuring `vello_cpu`'s built-in glifo atlas (`.atlas_cache(true)`);
+  - Slug for scene text: evaluate
+    [sluggrs](https://github.com/folknor/sluggrs) (version 0.1, built
+    with an LLM) before porting the method; it is a Rust crate, so "no
+    Rust crate" no longer holds;
+  - underlines, selections and carets are boxes, and need nothing from
+    the atlas.
 - Layers with their own camera and projection, composed in order (one
   layer draws straight to the target); a future 3D layer is one more
   pipeline.
