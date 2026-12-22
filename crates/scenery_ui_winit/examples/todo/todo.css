@@ -12,10 +12,12 @@
 
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   width: 100%;
   height: 100%;
-  padding: 20px;
+  /* The sides are the bars' and the list's own, so the list reaches the
+     window's edges and its scrollbar runs along the right one. */
+  padding: 20px 0;
   background: var(--background);
   color: var(--foreground);
   font-size: 14px;
@@ -38,6 +40,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 8px;
+  padding: 0 20px;
 }
 
 .heading {
@@ -57,6 +60,9 @@
   flex: 1;
   min-height: 0;
   gap: 6px;
+  /* Room above and below for a focused row's outline, which the list
+     clips. */
+  padding: 4px 20px;
   overflow-y: auto;
 }
 
