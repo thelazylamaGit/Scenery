@@ -128,6 +128,12 @@ struct Layout {
     format: PixelFormat,
 }
 
+/// How many frames' changes are kept besides the one being drawn, so
+/// buffers up to one more than this old are brought up to date rather
+/// than drawn whole. macOS's are 3 old, and up to about 5 while the
+/// compositor holds on to them; elsewhere they are 1 or 2.
+const KEPT_CHANGES: usize = 4;
+
 /// Draws frames into buffers that may hold an earlier one.
 #[derive(Default)]
 struct Drawing {
@@ -138,10 +144,10 @@ struct Drawing {
     background_moves: bool,
     /// Made on the first frame, and kept for its buffers and glyph caches.
     renderer: Option<Renderer>,
-    /// What the last frame changed, in the window: what a buffer two
-    /// frames old misses besides this frame's changes. All of it, if
-    /// `None`.
-    last_changed: Option<Vec<softbuffer::Rect>>,
+    /// What each of the last frames changed, in the window, the latest
+    /// first: what a buffer older than one frame misses besides this
+    /// frame's changes. All of it, if `None`.
+    earlier: [Option<Vec<softbuffer::Rect>>; KEPT_CHANGES],
     /// One area as `vello_cpu` draws it, before it is reordered into the
     /// window's buffer; kept for its memory.
     scratch: Vec<u32>,
@@ -176,7 +182,7 @@ impl Drawing {
         let mut areas = redraw(
             changed.as_deref(),
             age,
-            self.last_changed.as_deref(),
+            &self.earlier,
             u64::from(width) * u64::from(height),
         );
         let rects: Option<Vec<_>> = areas
@@ -246,38 +252,58 @@ impl Drawing {
                 layout,
             ),
         }
-        self.last_changed = changed;
-        self.last_changed.as_deref()
+        self.earlier.rotate_right(1);
+        self.earlier[0] = changed;
+        self.earlier[0].as_deref()
     }
 }
 
 /// The areas to draw into a buffer last shown `age` frames ago (0: never,
 /// or unknown), when this frame `changed` these (`None`: anything) and the
-/// last one `last_changed` those, in a window of `window` pixels; `None`
-/// is the whole frame.
+/// ones before it `earlier`, the latest first, in a window of `window`
+/// pixels; `None` is the whole frame.
 ///
 /// A buffer shown one frame ago misses only this frame's changes; one
-/// shown two frames ago, the last frame's too. Older, as softbuffer
-/// doesn't keep more frames, or unknown, it is drawn whole. So is a frame
+/// shown two frames ago, the last frame's too, and so on. Older than
+/// `earlier` goes back, or unknown, it is drawn whole. So is a frame
 /// whose areas add up to the whole window, as drawing it whole costs no
 /// more and needs no copying.
 fn redraw(
     changed: Option<&[softbuffer::Rect]>,
     age: u8,
-    last_changed: Option<&[softbuffer::Rect]>,
+    earlier: &[Option<Vec<softbuffer::Rect>>],
     window: u64,
 ) -> Option<Vec<Area>> {
-    let changed = changed?;
-    let areas: Vec<_> = match age {
-        1 => changed.iter().map(area).collect(),
-        2 => changed.iter().chain(last_changed?).map(area).collect(),
-        _ => return None,
-    };
+    let missed = earlier.get(..usize::from(age).checked_sub(1)?)?;
+    let mut areas: Vec<Area> = Vec::new();
+    let frames = std::iter::once(changed)
+        .chain(missed.iter().map(Option::as_deref));
+    for changed in frames {
+        for new in changed?.iter().map(area) {
+            // What moves changes the same place each frame: once is
+            // enough.
+            if !areas.iter().any(|a| covers(a, &new)) {
+                areas.retain(|a| !covers(&new, a));
+                areas.push(new);
+            }
+        }
+    }
     let pixels: u64 = areas
         .iter()
         .map(|a| u64::from(a.width) * u64::from(a.height))
         .sum();
     (pixels < window).then_some(areas)
+}
+
+/// Whether all of `inner` is in `outer`.
+fn covers(outer: &Area, inner: &Area) -> bool {
+    let within = |from: u16, size: u16, start: u16, length: u16| {
+        from <= start
+            && u32::from(start) + u32::from(length)
+                <= u32::from(from) + u32::from(size)
+    };
+    within(outer.x, outer.width, inner.x, inner.width)
+        && within(outer.y, outer.height, inner.y, inner.height)
 }
 
 /// `area` in the frame's coordinates.
@@ -411,35 +437,60 @@ mod tests {
     #[test]
     fn a_buffer_redraws_what_changed_since_it_was_shown() {
         let now = [pixels(0, 0, 4, 4)];
-        let last = [pixels(10, 10, 2, 2)];
-        let redraw = |changed, age, last| {
-            redraw(changed, age, last, 100 * 100)
+        // What each frame before it changed, the latest first.
+        let earlier: [_; KEPT_CHANGES] = std::array::from_fn(|i| {
+            Some(vec![pixels(10 * (i as u32 + 1), 10, 2, 2)])
+        });
+        let redraw = |changed, age, earlier: &[_]| {
+            redraw(changed, age, earlier, 100 * 100)
         };
-        // Shown last frame: it misses only this frame's changes.
-        assert_eq!(
-            redraw(Some(&now), 1, None),
-            Some(vec![area(&now[0])])
-        );
-        // Shown two frames ago: the last frame's too.
-        assert_eq!(
-            redraw(Some(&now), 2, Some(&last)),
-            Some(vec![area(&now[0]), area(&last[0])])
-        );
-        assert_eq!(redraw(Some(&now), 2, None), None);
+        // It misses this frame's changes, and those of each frame since
+        // it was shown.
+        for age in 1..=5 {
+            let missed = earlier.iter().flatten().flatten();
+            let expected: Vec<_> = now
+                .iter()
+                .chain(missed.take(usize::from(age) - 1))
+                .map(area)
+                .collect();
+            assert_eq!(
+                redraw(Some(&now), age, &earlier),
+                Some(expected)
+            );
+        }
         // Unknown, older, or anything changed: all of it.
-        assert_eq!(redraw(Some(&now), 0, Some(&last)), None);
-        assert_eq!(redraw(Some(&now), 3, Some(&last)), None);
-        assert_eq!(redraw(None, 1, Some(&last)), None);
+        assert_eq!(redraw(Some(&now), 0, &earlier), None);
+        assert_eq!(redraw(Some(&now), 6, &earlier), None);
+        assert_eq!(redraw(None, 1, &earlier), None);
+        // Anything changed in a frame it missed, not in one before.
+        let mut unknown = earlier.clone();
+        unknown[1] = None;
+        assert!(redraw(Some(&now), 2, &unknown).is_some());
+        assert_eq!(redraw(Some(&now), 3, &unknown), None);
         // Nothing changed: nothing to draw.
-        assert_eq!(redraw(Some(&[]), 1, Some(&last)), Some(vec![]));
+        assert_eq!(redraw(Some(&[]), 1, &earlier), Some(vec![]));
+    }
+
+    #[test]
+    fn what_several_frames_changed_is_drawn_once() {
+        let (whole, part) = (pixels(0, 0, 10, 8), pixels(2, 2, 4, 4));
+        for (now, last) in
+            [(whole, part), (part, whole), (whole, whole)]
+        {
+            let earlier = [Some(vec![last]), Some(vec![whole])];
+            assert_eq!(
+                redraw(Some(&[now]), 3, &earlier, 100),
+                Some(vec![area(&whole)])
+            );
+        }
     }
 
     #[test]
     fn areas_covering_the_window_draw_it_whole() {
         let halves = [pixels(0, 0, 10, 5), pixels(0, 5, 10, 5)];
-        assert_eq!(redraw(Some(&halves), 1, None, 100), None);
+        assert_eq!(redraw(Some(&halves), 1, &[], 100), None);
         assert_eq!(
-            redraw(Some(&halves[..1]), 1, None, 100),
+            redraw(Some(&halves[..1]), 1, &[], 100),
             Some(vec![area(&halves[0])])
         );
     }
@@ -510,21 +561,25 @@ mod tests {
 
     #[test]
     fn only_what_the_buffer_misses_is_painted() {
-        for buffers in [1, 2] {
+        for buffers in 1..=5 {
             let mut window = Window::new(buffers);
             for _ in 0..buffers {
                 window.show(0.0, Color::BLACK, None);
             }
-            for x in 1..5 {
-                let x = f64::from(x);
-                let moved = [dot(x - 1.0), dot(x)];
+            for x in 1..10 {
+                let moved = [dot(f64::from(x - 1)), dot(x.into())];
                 let shown =
-                    window.show(x, Color::BLACK, Some(&moved));
+                    window.show(x.into(), Color::BLACK, Some(&moved));
                 assert_eq!(shown, [x as usize]);
             }
-            let asked = window.asked.last().unwrap().as_deref();
-            let last = [dot(3.0), dot(4.0), dot(2.0), dot(3.0)];
-            assert_eq!(asked, Some(&last[..2 * buffers]));
+            // The dot's places since the buffer was shown, each once.
+            let mut asked =
+                window.asked.pop().flatten().expect("areas");
+            asked.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+            let first = 9 - buffers as u32;
+            let places: Vec<_> =
+                (first..10).map(|x| dot(x.into())).collect();
+            assert_eq!(asked, places);
         }
     }
 

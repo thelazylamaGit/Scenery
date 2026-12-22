@@ -819,11 +819,13 @@ on its own (`scenery_render_vello_cpu::Renderer::render_area`, `vello_cpu`
 rendering at an offset into a small buffer), then reordered into the
 window's buffer as it is copied. Whether the window's buffer still holds
 the last frame is softbuffer's `age`: one frame old, it redraws this
-frame's changes; two frames old (double-buffered platforms), the last
-frame's too; otherwise, or when the rectangles add up to the whole window,
-the whole frame as before. softbuffer reports one frame on Windows, X11 and
-the web, and on macOS since its master is used (2026-12-23, below); Android
-reports nothing and draws whole frames. Each
+frame's changes; older, those of the frames since too, as far back as the
+last four are kept (up to five frames old); otherwise, or when the
+rectangles add up to the whole window, the whole frame as before. A
+rectangle inside another is drawn once. softbuffer reports one frame on
+Windows, X11 and the web, up to two on Wayland, and three on macOS with
+IOSurfaces (below), up to about five while the compositor holds on to
+them; Android reports nothing and draws whole frames. Each
 further rectangle costs about 0.01 ms however small, so rectangles aren't
 merged. Since 2026-12-22 the rectangles are chosen before anything is
 painted, and only what is in them is. Measured with the same `vello_cpu` calls on the to-do app (one
@@ -1672,6 +1674,14 @@ yet: every CPU frame is drawn whole. Upstream has it in two parts:
    checkout's `iosurface-fixes` branch: #329 squashed onto master under
    its author, then a commit for each fix; it compiles for macOS and is
    to be tried on a Mac, then offered on #329 as a branch to take.
+
+   Tried on a Mac (2026-12-23, M4): in the to-do app every frame matched
+   a whole one pixel for pixel. Ages are 3 usually and 2 to 5 while
+   scrolling fast, so with only the last frame's changes kept nearly
+   every frame was drawn whole; keeping four brings a hovered row's
+   median from 3.9 ms to 1.0 at 840×1120 (release, one thread), and a
+   ticked one's from 3.9 to 1.2. Scrolling gains little, as most of the
+   window changes.
 
 Wayland's older buffers (age 2) are drawn as now until a kept frame of
 our own is worth it there.
