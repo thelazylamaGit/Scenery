@@ -1300,15 +1300,11 @@ atlas glyphs are kept inside an area as boxes are. Left to it are keeping
 the texture's contents, clearing only the damage, and clipping what
 `vello_gpu` still draws (icons, paths).
 
-**Moving pixels** is optional too, measured once scrolling works, at 4K
-above all: the presenter copies the part of a scrolled area still in view
-to its new place in the last frame, and only what came into view is drawn.
-`Ui` would report the area and how far it moved, and only when that gives
-the same picture: one container moved, by whole pixels, over an opaque
-background, with nothing drawn on top. `vello_cpu` first, whose presenter
-has the last frame wherever softbuffer reports its age (not macOS, which
-would need a copy of our own); `wgpu` only with partial redraw. zgui does
-this (`zgui-runtime`'s `window/scroll/shift.rs`).
+**Moving pixels** (decided 2026-12-23,
+[planned below](#moving-pixels-planned-2026-12-23)): a scroll copies what
+stays in view to its new place in the last frame, and draws only what
+came into view, as zgui does on `wgpu` and browsers do. `vello_cpu` first,
+then `wgpu` with partial redraw, which moving pixels needs there.
 
 - [x] A. **[Scrolling](#scrolling-planned-2026-12-22)** (done 2026-12-23): containers that
   scroll, by wheel, keyboard and scrollbar, with offsets applied in the
@@ -1560,14 +1556,73 @@ and measured on its own:
   discrete wheel notch whatever its phase (winit reports notches as
   `Moved` on X11, Wayland and Windows), and a pixel delta takes winit's
   phase.
-- *Moving pixels*: each frame, which containers moved and by how far in
-  whole physical pixels, kept as zgui's `Scrolled` reports are, so a
-  presenter can be told when one container moved alone over an opaque
-  background with nothing drawn on top. An overlay bar inside the moved
-  area is drawn again on top, which that allows.
+- *Moving pixels*: [planned below](#moving-pixels-planned-2026-12-23).
 - *Scroll events* for listeners (virtualized lists need them), from the
-  record moving pixels will keep of what moved; built with virtualized
-  lists (C).
+  record moving pixels keeps of what moved; built with virtualized lists
+  (C).
+
+#### Moving pixels (planned 2026-12-23)
+
+A scroll damages its whole scrollport, so everything in it is painted and
+drawn again, though all but the strip that came into view is already in
+the last frame, a whole number of pixels from where it now goes. zgui
+copies it there on `wgpu` (`zgui-runtime/src/window/scroll/shift.rs`
+decides, `zgui-render-wgpu/src/frame/shift.rs` copies), as browsers do;
+here `vello_cpu` gains most, as drawing is its whole cost. A frame that
+can't be moved is drawn as now, so a refusal costs the saving, never the
+picture.
+
+**The record.** Each frame, `Ui` gives each window either a `Shift`, the
+scrollport in physical pixels and how far it moved in whole ones, or why
+not, as an enum (zgui counts each reason: "not shifted" and "not shifted
+because this list has no background" are different bugs, and the latter
+is the app's; developer tools show it). A shift is given only when:
+
+1. one container moved this frame (two gliding at once are two moves);
+   its offset is in whole physical pixels already, overscroll included,
+   as the spaces snap it;
+2. it clips, and its padding box has square corners: round ones show
+   what is behind, which stays;
+3. what shows through its port is its own: its background a flat opaque
+   colour, or, walking up as zgui's `zgui-paint/src/shiftable.rs` does,
+   an ancestor's with nothing painted between;
+4. nothing outside it draws in the port: later siblings, an ancestor's
+   outline, the top layer, a shadow reaching in;
+5. the frame's other changes are damage where things are after the move,
+   drawn on top of the copy, as a row hovered under a still pointer is.
+   Damage taken inside the container before it moved (a row removed in
+   the same frame) refuses at first; moved by the shift with it later,
+   as zgui's `RigidMoves` are.
+
+The damage the scroll adds is then the strip that came into view and the
+container's scrollbars, drawn again on top. The same record of what moved
+gives scroll events to listeners.
+
+**Presenting.** `scenery_present`'s `Frame` gains `shift: Option<Shift>`,
+with `damage` holding the rest. A presenter that keeps no pixels adds the
+port to the damage itself, so falling back is in one place.
+
+- `vello_cpu`, where softbuffer's buffer is the last frame (age 1:
+  Windows, X11, the web): rows copied in place with `copy_within`, from
+  the end the move goes toward, then the damage drawn as now. Wayland's
+  older buffers are drawn as now at first. macOS's buffers are never
+  kept (age 0); a frame of our own kept there costs a frame's copy each
+  present, measured against drawing the port before it's chosen.
+- `wgpu`, after partial redraw (above): the kept target loaded rather
+  than cleared, the port copied through a scratch texture (a copy may
+  not overlap itself; zgui's), and the damage drawn scissored, with
+  `vello_gpu`'s paths clipped to it.
+
+**Tests and measurement.** Moved frames are compared with whole ones
+pixel for pixel over random scrolls and changes, as culling's test does,
+and each refusal has a test. Callgrind counts the record's cost on the
+`ui` harness; release timings of the to-do list scrolling, at 1080p and
+4K on `vello_cpu`, show the saving.
+
+**Order and size.** The record and its refusals (400–600 lines with
+tests); `vello_cpu`'s copy (150–250) and the pixel test (150–250),
+measured; macOS's kept frame; then `wgpu`'s partial redraw and copy
+(about 200–300 for the copy, after partial redraw).
 
 ### Measurement
 
