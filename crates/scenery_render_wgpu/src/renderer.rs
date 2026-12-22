@@ -174,15 +174,17 @@ impl Renderer {
             cache: cache.cloned(),
             #[cfg(feature = "text-atlas")]
             atlas: AtlasTexture::new(device),
-            text_correction: true,
+            text_correction: false,
             uploaded_frame: None,
         }
     }
 
     /// Whether glyphs drawn from the atlas have their coverage corrected
     /// for the display's gamma (2.2) and contrast, as Windows Terminal
-    /// corrects it, so light text on dark doesn't look thin. On by
-    /// default. Text drawn as outlines is never corrected.
+    /// corrects it: light text on dark grows heavier, dark text on light
+    /// lighter. Off by default, which compared nearer native text on both
+    /// (`docs/render.md`), and nearer text drawn as outlines, which is
+    /// never corrected.
     pub fn set_text_correction(&mut self, corrected: bool) {
         self.text_correction = corrected;
     }

@@ -1194,9 +1194,14 @@ First, what makes scrolling cheap (decided 2026-12-22), in this order:
   app's window (630×840, release), moving the pointer and keyboard focus
   takes a median 0.11 ms a frame to paint and draw, rather than 0.31, and
   50 such frames matched whole ones pixel for pixel.
-- [ ] 4. **[Atlas text](render.md#text-methods-planned-2026-12-19-decided-2026-12-22)** on the
-  `wgpu` backend. `vello_gpu` prepares text again whenever it moves, and
-  scrolling moves all of it; an atlas glyph is one more instance.
+- [x] 4. **[Atlas text](render.md#text-methods-planned-2026-12-19-decided-2026-12-22)**
+  on the `wgpu` backend (done 2026-12-22). `vello_gpu` prepared text again
+  whenever it moved, and scrolling moves all of it; an atlas glyph is one
+  more instance. `Text` nodes ask for the atlas; `scenery_atlas` packs
+  hinted swash glyphs, origins snapped to whole pixels down and quarters
+  across, so scrolling needs no new glyphs. At 1080p, 10k letters moving
+  or scrolling take 0.24 ms a frame rather than 13.7 (RTX 3080), and
+  planning them about 350 instructions a glyph.
 
 **Partial redraw on `wgpu`** stays possible and optional: measured after
 atlas text, and built only if whole frames then cost too much. The steps

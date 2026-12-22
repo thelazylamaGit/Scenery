@@ -1240,6 +1240,47 @@ The CPU backends draw every run with `vello_cpu`'s glyph path.
    `scripts/callgrind/wgpu_plan`, and GPU timing); the gamma and contrast
    default.
 
+All four done (2026-12-22).
+
+### Results (2026-12-22)
+
+- **Against outlines, by image** (`atlas_text_matches_vector_text`, 320 ×
+  200, five lines at 12–24 px, one clipped, one at scale 1.5): a mean
+  difference of 2.1 of 255 per pixel, 233 pixels past 96, all at glyph
+  edges, where hinting moves them. Text moved by whole pixels draws the
+  same pixels, moved, with no new glyphs; growing the texture keeps what
+  it held. Images checked by eye; no window was.
+- **Planning** (callgrind, `scripts/callgrind/wgpu_plan`, 10k letters at
+  16 px in 100 runs): 0.77M instructions as outlines, where the cost is
+  `vello_gpu`'s and not counted here; 3.47M from the atlas when every
+  glyph is in it, the same when scrolled 37 px, and 15.9M for the first
+  frame, which rasterises them. That is about 350 instructions a glyph:
+  the lookup, the snap and the instance. Snapping by a truncating
+  conversion rather than `f64::round` (a software routine without
+  SSE4.1) took 11% off.
+- **Frames** (`benches/frames.rs`, 1920 × 1080, RTX 3080 on Vulkan,
+  median ms; the scene moves an eighth of a pixel, or scrolls a whole
+  one, every frame):
+
+  | 10k letters | CPU, outlines | CPU, atlas | frames back to back, outlines | atlas |
+  | --- | --- | --- | --- | --- |
+  | moving | 13.68 | 0.24 | 13.74 | 0.24 |
+  | scrolling | 13.53 | 0.26 | 13.47 | 0.25 |
+
+  Outlines that don't move reuse their prepared run and take 0.51 ms;
+  atlas text takes the same whether it moves or not.
+- **Gamma and contrast**: Fira Sans at 12, 14 and 16 px, light on dark
+  and dark on light, against WPF's text (DirectWrite, greyscale, display
+  formatting, so hinted), by the ink each puts down: outlines 13–15%
+  less than native, plain atlas text 8–10% less, corrected atlas text 13%
+  more light on dark and 19% less dark on light. The correction is right
+  in direction for light text, but overshoots it and thins dark text
+  further, so it is off by default (`Renderer::set_text_correction`).
+  Uncorrected, atlas and fallback text also stay close in weight.
+- **Not checked:** a window drawing atlas text (only off-screen images
+  were looked at), macOS (where hinting is off), and colour fonts, which
+  fall back by their tables.
+
 ## Later
 
 - **More shape kinds** as descriptors: capsules, rings, arcs, regular

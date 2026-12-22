@@ -35,9 +35,9 @@ feature, as instances of the shape pipeline too: one image per glyph,
 read exactly from an R8 texture that `scenery_atlas` packs, hinted except
 on macOS, with origins snapped to whole pixels down and quarter pixels
 across, so text moved by whole pixels needs no new glyphs. They batch with
-the boxes around them and share their clips and masks. Their coverage is
+the boxes around them and share their clips and masks. Their coverage can be
 corrected for gamma and contrast as Windows Terminal corrects it
-(`Renderer::set_text_correction`). Runs the atlas can't draw (turned,
+(`Renderer::set_text_correction`, off by default). Runs the atlas can't draw (turned,
 skewed, scaled unevenly, stroked, over 128 pixels, or in a font with
 colour glyphs) go to `vello_gpu`, whatever their position.
 
