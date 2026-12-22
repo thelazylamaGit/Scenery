@@ -1310,7 +1310,7 @@ has the last frame wherever softbuffer reports its age (not macOS, which
 would need a copy of our own); `wgpu` only with partial redraw. zgui does
 this (`zgui-runtime`'s `window/scroll/shift.rs`).
 
-- [ ] A. **[Scrolling](#scrolling-planned-2026-12-22):** containers that
+- [x] A. **[Scrolling](#scrolling-planned-2026-12-22)** (done 2026-12-23): containers that
   scroll, by wheel, keyboard and scrollbar, with offsets applied in the
   compose pass; then momentum and overscroll. `zgui-scroll` (2,800 lines)
   is the reference. The to-do list scrolls once it is longer than its
@@ -1490,10 +1490,8 @@ and measured on its own:
    in closed form to where it stops (below a pixel a second) or meets an
    end, which overscroll will take past; new fingers or a press catch
    it. `Ui::set_coasting(false)` leaves it to the system, which the winit
-   host does on macOS, where the system's momentum arrives as scrolls;
-   until the host reads AppKit's phases (below), winit gives them as a
-   second gesture, which is followed as one. Rails, a gesture kept to the
-   axis it started along (zgui's), are left. Measured by callgrind: a
+   host does on macOS, where the system's momentum arrives as scrolls
+   (step 5). Measured by callgrind: a
    notch takes 0.16% more (256k to 257k), passing through the gesture's
    bookkeeping; nothing else changed.
 4. *Overscroll* (done 2026-12-23): while a gesture pulls past an end,
@@ -1520,6 +1518,23 @@ and measured on its own:
    callgrind: a glide frame takes 0.13% more (254,855 to 255,177),
    asking whether layout may leave each scrolled container stretched; a
    notch 0.08% less; idle frames and the rest the same, within 0.07%.
+5. *Rails and the system's momentum* (done 2026-12-23): a gesture's
+   first movement, at least twice as far along one axis as the other,
+   keeps the rest of it, its coast included, to that axis (zgui's, as
+   AppKit's `usesPredominantAxisScrolling` and Windows' touchpads do);
+   otherwise it moves both ways. On macOS, the winit host reads
+   AppKit's two phases back with an `NSEvent` local monitor
+   (`scenery_ui_winit/src/macos.rs`, zgui's), matched to winit's event
+   by its delta, so the system's momentum arrives as
+   `ScrollPhase::Momentum`. With coasting left to the system, a gesture
+   outlives its fingers lifting, and its momentum moves what the
+   fingers moved, on their rail, up to an end: there the edge is thrown
+   past by its speed and the rest dropped, never passed on to the page
+   around it; fingers that let go of a stretched edge drop it all
+   (AppKit's). The monitor and its two dependencies (`block2`,
+   `objc2-app-kit`, the versions already in the lock) are compiled only
+   for macOS; clippy checks it for `aarch64-apple-darwin`, and it has yet
+   to run on a Mac. Measured by callgrind: no change (a notch 3 instructions more).
 
 **Left room for:**
 
@@ -1545,21 +1560,14 @@ and measured on its own:
   discrete wheel notch whatever its phase (winit reports notches as
   `Moved` on X11, Wayland and Windows), and a pixel delta takes winit's
   phase.
-- *macOS momentum*, not to forget: AppKit reports the fingers' phase and
-  the momentum the window server keeps scrolling with after they lift
-  apart, and winit folds the two into one, so coasting arrives as a
-  second gesture. To coast and rubber-band like a Mac app, the host
-  watches AppKit's scroll events before winit does (an `NSEvent` local
-  monitor) and reads both phases back, as zgui's
-  `zgui-platform-winit/src/macos/scroll.rs` does; on macOS the UI then
-  applies the system's momentum rather than making its own.
 - *Moving pixels*: each frame, which containers moved and by how far in
   whole physical pixels, kept as zgui's `Scrolled` reports are, so a
   presenter can be told when one container moved alone over an opaque
   background with nothing drawn on top. An overlay bar inside the moved
   area is drawn again on top, which that allows.
 - *Scroll events* for listeners (virtualized lists need them), from the
-  same record.
+  record moving pixels will keep of what moved; built with virtualized
+  lists (C).
 
 ### Measurement
 

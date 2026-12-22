@@ -31,5 +31,10 @@ accesskit_winit = { workspace = true, optional = true }
 # Turns winit's events into the ones scenery_ui takes.
 ui-events-winit = { workspace = true }
 
+# AppKit's scroll phases, which winit folds into one.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent", "block2", "objc2-core-foundation"] }
+
 [lints]
 workspace = true

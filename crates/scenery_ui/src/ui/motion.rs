@@ -113,7 +113,7 @@ impl Segment {
         if (bound - value) * speed <= 0.0 {
             // At the end it goes toward already.
             return thrown
-                .then(|| Self::spring(value, speed * THROWN, bound))
+                .then(|| Self::thrown(value, speed))
                 .flatten();
         }
         // Until it is too slow to see: speed · e^(−rate·t) = STOPPED.
@@ -151,6 +151,12 @@ impl Segment {
         Some(Self::Spring { target, spring })
     }
 
+    /// A spring from an end, `value`, reached at `speed` a second: it
+    /// runs on past by [`THROWN`] of the speed and comes back.
+    pub(super) fn thrown(value: f64, speed: f64) -> Option<Self> {
+        Self::spring(value, speed * THROWN, value)
+    }
+
     /// What follows it when it ends: a coast meeting an end runs on past
     /// it, springing back.
     fn then(self) -> Option<Self> {
@@ -162,7 +168,7 @@ impl Segment {
                 ..
             } => {
                 let (_, speed) = self.at(seconds);
-                Self::spring(end, speed * THROWN, end)
+                Self::thrown(end, speed)
             }
             _ => None,
         }

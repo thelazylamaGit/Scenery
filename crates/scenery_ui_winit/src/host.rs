@@ -78,7 +78,7 @@ impl<A: App> Host<A> {
         let presenter = Presenter::new(options.backend);
         let mut ui = Ui::new();
         // The system moves the content on after a touchpad's fingers
-        // lift, sending it as scrolls.
+        // lift, sending it as scrolls, which the gesture follows.
         ui.set_coasting(!cfg!(target_os = "macos"));
         // And there, scrolling past an end stretches it.
         ui.set_overscroll(cfg!(target_os = "macos"));
@@ -179,6 +179,8 @@ impl<A: App> Host<A> {
                     .with_visible(false);
                 let window =
                     Arc::new(event_loop.create_window(attributes)?);
+                #[cfg(target_os = "macos")]
+                crate::macos::install();
                 #[cfg(feature = "a11y")]
                 self.access.open(event_loop, &window);
                 window
@@ -299,29 +301,35 @@ impl<A: App> Host<A> {
             self.focus(*focused);
             return;
         }
-        let input = match self
-            .events
-            .reduce(window.scale_factor(), event)
-        {
-            // ui-events drops the phase; it is read from winit's.
-            Some(WindowEventTranslation::Pointer(
-                PointerEvent::Scroll(scroll),
-            )) if let WindowEvent::MouseWheel {
-                delta,
-                phase,
-                ..
-            } = event =>
-            {
-                Input::Scroll(scroll, scroll_phase(*delta, *phase))
-            }
-            Some(WindowEventTranslation::Pointer(event)) => {
-                Input::Pointer(event)
-            }
-            Some(WindowEventTranslation::Keyboard(event)) => {
-                Input::Key(event)
-            }
-            None => return,
-        };
+        let input =
+            match self.events.reduce(window.scale_factor(), event) {
+                // ui-events drops the phase; it is read from winit's.
+                Some(WindowEventTranslation::Pointer(
+                    PointerEvent::Scroll(scroll),
+                )) if let WindowEvent::MouseWheel {
+                    delta,
+                    phase,
+                    ..
+                } = event =>
+                {
+                    let phase = scroll_phase(*delta, *phase);
+                    // AppKit's own phases tell fingers from momentum.
+                    #[cfg(target_os = "macos")]
+                    let phase = crate::macos::phase(
+                        *delta,
+                        window.scale_factor(),
+                    )
+                    .unwrap_or(phase);
+                    Input::Scroll(scroll, phase)
+                }
+                Some(WindowEventTranslation::Pointer(event)) => {
+                    Input::Pointer(event)
+                }
+                Some(WindowEventTranslation::Keyboard(event)) => {
+                    Input::Key(event)
+                }
+                None => return,
+            };
         self.screen.ui.input(self.screen.window, &input);
         self.show_cursor();
     }

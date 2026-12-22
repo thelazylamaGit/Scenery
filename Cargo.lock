@@ -4516,7 +4516,9 @@ name = "scenery_ui_winit"
 version = "0.1.0"
 dependencies = [
  "accesskit_winit 0.34.3",
+ "block2 0.6.2",
  "kurbo",
+ "objc2-app-kit 0.3.2",
  "peniko",
  "scenery_present",
  "scenery_render",

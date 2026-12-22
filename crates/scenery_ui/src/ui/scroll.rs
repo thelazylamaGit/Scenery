@@ -51,10 +51,19 @@ fn unband(past: f64, extent: f64) -> f64 {
 ///
 /// Its first movement latches it to the container that takes it, which
 /// alone it moves after, as browsers and AppKit do: a list that reaches
-/// its end partway doesn't pass the rest on to the page.
+/// its end partway doesn't pass the rest on to the page. A first
+/// movement clearly along one axis keeps it to that axis, as AppKit's
+/// and Windows' touchpads do.
 #[derive(Debug, Default)]
 pub(super) struct Gesture {
     latched: Option<NodeId>,
+    /// The axes it moves, once its first movement has chosen them.
+    rail: Option<Rail>,
+    /// Whether the fingers lifted, leaving the system's momentum.
+    lifted: bool,
+    /// Whether what is left of the system's momentum is dropped: it met
+    /// an end, or the fingers let go of a stretched edge (AppKit's).
+    spent: bool,
     /// In logical pixels a second, once measured.
     speed: Option<Vec2>,
     /// When its last scroll was, by the events' clock.
@@ -62,6 +71,19 @@ pub(super) struct Gesture {
 }
 
 impl Gesture {
+    /// The part of `step` the gesture moves, choosing its axes from the
+    /// first that moves at all.
+    fn along(&mut self, step: Step) -> Step {
+        let Step::Pixels(by) = step else {
+            return step;
+        };
+        if by == Vec2::ZERO {
+            return step;
+        }
+        let rail = *self.rail.get_or_insert_with(|| Rail::first(by));
+        Step::Pixels(rail.along(by))
+    }
+
     /// Takes in that the fingers moved `by` at `at`.
     fn measure(&mut self, by: Vec2, at: Duration) {
         let Some(last) = self.last.replace(at) else {
@@ -76,6 +98,44 @@ impl Gesture {
         // Each after the first averaged with what was measured.
         self.speed =
             Some(self.speed.map_or(now, |speed| (speed + now) / 2.0));
+    }
+}
+
+/// How much more one axis of a gesture's first movement must move than
+/// the other for the gesture to keep to it (zgui's).
+const RAIL: f64 = 2.0;
+
+/// Which axes a gesture moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rail {
+    /// Both.
+    Free,
+    /// Across alone.
+    Across,
+    /// Down alone.
+    Down,
+}
+
+impl Rail {
+    /// The axes a gesture whose first movement is `by` moves.
+    fn first(by: Vec2) -> Self {
+        let (x, y) = (by.x.abs(), by.y.abs());
+        if y >= x * RAIL {
+            Self::Down
+        } else if x >= y * RAIL {
+            Self::Across
+        } else {
+            Self::Free
+        }
+    }
+
+    /// The part of `by` along these axes.
+    fn along(self, by: Vec2) -> Vec2 {
+        match self {
+            Self::Free => by,
+            Self::Across => Vec2::new(by.x, 0.0),
+            Self::Down => Vec2::new(0.0, by.y),
+        }
     }
 }
 
@@ -332,8 +392,8 @@ impl Ui {
             }
             ScrollPhase::Started => {
                 self.stop_coasting(from);
-                let gesture = std::mem::take(&mut self.input.gesture);
-                self.end_gesture(gesture, false);
+                // What the last held is held again, or was let go.
+                self.input.gesture = Gesture::default();
                 // Fingers grip an edge still springing back.
                 let mut at_node = Some(from);
                 while let Some(id) = at_node {
@@ -345,7 +405,8 @@ impl Ui {
                 }
                 self.input.gesture.last = Some(at);
             }
-            ScrollPhase::Moved | ScrollPhase::Momentum => {
+            ScrollPhase::Moved => {
+                let step = self.input.gesture.along(step);
                 let latched = self
                     .input
                     .gesture
@@ -381,21 +442,109 @@ impl Ui {
                         })
                     }
                 };
-                // The system's own momentum is followed, not measured.
-                if phase == ScrollPhase::Moved {
-                    self.input.gesture.measure(by, at);
-                }
+                self.input.gesture.measure(by, at);
+            }
+            ScrollPhase::Momentum => {
+                self.follow_momentum(from, step, at)
             }
             ScrollPhase::Ended => {
-                let gesture = std::mem::take(&mut self.input.gesture);
-                self.end_gesture(gesture, self.coasts);
+                if self.input.gesture.lifted || self.coasts {
+                    // The momentum's end, or ours to make.
+                    let gesture =
+                        std::mem::take(&mut self.input.gesture);
+                    self.end_gesture(gesture, self.coasts);
+                } else {
+                    // The system's momentum may follow: the gesture
+                    // stays, for it to move what the fingers did, unless
+                    // they let go of a stretched edge.
+                    if let Some(id) = self
+                        .input
+                        .gesture
+                        .latched
+                        .filter(|&id| self.contains(id))
+                        && self.stretch(id) != Vec2::ZERO
+                    {
+                        self.spring_back(id);
+                        self.input.gesture.spent = true;
+                    }
+                    self.input.gesture.lifted = true;
+                }
+            }
+        }
+    }
+
+    /// Follows the system's momentum, `step` at `at`, in what the
+    /// gesture moved, as AppKit does: up to an end, where the edge is
+    /// thrown on past it and the rest dropped.
+    fn follow_momentum(
+        &mut self,
+        from: NodeId,
+        step: Step,
+        at: Duration,
+    ) {
+        if self.input.gesture.spent {
+            return;
+        }
+        let step = self.input.gesture.along(step);
+        let latched = self
+            .input
+            .gesture
+            .latched
+            .filter(|&id| self.contains(id));
+        let Some(id) = latched else {
+            // Momentum with no gesture before it latches as fingers do.
+            let moved = self.scroll_chain(from, step, false);
+            self.input.gesture.latched = moved;
+            if let Some(id) = moved {
+                let by = self.step_in(id, step);
+                self.input.gesture.measure(by, at);
+            }
+            return;
+        };
+        let by = self.step_in(id, step);
+        let axes = self.user_axes(id);
+        let taken = self.scroll_by(id, by, axes, false);
+        self.input.gesture.measure(by, at);
+        let past = |moves: bool, by: f64, taken: f64| {
+            moves && (by - taken).abs() > 1e-6
+        };
+        let past = (
+            past(axes.0, by.x, taken.x),
+            past(axes.1, by.y, taken.y),
+        );
+        if !(past.0 || past.1) {
+            return;
+        }
+        self.input.gesture.spent = true;
+        if !self.overscrolls {
+            return;
+        }
+        let speed = self.input.gesture.speed.unwrap_or_default();
+        let shown = self.scroll_offset(id).unwrap_or_default();
+        for (x, past, value, speed) in [
+            (true, past.0, shown.x, speed.x),
+            (false, past.1, shown.y, speed.y),
+        ] {
+            if past
+                && let Some(segment) = Segment::thrown(value, speed)
+            {
+                self.motions.start(
+                    id,
+                    What::scroll(x),
+                    segment,
+                    None,
+                );
             }
         }
     }
 
     /// Lets go of what `gesture` held: an edge pulled past springs back;
-    /// otherwise, if `coast`, it coasts on from the gesture's speed.
+    /// otherwise, if `coast`, it coasts on from the gesture's speed. A
+    /// gesture whose fingers lifted was let go of then.
     fn end_gesture(&mut self, gesture: Gesture, coast: bool) {
+        if gesture.lifted {
+            return;
+        }
         let Some(id) =
             gesture.latched.filter(|&id| self.contains(id))
         else {
@@ -468,7 +617,8 @@ impl Ui {
     /// fingers, or moving back.
     fn may_stretch(&self, id: NodeId) -> bool {
         self.overscrolls
-            && (self.input.gesture.latched == Some(id)
+            && ((self.input.gesture.latched == Some(id)
+                && !self.input.gesture.lifted)
                 || [true, false].into_iter().any(|x| {
                     self.motions
                         .segment(id, What::scroll(x))
@@ -1559,6 +1709,117 @@ mod tests {
         h.ui_mut().set_overscroll(false);
         drag(&mut h, 0.0, ScrollPhase::Started);
         drag(&mut h, -20.0, ScrollPhase::Moved);
+        assert_eq!(offset(&h, list).y, 0.0);
+    }
+
+    #[test]
+    fn a_gesture_keeps_to_the_axis_it_started_along() {
+        let mut h = Harness::new();
+        let wide = div().width(px(400.0)).height(px(400.0));
+        let both = h.mount(
+            div()
+                .width(px(100.0))
+                .height(px(100.0))
+                .overflow(Overflow::Auto)
+                .child(wide),
+        );
+        h.frame();
+        h.move_to((20.0, 20.0));
+        let pixels = |x: f64, y: f64| {
+            ScrollDelta::PixelDelta(PhysicalPosition::new(-x, -y))
+        };
+        h.scroll_in(pixels(0.0, 0.0), ScrollPhase::Started);
+        for (x, y) in [(2.0, 10.0), (6.0, 10.0), (10.0, 4.0)] {
+            h.wait(Duration::from_millis(10));
+            h.scroll_in(pixels(x, y), ScrollPhase::Moved);
+        }
+        h.frame();
+        assert_eq!(offset(&h, both), Vec2::new(0.0, 24.0));
+        h.scroll_in(pixels(0.0, 0.0), ScrollPhase::Ended);
+        h.settle();
+        assert_eq!(offset(&h, both).x, 0.0, "it coasts down alone");
+
+        // Diagonal from the first, it moves both ways.
+        h.scroll_in(pixels(0.0, 0.0), ScrollPhase::Started);
+        for (x, y) in [(5.0, 6.0), (10.0, 0.0)] {
+            h.wait(Duration::from_millis(10));
+            h.scroll_in(pixels(x, y), ScrollPhase::Moved);
+        }
+        h.wait(Duration::from_millis(300));
+        h.scroll_in(pixels(0.0, 0.0), ScrollPhase::Ended);
+        h.frame();
+        let down = offset(&h, both).y;
+        assert_eq!(offset(&h, both), Vec2::new(15.0, down));
+    }
+
+    /// A list 50 tall reaching 200 in a page 60 tall reaching 250, the
+    /// system's momentum followed, the pointer over the list.
+    fn list_in_a_page(h: &mut Harness) -> (NodeId, NodeId) {
+        let row = |_| div().height(px(20.0));
+        let list = div()
+            .height(px(50.0))
+            .overflow(Overflow::Auto)
+            .children((0..10).map(row));
+        let page = h.mount(
+            div()
+                .width(px(40.0))
+                .height(px(60.0))
+                .overflow(Overflow::Auto)
+                .child(list)
+                .child(div().height(px(200.0))),
+        );
+        h.frame();
+        let list = h.ui().children(page).next().unwrap();
+        h.ui_mut().set_coasting(false);
+        h.move_to((20.0, 20.0));
+        (page, list)
+    }
+
+    #[test]
+    fn the_systems_momentum_moves_what_the_fingers_did_up_to_an_end()
+    {
+        let mut h = Harness::new();
+        let (page, list) = list_in_a_page(&mut h);
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, 140.0));
+        h.frame();
+        swipe(&mut h, 2.0, 3);
+        drag(&mut h, 10.0, ScrollPhase::Momentum);
+        assert_eq!(offset(&h, list).y, 150.0);
+        // What is left of it is dropped, not passed to the page.
+        drag(&mut h, 10.0, ScrollPhase::Momentum);
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        assert_eq!(offset(&h, page).y, 0.0);
+        assert_eq!(h.ui().next_frame(), None);
+
+        // Where it overscrolls, the edge is thrown past and comes back.
+        h.ui_mut().set_overscroll(true);
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, 140.0));
+        h.frame();
+        swipe(&mut h, 2.0, 3);
+        drag(&mut h, 20.0, ScrollPhase::Momentum);
+        let mut furthest = 0f64;
+        while h.ui().next_frame().is_some() {
+            h.wait(Duration::from_secs_f64(1.0 / 60.0));
+            h.frame();
+            furthest = furthest.max(offset(&h, list).y);
+        }
+        assert!(furthest > 150.5, "{furthest}");
+        assert_eq!(offset(&h, list).y, 150.0);
+        assert_eq!(offset(&h, page).y, 0.0);
+    }
+
+    #[test]
+    fn letting_go_of_a_stretched_edge_drops_the_momentum() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        h.ui_mut().set_coasting(false);
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        drag(&mut h, -30.0, ScrollPhase::Moved);
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        let returning = offset(&h, list).y;
+        drag(&mut h, -10.0, ScrollPhase::Momentum);
+        assert!(offset(&h, list).y > returning, "it goes on back");
+        h.settle();
         assert_eq!(offset(&h, list).y, 0.0);
     }
 }

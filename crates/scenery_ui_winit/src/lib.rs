@@ -41,6 +41,8 @@ mod app;
 mod cadence;
 mod error;
 mod host;
+#[cfg(target_os = "macos")]
+mod macos;
 mod screen;
 
 use kurbo::Size;
