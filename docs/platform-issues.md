@@ -168,9 +168,10 @@ since the patch is small and drops out cleanly on wgpu 31.
 
 ## 4. vello_cpu writes RGBA, the window wants BGRA
 
-**What happens.** vello_cpu renders into RGBA8 bytes. softbuffer takes one
-`u32` per pixel as `0RGB`, which is BGRA in memory on little-endian
-machines, the layout Windows and most other platforms use. So
+**What happens.** vello_cpu renders into RGBA8 bytes. softbuffer takes
+opaque pixels in its platform's order (`PixelFormat::default()`): BGRA8,
+the layout Windows and most other platforms use, or RGBA8 on the web and
+Android. So
 `scenery_present`'s CPU presenter (`to_window_pixel` in
 [cpu.rs](../crates/scenery_present/src/cpu.rs)) converts every pixel after
 every pixel it draws, swapping red and blue. Since 2026-12-21 it draws

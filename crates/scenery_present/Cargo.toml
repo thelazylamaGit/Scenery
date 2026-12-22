@@ -33,7 +33,7 @@ pollster = { workspace = true, optional = true }
 # What windows of any kind hand over for a surface to be made on them.
 raw-window-handle = "0.6"
 # Shows CPU-drawn frames in the window without a GPU.
-softbuffer = { version = "0.4", optional = true }
+softbuffer = { workspace = true, optional = true }
 vello = { workspace = true, optional = true }
 # The renderers' version, with its default backends.
 wgpu = { version = "30", optional = true }

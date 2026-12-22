@@ -822,7 +822,8 @@ the last frame is softbuffer's `age`: one frame old, it redraws this
 frame's changes; two frames old (double-buffered platforms), the last
 frame's too; otherwise, or when the rectangles add up to the whole window,
 the whole frame as before. softbuffer reports one frame on Windows, X11 and
-the web, and nothing on macOS and Android, which draw whole frames. Each
+the web, and on macOS since its master is used (2026-12-23, below); Android
+reports nothing and draws whole frames. Each
 further rectangle costs about 0.01 ms however small, so rectangles aren't
 merged. Since 2026-12-22 the rectangles are chosen before anything is
 painted, and only what is in them is. Measured with the same `vello_cpu` calls on the to-do app (one
@@ -1612,13 +1613,19 @@ the damage as now, where softbuffer's buffer holds the last frame
 each frame and reports age 0, so on macOS partial redraw does nothing
 yet: every CPU frame is drawn whole. Upstream has it in two parts:
 
-1. On master, unreleased (0.5): one buffer kept across frames
+1. On master, unreleased (0.5), which `scenery_present` uses from a
+   checkout beside Scenery's (done 2026-12-23; to be tried on a Mac): one
+   buffer kept across frames
    ([#343](https://github.com/rust-windowing/softbuffer/pull/343)), age 1
    after a present, so partial redraw and moving pixels work there as on
    Windows and X11. QuartzCore still copies the whole buffer on each
    present (1.3–4.2 ms in #329's benchmark), a cost per frame whatever
-   changed. 0.5 also gives rows a stride, which the presenter handles
-   (`vello_cpu` gained stride in linebender/vello#1597).
+   changed. 0.5 also gives rows a stride: the presenter draws a whole
+   frame straight into the buffer when rows are as wide as the frame, and
+   through its scratch buffer when they aren't. Pixels are written
+   opaque, as 0.5's default `AlphaMode::Opaque` asks (debug builds check
+   every pixel), in the order `PixelFormat::default()` gives: BGRA8, or
+   RGBA8 on the web and Android.
 2. A draft, [#329](https://github.com/rust-windowing/softbuffer/pull/329)
    (madsmtm): the buffers are IOSurfaces the compositor reads directly,
    in a pool each with its own age, as the Wayland backend's are; present

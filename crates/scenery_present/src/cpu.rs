@@ -8,6 +8,7 @@ use kurbo::Rect;
 use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_render_vello_cpu::{Area, Renderer};
+use softbuffer::PixelFormat;
 
 use crate::timing::StartupTiming;
 use crate::{Error, Frame, Handles, Paint};
@@ -87,11 +88,19 @@ impl CpuPresenter {
             damage = None;
         }
 
-        let mut buffer = surface.buffer_mut()?;
+        let mut buffer = surface.next_buffer()?;
         let age = buffer.age();
+        let stride = buffer.byte_stride().get() / 4;
+        // Rows are 4-aligned whole pixels, so as `u32`s.
+        let pixels: &mut [u32] =
+            bytemuck::cast_slice_mut(buffer.data_u8());
         let changed = self.drawing.draw(
-            &mut buffer,
-            size,
+            pixels,
+            Layout {
+                size,
+                stride,
+                format: PixelFormat::default(),
+            },
             age,
             damage,
             list,
@@ -105,6 +114,18 @@ impl CpuPresenter {
         }
         Ok(true)
     }
+}
+
+/// How a window's buffer holds its pixels.
+#[derive(Clone, Copy, Debug)]
+struct Layout {
+    /// The frame's size in pixels.
+    size: (u16, u16),
+    /// How many pixels apart its rows start, at least its width: some
+    /// platforms align rows.
+    stride: u32,
+    /// The order of a pixel's bytes.
+    format: PixelFormat,
 }
 
 /// Draws frames into buffers that may hold an earlier one.
@@ -127,19 +148,20 @@ struct Drawing {
 }
 
 impl Drawing {
-    /// Draws a frame of `size` pixels into `buffer`, last shown `age`
-    /// frames ago, asking `paint` for no more of it than that needs.
-    /// Returns what changed since the last frame, given its `damage`:
-    /// `None` if anything may have.
+    /// Draws a frame into `buffer`, laid out as `layout` says and last
+    /// shown `age` frames ago, asking `paint` for no more of it than that
+    /// needs. Returns what changed since the last frame, given its
+    /// `damage`: `None` if anything may have.
     fn draw(
         &mut self,
         buffer: &mut [u32],
-        size: (u16, u16),
+        layout: Layout,
         age: u8,
         damage: Option<&[Rect]>,
         list: &mut DisplayList,
         paint: &mut Paint<'_>,
     ) -> Option<&[softbuffer::Rect]> {
+        let size = layout.size;
         let (width, height) = (u32::from(size.0), u32::from(size.1));
         let mut changed: Option<Vec<_>> = damage
             // The background is known only once the frame is painted, so
@@ -182,26 +204,47 @@ impl Drawing {
             renderer.resize(w, h);
         }
         list.replay(renderer);
-        if let Some(areas) = areas {
-            for area in areas {
-                draw_area(
-                    renderer,
+        let whole = Area {
+            x: 0,
+            y: 0,
+            width: size.0,
+            height: size.1,
+        };
+        match areas {
+            Some(areas) => {
+                for area in areas {
+                    draw_area(
+                        renderer,
+                        background,
+                        area,
+                        &mut self.scratch,
+                        buffer,
+                        layout,
+                    );
+                }
+            }
+            None if layout.stride == width => {
+                // Drawn straight into the window's buffer, then reordered
+                // there: no second frame-sized buffer, and one pass over
+                // the pixels.
+                let frame = &mut buffer[..(width * height) as usize];
+                renderer.render(
                     background,
-                    area,
-                    &mut self.scratch,
-                    buffer,
-                    width,
+                    bytemuck::cast_slice_mut(frame),
                 );
+                for pixel in frame {
+                    *pixel = to_window_pixel(*pixel, layout.format);
+                }
             }
-        } else {
-            // Drawn straight into the window's buffer, then reordered
-            // there: no second frame-sized buffer, and one pass over
-            // the pixels.
-            renderer
-                .render(background, bytemuck::cast_slice_mut(buffer));
-            for pixel in buffer {
-                *pixel = to_window_pixel(*pixel);
-            }
+            // Rows the renderer can't write straight into.
+            None => draw_area(
+                renderer,
+                background,
+                whole,
+                &mut self.scratch,
+                buffer,
+                layout,
+            ),
         }
         self.last_changed = changed;
         self.last_changed.as_deref()
@@ -267,14 +310,14 @@ fn area(rect: &softbuffer::Rect) -> Area {
 }
 
 /// Draws `area` of the frame into `scratch`, then reorders it into the
-/// window's `buffer`, a frame `stride` pixels wide.
+/// window's `buffer`, laid out as `layout` says.
 fn draw_area(
     renderer: &mut Renderer,
     background: Color,
     area: Area,
     scratch: &mut Vec<u32>,
     buffer: &mut [u32],
-    stride: u32,
+    layout: Layout,
 ) {
     let width = usize::from(area.width);
     scratch.clear();
@@ -284,14 +327,14 @@ fn draw_area(
         area,
         bytemuck::cast_slice_mut(scratch),
     );
-    let stride = stride as usize;
+    let stride = layout.stride as usize;
     for (row, from) in scratch.chunks_exact(width).enumerate() {
         let start = (usize::from(area.y) + row) * stride
             + usize::from(area.x);
         for (to, &from) in
             buffer[start..start + width].iter_mut().zip(from)
         {
-            *to = to_window_pixel(from);
+            *to = to_window_pixel(from, layout.format);
         }
     }
 }
@@ -315,11 +358,16 @@ fn covering(
 }
 
 /// A pixel as `vello_cpu` writes it, premultiplied RGBA8 in memory order,
-/// as softbuffer wants it: `0x00RRGGBB`. The background is opaque, so the
-/// alpha is dropped; a translucent one shows as if over black.
-fn to_window_pixel(rgba: u32) -> u32 {
+/// as softbuffer wants it in `format`, opaque: the background is, so a
+/// translucent one shows as if over black.
+fn to_window_pixel(rgba: u32, format: PixelFormat) -> u32 {
     let [r, g, b, _] = rgba.to_le_bytes();
-    u32::from_le_bytes([b, g, r, 0])
+    let bytes = match format {
+        PixelFormat::Rgba8 => [r, g, b, 0xff],
+        // BGRA8, everywhere but the web and Android.
+        _ => [b, g, r, 0xff],
+    };
+    u32::from_ne_bytes(bytes)
 }
 
 #[cfg(test)]
@@ -430,7 +478,11 @@ mod tests {
             let asked = &mut self.asked;
             self.drawing.draw(
                 buffer,
-                (20, 10),
+                Layout {
+                    size: (20, 10),
+                    stride: 20,
+                    format: PixelFormat::Bgra8,
+                },
                 u8::try_from(age).expect("a few buffers"),
                 damage,
                 &mut DisplayList::new(),
@@ -447,7 +499,7 @@ mod tests {
                     background
                 },
             );
-            let white = |&x: &usize| buffer[x] == 0x00ff_ffff;
+            let white = |&x: &usize| buffer[x] == 0xffff_ffff;
             (0..20).filter(white).collect()
         }
     }
@@ -485,10 +537,10 @@ mod tests {
         // expects it to change again, and paints everything at once.
         let red = Color::from_rgb8(255, 0, 0);
         for (background, corner) in [
-            (red, 0x00ff_0000),
-            (Color::BLACK, 0),
-            (Color::BLACK, 0),
-            (Color::BLACK, 0),
+            (red, 0xffff_0000),
+            (Color::BLACK, 0xff00_0000),
+            (Color::BLACK, 0xff00_0000),
+            (Color::BLACK, 0xff00_0000),
         ] {
             window.show(0.0, background, Some(&[]));
             assert_eq!(window.buffers[0][199], corner);
@@ -501,8 +553,41 @@ mod tests {
     }
 
     #[test]
-    fn window_pixels_are_0rgb() {
-        let rgba = u32::from_le_bytes([0x12, 0x34, 0x56, 0xff]);
-        assert_eq!(to_window_pixel(rgba), 0x0012_3456);
+    fn window_pixels_are_opaque_in_the_platforms_order() {
+        let rgba = u32::from_le_bytes([0x12, 0x34, 0x56, 0x80]);
+        let bytes =
+            |format| to_window_pixel(rgba, format).to_ne_bytes();
+        assert_eq!(
+            bytes(PixelFormat::Bgra8),
+            [0x56, 0x34, 0x12, 0xff]
+        );
+        assert_eq!(
+            bytes(PixelFormat::Rgba8),
+            [0x12, 0x34, 0x56, 0xff]
+        );
+    }
+
+    #[test]
+    fn rows_wider_than_the_frame_keep_their_padding() {
+        let mut drawing = Drawing::default();
+        // 3 × 2 pixels in rows of 4, the last of each untouched.
+        let mut buffer = vec![7; 8];
+        drawing.draw(
+            &mut buffer,
+            Layout {
+                size: (3, 2),
+                stride: 4,
+                format: PixelFormat::Bgra8,
+            },
+            0,
+            None,
+            &mut DisplayList::new(),
+            &mut |_, _| Color::from_rgb8(0, 0, 255),
+        );
+        let blue = u32::from_ne_bytes([0xff, 0, 0, 0xff]);
+        assert_eq!(
+            buffer,
+            [blue, blue, blue, 7, blue, blue, blue, 7]
+        );
     }
 }

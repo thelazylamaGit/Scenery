@@ -100,6 +100,9 @@ cephal = { version = "0.2", default-features = false }
 
 # LaTeX layout with source ranges for selections
 mathrax = { path = "../mathrax", default-features = false, features = ["source-map"] }
+# softbuffer's master, ahead of 0.5: on macOS it keeps the last frame,
+# so the CPU presenter draws only what changed there too.
+softbuffer = { path = "../softbuffer" }
 
 # graphics and windowing
 peniko = { version = "0.6", default-features = false }
