@@ -33,6 +33,7 @@ in 7b can only come from the new pipelines.
 | `scenery_render_vello_cpu` | `Renderer`: a `Canvas` drawing with `vello_cpu` into RGBA pixels |
 | `scenery_render_vello_gpu` | `Renderer`: a `Canvas` drawing with `vello_gpu` into a wgpu texture, clearing it or drawing over it |
 | `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else drawn with `vello_gpu` straight into the target |
+| `scenery_atlas` | `Atlas`: images packed into one page per texture kind, grown and evicted; its `glyph` module rasterises glyphs with swash. No wgpu |
 | `scenery_2d` | `Painter`: paints a `World` into any sink, with the caches that needs (visible path ranges, triangle outlines); `scenery_motiongfx::canvas::Painter` updates a compiled scene's world and paints it |
 | hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`) |
 

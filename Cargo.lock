@@ -4265,6 +4265,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_atlas"
+version = "0.1.0"
+dependencies = [
+ "etagere",
+ "peniko",
+ "rustc-hash 2.1.3",
+ "swash",
+]
+
+[[package]]
 name = "scenery_audio"
 version = "0.1.0"
 dependencies = [

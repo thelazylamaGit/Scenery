@@ -1,0 +1,17 @@
+[package]
+name = "scenery_atlas"
+description = "Packs small images, such as glyphs, into texture atlases, and evicts what isn't used."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+etagere = "0.3"
+rustc-hash = "2"
+# Fonts as the display list holds them.
+peniko = { workspace = true, features = ["std"] }
+# Greyscale glyph coverage, hinted. Its skrifa is Parley's.
+swash = "0.2.10"
+
+[lints]
+workspace = true
