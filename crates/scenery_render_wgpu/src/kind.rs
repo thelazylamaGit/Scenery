@@ -30,11 +30,23 @@ const SHADOW: ShapeKind = ShapeKind {
     wgsl: include_str!("shaders/shadow.wgsl"),
 };
 
+#[cfg(feature = "text-atlas")]
+const IMAGE: ShapeKind = ShapeKind {
+    name: "image",
+    wgsl: include_str!("shaders/image.wgsl"),
+};
+
 /// The built-in kinds, indexed by their [`Kind`] tag.
-pub(crate) const BUILT_IN: [&ShapeKind; 2] = [&RECT, &SHADOW];
+#[cfg(not(feature = "text-atlas"))]
+pub(crate) const BUILT_IN: &[&ShapeKind] = &[&RECT, &SHADOW];
+/// The built-in kinds, indexed by their [`Kind`] tag.
+#[cfg(feature = "text-atlas")]
+pub(crate) const BUILT_IN: &[&ShapeKind] = &[&RECT, &SHADOW, &IMAGE];
 
 const _: () = assert!(Kind::Box as usize == 0);
 const _: () = assert!(Kind::Shadow as usize == 1);
+#[cfg(feature = "text-atlas")]
+const _: () = assert!(Kind::Image as usize == 2);
 
 /// The shared prelude.
 const PRELUDE: &str = include_str!("shaders/shape.wgsl");
@@ -87,27 +99,30 @@ pub(crate) fn shader(kinds: &[&ShapeKind]) -> String {
 mod tests {
     use super::*;
 
-    /// The composed shader parses and validates, without a GPU.
+    /// The composed shader parses and validates, without a GPU, with and
+    /// without the atlas's kind.
     #[test]
     fn the_built_in_shader_is_valid_wgsl() {
-        let source = shader(&BUILT_IN);
-        let module = naga::front::wgsl::parse_str(&source)
+        for kinds in [BUILT_IN, &[&RECT, &SHADOW]] {
+            let source = shader(kinds);
+            let module = naga::front::wgsl::parse_str(&source)
+                .unwrap_or_else(|error| {
+                    panic!("{}", error.emit_to_string(&source))
+                });
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::empty(),
+            )
+            .validate(&module)
             .unwrap_or_else(|error| {
                 panic!("{}", error.emit_to_string(&source))
             });
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::empty(),
-        )
-        .validate(&module)
-        .unwrap_or_else(|error| {
-            panic!("{}", error.emit_to_string(&source))
-        });
+        }
     }
 
     #[test]
     fn dispatch_falls_back_to_the_last_kind() {
-        let source = shader(&BUILT_IN);
+        let source = shader(&[&RECT, &SHADOW]);
         assert!(
             source.contains("default: { return quad_shadow(s); }")
         );

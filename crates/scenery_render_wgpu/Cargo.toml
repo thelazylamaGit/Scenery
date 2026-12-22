@@ -9,6 +9,8 @@ license.workspace = true
 scenery_render = { workspace = true }
 # Draws the runs of everything else, straight into the target.
 scenery_render_vello_gpu = { workspace = true }
+# Packs UI glyphs into the texture the shape pipeline reads.
+scenery_atlas = { workspace = true, optional = true }
 # vello_gpu's version. A host's own wgpu enables the backends.
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 kurbo = "0.13"
@@ -30,6 +32,10 @@ png = "0.18"
 naga = { version = "30", features = ["wgsl-in"] }
 
 [features]
+default = ["text-atlas"]
+# Draws glyph runs that ask for the atlas (`GlyphMethod::Atlas`) from a
+# texture of hinted glyph images, as instances of the shape pipeline.
+text-atlas = ["dep:scenery_atlas"]
 # Exposes the frame plan, CPU-only, to scripts/callgrind/wgpu_plan.
 bench-internals = []
 

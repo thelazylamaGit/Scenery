@@ -1473,3 +1473,196 @@ fn a_new_size_prepares_every_run_again() {
     assert_eq!(renderer.stats().reused_runs, 0);
     assert!(first == again, "back at the first size, it differs");
 }
+
+#[cfg(feature = "text-atlas")]
+/// Fira Sans, loaded once, as a host keeps a font.
+fn fira() -> &'static peniko::FontData {
+    static FONT: LazyLock<peniko::FontData> = LazyLock::new(|| {
+        peniko::FontData::new(
+            peniko::Blob::new(Arc::new(
+                include_bytes!(
+                    "../../scenery_text/fonts/FiraSans-Regular.ttf"
+                )
+                .to_vec(),
+            )),
+            0,
+        )
+    });
+    &FONT
+}
+
+#[cfg(feature = "text-atlas")]
+/// Lines of UI-sized text drawn `method`'s way, moved by `shift`: light on
+/// the dark background, dark on a light box, one line clipped and one at
+/// the window's scale of 1.5.
+fn text(
+    list: &mut DisplayList,
+    method: scenery_render::GlyphMethod,
+    shift: (f64, f64),
+) {
+    use scenery_render::{Glyph, GlyphRun, GlyphStyle};
+    let line = |list: &mut DisplayList,
+                transform: Affine,
+                size: f32,
+                color: Color| {
+        list.glyphs(
+            GlyphRun {
+                transform: Affine::translate(shift) * transform,
+                font: fira(),
+                font_size: size,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+                method,
+            },
+            // Letters and a space, at advances that fall between pixels.
+            (0..14).map(|glyph| {
+                Glyph::new(
+                    if glyph == 6 { 2 } else { 36 + glyph * 3 },
+                    size * 0.55 * glyph as f32,
+                    0.0,
+                    color,
+                )
+            }),
+        );
+    };
+    let light = Color::from_rgb8(236, 236, 244);
+    line(list, Affine::translate((10.3, 24.0)), 13.0, light);
+    line(list, Affine::translate((10.0, 46.6)), 16.0, light);
+    list.rect(
+        Affine::translate(shift),
+        RoundedBox::new(Rect::new(6.0, 56.0, 200.0, 96.0), 6.0),
+        fill(light),
+    );
+    line(
+        list,
+        Affine::translate((12.6, 82.0)),
+        20.0,
+        Color::from_rgb8(28, 28, 46),
+    );
+    list.push_clip(
+        Affine::translate(shift),
+        Rect::new(10.0, 100.0, 120.0, 140.0).into(),
+    );
+    line(
+        list,
+        Affine::translate((10.0, 128.0)),
+        24.0,
+        Color::from_rgb8(255, 134, 47),
+    );
+    list.pop_clip();
+    line(
+        list,
+        Affine::scale(1.5) * Affine::translate((6.4, 116.0)),
+        12.0,
+        light,
+    );
+}
+
+#[cfg(feature = "text-atlas")]
+/// Atlas text is hinted and snapped, so its pixels differ from outlines,
+/// but only at edges and by little: it is the same text in the same place.
+#[test]
+fn atlas_text_matches_vector_text() {
+    use scenery_render::GlyphMethod;
+    let Some(gpu) = gpu() else {
+        eprintln!("atlas text: skipped, no GPU adapter");
+        return;
+    };
+    let mut renderer = Renderer::new(&gpu.device, None);
+    // Outlines are uncorrected: compare like with like.
+    renderer.set_text_correction(false);
+    let mut atlas = DisplayList::new();
+    text(&mut atlas, GlyphMethod::Atlas, (0.0, 0.0));
+    let ours = drawn(&gpu, &mut renderer, &atlas);
+    let stats = renderer.stats();
+    assert_eq!(stats.vector_items, 0, "{stats:?}");
+    assert!(stats.atlas_glyphs > 60, "{stats:?}");
+    assert_eq!(stats.atlas_size, 1024);
+
+    let mut vector = DisplayList::new();
+    text(&mut vector, GlyphMethod::Vector, (0.0, 0.0));
+    let theirs =
+        drawn(&gpu, &mut Renderer::new(&gpu.device, None), &vector);
+    capture("atlas-text", &ours, &theirs);
+    let difference = compare(&ours, &theirs);
+    eprintln!("atlas text against outlines: {difference:?}");
+    assert!(difference.mean < 4.0, "{difference:?}");
+    assert!(difference.wrong < 400, "{difference:?}");
+}
+
+#[cfg(feature = "text-atlas")]
+/// Moving atlas text by whole pixels, as scrolling does, finds every glyph
+/// in the atlas and draws the same pixels, moved.
+#[test]
+fn atlas_text_moved_by_whole_pixels_is_the_same_picture_moved() {
+    use scenery_render::GlyphMethod;
+    let Some(gpu) = gpu() else {
+        eprintln!("atlas text: skipped, no GPU adapter");
+        return;
+    };
+    let mut renderer = Renderer::new(&gpu.device, None);
+    let mut list = DisplayList::new();
+    text(&mut list, GlyphMethod::Atlas, (0.0, 0.0));
+    let first = drawn(&gpu, &mut renderer, &list);
+    assert!(renderer.stats().atlas_misses > 0);
+    let (dx, dy) = (7_usize, 5_usize);
+    list.clear();
+    text(&mut list, GlyphMethod::Atlas, (dx as f64, dy as f64));
+    let moved = drawn(&gpu, &mut renderer, &list);
+    let stats = renderer.stats();
+    assert_eq!(stats.atlas_misses, 0, "{stats:?}");
+    assert!(stats.atlas_hits > 60, "{stats:?}");
+    let width = WIDTH as usize;
+    for y in 0..HEIGHT as usize - dy {
+        for x in 0..width - dx {
+            let at = |x: usize, y: usize| (y * width + x) * 4;
+            assert_eq!(
+                first[at(x, y)..at(x, y) + 4],
+                moved[at(x + dx, y + dy)..at(x + dx, y + dy) + 4],
+                "({x}, {y})"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "text-atlas")]
+/// When the atlas outgrows its texture, what the texture held is copied
+/// into the larger one: text drawn before draws the same after.
+#[test]
+fn atlas_growth_keeps_what_the_texture_held() {
+    use scenery_render::{Glyph, GlyphMethod, GlyphRun, GlyphStyle};
+    let Some(gpu) = gpu() else {
+        eprintln!("atlas growth: skipped, no GPU adapter");
+        return;
+    };
+    let mut renderer = Renderer::new(&gpu.device, None);
+    let mut list = DisplayList::new();
+    text(&mut list, GlyphMethod::Atlas, (0.0, 0.0));
+    let before = drawn(&gpu, &mut renderer, &list);
+    // The same text and large glyphs below it, until the atlas has to
+    // grow. The text stays in use, so the soft limit can't evict it.
+    let mut large = DisplayList::new();
+    text(&mut large, GlyphMethod::Atlas, (0.0, 0.0));
+    for size in [96.0, 104.0, 112.0, 120.0, 128.0] {
+        large.glyphs(
+            GlyphRun {
+                transform: Affine::translate((0.0, 190.0)),
+                font: fira(),
+                font_size: size,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+                method: GlyphMethod::Atlas,
+            },
+            (36..96).map(|id| Glyph::new(id, 0.0, 0.0, Color::WHITE)),
+        );
+    }
+    drawn(&gpu, &mut renderer, &large);
+    assert!(
+        renderer.stats().atlas_size > 1024,
+        "{:?}",
+        renderer.stats()
+    );
+    let after = drawn(&gpu, &mut renderer, &list);
+    assert_eq!(renderer.stats().atlas_misses, 0);
+    assert!(before == after, "{:?}", compare(&before, &after));
+}

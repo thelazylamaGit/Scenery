@@ -49,6 +49,8 @@ mod pipeline;
 mod plan;
 mod renderer;
 mod shadows;
+#[cfg(feature = "text-atlas")]
+mod text;
 
 /// The frame plan without a GPU, for the callgrind harness
 /// (`scripts/callgrind/wgpu_plan`), which counts the CPU's share of a
@@ -61,7 +63,8 @@ pub struct BenchPlan(plan::Plan);
 #[cfg(feature = "bench-internals")]
 impl BenchPlan {
     /// Plans `list` as `Renderer::render` does, keeping allocations
-    /// between calls, and returns how many instances it made.
+    /// and the glyph atlas between calls, and returns how many instances
+    /// it made. The atlas's uploads are dropped, as no texture takes them.
     pub fn rebuild(
         &mut self,
         list: &scenery_render::DisplayList,
@@ -69,6 +72,8 @@ impl BenchPlan {
         height: u32,
     ) -> usize {
         self.0.rebuild(list, width, height);
+        #[cfg(feature = "text-atlas")]
+        self.0.text_mut().atlas_mut().clear_uploads();
         self.0.instances().len()
     }
 }
@@ -82,6 +87,9 @@ use scenery_render::Item;
 /// with any corner radii, circles, segments and box shadows, unless
 /// dashed, stroked in a way it can't draw exactly, or filled with a
 /// gradient it can't draw (a radial one between two centres).
+///
+/// Glyph runs are `false` here: whether the atlas draws one also depends
+/// on its font and the atlas's room, which [`Stats::atlas_glyphs`] shows.
 #[must_use]
 pub fn draws_instanced(item: &Item<'_>) -> bool {
     instance::Instance::of(

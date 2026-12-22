@@ -36,44 +36,61 @@ impl ShapePipeline {
                 ),
             },
         );
+        let entries = [
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                // The size per vertex, the text correction per pixel.
+                visibility: wgpu::ShaderStages::VERTEX
+                    | wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            // The clip table, read per pixel of a clipped shape.
+            table(1, wgpu::ShaderStages::FRAGMENT),
+            // Gradient records: the map into the gradient's space
+            // per vertex, the rest per pixel.
+            table(
+                2,
+                wgpu::ShaderStages::VERTEX
+                    | wgpu::ShaderStages::FRAGMENT,
+            ),
+            // Gradient stops.
+            table(3, wgpu::ShaderStages::FRAGMENT),
+            // Shadow records: a shadow's reach per vertex, its
+            // corners and caster per pixel.
+            table(
+                4,
+                wgpu::ShaderStages::VERTEX
+                    | wgpu::ShaderStages::FRAGMENT,
+            ),
+            // The atlas's mask page, read exactly per pixel.
+            #[cfg(feature = "text-atlas")]
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float {
+                        filterable: false,
+                    },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ];
         let frame_layout = device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
                 label: Some("scenery frame"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    // The clip table, read per pixel of a clipped shape.
-                    table(1, wgpu::ShaderStages::FRAGMENT),
-                    // Gradient records: the map into the gradient's space
-                    // per vertex, the rest per pixel.
-                    table(
-                        2,
-                        wgpu::ShaderStages::VERTEX
-                            | wgpu::ShaderStages::FRAGMENT,
-                    ),
-                    // Gradient stops.
-                    table(3, wgpu::ShaderStages::FRAGMENT),
-                    // Shadow records: a shadow's reach per vertex, its
-                    // corners and caster per pixel.
-                    table(
-                        4,
-                        wgpu::ShaderStages::VERTEX
-                            | wgpu::ShaderStages::FRAGMENT,
-                    ),
-                ],
+                entries: &entries,
             },
         );
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scenery frame"),
-            // A `vec2<f32>`, padded to the 16 bytes a uniform needs.
+            // Two `vec2<f32>`: the size, and the text correction.
             size: 16,
             usage: wgpu::BufferUsages::UNIFORM
                 | wgpu::BufferUsages::COPY_DST,
@@ -140,12 +157,14 @@ impl ShapePipeline {
         }
     }
 
-    /// The bind group for the target-size uniform and the frame's tables:
-    /// clips, gradient records, gradient stops and shadow records.
+    /// The bind group for the frame uniform and the frame's tables:
+    /// clips, gradient records, gradient stops and shadow records; and
+    /// the atlas texture.
     pub fn group(
         &self,
         device: &wgpu::Device,
         [clips, gradients, stops, shadows]: [&wgpu::Buffer; 4],
+        #[cfg(feature = "text-atlas")] atlas: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         let buffers = [&self.frame, clips, gradients, stops, shadows];
         let entries: [_; 5] =
@@ -153,6 +172,23 @@ impl ShapePipeline {
                 binding: binding as u32,
                 resource: buffers[binding].as_entire_binding(),
             });
+        #[cfg(feature = "text-atlas")]
+        let entries = {
+            let [a, b, c, d, e] = entries;
+            [
+                a,
+                b,
+                c,
+                d,
+                e,
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(
+                        atlas,
+                    ),
+                },
+            ]
+        };
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scenery frame"),
             layout: &self.frame_layout,

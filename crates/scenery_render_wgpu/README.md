@@ -29,6 +29,18 @@ a `Sink::section` goes in runs after those before it, so a host's controls,
 drawn over a movie, don't have the movie's paths prepared again when they
 change, nor theirs by the movie.
 
+Glyph runs that ask for the atlas (`GlyphMethod::Atlas`, as
+`scenery_ui`'s text does) are drawn, with the default `text-atlas`
+feature, as instances of the shape pipeline too: one image per glyph,
+read exactly from an R8 texture that `scenery_atlas` packs, hinted except
+on macOS, with origins snapped to whole pixels down and quarter pixels
+across, so text moved by whole pixels needs no new glyphs. They batch with
+the boxes around them and share their clips and masks. Their coverage is
+corrected for gamma and contrast as Windows Terminal corrects it
+(`Renderer::set_text_correction`). Runs the atlas can't draw (turned,
+skewed, scaled unevenly, stroked, over 128 pixels, or in a font with
+colour glyphs) go to `vello_gpu`, whatever their position.
+
 `Renderer::render(device, queue, frame, target)` draws into an
 `Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` usage.
 `vello_gpu` makes each path's strips on the CPU, so frames with many long
@@ -42,5 +54,5 @@ Vello on the machine's GPU (skipped without one).
 
 To see what a scene costs and why, `draws_instanced(item)` says which
 pipeline draws an item, and `Renderer::stats()` how the last frame was
-split: instances, `vello_gpu` items and runs, and how many runs were
-reused.
+split: instances, `vello_gpu` items and runs, how many runs were
+reused, and the atlas's glyphs, hits, misses and texture size.

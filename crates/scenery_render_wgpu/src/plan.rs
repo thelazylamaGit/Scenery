@@ -12,6 +12,8 @@ use crate::gradients::Gradients;
 use crate::instance::Instance;
 use crate::layers::{Layers, Pipeline};
 use crate::shadows::Shadows;
+#[cfg(feature = "text-atlas")]
+use crate::text::Text;
 
 /// A stretch of the frame drawn one way.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,8 +42,8 @@ struct Placed {
 
 #[derive(Debug, Clone, Copy)]
 enum Slot {
-    /// An index into the staged instances.
-    Instance(u32),
+    /// A range of the staged instances: one, or a glyph run's.
+    Instances { start: u32, len: u32 },
     /// An item of the display list.
     Vector(VectorItem),
 }
@@ -71,6 +73,9 @@ pub(crate) struct Plan {
     /// The screen boxes of a mask's items, while checking them for
     /// overlaps.
     masked: Vec<Rect>,
+    /// The glyph atlas, which glyph runs asking for it are drawn from.
+    #[cfg(feature = "text-atlas")]
+    text: Text,
 }
 
 fn index(len: usize) -> u32 {
@@ -96,6 +101,8 @@ impl Plan {
         self.clips.reset();
         self.gradients.reset();
         self.shadows.reset();
+        #[cfg(feature = "text-atlas")]
+        self.text.begin_frame();
         let frame = Rect::new(0.0, 0.0, width.into(), height.into());
 
         for (position, item) in list.items().enumerate() {
@@ -162,32 +169,52 @@ impl Plan {
                 (clip, entry) = (UNCLIPPED, Some(0));
             }
             // A chain only Vello can clip takes its items to Vello.
-            let instance = entry.and_then(|entry| {
-                Instance::of(
-                    &item,
-                    &mut self.gradients,
-                    &mut self.shadows,
-                )
-                .map(|shape| shape.clipped(entry))
+            let staged = entry.and_then(|entry| {
+                let start = self.staged.len();
+                self.stage(&item).then(|| {
+                    for instance in &mut self.staged[start..] {
+                        *instance = instance.clipped(entry);
+                    }
+                    (index(start), index(self.staged.len() - start))
+                })
             });
-            let pipeline = match instance {
-                Some(_) => Pipeline::Shapes,
-                None => Pipeline::Vello,
-            };
-            let layer = self.layers.place(visible, pipeline);
-            let slot = match instance {
-                Some(instance) => {
-                    self.staged.push(instance);
-                    Slot::Instance(index(self.staged.len() - 1))
-                }
+            let slot = match staged {
+                // A run of spaces: drawn, with nothing to draw.
+                Some((_, 0)) => continue,
+                Some((start, len)) => Slot::Instances { start, len },
                 None => Slot::Vector(VectorItem {
                     position: index(position),
                     clip,
                 }),
             };
+            let pipeline = match slot {
+                Slot::Instances { .. } => Pipeline::Shapes,
+                Slot::Vector(_) => Pipeline::Vello,
+            };
+            let layer = self.layers.place(visible, pipeline);
             self.placed.push(Placed { layer, slot });
         }
+        #[cfg(feature = "text-atlas")]
+        self.text.end_frame();
         self.group_by_layer();
+    }
+
+    /// Stages `item` as instances of the shape pipeline and returns
+    /// `true`, or returns `false`, staging nothing, if it goes to Vello.
+    fn stage(&mut self, item: &Item<'_>) -> bool {
+        #[cfg(feature = "text-atlas")]
+        if let Item::Glyphs { run, glyphs } = item {
+            return self.text.stage(run, glyphs, &mut self.staged);
+        }
+        let instance = Instance::of(
+            item,
+            &mut self.gradients,
+            &mut self.shadows,
+        );
+        if let Some(instance) = instance {
+            self.staged.push(instance);
+        }
+        instance.is_some()
     }
 
     /// Orders the placed items by layer, keeping paint order within each,
@@ -206,15 +233,15 @@ impl Plan {
         let mut in_order = true;
         let mut instance_layer = 0;
         for placed in &self.placed {
-            let kind = match placed.slot {
-                Slot::Instance(_) => {
+            let (kind, count) = match placed.slot {
+                Slot::Instances { len, .. } => {
                     in_order &= placed.layer >= instance_layer;
                     instance_layer = placed.layer;
-                    0
+                    (0, len)
                 }
-                Slot::Vector(_) => 1,
+                Slot::Vector(_) => (1, 1),
             };
-            self.per_layer[placed.layer as usize][kind] += 1;
+            self.per_layer[placed.layer as usize][kind] += count;
         }
         // Turn counts into each layer's starting offsets, emitting runs.
         let (mut instances, mut vectors) = (0, 0);
@@ -243,11 +270,15 @@ impl Plan {
         for placed in &self.placed {
             let next = &mut self.per_layer[placed.layer as usize];
             match placed.slot {
-                Slot::Instance(_) if in_order => {}
-                Slot::Instance(staged) => {
-                    self.instances[next[0] as usize] =
-                        self.staged[staged as usize];
-                    next[0] += 1;
+                Slot::Instances { .. } if in_order => {}
+                Slot::Instances { start, len } => {
+                    let (to, from) =
+                        (next[0] as usize, start as usize);
+                    let len = len as usize;
+                    self.instances[to..to + len].copy_from_slice(
+                        &self.staged[from..from + len],
+                    );
+                    next[0] += len as u32;
                 }
                 Slot::Vector(item) => {
                     self.vector_items[next[1] as usize] = item;
@@ -290,6 +321,18 @@ impl Plan {
     /// The clip chains the plan's items refer to.
     pub fn clips(&self) -> &Clips {
         &self.clips
+    }
+
+    /// The glyph atlas and what it drew this frame.
+    #[cfg(feature = "text-atlas")]
+    pub fn text(&self) -> &Text {
+        &self.text
+    }
+
+    /// The glyph atlas, to write and clear its uploads.
+    #[cfg(feature = "text-atlas")]
+    pub fn text_mut(&mut self) -> &mut Text {
+        &mut self.text
     }
 }
 
@@ -655,6 +698,58 @@ mod tests {
         };
         assert_eq!(item.position, 1);
         assert_eq!(plan.clips().layers(item.clip), [0]);
+    }
+
+    /// Atlas text is instances like boxes: in one run with the boxes
+    /// around it, each glyph carrying the clip it's drawn in.
+    #[cfg(feature = "text-atlas")]
+    #[test]
+    fn atlas_text_batches_with_shapes_and_carries_its_clip() {
+        use scenery_render::{
+            Glyph, GlyphMethod, GlyphRun, GlyphStyle,
+        };
+        let font = FontData::new(
+            Blob::new(Arc::new(include_bytes!(
+                "../../scenery_text/fonts/FiraSans-Regular.ttf"
+            ))),
+            0,
+        );
+        let mut list = DisplayList::new();
+        let (t, c) = circle_at(50.0, 50.0);
+        list.circle(t, c, filled(Color::WHITE));
+        list.push_clip(
+            Affine::translate((40.0, 40.0)),
+            Rect::new(0.0, 0.0, 30.0, 30.0).into(),
+        );
+        list.glyphs(
+            GlyphRun {
+                transform: Affine::translate((45.0, 60.0)),
+                font: &font,
+                font_size: 14.0,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+                method: GlyphMethod::Atlas,
+            },
+            (36..40).map(|id| {
+                Glyph::new(
+                    id,
+                    (id - 36) as f32 * 8.0,
+                    0.0,
+                    Color::BLACK,
+                )
+            }),
+        );
+        list.pop_clip();
+        list.circle(t, c, filled(Color::BLACK));
+        let plan = plan(&list);
+        assert_eq!(plan.runs(), [Run::Shapes(0..6)]);
+        let entries: Vec<u32> = plan
+            .instances()
+            .iter()
+            .map(|instance| instance.shape >> 16)
+            .collect();
+        assert_eq!(entries, [0, 1, 1, 1, 1, 0]);
+        assert_eq!(plan.text().glyphs(), 4);
     }
 
     #[test]

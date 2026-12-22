@@ -36,7 +36,8 @@ pub(crate) struct Instance {
     pub half: [f32; 2],
     /// The box's corner radii, as `RoundedBox` fits them: top left, top
     /// right, bottom right, bottom left (y down). A shadow holds its blur's
-    /// standard deviation in the first.
+    /// standard deviation in the first, an image its top-left texel in the
+    /// atlas in the first two.
     pub radii: [f32; 4],
     /// The stroke's width in the box's space; zero when not stroked.
     pub stroke_width: f32,
@@ -64,7 +65,15 @@ pub(crate) enum Kind {
     Box = 0,
     /// A box shadow (`shaders/shadow.wgsl`).
     Shadow = 1,
+    /// An image from the atlas, tinted (`shaders/image.wgsl`).
+    #[cfg(feature = "text-atlas")]
+    Image = 2,
 }
+
+/// Set in an image's corner bits when it is text, whose coverage the
+/// shader corrects for gamma and contrast.
+#[cfg(feature = "text-atlas")]
+const IMAGE_TEXT: u32 = 1;
 
 /// How a sharp box's stroke meets at its corners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,6 +263,41 @@ impl Instance {
             shape: u32::from(Kind::Shadow as u8)
                 | u32::from(cast.inset) << 8,
         })
+    }
+
+    /// The atlas's mask image `tile`, its top-left corner at pixel `(x,
+    /// y)`, tinted `color`, and corrected as text if `text`. Its colour is
+    /// in the stroke word too, where the shader's coverage reads it.
+    #[cfg(feature = "text-atlas")]
+    pub fn image(
+        x: i32,
+        y: i32,
+        tile: &scenery_atlas::Tile,
+        color: Color,
+        text: bool,
+    ) -> Self {
+        let half = [
+            f32::from(tile.width) * 0.5,
+            f32::from(tile.height) * 0.5,
+        ];
+        let color = packed(color);
+        Self {
+            transform: [
+                1.0,
+                0.0,
+                0.0,
+                1.0,
+                x as f32 + half[0],
+                y as f32 + half[1],
+            ],
+            half,
+            radii: [f32::from(tile.x), f32::from(tile.y), 0.0, 0.0],
+            stroke_width: 0.0,
+            fill: color,
+            stroke: color,
+            shape: Kind::Image as u32
+                | if text { IMAGE_TEXT << 8 } else { 0 },
+        }
     }
 
     /// A box, or `None` for a gradient it can't draw, a dashed outline or

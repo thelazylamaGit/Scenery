@@ -5,6 +5,9 @@
 struct Frame {
     // The target's size in pixels.
     size: vec2<f32>,
+    // For atlas text: 1 if its coverage is corrected for gamma and
+    // contrast, then the contrast.
+    text: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

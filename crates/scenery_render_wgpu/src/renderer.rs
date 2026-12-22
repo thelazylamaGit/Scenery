@@ -13,6 +13,12 @@ use crate::kind::BUILT_IN;
 use crate::paths::PathRuns;
 use crate::pipeline::{ShapePipeline, TARGET_FORMAT};
 use crate::plan::{Plan, Run};
+#[cfg(feature = "text-atlas")]
+use crate::text::AtlasTexture;
+
+/// How much the text correction enhances the contrast of greyscale
+/// coverage, as Windows Terminal's and zgui's do.
+const GRAYSCALE_CONTRAST: f32 = 0.5;
 
 /// What one frame draws.
 #[derive(Clone, Copy)]
@@ -96,8 +102,14 @@ pub struct Renderer {
     runs: PathRuns,
     /// The pipeline cache `paths` is built with.
     cache: Option<wgpu::PipelineCache>,
-    /// The target size the shape pipeline's uniform holds.
-    uploaded_size: Option<(u32, u32)>,
+    /// The texture atlas glyphs are drawn from.
+    #[cfg(feature = "text-atlas")]
+    atlas: AtlasTexture,
+    /// Whether atlas text's coverage is corrected for gamma and contrast.
+    text_correction: bool,
+    /// What the shape pipeline's uniform holds: the target size and the
+    /// text correction.
+    uploaded_frame: Option<[f32; 4]>,
 }
 
 /// How the last frame was split between the shape pipeline and
@@ -117,6 +129,15 @@ pub struct Stats {
     /// How many of `vector_runs` were unchanged since the frame before,
     /// so were drawn again without preparing their paths.
     pub reused_runs: usize,
+    /// Glyphs drawn from the atlas, each an instance; included in
+    /// `instances`. Zero without the `text-atlas` feature.
+    pub atlas_glyphs: usize,
+    /// Glyph lookups that found their image in the atlas.
+    pub atlas_hits: u32,
+    /// Glyphs rasterised and stored in the atlas, not found there.
+    pub atlas_misses: u32,
+    /// The atlas texture's side in texels; zero before its first glyph.
+    pub atlas_size: u32,
 }
 
 impl fmt::Debug for Renderer {
@@ -138,16 +159,32 @@ impl Renderer {
         device: &wgpu::Device,
         cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
+        #[cfg_attr(not(feature = "text-atlas"), expect(unused_mut))]
+        let mut plan = Plan::default();
+        #[cfg(feature = "text-atlas")]
+        plan.text_mut()
+            .set_max_side(device.limits().max_texture_dimension_2d);
         Self {
-            plan: Plan::default(),
-            shapes: ShapePipeline::new(device, &BUILT_IN, cache),
+            plan,
+            shapes: ShapePipeline::new(device, BUILT_IN, cache),
             instances: None,
             tables: Tables::default(),
             paths: None,
             runs: PathRuns::default(),
             cache: cache.cloned(),
-            uploaded_size: None,
+            #[cfg(feature = "text-atlas")]
+            atlas: AtlasTexture::new(device),
+            text_correction: true,
+            uploaded_frame: None,
         }
+    }
+
+    /// Whether glyphs drawn from the atlas have their coverage corrected
+    /// for the display's gamma (2.2) and contrast, as Windows Terminal
+    /// corrects it, so light text on dark doesn't look thin. On by
+    /// default. Text drawn as outlines is never corrected.
+    pub fn set_text_correction(&mut self, corrected: bool) {
+        self.text_correction = corrected;
     }
 
     /// How the last frame drawn was split; all zero before the first.
@@ -158,13 +195,24 @@ impl Renderer {
             .iter()
             .filter(|run| matches!(run, Run::Vector(_)))
             .count();
-        Stats {
+        #[cfg_attr(not(feature = "text-atlas"), expect(unused_mut))]
+        let mut stats = Stats {
             instances: self.plan.instances().len(),
             vector_items: self.plan.vector_item_count(),
             shape_runs: runs.len() - vector_runs,
             vector_runs,
             reused_runs: self.runs.reused(),
+            ..Stats::default()
+        };
+        #[cfg(feature = "text-atlas")]
+        {
+            let text = self.plan.text();
+            stats.atlas_glyphs = text.glyphs();
+            stats.atlas_hits = text.atlas().hits();
+            stats.atlas_misses = text.atlas().misses();
+            stats.atlas_size = self.atlas.side();
         }
+        stats
     }
 
     /// Draws `frame` into `target`, replacing what it held.
@@ -249,17 +297,26 @@ impl Renderer {
         queue: &wgpu::Queue,
         target: Target<'_>,
     ) {
-        let size = (target.width, target.height);
-        if self.uploaded_size != Some(size) {
-            let uniform =
-                [target.width as f32, target.height as f32, 0.0, 0.0];
+        let uniform = [
+            target.width as f32,
+            target.height as f32,
+            f32::from(u8::from(self.text_correction)),
+            GRAYSCALE_CONTRAST,
+        ];
+        if self.uploaded_frame != Some(uniform) {
             queue.write_buffer(
                 &self.shapes.frame,
                 0,
                 bytemuck::cast_slice(&uniform),
             );
-            self.uploaded_size = Some(size);
+            self.uploaded_frame = Some(uniform);
         }
+        #[cfg(feature = "text-atlas")]
+        self.atlas.sync(
+            device,
+            queue,
+            self.plan.text_mut().atlas_mut(),
+        );
         let instances = self.plan.instances();
         if instances.is_empty() {
             return;
@@ -274,7 +331,14 @@ impl Renderer {
         );
         queue.write_buffer(buffer, 0, bytes);
 
-        self.tables.upload(device, queue, &self.shapes, &self.plan);
+        self.tables.upload(
+            device,
+            queue,
+            &self.shapes,
+            &self.plan,
+            #[cfg(feature = "text-atlas")]
+            &self.atlas,
+        );
     }
 }
 
@@ -286,6 +350,9 @@ struct Tables {
     /// binding order.
     buffers: [Option<wgpu::Buffer>; 4],
     group: Option<wgpu::BindGroup>,
+    /// The atlas texture's version `group` holds.
+    #[cfg(feature = "text-atlas")]
+    atlas_version: u64,
 }
 
 impl Tables {
@@ -295,6 +362,7 @@ impl Tables {
         queue: &wgpu::Queue,
         shapes: &ShapePipeline,
         plan: &Plan,
+        #[cfg(feature = "text-atlas")] atlas: &AtlasTexture,
     ) {
         let gradients = plan.gradients();
         let tables: [(&str, &[u8]); 4] = [
@@ -336,12 +404,22 @@ impl Tables {
                 queue.write_buffer(buffer, 0, bytes);
             }
         }
+        #[cfg(feature = "text-atlas")]
+        {
+            grown |= self.atlas_version != atlas.version;
+            self.atlas_version = atlas.version;
+        }
         if grown {
             let buffers = self
                 .buffers
                 .each_ref()
                 .map(|slot| slot.as_ref().expect("made above"));
-            self.group = Some(shapes.group(device, buffers));
+            self.group = Some(shapes.group(
+                device,
+                buffers,
+                #[cfg(feature = "text-atlas")]
+                atlas.view(),
+            ));
         }
     }
 }

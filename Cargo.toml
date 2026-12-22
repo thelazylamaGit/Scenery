@@ -66,6 +66,7 @@ scenery_render_vello_common = { version = "0.1.0", path = "crates/scenery_render
 scenery_render_vello_cpu = { version = "0.1.0", path = "crates/scenery_render_vello_cpu" }
 scenery_render_vello_gpu = { version = "0.1.0", path = "crates/scenery_render_vello_gpu" }
 scenery_render_wgpu = { version = "0.1.0", path = "crates/scenery_render_wgpu" }
+scenery_atlas = { version = "0.1.0", path = "crates/scenery_atlas" }
 scenery_present = { version = "0.1.0", path = "crates/scenery_present", default-features = false }
 scenery_player = { version = "0.1.0", path = "crates/scenery_player", default-features = false }
 scenery_ui = { version = "0.1.0", path = "crates/scenery_ui" }

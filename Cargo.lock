@@ -4448,6 +4448,7 @@ dependencies = [
  "peniko",
  "png",
  "pollster",
+ "scenery_atlas",
  "scenery_render",
  "scenery_render_vello",
  "scenery_render_vello_cpu",
