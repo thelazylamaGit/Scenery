@@ -9,7 +9,10 @@ use std::path::PathBuf;
 pub const PIPELINE_CACHE_VARIABLE: &str = "SCENERY_PIPELINE_CACHE";
 
 /// The backend sets to try, in order: `WGPU_BACKEND` alone when it's set,
-/// otherwise Vulkan, then the platform's other native backends, then GL.
+/// otherwise Vulkan, then the platform's other native backends, then GL,
+/// each holding only the backends this build of wgpu has: without
+/// MoltenVK, macOS has no Vulkan, and an instance of none can't make a
+/// surface.
 ///
 /// Vulkan goes first because its drivers keep compiled pipelines between
 /// runs, where wgpu's DX12 backend compiles every shader again at each
@@ -21,11 +24,13 @@ pub(crate) fn backend_tiers() -> Vec<wgpu::Backends> {
     if let Some(named) = wgpu::Backends::from_env() {
         return vec![named];
     }
+    let built = wgpu::Instance::enabled_backend_features();
     let vulkan = wgpu::Backends::VULKAN;
     let gl = wgpu::Backends::GL;
     let other = wgpu::Backends::all() - vulkan - gl;
     [vulkan, other, gl]
         .into_iter()
+        .map(|tier| tier & built)
         .filter(|tier| !tier.is_empty())
         .collect()
 }
@@ -210,4 +215,25 @@ fn user_cache_directory() -> Option<PathBuf> {
     }
     env("XDG_CACHE_HOME")
         .or_else(|| env("HOME").map(|home| home.join(".cache")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_backends_this_build_has_are_tried() {
+        if std::env::var_os("WGPU_BACKEND").is_some() {
+            return;
+        }
+        let built = wgpu::Instance::enabled_backend_features();
+        let tiers = backend_tiers();
+        assert!(!tiers.is_empty());
+        for tier in &tiers {
+            assert!(
+                !tier.is_empty() && built.contains(*tier),
+                "{tier:?}"
+            );
+        }
+    }
 }
