@@ -1378,6 +1378,21 @@ bars' colours; hit testing is unchanged. Left:
   physics rather than an easing, which keep frames coming while they move
   through the same mark that transitions (step 7) use, so there is one
   such path and not two.
+- *The phase of a scroll*: whether a gesture started, moves, coasts or
+  ended, which momentum and overscroll need. ui-events' scroll event has
+  no phase and ui-events-winit drops winit's, so the winit host reads it
+  from winit's `MouseWheel` itself. As zgui does, a line delta is a
+  discrete wheel notch whatever its phase (winit reports notches as
+  `Moved` on X11, Wayland and Windows), and a pixel delta takes winit's
+  phase.
+- *macOS momentum*, not to forget: AppKit reports the fingers' phase and
+  the momentum the window server keeps scrolling with after they lift
+  apart, and winit folds the two into one, so coasting arrives as a
+  second gesture. To coast and rubber-band like a Mac app, the host
+  watches AppKit's scroll events before winit does (an `NSEvent` local
+  monitor) and reads both phases back, as zgui's
+  `zgui-platform-winit/src/macos/scroll.rs` does; on macOS the UI then
+  applies the system's momentum rather than making its own.
 - *Moving pixels*: each frame, which containers moved and by how far in
   whole physical pixels, kept as zgui's `Scrolled` reports are, so a
   presenter can be told when one container moved alone over an opaque
