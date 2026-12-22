@@ -1297,11 +1297,35 @@ the container's view. Measured by callgrind on a list of 1,000 rows
 scrolled by one notch, painting included.
 
 **Fixed boxes and assistive technology.** `position: fixed` in a
-scrolled container stays where it is in the window, as in CSS, where it
-moved with the container until now. AccessKit is told a container's
+scrolled container should stay where it is in the window, as in CSS
+(left for later, below). AccessKit is told a container's
 scroll position and range; its descendants' places are given relative to
 it, through the container's transform, so scrolling sends one node rather
 than every one in it.
+
+**Part 1 as built (2026-12-22).** As planned, with `Ui::scroll_to`,
+`Ui::scroll_offset` and `Ui::scroll_into_view` public. Layout reports a
+scroll container whose content changed how far it reaches without the
+container moving, so its offset is clamped and assistive technology told
+its range. AccessKit can also scroll a container (`SetScrollOffset`) and
+bring a node into view (`ScrollIntoView`). The to-do list scrolls
+(`overflow-y: auto`). Two things are left:
+
+- `position: fixed` in a scrolled container still moves with it. Keeping
+  it still means painting, hit testing and culling each leaving the
+  container's shift out for it, as they add it in walking down; nothing
+  needs it yet.
+- A container's first scroll places all in it again, and tells assistive
+  technology of all of it, as each moves to the container's new space;
+  each scroll after tells of the container alone.
+
+Measured by callgrind (`scripts/callgrind/ui`, `scroll_frame`): a notch of
+the wheel over 1,000 rows, 40 in view, takes 257k instructions with the
+window painted, of which painting is about 193k (as `paint_long`), so the
+event and its frame about 64k. Against the commit before, an idle frame
+takes 16 instructions more (1,588 → 1,604), a restyle 1.0–1.9% more, list
+changes 0.3–0.6%, building 0.05%; painting and hit testing are
+unchanged.
 
 **Left room for:**
 
