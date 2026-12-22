@@ -1562,6 +1562,15 @@ and measured on its own:
    on without phases would also need a gesture to time out on the
    frame clock, not only at the next scroll.
 
+   *Content that fits* (noted 2026-12-23): a container that scrolls a
+   way stretches that way even when its content fits, as macOS's lists
+   (Finder, Notes, Mail) and Safari's pages rubber-band vertically when
+   short. zgui stretches only content that overflows, as iOS does unless
+   told to always bounce. AppKit's default, as understood, doesn't
+   bounce horizontally when content fits; ours does for a container
+   that scrolls across, to change when something does. A container that
+   never bounces would take CSS's `overscroll-behavior: none`.
+
 **Left room for:**
 
 - *The scrollbar*: an overlay at the padding edge on each axis that
