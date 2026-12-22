@@ -1216,7 +1216,7 @@ fn ink_centre(pixels: &[u8]) -> (f64, f64) {
 #[test]
 fn a_glyph_turns_about_its_origin() {
     use scenery_render::{
-        Glyph, GlyphRun, GlyphStyle, GlyphTransform,
+        Glyph, GlyphMethod, GlyphRun, GlyphStyle, GlyphTransform,
     };
     let Some(mut gpu) = gpu() else {
         eprintln!("glyph transform: skipped, no GPU adapter");
@@ -1241,6 +1241,7 @@ fn a_glyph_turns_about_its_origin() {
                 font_size: 60.0,
                 normalized_coords: &[],
                 style: GlyphStyle::Fill,
+                method: GlyphMethod::Vector,
             },
             [Glyph {
                 transform: GlyphTransform::from_affine(transform),
@@ -1291,7 +1292,7 @@ fn drawn(
 
 /// A line of text at `x`, which `vello_gpu` draws.
 fn word(list: &mut DisplayList, x: f64) {
-    use scenery_render::{Glyph, GlyphRun, GlyphStyle};
+    use scenery_render::{Glyph, GlyphMethod, GlyphRun, GlyphStyle};
     // One font, as a host keeps it: each loaded is another font.
     static FONT: LazyLock<peniko::FontData> = LazyLock::new(|| {
         peniko::FontData::new(
@@ -1311,6 +1312,7 @@ fn word(list: &mut DisplayList, x: f64) {
             font_size: 24.0,
             normalized_coords: &[],
             style: GlyphStyle::Fill,
+            method: GlyphMethod::Vector,
         },
         (0..8).map(|glyph| {
             Glyph::new(

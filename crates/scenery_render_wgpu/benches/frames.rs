@@ -29,8 +29,9 @@ use kurbo::{
 };
 use peniko::{Blob, Color, FontData, Gradient};
 use scenery_render::{
-    DisplayList, Feather, Fill, Glyph, GlyphRun, GlyphStyle, Item,
-    Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
+    DisplayList, Feather, Fill, Glyph, GlyphMethod, GlyphRun,
+    GlyphStyle, Item, Mask, Paint, RoundedBox, Shadow, Sink,
+    StrokePaint,
 };
 use scenery_render_wgpu::{Frame, Renderer, TARGET_FORMAT, Target};
 use vello::wgpu;
@@ -708,6 +709,7 @@ fn axis_strip(edge: StripEdge) -> DisplayList {
                 font_size: 16.0,
                 normalized_coords: &[],
                 style: GlyphStyle::Fill,
+                method: GlyphMethod::Vector,
             },
             (0..4).map(|glyph| {
                 Glyph::new(
@@ -782,6 +784,7 @@ fn text(count: usize) -> DisplayList {
                 font_size: 16.0,
                 normalized_coords: &[],
                 style: GlyphStyle::Fill,
+                method: GlyphMethod::Vector,
             },
             (0..100).map(|letter| {
                 Glyph::new(

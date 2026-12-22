@@ -51,7 +51,7 @@ pub use movie::{Movie, View};
 pub use rounded_box::{RoundedBox, RoundedBoxPath};
 pub use shadow::{CastShadow, Shadow, ShadowArea, ShadowPiece};
 pub use sink::{
-    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Paint, Sink, StrokePaint,
+    ClipShape, Fill, Glyph, GlyphMethod, GlyphRun, GlyphStyle,
+    GlyphTransform, Paint, Sink, StrokePaint,
 };
 pub use transformed::Transformed;

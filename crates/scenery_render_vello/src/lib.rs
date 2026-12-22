@@ -418,6 +418,7 @@ mod tests {
 
     use super::*;
     use scenery_render::DisplayList;
+    use scenery_render::GlyphMethod;
     use scenery_render::test_util::{Glyphs, frame};
 
     /// Recording a frame into a list and replaying it into Vello encodes
@@ -487,6 +488,7 @@ mod tests {
                 font_size: 16.0,
                 normalized_coords: &[],
                 style: GlyphStyle::Fill,
+                method: GlyphMethod::Vector,
             },
             glyphs.into_iter(),
         );

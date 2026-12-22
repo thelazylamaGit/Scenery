@@ -354,6 +354,7 @@ mod tests {
     use peniko::{Blob, FontData};
 
     use super::*;
+    use scenery_render::GlyphMethod;
     use scenery_render::test_util::{Glyphs, frame};
     use scenery_render::{Feather, Fill, GlyphStyle, GlyphTransform};
 
@@ -713,6 +714,7 @@ mod tests {
                     font_size: 30.0,
                     normalized_coords: &[],
                     style: GlyphStyle::Fill,
+                    method: GlyphMethod::Vector,
                 },
                 [Glyph {
                     transform: GlyphTransform::from_affine(transform),

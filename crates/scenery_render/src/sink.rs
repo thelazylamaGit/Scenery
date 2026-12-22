@@ -252,4 +252,22 @@ pub struct GlyphRun<'a> {
     pub normalized_coords: &'a [i16],
     /// Whether the glyphs are filled or stroked.
     pub style: GlyphStyle<'a>,
+    /// How the producer asks for the glyphs to be drawn.
+    pub method: GlyphMethod,
+}
+
+/// How a glyph run asks to be drawn. A backend that can't draw a run the
+/// way it asks draws it as [`Vector`](Self::Vector) outlines, so asking is
+/// never an error. The producer chooses once for the run's life, never by
+/// its current transform, so text doesn't change look as it moves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GlyphMethod {
+    /// Exact outlines, under any transform: for scene text.
+    #[default]
+    Vector,
+    /// Hinted glyph images kept in a texture atlas: for small, upright
+    /// text that moves but doesn't turn or change size, such as UI labels.
+    /// Backends without an atlas draw it as [`Vector`](Self::Vector).
+    Atlas,
 }

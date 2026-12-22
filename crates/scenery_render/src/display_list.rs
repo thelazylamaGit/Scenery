@@ -7,8 +7,8 @@ use kurbo::{Affine, BezPath, Circle, Line, PathEl, Stroke};
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
-    ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, Mask, Paint,
-    RoundedBox, Shadow, Sink, StrokePaint,
+    ClipShape, Fill, Glyph, GlyphMethod, GlyphRun, GlyphStyle, Mask,
+    Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
@@ -304,12 +304,19 @@ struct ShadowItem {
 struct GlyphsItem {
     transform: Affine,
     font_size: f32,
-    /// Into `glyph_strokes`, if the run is stroked.
-    stroke: Option<u32>,
+    /// Into `glyph_strokes`, or [`FILLED`] if the run is filled: an
+    /// `Option` would take four more bytes, and the method eight.
+    stroke: u32,
     font: u32,
     coords: Span,
     glyphs: Span,
+    method: GlyphMethod,
 }
+
+/// [`GlyphsItem::stroke`] for a filled run.
+const FILLED: u32 = u32::MAX;
+
+const _: () = assert!(size_of::<GlyphsItem>() == 80);
 
 /// The index the next entry of a table gets.
 fn next_index<T>(table: &[T]) -> u32 {
@@ -480,11 +487,12 @@ impl DisplayList {
                             item.coords,
                         ),
                         style: match item.stroke {
-                            Some(i) => GlyphStyle::Stroke(
+                            FILLED => GlyphStyle::Fill,
+                            i => GlyphStyle::Stroke(
                                 &self.glyph_strokes[i as usize],
                             ),
-                            None => GlyphStyle::Fill,
                         },
+                        method: item.method,
                     },
                     glyphs: slice(&self.glyphs, item.glyphs),
                 }
@@ -674,11 +682,11 @@ impl Sink for DisplayList {
         self.fonts.push(run.font.clone());
         let coords = extend(&mut self.coords, run.normalized_coords);
         let stroke = match run.style {
-            GlyphStyle::Fill => None,
+            GlyphStyle::Fill => FILLED,
             GlyphStyle::Stroke(style) => {
                 let index = next_index(&self.glyph_strokes);
                 self.glyph_strokes.push(style.clone());
-                Some(index)
+                index
             }
         };
         let start = next_index(&self.glyphs);
@@ -695,6 +703,7 @@ impl Sink for DisplayList {
             font,
             coords,
             glyphs,
+            method: run.method,
         });
     }
 

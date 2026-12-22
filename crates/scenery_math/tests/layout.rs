@@ -2,7 +2,7 @@ use kurbo::Affine;
 use peniko::Color;
 use scenery_math::{Geometry, MathStyle, PreparedMath, layout};
 use scenery_render::{
-    Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink,
+    Glyph, GlyphMethod, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink,
 };
 use scenery_render_vello_cpu::Renderer;
 
@@ -126,6 +126,7 @@ fn paint(eq: &PreparedMath, sink: &mut impl Sink) {
                     font_size: *size,
                     normalized_coords: &[],
                     style: GlyphStyle::Fill,
+                    method: GlyphMethod::Vector,
                 },
                 glyphs
                     .iter()

@@ -3,7 +3,7 @@
 
 use kurbo::{Affine, Join, Stroke};
 use scenery_render::{
-    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Sink,
+    Glyph, GlyphMethod, GlyphRun, GlyphStyle, GlyphTransform, Sink,
 };
 use scenery_text::TextAlign;
 
@@ -74,6 +74,7 @@ pub(super) fn text(
                     font_size: run.font_size,
                     normalized_coords: &run.normalized_coords,
                     style,
+                    method: GlyphMethod::Vector,
                 },
                 text,
                 (index, &run.glyphs),

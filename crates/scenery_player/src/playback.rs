@@ -10,8 +10,8 @@ use kurbo::{
 };
 use peniko::Color;
 use scenery_render::{
-    DisplayList, Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox,
-    Sink, StrokePaint,
+    DisplayList, Glyph, GlyphMethod, GlyphRun, GlyphStyle, Paint,
+    RoundedBox, Sink, StrokePaint,
 };
 use scenery_text::{LayoutCache, LayoutStyle, PreparedText};
 use scenery_ui::accesskit::{self, Action, ActionData, Node};
@@ -525,6 +525,7 @@ fn paint_text(
                 font_size: run.font_size,
                 normalized_coords: &run.normalized_coords,
                 style: GlyphStyle::Fill,
+                method: GlyphMethod::Vector,
             },
             run.glyphs.iter().map(|glyph| {
                 Glyph::new(glyph.id, glyph.x, glyph.y, color)

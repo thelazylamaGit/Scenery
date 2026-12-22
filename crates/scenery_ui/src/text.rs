@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use kurbo::{Affine, Size};
-use scenery_render::{Glyph, GlyphRun, GlyphStyle, Sink};
+use scenery_render::{
+    Glyph, GlyphMethod, GlyphRun, GlyphStyle, Sink,
+};
 use scenery_text::{
     FontStyle, FontSystem, LayoutCache, LayoutStyle, PreparedText,
 };
@@ -241,6 +243,7 @@ impl TextData {
                     font_size: run.font_size,
                     normalized_coords: &run.normalized_coords,
                     style: GlyphStyle::Fill,
+                    method: GlyphMethod::Atlas,
                 },
                 run.glyphs
                     .iter()
@@ -293,6 +296,34 @@ mod tests {
 
     fn data(content: &str) -> TextData {
         TextData::new(content.into())
+    }
+
+    /// UI text is small and upright, so it asks for the atlas.
+    #[test]
+    fn text_asks_for_the_atlas() {
+        let mut fonts = FontSystem::default();
+        let mut list = scenery_render::DisplayList::new();
+        data("Play").paint(
+            &mut fonts,
+            kurbo::Point::ZERO,
+            100.0,
+            &mut list,
+        );
+        let methods: Vec<GlyphMethod> = list
+            .items()
+            .filter_map(|item| match item {
+                scenery_render::Item::Glyphs { run, .. } => {
+                    Some(run.method)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!methods.is_empty());
+        assert!(
+            methods
+                .iter()
+                .all(|&method| method == GlyphMethod::Atlas)
+        );
     }
 
     #[test]

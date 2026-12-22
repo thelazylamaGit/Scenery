@@ -5,7 +5,7 @@ use kurbo::{Affine, BezPath, Point, Rect, Shape, Size, Vec2};
 use peniko::Color;
 use scenery_math::{Geometry, MathStyle, PreparedMath, layout};
 use scenery_render::{
-    Glyph, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink,
+    Glyph, GlyphMethod, GlyphRun, GlyphStyle, Paint, RoundedBox, Sink,
 };
 use std::{ops::Range, sync::Arc};
 
@@ -640,6 +640,7 @@ impl Equation {
                         font_size: *size,
                         normalized_coords: &[],
                         style: GlyphStyle::Fill,
+                        method: GlyphMethod::Vector,
                     },
                     std::iter::once(Glyph::new(*id, 0., 0., color)),
                 ),

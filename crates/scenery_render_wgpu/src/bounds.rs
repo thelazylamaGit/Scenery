@@ -165,7 +165,9 @@ mod tests {
 
     use kurbo::{BezPath, Circle, Line, Stroke};
     use peniko::{Blob, Color, FontData};
-    use scenery_render::{DisplayList, Glyph, GlyphRun, Sink};
+    use scenery_render::{
+        DisplayList, Glyph, GlyphMethod, GlyphRun, Sink,
+    };
 
     use super::*;
 
@@ -242,6 +244,7 @@ mod tests {
                     font_size: 10.0,
                     normalized_coords: &[],
                     style: GlyphStyle::Fill,
+                    method: GlyphMethod::Vector,
                 },
                 [Glyph::new(1, 0.0, 0.0, Color::WHITE)].into_iter(),
             );
@@ -264,6 +267,7 @@ mod tests {
                     font_size: 10.0,
                     normalized_coords: &[],
                     style: GlyphStyle::Fill,
+                    method: GlyphMethod::Vector,
                 },
                 [Glyph {
                     transform: GlyphTransform::from_affine(

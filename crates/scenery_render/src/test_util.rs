@@ -9,8 +9,9 @@ use kurbo::{
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
-    Feather, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform, Mask,
-    Paint, RoundedBox, Shadow, Sink, StrokePaint,
+    Feather, Fill, Glyph, GlyphMethod, GlyphRun, GlyphStyle,
+    GlyphTransform, Mask, Paint, RoundedBox, Shadow, Sink,
+    StrokePaint,
 };
 
 /// Whether [`frame`] paints a glyph run. Some backends parse the font
@@ -164,6 +165,7 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
             font_size: 18.0,
             normalized_coords: &[3, -7],
             style: GlyphStyle::Fill,
+            method: GlyphMethod::Vector,
         };
         let tilted = Glyph {
             transform: GlyphTransform::from_affine(
