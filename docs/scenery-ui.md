@@ -599,6 +599,77 @@ springs. A running animation marks the node animating, which keeps frames
 coming; when none are, the window sleeps. UI animation runs forward on the
 clock; seekable animation stays in MotionGfx.
 
+#### The foundation (agreed 2026-12-22)
+
+Built first for scrolling's motion (part 3), so transitions (step 7) and
+whatever moves later (the caret's blink, the scrollbar's fade, exits,
+layout moving a box) add tracks rather than another path. When frames come
+and what work a moving value costs follow zgui; how what moves is kept and
+worked out follows Rune (`rune-motion`); GPUI's way, running a view's
+render again each frame something moves, is what this avoids.
+
+- **A frame is for a time.** `Ui::frame(now)` takes the moment the frame
+  is for, on a clock the host keeps (a `Duration` since any fixed moment),
+  and every pass samples at it. Read again at each pass, a motion of even
+  steps is drawn as uneven ones (zgui's rule). Time never goes back: an
+  earlier `now` is taken as the last one.
+- **When the next frame is due.** `Ui::next_frame()` says when: `None`
+  when nothing waits, so the window sleeps; the last frame's time when
+  something changed or moves, which is as soon as the display shows it;
+  later, a moment something is due at (a blink, a delayed fade, a long
+  press), which waits without frames between. It replaces `needs_frame`.
+  The host joins it with the app's own wish (`Next::Frame`).
+- **Frames on a phase** (zgui's `AnimationCadence`). Where presenting
+  doesn't wait for the display, the host keeps when the next frame is due
+  and moves it on by whole refresh intervals, rather than one interval
+  after whatever drew last: a late frame catches up without a burst, and
+  one far behind (a stall, a hidden window) starts again where it is.
+- **One store of tracks** for every value that moves on its own: a
+  scroll offset's axis now, a property later. Keyed by node and what
+  moves; kept in flat arrays with a list of those running, so a frame
+  walks only them and allocates nothing, and an idle frame checks one
+  length. A track holds one segment worked out from its start time, never
+  stepped from the frame before, so frame rate changes nothing and a
+  missed frame costs nothing. Each segment knows when it ends; then the
+  track takes its end value and leaves the running list.
+- **Segments**, each giving a value and a speed at any time after its
+  start:
+  - *Tween*: a CSS easing over a duration (`cubic-bezier()`, `steps()`,
+    `linear()` and the named ones), for transitions.
+  - *Glide*: a cubic from where a value is, at the speed it moves, to
+    rest on a destination; from rest, it is zgui's ease-out
+    `1 − (1 − t)³`.
+  - *Decay*: speed spent exponentially, for momentum.
+  - *Spring*: MotionGfx's closed form, started away from its target and
+    moving, for an edge springing back. Solved once when it starts, then
+    evaluated at each frame's time.
+- **Interrupting.** A CSS transition is interrupted as CSS says: going
+  back to the value it left, it reverses over the part it ran (the
+  reversing shortening factor); otherwise the new one starts from the
+  value reached. Glides, decays and springs keep their speed: a new
+  segment starts from the old one's value and speed then.
+- **What a track writes takes the cheapest path**: a scroll offset settles
+  its container's space, as `scroll_to` does; colour and opacity mark
+  `PAINT`; a transform recomposes; only layout properties lay out.
+- **Under the hand, nothing animates.** A drag or a touchpad gesture
+  writes values directly; only letting go starts a segment, from the speed
+  the gesture had (Rune's rule). Nothing animates when a node first
+  appears unless `@starting-style` says so.
+- **Easings live in `motiongfx_interp`**, with its Penner curves and
+  springs, so timelines and the UI share them: the CSS timing functions
+  are added there for step 7, and the spring gains a start away from its
+  target and moving (interruption's phase 3 in the fork's docs), which
+  scenery_motiongfx can then use too.
+- **`will-change` waits for layers.** In a browser it asks for a layer, a
+  texture moved or faded without being painted again. Nothing here keeps
+  layers yet: a moving node damages where it was and is, and the
+  repaint-only path already keeps restyle and layout out of it. When
+  layers come, alongside moving pixels, `will-change: transform` and
+  `opacity` become how a node asks for one.
+
+Reduced motion (the system's setting) shortens or skips motion; it waits
+for the hosts to read it.
+
 What keeps them cheap:
 
 - A node that declares no transition pays for none: running transitions
@@ -1361,6 +1432,32 @@ bars' colours; hit testing is unchanged. Left:
 - *Pseudo-elements* (`::scrollbar-thumb` and the rest) fill `Look` from
   rules rather than properties.
 
+**Part 3, planned (2026-12-22)**, on the
+[animation foundation](#the-foundation-agreed-2026-12-22), each committed
+and measured on its own:
+
+1. *The clock*: `Ui::frame(now)`, `Ui::next_frame()` in place of
+   `needs_frame`, and the winit host's frames on a phase. An idle frame
+   must cost what it did.
+2. *The store, and glide*: a wheel's notch, a key's step and a page glide
+   to where they ask over 240 ms (zgui's duration); a notch while one
+   glides adds to where it goes and keeps its speed. Pixel deltas, from a
+   touchpad, still move at once: the fingers are the motion. The offset
+   is clamped as it moves, as `scroll_to` clamps.
+3. *The phase, and momentum*: the host passes the phase of a scroll on.
+   Where the system doesn't coast for the app (Windows, Linux), letting
+   go of a touchpad gesture coasts from the gesture's speed, spent
+   exponentially to 0.2% a second (zgui's rate); a new gesture or a press
+   stops it. On macOS the system's own momentum arrives as deltas, once
+   the host can tell them apart (below).
+4. *Overscroll*: while a gesture pulls past an end, the content follows
+   by AppKit's rubber band (`d·(1 − 1/(0.55·x/d + 1))`, `d` the visible
+   size), and letting go springs it back, from where it is and moving,
+   with no bounce (MotionGfx's `SMOOTH` spring, near AppKit's return).
+   Momentum reaching an end runs past it by its speed and springs back.
+   Wheel notches never overscroll. On by default where the platform
+   does it (macOS); a setting for the rest.
+
 **Left room for:**
 
 - *The scrollbar*: an overlay at the padding edge on each axis that
@@ -1374,9 +1471,9 @@ bars' colours; hit testing is unchanged. Left:
   settings keep a hover width and an opacity from the start. Where the
   bar is placed is an enum with `Overlay` alone, so a bar that takes room
   (`Inline`) can come.
-- *Momentum and smooth scrolling*: animations of their own, driven by a
-  physics rather than an easing, which keep frames coming while they move
-  through the same mark that transitions (step 7) use, so there is one
+- *Momentum and smooth scrolling*: tracks in the
+  [animation store](#the-foundation-agreed-2026-12-22), which keep frames
+  coming while they move as transitions (step 7) will, so there is one
   such path and not two.
 - *The phase of a scroll*: whether a gesture started, moves, coasts or
   ended, which momentum and overscroll need. ui-events' scroll event has
