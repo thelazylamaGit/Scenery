@@ -40,7 +40,9 @@ const STIFFNESS: f64 = 20.0;
 #[derive(Debug, Default)]
 pub(super) struct Gesture {
     latched: Option<NodeId>,
-    /// The axes it moves, once its first movement has chosen them.
+    /// How far the fingers moved in all, until it is past [`RAILED`].
+    travel: Vec2,
+    /// The axes it moves, as its first movement chose them.
     rail: Option<Rail>,
     /// Whether the fingers lifted, leaving the system's momentum.
     lifted: bool,
@@ -63,7 +65,15 @@ impl Gesture {
         if by == Vec2::ZERO {
             return step;
         }
-        let rail = *self.rail.get_or_insert_with(|| Rail::first(by));
+        let rail = match self.rail {
+            Some(rail) if self.travel.hypot() >= RAILED => rail,
+            // Too short to tell yet: a stray pixel across as the fingers
+            // land would lose the rest of a flick down.
+            _ => {
+                self.travel += by;
+                *self.rail.insert(Rail::first(self.travel))
+            }
+        };
         Step::Pixels(rail.along(by))
     }
 
@@ -100,6 +110,10 @@ pub(super) struct Edge {
 /// How much more one axis of a gesture's first movement must move than
 /// the other for the gesture to keep to it (zgui's).
 const RAIL: f64 = 2.0;
+
+/// How far a gesture's first movement goes, in logical pixels, before
+/// the axes it chose are kept.
+const RAILED: f64 = 10.0;
 
 /// Which axes a gesture moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -435,50 +449,15 @@ impl Ui {
                     }
                 }
                 self.input.gesture.last = Some(at);
+                // The first event moves too.
+                self.follow_fingers(from, step, at);
             }
             ScrollPhase::Moved if self.input.gesture.lifted => {
                 // Lifted, the fingers hold nothing: as the momentum.
                 self.follow_momentum(from, step, at);
             }
             ScrollPhase::Moved => {
-                let step = self.input.gesture.along(step);
-                let latched = self
-                    .input
-                    .gesture
-                    .latched
-                    .filter(|&id| self.contains(id));
-                let by = match latched {
-                    Some(id) => {
-                        let by = self.step_in(id, step);
-                        if self.overscrolls {
-                            let axes = self.stretch_axes(id);
-                            self.pull(id, by, axes);
-                        } else {
-                            let axes = self.user_axes(id);
-                            self.scroll_by(id, by, axes, false);
-                        }
-                        by
-                    }
-                    None => {
-                        let mut moved =
-                            self.scroll_chain(from, step, false);
-                        // Nothing had room: the outermost that scrolls
-                        // that way stretches, as a page does.
-                        if moved.is_none() && self.overscrolls {
-                            moved = self.outermost(from, step);
-                            if let Some(id) = moved {
-                                let by = self.step_in(id, step);
-                                let axes = self.stretch_axes(id);
-                                self.pull(id, by, axes);
-                            }
-                        }
-                        self.input.gesture.latched = moved;
-                        moved.map_or(Vec2::ZERO, |id| {
-                            self.step_in(id, step)
-                        })
-                    }
-                };
-                self.input.gesture.measure(by, at);
+                self.follow_fingers(from, step, at);
             }
             ScrollPhase::Momentum => {
                 self.follow_momentum(from, step, at)
@@ -498,19 +477,65 @@ impl Ui {
         }
     }
 
+    /// Follows the fingers' `step` at `at` over `from`, in what the
+    /// gesture's first movement latched to.
+    fn follow_fingers(
+        &mut self,
+        from: NodeId,
+        step: Step,
+        at: Duration,
+    ) {
+        let step = self.input.gesture.along(step);
+        let latched = self
+            .input
+            .gesture
+            .latched
+            .filter(|&id| self.contains(id));
+        let by = match latched {
+            Some(id) => {
+                let by = self.step_in(id, step);
+                if self.overscrolls {
+                    let axes = self.stretch_axes(id);
+                    self.pull(id, by, axes);
+                } else {
+                    let axes = self.user_axes(id);
+                    self.scroll_by(id, by, axes, false);
+                }
+                by
+            }
+            None => {
+                let mut moved = self.scroll_chain(from, step, false);
+                // Nothing had room: the outermost that scrolls
+                // that way stretches, as a page does.
+                if moved.is_none() && self.overscrolls {
+                    moved = self.outermost(from, step);
+                    if let Some(id) = moved {
+                        let by = self.step_in(id, step);
+                        let axes = self.stretch_axes(id);
+                        self.pull(id, by, axes);
+                    }
+                }
+                self.input.gesture.latched = moved;
+                moved.map_or(Vec2::ZERO, |id| self.step_in(id, step))
+            }
+        };
+        self.input.gesture.measure(by, at);
+    }
+
     /// The fingers lift: every edge goes back, and if the one they moved
-    /// was stretched, the momentum that follows is dropped (AppKit's).
+    /// was stretched, the momentum that follows is dropped (AppKit's),
+    /// unless they were moving back from there.
     fn lift(&mut self) {
         let gesture = &mut self.input.gesture;
         if gesture.lifted {
             return;
         }
         gesture.lifted = true;
-        if let Some(id) = gesture.latched
-            && self.edges.iter().any(|edge| edge.node == id)
-        {
-            gesture.spent = true;
-        }
+        let speed = gesture.speed.unwrap_or_default();
+        gesture.spent = self.edges.iter().any(|edge| {
+            gesture.latched == Some(edge.node)
+                && edge.stretch.dot(speed) >= 0.0
+        });
         let thrown = gesture.latched.zip(gesture.speed);
         self.release_edges(thrown);
     }
@@ -629,8 +654,9 @@ impl Ui {
     }
 
     /// Moves `id` by the fingers' `by` along `axes`, past an end by
-    /// AppKit's rubber band: where the fingers are is where the content
-    /// would be with no end, less what the band takes.
+    /// AppKit's rubber band. Back from past an end, it moves as far as
+    /// the fingers do, as WebKit's does: unwinding the band first would
+    /// swallow a flick the other way.
     fn pull(&mut self, id: NodeId, by: Vec2, axes: (bool, bool)) {
         let range = self.scroll_range(id);
         let offset = self.scroll_offset(id).unwrap_or_default();
@@ -645,6 +671,12 @@ impl Ui {
             } else {
                 (offset.y, stretch.y, by.y, range.y)
             };
+            let back = if stretch * by < 0.0 {
+                by.clamp(-stretch.abs(), stretch.abs())
+            } else {
+                0.0
+            };
+            let (stretch, by) = (stretch + back, by - back);
             let fingers = offset + stretch * STIFFNESS + by;
             let end = fingers.clamp(0.0, range);
             let shown = (fingers - end) / STIFFNESS;
@@ -1787,6 +1819,86 @@ mod tests {
         list
     }
 
+    /// Fingers moving across too, 10 ms after the last.
+    fn drag_both(h: &mut Harness, by: Vec2, phase: ScrollPhase) {
+        h.wait(Duration::from_millis(10));
+        let by = PhysicalPosition::new(-by.x, -by.y);
+        h.scroll_in(ScrollDelta::PixelDelta(by), phase);
+        h.frame();
+    }
+
+    #[test]
+    fn scrolling_back_from_a_stretch_moves_with_the_fingers() {
+        for new_gesture in [false, true] {
+            let mut h = Harness::new();
+            let list = stretching_list(&mut h);
+            h.ui_mut().set_coasting(false);
+            drag(&mut h, 0.0, ScrollPhase::Started);
+            for _ in 0..4 {
+                drag(&mut h, -100.0, ScrollPhase::Moved);
+            }
+            if new_gesture {
+                drag(&mut h, 0.0, ScrollPhase::Ended);
+                h.wait(Duration::from_millis(30));
+                drag(&mut h, 0.0, ScrollPhase::Started);
+            }
+            let from = offset(&h, list).y;
+            assert!(from < -10.0, "{from}");
+            // Part of the way, then through the end into the list.
+            for by in [5.0, 45.0, 10.0] {
+                let before = offset(&h, list).y;
+                drag(&mut h, by, ScrollPhase::Moved);
+                let moved = offset(&h, list).y - before;
+                assert!((moved - by).abs() < 1e-9, "{moved} of {by}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_flick_back_from_a_stretch_keeps_its_momentum() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        h.ui_mut().set_coasting(false);
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        for _ in 0..6 {
+            drag(&mut h, -100.0, ScrollPhase::Moved);
+        }
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        drag(&mut h, 5.0, ScrollPhase::Started);
+        drag(&mut h, 15.0, ScrollPhase::Moved);
+        assert!(offset(&h, list).y < 0.0, "lifted still stretched");
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        for _ in 0..5 {
+            drag(&mut h, 12.0, ScrollPhase::Momentum);
+        }
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        h.settle();
+        assert!((offset(&h, list).y - 60.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_gestures_first_event_moves_too() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        drag(&mut h, 12.0, ScrollPhase::Started);
+        drag(&mut h, 10.0, ScrollPhase::Moved);
+        assert_eq!(offset(&h, list).y, 22.0);
+    }
+
+    #[test]
+    fn a_stray_pixel_across_doesnt_hold_a_flick_down() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        let stray = Vec2::new(1.0, 0.0);
+        drag_both(&mut h, stray, ScrollPhase::Moved);
+        for _ in 0..3 {
+            let by = Vec2::new(1.0, 20.0);
+            drag_both(&mut h, by, ScrollPhase::Moved);
+        }
+        assert_eq!(offset(&h, list).y, 60.0);
+    }
+
     #[test]
     fn fingers_pull_past_an_end_by_a_rubber_band() {
         let mut h = Harness::new();
@@ -1800,11 +1912,9 @@ mod tests {
         assert_eq!(h.ui().scroll_offset(list), Some(Vec2::ZERO));
         drag(&mut h, -20.0, ScrollPhase::Moved);
         assert!(offset(&h, list).y < stretched, "it pulls on");
-        // Pushed back as far, it is where it started.
+        // Back, it moves with the fingers: 2 to the end, and on.
         drag(&mut h, 40.0, ScrollPhase::Moved);
-        assert!(offset(&h, list).y.abs() < 1e-9);
-        drag(&mut h, 10.0, ScrollPhase::Moved);
-        assert!((offset(&h, list).y - 10.0).abs() < 1e-9);
+        assert!((offset(&h, list).y - 38.0).abs() < 1e-9);
     }
 
     #[test]

@@ -1498,10 +1498,10 @@ and measured on its own:
    bookkeeping; nothing else changed.
 4. *Overscroll* (done 2026-12-23): while a gesture pulls past an end,
    the content follows by a twentieth of the pull, as AppKit's rubber
-   band does (`scroll::STIFFNESS`, below): the fingers' place is
-   worked back from the offset and the stretch, moved, and split again
-   into an offset within the ends and a stretch, so pushing
-   back as far returns exactly where it started. The stretch is kept
+   band does (`scroll::STIFFNESS`, below). Back toward the end it
+   moves as far as the fingers do, as WebKit's does on newer macOS:
+   unwinding the pull first swallowed a flick the other way. The
+   stretch is kept
    apart from the offset, as zgui's is: a sparse list of the containers
    stretched (`scroll::Edge`), each shown at its offset plus its
    stretch, while layout always clamps the offset and the scrollbar and
@@ -1553,8 +1553,9 @@ and measured on its own:
    asking whether layout may leave each scrolled container stretched; a
    notch 0.08% less; idle frames and the rest the same, within 0.07%.
 5. *Rails and the system's momentum* (done 2026-12-23): a gesture's
-   first movement, at least twice as far along one axis as the other,
-   keeps the rest of it, its coast included, to that axis (zgui's, as
+   first movement, at least twice as far along one axis as the other
+   over its first 10 px (its first event alone let a stray pixel across
+   lose a whole flick down), keeps the rest of it, its coast included, to that axis (zgui's, as
    AppKit's `usesPredominantAxisScrolling` and Windows' touchpads do);
    otherwise it moves both ways. On macOS, the winit host reads
    AppKit's two phases back with an `NSEvent` local monitor
@@ -1565,7 +1566,8 @@ and measured on its own:
    fingers moved, on their rail, up to an end: there the edge is thrown
    past by its speed and the rest dropped, never passed on to the page
    around it; fingers that let go of a stretched edge drop it all
-   (AppKit's). A movement after the lift is taken as momentum, and
+   (AppKit's), unless they were moving back from it. A gesture's first
+   event moves too, as an `NSScrollView`'s does. A movement after the lift is taken as momentum, and
    momentum with the fingers still down lifts them first (zgui's). The monitor and its two dependencies (`block2`,
    `objc2-app-kit`, the versions already in the lock) are compiled only
    for macOS; clippy checks it for `aarch64-apple-darwin`, and it has yet
