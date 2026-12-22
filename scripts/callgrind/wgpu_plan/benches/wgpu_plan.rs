@@ -11,8 +11,11 @@ use std::hint::black_box;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use kurbo::{Affine, Cap, Circle, Line, Point, Rect, Stroke};
-use peniko::Color;
-use scenery_render::{DisplayList, Paint, Sink, StrokePaint};
+use peniko::{Blob, Color, FontData};
+use scenery_render::{
+    DisplayList, Glyph, GlyphMethod, GlyphRun, GlyphStyle, Paint, Sink,
+    StrokePaint,
+};
 use scenery_render_wgpu::BenchPlan;
 
 const WIDTH: u32 = 1920;
@@ -88,10 +91,62 @@ fn clipped_shapes(count: usize) -> DisplayList {
     list
 }
 
-/// A plan that has planned `list` once, so its allocations are warm, as
-/// they are from a renderer's second frame on.
+/// Fira Sans, from `crates/scenery_text`, which `ab.sh` copies beside the
+/// harness (pass `scenery_text` among the crates; it isn't built). Loaded
+/// once, as a host keeps a font: the atlas knows fonts by their blob.
+fn font() -> &'static FontData {
+    static FONT: std::sync::LazyLock<FontData> =
+        std::sync::LazyLock::new(|| {
+            FontData::new(
+                Blob::new(std::sync::Arc::new(include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../crates/scenery_text/fonts/FiraSans-Regular.ttf"
+                )))),
+                0,
+            )
+        });
+    &FONT
+}
+
+/// `frames.rs`'s 10k letters: 16 pixels, lines of 100, drawn `method`'s
+/// way, `down` pixels lower.
+fn text(method: GlyphMethod, down: f64) -> DisplayList {
+    let font = font();
+    let mut list = DisplayList::new();
+    for line in 0..100 {
+        let (column, row) = (line / 50, line % 50);
+        list.glyphs(
+            GlyphRun {
+                transform: Affine::translate((
+                    20.0 + column as f64 * 950.0,
+                    30.0 + row as f64 * 21.0 + down,
+                )),
+                font,
+                font_size: 16.0,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+                method,
+            },
+            (0..100).map(|letter| {
+                Glyph::new(
+                    36 + ((line * 7 + letter) % 26) as u32,
+                    9.0 * letter as f32,
+                    0.0,
+                    hue(line),
+                )
+            }),
+        );
+    }
+    list
+}
+
+/// A plan that has planned `list`, so its allocations are warm, as they
+/// are from a renderer's third frame on.
 fn warm(list: DisplayList) -> (BenchPlan, DisplayList) {
     let mut plan = BenchPlan::default();
+    // Twice: the plan swaps its staged and final instances, so both
+    // buffers grow once, as over a renderer's first two frames.
+    plan.rebuild(&list, WIDTH, HEIGHT);
     plan.rebuild(&list, WIDTH, HEIGHT);
     (plan, list)
 }
@@ -104,9 +159,34 @@ fn clipped_10k() -> (BenchPlan, DisplayList) {
     warm(clipped_shapes(10_000))
 }
 
+fn text_vector_10k() -> (BenchPlan, DisplayList) {
+    warm(text(GlyphMethod::Vector, 0.0))
+}
+
+/// Every glyph already in the atlas, as from the second frame on.
+fn text_atlas_10k() -> (BenchPlan, DisplayList) {
+    warm(text(GlyphMethod::Atlas, 0.0))
+}
+
+/// Planned once, then scrolled 37 pixels: whole pixels need no new
+/// glyphs.
+fn text_atlas_10k_scrolled() -> (BenchPlan, DisplayList) {
+    let (plan, _) = warm(text(GlyphMethod::Atlas, 0.0));
+    (plan, text(GlyphMethod::Atlas, -37.0))
+}
+
+/// The first frame: every glyph rasterised and stored.
+fn text_atlas_10k_cold() -> (BenchPlan, DisplayList) {
+    (BenchPlan::default(), text(GlyphMethod::Atlas, 0.0))
+}
+
 #[library_benchmark]
 #[bench::shapes_10k(setup = shapes_10k)]
 #[bench::clipped_10k(setup = clipped_10k)]
+#[bench::text_vector_10k(setup = text_vector_10k)]
+#[bench::text_atlas_10k(setup = text_atlas_10k)]
+#[bench::text_atlas_10k_scrolled(setup = text_atlas_10k_scrolled)]
+#[bench::text_atlas_10k_cold(setup = text_atlas_10k_cold)]
 fn plan((mut plan, list): (BenchPlan, DisplayList)) -> usize {
     black_box(plan.rebuild(black_box(&list), WIDTH, HEIGHT))
 }
