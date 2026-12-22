@@ -9,7 +9,7 @@ use std::fmt::Write;
 use accesskit_consumer::{
     NodeRef, Tree, TreeChangeHandler, common_filter,
 };
-use kurbo::Size;
+use kurbo::{Size, Vec2};
 use scenery_ui::accesskit::{
     Action, ActionData, ActionRequest, Node, NodeId as AccessId,
     Rect, TreeId, TreeUpdate,
@@ -295,6 +295,45 @@ fn a_press_is_a_click_unless_disabled() {
 }
 
 #[test]
+fn scrolling_tells_only_of_the_container() {
+    let row =
+        |at: usize| div().height(px(20.0)).child(format!("r{at}"));
+    let mut reader = Reader::new(
+        div()
+            .label("rows")
+            .height(px(50.0))
+            .overflow(Overflow::Auto)
+            .children((0..10).map(row)),
+    );
+    // What is scrolled out of view is left out.
+    let at = |reader: &Reader, name| {
+        reader.find(name).bounding_box().unwrap().y0
+    };
+    assert_eq!(at(&reader, "r1"), 20.0);
+    let ui = reader.harness.ui();
+    let list = ui.children(reader.harness.root()).next().unwrap();
+    // The first time, what is in it moves to a space of its own.
+    reader.harness.ui_mut().scroll_to(list, Vec2::new(0.0, 1.0));
+    reader.frame().unwrap();
+    reader
+        .harness
+        .ui_mut()
+        .scroll_to(list, Vec2::new(0.0, 150.0));
+    let (sent, _) = reader.frame().unwrap();
+    assert_eq!(sent, 1, "the list alone");
+    assert_eq!(at(&reader, "r9"), 30.0);
+    let rows = reader.find("rows");
+    assert_eq!(rows.data().scroll_y(), Some(150.0));
+    assert_eq!(rows.data().scroll_y_max(), Some(150.0));
+
+    // A screen reader can scroll it too.
+    let to = ActionData::SetScrollOffset((0.0, 20.0).into());
+    reader.ask("rows", Action::SetScrollOffset, Some(to));
+    reader.frame().unwrap();
+    assert_eq!(at(&reader, "r2"), 20.0);
+}
+
+#[test]
 fn places_are_in_physical_pixels() {
     let mut reader = Reader::new(div().padding(px(10.0)).child(
         button().width(px(30.0)).height(px(20.0)).child("Go"),
@@ -517,7 +556,7 @@ fn changes_add_up_to_the_whole() {
         let any = nodes[next(nodes.len())];
         let other = nodes[next(nodes.len())];
         // Those refused change nothing.
-        match next(18) {
+        match next(19) {
             0..=3 => {
                 let element: Element = match next(4) {
                     0 => div().into_element(),
@@ -555,6 +594,16 @@ fn changes_add_up_to_the_whole() {
                 let clip = [Overflow::Clip, Overflow::Visible];
                 let clip = clip[next(2)];
                 ui.set_style(any, |s| s.overflow(clip));
+            }
+            // A short box that scrolls, scrolled.
+            17 if next(2) == 0 => {
+                ui.set_style(any, |s| {
+                    s.overflow(Overflow::Auto).height(px(10.0))
+                });
+            }
+            17 => {
+                let to = Vec2::new(0.0, next(30) as f64);
+                ui.scroll_to(any, to);
             }
             14 => drop(ui.focus(any)),
             15 => {

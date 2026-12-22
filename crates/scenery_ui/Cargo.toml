@@ -42,6 +42,8 @@ send_wrapper = { version = "0.6", optional = true }
 ui-events = { workspace = true }
 
 [dev-dependencies]
+# What ui-events measures a wheel's pixels in.
+dpi = "0.1"
 # Reads updates as the platforms' adapters do, and refuses a broken one.
 accesskit_consumer = "0.39"
 # The styling example draws to an image.

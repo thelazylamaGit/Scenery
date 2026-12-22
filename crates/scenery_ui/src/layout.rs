@@ -128,13 +128,15 @@ impl LayoutState {
 
     /// Lays out what `dirty` reaches, with each of `roots` filling its
     /// window's `size` in logical pixels, and adds every node whose box
-    /// moved or changed size to `moved`.
+    /// moved or changed size to `moved`, and every other scroll container
+    /// whose content changed how far it reaches to `overflowed`.
     pub(crate) fn run(
         &mut self,
         inputs: Inputs<'_>,
         dirty: &[Dirty],
         roots: &[(NodeId, Size)],
         moved: &mut Vec<NodeId>,
+        overflowed: &mut Vec<NodeId>,
     ) {
         self.pass = self.pass.wrapping_add(1).max(1);
         let Inputs {
@@ -153,6 +155,7 @@ impl LayoutState {
             widgets,
             fonts,
             moved,
+            overflowed,
             generation: self.pass,
             speculation: 0,
         };
@@ -290,15 +293,18 @@ pub(crate) fn engine_style(style: &BoxStyle) -> Style {
         width: LengthPercentage::length(style.column_gap as f32),
         height: LengthPercentage::length(style.row_gap as f32),
     };
-    let overflow = match style.overflow {
+    let overflow = |axis| match axis {
         Overflow::Visible => COverflow::Visible,
         // A scroll container, with an automatic minimum size of zero.
-        Overflow::Hidden => COverflow::Hidden,
+        // Scrollbars float over the content, so keep no room for one.
+        Overflow::Hidden | Overflow::Scroll | Overflow::Auto => {
+            COverflow::Hidden
+        }
         Overflow::Clip => COverflow::Clip,
     };
     out.overflow = Point {
-        x: overflow,
-        y: overflow,
+        x: overflow(style.overflow_x),
+        y: overflow(style.overflow_y),
     };
     out
 }
@@ -370,6 +376,7 @@ struct Tree<'a> {
     widgets: &'a mut Arena<Box<dyn Widget>>,
     fonts: &'a mut FontSystem,
     moved: &'a mut Vec<NodeId>,
+    overflowed: &'a mut Vec<NodeId>,
     generation: u32,
     speculation: u32,
 }
@@ -607,9 +614,18 @@ impl LayoutTree for Tree<'_> {
         let entry = self.entry_mut(node);
         let changed = entry.layout.location != layout.location
             || entry.layout.size != layout.size;
+        let overflowed = entry.layout.scrollable_overflow_rect
+            != layout.scrollable_overflow_rect;
         entry.layout = *layout;
         if changed {
             self.moved.push(node_id(node));
+        } else if overflowed {
+            let overflow = self.style(node).overflow;
+            if overflow.x.is_scroll_container()
+                || overflow.y.is_scroll_container()
+            {
+                self.overflowed.push(node_id(node));
+            }
         }
     }
 

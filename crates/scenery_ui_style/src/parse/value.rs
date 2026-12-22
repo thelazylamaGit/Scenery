@@ -585,6 +585,8 @@ words! {
         "visible" => Visible,
         "hidden" => Hidden,
         "clip" => Clip,
+        "scroll" => Scroll,
+        "auto" => Auto,
     }
     TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
     Visibility { "visible" => Visible, "hidden" => Hidden }

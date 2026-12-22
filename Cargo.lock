@@ -4474,6 +4474,7 @@ dependencies = [
  "accesskit 0.25.2",
  "accesskit_consumer 0.39.3",
  "cephal",
+ "dpi",
  "hashbrown 0.17.1",
  "kurbo",
  "notify",

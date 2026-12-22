@@ -224,19 +224,26 @@ pub enum Justify {
     SpaceEvenly,
 }
 
-/// What happens to content that doesn't fit, as CSS's `overflow`.
+/// What happens to content that doesn't fit along one axis, as CSS's
+/// `overflow-x` and `overflow-y`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Overflow {
     /// Drawn outside the box.
     #[default]
     Visible,
-    /// Cut off at the box's padding edge, following its corners. As a
-    /// flex container's item, the box can be shrunk to less than its
-    /// content.
+    /// Cut off at the box's padding edge, following its corners, and
+    /// scrolled only when the program asks. As a flex container's item,
+    /// the box can be shrunk to less than its content.
     Hidden,
     /// Cut off as [`Hidden`](Self::Hidden) does, but laid out as
-    /// [`Visible`](Self::Visible).
+    /// [`Visible`](Self::Visible), and never scrolled.
     Clip,
+    /// Cut off as [`Hidden`](Self::Hidden) does, and scrolled by the
+    /// wheel, the keyboard and a scrollbar too.
+    Scroll,
+    /// As [`Scroll`](Self::Scroll). Scrollbars float over the content,
+    /// so the two differ only where a browser would keep room for one.
+    Auto,
 }
 
 impl Overflow {
@@ -245,6 +252,21 @@ impl Overflow {
     #[must_use]
     pub fn clips(self) -> bool {
         self != Self::Visible
+    }
+
+    /// Whether the box can be scrolled along this axis, by the program
+    /// at least: CSS's scroll container.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn scrolls(self) -> bool {
+        matches!(self, Self::Hidden | Self::Scroll | Self::Auto)
+    }
+
+    /// Whether a person can scroll it along this axis.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn user_scrolls(self) -> bool {
+        matches!(self, Self::Scroll | Self::Auto)
     }
 }
 
@@ -382,8 +404,10 @@ pub struct BoxStyle {
     pub column_gap: f64,
     /// Space between a container's rows.
     pub row_gap: f64,
-    /// Whether content outside the box is drawn.
-    pub overflow: Overflow,
+    /// Whether content outside the box is drawn across, or scrolled.
+    pub overflow_x: Overflow,
+    /// Whether content outside the box is drawn down, or scrolled.
+    pub overflow_y: Overflow,
     /// How a line of text that doesn't fit ends, if `overflow` cuts it
     /// off.
     pub text_overflow: TextOverflow,
@@ -431,7 +455,8 @@ impl BoxStyle {
         border_width: Edges::ZERO,
         column_gap: 0.0,
         row_gap: 0.0,
-        overflow: Overflow::Visible,
+        overflow_x: Overflow::Visible,
+        overflow_y: Overflow::Visible,
         text_overflow: TextOverflow::Clip,
         opacity: 1.0,
         box_shadow: None,
@@ -460,7 +485,22 @@ impl BoxStyle {
     #[must_use]
     pub fn has_ellipsis(&self) -> bool {
         self.text_overflow == TextOverflow::Ellipsis
-            && self.overflow.clips()
+            && self.overflow_x.clips()
+    }
+
+    /// Whether what is in it shows only inside it, along either axis.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn clips(&self) -> bool {
+        self.overflow_x.clips() || self.overflow_y.clips()
+    }
+
+    /// Whether it can be scrolled along either axis: CSS's scroll
+    /// container.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn scrolls(&self) -> bool {
+        self.overflow_x.scrolls() || self.overflow_y.scrolls()
     }
 
     /// Whether it has an outline.

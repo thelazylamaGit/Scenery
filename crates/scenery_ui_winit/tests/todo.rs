@@ -3,6 +3,7 @@
 use kurbo::Size;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::CursorIcon;
+use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{Key, NamedKey};
 use scenery_ui::{NodeId, Ui};
 
@@ -130,4 +131,34 @@ fn buttons_show_a_hand_and_answer_the_keyboard() {
     todo.harness.frame();
     assert_eq!(todo.titles().len(), 4);
     assert!(!todo.ui().needs_frame());
+}
+
+#[test]
+fn a_list_longer_than_its_window_scrolls() {
+    let mut todo = Todo::new();
+    for _ in 0..20 {
+        todo.click("Add", 0);
+    }
+    let list = todo.ui().children(todo.app).nth(1).unwrap();
+    let offset = |todo: &Todo| todo.ui().scroll_offset(list).unwrap();
+    let last = todo.rows().last().unwrap();
+    let port = todo.harness.rect(list);
+    assert!(todo.harness.rect(last).y0 > port.y1, "out of view");
+
+    // The wheel over the list takes it as far as it goes.
+    todo.harness.move_to(port.center());
+    for _ in 0..40 {
+        todo.harness.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+    }
+    todo.harness.frame();
+    assert!(offset(&todo).y > 0.0);
+    let shown = todo.harness.rect(last);
+    assert!(shown.y1 <= port.y1 && shown.y0 >= port.y0, "{shown:?}");
+
+    // And back to the top from the keyboard, from a row pressed.
+    let title = todo.ui().children(last).nth(1).unwrap();
+    todo.harness.click(title);
+    todo.harness.key(Key::Named(NamedKey::Home));
+    todo.harness.frame();
+    assert_eq!(offset(&todo).y, 0.0);
 }

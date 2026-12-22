@@ -181,6 +181,17 @@ macro_rules! properties {
                 self
             }
 
+            /// Sets whether content outside it is drawn, or scrolled,
+            /// along both axes: CSS's `overflow`.
+            fn overflow<M>(
+                mut self,
+                value: impl IntoProp<Self, One<Overflow>, M>,
+            ) -> Self {
+                let axes = &[Declaration::OverflowX, Declaration::OverflowY];
+                value.set(&mut self, One(axes));
+                self
+            }
+
             /// Sets how far each side is from its containing block's,
             /// once [`position`](Self::position) isn't static.
             fn inset<M>(
@@ -410,10 +421,13 @@ properties! {
     column_gap ColumnGap: Length => boxed column_gap;
     /// Space between a container's rows.
     row_gap RowGap: Length => boxed row_gap;
-    /// Whether content outside it is drawn.
-    overflow Overflow: Overflow => boxed overflow;
+    /// Whether content past its sides is drawn, or scrolled. Set both
+    /// axes at once with [`overflow`](Self::overflow).
+    overflow_x OverflowX: Overflow => boxed overflow_x;
+    /// Whether content past its top and bottom is drawn, or scrolled.
+    overflow_y OverflowY: Overflow => boxed overflow_y;
     /// How a line of text too long for it ends. For this,
-    /// [`overflow`](Self::overflow) must cut it off, and
+    /// [`overflow_x`](Self::overflow_x) must cut it off, and
     /// [`white_space`](Self::white_space) keep it on one line.
     text_overflow TextOverflow: TextOverflow => boxed text_overflow;
     /// Whether it shows. Hidden, it keeps its place.

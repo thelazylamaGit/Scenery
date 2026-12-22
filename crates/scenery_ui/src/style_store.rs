@@ -360,7 +360,8 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         border_width,
         column_gap,
         row_gap,
-        overflow,
+        overflow_x,
+        overflow_y,
         text_overflow,
         opacity,
         box_shadow,
@@ -379,7 +380,8 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         align_items.map_or(0, align_bits),
         align_self.map_or(0, align_bits),
         justify_content.map_or(0, justify_bits),
-        overflow_bits(*overflow),
+        overflow_bits(*overflow_x),
+        overflow_bits(*overflow_y),
         position_bits(*position),
     ]));
     for value in [*flex_grow, *flex_shrink, *column_gap, *row_gap] {
@@ -557,6 +559,10 @@ fn overflow_bits(value: Overflow) -> u64 {
         Overflow::Visible => 1,
         Overflow::Hidden => 2,
         Overflow::Clip => 3,
+        // Laid out as `hidden`, but they are part of the style's
+        // identity, which this key is.
+        Overflow::Scroll => 4,
+        Overflow::Auto => 5,
     }
 }
 

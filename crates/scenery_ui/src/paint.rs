@@ -36,7 +36,7 @@ impl Reach {
     pub(crate) fn of(style: &BoxStyle) -> Self {
         Self {
             hidden: style.display == Display::None,
-            clips: style.overflow.clips(),
+            clips: style.clips(),
         }
     }
 

@@ -5,11 +5,11 @@ use cssparser::Parser;
 use super::value::{Css, put, variable, widen};
 use super::{Failure, fail};
 use crate::property::{Declaration, is_property, parse_property};
-use crate::{ColorValue, Extent, Length, Value, VarValue};
+use crate::{ColorValue, Extent, Length, Overflow, Value, VarValue};
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several, and `background-color`, all `background` takes here.
-const SHORTHANDS: [&str; 16] = [
+const SHORTHANDS: [&str; 17] = [
     "background-color",
     "border",
     "border-radius",
@@ -23,6 +23,7 @@ const SHORTHANDS: [&str; 16] = [
     "margin-block",
     "margin-inline",
     "outline",
+    "overflow",
     "padding",
     "padding-block",
     "padding-inline",
@@ -146,6 +147,11 @@ pub(super) fn parse<'i>(
                 D::OutlineWidth(width),
                 D::OutlineColor(color),
             ]);
+        }
+        "overflow" => {
+            let [x, y] =
+                two(input, |i| signed::<Value<Overflow>>(&name, i))?;
+            out.extend([D::OverflowX(x), D::OverflowY(y)]);
         }
         "flex" => flex(input, out)?,
         "background-color" => out.push(single("background", input)?),

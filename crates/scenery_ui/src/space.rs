@@ -120,6 +120,12 @@ impl Spaces {
         shift
     }
 
+    /// How far what is in `space`, a node's, was asked to scroll.
+    pub(crate) fn scrolled(&self, space: u32) -> Vec2 {
+        let within = self.all[space as usize].within.as_ref();
+        within.expect("a node's space").scrolled
+    }
+
     /// Asks for what is in `space`, a node's, to be scrolled by `to`.
     pub(crate) fn scroll(&mut self, space: u32, to: Vec2) {
         let within = self.all[space as usize].within.as_mut();

@@ -9,7 +9,7 @@ use super::uses::{Noted, Uses};
 use super::value::{
     Context, Keyword, Specified, Value, Var, VarValue,
 };
-use super::{BoxStyle, Presence, TextStyle};
+use super::{BoxStyle, Overflow, Presence, TextStyle};
 
 /// What a node passes on to those in it. Shared: a node that changes
 /// none of it has its parent's.
@@ -362,6 +362,18 @@ fn finish(boxed: &mut BoxStyle, cx: &Context<'_>) {
         boxed.outline_color.get_or_insert_with(|| cx.color());
     }
     boxed.opacity = boxed.opacity.clamp(0.0, 1.0);
+    // As CSS computes them: an axis that can't scroll beside one that
+    // can is made to.
+    let (x, y) = (boxed.overflow_x, boxed.overflow_y);
+    if x.scrolls() != y.scrolls() {
+        let scrolling = |axis: Overflow| match axis {
+            Overflow::Visible => Overflow::Auto,
+            Overflow::Clip => Overflow::Hidden,
+            axis => axis,
+        };
+        boxed.overflow_x = scrolling(x);
+        boxed.overflow_y = scrolling(y);
+    }
 }
 
 /// A node's style being worked out.
@@ -760,6 +772,25 @@ mod tests {
         }
         let same = base.clone().width(px(1.0));
         assert_eq!(base.difference(&same), Difference::None);
+    }
+
+    #[test]
+    fn an_axis_beside_one_that_scrolls_scrolls_too() {
+        let axes = |style: Style| {
+            let boxed = plain(&style);
+            (boxed.overflow_x, boxed.overflow_y)
+        };
+        let scrolls = Style::new().overflow_y(Overflow::Scroll);
+        assert_eq!(axes(scrolls), (Overflow::Auto, Overflow::Scroll));
+        let clips = Style::new()
+            .overflow_x(Overflow::Clip)
+            .overflow_y(Overflow::Hidden);
+        assert_eq!(axes(clips), (Overflow::Hidden, Overflow::Hidden));
+        let neither = Style::new().overflow_x(Overflow::Clip);
+        assert_eq!(
+            axes(neither),
+            (Overflow::Clip, Overflow::Visible)
+        );
     }
 
     #[test]

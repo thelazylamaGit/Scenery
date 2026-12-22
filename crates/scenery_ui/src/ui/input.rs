@@ -14,6 +14,7 @@ use ui_events::pointer::{
     PointerState, PointerType,
 };
 
+use super::scroll::Step;
 use super::{Ui, WindowId};
 use crate::event::{
     CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
@@ -632,9 +633,23 @@ impl Ui {
                 );
                 // To what is under the pointer even while captured, as
                 // the W3C's wheel events, which capture leaves alone.
-                let target = self.under(key);
-                let target = target.and_then(|id| self.enabled(id));
-                (target, self.send_pointer(key, target, payload))
+                let under = self.under(key);
+                let target = under.and_then(|id| self.enabled(id));
+                let reply = self.send_pointer(key, target, payload);
+                // What is disabled still scrolls what it is in.
+                if !reply.default_prevented
+                    && let Some(from) =
+                        under.filter(|&id| self.contains(id))
+                {
+                    let shift = scroll.state.modifiers.contains(
+                        ui_events::keyboard::Modifiers::SHIFT,
+                    );
+                    let scale = self.windows[window].scale;
+                    let step =
+                        Step::of_wheel(&scroll.delta, shift, scale);
+                    self.scroll_chain(from, step);
+                }
+                (target, reply)
             }
             PointerEvent::Gesture(gesture) => {
                 let key = self.locate(

@@ -179,13 +179,17 @@ impl Ui {
             needs |= Flags::STYLE | Flags::PAINT;
             if was.z_index != boxed.z_index
                 || was.position != boxed.position
-                || was.overflow != boxed.overflow
+                || was.clips() != boxed.clips()
                 || was.opacity != boxed.opacity
             {
                 needs |= Flags::PAINT_BELOW;
             }
             if was.display != boxed.display
-                || was.overflow != boxed.overflow
+                || was.clips() != boxed.clips()
+                || was.overflow_x.user_scrolls()
+                    != boxed.overflow_x.user_scrolls()
+                || was.overflow_y.user_scrolls()
+                    != boxed.overflow_y.user_scrolls()
             {
                 needs |= Flags::ACCESSIBILITY;
             }

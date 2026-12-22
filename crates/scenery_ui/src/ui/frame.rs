@@ -70,6 +70,9 @@ pub(super) struct Work {
     roots: Vec<(NodeId, Size)>,
     /// Nodes whose box layout moved or resized.
     moved: Vec<NodeId>,
+    /// Scroll containers that didn't, but whose content reaches
+    /// elsewhere: how far they scroll changed.
+    overflowed: Vec<NodeId>,
     /// Nodes to place again, with their depth.
     compose: Vec<(u32, NodeId)>,
     /// A subtree just placed, parents first.
@@ -216,6 +219,7 @@ impl Ui {
             },
         ));
         work.moved.clear();
+        work.overflowed.clear();
         if work.layout.is_empty() {
             return;
         }
@@ -236,6 +240,7 @@ impl Ui {
             &work.layout,
             &work.roots,
             &mut work.moved,
+            &mut work.overflowed,
         );
     }
 
@@ -280,6 +285,21 @@ impl Ui {
         let mut changed = !compose.is_empty();
         compose.clear();
         work.compose = compose;
+        for &id in &work.overflowed {
+            if !self.contains(id) {
+                continue;
+            }
+            if self.access_changes.wanted {
+                // How far it scrolls is told.
+                self.access_changes.marked.push(id);
+            }
+            if self.places[id.slot()].scrolls
+                && self.places[id.slot()].composed != self.pass
+            {
+                self.scroll_settled(id, false);
+                changed = true;
+            }
+        }
 
         // Those whose children came or went, or that stopped or started
         // clipping or showing them.
@@ -752,7 +772,7 @@ impl Ui {
         if leaf {
             return;
         }
-        let clips = style.overflow.clips();
+        let clips = style.clips();
         let (clip, shift) = (to.clip, to.shift);
         if clips {
             if !to.wants(rect) {

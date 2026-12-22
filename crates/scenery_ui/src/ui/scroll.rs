@@ -1,38 +1,302 @@
 //! Scrolling: moving what is in a node together, by the shift of the
-//! space it is placed in.
+//! space it is placed in; and what asks for it, from the wheel and the
+//! keys to a node brought into view.
 
 use kurbo::{Rect, Vec2};
+use ui_events::ScrollDelta;
 
 use super::Ui;
 use crate::flags::Flags;
 use crate::node::NodeId;
 
+/// How many lines a wheel's notch, or an arrow key, scrolls.
+const LINES_PER_STEP: f64 = 3.0;
+
+/// How far to scroll, before it is known what scrolls.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Step {
+    /// Lines of the container's own text.
+    Lines(Vec2),
+    /// The container's visible size less a line, as zgui's.
+    Pages(Vec2),
+    /// Logical pixels.
+    Pixels(Vec2),
+}
+
+impl Step {
+    /// How far a wheel asks to scroll, with Shift held or not, in a
+    /// window of `scale`, which its pixels are measured in.
+    pub(super) fn of_wheel(
+        delta: &ScrollDelta,
+        shift: bool,
+        scale: f64,
+    ) -> Self {
+        // As winit gives them, and so the hosts: positive moves the
+        // content right and down, which scrolls left and up.
+        let step = match *delta {
+            ScrollDelta::LineDelta(x, y) => Self::Lines(
+                -Vec2::new(f64::from(x), f64::from(y))
+                    * LINES_PER_STEP,
+            ),
+            ScrollDelta::PageDelta(x, y) => {
+                Self::Pages(-Vec2::new(f64::from(x), f64::from(y)))
+            }
+            ScrollDelta::PixelDelta(by) => {
+                Self::Pixels(-Vec2::new(by.x, by.y) / scale)
+            }
+        };
+        if shift { step.across() } else { step }
+    }
+
+    /// A step down a step to the right, as Shift makes a wheel's.
+    fn across(self) -> Self {
+        let turn = |v: Vec2| {
+            if v.x == 0.0 { Vec2::new(v.y, 0.0) } else { v }
+        };
+        match self {
+            Self::Lines(v) => Self::Lines(turn(v)),
+            Self::Pages(v) => Self::Pages(turn(v)),
+            Self::Pixels(v) => Self::Pixels(turn(v)),
+        }
+    }
+
+    /// The step `key` takes, with Shift held or not: arrows by lines,
+    /// pages by pages, and Home and End to the ends.
+    pub(super) fn of_key(
+        key: &ui_events::keyboard::Key,
+        shift: bool,
+    ) -> Option<Self> {
+        use ui_events::keyboard::{Key, NamedKey};
+
+        let lines = |x, y| {
+            Some(Self::Lines(Vec2::new(x, y) * LINES_PER_STEP))
+        };
+        let pages = |y| Some(Self::Pages(Vec2::new(0.0, y)));
+        match key {
+            Key::Named(NamedKey::ArrowDown) => lines(0.0, 1.0),
+            Key::Named(NamedKey::ArrowUp) => lines(0.0, -1.0),
+            Key::Named(NamedKey::ArrowRight) => lines(1.0, 0.0),
+            Key::Named(NamedKey::ArrowLeft) => lines(-1.0, 0.0),
+            Key::Named(NamedKey::PageDown) => pages(1.0),
+            Key::Named(NamedKey::PageUp) => pages(-1.0),
+            Key::Character(c) if c == " " => {
+                pages(if shift { -1.0 } else { 1.0 })
+            }
+            Key::Named(NamedKey::Home) => {
+                Some(Self::Pixels(Vec2::new(0.0, f64::NEG_INFINITY)))
+            }
+            Key::Named(NamedKey::End) => {
+                Some(Self::Pixels(Vec2::new(0.0, f64::INFINITY)))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Ui {
-    /// Scrolls what is in `id` by `to` logical pixels from where layout
-    /// put it, from the next frame on, while its style clips it. Returns
-    /// whether `id` is live.
+    /// Scrolls what is in `id` to `to` logical pixels from where layout
+    /// put it, from the next frame on. Returns whether `id` is live.
     ///
-    /// What is in it is placed in a space of its own from the first time,
-    /// so scrolling costs the same however much that is.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "scrolling is built on it next")
-    )]
-    pub(crate) fn scroll_to(&mut self, id: NodeId, to: Vec2) -> bool {
+    /// Only an axis whose overflow is [`Hidden`], [`Scroll`] or [`Auto`]
+    /// scrolls, and only as far as its content reaches: `to` is clamped
+    /// once it is laid out, and again whenever its content changes so
+    /// that it no longer reaches that far.
+    ///
+    /// [`Hidden`]: crate::style::Overflow::Hidden
+    /// [`Scroll`]: crate::style::Overflow::Scroll
+    /// [`Auto`]: crate::style::Overflow::Auto
+    pub fn scroll_to(&mut self, id: NodeId, to: Vec2) -> bool {
         if !self.contains(id) {
             return false;
         }
         let place = &mut self.places[id.slot()];
         if !place.scrolls {
+            if to == Vec2::ZERO {
+                return true;
+            }
+            // What is in it is placed in a space of its own from the
+            // first time, so scrolling costs the same however much that
+            // is.
             place.scrolls = true;
             self.spaces.add_within(id);
             // What is in it is placed again, in the new space.
             self.mark(id, Flags::TRANSFORM);
         }
         let space = self.spaces.within(id);
-        self.spaces.scroll(space, to);
-        self.mark(id, Flags::SCROLL);
+        if self.spaces.scrolled(space) != to {
+            self.spaces.scroll(space, to);
+            self.mark(id, Flags::SCROLL);
+        }
         true
+    }
+
+    /// How far what is in `id` is scrolled, in logical pixels: zero
+    /// unless something scrolled it. `None` if `id` isn't live.
+    ///
+    /// Until the next frame, this is what [`scroll_to`](Self::scroll_to)
+    /// was last asked for.
+    #[must_use]
+    pub fn scroll_offset(&self, id: NodeId) -> Option<Vec2> {
+        if !self.contains(id) {
+            return None;
+        }
+        Some(if self.places[id.slot()].scrolls {
+            self.spaces.scrolled(self.spaces.within(id))
+        } else {
+            Vec2::ZERO
+        })
+    }
+
+    /// Scrolls each container `id` is in by as little as shows it all, or
+    /// its top left if it is larger, as the last frame placed them.
+    /// Returns whether `id` is live.
+    ///
+    /// Moving keyboard focus does this to the node it moves to.
+    pub fn scroll_into_view(&mut self, id: NodeId) -> bool {
+        if !self.contains(id) {
+            return false;
+        }
+        // Every space is its window's, moved only by scrolling, so a
+        // box's place in its own is where it is with nothing scrolled.
+        let mut shown = self.places[id.slot()].rect;
+        let mut at = self.parent(id);
+        while let Some(container) = at {
+            at = self.parent(container);
+            if !self
+                .store
+                .get(self.styles[container.slot()])
+                .scrolls()
+            {
+                continue;
+            }
+            let offset =
+                self.scroll_offset(container).unwrap_or_default();
+            let port = self.scrollport(container);
+            let to = Vec2::new(
+                nearest(
+                    offset.x, shown.x0, shown.x1, port.x0, port.x1,
+                ),
+                nearest(
+                    offset.y, shown.y0, shown.y1, port.y0, port.y1,
+                ),
+            );
+            let to = clamp(to, self.scroll_range(container));
+            self.scroll_to(container, to);
+            // What of it shows, in the space the container is in.
+            shown = (shown - to).intersect(port);
+        }
+        true
+    }
+
+    /// Scrolls the containers `from` is in that a person can scroll, the
+    /// innermost first, each by what it has room for of `step` and
+    /// passing what is left outward, each axis on its own. Returns
+    /// whether any moved.
+    pub(super) fn scroll_chain(
+        &mut self,
+        from: NodeId,
+        step: Step,
+    ) -> bool {
+        let mut left = None;
+        let mut moved = false;
+        let mut at = Some(from);
+        while let Some(id) = at {
+            at = self.parent(id);
+            let style = self.store.get(self.styles[id.slot()]);
+            let axes = (
+                style.overflow_x.user_scrolls(),
+                style.overflow_y.user_scrolls(),
+            );
+            if axes == (false, false) {
+                continue;
+            }
+            // Measured by the container it is aimed at, as zgui does.
+            let by: &mut Vec2 =
+                left.get_or_insert_with(|| self.step_in(id, step));
+            let range = self.scroll_range(id);
+            let offset = self.scroll_offset(id).unwrap_or_default();
+            let mut to = offset;
+            if axes.0 {
+                to.x = (offset.x + by.x).clamp(0.0, range.x);
+            }
+            if axes.1 {
+                to.y = (offset.y + by.y).clamp(0.0, range.y);
+            }
+            *by -= to - offset;
+            if to != offset {
+                self.scroll_to(id, to);
+                moved = true;
+            }
+            // What is left of a fraction of a pixel moves nothing.
+            if by.x.abs() < 0.01 && by.y.abs() < 0.01 {
+                break;
+            }
+        }
+        moved
+    }
+
+    /// `step` in logical pixels, in `id`.
+    fn step_in(&self, id: NodeId, step: Step) -> Vec2 {
+        let text = &self.inherited[id.slot()].text;
+        let line = text.font_size * text.line_height;
+        match step {
+            Step::Lines(by) => by * line,
+            Step::Pages(by) => {
+                let port = self.scrollport(id).size();
+                let page = |size: f64| (size - line).max(line);
+                Vec2::new(
+                    by.x * page(port.width),
+                    by.y * page(port.height),
+                )
+            }
+            Step::Pixels(by) => by,
+        }
+    }
+
+    /// The padding box of `id` in its space: where what scrolls in it
+    /// shows.
+    fn scrollport(&self, id: NodeId) -> Rect {
+        let rect = self.places[id.slot()].rect;
+        let border = self.layout.get(id.slot()).border;
+        Rect::new(
+            rect.x0 + f64::from(border.left),
+            rect.y0 + f64::from(border.top),
+            rect.x1 - f64::from(border.right),
+            rect.y1 - f64::from(border.bottom),
+        )
+    }
+
+    /// How far what is in `id` can scroll on each axis, as it was laid
+    /// out: how far its content reaches past its padding box, along an
+    /// axis that scrolls.
+    pub(super) fn scroll_range(&self, id: NodeId) -> Vec2 {
+        let style = self.store.get(self.styles[id.slot()]);
+        let layout = self.layout.get(id.slot());
+        // From the padding box's corner, with the container's end
+        // padding, as CSS has it.
+        let reach = layout.scrollable_overflow_rect;
+        let (border, bar) = (layout.border, layout.scrollbar_size);
+        let width = layout.size.width - border.left - border.right;
+        let height = layout.size.height - border.top - border.bottom;
+        let past = |reach: f32, port: f32, scrolls: bool| {
+            if scrolls {
+                f64::from((reach - port).max(0.0))
+            } else {
+                0.0
+            }
+        };
+        Vec2::new(
+            past(
+                reach.right,
+                width - bar.width,
+                style.overflow_x.scrolls(),
+            ),
+            past(
+                reach.bottom,
+                height - bar.height,
+                style.overflow_y.scrolls(),
+            ),
+        )
     }
 
     /// The space the children of `id` are placed in.
@@ -81,6 +345,13 @@ impl Ui {
         let window = self.spaces.window(outer);
         let scale = self.windows[window].scale;
         let space = self.spaces.within(id);
+        // Its content may no longer reach as far, or it was asked to go
+        // past it.
+        let asked = self.spaces.scrolled(space);
+        let to = clamp(asked, self.scroll_range(id));
+        if to != asked {
+            self.spaces.scroll(space, to);
+        }
         let before = self.spaces.window(space);
         let moved = self.spaces.settle(space, outer, clips, scale);
         if clips_again || (moved && !clips) {
@@ -93,19 +364,46 @@ impl Ui {
             self.damage_in(outer, area);
         }
         if moved && self.access_changes.wanted {
-            // They are described by their places in the window.
-            let below: Vec<_> =
-                self.descendants(id).skip(1).collect();
-            self.access_changes.marked.extend(below);
+            // What is in it is moved by its transform.
+            self.access_changes.marked.push(id);
         }
     }
 }
 
+/// Where an offset puts a box from `start` to `end` in a view from
+/// `from` to `to` with as little change as shows it: its start, if it is
+/// before the view or larger than it; its end if it is after.
+fn nearest(
+    offset: f64,
+    start: f64,
+    end: f64,
+    from: f64,
+    to: f64,
+) -> f64 {
+    if start - offset < from || end - start > to - from {
+        start - from
+    } else if end - offset > to {
+        end - to
+    } else {
+        offset
+    }
+}
+
+/// `offset` within zero and `range`.
+fn clamp(offset: Vec2, range: Vec2) -> Vec2 {
+    Vec2::new(
+        offset.x.clamp(0.0, range.x),
+        offset.y.clamp(0.0, range.y),
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    use dpi::PhysicalPosition;
     use kurbo::{Point, Size};
     use peniko::Color;
     use scenery_render_vello_cpu::{Area, Renderer};
+    use ui_events::keyboard::{Key, Modifiers, NamedKey};
 
     use super::*;
     use crate::harness::Harness;
@@ -155,6 +453,7 @@ mod tests {
             7 => node.border_width(px(1.5)).border_color(color),
             8 => node.border_radius(px(7.0)).overflow(Overflow::Clip),
             9 => node.display(Display::Flex),
+            10 => node.overflow(Overflow::Auto).height(size(60)),
             _ => node,
         };
         match next(4) {
@@ -368,9 +667,10 @@ mod tests {
         let row = h.ui().children(inner).next().unwrap();
         let before = h.rect(row);
         h.ui_mut().scroll_to(inner, Vec2::new(0.0, 7.0));
+        // As far as both go: the outer holds 230 px in 50.
         h.ui_mut().scroll_to(outer, Vec2::new(3.0, 180.0));
         h.frame();
-        assert_eq!(h.rect(row), before - Vec2::new(3.0, 187.0));
+        assert_eq!(h.rect(row), before - Vec2::new(0.0, 187.0));
 
         // Its space goes with it, and another takes its place.
         h.ui_mut().remove(inner).unwrap();
@@ -379,24 +679,6 @@ mod tests {
         h.ui_mut().scroll_to(other, Vec2::new(0.0, 1.0));
         h.frame();
         assert_eq!(h.rect(rows[0]).y0, 29.0);
-    }
-
-    #[test]
-    fn a_screen_reader_is_told_where_scrolled_nodes_are() {
-        let mut h = Harness::new();
-        let (list, _) = list(&mut h);
-        let label = h.ui_mut().mount(list, text("Last")).unwrap();
-        let window = h.window();
-        h.ui_mut().set_accessible(window, true);
-        h.frame();
-        h.ui_mut().take_access_update(window).unwrap();
-        h.ui_mut().scroll_to(list, Vec2::new(0.0, 200.0));
-        h.frame();
-        let update = h.ui_mut().take_access_update(window).unwrap();
-        let name = accesskit::NodeId(label.to_bits());
-        let (_, node) =
-            update.nodes.iter().find(|(id, _)| *id == name).unwrap();
-        assert_eq!(node.bounds().unwrap().y0, 30.0);
     }
 
     #[test]
@@ -413,5 +695,185 @@ mod tests {
         h.ui_mut().set_viewport(window, size, 1.0);
         h.frame();
         assert_eq!(h.rect(rows[0]).y0, 29.0, "at a new scale too");
+    }
+
+    /// Ten 20 px rows in a 50 px box at (10, 30), scrolled by people.
+    fn scrolling_list(h: &mut Harness) -> (NodeId, Vec<NodeId>) {
+        let (list, rows) = list(h);
+        h.ui_mut().set_style(list, |s| s.overflow(Overflow::Auto));
+        h.frame();
+        (list, rows)
+    }
+
+    fn offset(h: &Harness, id: NodeId) -> Vec2 {
+        h.ui().scroll_offset(id).unwrap()
+    }
+
+    /// How far a wheel's notch scrolls in `id`: three of its lines.
+    fn notch(h: &Harness, id: NodeId) -> f64 {
+        let text = h.ui().text_style(id).unwrap();
+        3.0 * text.font_size * text.line_height
+    }
+
+    #[test]
+    fn scrolling_goes_as_far_as_the_content_and_its_padding() {
+        let mut h = Harness::new();
+        let (list, rows) = list(&mut h);
+        h.ui_mut().scroll_to(list, Vec2::new(5.0, 1_000.0));
+        h.frame();
+        // 200 px of rows in 50, and nothing across.
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 150.0));
+        assert_eq!(h.rect(rows[9]).y1, 80.0);
+
+        // The end padding is scrolled to as well: 220 px in a box
+        // still 50 tall, as boxes are sized with their padding.
+        h.ui_mut().set_style(list, |s| s.padding(px(10.0)));
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, 1_000.0));
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 170.0));
+        assert_eq!(h.rect(rows[9]).y1, 70.0);
+    }
+
+    #[test]
+    fn content_that_shrinks_takes_the_offset_with_it() {
+        let mut h = Harness::new();
+        let (list, rows) = list(&mut h);
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, 150.0));
+        h.frame();
+        for &row in &rows[5..] {
+            h.ui_mut().remove(row).unwrap();
+        }
+        h.frame();
+        // 100 px of rows in 50 now.
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 50.0));
+        assert_eq!(h.rect(rows[4]).y1, 80.0);
+
+        // Content that grows keeps a reader where they were.
+        let row = div().height(px(20.0));
+        h.ui_mut().mount(list, row).unwrap();
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 50.0));
+    }
+
+    #[test]
+    fn the_wheel_scrolls_what_is_under_the_pointer() {
+        let mut h = Harness::new();
+        let (list, rows) = scrolling_list(&mut h);
+        let by = notch(&h, list);
+        h.move_to((20.0, 40.0));
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        assert!((offset(&h, list).y - by).abs() < 1e-9);
+        h.scroll(ScrollDelta::LineDelta(0.0, 1.0));
+        h.scroll(ScrollDelta::PixelDelta(PhysicalPosition::new(
+            0.0, -7.0,
+        )));
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 7.0));
+        assert_eq!(h.rect(rows[0]).y0, 23.0);
+
+        // Not a box that only clips.
+        h.ui_mut().set_style(list, |s| s.overflow(Overflow::Hidden));
+        h.frame();
+        h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 7.0));
+    }
+
+    #[test]
+    fn shift_turns_the_wheel_across() {
+        let mut h = Harness::new();
+        let wide = div().width(px(400.0)).height(px(10.0));
+        let strip = h.mount(
+            div()
+                .width(px(100.0))
+                .height(px(30.0))
+                .overflow(Overflow::Auto)
+                .child(wide),
+        );
+        h.frame();
+        h.move_to((20.0, 5.0));
+        h.hold(Modifiers::SHIFT);
+        h.scroll(ScrollDelta::PixelDelta(PhysicalPosition::new(
+            0.0, -40.0,
+        )));
+        h.frame();
+        assert_eq!(offset(&h, strip), Vec2::new(40.0, 0.0));
+    }
+
+    #[test]
+    fn what_a_container_has_no_room_for_scrolls_the_one_it_is_in() {
+        let mut h = Harness::new();
+        let (outer, rows) = scrolling_list(&mut h);
+        let inner = h
+            .ui_mut()
+            .mount(
+                outer,
+                div()
+                    .height(px(30.0))
+                    .overflow(Overflow::Auto)
+                    .child(div().height(px(40.0))),
+            )
+            .unwrap();
+        h.ui_mut().insert_before(rows[0], inner).unwrap();
+        h.frame();
+        h.move_to((20.0, 35.0));
+        h.scroll(ScrollDelta::PixelDelta(PhysicalPosition::new(
+            0.0, -25.0,
+        )));
+        h.frame();
+        // The inner had 10 px to give; the outer took the rest.
+        assert_eq!(offset(&h, inner), Vec2::new(0.0, 10.0));
+        assert_eq!(offset(&h, outer), Vec2::new(0.0, 15.0));
+    }
+
+    #[test]
+    fn keys_scroll_from_what_was_last_pressed() {
+        let mut h = Harness::new();
+        let (list, rows) = scrolling_list(&mut h);
+        let page = 50.0 - notch(&h, list) / 3.0;
+        h.click(rows[0]);
+        h.key(Key::Named(NamedKey::PageDown));
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::new(0.0, page));
+        h.key(Key::Named(NamedKey::End));
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 150.0));
+        h.key(Key::Named(NamedKey::ArrowUp));
+        h.frame();
+        assert_eq!(
+            offset(&h, list),
+            Vec2::new(0.0, 150.0 - notch(&h, list))
+        );
+        h.hold(Modifiers::SHIFT);
+        h.key(Key::Character(" ".into()));
+        h.frame();
+        let up = 150.0 - notch(&h, list) - page;
+        assert_eq!(offset(&h, list), Vec2::new(0.0, up));
+        h.key(Key::Named(NamedKey::Home));
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::ZERO);
+    }
+
+    #[test]
+    fn focus_moved_by_keyboard_is_brought_into_view() {
+        let mut h = Harness::new();
+        let (list, _) = scrolling_list(&mut h);
+        let field = |_| div().height(px(20.0)).focusable(true);
+        let fields: Vec<_> = (0..4)
+            .map(|at| h.ui_mut().mount(list, field(at)).unwrap())
+            .collect();
+        h.frame();
+        h.ui_mut().focus(fields[1]);
+        h.key(Key::Named(NamedKey::Tab));
+        h.frame();
+        // The third is at 240 in the list, 50 tall: its end shows.
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 210.0));
+        h.hold(Modifiers::SHIFT);
+        for _ in 0..2 {
+            h.key(Key::Named(NamedKey::Tab));
+        }
+        h.frame();
+        assert_eq!(offset(&h, list), Vec2::new(0.0, 200.0));
     }
 }

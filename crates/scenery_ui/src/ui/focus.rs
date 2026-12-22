@@ -6,6 +6,7 @@ use ui_events::keyboard::{
 };
 
 use super::input::{Delivery, PointerKey, Reply, key_of};
+use super::scroll::Step;
 use super::{Ui, WindowId};
 use crate::event::{FocusEvent, Payload};
 use crate::flags::Flags;
@@ -44,10 +45,26 @@ impl Ui {
         if reply.default_prevented || chorded {
             return (target, reply);
         }
+        let shift = event.modifiers.contains(Modifiers::SHIFT);
+        let clicks =
+            self.windows[window].focus.is_some_and(|focus| {
+                self.handlers[focus.slot()]
+                    .as_ref()
+                    .is_some_and(|h| h.clickable())
+            });
         if event.key == Key::Named(NamedKey::Tab) {
-            let backwards =
-                event.modifiers.contains(Modifiers::SHIFT);
-            self.move_focus(window, backwards);
+            self.move_focus(window, shift);
+        } else if let Some(step) = Step::of_key(&event.key, shift)
+            && !(space && clicks)
+        {
+            // From what has focus, or else what was last pressed.
+            let state = &self.windows[window];
+            let from = state
+                .focus
+                .or(state.navigate_from)
+                .filter(|&id| self.contains(id))
+                .unwrap_or(state.content);
+            self.scroll_chain(from, step);
         } else if !event.repeat
             && let Some(focus) = self.windows[window].focus
             && self.handlers[focus.slot()]
@@ -225,6 +242,7 @@ impl Ui {
             (start + usize::from(at_start)) % count
         };
         self.set_focus(window, Some(order[next]), true);
+        self.scroll_into_view(order[next]);
     }
 
     pub(super) fn window_focus_input(

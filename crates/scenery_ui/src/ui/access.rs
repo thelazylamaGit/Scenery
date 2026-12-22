@@ -11,9 +11,10 @@
 use std::collections::HashMap;
 
 use accesskit::{
-    Action, ActionRequest, Affine, Live, Node, Rect, Role, TreeId,
-    TreeInfo, TreeUpdate,
+    Action, ActionData, ActionRequest, Affine, Live, Node, Rect,
+    Role, TreeId, TreeInfo, TreeUpdate,
 };
+use kurbo::Vec2;
 
 use super::input::{Delivery, Reply};
 use super::{Ui, WindowId};
@@ -293,20 +294,53 @@ impl Ui {
         }
 
         let mut node = Node::new(role);
-        node.set_bounds(rect(self.window_rect(id)));
+        // Every space is its window's, moved only by scrolling, and a
+        // container that scrolls moves what is in it by its transform:
+        // scrolling then changes one node, not every one in it. Its
+        // transform moves its own bounds too, so they are moved back.
+        let shift = if place.scrolls {
+            self.shift_within(id)
+        } else {
+            Vec2::ZERO
+        };
+        node.set_bounds(rect(place.rect - shift));
         node.set_children(
             self.children(id).map(name).collect::<Vec<_>>(),
         );
+        let mut transform = Affine::IDENTITY;
         if id == window.content {
             node.push_child(name(window.overlay));
-            if window.scale != 1.0 {
-                node.set_transform(Affine::scale(window.scale));
+            transform = Affine::scale(window.scale);
+        }
+        if shift != Vec2::ZERO {
+            transform *= Affine::translate((shift.x, shift.y));
+        }
+        if transform != Affine::IDENTITY {
+            node.set_transform(transform);
+        }
+        let axes = (
+            style.overflow_x.user_scrolls(),
+            style.overflow_y.user_scrolls(),
+        );
+        if axes != (false, false) {
+            let offset = self.scroll_offset(id).unwrap_or_default();
+            let range = self.scroll_range(id);
+            if axes.0 {
+                node.set_scroll_x(offset.x);
+                node.set_scroll_x_min(0.0);
+                node.set_scroll_x_max(range.x);
             }
+            if axes.1 {
+                node.set_scroll_y(offset.y);
+                node.set_scroll_y_min(0.0);
+                node.set_scroll_y_max(range.y);
+            }
+            node.add_action(Action::SetScrollOffset);
         }
         if style.display == Display::None {
             node.set_hidden();
         }
-        if style.overflow.clips() {
+        if style.clips() {
             node.set_clips_children();
         }
         if says_nothing {
@@ -363,7 +397,8 @@ impl Ui {
             nodes.push((name(id), node));
             return;
         };
-        let place = self.window_rect(id);
+        // In the space of what is in it, as its children's are.
+        let place = self.places[id.slot()].rect;
         let mut said = Vec::new();
         let presence = self.inherited[id.slot()].presence;
         if presence.visibility == Visibility::Visible
@@ -573,6 +608,18 @@ impl Ui {
             }
             Action::Focus if own && self.focus_allowed(id) => {
                 self.set_focus(window, Some(id), true);
+                Reply::default()
+            }
+            Action::ScrollIntoView if own => {
+                self.scroll_into_view(id);
+                Reply::default()
+            }
+            Action::SetScrollOffset
+                if own
+                    && let Some(ActionData::SetScrollOffset(to)) =
+                        request.data =>
+            {
+                self.scroll_to(id, Vec2::new(to.x, to.y));
                 Reply::default()
             }
             action => self.dispatch_alone(&Delivery {
