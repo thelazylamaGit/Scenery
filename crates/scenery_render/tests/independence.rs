@@ -1,6 +1,7 @@
 //! Scenery's engine stays independent of any animation library: only the
 //! crates named for MotionGfx (its authoring integration) depend on a
-//! `motiongfx` crate.
+//! `motiongfx` crate, besides `motiongfx_interp`, whose easing and spring
+//! maths the UI's motion uses.
 
 use std::fs;
 use std::path::Path;
@@ -53,7 +54,10 @@ fn no_crate_depends_on_motiongfx() {
             });
         let tangled: Vec<String> = dependencies(&manifest)
             .into_iter()
-            .filter(|dependency| dependency.contains("motiongfx"))
+            .filter(|dependency| {
+                dependency.contains("motiongfx")
+                    && dependency != "motiongfx_interp"
+            })
             .collect();
         assert!(
             tangled.is_empty(),

@@ -4477,6 +4477,7 @@ dependencies = [
  "dpi",
  "hashbrown 0.17.1",
  "kurbo",
+ "motiongfx_interp",
  "notify",
  "peniko",
  "png",

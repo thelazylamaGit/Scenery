@@ -82,6 +82,7 @@ scenery_motiongfx = { version = "0.1.0", path = "crates/scenery_motiongfx" }
 # (github.com/thelazylamaGit/motiongfx, `main`), which adds springs,
 # interruptions, cues and faster sampling to upstream's core.
 motiongfx = { path = "../voxell/motiongfx/crates/motiongfx", default-features = false }
+motiongfx_interp = { path = "../voxell/motiongfx/crates/motiongfx_interp" }
 peniko_motiongfx = { path = "../voxell/motiongfx/crates/peniko_motiongfx", default-features = false }
 
 # zgui, from the fork checkout next to this one

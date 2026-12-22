@@ -9,7 +9,9 @@ dependency on a fork) lives here too, in the crates named for it:
 2D objects on `scenery_2d`, and `canvas::PaintedScene` makes a compiled scene
 a `Movie`; see
 [the authoring architecture](authoring-architecture.md). `scenery_render`'s
-independence test keeps every other crate free of MotionGfx.
+independence test keeps every other crate free of MotionGfx, except for
+`motiongfx_interp`: curve and spring maths with no timeline, which
+`scenery_ui` uses for its motion.
 
 | Crate | Role |
 | --- | --- |

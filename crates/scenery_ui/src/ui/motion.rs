@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use kurbo::Vec2;
+use motiongfx_interp::spring::{MovingSpring, presets};
 
 use super::Ui;
 use crate::node::NodeId;
@@ -25,6 +26,18 @@ const LEFT_AFTER_A_SECOND: f64 = 0.002;
 /// Below this speed, in logical pixels a second, a coast has stopped: it
 /// would move less than a pixel a frame.
 const STOPPED: f64 = 1.0;
+
+/// How much of the speed a coast meets an end with carries it past, as
+/// it springs back: AppKit's rubber band's (zgui's). 3,000 pixels a
+/// second goes about 27 past.
+const THROWN: f64 = 0.31;
+
+/// Within this many logical pixels of where it springs to, and slower
+/// than [`STILL`], an edge is back: under what the device grid shows.
+const BACK: f64 = 0.25;
+
+/// Slower than this, in logical pixels a second, an edge is still.
+const STILL: f64 = 4.0;
 
 /// What a track moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,7 +68,12 @@ pub(super) enum Segment {
         speed: f64,
         seconds: f64,
         end: f64,
+        /// Whether, meeting an end, it runs on past and springs back.
+        thrown: bool,
     },
+    /// Springing to rest on `target`, as an edge pulled or thrown past
+    /// it does: MotionGfx's `SMOOTH`, without a bounce, near AppKit's.
+    Spring { target: f64, spring: MovingSpring },
 }
 
 impl Segment {
@@ -79,18 +97,24 @@ impl Segment {
     }
 
     /// A coast from `value` at `speed` a second, as far as it goes
-    /// before it stops or reaches `low` or `high`; `None` if it wouldn't
-    /// move.
+    /// before it stops or reaches `low` or `high`, and if `thrown` on past
+    /// that and back; `None` if it wouldn't move.
     pub(super) fn coast(
         value: f64,
         speed: f64,
-        low: f64,
-        high: f64,
+        (low, high): (f64, f64),
+        thrown: bool,
     ) -> Option<Self> {
         let rate = -LEFT_AFTER_A_SECOND.ln();
         let bound = if speed > 0.0 { high } else { low };
-        if speed.abs() < STOPPED || (bound - value) * speed <= 0.0 {
+        if speed.abs() < STOPPED {
             return None;
+        }
+        if (bound - value) * speed <= 0.0 {
+            // At the end it goes toward already.
+            return thrown
+                .then(|| Self::spring(value, speed * THROWN, bound))
+                .flatten();
         }
         // Until it is too slow to see: speed · e^(−rate·t) = STOPPED.
         let mut seconds = (speed.abs() / STOPPED).ln() / rate;
@@ -108,7 +132,40 @@ impl Segment {
             speed,
             seconds,
             end,
+            thrown: thrown && end == bound,
         })
+    }
+
+    /// A spring from `value`, moving at `speed` a second, to rest on
+    /// `target`; `None` if it is there and still.
+    pub(super) fn spring(
+        value: f64,
+        speed: f64,
+        target: f64,
+    ) -> Option<Self> {
+        let curve = presets::SMOOTH.prepare().ok()?;
+        let spring = curve
+            .moving(value - target, speed, BACK, STILL)
+            .ok()
+            .filter(|spring| !spring.duration().is_zero())?;
+        Some(Self::Spring { target, spring })
+    }
+
+    /// What follows it when it ends: a coast meeting an end runs on past
+    /// it, springing back.
+    fn then(self) -> Option<Self> {
+        match self {
+            Self::Decay {
+                thrown: true,
+                seconds,
+                end,
+                ..
+            } => {
+                let (_, speed) = self.at(seconds);
+                Self::spring(end, speed * THROWN, end)
+            }
+            _ => None,
+        }
     }
 
     /// Whether it glides to where it ends.
@@ -123,6 +180,11 @@ impl Segment {
                 let rate = -LEFT_AFTER_A_SECOND.ln();
                 let left = (-rate * time).exp();
                 (from + speed * (1.0 - left) / rate, speed * left)
+            }
+            Self::Spring { target, spring } => {
+                let time = Duration::from_secs_f64(time.max(0.0));
+                let state = spring.sample(time);
+                (target + state.offset, state.velocity)
             }
             Self::Glide { from, to, seconds } => {
                 let left = 1.0 - (time / seconds).clamp(0.0, 1.0);
@@ -140,15 +202,18 @@ impl Segment {
         match self {
             Self::Glide { seconds, .. }
             | Self::Decay { seconds, .. } => seconds,
+            Self::Spring { spring, .. } => {
+                spring.duration().as_secs_f64()
+            }
         }
     }
 
     /// Where it ends.
     pub(super) fn end(self) -> f64 {
         match self {
-            Self::Glide { to: end, .. } | Self::Decay { end, .. } => {
-                end
-            }
+            Self::Glide { to: end, .. }
+            | Self::Decay { end, .. }
+            | Self::Spring { target: end, .. } => end,
         }
     }
 }
@@ -242,8 +307,19 @@ impl Ui {
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &mut self.motions.running[i];
-            let start = *track.start.get_or_insert(now);
-            let time = now.saturating_sub(start).as_secs_f64();
+            let mut start = *track.start.get_or_insert(now);
+            let mut time = now.saturating_sub(start).as_secs_f64();
+            // Into what follows each segment that has ended, from when
+            // it ended.
+            while time >= track.segment.seconds()
+                && let Some(next) = track.segment.then()
+            {
+                start +=
+                    Duration::from_secs_f64(track.segment.seconds());
+                time = now.saturating_sub(start).as_secs_f64();
+                track.segment = next;
+                track.start = Some(start);
+            }
             let ended = time >= track.segment.seconds();
             let value = if ended {
                 track.segment.end()
@@ -311,7 +387,8 @@ mod tests {
 
     #[test]
     fn a_coast_slows_and_stops_or_stops_at_an_end() {
-        let free = Segment::coast(0.0, 1_000.0, 0.0, 1e9).unwrap();
+        let free =
+            Segment::coast(0.0, 1_000.0, (0.0, 1e9), false).unwrap();
         let (_, early) = free.at(0.1);
         let (_, late) = free.at(0.5);
         assert!(late < early && early < 1_000.0);
@@ -324,7 +401,7 @@ mod tests {
         assert!((free.at(free.seconds()).0 - far).abs() < 1e-9);
 
         let stopped =
-            Segment::coast(0.0, 1_000.0, 0.0, 50.0).unwrap();
+            Segment::coast(0.0, 1_000.0, (0.0, 50.0), false).unwrap();
         assert_eq!(stopped.end(), 50.0);
         assert!(stopped.seconds() < free.seconds());
         assert!(
@@ -332,10 +409,43 @@ mod tests {
         );
 
         // Going nowhere, or already at the end it goes toward.
-        assert_eq!(Segment::coast(0.0, 0.5, 0.0, 50.0), None);
-        assert_eq!(Segment::coast(0.0, -300.0, 0.0, 50.0), None);
-        let back = Segment::coast(40.0, -300.0, 0.0, 50.0).unwrap();
+        assert_eq!(
+            Segment::coast(0.0, 0.5, (0.0, 50.0), false),
+            None
+        );
+        assert_eq!(
+            Segment::coast(0.0, -300.0, (0.0, 50.0), false),
+            None
+        );
+        let back =
+            Segment::coast(40.0, -300.0, (0.0, 50.0), false).unwrap();
         assert!(back.end() < 40.0 && back.end() >= 0.0);
+    }
+
+    #[test]
+    fn a_coast_thrown_at_an_end_runs_past_and_springs_back() {
+        let coast =
+            Segment::coast(0.0, 3_000.0, (0.0, 50.0), true).unwrap();
+        let spring = coast.then().unwrap();
+        let mut furthest: f64 = 50.0;
+        for step in 0..100 {
+            furthest =
+                furthest.max(spring.at(f64::from(step) * 0.005).0);
+        }
+        // Past by about what AppKit's band takes it, then back.
+        assert!(furthest > 55.0 && furthest < 90.0, "{furthest}");
+        assert_eq!(spring.end(), 50.0);
+        let (back, speed) = spring.at(spring.seconds());
+        assert!((back - 50.0).abs() <= BACK && speed.abs() <= STILL);
+        // Not thrown, it stops at the end.
+        let held =
+            Segment::coast(0.0, 3_000.0, (0.0, 50.0), false).unwrap();
+        assert_eq!(held.then(), None);
+        // At the end already, thrown, it springs at once.
+        assert!(matches!(
+            Segment::coast(50.0, 900.0, (0.0, 50.0), true),
+            Some(Segment::Spring { .. })
+        ));
     }
 
     #[test]

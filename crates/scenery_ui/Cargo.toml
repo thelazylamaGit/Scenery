@@ -26,6 +26,8 @@ cephal = { workspace = true, features = ["block", "flex"] }
 # Interned styles keep their hashes, so the table never rehashes a key.
 hashbrown = { version = "0.17.1", default-features = false }
 kurbo = "0.13"
+# Springs in closed form, shared with timelines: an edge springing back.
+motiongfx_interp = { workspace = true }
 # The system's own news of changed files, for `hot-reload`.
 notify = { version = "9", optional = true }
 peniko = { workspace = true, features = ["std"] }

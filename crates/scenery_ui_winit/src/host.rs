@@ -80,6 +80,8 @@ impl<A: App> Host<A> {
         // The system moves the content on after a touchpad's fingers
         // lift, sending it as scrolls.
         ui.set_coasting(!cfg!(target_os = "macos"));
+        // And there, scrolling past an end stretches it.
+        ui.set_overscroll(cfg!(target_os = "macos"));
         for sheet in &options.sheets {
             ui.add_stylesheet(sheet);
         }

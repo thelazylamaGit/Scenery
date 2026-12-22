@@ -1496,13 +1496,30 @@ and measured on its own:
    axis it started along (zgui's), are left. Measured by callgrind: a
    notch takes 0.16% more (256k to 257k), passing through the gesture's
    bookkeeping; nothing else changed.
-4. *Overscroll*: while a gesture pulls past an end, the content follows
-   by AppKit's rubber band (`d·(1 − 1/(0.55·x/d + 1))`, `d` the visible
-   size), and letting go springs it back, from where it is and moving,
-   with no bounce (MotionGfx's `SMOOTH` spring, near AppKit's return).
-   Momentum reaching an end runs past it by its speed and springs back.
-   Wheel notches never overscroll. On by default where the platform
-   does it (macOS); a setting for the rest.
+4. *Overscroll* (done 2026-12-23): while a gesture pulls past an end,
+   the content follows by AppKit's rubber band (`d·(1 − 1/(0.55·x/d +
+   1))`, `d` the scrollport's size on that axis): the fingers' place is
+   worked back from what is shown, moved, and banded again, so pushing
+   back as far returns exactly where it started and nothing is kept but
+   the offset. A gesture with nothing left to scroll stretches the
+   outermost container that scrolls its way, as a page does. Letting go
+   springs each stretched axis back to its end with no bounce
+   (MotionGfx's `SMOOTH`, from the fork's `SpringCurve::moving`, which
+   starts from where it is and moving, settling within a quarter pixel
+   and under 4 px/s); new fingers grip an edge still going back. A
+   coast meeting an end runs past it, springing from there at 0.31 of
+   its speed (AppKit's, zgui's): 3,000 px/s goes about 27 past. While
+   stretched or going back, layout leaves the offset unclamped;
+   otherwise it clamps as before. Wheel notches and keys never
+   overscroll. Off by default (`Ui::set_overscroll`); the winit host
+   turns it on for macOS, where the system's momentum arrives as a
+   second gesture after the fingers' and stretches the edge the same
+   way. The spring brings `motiongfx_interp` into `scenery_ui`, as step
+   7's easings will: curve maths with no timeline, which the
+   independence test now allows (no other MotionGfx crate). Measured by
+   callgrind: a glide frame takes 0.13% more (254,855 to 255,177),
+   asking whether layout may leave each scrolled container stretched; a
+   notch 0.08% less; idle frames and the rest the same, within 0.07%.
 
 **Left room for:**
 

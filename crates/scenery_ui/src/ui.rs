@@ -129,6 +129,8 @@ pub struct Ui {
     motions: motion::Motions,
     /// Whether letting go of a touchpad's gesture coasts on.
     coasts: bool,
+    /// Whether a touchpad's gesture pulls past the ends.
+    overscrolls: bool,
 }
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
@@ -238,6 +240,7 @@ impl Ui {
             now: Duration::ZERO,
             motions: motion::Motions::default(),
             coasts: true,
+            overscrolls: false,
         }
     }
 
