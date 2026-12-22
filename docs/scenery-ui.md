@@ -1632,9 +1632,10 @@ yet: every CPU frame is drawn whole. Upstream has it in two parts:
    takes 50–150 µs. Its review's two blockers: while the compositor holds
    the back buffer, every present makes a new surface and none is freed
    (reuse any free one, keep the pool to three); and the age overflows
-   after 255 presents (`saturating_add`). Fixed on a fork of its branch,
-   tested on a Mac, and offered to its author as a pull request against
-   that branch.
+   after 255 presents (`saturating_add`). Both fixed (2026-12-23) on the
+   checkout's `iosurface-fixes` branch: #329 squashed onto master under
+   its author, then a commit for each fix; it compiles for macOS and is
+   to be tried on a Mac, then offered on #329 as a branch to take.
 
 Wayland's older buffers (age 2) are drawn as now until a kept frame of
 our own is worth it there.
