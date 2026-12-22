@@ -258,33 +258,45 @@ impl Ui {
 
     /// Scrolls what is in live `id` to `to`, leaving what moves it.
     pub(super) fn set_scroll(&mut self, id: NodeId, to: Vec2) {
-        let shown = to + self.stretch(id);
-        self.show_scrolled(id, shown);
+        let Some(space) = self.scroll_space(id, to != Vec2::ZERO)
+        else {
+            return;
+        };
+        if self.spaces.scrolled(space) != to {
+            self.spaces.scroll(space, to);
+            self.mark(id, Flags::SCROLL);
+        }
     }
 
     /// Shows what is in live `id` past its ends by `stretch`, leaving
     /// what moves it.
     pub(super) fn set_stretch(&mut self, id: NodeId, stretch: Vec2) {
-        let offset = self.scroll_offset(id).unwrap_or_default();
         let at = self.edges.iter().position(|edge| edge.node == id);
         match at {
             Some(i) if stretch == Vec2::ZERO => {
                 self.edges.swap_remove(i);
             }
+            Some(i) if self.edges[i].stretch == stretch => return,
             Some(i) => self.edges[i].stretch = stretch,
-            None if stretch == Vec2::ZERO => {}
+            None if stretch == Vec2::ZERO => return,
             None => self.edges.push(Edge { node: id, stretch }),
         }
-        self.show_scrolled(id, offset + stretch);
+        if self.scroll_space(id, true).is_some() {
+            self.mark(id, Flags::SCROLL);
+        }
     }
 
-    /// Shows what is in live `id` scrolled `to`: its offset and
-    /// stretch together.
-    fn show_scrolled(&mut self, id: NodeId, to: Vec2) {
+    /// The space what is in live `id` is scrolled in, made for it if it
+    /// is `needed`; `None` if it has none and isn't.
+    fn scroll_space(
+        &mut self,
+        id: NodeId,
+        needed: bool,
+    ) -> Option<u32> {
         let place = &mut self.places[id.slot()];
         if !place.scrolls {
-            if to == Vec2::ZERO {
-                return;
+            if !needed {
+                return None;
             }
             // What is in it is placed in a space of its own from the
             // first time, so scrolling costs the same however much that
@@ -294,11 +306,7 @@ impl Ui {
             // What is in it is placed again, in the new space.
             self.mark(id, Flags::TRANSFORM);
         }
-        let space = self.spaces.within(id);
-        if self.spaces.scrolled(space) != to {
-            self.spaces.scroll(space, to);
-            self.mark(id, Flags::SCROLL);
-        }
+        Some(self.spaces.within(id))
     }
 
     /// How far what is in `id` is scrolled, in logical pixels: zero
@@ -309,12 +317,6 @@ impl Ui {
     /// the content past its ends, which only shows.
     #[must_use]
     pub fn scroll_offset(&self, id: NodeId) -> Option<Vec2> {
-        Some(self.shown_offset(id)? - self.stretch(id))
-    }
-
-    /// How far what is in `id` shows scrolled: its offset and stretch
-    /// together. `None` if `id` isn't live.
-    fn shown_offset(&self, id: NodeId) -> Option<Vec2> {
         if !self.contains(id) {
             return None;
         }
@@ -323,6 +325,13 @@ impl Ui {
         } else {
             Vec2::ZERO
         })
+    }
+
+    /// How far what is in `id` shows scrolled: its offset and stretch
+    /// together. `None` if `id` isn't live.
+    #[cfg(test)]
+    fn shown_offset(&self, id: NodeId) -> Option<Vec2> {
+        Some(self.scroll_offset(id)? + self.stretch(id))
     }
 
     /// Scrolls each container `id` is in by as little as shows it all, or
@@ -877,9 +886,7 @@ impl Ui {
                 _ => shown,
             };
             let to = (from + by).clamp(0.0, range);
-            // Not exactly: at the far end of a stretched container, the
-            // offset, what shows less the stretch, is rounded.
-            if (to - from).abs() < 1e-6 {
+            if to == from {
                 continue;
             }
             if glide {
@@ -1020,14 +1027,14 @@ impl Ui {
         // Its content may no longer reach as far, or it was asked to go
         // past it: the offset stays within, and the stretch shows on top.
         let asked = self.spaces.scrolled(space);
-        let stretch = self.stretch(id);
-        let to =
-            clamp(asked - stretch, self.scroll_range(id)) + stretch;
+        let to = clamp(asked, self.scroll_range(id));
         if to != asked {
             self.spaces.scroll(space, to);
         }
+        let stretch = self.stretch(id);
         let before = self.spaces.window(space);
-        let moved = self.spaces.settle(space, outer, clips, scale);
+        let moved =
+            self.spaces.settle(space, outer, clips, scale, stretch);
         if clips_again || (moved && !clips) {
             // Unclipped, it shows, or showed, anywhere.
             for window in [before, window] {
@@ -2220,5 +2227,28 @@ mod tests {
         drag(&mut h, 0.0, ScrollPhase::Started);
         drag(&mut h, -30.0, ScrollPhase::Moved);
         assert!(offset(&h, list).y < 0.0);
+    }
+
+    #[test]
+    fn the_offset_stays_exactly_at_the_end_past_it() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        h.ui_mut().set_coasting(false);
+        // A length whose end, plus a stretch, rounds short taken away.
+        h.ui_mut().set_style(list, |s| s.height(px(136.8)));
+        h.frame();
+        let end = h.ui().scroll_range(list).y;
+        h.ui_mut().scroll_to(list, Vec2::new(0.0, end));
+        h.frame();
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        let mut rounds = false;
+        for _ in 0..40 {
+            drag(&mut h, 37.7, ScrollPhase::Moved);
+            let offset = h.ui().scroll_offset(list).unwrap();
+            assert_eq!(offset, Vec2::new(0.0, end));
+            let stretch = h.ui().stretch(list).y;
+            rounds |= (end + stretch) - stretch != end;
+        }
+        assert!(rounds, "what showed, less the stretch, would round");
     }
 }

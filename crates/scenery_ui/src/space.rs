@@ -133,22 +133,24 @@ impl Spaces {
     }
 
     /// Puts `space`, a node's, in `outer`, scrolled as it was asked to be
-    /// if it `clips`. Returns whether that moves what is in it.
+    /// and `stretch` past its ends, if it `clips`. Returns whether that
+    /// moves what is in it.
+    ///
+    /// The stretch is added only here, so the offset kept is exact.
     pub(crate) fn settle(
         &mut self,
         space: u32,
         outer: u32,
         clips: bool,
         scale: f64,
+        stretch: Vec2,
     ) -> bool {
         let window = self.all[outer as usize].window;
         let state = &mut self.all[space as usize];
         let within = state.within.as_mut().expect("a node's space");
+        let shown = within.scrolled + stretch;
         let shift = if clips {
-            Vec2::new(
-                snap(-within.scrolled.x, scale),
-                snap(-within.scrolled.y, scale),
-            )
+            Vec2::new(snap(-shown.x, scale), snap(-shown.y, scale))
         } else {
             Vec2::ZERO
         };

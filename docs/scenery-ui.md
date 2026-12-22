@@ -1503,9 +1503,14 @@ and measured on its own:
    unwinding the pull first swallowed a flick the other way. The
    stretch is kept
    apart from the offset, as zgui's is: a sparse list of the containers
-   stretched (`scroll::Edge`), each shown at its offset plus its
-   stretch, while layout always clamps the offset and the scrollbar and
-   `Ui::scroll_offset` read it alone. The scrollbar's thumb is squeezed
+   stretched (`scroll::Edge`), while layout always clamps the offset and
+   the scrollbar and `Ui::scroll_offset` read it alone. The space keeps
+   the offset exactly; the stretch is added only where its shift is
+   worked out (`Spaces::settle`). At first the space kept the sum and
+   the offset was read back as the sum less the stretch, which for some
+   lengths rounds to just short of the end: a later scroll then seemed
+   to move the list and threw its edge again, the Mac's jumpy flick
+   (c1831a5 covered it by ignoring moves under 1e-6, since removed). The scrollbar's thumb is squeezed
    against the end pulled past, by the share of the view left empty, as
    macOS's is: worked out from the stretch as the bar is painted, in the
    whole pixels the content moves by, so it needs no state or damage of
