@@ -17,9 +17,10 @@
 //! with them does each frame; painting the scene's objects (the same for
 //! all) is not included.
 //!
-//! Every frame differs from the one before: the scene moves an eighth of a
-//! pixel back and forth. The "wgpu still" column is the wgpu backend
-//! drawing the same frame again, when it needn't prepare any path twice.
+//! Every frame differs from the one before: the scene moves back and
+//! forth, an eighth of a pixel, or a whole pixel down for the scenes that
+//! say they scroll. The "wgpu still" column is the wgpu backend drawing
+//! the same frame again, when it needn't prepare any path twice.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -282,10 +283,11 @@ fn wait(gpu: &Gpu) {
 fn measure(
     gpu: &mut Gpu,
     list: &DisplayList,
+    by: (f64, f64),
     backend: Backend,
 ) -> Cost {
     let mut drawer = Drawer::new(gpu, backend);
-    let moved = moved(list);
+    let moved = moved(list, by);
     let pair = match backend {
         Backend::WgpuStill => [list, list],
         _ => [list, &moved],
@@ -324,9 +326,9 @@ fn measure(
     }
 }
 
-/// `list`, every item of it an eighth of a pixel to the right.
-fn moved(list: &DisplayList) -> DisplayList {
-    let by = Affine::translate((0.125, 0.0));
+/// `list`, every item of it moved `by`.
+fn moved(list: &DisplayList, by: (f64, f64)) -> DisplayList {
+    let by = Affine::translate(by);
     let mut moved = DisplayList::new();
     for mut item in list.items() {
         match &mut item {
@@ -767,8 +769,8 @@ fn font() -> FontData {
 }
 
 /// `count` letters at 16 pixels in lines of 100, each line a run of one
-/// colour.
-fn text(count: usize) -> DisplayList {
+/// colour, drawn `method`'s way.
+fn text(count: usize, method: GlyphMethod) -> DisplayList {
     let font = font();
     let mut list = DisplayList::new();
     for line in 0..count / 100 {
@@ -784,7 +786,7 @@ fn text(count: usize) -> DisplayList {
                 font_size: 16.0,
                 normalized_coords: &[],
                 style: GlyphStyle::Fill,
-                method: GlyphMethod::Vector,
+                method,
             },
             (0..100).map(|letter| {
                 Glyph::new(
@@ -806,48 +808,87 @@ fn main() {
         eprintln!("no GPU adapter; nothing measured");
         return;
     };
+    // How far each scene moves between frames: an eighth of a pixel, or a
+    // whole one down, as scrolling moves.
+    const NUDGE: (f64, f64) = (0.125, 0.0);
+    const SCROLL: (f64, f64) = (0.0, 1.0);
     let scenes = [
-        ("2k bars, curves under and over", bars(2_000)),
-        ("the same, in a plot clip", clipped_bars(2_000)),
-        ("the same, in a turned clip", turned_clip_bars(2_000, 0.0)),
+        ("2k bars, curves under and over", bars(2_000), NUDGE),
+        ("the same, in a plot clip", clipped_bars(2_000), NUDGE),
+        (
+            "the same, in a turned clip",
+            turned_clip_bars(2_000, 0.0),
+            NUDGE,
+        ),
         (
             "the same, turned and rounded",
             turned_clip_bars(2_000, 24.0),
+            NUDGE,
         ),
-        ("10k simple shapes", shapes(10_000)),
+        ("10k simple shapes", shapes(10_000), NUDGE),
         (
             "10k + 101 gradients, instanced",
             gradient_cards(10_000, true),
+            NUDGE,
         ),
         (
             "10k + 101 gradients, by Vello",
             gradient_cards(10_000, false),
+            NUDGE,
         ),
-        ("50k simple shapes", shapes(50_000)),
-        ("1k cards, outer shadows", shadowed_cards(1_000, false)),
-        ("1k cards, inset shadows", shadowed_cards(1_000, true)),
-        ("500 curves, nothing instanced", curves(500)),
-        ("10k letters", text(10_000)),
-        ("50 layers of shapes and dashes", alternating(50)),
-        ("axis strip, open", axis_strip(StripEdge::Open)),
-        ("axis strip, clipped", axis_strip(StripEdge::Clip)),
-        ("axis strip, feathered mask", axis_strip(StripEdge::Mask)),
+        ("50k simple shapes", shapes(50_000), NUDGE),
+        (
+            "1k cards, outer shadows",
+            shadowed_cards(1_000, false),
+            NUDGE,
+        ),
+        (
+            "1k cards, inset shadows",
+            shadowed_cards(1_000, true),
+            NUDGE,
+        ),
+        ("500 curves, nothing instanced", curves(500), NUDGE),
+        ("10k letters", text(10_000, GlyphMethod::Vector), NUDGE),
+        (
+            "10k letters, atlas",
+            text(10_000, GlyphMethod::Atlas),
+            NUDGE,
+        ),
+        (
+            "10k letters, scrolled",
+            text(10_000, GlyphMethod::Vector),
+            SCROLL,
+        ),
+        (
+            "10k letters, atlas, scrolled",
+            text(10_000, GlyphMethod::Atlas),
+            SCROLL,
+        ),
+        ("50 layers of shapes and dashes", alternating(50), NUDGE),
+        ("axis strip, open", axis_strip(StripEdge::Open), NUDGE),
+        ("axis strip, clipped", axis_strip(StripEdge::Clip), NUDGE),
+        (
+            "axis strip, feathered mask",
+            axis_strip(StripEdge::Mask),
+            NUDGE,
+        ),
         (
             "axis strip, gradient overlay",
             axis_strip(StripEdge::Overlay),
+            NUDGE,
         ),
     ];
     let costs: Vec<(&str, [Cost; 5])> = scenes
         .iter()
-        .filter(|(name, _)| {
+        .filter(|(name, ..)| {
             filter
                 .as_ref()
                 .is_none_or(|filter| name.contains(filter.as_str()))
         })
-        .map(|(name, list)| {
+        .map(|(name, list, by)| {
             eprintln!("{name}");
             let costs = Backend::ALL
-                .map(|backend| measure(&mut gpu, list, backend));
+                .map(|backend| measure(&mut gpu, list, *by, backend));
             (*name, costs)
         })
         .collect();
