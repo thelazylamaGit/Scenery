@@ -1497,19 +1497,34 @@ and measured on its own:
 4. *Overscroll* (done 2026-12-23): while a gesture pulls past an end,
    the content follows by AppKit's rubber band (`d·(1 − 1/(0.55·x/d +
    1))`, `d` the scrollport's size on that axis): the fingers' place is
-   worked back from what is shown, moved, and banded again, so pushing
-   back as far returns exactly where it started and nothing is kept but
-   the offset. A gesture with nothing left to scroll stretches the
-   outermost container that scrolls its way, as a page does. Letting go
-   springs each stretched axis back to its end with no bounce
-   (MotionGfx's `SMOOTH`, from the fork's `SpringCurve::moving`, which
-   starts from where it is and moving, settling within a quarter pixel
-   and under 4 px/s); new fingers grip an edge still going back. A
-   coast meeting an end runs past it, springing from there at 0.31 of
-   its speed (AppKit's, zgui's): 3,000 px/s goes about 27 past. While
-   stretched or going back, layout leaves the offset unclamped;
-   otherwise it clamps as before. Wheel notches and keys never
-   overscroll. Off by default (`Ui::set_overscroll`); the winit host
+   worked back from the offset and the stretch, moved, and split again
+   into an offset within the ends and a banded stretch, so pushing
+   back as far returns exactly where it started. The stretch is kept
+   apart from the offset, as zgui's is: a sparse list of the containers
+   stretched (`scroll::Edge`), each shown at its offset plus its
+   stretch, while layout always clamps the offset and the scrollbar and
+   `Ui::scroll_offset` read it alone. A gesture with nothing left to
+   scroll stretches the outermost container that scrolls its way, as a
+   page does. Fingers hold the edges they touch; when they lift, a
+   gesture goes stale or a notch arrives, every edge not already going
+   back springs back to its end with no bounce (MotionGfx's `SMOOTH`,
+   from the fork's `SpringCurve::moving`, which starts from where it is
+   and moving, settling within a quarter pixel and under 4 px/s), so no
+   edge is left stretched. New fingers grip an edge still going back.
+   A coast meeting an end throws the edge past it, springing from there
+   at 0.31 of its speed (AppKit's, zgui's): 3,000 px/s goes about 27
+   past. Wheel notches and keys never overscroll.
+
+   *Fixed 2026-12-23*: at first the stretch was the offset itself, left
+   unclamped while the fingers held it or a spring moved it. On a Mac, a
+   fast flick past an end snapped back instead of springing: after the
+   lift, a scroll the host reported as a movement rather than momentum
+   stopped the spring, nothing restarted it, and the next layout clamped
+   the offset at once. Keeping the stretch apart makes that state
+   impossible: an offset past its end can't exist, and an edge the
+   fingers don't hold always has a spring. Measured by callgrind: a
+   notch 0.02% more (256,529 to 256,593), a glide 0.008%, an idle
+   frame one instruction. Off by default (`Ui::set_overscroll`); the winit host
    turns it on for macOS, where the system's momentum arrives as a
    second gesture after the fingers' and stretches the edge the same
    way. The spring brings `motiongfx_interp` into `scenery_ui`, as step
@@ -1531,7 +1546,8 @@ and measured on its own:
    fingers moved, on their rail, up to an end: there the edge is thrown
    past by its speed and the rest dropped, never passed on to the page
    around it; fingers that let go of a stretched edge drop it all
-   (AppKit's). The monitor and its two dependencies (`block2`,
+   (AppKit's). A movement after the lift is taken as momentum, and
+   momentum with the fingers still down lifts them first (zgui's). The monitor and its two dependencies (`block2`,
    `objc2-app-kit`, the versions already in the lock) are compiled only
    for macOS; clippy checks it for `aarch64-apple-darwin`, and it has yet
    to run on a Mac. Measured by callgrind: no change (a notch 3 instructions more).

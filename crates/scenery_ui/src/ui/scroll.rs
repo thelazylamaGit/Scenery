@@ -101,6 +101,19 @@ impl Gesture {
     }
 }
 
+/// A container whose content shows past its ends, by its `stretch`.
+///
+/// The stretch is kept apart from the scroll offset, which stays within
+/// what the content allows, as zgui's is: the scrollbar and the offset a
+/// program reads describe content that exists, and the stretch is only
+/// shown on top. An edge the fingers don't hold always goes back, so
+/// none is left stretched.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Edge {
+    node: NodeId,
+    stretch: Vec2,
+}
+
 /// How much more one axis of a gesture's first movement must move than
 /// the other for the gesture to keep to it (zgui's).
 const RAIL: f64 = 2.0;
@@ -248,6 +261,29 @@ impl Ui {
 
     /// Scrolls what is in live `id` to `to`, leaving what moves it.
     pub(super) fn set_scroll(&mut self, id: NodeId, to: Vec2) {
+        let shown = to + self.stretch(id);
+        self.show_scrolled(id, shown);
+    }
+
+    /// Shows what is in live `id` past its ends by `stretch`, leaving
+    /// what moves it.
+    pub(super) fn set_stretch(&mut self, id: NodeId, stretch: Vec2) {
+        let offset = self.scroll_offset(id).unwrap_or_default();
+        let at = self.edges.iter().position(|edge| edge.node == id);
+        match at {
+            Some(i) if stretch == Vec2::ZERO => {
+                self.edges.swap_remove(i);
+            }
+            Some(i) => self.edges[i].stretch = stretch,
+            None if stretch == Vec2::ZERO => {}
+            None => self.edges.push(Edge { node: id, stretch }),
+        }
+        self.show_scrolled(id, offset + stretch);
+    }
+
+    /// Shows what is in live `id` scrolled `to`: its offset and
+    /// stretch together.
+    fn show_scrolled(&mut self, id: NodeId, to: Vec2) {
         let place = &mut self.places[id.slot()];
         if !place.scrolls {
             if to == Vec2::ZERO {
@@ -272,9 +308,16 @@ impl Ui {
     /// unless something scrolled it. `None` if `id` isn't live.
     ///
     /// Until the next frame, this is what [`scroll_to`](Self::scroll_to)
-    /// was last asked for.
+    /// was last asked for. It never includes how far a touchpad pulls
+    /// the content past its ends, which only shows.
     #[must_use]
     pub fn scroll_offset(&self, id: NodeId) -> Option<Vec2> {
+        Some(self.shown_offset(id)? - self.stretch(id))
+    }
+
+    /// How far what is in `id` shows scrolled: its offset and stretch
+    /// together. `None` if `id` isn't live.
+    fn shown_offset(&self, id: NodeId) -> Option<Vec2> {
         if !self.contains(id) {
             return None;
         }
@@ -388,22 +431,31 @@ impl Ui {
         }
         match phase {
             ScrollPhase::Discrete => {
+                let gesture = std::mem::take(&mut self.input.gesture);
+                self.end_gesture(gesture, false);
                 self.scroll_chain(from, step, true);
             }
             ScrollPhase::Started => {
+                let gesture = std::mem::take(&mut self.input.gesture);
+                self.end_gesture(gesture, false);
                 self.stop_coasting(from);
-                // What the last held is held again, or was let go.
-                self.input.gesture = Gesture::default();
-                // Fingers grip an edge still springing back.
+                // Fingers grip each edge still going back where it is,
+                // and the innermost is what they move.
                 let mut at_node = Some(from);
                 while let Some(id) = at_node {
                     at_node = self.parent(id);
                     if self.stretch(id) != Vec2::ZERO {
-                        self.input.gesture.latched = Some(id);
-                        break;
+                        for x in [true, false] {
+                            self.motions.stop(id, What::stretch(x));
+                        }
+                        self.input.gesture.latched.get_or_insert(id);
                     }
                 }
                 self.input.gesture.last = Some(at);
+            }
+            ScrollPhase::Moved if self.input.gesture.lifted => {
+                // Lifted, the fingers hold nothing: as the momentum.
+                self.follow_momentum(from, step, at);
             }
             ScrollPhase::Moved => {
                 let step = self.input.gesture.along(step);
@@ -455,19 +507,47 @@ impl Ui {
                     self.end_gesture(gesture, self.coasts);
                 } else {
                     // The system's momentum may follow: the gesture
-                    // stays, for it to move what the fingers did, unless
-                    // they let go of a stretched edge.
-                    if let Some(id) = self
-                        .input
-                        .gesture
-                        .latched
-                        .filter(|&id| self.contains(id))
-                        && self.stretch(id) != Vec2::ZERO
-                    {
-                        self.spring_back(id);
-                        self.input.gesture.spent = true;
-                    }
-                    self.input.gesture.lifted = true;
+                    // stays, for it to move what the fingers did.
+                    self.lift();
+                }
+            }
+        }
+    }
+
+    /// The fingers lift: every edge goes back, and if the one they moved
+    /// was stretched, the momentum that follows is dropped (AppKit's).
+    fn lift(&mut self) {
+        let gesture = &mut self.input.gesture;
+        if gesture.lifted {
+            return;
+        }
+        gesture.lifted = true;
+        if let Some(id) = gesture.latched
+            && self.edges.iter().any(|edge| edge.node == id)
+        {
+            gesture.spent = true;
+        }
+        self.release_edges();
+    }
+
+    /// Springs back each edge that isn't going back already.
+    fn release_edges(&mut self) {
+        let mut i = 0;
+        while i < self.edges.len() {
+            let Edge { node, stretch } = self.edges[i];
+            if !self.contains(node) {
+                self.edges.swap_remove(i);
+                continue;
+            }
+            i += 1;
+            for (x, value) in [(true, stretch.x), (false, stretch.y)]
+            {
+                let what = What::stretch(x);
+                if self.motions.segment(node, what).is_none()
+                    && let Some(segment) =
+                        Segment::spring(value, 0.0, 0.0)
+                {
+                    self.motions.start(node, what, segment, None);
                 }
             }
         }
@@ -482,6 +562,8 @@ impl Ui {
         step: Step,
         at: Duration,
     ) {
+        // Momentum with the fingers down means they lifted unseen.
+        self.lift();
         if self.input.gesture.spent {
             return;
         }
@@ -520,17 +602,13 @@ impl Ui {
             return;
         }
         let speed = self.input.gesture.speed.unwrap_or_default();
-        let shown = self.scroll_offset(id).unwrap_or_default();
-        for (x, past, value, speed) in [
-            (true, past.0, shown.x, speed.x),
-            (false, past.1, shown.y, speed.y),
-        ] {
-            if past
-                && let Some(segment) = Segment::thrown(value, speed)
-            {
+        for (x, past, speed) in
+            [(true, past.0, speed.x), (false, past.1, speed.y)]
+        {
+            if past && let Some(segment) = Segment::thrown(speed) {
                 self.motions.start(
                     id,
-                    What::scroll(x),
+                    What::stretch(x),
                     segment,
                     None,
                 );
@@ -538,24 +616,20 @@ impl Ui {
         }
     }
 
-    /// Lets go of what `gesture` held: an edge pulled past springs back;
-    /// otherwise, if `coast`, it coasts on from the gesture's speed. A
-    /// gesture whose fingers lifted was let go of then.
+    /// Lets go of what `gesture` held, and every edge goes back; if
+    /// `coast`, what the fingers moved coasts on from their speed, unless
+    /// they let go of it stretched or had lifted already.
     fn end_gesture(&mut self, gesture: Gesture, coast: bool) {
-        if gesture.lifted {
-            return;
-        }
-        let Some(id) =
-            gesture.latched.filter(|&id| self.contains(id))
-        else {
-            return;
-        };
-        let stretch = self.stretch(id);
-        if stretch != Vec2::ZERO {
-            self.spring_back(id);
-        } else if coast && let Some(speed) = gesture.speed {
+        if coast
+            && !gesture.lifted
+            && let Some(id) =
+                gesture.latched.filter(|&id| self.contains(id))
+            && self.stretch(id) == Vec2::ZERO
+            && let Some(speed) = gesture.speed
+        {
             self.coast(id, speed);
         }
+        self.release_edges();
     }
 
     /// Moves `id` by the fingers' `by` along `axes`, past an end by
@@ -564,66 +638,44 @@ impl Ui {
     fn pull(&mut self, id: NodeId, by: Vec2, axes: (bool, bool)) {
         let range = self.scroll_range(id);
         let port = self.scrollport(id).size();
-        let shown = self.scroll_offset(id).unwrap_or_default();
-        let mut to = shown;
+        let offset = self.scroll_offset(id).unwrap_or_default();
+        let stretch = self.stretch(id);
+        let (mut to, mut past) = (offset, stretch);
         for (x, moves) in [(true, axes.0), (false, axes.1)] {
             if !moves {
                 continue;
             }
-            let (shown, by, range, extent) = if x {
-                (shown.x, by.x, range.x, port.width)
+            let (offset, stretch, by, range, extent) = if x {
+                (offset.x, stretch.x, by.x, range.x, port.width)
             } else {
-                (shown.y, by.y, range.y, port.height)
+                (offset.y, stretch.y, by.y, range.y, port.height)
             };
-            let inside = shown.clamp(0.0, range);
-            let fingers =
-                inside + unband(shown - inside, extent) + by;
+            let fingers = offset + unband(stretch, extent) + by;
             let end = fingers.clamp(0.0, range);
-            let value = end + band(fingers - end, extent);
-            self.motions.stop(id, What::scroll(x));
-            if x { to.x = value } else { to.y = value }
+            let shown = band(fingers - end, extent);
+            for what in [What::scroll(x), What::stretch(x)] {
+                self.motions.stop(id, what);
+            }
+            if x {
+                (to.x, past.x) = (end, shown);
+            } else {
+                (to.y, past.y) = (end, shown);
+            }
         }
-        if to != shown {
+        if past != stretch {
+            self.set_stretch(id, past);
+        }
+        if to != offset {
             self.set_scroll(id, to);
         }
     }
 
-    /// Springs each axis of `id` pulled past an end back to it.
-    fn spring_back(&mut self, id: NodeId) {
-        let range = self.scroll_range(id);
-        let shown = self.scroll_offset(id).unwrap_or_default();
-        for (x, value, range) in
-            [(true, shown.x, range.x), (false, shown.y, range.y)]
-        {
-            let end = value.clamp(0.0, range);
-            if let Some(segment) = Segment::spring(value, 0.0, end) {
-                self.motions.start(
-                    id,
-                    What::scroll(x),
-                    segment,
-                    None,
-                );
-            }
-        }
-    }
-
-    /// How far what is in `id` is past its ends, as it was laid out.
-    fn stretch(&self, id: NodeId) -> Vec2 {
-        let shown = self.scroll_offset(id).unwrap_or_default();
-        shown - clamp(shown, self.scroll_range(id))
-    }
-
-    /// Whether what is in `id` may be past its ends: held there by the
-    /// fingers, or moving back.
-    fn may_stretch(&self, id: NodeId) -> bool {
-        self.overscrolls
-            && ((self.input.gesture.latched == Some(id)
-                && !self.input.gesture.lifted)
-                || [true, false].into_iter().any(|x| {
-                    self.motions
-                        .segment(id, What::scroll(x))
-                        .is_some_and(|segment| !segment.is_glide())
-                }))
+    /// How far what is in `id` shows past its ends.
+    pub(super) fn stretch(&self, id: NodeId) -> Vec2 {
+        self.edges
+            .iter()
+            .find(|edge| edge.node == id)
+            .map_or(Vec2::ZERO, |edge| edge.stretch)
     }
 
     /// The outermost container `from` is in that a person can scroll the
@@ -680,12 +732,14 @@ impl Ui {
                 })
                 .flatten()
             {
-                self.motions.start(
-                    id,
-                    What::scroll(x),
-                    segment,
-                    None,
-                );
+                // A spring is the edge's, thrown from the end it is at.
+                let what =
+                    if matches!(segment, Segment::Spring { .. }) {
+                        What::stretch(x)
+                    } else {
+                        What::scroll(x)
+                    };
+                self.motions.start(id, what, segment, None);
             }
         }
     }
@@ -895,13 +949,11 @@ impl Ui {
         let scale = self.windows[window].scale;
         let space = self.spaces.within(id);
         // Its content may no longer reach as far, or it was asked to go
-        // past it.
+        // past it: the offset stays within, and the stretch shows on top.
         let asked = self.spaces.scrolled(space);
-        let to = if self.may_stretch(id) {
-            asked
-        } else {
-            clamp(asked, self.scroll_range(id))
-        };
+        let stretch = self.stretch(id);
+        let to =
+            clamp(asked - stretch, self.scroll_range(id)) + stretch;
         if to != asked {
             self.spaces.scroll(space, to);
         }
@@ -1261,8 +1313,10 @@ mod tests {
         (list, rows)
     }
 
+    /// How far what is in `id` shows scrolled, past its ends included;
+    /// the offset itself never goes past them.
     fn offset(h: &Harness, id: NodeId) -> Vec2 {
-        h.ui().scroll_offset(id).unwrap()
+        h.ui().shown_offset(id).unwrap()
     }
 
     /// How far a wheel's notch scrolls in `id`: three of its lines.
@@ -1633,6 +1687,8 @@ mod tests {
         // 50·(1 − 1/(0.55·20/50 + 1)) of the 50 tall list.
         let stretched = offset(&h, list).y;
         assert!((stretched + 9.016).abs() < 0.001, "{stretched}");
+        // Only shown: the offset a program reads stays at the end.
+        assert_eq!(h.ui().scroll_offset(list), Some(Vec2::ZERO));
         drag(&mut h, -20.0, ScrollPhase::Moved);
         assert!(offset(&h, list).y < stretched, "it pulls on");
         // Pushed back as far, it is where it started.
@@ -1821,5 +1877,66 @@ mod tests {
         assert!(offset(&h, list).y > returning, "it goes on back");
         h.settle();
         assert_eq!(offset(&h, list).y, 0.0);
+    }
+
+    #[test]
+    fn a_flick_past_an_end_goes_back_without_a_jump() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        h.ui_mut().set_coasting(false);
+        // Fast, past the top, then the system's momentum, with a stray
+        // movement among it as a host may send.
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        for _ in 0..5 {
+            drag(&mut h, -30.0, ScrollPhase::Moved);
+        }
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        let mut shown = vec![offset(&h, list).y];
+        for phase in [
+            ScrollPhase::Momentum,
+            ScrollPhase::Momentum,
+            ScrollPhase::Moved,
+            ScrollPhase::Momentum,
+        ] {
+            drag(&mut h, -20.0, phase);
+            shown.push(offset(&h, list).y);
+        }
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        for _ in 0..60 {
+            h.wait(Duration::from_millis(16));
+            h.frame();
+            shown.push(offset(&h, list).y);
+        }
+        assert!(shown[0] < -20.0, "{shown:?}");
+        for pair in shown.windows(2) {
+            // Back toward the end, a few pixels a frame at most.
+            assert!(
+                pair[1] >= pair[0] && pair[1] - pair[0] < 8.0,
+                "{shown:?}"
+            );
+        }
+        assert_eq!(offset(&h, list).y, 0.0);
+        assert!(h.ui().edges.is_empty(), "none left stretched");
+    }
+
+    #[test]
+    fn fingers_coming_down_again_hold_the_edge_until_they_lift() {
+        let mut h = Harness::new();
+        let list = stretching_list(&mut h);
+        h.ui_mut().set_coasting(false);
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        drag(&mut h, -40.0, ScrollPhase::Moved);
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        drag(&mut h, 0.0, ScrollPhase::Started);
+        let held = offset(&h, list).y;
+        assert!(held < 0.0);
+        h.wait(Duration::from_secs(1));
+        h.frame();
+        assert_eq!(offset(&h, list).y, held, "held, it doesn't move");
+        assert!(h.ui().next_frame().is_none(), "nor asks for frames");
+        drag(&mut h, 0.0, ScrollPhase::Ended);
+        h.settle();
+        assert_eq!(offset(&h, list).y, 0.0);
+        assert!(h.ui().edges.is_empty());
     }
 }

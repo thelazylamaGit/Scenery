@@ -8,7 +8,6 @@
 
 use std::time::Duration;
 
-use kurbo::Vec2;
 use motiongfx_interp::spring::{MovingSpring, presets};
 
 use super::Ui;
@@ -46,12 +45,21 @@ pub(super) enum What {
     ScrollX,
     /// How far what is in a node is scrolled, down.
     ScrollY,
+    /// How far what is in a node shows past its ends, across.
+    StretchX,
+    /// How far what is in a node shows past its ends, down.
+    StretchY,
 }
 
 impl What {
     /// The scroll offset's axis that moves, along `x` or not.
     pub(super) const fn scroll(x: bool) -> Self {
         if x { Self::ScrollX } else { Self::ScrollY }
+    }
+
+    /// The stretch's axis that moves, along `x` or not.
+    pub(super) const fn stretch(x: bool) -> Self {
+        if x { Self::StretchX } else { Self::StretchY }
     }
 }
 
@@ -68,11 +76,12 @@ pub(super) enum Segment {
         speed: f64,
         seconds: f64,
         end: f64,
-        /// Whether, meeting an end, it runs on past and springs back.
+        /// Whether, meeting an end, it throws the edge on past it.
         thrown: bool,
     },
     /// Springing to rest on `target`, as an edge pulled or thrown past
-    /// it does: MotionGfx's `SMOOTH`, without a bounce, near AppKit's.
+    /// its end does to zero: MotionGfx's `SMOOTH`, without a bounce,
+    /// near AppKit's.
     Spring { target: f64, spring: MovingSpring },
 }
 
@@ -97,8 +106,11 @@ impl Segment {
     }
 
     /// A coast from `value` at `speed` a second, as far as it goes
-    /// before it stops or reaches `low` or `high`, and if `thrown` on past
-    /// that and back; `None` if it wouldn't move.
+    /// before it stops or reaches `low` or `high`, throwing the edge on
+    /// past that if `thrown`; `None` if it wouldn't move.
+    ///
+    /// At the end it goes toward already, it is the edge's throw, if
+    /// `thrown`: a [`Spring`](Self::Spring), which moves the stretch.
     pub(super) fn coast(
         value: f64,
         speed: f64,
@@ -112,9 +124,7 @@ impl Segment {
         }
         if (bound - value) * speed <= 0.0 {
             // At the end it goes toward already.
-            return thrown
-                .then(|| Self::thrown(value, speed))
-                .flatten();
+            return thrown.then(|| Self::thrown(speed)).flatten();
         }
         // Until it is too slow to see: speed · e^(−rate·t) = STOPPED.
         let mut seconds = (speed.abs() / STOPPED).ln() / rate;
@@ -151,24 +161,23 @@ impl Segment {
         Some(Self::Spring { target, spring })
     }
 
-    /// A spring from an end, `value`, reached at `speed` a second: it
+    /// An edge's stretch thrown from its end at `speed` a second: it
     /// runs on past by [`THROWN`] of the speed and comes back.
-    pub(super) fn thrown(value: f64, speed: f64) -> Option<Self> {
-        Self::spring(value, speed * THROWN, value)
+    pub(super) fn thrown(speed: f64) -> Option<Self> {
+        Self::spring(0.0, speed * THROWN, 0.0)
     }
 
-    /// What follows it when it ends: a coast meeting an end runs on past
-    /// it, springing back.
-    fn then(self) -> Option<Self> {
+    /// What it throws the edge into when it ends: a coast that meets an
+    /// end throws the edge on past it.
+    fn throws(self) -> Option<Self> {
         match self {
             Self::Decay {
                 thrown: true,
                 seconds,
-                end,
                 ..
             } => {
                 let (_, speed) = self.at(seconds);
-                Self::thrown(end, speed)
+                Self::thrown(speed)
             }
             _ => None,
         }
@@ -313,20 +322,32 @@ impl Ui {
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &mut self.motions.running[i];
-            let mut start = *track.start.get_or_insert(now);
-            let mut time = now.saturating_sub(start).as_secs_f64();
-            // Into what follows each segment that has ended, from when
-            // it ended.
-            while time >= track.segment.seconds()
-                && let Some(next) = track.segment.then()
-            {
-                start +=
-                    Duration::from_secs_f64(track.segment.seconds());
-                time = now.saturating_sub(start).as_secs_f64();
-                track.segment = next;
-                track.start = Some(start);
-            }
+            let start = *track.start.get_or_insert(now);
+            let time = now.saturating_sub(start).as_secs_f64();
             let ended = time >= track.segment.seconds();
+            if ended
+                && let (What::ScrollX | What::ScrollY, Some(thrown)) =
+                    (track.what, track.segment.throws())
+            {
+                // The edge goes on from when the coast met the end, later
+                // in this walk.
+                let x = track.what == What::ScrollX;
+                let at = start
+                    + Duration::from_secs_f64(
+                        track.segment.seconds(),
+                    );
+                let edge = Track {
+                    node: track.node,
+                    what: What::stretch(x),
+                    segment: thrown,
+                    start: Some(at),
+                };
+                match self.motions.find(edge.node, edge.what) {
+                    Some(j) => self.motions.running[j] = edge,
+                    None => self.motions.running.push(edge),
+                }
+            }
+            let track = &self.motions.running[i];
             let value = if ended {
                 track.segment.end()
             } else {
@@ -346,12 +367,27 @@ impl Ui {
 
     /// Sets `what` of `node` to `value`.
     fn write(&mut self, node: NodeId, what: What, value: f64) {
-        let offset = self.scroll_offset(node).unwrap_or_default();
-        let to = match what {
-            What::ScrollX => Vec2::new(value, offset.y),
-            What::ScrollY => Vec2::new(offset.x, value),
+        let (x, scroll) = match what {
+            What::ScrollX => (true, true),
+            What::ScrollY => (false, true),
+            What::StretchX => (true, false),
+            What::StretchY => (false, false),
         };
-        self.set_scroll(node, to);
+        let mut to = if scroll {
+            self.scroll_offset(node).unwrap_or_default()
+        } else {
+            self.stretch(node)
+        };
+        if x {
+            to.x = value
+        } else {
+            to.y = value
+        }
+        if scroll {
+            self.set_scroll(node, to);
+        } else {
+            self.set_stretch(node, to);
+        }
     }
 }
 
@@ -432,21 +468,22 @@ mod tests {
     fn a_coast_thrown_at_an_end_runs_past_and_springs_back() {
         let coast =
             Segment::coast(0.0, 3_000.0, (0.0, 50.0), true).unwrap();
-        let spring = coast.then().unwrap();
-        let mut furthest: f64 = 50.0;
+        assert_eq!(coast.end(), 50.0);
+        let spring = coast.throws().unwrap();
+        let mut furthest: f64 = 0.0;
         for step in 0..100 {
             furthest =
                 furthest.max(spring.at(f64::from(step) * 0.005).0);
         }
         // Past by about what AppKit's band takes it, then back.
-        assert!(furthest > 55.0 && furthest < 90.0, "{furthest}");
-        assert_eq!(spring.end(), 50.0);
+        assert!(furthest > 5.0 && furthest < 40.0, "{furthest}");
+        assert_eq!(spring.end(), 0.0);
         let (back, speed) = spring.at(spring.seconds());
-        assert!((back - 50.0).abs() <= BACK && speed.abs() <= STILL);
+        assert!(back.abs() <= BACK && speed.abs() <= STILL);
         // Not thrown, it stops at the end.
         let held =
             Segment::coast(0.0, 3_000.0, (0.0, 50.0), false).unwrap();
-        assert_eq!(held.then(), None);
+        assert_eq!(held.throws(), None);
         // At the end already, thrown, it springs at once.
         assert!(matches!(
             Segment::coast(50.0, 900.0, (0.0, 50.0), true),

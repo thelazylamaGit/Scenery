@@ -131,6 +131,8 @@ pub struct Ui {
     coasts: bool,
     /// Whether a touchpad's gesture pulls past the ends.
     overscrolls: bool,
+    /// The containers whose content shows past its ends.
+    edges: Vec<scroll::Edge>,
 }
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
@@ -241,6 +243,7 @@ impl Ui {
             motions: motion::Motions::default(),
             coasts: true,
             overscrolls: false,
+            edges: Vec::new(),
         }
     }
 
