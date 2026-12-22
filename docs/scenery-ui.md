@@ -669,7 +669,7 @@ render again each frame something moves, is what this avoids.
   texture moved or faded without being painted again. Nothing here keeps
   layers yet: a moving node damages where it was and is, and the
   repaint-only path already keeps restyle and layout out of it. When
-  layers come, alongside moving pixels, `will-change: transform` and
+  [layers](#layers-planned-2026-12-23) come, `will-change: transform` and
   `opacity` become how a node asks for one.
 
 Reduced motion (the system's setting) shortens or skips motion; it waits
@@ -1301,10 +1301,13 @@ the texture's contents, clearing only the damage, and clipping what
 `vello_gpu` still draws (icons, paths).
 
 **Moving pixels** (decided 2026-12-23,
-[planned below](#moving-pixels-planned-2026-12-23)): a scroll copies what
-stays in view to its new place in the last frame, and draws only what
-came into view, as zgui does on `wgpu` and browsers do. `vello_cpu` first,
-then `wgpu` with partial redraw, which moving pixels needs there.
+[planned below](#moving-pixels-planned-2026-12-23)): on `vello_cpu`, a
+scroll copies what stays in view to its new place in the last frame and
+draws only what came into view, as zgui does on `wgpu` and browsers did
+before compositing. On macOS it needs softbuffer to keep the last frame,
+which its master does. **[Layers](#layers-planned-2026-12-23)** are how
+`wgpu` scrolls, as browsers do now, and what `will-change` and cheap
+`transform` and `opacity` motion need on both backends.
 
 - [x] A. **[Scrolling](#scrolling-planned-2026-12-22)** (done 2026-12-23): containers that
   scroll, by wheel, keyboard and scrollbar, with offsets applied in the
@@ -1565,64 +1568,122 @@ and measured on its own:
 
 A scroll damages its whole scrollport, so everything in it is painted and
 drawn again, though all but the strip that came into view is already in
-the last frame, a whole number of pixels from where it now goes. zgui
-copies it there on `wgpu` (`zgui-runtime/src/window/scroll/shift.rs`
-decides, `zgui-render-wgpu/src/frame/shift.rs` copies), as browsers do;
-here `vello_cpu` gains most, as drawing is its whole cost. A frame that
-can't be moved is drawn as now, so a refusal costs the saving, never the
-picture.
+the last frame, a whole number of pixels from where it now goes. Copying
+it there is the cheapest frame a scroll can have: one copy of the port, no
+memory kept. zgui does it on `wgpu` (`zgui-runtime/src/window/scroll/shift.rs`
+decides, `zgui-render-wgpu/src/frame/shift.rs` copies), as WebKit and
+Firefox did before compositing. Here it is for `vello_cpu`, where drawing
+is the whole cost; `wgpu` scrolls by [layers](#layers-planned-2026-12-23),
+as browsers now do. A frame that can't be moved is drawn as now, so a
+refusal costs the saving, never the picture.
 
-**The record.** Each frame, `Ui` gives each window either a `Shift`, the
-scrollport in physical pixels and how far it moved in whole ones, or why
-not, as an enum (zgui counts each reason: "not shifted" and "not shifted
-because this list has no background" are different bugs, and the latter
-is the app's; developer tools show it). A shift is given only when:
+**When.** A copy moves every pixel in the port, so it is wrong only where
+a pixel in the port shouldn't move. One case can't be put right after the
+copy, and refuses: what shows behind the content isn't one flat opaque
+colour (the container's own background, or, walking up as zgui's
+`zgui-paint/src/shiftable.rs` does, an ancestor's with nothing painted
+between), as a gradient, an image or translucency stays while the content
+moves. Layers draw that case. The rest is damage drawn after the copy:
 
-1. one container moved this frame (two gliding at once are two moves);
-   its offset is in whole physical pixels already, overscroll included,
-   as the spaces snap it;
-2. it clips, and its padding box has square corners: round ones show
-   what is behind, which stays;
-3. what shows through its port is its own: its background a flat opaque
-   colour, or, walking up as zgui's `zgui-paint/src/shiftable.rs` does,
-   an ancestor's with nothing painted between;
-4. nothing outside it draws in the port: later siblings, an ancestor's
-   outline, the top layer, a shadow reaching in;
-5. the frame's other changes are damage where things are after the move,
-   drawn on top of the copy, as a row hovered under a still pointer is.
-   Damage taken inside the container before it moved (a row removed in
-   the same frame) refuses at first; moved by the shift with it later,
-   as zgui's `RigidMoves` are.
+- something outside the container drawn over the port: its area, and its
+  area moved by the shift, where the copy put its pixels;
+- rounded corners: the four corner squares;
+- two containers moved: a copy each when their ports don't overlap,
+  otherwise the outer one's alone and the inner one drawn;
+- changes inside the container before it moved (a row removed in the
+  same frame): their damage moved by the shift with them; changes after
+  it, where things now are;
+- the strip that came into view, and the container's scrollbars.
 
-The damage the scroll adds is then the strip that came into view and the
-container's scrollbars, drawn again on top. The same record of what moved
-gives scroll events to listeners.
+Each frame, `Ui` gives each window its shifts (the scrollport in
+physical pixels and how far it moved, in whole ones; the spaces snap
+offsets, overscroll included) with the damage they leave, or why it
+refused, as an enum developer tools show. The same record gives scroll
+events to listeners.
 
-**Presenting.** `scenery_present`'s `Frame` gains `shift: Option<Shift>`,
-with `damage` holding the rest. A presenter that keeps no pixels adds the
-port to the damage itself, so falling back is in one place.
+**Presenting.** `scenery_present`'s `Frame` gains `shifts`, with `damage`
+holding the rest. A presenter that keeps no pixels adds the ports to the
+damage itself, so falling back is in one place. `vello_cpu` copies rows
+in place (`copy_within`, from the end the move goes toward), then draws
+the damage as now, where softbuffer's buffer holds the last frame
+(age 1).
 
-- `vello_cpu`, where softbuffer's buffer is the last frame (age 1:
-  Windows, X11, the web): rows copied in place with `copy_within`, from
-  the end the move goes toward, then the damage drawn as now. Wayland's
-  older buffers are drawn as now at first. macOS's buffers are never
-  kept (age 0); a frame of our own kept there costs a frame's copy each
-  present, measured against drawing the port before it's chosen.
-- `wgpu`, after partial redraw (above): the kept target loaded rather
-  than cleared, the port copied through a scratch texture (a copy may
-  not overlap itself; zgui's), and the damage drawn scissored, with
-  `vello_gpu`'s paths clipped to it.
+**softbuffer on macOS.** Its released backend (0.4.8) makes a new buffer
+each frame and reports age 0, so on macOS partial redraw does nothing
+yet: every CPU frame is drawn whole. Upstream has it in two parts:
+
+1. On master, unreleased (0.5): one buffer kept across frames
+   ([#343](https://github.com/rust-windowing/softbuffer/pull/343)), age 1
+   after a present, so partial redraw and moving pixels work there as on
+   Windows and X11. QuartzCore still copies the whole buffer on each
+   present (1.3–4.2 ms in #329's benchmark), a cost per frame whatever
+   changed. 0.5 also gives rows a stride, which the presenter handles
+   (`vello_cpu` gained stride in linebender/vello#1597).
+2. A draft, [#329](https://github.com/rust-windowing/softbuffer/pull/329)
+   (madsmtm): the buffers are IOSurfaces the compositor reads directly,
+   in a pool each with its own age, as the Wayland backend's are; present
+   takes 50–150 µs. Its review's two blockers: while the compositor holds
+   the back buffer, every present makes a new surface and none is freed
+   (reuse any free one, keep the pool to three); and the age overflows
+   after 255 presents (`saturating_add`). Fixed on a fork of its branch,
+   tested on a Mac, and offered to its author as a pull request against
+   that branch.
+
+Wayland's older buffers (age 2) are drawn as now until a kept frame of
+our own is worth it there.
 
 **Tests and measurement.** Moved frames are compared with whole ones
 pixel for pixel over random scrolls and changes, as culling's test does,
-and each refusal has a test. Callgrind counts the record's cost on the
-`ui` harness; release timings of the to-do list scrolling, at 1080p and
-4K on `vello_cpu`, show the saving.
+and the refusal has a test. Callgrind counts the record's cost on the
+`ui` harness; release timings of the to-do list scrolling at 1080p and
+4K on `vello_cpu`, on Windows and on a Mac, show the saving.
 
-**Order and size.** The record and its refusals (400–600 lines with
-tests); `vello_cpu`'s copy (150–250) and the pixel test (150–250),
-measured; macOS's kept frame; then `wgpu`'s partial redraw and copy
-(about 200–300 for the copy, after partial redraw).
+**Order and size.** softbuffer master in `scenery_present` (100–200
+lines); the record and its damage (400–600 with tests); `vello_cpu`'s
+copy (150–250) and the pixel test (150–250), measured; then #329's
+fixes (50–100, in the fork).
+
+#### Layers (planned 2026-12-23)
+
+Browsers no longer copy a scrolled frame. Chrome rasterises a scroller's
+content into tiles reaching past what shows, and a scroll moves the tiles
+when the frame is put together; only tiles coming into view are drawn.
+WebRender caches content tiles the same way. As the content is never
+mixed into the frame until then, what moving pixels refuses works:
+translucent backgrounds, what is drawn over it, transforms. The same
+textures are what `will-change`, `transform` and `opacity` motion move or
+fade without painting again, and what a second thread could present.
+
+**What.** A layer is a node's content drawn into a texture of its own,
+then composed into the frame with its offset, transform and opacity.
+Content is drawn into tiles (256 px, Chrome's size) as far past the view
+as a scroll reaches before more are drawn, kept while their content is
+unchanged; damage inside the layer draws again the tiles it touches.
+A node gets one when:
+
+- it scrolls, on `wgpu`, and its content reaches past the view;
+- it has `will-change: transform` or `opacity`, on either backend;
+- later, as browsers find, when it is animated so; never by guessing on
+  the CPU, where each layer costs a composite each frame.
+
+**Composing.** On `wgpu` composing textures is almost free, so scrolling
+there is a layer's offset and new tiles, not partial redraw; partial
+redraw stays optional, for power, measured. On `vello_cpu` a layer costs a
+pass over its area each frame (a blend if see-through) and its tiles'
+memory, so scrolling there stays moving pixels where it may, and a layer
+where it refuses. The frame's display list gains a layer item: a texture,
+its place and its opacity, which each backend draws its own way.
+
+**Left room for.** A thread presenting layers' transforms, opacity and
+scroll offsets from copies of their tracks (above); `position: fixed` and
+`sticky` as layers kept still or held at an edge as their container
+scrolls.
+
+**Order and size.** After moving pixels and transitions (step 7), which
+give it its motion: the layer item in `scenery_render` and its drawing on
+`wgpu` and `vello_cpu` (500–800 lines); tiles and their damage (400–700);
+scrollers and `will-change` choosing them (200–400); each measured
+against whole frames, pixel for pixel in tests.
 
 ### Measurement
 
