@@ -306,8 +306,9 @@ impl PreparedText {
 }
 
 /// Shared by an application's renderer. Embedded fonts make default output
-/// reproducible; system font discovery is deliberately disabled. Register more
-/// font files through `register_font`. No windowing or rendering dependency.
+/// reproducible; the system's are used only with the `system-fonts`
+/// feature. Register more font files through `register_font`. No windowing or
+/// rendering dependency.
 pub struct FontSystem {
     fonts: FontContext,
     layouts: LayoutContext<()>,

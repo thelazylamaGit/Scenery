@@ -26,7 +26,7 @@ A window can be resized to nothing unless it is given a least size, as with
 The [`todo`](examples/todo/app.rs) example is a small application:
 
 ```sh
-cargo run -p scenery_ui_winit --example todo --features hot-reload
+cargo run -p scenery_ui_winit --example todo --features hot-reload,system-fonts
 ```
 
 `Window::run_app` takes an `App` instead, for one that has time pass
@@ -42,4 +42,9 @@ With the `a11y` feature, on by default, screen readers and other assistive
 technology are told what is in the window and can use it, through
 AccessKit. It costs nothing at run time until one asks.
 
-Not yet: several windows, text from input methods, and files dragged in.
+With `text-input` and `clipboard`, both on by default, there are fields to
+type into, by keys or input methods, and text can be selected, copied and
+pasted. `system-fonts` draws letters the bundled fonts lack, such as Chinese,
+with the system's.
+
+Not yet: several windows, and files dragged in.

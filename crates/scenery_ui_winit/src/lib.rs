@@ -25,8 +25,13 @@
 //!
 //! The host draws a frame only when something changed, or while the app
 //! asks for one after another. It opens one window. Pointers, keys and
-//! focus reach the nodes; text from input methods and dragged files don't
-//! yet.
+//! focus reach the nodes; dragged files don't yet.
+//!
+//! With the `text-input` feature, on by default, there are fields to type
+//! into, by input methods too, and text can be selected. With the
+//! `clipboard` feature, also on by default, it can be copied and pasted.
+//! With the `system-fonts` feature, letters the bundled fonts lack, such as
+//! Chinese, are drawn with the system's.
 //!
 //! With the `a11y` feature, on by default, screen readers and other
 //! assistive technology are told what is in the window, and can use it.
@@ -44,6 +49,8 @@ mod host;
 #[cfg(target_os = "macos")]
 mod macos;
 mod screen;
+#[cfg(feature = "text-input")]
+mod typing;
 
 use kurbo::Size;
 use scenery_ui::IntoNode;

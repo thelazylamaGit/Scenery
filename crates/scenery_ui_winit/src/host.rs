@@ -43,6 +43,10 @@ pub(crate) struct Host<A> {
     /// Before the window, as it must be let go of first.
     #[cfg(feature = "a11y")]
     access: crate::access::Access,
+    #[cfg(feature = "text-input")]
+    input_method: crate::typing::InputMethod,
+    #[cfg(feature = "clipboard")]
+    clipboard: crate::typing::Clipboard,
     window: WindowState,
     presenter: Presenter,
     /// Turns winit's events into the ones nodes take.
@@ -91,6 +95,10 @@ impl<A: App> Host<A> {
             options,
             #[cfg(feature = "a11y")]
             access: crate::access::Access::default(),
+            #[cfg(feature = "text-input")]
+            input_method: crate::typing::InputMethod::default(),
+            #[cfg(feature = "clipboard")]
+            clipboard: crate::typing::Clipboard::default(),
             window: WindowState::Suspended(None),
             presenter,
             events: WindowEventReducer::default(),
@@ -231,6 +239,12 @@ impl<A: App> Host<A> {
         self.screen.frame(&mut self.app, Instant::now());
         #[cfg(feature = "a11y")]
         self.access.tell(&mut self.screen.ui, self.screen.window);
+        #[cfg(feature = "text-input")]
+        self.input_method.follow(
+            window,
+            &self.screen.ui,
+            self.screen.window,
+        );
         let (app, screen) = (&mut self.app, &self.screen);
         let frame = Frame {
             width,
@@ -316,6 +330,14 @@ impl<A: App> Host<A> {
             self.focus(*focused);
             return;
         }
+        #[cfg(feature = "text-input")]
+        if let WindowEvent::Ime(event) = event {
+            if let Some(text) = crate::typing::text_event(event) {
+                let Screen { ui, window, .. } = &mut self.screen;
+                ui.input(*window, &Input::Text(text));
+            }
+            return;
+        }
         let input =
             match self.events.reduce(window.scale_factor(), event) {
                 // ui-events drops the phase; it is read from winit's.
@@ -346,6 +368,8 @@ impl<A: App> Host<A> {
                 None => return,
             };
         self.screen.ui.input(self.screen.window, &input);
+        #[cfg(feature = "clipboard")]
+        self.clipboard.serve(&mut self.screen.ui);
         self.show_cursor();
     }
 

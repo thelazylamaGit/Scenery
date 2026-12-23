@@ -8,7 +8,7 @@ publish = false
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 scenery_render = { workspace = true }
-scenery_ui = { workspace = true }
+scenery_ui = { workspace = true, features = ["reactive", "text-input"] }
 
 [dev-dependencies]
 gungraun = "=0.20.1"

@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["wgpu", "a11y"]
+default = ["wgpu", "a11y", "text-input", "clipboard"]
 # The backends frames are drawn with, each a `Backend` of the same name; at
 # least one is needed (see scenery_present).
 wgpu = ["scenery_present/wgpu"]
@@ -17,17 +17,25 @@ vello_cpu_multithreading = ["scenery_present/vello_cpu_multithreading"]
 # Tells screen readers and other assistive technology what is in the
 # window, through the platform's own interface for them.
 a11y = ["dep:accesskit_winit"]
+# Fields to type into, by keys and input methods, and text to select.
+text-input = ["scenery_ui/text-input"]
+# Copying, cutting and pasting text, by the system's clipboard.
+clipboard = ["text-input", "dep:arboard"]
+# The system's fonts, for letters the bundled ones lack: for text a person
+# types in any language. Building it on Linux needs fontconfig's headers.
+system-fonts = ["scenery_ui/system-fonts"]
 # For development: a window's CSS files are read again as they change.
 hot-reload = ["scenery_ui/hot-reload"]
 
 [dependencies]
 scenery_present = { workspace = true }
 scenery_render = { workspace = true }
-scenery_ui = { workspace = true }
+scenery_ui = { workspace = true, features = ["reactive"] }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 winit = { workspace = true }
 accesskit_winit = { workspace = true, optional = true }
+arboard = { workspace = true, optional = true }
 # Turns winit's events into the ones scenery_ui takes.
 ui-events-winit = { workspace = true }
 
@@ -35,6 +43,18 @@ ui-events-winit = { workspace = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent", "block2", "objc2-core-foundation"] }
+
+# Where the compositor lets it, without going through X11.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+arboard = { workspace = true, optional = true, features = ["wayland-data-control"] }
+
+[[example]]
+name = "todo"
+required-features = ["text-input"]
+
+[[test]]
+name = "todo"
+required-features = ["text-input"]
 
 [lints]
 workspace = true

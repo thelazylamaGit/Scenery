@@ -15,6 +15,8 @@ reactive = [
 ]
 # Fields to type into.
 text-input = ["dep:unicode-segmentation"]
+# The system's fonts, for letters the bundled ones lack; see scenery_text.
+system-fonts = ["scenery_text/system-fonts"]
 # For development: programs can read their CSS files again as they change,
 # with `Ui::hot_reload`. They then hold the parser and the files' paths.
 hot-reload = ["dep:notify", "scenery_ui_style/hot-reload"]
