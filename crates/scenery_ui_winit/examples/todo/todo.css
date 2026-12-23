@@ -9,6 +9,8 @@
   --primary: #48dec2;
   --primary-foreground: #0d1f1b;
   --danger: #ff7a85;
+  /* How long what the pointer does takes to show. */
+  --quick: 120ms;
 
   display: flex;
   flex-direction: column;
@@ -56,6 +58,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--card);
+  transition: border-color var(--quick);
 }
 
 .field:focus-visible {
@@ -90,6 +93,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--card);
+  transition: background var(--quick);
 }
 
 .row:hover {
@@ -102,6 +106,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  transition: color var(--quick);
 }
 
 .row.done .title {
@@ -124,6 +129,8 @@
   border-radius: 7px;
   white-space: nowrap;
   cursor: pointer;
+  transition: background var(--quick), color var(--quick),
+    opacity var(--quick);
 }
 
 .button:focus-visible,
@@ -165,6 +172,7 @@
   border: 1px solid var(--muted);
   border-radius: 10px;
   cursor: pointer;
+  transition: background var(--quick), border-color var(--quick);
 }
 
 .row.done .tick {
@@ -191,4 +199,11 @@
 .row:hover .button.delete,
 .button.delete:focus-visible {
   opacity: 1;
+}
+
+/* What changes, changes at once. */
+@media (prefers-reduced-motion: reduce) {
+  .app {
+    --quick: 0ms;
+  }
 }

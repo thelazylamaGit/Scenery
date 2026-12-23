@@ -1,5 +1,7 @@
 //! The to-do example, used without a window.
 
+use std::time::Duration;
+
 use kurbo::Size;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::CursorIcon;
@@ -177,6 +179,48 @@ fn buttons_show_a_hand_and_answer_the_keyboard() {
     todo.harness.key(Key::Named(NamedKey::Enter));
     todo.harness.frame();
     assert_eq!(todo.titles().last(), Some(&"Call home"));
+    todo.harness.settle();
+    assert!(todo.ui().next_frame().is_none());
+}
+
+#[test]
+fn hovering_fades_unless_less_motion_is_asked_for() {
+    let mut todo = Todo::new();
+    let row = todo.rows().next().unwrap();
+    let delete = todo.ui().children(row).last().unwrap();
+    let tab = todo.ui().parent(todo.labelled("Done")[0]).unwrap();
+    let on = todo.harness.rect(row).center();
+    let opacity =
+        |todo: &Todo| todo.ui().style(delete).unwrap().opacity;
+    let background =
+        |todo: &Todo, id| todo.ui().style(id).unwrap().background;
+    let rest = background(&todo, row);
+
+    todo.harness.move_to(on);
+    todo.harness.frame();
+    assert_eq!((opacity(&todo), background(&todo, row)), (0.0, rest));
+    todo.harness.wait(Duration::from_millis(60));
+    let half = background(&todo, row);
+    assert!(0.0 < opacity(&todo) && opacity(&todo) < 1.0);
+    todo.harness.settle();
+    assert_eq!(opacity(&todo), 1.0);
+    let hovered = background(&todo, row);
+    assert!(rest != half && half != hovered);
+
+    // From no background to one, too.
+    assert_eq!(background(&todo, tab), None);
+    todo.harness.move_to(todo.harness.rect(tab).center());
+    todo.harness.frame();
+    todo.harness.wait(Duration::from_millis(60));
+    let alpha = background(&todo, tab).unwrap().components[3];
+    assert!(0.0 < alpha && alpha < 1.0, "{alpha}");
+    todo.harness.settle();
+
+    todo.harness.ui_mut().set_reduced_motion(true);
+    todo.harness.move_to(on);
+    todo.harness.frame();
+    assert_eq!(opacity(&todo), 1.0);
+    assert_eq!(background(&todo, row), hovered);
     assert!(todo.ui().next_frame().is_none());
 }
 
