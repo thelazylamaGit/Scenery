@@ -1222,10 +1222,18 @@ is measured (below) before the next.
 - [x] 6. **Accessibility** (500–800; done 2026-12-22, about 1,900 with
   tests; [below](#accessibility-as-built)): roles, labels, actions, the
   projection, `accesskit_winit` in the winit host.
-- [ ] 7. **Transitions** (600–900): [`transition`, `@starting-style` and
-  `allow-discrete`](#transitions-in-css) in the three tiers, timers, frames
-  requested only while animating. Before the top layer, as a closing
-  animation decides when a popover leaves it.
+- [ ] 7. **Transitions**, in two parts. The rest of motion (7c to 7i) is
+  [E, alongside](#motion-planned-2026-12-23); the editor needs only these.
+  - [ ] 7a. **CSS transitions** (600–900): [`transition`](#transitions-in-css)
+    and its longhands; the CSS easings (`cubic-bezier()`, `steps()`,
+    `linear()`) added to `motiongfx_interp`; blending by each property's
+    type from the property table; reversing when interrupted, as CSS
+    says; delays; on the tracks, along the cheapest path. Reduced motion
+    read from the system. The editor's widgets transition colours,
+    opacity and a width.
+  - [ ] 7b. **Appearing and leaving in CSS** (300–500): `@starting-style`,
+    `allow-discrete` for `display`, and `overlay`. Before the top layer,
+    as a closing animation decides when a popover leaves it.
 - [ ] 8. **The top layer** (800–1,200): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
   dismissal, focus given back and kept in; the overlay root goes.
@@ -1348,6 +1356,10 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   of the others for picking a node and showing its box, style and damage;
   its tree panel wants A and C. The earlier it comes, the more it helps
   with the rest. `zgui-devtools` is 4,800 lines.
+- [ ] E. **[Motion](#motion-planned-2026-12-23)** beyond transitions
+  (7c to 7i, 4,600–7,400 with layers): transforms, the Rust motion API,
+  springs in CSS, keyframes, leaving the tree, layout animations and view
+  transitions. After step 7, and layers within it after transforms.
 
 A comes first of these, as two of the others need it.
 
@@ -1817,11 +1829,88 @@ scroll offsets from copies of their tracks (above); `position: fixed` and
 `sticky` as layers kept still or held at an edge as their container
 scrolls.
 
-**Order and size.** After moving pixels and transitions (step 7), which
-give it its motion: the layer item in `scenery_render` and its drawing on
-`wgpu` and `vello_cpu` (500–800 lines); tiles and their damage (400–700);
+**Order and size.** After moving pixels, transitions (step 7) and
+transforms ([7c](#motion-planned-2026-12-23)), which give it its motion:
+the layer item in `scenery_render` and its drawing on `wgpu` and
+`vello_cpu` (500–800 lines); tiles and their damage (400–700);
 scrollers and `will-change` choosing them (200–400); each measured
 against whole frames, pixel for pixel in tests.
+
+#### Motion (planned 2026-12-23)
+
+Animation is meant to be one of the framework's strengths, so motion goes
+beyond CSS transitions. Every part adds tracks to the [store the
+foundation keeps](#the-foundation-agreed-2026-12-22), not a second path,
+and takes the cheapest path for what it writes. Where the ideas come from:
+
+- the web, for what can be declared;
+- Framer Motion and Svelte, for how it is used, leaving and layout
+  animations above all;
+- SwiftUI and Core Animation, for springs and speed kept through
+  interruptions;
+- zgui, for the three paths and keyframes;
+- Rune, for motion values.
+
+The editor needs only step 7 (7a and 7b). The rest follows it, in this
+order, as each needs the one before:
+
+- [ ] 7c. **Transforms** (500–800): `transform`, `translate`, `scale`,
+  `rotate` and `transform-origin` as properties, which step 4 left out;
+  hit testing and clipping through them. Their transitions only move what
+  is drawn, as zgui's placement path does. Most motion that looks good is
+  transforms.
+- [ ] 7d. **The Rust motion API** (400–700), in the spirit of Framer
+  Motion's `animate` and motion values and Svelte's `tweened` and `spring`
+  stores:
+  - animating a node's property from code, to a value, with a tween or a
+    spring;
+  - motion values bound to properties, keeping their speed through
+    interruptions, with a gesture handing over its speed when let go;
+  - waiting for one to finish.
+
+  The same tracks as CSS.
+- [ ] 7e. **Springs in CSS** (100–200). `linear()` can sample a spring,
+  as the web does, but forgets its speed when interrupted; a spring easing
+  keeps it. CSS has none, so this would be Scenery's own extension. Open:
+  whether that breaks following CSS, or springs stay in the Rust API.
+- [ ] 7f. **Keyframes** (500–800): `@keyframes` and `animation-*`, as zgui
+  has them.
+- [ ] [**Layers**](#layers-planned-2026-12-23) (1,100–1,900):
+  `will-change`, and `transform` and `opacity` motion moving or fading a
+  texture rather than painting again, on both backends. After 7c, which
+  gives them what to move.
+- [ ] 7g. **Leaving the tree** (400–600), as Framer Motion's
+  `AnimatePresence` and Svelte's `out:` do. CSS animates only to
+  `display: none`, never a node removed. A node `show` or `each` removes
+  stays, inert, until its exit animation ends; the to-do list's deleted
+  rows animate out.
+- [ ] 7h. **Layout animations** (800–1,200), as Framer Motion's `layout`
+  and `layoutId` do, by FLIP:
+  - after layout, a marked node's old and new boxes are compared;
+  - the difference becomes a transform track, so a move costs one layout
+    and then frames that only move what is drawn;
+  - children's scale and corner radii are corrected, as Framer Motion
+    does, so text doesn't stretch.
+
+  The to-do list's rows slide when filtered or reordered.
+- [ ] 7i. **View transitions within a page** (800–1,200):
+  - `startViewTransition` and `view-transition-name`;
+  - the old view captured as layers, the new one live;
+  - each named pair moved and resized by 7h's FLIP and cross-faded;
+  - the `::view-transition-*` pseudo-elements, styled with 7f's keyframes.
+
+  Needs layers, 7f and 7h, so it comes last.
+
+Later: scroll-driven animations (`animation-timeline: scroll()`), and a
+thread presenting layers' motion while the main thread is busy, which
+layers leave room for.
+
+Each part is measured, with budgets in the benchmarks:
+
+- a colour transition among 1,000 nodes (step 7);
+- a frame that only moves what is drawn (7c);
+- a FLIP move of 100 rows (7h);
+- a view transition's frame (7i).
 
 #### Text input (planned 2026-12-23)
 
