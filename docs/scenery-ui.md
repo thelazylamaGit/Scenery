@@ -1236,6 +1236,19 @@ is measured (below) before the next.
 - [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
   controls rebuilt; the editor's clock (direction, speed, shuttle, tempo)
   moved into the player.
+- [ ] Before 12: **the system colour scheme** (100–200): a
+  `prefers-color-scheme` media query beside the width queries, kept up
+  to date by winit's `ThemeChanged` in the winit host, so the player
+  can follow the desktop as the editor's `ColorScheme::System` does.
+  Nothing in `scenery_ui` or the host reads the system theme yet. It
+  needs none of steps 7 to 11, so it can be built at any time.
+- [ ] Before 12: **frames while Windows moves or sizes a window.** The
+  zgui fork keeps a timer running through Windows' modal move and size
+  loops, so playback doesn't freeze while the window is dragged. The
+  winit host has no such timer. First check whether winit 0.30 already
+  delivers redraws inside those loops, and build one only if it doesn't.
+  A held caption button may still pause drawing, as it does in the
+  editor.
 - [ ] 12. **Editor parity** (2,000–3,000): the list above, behind the
   player's `editor` feature; the editor's timeline logic (viewport,
   ruler spacing, timecode) moved over; its interaction tests ported.
