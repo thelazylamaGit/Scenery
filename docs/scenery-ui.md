@@ -1307,8 +1307,9 @@ the texture's contents, clearing only the damage, and clipping what
 [planned below](#moving-pixels-planned-2026-12-23)): on `vello_cpu`, a
 scroll copies what stays in view to its new place in the last frame and
 draws only what came into view, as zgui does on `wgpu` and browsers did
-before compositing. On macOS it needs softbuffer to keep the last frame,
-which its master does. **[Layers](#layers-planned-2026-12-23)** are how
+before compositing. A buffer older than the last frame, as zero-copy
+presenting gives (macOS's IOSurfaces, Wayland), is brought up to date by
+the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)** are how
 `wgpu` scrolls, as browsers do now, and what `will-change` and cheap
 `transform` and `opacity` motion need on both backends.
 
@@ -1673,15 +1674,28 @@ events to listeners.
 holding the rest. A presenter that keeps no pixels adds the ports to the
 damage itself, so falling back is in one place. `vello_cpu` copies rows
 in place (`copy_within`, from the end the move goes toward), then draws
-the damage as now, where softbuffer's buffer holds the last frame
-(age 1).
+the damage as now.
+
+**Older buffers.** Presenting without a copy can't give back the frame
+just presented, which is on screen, so its buffers are 2 or more frames
+old: macOS's IOSurfaces (2 when the compositor keeps up, from the
+softbuffer change below) and Wayland's. Windows and X11 copy on present
+and give the last frame (age 1). `vello_cpu` already keeps the last few
+frames' damage to bring an older buffer up to date (`scenery_present`'s
+`cpu.rs`); each frame's shifts are kept with it. For a buffer `n` frames
+old the shifts since are added, the port copied once by their sum, and
+each frame's strip and damage drawn, moved by the shifts after it. That
+holds while the same containers moved in each frame; when they differ,
+the ports are drawn as a refusal. Keeping a copy of the last frame
+ourselves, a frame's memory and a copy each present, is the fallback if
+adding shifts proves messier than measured.
 
 **softbuffer on macOS.** Its released backend (0.4.8) makes a new buffer
 each frame and reports age 0, so on macOS partial redraw does nothing
-yet: every CPU frame is drawn whole. Upstream has it in two parts:
+there: every CPU frame is drawn whole. Upstream has it in two parts:
 
 1. On master, unreleased (0.5), which `scenery_present` uses from a
-   checkout beside Scenery's (done 2026-12-23; to be tried on a Mac): one
+   checkout beside Scenery's (done 2026-12-23, tried on a Mac): one
    buffer kept across frames
    ([#343](https://github.com/rust-windowing/softbuffer/pull/343)), age 1
    after a present, so partial redraw and moving pixels work there as on
@@ -1696,24 +1710,42 @@ yet: every CPU frame is drawn whole. Upstream has it in two parts:
 2. A draft, [#329](https://github.com/rust-windowing/softbuffer/pull/329)
    (madsmtm): the buffers are IOSurfaces the compositor reads directly,
    in a pool each with its own age, as the Wayland backend's are; present
-   takes 50–150 µs. Its review's two blockers: while the compositor holds
-   the back buffer, every present makes a new surface and none is freed
-   (reuse any free one, keep the pool to three); and the age overflows
-   after 255 presents (`saturating_add`). Both fixed (2026-12-23) on the
-   checkout's `iosurface-fixes` branch: #329 squashed onto master under
-   its author, then a commit for each fix; it compiles for macOS and is
-   to be tried on a Mac, then offered on #329 as a branch to take.
+   takes 50–150 µs. Its review found two blockers, both fixed on the
+   fork (2026-12-23) and tried on an M4 Mac (macOS 26.3):
 
-   Tried on a Mac (2026-12-23, M4): in the to-do app every frame matched
-   a whole one pixel for pixel. Ages are 3 usually and 2 to 5 while
-   scrolling fast, so with only the last frame's changes kept nearly
-   every frame was drawn whole; keeping four brings a hovered row's
-   median from 3.9 ms to 1.0 at 840×1120 (release, one thread), and a
-   ticked one's from 3.9 to 1.2. Scrolling gains little, as most of the
-   window changes.
+   - *A surface a frame, never freed*: `next_buffer` checked only the
+     back buffer, and while a window is minimized, hidden or on another
+     Space the compositor keeps an older one, which became the back
+     buffer again after each present: 2,650 surfaces and 9.9 GB in a
+     minute, minimized at 60 Hz, with 2 in use. Now any free buffer is
+     drawn into, never the front one, at most 5.
+   - *The age overflowing* after 255 presents, panicking in debug builds:
+     it saturates.
 
-Wayland's older buffers (age 2) are drawn as now until a kept frame of
-our own is worth it there.
+   A third commit draws into the free buffer presented most recently
+   rather than the oldest, answering #329's question whether double
+   buffering makes sense: two buffers when the compositor keeps up, ages
+   of 2 rather than 3, spares freed after 60 unused presents. It trusts
+   `is_in_use()`, which #329 calls a weak signal, for the buffer before
+   the front one; it was as bounded and pixel-for-pixel correct as the
+   rotation, with no tearing seen by eye.
+
+   Offered upstream as a draft PR (2026-12-23, branch `iosurface-pr`):
+   #329's commits unchanged, one merge of master, then these, the third
+   separate so it can be dropped. Open there: the alpha modes after
+   [#356](https://github.com/rust-windowing/softbuffer/pull/356) (#329's
+   Opaque and Premultiplied kept; Premultiplied with a transparent window
+   untested). Scenery builds against the same code on the checkout's
+   `iosurface-fixes` branch (#329 squashed onto master, then the same
+   commits).
+
+   With these, in the to-do app every frame matched a whole one pixel for
+   pixel. Ages are 2 to 5 while scrolling fast, so with only the last
+   frame's changes kept nearly every frame was drawn whole; keeping four
+   brings a hovered row's median from 3.9 ms to 1.0 at 840×1120 (release,
+   one thread), and a ticked one's from 3.9 to 1.2. Scrolling gained
+   little (1.7 ms to 1.6), as a scroll damages its whole port: what
+   moving pixels is for.
 
 **Tests and measurement.** Moved frames are compared with whole ones
 pixel for pixel over random scrolls and changes, as culling's test does,
@@ -1721,10 +1753,12 @@ and the refusal has a test. Callgrind counts the record's cost on the
 `ui` harness; release timings of the to-do list scrolling at 1080p and
 4K on `vello_cpu`, on Windows and on a Mac, show the saving.
 
-**Order and size.** softbuffer master in `scenery_present` (100–200
-lines); the record and its damage (400–600 with tests); `vello_cpu`'s
-copy (150–250) and the pixel test (150–250), measured; then #329's
-fixes (50–100, in the fork).
+**Order and size.** softbuffer master in `scenery_present` and #329's
+fixes are done. Left: the record and its damage (400–600 lines with
+tests); `vello_cpu`'s copy, with shifts kept for older buffers (200–350);
+and the pixel test (150–250), measured. First, release timings of a
+scroll frame at 1080p and 4K on `vello_cpu` say how much there is to
+save.
 
 #### Layers (planned 2026-12-23)
 

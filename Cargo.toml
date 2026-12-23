@@ -100,8 +100,9 @@ cephal = { version = "0.2", default-features = false }
 
 # LaTeX layout with source ranges for selections
 mathrax = { path = "../mathrax", default-features = false, features = ["source-map"] }
-# softbuffer's master, ahead of 0.5: on macOS it keeps the last frame,
-# so the CPU presenter draws only what changed there too.
+# softbuffer's master, ahead of 0.5, on the checkout's `iosurface-fixes`
+# branch: #329's IOSurfaces with the fixes offered upstream, so on macOS
+# the CPU presenter draws only what changed, with no copy on present.
 softbuffer = { path = "../softbuffer" }
 
 # graphics and windowing
