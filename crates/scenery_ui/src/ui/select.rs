@@ -356,6 +356,8 @@ mod tests {
         h.press();
         h.release();
         assert_eq!(h.ui().focused(h.window()), Some(id));
+        let flags = h.ui().flags(id).unwrap();
+        assert!(flags.contains(crate::Flags::FOCUS_VISIBLE));
         assert_eq!(copied(&mut h), None);
         h.count_presses(2);
         h.press();

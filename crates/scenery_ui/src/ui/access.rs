@@ -239,6 +239,12 @@ impl Ui {
             .declared_access(id)
             .and_then(|access| access.label.as_deref())
             .or_else(|| self.text(id));
+        #[cfg(feature = "text-input")]
+        if label.is_none()
+            && let Some(field) = self.field(id)
+        {
+            return field.placeholder();
+        }
         let mut name = String::new();
         if let Some(label) = label {
             name.push_str(label);

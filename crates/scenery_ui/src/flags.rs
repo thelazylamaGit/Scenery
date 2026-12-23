@@ -52,7 +52,8 @@ impl Flags {
     pub const ACTIVE: Self = Self(1 << 9);
     /// It has keyboard focus.
     pub const FOCUS: Self = Self(1 << 10);
-    /// It has focus that should show, as CSS's `:focus-visible`.
+    /// It has focus that should show, as CSS's `:focus-visible`: got from
+    /// the keyboard, or of a text field.
     pub const FOCUS_VISIBLE: Self = Self(1 << 11);
     /// It, and everything in it, ignores input.
     pub const DISABLED: Self = Self(1 << 12);

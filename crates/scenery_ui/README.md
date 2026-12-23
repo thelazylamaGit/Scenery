@@ -76,6 +76,15 @@ Step 6, accessibility:
 - A host passes on `Ui::take_access_update` after each frame, and what is
   asked for as `Input::Access`.
 
+Text input, behind the `text-input` feature (on by default):
+
+- `text_input()` is a field to type into, of one line or, with
+  `.multiline()`, several; `.on_change(..)` and `.on_submit(..)` hear what is
+  typed. Text in other nodes can be selected and copied, unless
+  `user-select` says otherwise.
+- A host passes on `Ui::take_clipboard_request` after each input, and places
+  an input method's window by `Ui::caret`.
+
 This crate opens no window:
 [`scenery_ui_winit`](../scenery_ui_winit/README.md) does, and its `todo`
 example is a small application. Next: transitions.

@@ -152,6 +152,10 @@ impl Ui {
         id: Option<NodeId>,
         visible: bool,
     ) {
+        // What takes the keyboard's letters says so, as browsers have it.
+        #[cfg(feature = "text-input")]
+        let visible =
+            visible || id.is_some_and(|id| self.field(id).is_some());
         let before =
             std::mem::replace(&mut self.windows[window].focus, id);
         if before == id {

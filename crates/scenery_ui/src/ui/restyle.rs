@@ -241,24 +241,29 @@ impl Ui {
     fn pass_on(&mut self, id: NodeId, inherited: Inherited) -> Flags {
         let slot = id.slot();
         let mut needs = Flags::NONE;
-        if let Some(Kind::Text(key)) =
-            self.nodes.get(id.0).map(|n| n.kind)
-            && let Some(text) = self.texts.get_mut(key)
-        {
-            match text.set_style(&inherited.text) {
-                Some(true) => needs |= Flags::LAYOUT | Flags::PAINT,
-                Some(false) => needs |= Flags::PAINT,
-                None => {}
+        match self.nodes.get(id.0).map(|n| n.kind) {
+            Some(Kind::Text(key)) => {
+                let text = self.texts.get_mut(key);
+                match text.and_then(|t| t.set_style(&inherited.text))
+                {
+                    Some(true) => {
+                        needs |= Flags::LAYOUT | Flags::PAINT;
+                    }
+                    Some(false) => needs |= Flags::PAINT,
+                    None => {}
+                }
             }
-        }
-        #[cfg(feature = "text-input")]
-        if let Some(Kind::Field(key)) =
-            self.nodes.get(id.0).map(|n| n.kind)
-            && let Some(field) = self.typing.fields.get_mut(key)
-            && self.inherited[slot].text != inherited.text
-        {
-            field.set_style(&inherited.text);
-            needs |= Flags::LAYOUT | Flags::PAINT;
+            #[cfg(feature = "text-input")]
+            Some(Kind::Field(key)) => {
+                if self.inherited[slot].text != inherited.text
+                    && let Some(field) =
+                        self.typing.fields.get_mut(key)
+                {
+                    field.set_style(&inherited.text);
+                    needs |= Flags::LAYOUT | Flags::PAINT;
+                }
+            }
+            _ => {}
         }
         if self.inherited[slot].disabled != inherited.disabled {
             needs |= Flags::ACCESSIBILITY;
