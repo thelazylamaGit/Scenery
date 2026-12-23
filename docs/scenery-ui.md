@@ -2013,7 +2013,8 @@ rather than building it again. Graphemes come from
 
 **In order,** each part finished, tested and measured before the next:
 
-1. **The model** (900–1,200 lines and as many of tests): `Paragraph` in
+1. **The model** (done 2026-12-23; [as built](#the-model-as-built)):
+   `Paragraph` in
    `scenery_text`; then text, selection, movement by grapheme, word and
    line, deletion, undo and composition. Left and right follow parley's
    clusters, so they go the way the arrow points in text of mixed
@@ -2054,6 +2055,46 @@ measured first in part 2; the idle frame unchanged.
 
 **Left out:** passwords, placeholders, spell checking, styled text, and
 selecting across `Text` nodes, which comes after part 4.
+
+##### The model, as built
+
+`scenery_ui/src/edit/` (2026-12-23), an `Editor` that takes commands and
+answers where things are. It follows the plan above; what that left open:
+
+- **A command is refused while an input method composes,** and says so.
+  A pointer may still move the caret: what is entered goes where it was
+  composed all the same.
+- **An empty composition ends it,** and what was selected before it is
+  back. X11 and Wayland clear a composition before entering its text, and
+  also when it comes to nothing, without saying which. What is entered next
+  replaces the selection, so both come out right, and a field can't be
+  left refusing keys.
+- **Left and right go the way they point** within a paragraph. Past its end
+  they come into the next one from that same side, whichever way it reads.
+- **Words** come from Unicode's rules, so "don't" and accents stay whole,
+  with neighbouring marks as one run. On Windows a step stops at the start
+  of the next word or run of marks; elsewhere at a word's end, passing
+  marks. A line break is a stop of its own.
+- **Deleting to a line's end** when already there deletes a letter, so the
+  key always does something.
+- **Undo** keeps 1,000 steps. Typing goes on as one until a line break, a
+  move, a paste or a composition.
+- **Every line break Unicode has** becomes `\n`, or a space in one line.
+
+Its cost, in instructions, laying out and finding the caret included. The
+field is wrapped to 400 px, its paragraphs of 90 letters on two lines:
+
+| | Short field | 100 paragraphs | 1,000 |
+| --- | --- | --- | --- |
+| A letter typed | 91,482 | 302,560 | 327,919 |
+| of it, the model alone | 1,357 | | 5,944 |
+| Enter | | | 344,410 |
+| Left, a word, up, or 30 lines down | | | 28,335–30,135 |
+| Nothing changed | | | 19,150 |
+
+Nearly all of a letter is shaping its paragraph. What grows with the number
+of paragraphs is adding up their heights, so each keeps its size beside its
+text: reading it from the layouts took about 45 instructions more for each.
 
 ### Measurement
 

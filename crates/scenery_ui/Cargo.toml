@@ -6,13 +6,15 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["reactive"]
+default = ["reactive", "text-input"]
 # Signals, and closures on nodes that follow them.
 reactive = [
     "dep:reactive_graph",
     "dep:send_wrapper",
     "scenery_ui_style/reactive",
 ]
+# Fields to type into.
+text-input = ["dep:unicode-segmentation"]
 # For development: programs can read their CSS files again as they change,
 # with `Ui::hot_reload`. They then hold the parser and the files' paths.
 hot-reload = ["dep:notify", "scenery_ui_style/hot-reload"]
@@ -42,6 +44,8 @@ scenery_ui_style = { workspace = true }
 send_wrapper = { version = "0.6", optional = true }
 # W3C-modelled pointer and keyboard events; see docs/scenery-ui.md.
 ui-events = { workspace = true }
+# Letters and words, as the caret goes by them.
+unicode-segmentation = { version = "1.13", optional = true }
 
 [dev-dependencies]
 # What ui-events measures a wheel's pixels in.

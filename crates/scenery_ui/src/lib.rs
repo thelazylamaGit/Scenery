@@ -57,6 +57,16 @@
 mod access;
 pub mod arena;
 mod css;
+#[cfg(feature = "text-input")]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "the field that uses it comes next"
+    )
+)]
+mod edit;
 mod element;
 mod event;
 mod flags;
