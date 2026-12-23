@@ -11,12 +11,23 @@ use kurbo::Size;
 use peniko::Color;
 use scenery_ui::devtools::{FrameCost, MotionKind, Moves};
 use scenery_ui::harness::Harness;
-use scenery_ui::style::{Overflow, ScrollbarWidth, Styled, px};
+use scenery_ui::style::{
+    AnimatedValue, Display, Easing, Overflow, Property,
+    ScrollbarWidth, Styled, Transition, ms as style_ms, px,
+};
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::{NodeId, div};
 
 const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
+}
+
+/// The number `value` is.
+fn number(value: &AnimatedValue) -> f64 {
+    match value {
+        AnimatedValue::Number(number) => *number,
+        other => panic!("{other:?} is no number"),
+    }
 }
 
 /// A list 100 pixels tall of 1,000 pixels of rows, the mouse on it.
@@ -77,16 +88,17 @@ fn a_running_motion_says_what_it_moves_and_where_it_is() {
     let made = of(&h).expect("it glides");
     assert_eq!(made.kind, MotionKind::Glide);
     assert_eq!((made.start, made.end), (None, None));
-    assert_eq!((made.from, made.value), (0.0, 0.0));
+    assert_eq!((number(&made.from), number(&made.value)), (0.0, 0.0));
     h.wait(ms(10));
     let start = h.now();
     assert_eq!(of(&h).expect("it glides").start, Some(start));
 
     h.wait(ms(100));
     let glide = of(&h).expect("it glides");
-    assert!(0.0 < glide.value && glide.value < glide.to);
+    let (value, to) = (number(&glide.value), number(&glide.to));
+    assert!(0.0 < value && value < to);
     let offset = h.ui().scroll_offset(list).expect("it scrolls");
-    assert_eq!(offset.y, glide.value);
+    assert_eq!(offset.y, value);
     assert_eq!(
         h.ui().motions().collect::<Vec<_>>(),
         slice::from_ref(&glide)
@@ -96,7 +108,7 @@ fn a_running_motion_says_what_it_moves_and_where_it_is() {
     h.wait(end - h.now());
     assert_eq!(of(&h), None);
     let offset = h.ui().scroll_offset(list).expect("it scrolls");
-    assert_eq!(offset.y, glide.to);
+    assert_eq!(offset.y, to);
 }
 
 #[test]
@@ -164,4 +176,419 @@ fn a_strip_shows_a_motion_going_on() {
     let offset = h.ui().scroll_offset(list).expect("it scrolls");
     // It scrolls in whole pixels.
     assert_eq!(left[3], 100 - offset.y.round() as usize);
+}
+
+mod styles {
+    scenery_ui::css!(
+        "
+        .fades {
+            width: 50px; height: 50px;
+            background: black;
+            transition: opacity 100ms linear;
+        }
+        .fades:hover { opacity: 0; }
+        .late { transition-delay: 40ms; }
+        .at-once { transition-duration: 0s; }
+        .ringed { outline: 2px solid red; }
+
+        .button {
+            width: 50px; height: 50px;
+            background: #000000;
+            transition: background 100ms linear;
+        }
+        .button:hover { background: #ffffff; }
+        .button:active { background: #ff0000; }
+
+        .grows {
+            width: 50px; height: 50px;
+            transition: width 100ms linear;
+        }
+        .grows:hover { width: 100px; }
+
+        .reddens {
+            color: #000000; font-size: 10px;
+            transition: color 100ms linear, font-size 100ms linear;
+        }
+        .reddens:hover { color: #ff0000; font-size: 20px; }
+        .moves {
+            transition: all 60ms ease-out;
+        }
+        .moves-ink { transition: color 90ms, border-color 40ms 20ms; }
+        .bordered { border: 1px solid; padding: 0.2em; }
+        .follows { width: 2em; height: 10px; background: currentcolor; }
+        "
+    );
+}
+
+/// The mouse on and off a node at the window's corner.
+const ON: (f64, f64) = (5.0, 5.0);
+const OFF: (f64, f64) = (500.0, 500.0);
+
+/// What `property` of `id` is moving to and has reached, as numbers.
+fn moving(h: &Harness, id: NodeId, property: Property) -> (f64, f64) {
+    let motion = h.ui().motion(id, Moves::Property(property));
+    let motion = motion.expect("it moves");
+    assert_eq!(motion.kind, MotionKind::Transition);
+    (number(&motion.to), number(&motion.value))
+}
+
+fn opacity(h: &Harness, id: NodeId) -> f64 {
+    h.ui().style(id).expect("it's live").opacity
+}
+
+/// The channels of `id`'s background.
+fn background(h: &Harness, id: NodeId) -> [f32; 4] {
+    let style = h.ui().style(id).expect("it's live");
+    style.background.expect("it has one").components
+}
+
+fn assert_near(is: f64, should: f64) {
+    assert!((is - should).abs() < 1e-4, "{is} isn't {should}");
+}
+
+/// Mounts `node` at the window's corner and frames it.
+fn at_corner(node: scenery_ui::Div) -> (Harness, NodeId) {
+    let mut h = Harness::new();
+    let id = h.mount(node);
+    h.frame();
+    (h, id)
+}
+
+#[test]
+fn a_hover_moves_a_property_to_its_end_and_then_rests() {
+    let (mut h, id) = at_corner(div().class(styles::FADES));
+    assert_eq!(h.ui().next_frame(), None);
+    h.move_to(ON);
+    h.frame();
+    let motion =
+        h.ui().motion(id, Moves::Property(Property::Opacity));
+    let motion = motion.expect("it fades");
+    assert_eq!(motion.start, Some(h.now()));
+    assert_eq!(motion.end, Some(h.now() + ms(100)));
+    assert_eq!(opacity(&h, id), 1.0);
+    assert_eq!(h.ui().next_frame(), Some(h.now()));
+
+    h.wait(ms(25));
+    assert_eq!(moving(&h, id, Property::Opacity), (0.0, 0.75));
+    assert_eq!(opacity(&h, id), 0.75);
+    h.wait(ms(75));
+    assert_eq!(opacity(&h, id), 0.0);
+    assert_eq!(h.ui().motions().count(), 0);
+    assert_eq!(h.ui().next_frame(), None);
+}
+
+#[test]
+fn a_fade_draws_nothing_again() {
+    let faded = div()
+        .class(styles::FADES)
+        .class(styles::RINGED)
+        .child(div().width(px(10.0)).height(px(10.0)));
+    let (mut h, id) = at_corner(faded);
+    h.move_to(ON);
+    h.frame();
+    assert_eq!(h.ui().frame_cost().restyled, [id]);
+    assert_eq!(h.ui().frame_cost().recorded, []);
+    for _ in 0..12 {
+        h.wait(ms(10));
+        assert_eq!(h.ui().frame_cost(), &FrameCost::default());
+    }
+    assert_eq!(opacity(&h, id), 0.0);
+}
+
+#[test]
+fn going_back_takes_as_long_as_it_had_gone() {
+    let (mut h, id) = at_corner(div().class(styles::FADES));
+    h.move_to(ON);
+    h.frame();
+    h.wait(ms(40));
+    h.move_to(OFF);
+    h.frame();
+    let motion =
+        h.ui().motion(id, Moves::Property(Property::Opacity));
+    let motion = motion.expect("it fades back");
+    assert_near(number(&motion.value), 0.6);
+    assert_eq!(motion.end, Some(h.now() + ms(40)));
+    h.wait(ms(20));
+    assert_near(opacity(&h, id), 0.8);
+
+    // And again, from there: over the 0.8 of the way that is.
+    h.move_to(ON);
+    h.frame();
+    let motion =
+        h.ui().motion(id, Moves::Property(Property::Opacity));
+    let motion = motion.expect("it fades again");
+    let left = motion.end.expect("it started") - h.now();
+    assert_near(left.as_secs_f64(), 0.08);
+    h.wait(left);
+    assert_near(opacity(&h, id), 0.0);
+}
+
+#[test]
+fn another_end_starts_from_what_shows() {
+    let (mut h, id) = at_corner(div().class(styles::BUTTON));
+    h.move_to(ON);
+    h.frame();
+    h.wait(ms(50));
+    let half = background(&h, id);
+    assert!(0.1 < half[0] && half[0] < 0.9, "{half:?}");
+    h.press();
+    h.frame();
+    assert_eq!(background(&h, id), half);
+    let motion =
+        h.ui().motion(id, Moves::Property(Property::Background));
+    let end = motion.expect("it moves").end;
+    assert_eq!(end, Some(h.now() + ms(100)));
+    h.wait(ms(50));
+    let now = background(&h, id);
+    assert!(now[0] > half[0] && now[1] < half[1], "{now:?}");
+    h.settle();
+    assert_eq!(background(&h, id), [1.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_delay_waits_without_frames() {
+    let late = div().class(styles::FADES).class(styles::LATE);
+    let (mut h, id) = at_corner(late);
+    h.move_to(ON);
+    h.frame();
+    let begins = h.now() + ms(40);
+    assert_eq!(h.ui().next_frame(), Some(begins));
+    h.wait(ms(30));
+    assert_eq!(opacity(&h, id), 1.0);
+    assert_eq!(h.ui().next_frame(), Some(begins));
+    h.wait(ms(10));
+    assert_eq!(h.ui().next_frame(), Some(h.now()));
+    h.wait(ms(50));
+    assert_near(opacity(&h, id), 0.5);
+}
+
+#[test]
+fn a_duration_of_none_starts_nothing() {
+    let at_once = div().class(styles::FADES).class(styles::AT_ONCE);
+    let (mut h, id) = at_corner(at_once);
+    h.move_to(ON);
+    h.frame();
+    assert_eq!(h.ui().motions().count(), 0);
+    assert_eq!(opacity(&h, id), 0.0);
+    assert_eq!(h.ui().next_frame(), None);
+}
+
+#[test]
+fn a_transition_set_from_code_goes_by_the_new_style() {
+    let (mut h, id) =
+        at_corner(div().width(px(10.0)).height(px(10.0)));
+    // Set along with what it moves, it moves it.
+    let fades = Transition::new(Property::Opacity, style_ms(100.0))
+        .easing(Easing::LINEAR);
+    h.ui_mut()
+        .set_style(id, |s| s.opacity(0.0).transition([fades]));
+    h.frame();
+    h.wait(ms(50));
+    assert_near(opacity(&h, id), 0.5);
+    // Taken away, it stops there.
+    h.ui_mut().set_style(id, |s| s.transition([]));
+    h.frame();
+    assert_eq!(h.ui().motions().count(), 0);
+    assert_eq!(opacity(&h, id), 0.0);
+}
+
+#[test]
+fn what_was_not_there_has_nothing_to_move_from() {
+    let hidden = div().class(styles::FADES).display(Display::None);
+    let (mut h, id) = at_corner(hidden);
+    let show = |h: &mut Harness, display, opacity| {
+        h.ui_mut()
+            .set_style(id, |s| s.display(display).opacity(opacity));
+        h.frame();
+        h.ui().motions().count()
+    };
+    assert_eq!(show(&mut h, Display::Block, 0.5), 0);
+    assert_eq!(show(&mut h, Display::Block, 1.0), 1);
+    // Gone, nor does it go on.
+    assert_eq!(show(&mut h, Display::None, 1.0), 0);
+    assert_eq!(show(&mut h, Display::Block, 0.5), 0);
+    assert_eq!(show(&mut h, Display::Block, 1.0), 1);
+    h.ui_mut().remove(id).expect("it's live");
+    h.frame();
+    assert_eq!(h.ui().motions().count(), 0);
+    assert_eq!(h.ui().next_frame(), None);
+}
+
+#[test]
+fn a_width_lays_out_on_its_way() {
+    let (mut h, id) = at_corner(div().class(styles::GROWS));
+    h.move_to(ON);
+    h.frame();
+    assert_eq!(h.rect(id).width(), 50.0);
+    h.wait(ms(50));
+    assert_near(h.rect(id).width(), 75.0);
+    assert!(h.ui().frame_cost().laid_out.contains(&id));
+    h.wait(ms(50));
+    assert_eq!(h.rect(id).width(), 100.0);
+    h.wait(ms(10));
+    assert_eq!(h.ui().frame_cost(), &FrameCost::default());
+}
+
+#[test]
+fn what_is_in_a_node_follows_what_it_shows() {
+    let parent = div()
+        .class(styles::REDDENS)
+        .child(div().class(styles::FOLLOWS))
+        .child("words");
+    let (mut h, id) = at_corner(parent);
+    let follows = h.ui().children(id).next().expect("it has one");
+    assert_eq!(h.rect(follows).width(), 20.0);
+    h.move_to(ON);
+    h.frame();
+    assert_eq!(h.rect(follows).width(), 20.0);
+    h.wait(ms(50));
+    assert_near(h.rect(follows).width(), 30.0);
+    let text = h.ui().text_style(follows).expect("it's live");
+    assert_near(text.font_size, 15.0);
+    let color = text.color;
+    assert!(0.1 < color.components[0] && color.components[0] < 0.9);
+    assert_eq!(background(&h, follows), color.components);
+    h.settle();
+    assert_eq!(h.rect(follows).width(), 40.0);
+    assert_eq!(background(&h, follows), [1.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn the_middle_of_a_fade_is_half_as_strong() {
+    let faded = div().class(styles::FADES).class(styles::RINGED);
+    let (mut h, _) = at_corner(div().padding(px(10.0)).child(faded));
+    h.move_to((30.0, 30.0));
+    h.frame();
+    h.wait(ms(50));
+    let middle = pixels::draw(&h);
+    let near = |is: [u8; 4], should: [u8; 4]| {
+        assert!(
+            is.iter().zip(should).all(|(a, b)| a.abs_diff(b) <= 1),
+            "{is:?} isn't {should:?}"
+        );
+    };
+    near(middle.at(35, 35), [128, 128, 128, 255]);
+    // Its outline, around it, fades with it.
+    near(middle.at(9, 35), [255, 128, 128, 255]);
+    near(middle.at(5, 35), [255, 255, 255, 255]);
+}
+
+/// Numbers that look random, the same each run.
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, end: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525);
+        self.0 = self.0.wrapping_add(1_013_904_223);
+        (self.0 >> 16) % end
+    }
+}
+
+/// Nodes in each other, three to a node, `deep` deep.
+fn nested(
+    deep: u32,
+    moves: bool,
+    random: &mut Random,
+) -> scenery_ui::Div {
+    let mut node = div();
+    if random.below(2) == 0 {
+        node = node.class(styles::BORDERED);
+    }
+    let class = random.below(3);
+    if moves && class < 2 {
+        node = node.class(
+            [styles::MOVES, styles::MOVES_INK][class as usize],
+        );
+    }
+    if deep == 0 {
+        return node.child("words");
+    }
+    for _ in 0..3 {
+        node = node.child(nested(deep - 1, moves, random));
+    }
+    node
+}
+
+/// Every node below `id`, and it.
+fn all_in(h: &Harness, id: NodeId) -> Vec<NodeId> {
+    let mut all = vec![id];
+    let mut at = 0;
+    while at < all.len() {
+        all.extend(h.ui().children(all[at]));
+        at += 1;
+    }
+    all
+}
+
+/// Sets something of `id` to something, both as `random` has it.
+fn change(h: &mut Harness, id: NodeId, random: &mut Random) {
+    let what = random.below(7);
+    let step = random.below(4);
+    let color = [Color::BLACK, Color::WHITE][(step % 2) as usize]
+        .with_alpha(0.25 * step as f32);
+    let size = 10.0 + 4.0 * f64::from(step);
+    h.ui_mut().set_style(id, |s| match what {
+        0 => s.color(color),
+        1 => s.font_size(px(size)),
+        2 => s.background(color),
+        3 => s.opacity(0.25 * f64::from(step)),
+        4 => s.width(px(10.0 * size)),
+        5 => s.display(
+            [Display::Block, Display::None][usize::from(step == 0)],
+        ),
+        _ => s.border_radius(px(size)),
+    });
+}
+
+#[test]
+fn whatever_moved_comes_to_rest_as_if_it_had_not() {
+    let mut moved = 0;
+    for seed in 0..200 {
+        let [mut moving, mut still] = [true, false].map(|moves| {
+            let mut h = Harness::new();
+            let top = nested(3, moves, &mut Random(seed));
+            let top = h.mount(top);
+            h.frame();
+            (h, top)
+        });
+        let nodes = [&moving, &still].map(|(h, top)| all_in(h, *top));
+        let mut random = Random(seed + 1000);
+        for _ in 0..12 {
+            for _ in 0..=random.below(3) {
+                let at = random.below(nodes[0].len() as u32) as usize;
+                let seed = random.below(1 << 16);
+                change(
+                    &mut moving.0,
+                    nodes[0][at],
+                    &mut Random(seed),
+                );
+                change(&mut still.0, nodes[1][at], &mut Random(seed));
+            }
+            still.0.frame();
+            moving.0.frame();
+            moved += moving.0.ui().motions().count();
+            moving.0.wait(ms(random.below(80).into()));
+        }
+        moving.0.settle();
+        assert_eq!(moving.0.ui().motions().count(), 0);
+        for (&a, &b) in nodes[0].iter().zip(&nodes[1]) {
+            assert_eq!(moving.0.rect(a), still.0.rect(b), "{seed}");
+            assert_eq!(
+                moving.0.ui().text_style(a),
+                still.0.ui().text_style(b),
+                "{seed}"
+            );
+            let background = |h: &Harness, id| {
+                h.ui().style(id).map(|s| (s.background, s.opacity))
+            };
+            assert_eq!(
+                background(&moving.0, a),
+                background(&still.0, b),
+                "{seed}"
+            );
+        }
+        let [a, b] = [&moving.0, &still.0].map(pixels::draw);
+        assert!(a.rgba == b.rgba, "drawn apart with seed {seed}");
+    }
+    assert!(moved > 1000, "only {moved} moved");
 }

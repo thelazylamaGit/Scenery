@@ -98,7 +98,7 @@ impl Ui {
         }
         let local = point - place.rect.origin().to_vec2();
         let size = place.rect.size();
-        let style = self.store.get(self.styles[slot]);
+        let style = self.shown_box(slot);
         if style.border_radius.as_single_radius() != Some(0.0) {
             let shape =
                 RoundedBox::new(size.to_rect(), style.border_radius);
@@ -133,7 +133,7 @@ impl Ui {
         let place = &self.places[id.slot()];
         if place.reach.clips {
             let local = point - place.rect.origin().to_vec2();
-            let style = self.store.get(self.styles[id.slot()]);
+            let style = self.shown_box(id.slot());
             if !holds(clip_box(style, place.rect.size()), local) {
                 return None;
             }

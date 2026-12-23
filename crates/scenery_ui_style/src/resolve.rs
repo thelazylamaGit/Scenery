@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use super::property::{Declaration, Properties, Style};
+use super::animate::AnimatedValue;
+use super::property::{Declaration, Properties, Property, Style};
 use super::sheet::{Rule, State};
 use super::transition::Declared;
 use super::uses::{Noted, Uses};
@@ -173,6 +174,9 @@ pub struct Cascade<'a> {
     pub style: Option<&'a Style>,
     /// What holds of it.
     pub state: State,
+    /// The values of properties that are moving, over all it is told, as
+    /// CSS's transitions are.
+    pub moving: &'a [(Property, AnimatedValue)],
 }
 
 impl Cascade<'_> {
@@ -218,6 +222,7 @@ impl Cascade<'_> {
                 declaration.apply(&mut to);
             }
         }
+        to.move_text(self.moving, |p| p == Property::FontSize);
         if let Some(text) = &to.text {
             to.cx.font_size = text.font_size;
         }
@@ -226,6 +231,7 @@ impl Cascade<'_> {
                 declaration.apply(&mut to);
             }
         }
+        to.move_text(self.moving, |p| p == Property::Color);
         if let Some(text) = &to.text {
             to.cx.color = text.color;
         }
@@ -234,6 +240,13 @@ impl Cascade<'_> {
                 Declaration::FontSize(_) | Declaration::Color(_) => {}
                 declaration => declaration.apply(&mut to),
             }
+        }
+        to.move_text(self.moving, |p| {
+            !matches!(p, Property::FontSize | Property::Color)
+        });
+        for (property, value) in self.moving {
+            let color = to.cx.color;
+            property.write_box(value.clone(), &mut to.boxed, color);
         }
         let Resolving {
             mut boxed,
@@ -419,6 +432,20 @@ impl Resolving<'_> {
         self.text.get_or_insert_with(|| self.text_before.clone())
     }
 
+    /// Puts the values that are moving, of the text's properties that
+    /// `which` picks, over what is declared.
+    fn move_text(
+        &mut self,
+        moving: &[(Property, AnimatedValue)],
+        which: impl Fn(Property) -> bool,
+    ) {
+        for (property, value) in moving {
+            if property.is_text() && which(*property) {
+                property.write_text(value.clone(), self.text_mut());
+            }
+        }
+    }
+
     /// Looks up variables, and what `unset` means for the property.
     pub(super) fn pick<T: Specified + Clone>(
         &self,
@@ -473,6 +500,7 @@ mod tests {
             rules: &[],
             style: Some(style),
             state,
+            moving: &[],
         };
         let Resolved {
             boxed, inherited, ..
@@ -739,6 +767,7 @@ mod tests {
                     rules: &[],
                     style: Some(&after),
                     state,
+                    moving: &[],
                 };
                 let only = cascade.resolve_only(
                     changed,

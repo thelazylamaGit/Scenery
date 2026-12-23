@@ -97,14 +97,19 @@ impl Field {
             .chain(self.placeholder.as_deref_mut())
     }
 
-    pub(crate) fn set_style(&mut self, style: &TextStyle) {
+    /// Sets what its text is set in. Returns whether that lays it out
+    /// anew.
+    pub(crate) fn set_style(&mut self, style: &TextStyle) -> bool {
         self.font_size = style.font_size;
+        let style = LayoutStyle {
+            break_words: true,
+            ..layout_style(style)
+        };
+        let mut changed = false;
         for editor in self.editors() {
-            editor.set_style(LayoutStyle {
-                break_words: true,
-                ..layout_style(style)
-            });
+            changed |= editor.set_style(style.clone());
         }
+        changed
     }
 
     /// Has `style` keep its text inside: what doesn't fit is scrolled to,

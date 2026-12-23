@@ -7,6 +7,7 @@ use std::time::Duration;
 use super::Ui;
 pub use super::motion::{MotionKind, Moves};
 use crate::node::NodeId;
+use crate::style::AnimatedValue;
 
 /// A value a [`Ui`] is moving on its own, from [`Ui::motions`].
 #[derive(Clone, Debug, PartialEq)]
@@ -17,17 +18,18 @@ pub struct Motion {
     pub moves: Moves,
     /// How it moves it.
     pub kind: MotionKind,
-    /// When it started; `None` until the first frame that shows it. On
-    /// the clock of [`Ui::motion_time`], as is `end`.
+    /// When it started, a transition's delay included; `None` until the
+    /// first frame that shows it. On the clock of [`Ui::motion_time`], as
+    /// is `end`.
     pub start: Option<Duration>,
     /// When it ends, if nothing stops it before.
     pub end: Option<Duration>,
     /// The value it started from.
-    pub from: f64,
+    pub from: AnimatedValue,
     /// The value it ends on.
-    pub to: f64,
+    pub to: AnimatedValue,
     /// The value in the last frame.
-    pub value: f64,
+    pub value: AnimatedValue,
 }
 
 /// What a frame did, from [`Ui::frame_cost`]: the nodes each pass did
@@ -66,8 +68,8 @@ impl FrameCost {
 }
 
 impl Ui {
-    /// Everything the UI is moving on its own: what scrolls on, and edges
-    /// springing back. Movies keep their own time, and aren't here.
+    /// Everything the UI is moving on its own: properties on their way to
+    /// a new value, what scrolls on, and edges springing back. Movies keep their own time, and aren't here.
     pub fn motions(&self) -> impl Iterator<Item = Motion> + '_ {
         self.motions.running(self.clock.motion())
     }

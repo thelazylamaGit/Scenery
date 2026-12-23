@@ -17,8 +17,8 @@ use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{
-    Display, FlexDirection, FlexWrap, Overflow, Styled, Tailwind, px,
-    var,
+    Display, FlexDirection, FlexWrap, Overflow, Properties, Property,
+    Style, Styled, Tailwind, Transition, ms, px, var,
 };
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::pointer::{
@@ -163,14 +163,67 @@ fn text_frame(mut editor: Editor) -> Editor {
     black_box(editor)
 }
 
-// A swatch's colour changing: paint only.
+/// The tree with its swatch's opacity, and only that, moved by a
+/// transition.
+fn framed_fades() -> Editor {
+    let mut editor = framed();
+    let fades = Transition::new(Property::Opacity, ms(150.0));
+    editor
+        .ui
+        .set_style(editor.swatch, |s| s.transition([fades]));
+    editor.ui.frame(Duration::ZERO);
+    editor
+}
+
+// A swatch's colour changing: paint only. And the same where a transition
+// moves another property, and so none starts.
 #[library_benchmark]
 #[bench::swatch(setup = framed)]
+#[bench::unmoved(setup = framed_fades)]
 fn colour_frame(mut editor: Editor) -> Editor {
     editor
         .ui
         .set_style(editor.swatch, |s| s.background(Color::WHITE));
     editor.ui.frame(Duration::ZERO);
+    black_box(editor)
+}
+
+/// A frame into a transition of the first of 200 rows' swatch, 1,000
+/// nodes in all, once `change` has changed it.
+fn moving(change: fn(Style) -> Style) -> Editor {
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
+    let root = ui.content(window);
+    let list =
+        ui.mount(root, div().children((0..200).map(row))).unwrap();
+    let first = ui.children(list).next().unwrap();
+    let swatch = ui.children(first).nth(1).unwrap();
+    ui.set_style(swatch, |s| {
+        s.transition([Transition::new(Properties::ALL, ms(150.0))])
+    });
+    ui.frame(Duration::ZERO);
+    ui.set_style(swatch, change);
+    ui.frame(Duration::ZERO);
+    ui.frame(REFRESH);
+    Editor {
+        ui: Box::new(ui),
+        window,
+        screen: list,
+        value: swatch,
+        swatch,
+    }
+}
+
+// A frame in the middle of a transition: of a colour, which draws the
+// node again; of its opacity, which doesn't; and of its width, which lays
+// out what is around it.
+#[library_benchmark]
+#[bench::colour(moving(|s| s.background(Color::WHITE)))]
+#[bench::opacity(moving(|s| s.opacity(0.0)))]
+#[bench::width(moving(|s| s.width(px(40.0))))]
+fn transition_frame(mut editor: Editor) -> Editor {
+    editor.ui.frame(REFRESH * 2);
     black_box(editor)
 }
 
@@ -709,7 +762,7 @@ library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame,
-        signal_frame, list_frame, resize_frame, paint, paint_long,
+        signal_frame, transition_frame, list_frame, resize_frame, paint, paint_long,
         scroll_frame, glide_frame,
         hit_editor, hit_wide, pointer_move,
         type_frame, blink_frame, select_frame, set_value_frame

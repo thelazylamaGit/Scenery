@@ -15,7 +15,9 @@ use motiongfx_interp::spring::{
 use super::Ui;
 #[cfg(feature = "devtools")]
 use super::inspect::Motion;
+use super::transition::Blend;
 use crate::node::NodeId;
+use crate::style::{AnimatedValue, Easing, Property};
 
 /// How long a glide takes: long enough for the eye to follow, short
 /// enough not to fight a held key (zgui's).
@@ -64,6 +66,8 @@ pub enum Moves {
     StretchX,
     /// How far what is in a node shows past its ends, down.
     StretchY,
+    /// A property of its style.
+    Property(Property),
 }
 
 /// How a motion moves what it does.
@@ -71,6 +75,8 @@ pub enum Moves {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MotionKind {
+    /// To a new value of a property, as its CSS `transition` says.
+    Transition,
     /// To an end over a time, as a wheel's notch scrolls.
     Glide,
     /// Slowing to a stop, as a flick let go does.
@@ -94,6 +100,13 @@ impl Moves {
 /// How a track's value moves after it starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Segment {
+    /// From 0 to 1 over `seconds`, after `delay`, as `easing` goes: how
+    /// far a [`Blend`] is.
+    Tween {
+        delay: f64,
+        seconds: f64,
+        easing: Easing,
+    },
     /// From `from` to rest on `to` over `seconds`, fast at first:
     /// `1 − (1 − t)³`, zgui's ease-out.
     Glide { from: f64, to: f64, seconds: f64 },
@@ -218,6 +231,7 @@ impl Segment {
     #[cfg(feature = "devtools")]
     fn kind(self) -> MotionKind {
         match self {
+            Self::Tween { .. } => MotionKind::Transition,
             Self::Glide { .. } => MotionKind::Glide,
             Self::Decay { .. } => MotionKind::Decay,
             Self::Spring { .. } => MotionKind::Spring,
@@ -230,8 +244,27 @@ impl Segment {
     }
 
     /// The value and its speed a second, `time` seconds after the start.
+    /// A tween's speed is left at none: CSS's take over from a value
+    /// alone.
     fn at(self, time: f64) -> (f64, f64) {
         match self {
+            Self::Tween {
+                delay,
+                seconds,
+                easing,
+            } => {
+                let time = time - delay;
+                // At its first value while it waits, even if its easing
+                // would jump at once.
+                let progress = if time < 0.0 {
+                    0.0
+                } else if time >= seconds {
+                    1.0
+                } else {
+                    easing.sample(time / seconds)
+                };
+                (progress, 0.0)
+            }
             Self::Decay { from, speed, .. } => {
                 let rate = -LEFT_AFTER_A_SECOND.ln();
                 let left = (-rate * time).exp();
@@ -256,6 +289,7 @@ impl Segment {
     /// How long after the start it ends, in seconds.
     fn seconds(self) -> f64 {
         match self {
+            Self::Tween { delay, seconds, .. } => delay + seconds,
             Self::Glide { seconds, .. }
             | Self::Decay { seconds, .. } => seconds,
             Self::Spring { spring, .. } => {
@@ -267,6 +301,7 @@ impl Segment {
     /// Where it ends.
     pub(super) fn end(self) -> f64 {
         match self {
+            Self::Tween { .. } => 1.0,
             Self::Glide { to: end, .. }
             | Self::Decay { end, .. }
             | Self::Spring { target: end, .. } => end,
@@ -275,19 +310,53 @@ impl Segment {
 }
 
 /// A value moving on its own.
-#[derive(Clone, Copy, Debug)]
-struct Track {
-    node: NodeId,
-    what: Moves,
-    segment: Segment,
+#[derive(Clone, Debug)]
+pub(super) struct Track {
+    pub(super) node: NodeId,
+    pub(super) what: Moves,
+    pub(super) segment: Segment,
     /// When it started; `None` until the first frame that shows it.
-    start: Option<Duration>,
+    pub(super) start: Option<Duration>,
+    /// What a tween moves between; `None` for the others, whose values
+    /// are their segments' own.
+    pub(super) blend: Option<Box<Blend>>,
+}
+
+impl Track {
+    /// How long it has run at `now`, in seconds.
+    fn time(&self, now: Duration) -> f64 {
+        self.start.map_or(0.0, |start| {
+            now.saturating_sub(start).as_secs_f64()
+        })
+    }
+
+    /// How far a tween is at `now`.
+    pub(super) fn progress(&self, now: Duration) -> f64 {
+        self.segment.at(self.time(now)).0
+    }
+
+    /// Whether it has ended at `now`.
+    pub(super) fn is_over(&self, now: Duration) -> bool {
+        self.time(now) >= self.segment.seconds()
+    }
+
+    /// When it first moves, if it waits for that at `now`.
+    fn waits(&self, now: Duration) -> Option<Duration> {
+        match self.segment {
+            Segment::Tween { delay, .. } if delay > 0.0 => {
+                let begins =
+                    self.start? + Duration::from_secs_f64(delay);
+                (begins > now).then_some(begins)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The tracks running.
 #[derive(Debug, Default)]
 pub(super) struct Motions {
-    running: Vec<Track>,
+    pub(super) running: Vec<Track>,
 }
 
 impl Motions {
@@ -320,10 +389,7 @@ impl Motions {
         now: Duration,
     ) -> Option<(f64, f64)> {
         let track = &self.running[self.find(node, what)?];
-        let time = track.start.map_or(0.0, |start| {
-            now.saturating_sub(start).as_secs_f64()
-        });
-        Some(track.segment.at(time))
+        Some(track.segment.at(track.time(now)))
     }
 
     /// Moves `what` of `node` by `segment`, in place of what moved it,
@@ -341,6 +407,7 @@ impl Motions {
             what,
             segment,
             start,
+            blend: None,
         };
         match self.find(node, what) {
             Some(i) => self.running[i] = track,
@@ -355,25 +422,47 @@ impl Motions {
         now: Duration,
     ) -> impl Iterator<Item = Motion> + '_ {
         self.running.iter().map(move |track| {
-            let Track {
-                node,
-                what,
-                segment,
-                start,
-            } = *track;
+            let segment = track.segment;
             let length = Duration::from_secs_f64(segment.seconds());
-            let time = start
-                .map_or(Duration::ZERO, |s| now.saturating_sub(s));
+            let value = track.progress(now);
+            let number = AnimatedValue::Number;
+            let (from, to, value) = match &track.blend {
+                Some(blend) => (
+                    blend.from.clone(),
+                    blend.to.clone(),
+                    blend.at(value),
+                ),
+                None => (
+                    number(segment.at(0.0).0),
+                    number(segment.end()),
+                    number(value),
+                ),
+            };
             Motion {
-                node,
-                moves: what,
+                node: track.node,
+                moves: track.what,
                 kind: segment.kind(),
-                start,
-                end: start.map(|start| start + length),
-                from: segment.at(0.0).0,
-                to: segment.end(),
-                value: segment.at(time.as_secs_f64()).0,
+                start: track.start,
+                end: track.start.map(|start| start + length),
+                from,
+                to,
+                value,
             }
+        })
+    }
+
+    /// The value each transition of `node` is at in this frame.
+    pub(super) fn moving(
+        &self,
+        node: NodeId,
+    ) -> impl Iterator<Item = (Property, AnimatedValue)> + '_ {
+        self.running.iter().filter_map(move |track| {
+            let Moves::Property(property) = track.what else {
+                return None;
+            };
+            let blend = track.blend.as_ref()?;
+            (track.node == node)
+                .then(|| (property, blend.now.clone()))
         })
     }
 
@@ -388,19 +477,24 @@ impl Motions {
 impl Ui {
     /// When what moves next needs a frame; `None` if nothing does.
     pub(super) fn next_motion(&self) -> Option<Duration> {
-        if self.motions.is_idle() {
-            return None;
-        }
-        self.clock.due(self.clock.motion())
+        let now = self.clock.motion();
+        let next = |track: &Track| track.waits(now).unwrap_or(now);
+        let next = self.motions.running.iter().map(next).min()?;
+        self.clock.due(next)
     }
 
     /// Moves every running track to the frame's time, writing what it
-    /// moves, and lets go of those that end.
+    /// moves, and lets go of those that end. Transitions wait for the
+    /// style pass, which can turn them: [`show`](Self::show) moves those.
     pub(super) fn animate(&mut self) {
         let now = self.clock.motion();
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &mut self.motions.running[i];
+            if track.blend.is_some() {
+                i += 1;
+                continue;
+            }
             let start = *track.start.get_or_insert(now);
             let time = now.saturating_sub(start).as_secs_f64();
             let ended = time >= track.segment.seconds();
@@ -420,6 +514,7 @@ impl Ui {
                     what: Moves::stretch(x),
                     segment: thrown,
                     start: Some(at),
+                    blend: None,
                 };
                 match self.motions.find(edge.node, edge.what) {
                     Some(j) => self.motions.running[j] = edge,
@@ -451,6 +546,8 @@ impl Ui {
             Moves::ScrollY => (false, true),
             Moves::StretchX => (true, false),
             Moves::StretchY => (false, false),
+            // In what the node shows, by `show`.
+            Moves::Property(_) => return,
         };
         let mut to = if scroll {
             self.scroll_offset(node).unwrap_or_default()

@@ -435,8 +435,6 @@ pub(crate) fn paint_outline(
     };
     let transform = Affine::scale(scale)
         * Affine::translate(rect.origin().to_vec2());
-    // It is the node's, so it fades as the node does.
-    let color = color.multiply_alpha(style.opacity as f32);
     stroke(transform, shape, width, color, sink);
 }
 

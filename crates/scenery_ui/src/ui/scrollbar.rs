@@ -273,8 +273,8 @@ impl Ui {
 
     /// How `id`'s bars look, if it shows any.
     fn look(&self, id: NodeId) -> Option<Look> {
-        let style = self.store.get(self.styles[id.slot()]);
-        let text = &self.inherited[id.slot()].text;
+        let style = self.shown_box(id.slot());
+        let text = self.shown_text(id.slot());
         Look::of(
             style.scrollbar_width,
             text.scrollbar_thumb_color,

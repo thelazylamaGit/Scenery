@@ -705,7 +705,7 @@ impl Ui {
             transform: Affine::scale(to.scale)
                 * Affine::translate(at),
             wanted: to.wanted() - at,
-            color: self.inherited[id.slot()].text.color,
+            color: self.shown_text(id.slot()).color,
             focused: typed_in.is_some(),
             caret,
         };

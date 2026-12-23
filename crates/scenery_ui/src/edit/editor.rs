@@ -536,15 +536,17 @@ impl Editor {
 
     /// Lays text out in `style`, but still to the width last given to
     /// [`wrap`](Self::wrap).
-    pub(crate) fn set_style(&mut self, style: LayoutStyle) {
+    pub(crate) fn set_style(&mut self, style: LayoutStyle) -> bool {
         let style = LayoutStyle {
             wrap_width: self.style.wrap_width,
             ..style
         };
-        if style != self.style {
+        let changed = style != self.style;
+        if changed {
             self.style = style;
             self.buffer.unshape();
         }
+        changed
     }
 
     /// Wraps lines to `width`, or none if it is zero.

@@ -2,7 +2,6 @@
 //! nodes inherit.
 
 use std::mem;
-use std::sync::Arc;
 
 use scenery_ui_style::{
     Cascade, Inherited, Properties, Resolved, Uses,
@@ -10,6 +9,9 @@ use scenery_ui_style::{
 
 use super::Ui;
 use super::cascade::Matched;
+#[cfg(feature = "text-input")]
+use super::transition::set_field;
+use super::transition::{box_needs, recolours_scrollbars, set_text};
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
 use crate::style::{BoxStyle, Display, Position};
@@ -72,6 +74,14 @@ impl Ui {
                 };
                 let inherited = self.inherited[slot]
                     .kept_in(self.uses[slot], parent);
+                if passed.intersects(Uses::TEXT)
+                    && (self.shown.has(slot) || {
+                        let boxed = self.store.get(self.styles[slot]);
+                        boxed.transition.is_some()
+                    })
+                {
+                    self.transition_to(id, None, &inherited.text);
+                }
                 needs |= self.pass_on(id, inherited);
                 // It sets none of it, or it would use it. Its own box is
                 // as it was.
@@ -134,6 +144,7 @@ impl Ui {
             rules: matched,
             style: self.declared[slot].as_deref().map(|d| &d.style),
             state,
+            moving: &[],
         };
         let before = &self.inherited[slot];
         let resolved = match only {
@@ -178,6 +189,9 @@ impl Ui {
         let mut needs = Flags::NONE;
         let ends_text =
             boxed.has_ellipsis() || ends_text_in_it(parent_box);
+        if boxed.transition.is_some() || self.shown.has(slot) {
+            self.transition_to(id, Some(&boxed), &inherited.text);
+        }
         let old = self.styles[slot];
         let was = self.store.get(old);
         if *was != boxed {
@@ -189,23 +203,7 @@ impl Ui {
             {
                 passes_on |= Uses::BOX;
             }
-            needs |= Flags::STYLE | Flags::PAINT;
-            if was.z_index != boxed.z_index
-                || was.position != boxed.position
-                || was.clips() != boxed.clips()
-                || was.opacity != boxed.opacity
-            {
-                needs |= Flags::PAINT_BELOW;
-            }
-            if was.display != boxed.display
-                || was.clips() != boxed.clips()
-                || was.overflow_x.user_scrolls()
-                    != boxed.overflow_x.user_scrolls()
-                || was.overflow_y.user_scrolls()
-                    != boxed.overflow_y.user_scrolls()
-            {
-                needs |= Flags::ACCESSIBILITY;
-            }
+            needs |= box_needs(was, &boxed);
             self.styles[slot] = self.store.intern(&boxed);
             self.store.release(old);
         }
@@ -244,46 +242,30 @@ impl Ui {
     /// Returns what that needs redone.
     fn pass_on(&mut self, id: NodeId, inherited: Inherited) -> Flags {
         let slot = id.slot();
+        let before =
+            mem::replace(&mut self.inherited[slot], inherited);
+        let inherited = &self.inherited[slot];
+        let (was, text) = (&before.text, &inherited.text);
         let mut needs = Flags::NONE;
-        match self.nodes.get(id.0).map(|n| n.kind) {
+        if before.disabled != inherited.disabled {
+            needs |= Flags::ACCESSIBILITY;
+        }
+        let (had, has) = (before.presence, inherited.presence);
+        let recolours = recolours_scrollbars(was, text);
+        let kind = self.nodes.get(id.0).map(|n| n.kind);
+        needs |= match kind {
             Some(Kind::Text(key)) => {
-                let text = self.texts.get_mut(key);
-                match text.and_then(|t| t.set_style(&inherited.text))
-                {
-                    Some(true) => {
-                        needs |= Flags::LAYOUT | Flags::PAINT;
-                    }
-                    Some(false) => needs |= Flags::PAINT,
-                    None => {}
-                }
+                set_text(self.texts.get_mut(key), text)
             }
             #[cfg(feature = "text-input")]
             Some(Kind::Field(key)) => {
-                if self.inherited[slot].text != inherited.text
-                    && let Some(field) =
-                        self.typing.fields.get_mut(key)
-                {
-                    field.set_style(&inherited.text);
-                    needs |= Flags::LAYOUT | Flags::PAINT;
-                }
+                set_field(self.typing.fields.get_mut(key), was, text)
             }
-            _ => {}
-        }
-        if self.inherited[slot].disabled != inherited.disabled {
-            needs |= Flags::ACCESSIBILITY;
-        }
-        let (was, is) = (&self.inherited[slot].text, &inherited.text);
-        if !Arc::ptr_eq(was, is)
-            && (was.scrollbar_thumb_color != is.scrollbar_thumb_color
-                || was.scrollbar_track_color
-                    != is.scrollbar_track_color)
-        {
-            // Its scrollbars, which aren't recorded.
+            _ => Flags::NONE,
+        };
+        if recolours {
             self.damage_scrollbars(id);
         }
-        let has = inherited.presence;
-        let had = mem::replace(&mut self.inherited[slot], inherited)
-            .presence;
         if had.visibility != has.visibility {
             needs |= Flags::PAINT | Flags::ACCESSIBILITY;
         }

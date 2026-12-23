@@ -616,11 +616,11 @@ is resolved that needn't be.
 
 zgui's three tiers, chosen per property: colour and opacity transitions
 repaint only; transform transitions recompose only; anything else
-restyles and re-lays-out. Transitions are declared on styles
-(`.transition_colors(ms(150))`), with `motiongfx_interp`'s easings and
-springs. A running animation marks the node animating, which keeps frames
-coming; when none are, the window sleeps. UI animation runs forward on the
-clock; seekable animation stays in MotionGfx.
+restyles and re-lays-out. Transitions are declared in CSS or on styles
+(`.transition([Transition::new(Property::Opacity, ms(150.0))])`), with
+`motiongfx_interp`'s easings. A running track keeps frames coming; when
+none is, the window sleeps. UI animation runs forward on the clock;
+seekable animation stays in MotionGfx.
 
 #### The foundation (agreed 2026-12-22)
 
@@ -711,12 +711,14 @@ What keeps them cheap:
 - Each frame visits only what is running and marks it `PAINT` or placed,
   so neither styles nor layout are resolved again; only a transition of a
   layout property (`width`, `padding`) lays out, as in a browser.
-- The budget to add to the benchmarks: one colour transition's frame
-  among 1,000 nodes, near `movie`'s cost and not `colour`'s.
+- The budget, one colour transition's frame among 1,000 nodes near
+  `movie`'s cost and not `colour`'s, is met
+  ([measured](#transitions-as-built)).
 
 #### Transitions in CSS
 
-As CSS declares them (agreed 2026-12-20; to build in step 7):
+As CSS declares them (agreed 2026-12-20; `transition` is
+[built](#transitions-as-built), the rest is step 7b):
 
 - **`transition`** lists properties with a duration, an easing and a
   delay. Which properties can blend, and how, comes from the property
@@ -731,6 +733,72 @@ As CSS declares them (agreed 2026-12-20; to build in step 7):
   keeps a closing node in the [top layer](#the-top-layer) until its
   duration ends; without it, a fading popover drops at once behind what it
   covered.
+
+#### Transitions as built
+
+Step 7a, 2026-12-24, in `ui/transition.rs`, `ui/motion.rs` and
+`ui/clock.rs`, with the values and their blending in `scenery_ui_style`
+(`transition.rs`, `animate.rs`).
+
+- **Targets and what shows.** The style pass works as if nothing moved:
+  what it puts in the shared store is each node's *target* (CSS's
+  after-change style). Where it changes a property the node's `transition`
+  lists, a track starts from what was showing. After it, the *show* pass
+  moves each track to the frame's time and writes what shows in between
+  into a column of its own (`ShownStyles`), which has entries only for
+  nodes that are moving, or that follow one that is. Layout, recording,
+  painting, hit testing and `Ui::style` read that first, the target
+  otherwise.
+- **What each needs.** Opacity is read when the frame is put together, as
+  a group around the node, its outline included: a fade records nothing.
+  Colours, corners, shadows and outlines record the node again. Lengths
+  lay out again, from a layout style the node holds itself for as long.
+- **What is in a moving node.** A `color` or `font-size` on its way is
+  passed on to the nodes in it, frame by frame. Those that use it
+  (`currentcolor`, `em`) are resolved again, with the parent as it shows.
+  So a transition of an inherited property costs by how many nodes follow
+  it, as in a browser.
+- **Interrupting** is CSS's: the reversing-adjusted start value and the
+  shortening factor. A node whose own `transition` changes goes by the new
+  one, and a property no longer listed jumps to its end.
+- **What starts none:** a node that wasn't there in the last frame, as it
+  is new or was `display: none`; a duration and delay that come to
+  nothing; two values with nothing in between, such as `px` and `%` (there
+  is no `calc()`). `visibility`, `z-index` and the other properties of
+  that kind change at once.
+- **Delays** are waited for without frames: `next_frame()` gives when the
+  first one ends.
+- **The clock** (`Clock`) gives every UI motion its time. With `devtools`
+  it has a rate (`Ui::set_motion_rate`; 0 pauses) and an anchor; without,
+  it is the frame's time.
+- **Looking into it,** with `devtools`: `Ui::motions()` and `Ui::motion()`
+  say what runs (its node, what it moves, its kind, start, end and value),
+  and `Ui::frame_cost()` which nodes the last frame restyled, laid out and
+  recorded. The tests in `tests/motion.rs` read them, and draw frames with
+  `vello_cpu` (`tests/support/pixels.rs`): one at a chosen time, or a
+  strip of them to save as a PNG.
+
+One test changes a tree of nested nodes at random while they move, and
+compares where everything comes to rest with a tree that has no
+transitions: rectangles, text styles and pixels.
+
+**Costs**, by callgrind (`scripts/callgrind/ui`), in instructions:
+
+| Frame | Before | With transitions |
+|---|---:|---:|
+| Idle | 1,675 | 1,127 |
+| A playing movie, nothing else | 2,371 | 1,824 |
+| A colour set, no transition declared | 14,147 | 13,746 |
+| A colour set, a transition of another property declared | 15,570 | 15,400 |
+| In a colour's transition, among 1,000 nodes | | 3,143 |
+| In an opacity's transition, among 1,000 nodes | | 2,136 |
+| In a width's transition, among 1,000 nodes | | 23,918 |
+
+The frame's working lists are now kept in a box, which is why the first
+rows fell. Reading `transition` itself had added about 2% to a colour set
+(13,848 before it). A variable changing at the root of 504 nodes costs 7.9%
+more (190,021 to 204,948), about 30 instructions a node; resizing the
+window 1.0% more, and building the tree 0.7%.
 
 ### The top layer
 
@@ -2001,7 +2069,8 @@ layers leave room for.
 
 Each part is measured, with budgets in the benchmarks:
 
-- a colour transition among 1,000 nodes (step 7);
+- a colour transition among 1,000 nodes (step 7;
+  [3,143](#transitions-as-built) instructions, a fade 2,136);
 - a frame that only moves what is drawn (7c);
 - a FLIP move of 100 rows (7h);
 - a view transition's frame (7i).

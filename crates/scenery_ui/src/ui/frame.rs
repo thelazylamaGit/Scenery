@@ -10,6 +10,7 @@ use scenery_ui_style::Uses;
 
 use super::Ui;
 use super::cascade::Matched;
+use super::transition::Showing;
 use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
 use crate::node::{Kind, Node, NodeId};
@@ -99,6 +100,8 @@ pub(super) struct Work {
     /// Nodes to record again, and whether all they draw may have
     /// changed, rather than the areas asked for.
     paint: Vec<(NodeId, bool)>,
+    /// Moving transitions.
+    showing: Showing,
     /// Where a node records before its recording is kept: a node that
     /// draws nothing then allocates nothing.
     recording: DisplayList,
@@ -132,7 +135,7 @@ impl Ui {
         if !self.motions.is_idle() {
             self.animate();
         }
-        let mut work = std::mem::take(&mut self.work);
+        let mut work = self.work.take().unwrap_or_default();
         for window in &mut self.windows {
             std::mem::swap(&mut window.damage, &mut window.pending);
             window.pending.clear();
@@ -173,7 +176,7 @@ impl Ui {
         self.widgets.recycle();
         #[cfg(feature = "text-input")]
         self.typing.fields.recycle();
-        self.work = work;
+        self.work = Some(work);
         #[cfg(feature = "devtools")]
         self.cost.finish();
     }
@@ -185,7 +188,7 @@ impl Ui {
     ///
     /// A time no later than the last frame's means as soon as the display
     /// can show it: something changed, or moves. A later one is when a
-    /// text field's caret next blinks.
+    /// text field's caret next blinks, or a transition's delay ends.
     #[must_use]
     pub fn next_frame(&self) -> Option<Duration> {
         if self.has_work() {
@@ -227,6 +230,11 @@ impl Ui {
         self.restyle(
             &mut work.restyle,
             &mut work.dirty,
+            &mut work.matched,
+        );
+        self.show(
+            &mut work.dirty,
+            &mut work.showing,
             &mut work.matched,
         );
         self.run_layout(work);
@@ -287,6 +295,7 @@ impl Ui {
                 nodes: &self.nodes,
                 store: &mut self.store,
                 styles: &self.styles,
+                shown: &self.shown,
                 texts: &mut self.texts,
                 widgets: &mut self.widgets,
                 #[cfg(feature = "text-input")]
@@ -414,7 +423,11 @@ impl Ui {
 
     /// Damages where `id` and all in it draw. Those that also moved have
     /// damaged where they were.
-    fn damage_all_in(&mut self, id: NodeId, stack: &mut Vec<NodeId>) {
+    pub(super) fn damage_all_in(
+        &mut self,
+        id: NodeId,
+        stack: &mut Vec<NodeId>,
+    ) {
         stack.clear();
         stack.push(id);
         while let Some(id) = stack.pop() {
@@ -569,7 +582,7 @@ impl Ui {
             let mut draws = false;
             let mut sized = false;
             if shows && size.width > 0.0 && size.height > 0.0 {
-                let style = self.store.get(self.styles[slot]);
+                let style = self.shown_box(slot);
                 ink = record_box(style, size, list);
                 draws = style.has_outline();
                 sized = draws || !list.is_empty();
@@ -749,7 +762,7 @@ impl Ui {
     }
 
     /// Paints `id` and all in it, but not its outline, which is drawn
-    /// over its siblings: returns whether it has one.
+    /// over its siblings: returns whether it has one still to draw.
     fn paint_node<S: Sink>(
         &self,
         id: NodeId,
@@ -759,7 +772,7 @@ impl Ui {
         if !to.wants(self.places[slot].drawn + to.shift) {
             return false;
         }
-        let style = self.store.get(self.styles[slot]);
+        let style = self.shown_box(slot);
         if style.display == Display::None || style.opacity <= 0.0 {
             return false;
         }
@@ -778,10 +791,17 @@ impl Ui {
             );
         }
         self.paint_shown(id, style, to);
-        if faded {
-            to.sink.pop_mask();
+        let outlined = style.has_outline();
+        if !faded {
+            return outlined;
         }
-        style.has_outline()
+        // It fades with the rest, as one picture, so it can't wait to go
+        // over the node's siblings.
+        if outlined {
+            self.paint_outline_of(id, to);
+        }
+        to.sink.pop_mask();
+        false
     }
 
     /// The area `id` and all in it draw in, in the space `id` is in.
@@ -932,16 +952,32 @@ impl Ui {
         }
         if outlined {
             for id in siblings() {
-                let slot = id.slot();
-                // Laid out with no size, as what is in a hidden node is,
-                // it draws nothing.
-                let place = &self.places[slot];
-                if place.draws && to.wants(place.area() + to.shift) {
-                    let style = self.store.get(self.styles[slot]);
-                    let rect = place.rect + to.shift;
-                    paint_outline(style, rect, to.scale, to.sink);
+                // A faded one's is drawn with the rest of it.
+                if self.shown_box(id.slot()).opacity >= 1.0 {
+                    self.paint_outline_of(id, to);
                 }
             }
+        }
+    }
+
+    /// Paints `id`'s outline, if it has one.
+    fn paint_outline_of<S: Sink>(
+        &self,
+        id: NodeId,
+        to: &mut Painting<'_, S>,
+    ) {
+        let slot = id.slot();
+        // Laid out with no size, as what is in a hidden node is, it draws
+        // nothing.
+        let place = &self.places[slot];
+        if place.draws && to.wants(place.area() + to.shift) {
+            let rect = place.rect + to.shift;
+            paint_outline(
+                self.shown_box(slot),
+                rect,
+                to.scale,
+                to.sink,
+            );
         }
     }
 

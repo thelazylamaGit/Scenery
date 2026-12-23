@@ -4,7 +4,6 @@
 use std::fmt;
 use std::mem;
 use std::ops::{BitAnd, BitOr};
-use std::sync::Arc;
 
 use super::animate::{AnimatedValue, Field};
 #[cfg(feature = "parse")]
@@ -75,15 +74,15 @@ macro_rules! field {
         Field::get(&$text.$($path).+)
     };
     (get $group:ident, $($rest:tt)+) => { None };
-    (set boxed, $boxed:ident, $text:ident, $value:ident, $($path:ident).+)
-    => {
-        Field::set(&mut $boxed.$($path).+, $value)
+    (set boxed boxed, $to:ident, $value:ident, $($path:ident).+) => {
+        Field::set(&mut $to.$($path).+, $value)
     };
-    (set text, $boxed:ident, $text:ident, $value:ident, $($path:ident).+)
-    => {
-        Field::set(&mut Arc::make_mut($text).$($path).+, $value)
+    (set text text, $to:ident, $value:ident, $($path:ident).+) => {
+        Field::set(&mut $to.$($path).+, $value)
     };
-    (set $group:ident, $($rest:tt)+) => {{}};
+    (set $of:ident $group:ident, $($rest:tt)+) => {{}};
+    (is_text text) => { true };
+    (is_text $group:ident) => { false };
     (blends boxed, $($path:ident).+) => {
         blends(|style: &BoxStyle| &style.$($path).+)
     };
@@ -142,18 +141,37 @@ macro_rules! properties {
                 }
             }
 
-            /// Keeps `value` as its value.
-            pub(super) fn set(
+            /// Whether it is of a node's text style, which those in it
+            /// inherit, rather than of its box.
+            #[must_use]
+            pub const fn is_text(self) -> bool {
+                match self {
+                    $(Self::$variant => field!(is_text $group),)+
+                }
+            }
+
+            /// Keeps `value` as its value, if it is of the box.
+            pub(super) fn set_box(
                 self,
                 value: AnimatedValue,
-                boxed: &mut BoxStyle,
-                text: &mut Arc<TextStyle>,
+                to: &mut BoxStyle,
             ) {
                 match self {
                     $(Self::$variant => {
-                        field!(
-                            set $group, boxed, text, value, $($path).+
-                        );
+                        field!(set boxed $group, to, value, $($path).+);
+                    })+
+                }
+            }
+
+            /// Keeps `value` as its value, if it is of the text.
+            pub(super) fn set_text(
+                self,
+                value: AnimatedValue,
+                to: &mut TextStyle,
+            ) {
+                match self {
+                    $(Self::$variant => {
+                        field!(set text $group, to, value, $($path).+);
                     })+
                 }
             }

@@ -48,6 +48,7 @@ mod scroll;
 mod scrollbar;
 #[cfg(feature = "text-input")]
 mod select;
+pub(crate) mod transition;
 #[cfg(feature = "text-input")]
 mod typing;
 
@@ -91,6 +92,8 @@ pub struct Ui {
     /// The thread that reads sheets again, if there is one.
     #[cfg(feature = "hot-reload")]
     reloader: Option<reload::Reloader>,
+    /// What nodes that move between two styles show.
+    shown: transition::ShownStyles,
     /// What each node passes on to those in it, by slot.
     inherited: Vec<Inherited>,
     /// What each node uses of what its parent passes on, by slot.
@@ -130,7 +133,8 @@ pub struct Ui {
     /// Reused by removals, which list a subtree before taking it out.
     scratch: Vec<NodeId>,
     /// Reused by each frame's passes.
-    work: frame::Work,
+    /// `None` while a frame uses them, and before the first.
+    work: Option<Box<frame::Work>>,
     /// The time the last frame was for, and what moves is at.
     clock: clock::Clock,
     /// What moves on its own.
@@ -236,6 +240,7 @@ impl Ui {
             windows: Vec::new(),
             store: StyleStore::new(),
             styles: Vec::new(),
+            shown: transition::ShownStyles::default(),
             declared: Vec::new(),
             sheets: Vec::new(),
             uses_media: false,
@@ -260,7 +265,7 @@ impl Ui {
             fonts,
             pass: 0,
             scratch: Vec::new(),
-            work: frame::Work::default(),
+            work: None,
             clock: clock::Clock::default(),
             motions: motion::Motions::default(),
             #[cfg(feature = "devtools")]
@@ -438,12 +443,12 @@ impl Ui {
         place.rect + self.spaces.to_window(place.space)
     }
 
-    /// `id`'s box style as the last [`frame`](Self::frame) resolved it,
-    /// if it's live.
+    /// `id`'s box style as the last [`frame`](Self::frame) showed it, if
+    /// it's live: on the way, where a [transition](crate::style::Transition)
+    /// moves it.
     #[must_use]
     pub fn style(&self, id: NodeId) -> Option<&BoxStyle> {
-        self.contains(id)
-            .then(|| self.store.get(self.styles[id.slot()]))
+        self.contains(id).then(|| self.shown_box(id.slot()))
     }
 
     /// Changes what `id` is styled with, by `change` from what it was:
@@ -501,10 +506,10 @@ impl Ui {
     }
 
     /// The text style `id` has and passes on to those in it, as the last
-    /// [`frame`](Self::frame) resolved it, if it's live.
+    /// [`frame`](Self::frame) showed it, if it's live.
     #[must_use]
     pub fn text_style(&self, id: NodeId) -> Option<&TextStyle> {
-        self.contains(id).then(|| &*self.inherited[id.slot()].text)
+        self.contains(id).then(|| &**self.shown_text(id.slot()))
     }
 
     /// The windows, in the order they were added.
@@ -951,6 +956,7 @@ impl Ui {
                     self.typing.fields.remove(key);
                 }
             }
+            self.shown.forget(doomed);
             self.store.release(self.styles[doomed.slot()]);
             self.layout.release(doomed.slot(), &mut self.store);
             self.nodes.remove(doomed.0);

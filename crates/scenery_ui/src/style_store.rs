@@ -104,6 +104,13 @@ impl<K: PartialEq, V> Table<K, V> {
             .value
     }
 
+    fn key(&self, at: u32) -> &K {
+        &self.entries[at as usize]
+            .as_ref()
+            .expect("a held style is live")
+            .key
+    }
+
     fn hold(&mut self, at: u32) {
         self.entry_mut(at).holders += 1;
     }
@@ -140,15 +147,27 @@ struct Styled {
 }
 
 /// What layout reads of a style, and derives from it once.
-struct Laid {
+pub(crate) struct Laid {
     /// The style as cephal reads it.
-    engine: Style,
+    pub(crate) engine: Style,
     /// What cephal derives from `engine` for each question.
-    dependency: CSize<bool>,
+    pub(crate) dependency: CSize<bool>,
     /// `engine`'s lengths resolved once, when none is a percentage.
-    plan: Option<StylePlan>,
+    pub(crate) plan: Option<StylePlan>,
     /// The algorithm a container with this style runs.
-    container: NodeKind,
+    pub(crate) container: NodeKind,
+}
+
+impl Laid {
+    pub(crate) fn new(style: &BoxStyle) -> Self {
+        let engine = engine_style(style);
+        Self {
+            dependency: engine.parent_size_dependency(),
+            plan: StylePlan::from_style(&engine),
+            container: NodeKind::of_container(&engine),
+            engine,
+        }
+    }
 }
 
 /// Every style a live node holds, each once.
@@ -213,14 +232,18 @@ impl StyleStore {
         if let Some(at) = self.layouts.find(&key, hash) {
             return LayoutId(at);
         }
-        let engine = engine_style(style);
-        let laid = Laid {
-            dependency: engine.parent_size_dependency(),
-            plan: StylePlan::from_style(&engine),
-            container: NodeKind::of_container(&engine),
-            engine,
-        };
+        let laid = Laid::new(style);
         LayoutId(self.layouts.insert(key, hash, laid))
+    }
+
+    /// Whether layout reads the same of `style` as of `id`.
+    pub(crate) fn lays_out_as(
+        &self,
+        style: &BoxStyle,
+        id: StyleId,
+    ) -> bool {
+        let layout = self.styles.get(id.0).layout;
+        self.layouts.key(layout.0) == &keys(style).0
     }
 
     /// Holds `id` once more.
@@ -251,20 +274,8 @@ impl StyleStore {
         &self.styles.get(id.0).style
     }
 
-    pub(crate) fn engine(&self, id: LayoutId) -> &Style {
-        &self.layouts.get(id.0).engine
-    }
-
-    pub(crate) fn dependency(&self, id: LayoutId) -> CSize<bool> {
-        self.layouts.get(id.0).dependency
-    }
-
-    pub(crate) fn plan(&self, id: LayoutId) -> Option<&StylePlan> {
-        self.layouts.get(id.0).plan.as_ref()
-    }
-
-    pub(crate) fn container(&self, id: LayoutId) -> NodeKind {
-        self.layouts.get(id.0).container
+    pub(crate) fn layout(&self, id: LayoutId) -> &Laid {
+        self.layouts.get(id.0)
     }
 
     /// How many distinct styles are held, and distinct layouts.
@@ -703,7 +714,7 @@ mod tests {
         });
         let fixed = store.hold_layout_of(fixed);
         let relative = store.hold_layout_of(relative);
-        assert!(store.plan(fixed).is_some());
-        assert!(store.plan(relative).is_none());
+        assert!(store.layout(fixed).plan.is_some());
+        assert!(store.layout(relative).plan.is_none());
     }
 }

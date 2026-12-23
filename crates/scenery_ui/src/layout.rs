@@ -42,8 +42,9 @@ use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
     FlexWrap, Justify, Overflow, Position,
 };
-use crate::style_store::{LayoutId, StyleId, StyleStore};
+use crate::style_store::{Laid, LayoutId, StyleId, StyleStore};
 use crate::text::{TextData, Width};
+use crate::ui::transition::{ShownStyles, shown_layout};
 use crate::widget::{Available, MeasureCx, Space, Widget};
 
 /// What layout keeps for each node.
@@ -51,6 +52,8 @@ pub(crate) struct LaidOut {
     /// What layout reads of its style: the node's own, or for a window's
     /// root, one that fills the window. Held for as long as it's here.
     style: LayoutId,
+    /// What it reads instead, while a transition moves that.
+    moving: Option<Box<Laid>>,
     cache: NodeCache,
     /// cephal's scheduling flags.
     flags: u8,
@@ -75,6 +78,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) nodes: &'a Arena<Node>,
     pub(crate) store: &'a mut StyleStore,
     pub(crate) styles: &'a [StyleId],
+    /// What nodes show that isn't their style.
+    pub(crate) shown: &'a ShownStyles,
     pub(crate) texts: &'a mut Arena<TextData>,
     pub(crate) widgets: &'a mut Arena<Box<dyn Widget>>,
     #[cfg(feature = "text-input")]
@@ -99,6 +104,7 @@ impl LayoutState {
     pub(crate) fn reset(&mut self, slot: usize, style: LayoutId) {
         let entry = LaidOut {
             style,
+            moving: None,
             cache: NodeCache::default(),
             flags: 0,
             layout: Layout::with_order(0),
@@ -148,6 +154,7 @@ impl LayoutState {
             nodes,
             store,
             styles,
+            shown,
             texts,
             widgets,
             #[cfg(feature = "text-input")]
@@ -182,28 +189,41 @@ impl LayoutState {
             let slot = id.slot();
             if restyled {
                 let own = styles[slot];
-                let style = match roots
-                    .iter()
-                    .find(|(root, _)| *root == id)
-                {
-                    // A root fills its window whatever its style says.
+                let root = roots.iter().find(|(root, _)| *root == id);
+                // A root fills its window whatever its style says.
+                let fill = |style: &BoxStyle, size: Size| BoxStyle {
+                    width: Dimension::Px(size.width),
+                    height: Dimension::Px(size.height),
+                    margin: Edges::all(Dimension::ZERO),
+                    position: Position::Static,
+                    ..style.clone()
+                };
+                let style = match root {
                     Some(&(_, size)) => {
-                        tree.store.intern_layout(&BoxStyle {
-                            width: Dimension::Px(size.width),
-                            height: Dimension::Px(size.height),
-                            margin: Edges::all(Dimension::ZERO),
-                            position: Position::Static,
-                            ..tree.store.get(own).clone()
-                        })
+                        let style = fill(tree.store.get(own), size);
+                        tree.store.intern_layout(&style)
                     }
                     None => tree.store.hold_layout_of(own),
                 };
-                let before = std::mem::replace(
-                    &mut tree.entries[slot].style,
-                    style,
-                );
+                let moving = shown_layout(
+                    shown, tree.store, own, slot,
+                )
+                .map(|style| {
+                    Box::new(match root {
+                        Some(&(_, size)) => {
+                            Laid::new(&fill(style, size))
+                        }
+                        None => Laid::new(style),
+                    })
+                });
+                let entry = &mut tree.entries[slot];
+                let before =
+                    std::mem::replace(&mut entry.style, style);
+                let moves =
+                    moving.is_some() || entry.moving.is_some();
+                entry.moving = moving;
                 tree.store.release_layout(before);
-                if before != style {
+                if before != style || moves {
                     // As cephal's own tree does for an edit it can't
                     // narrow down: the node, and the container placing
                     // it.
@@ -410,6 +430,16 @@ impl Tree<'_> {
         &self.entries[node_id(id).slot()]
     }
 
+    /// What layout reads of `id`'s style.
+    #[inline]
+    fn laid(&self, id: EngineId) -> &Laid {
+        let entry = self.entry(id);
+        match &entry.moving {
+            Some(moving) => moving,
+            None => self.store.layout(entry.style),
+        }
+    }
+
     #[inline]
     fn entry_mut(&mut self, id: EngineId) -> &mut LaidOut {
         &mut self.entries[node_id(id).slot()]
@@ -484,12 +514,12 @@ impl LayoutTree for Tree<'_> {
 
     #[inline]
     fn style(&self, node: EngineId) -> &Style {
-        self.store.engine(self.entry(node).style)
+        &self.laid(node).engine
     }
 
     #[inline]
     fn style_plan(&self, node: EngineId) -> Option<&StylePlan> {
-        self.store.plan(self.entry(node).style)
+        self.laid(node).plan.as_ref()
     }
 
     /// From what each style worked out once, not the style on every
@@ -498,15 +528,15 @@ impl LayoutTree for Tree<'_> {
     #[inline]
     fn query_meta(&self, node: EngineId) -> QueryMeta {
         let record = self.node(node);
-        let style = self.entry(node).style;
+        let style = self.laid(node);
         let leaf = self.first_child(record).is_none();
         QueryMeta {
-            hidden: self.store.engine(style).generates_no_box(),
+            hidden: style.engine.generates_no_box(),
             cheap_leaf: leaf
                 && matches!(record.kind, Kind::Div | Kind::Surface),
-            dependency: self.store.dependency(style),
+            dependency: style.dependency,
             kind: match record.kind {
-                _ if !leaf => self.store.container(style),
+                _ if !leaf => style.container,
                 // Text and empty boxes measure the same whatever the
                 // height available.
                 Kind::Div

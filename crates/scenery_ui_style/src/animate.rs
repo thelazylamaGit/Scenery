@@ -231,16 +231,48 @@ impl Property {
         self.get(boxed, text) != self.get(other_boxed, other_text)
     }
 
-    /// Puts `value` in a node's styles, kept to what the property takes,
-    /// which an easing that overshoots goes past.
-    pub fn write(
+    /// Puts `value` in a node's text style, if it is a property of
+    /// [that](Self::is_text).
+    pub fn write_text(
+        self,
+        value: AnimatedValue,
+        text: &mut TextStyle,
+    ) {
+        self.set_text(self.limit(value), text);
+    }
+
+    /// Puts `value` in the box style of a node whose text is `color`, if
+    /// it is a property of that.
+    pub fn write_box(
         self,
         value: AnimatedValue,
         boxed: &mut BoxStyle,
-        text: &mut Arc<TextStyle>,
+        color: Color,
     ) {
+        self.set_box(self.limit(value), boxed);
+        // A line with a width and no colour of its own has the text's,
+        // on its way to or from none too.
+        match self {
+            Self::BorderTopWidth
+            | Self::BorderRightWidth
+            | Self::BorderBottomWidth
+            | Self::BorderLeftWidth
+                if boxed.has_border() =>
+            {
+                boxed.border_color.get_or_insert(color);
+            }
+            Self::OutlineWidth if boxed.has_outline() => {
+                boxed.outline_color.get_or_insert(color);
+            }
+            _ => {}
+        }
+    }
+
+    /// `value` kept to what the property takes, which an easing that
+    /// overshoots goes past.
+    fn limit(self, value: AnimatedValue) -> AnimatedValue {
         let (low, high) = self.limits();
-        let value = match value {
+        match value {
             AnimatedValue::Number(v) => {
                 AnimatedValue::Number(v.clamp(low, high))
             }
@@ -256,23 +288,6 @@ impl Property {
                 })
             }
             value => value,
-        };
-        self.set(value, boxed, text);
-        // A line with a width and no colour of its own has the text's,
-        // on its way to or from none too.
-        match self {
-            Self::BorderTopWidth
-            | Self::BorderRightWidth
-            | Self::BorderBottomWidth
-            | Self::BorderLeftWidth
-                if boxed.has_border() =>
-            {
-                boxed.border_color.get_or_insert(text.color);
-            }
-            Self::OutlineWidth if boxed.has_outline() => {
-                boxed.outline_color.get_or_insert(text.color);
-            }
-            _ => {}
         }
     }
 
@@ -429,13 +444,14 @@ mod tests {
     #[test]
     fn what_is_written_is_what_the_property_takes() {
         let mut boxed = BoxStyle::INITIAL;
-        let mut text = Arc::new(TextStyle::default());
+        let mut text = TextStyle::default();
         let mut write = |property: Property, value| {
-            property.write(
-                AnimatedValue::Number(value),
-                &mut boxed,
-                &mut text,
-            );
+            let value = AnimatedValue::Number(value);
+            if property.is_text() {
+                property.write_text(value, &mut text);
+            } else {
+                property.write_box(value, &mut boxed, Color::BLACK);
+            }
         };
         write(Property::Opacity, 1.2);
         write(Property::PaddingLeft, -3.0);
