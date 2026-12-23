@@ -22,9 +22,10 @@
 /// # What it takes
 ///
 /// - **Properties:** those [`Styled`](crate::style::Styled) has, the
-///   shorthands for them (`padding`, `border`, `flex` and the like), and
-///   custom properties, whose value is a colour, a length, a number or
-///   another's `var(..)`.
+///   shorthands for them (`padding`, `border`, `flex`, `transition` and
+///   the like), and custom properties, whose value is a colour, a length,
+///   a number, a time, an easing or another's `var(..)`. In `transition`,
+///   variables are taken as the duration, the easing, then the delay.
 /// - **Selectors:** classes, `:hover`, `:active`, `:focus-visible`,
 ///   `:disabled`, `:first-child`, `:last-child`, what is around a node
 ///   (`.row:hover .delete`, `.bar > .button`), and `:root` for the

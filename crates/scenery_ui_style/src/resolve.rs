@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::property::{Declaration, Properties, Style};
 use super::sheet::{Rule, State};
+use super::transition::Declared;
 use super::uses::{Noted, Uses};
 use super::value::{
     Context, Keyword, Specified, Value, Var, VarValue,
@@ -202,6 +203,7 @@ impl Cascade<'_> {
             parent_presence: parent.presence,
             parent_text: &parent.text,
             text_before: &parent.text,
+            transition: Declared::default(),
             cx: Context {
                 font_size: parent.text.font_size,
                 color: parent.text.color,
@@ -238,8 +240,11 @@ impl Cascade<'_> {
             text,
             presence,
             cx,
+            transition,
             ..
         } = to;
+        boxed.transition =
+            transition.compute(parent_box.transition.as_deref(), &cx);
         finish(&mut boxed, &cx);
         let uses = cx.uses.get();
         let text = match text {
@@ -282,6 +287,7 @@ impl Cascade<'_> {
             parent_presence: parent.presence,
             parent_text: &parent.text,
             text_before: &inherited.text,
+            transition: Declared::default(),
             cx: Context {
                 font_size: inherited.text.font_size,
                 color: inherited.text.color,
@@ -387,6 +393,8 @@ pub(super) struct Resolving<'a> {
     pub(super) parent_text: &'a TextStyle,
     /// What its own text style starts as.
     text_before: &'a TextStyle,
+    /// What is said of its transitions.
+    pub(super) transition: Declared<'a>,
     pub(super) cx: Context<'a>,
 }
 
@@ -438,8 +446,9 @@ mod tests {
     use peniko::Color;
 
     use super::super::{
-        BoxShadow, Cursor, CursorIcon, Difference, Dimension, Edges,
-        Shadow, Styled, current_color, em, pct, px, rem, var,
+        BoxShadow, BoxTransition, Cursor, CursorIcon, Difference,
+        Dimension, Easing, Edges, Property, Shadow, Styled,
+        Transition, current_color, em, ms, pct, px, rem, var,
     };
     use super::*;
 
@@ -808,5 +817,118 @@ mod tests {
         let filled =
             Style::new().background(current_color()).color(RED);
         assert_eq!(plain(&filled).background, Some(RED));
+    }
+
+    fn transitions(
+        style: &Style,
+        parent: &Inherited,
+        parent_box: &BoxStyle,
+    ) -> Vec<BoxTransition> {
+        let (boxed, _) =
+            resolve_in(style, State::NONE, parent, parent_box);
+        boxed.transition.as_deref().unwrap_or_default().to_vec()
+    }
+
+    #[test]
+    fn a_short_list_starts_again() {
+        let style = Style::new()
+            .transition_property([
+                Property::Opacity,
+                Property::Color,
+                Property::Width,
+            ])
+            .transition_duration([ms(100.0), ms(200.0)])
+            .transition_delay(ms(50.0));
+        let root = Inherited::default();
+        let all = transitions(&style, &root, &BoxStyle::INITIAL);
+        let times: Vec<_> = all
+            .iter()
+            .map(|t| (t.properties, t.duration, t.delay))
+            .collect();
+        assert_eq!(
+            times,
+            [
+                (Property::Opacity.into(), 0.1, 0.05),
+                (Property::Color.into(), 0.2, 0.05),
+                (Property::Width.into(), 0.1, 0.05),
+            ]
+        );
+        assert_eq!(all[0].easing, Easing::EASE);
+    }
+
+    #[test]
+    fn a_node_has_no_transitions_unless_some_take_time() {
+        let root = Inherited::default();
+        let none = |style: Style| {
+            transitions(&style, &root, &BoxStyle::INITIAL).is_empty()
+        };
+        let property = Style::new().transition_property([
+            Property::Opacity,
+            Property::Color,
+        ]);
+        assert!(none(property.clone()));
+        assert!(none(property.clone().transition_duration(ms(0.0))));
+        assert!(none(
+            property
+                .clone()
+                .transition_duration(ms(5.0))
+                .transition_delay(ms(-5.0))
+        ));
+        assert!(!none(
+            property.transition_duration([ms(0.0), ms(5.0)])
+        ));
+        assert!(none(Style::new().transition([])));
+    }
+
+    #[test]
+    fn transitions_take_their_times_from_variables() {
+        let theme = Style::new()
+            .set_var(var("fast"), ms(100.0))
+            .set_var(var("out"), Easing::EASE_OUT);
+        let (_, theme) =
+            resolve(&theme, State::NONE, &Inherited::default());
+        let style = Style::new().transition([Transition::new(
+            Property::Opacity,
+            var("fast"),
+        )
+        .easing(var("out"))]);
+        let [fade] =
+            transitions(&style, &theme, &BoxStyle::INITIAL)[..]
+        else {
+            panic!("one transition");
+        };
+        assert_eq!(
+            (fade.duration, fade.easing),
+            (0.1, Easing::EASE_OUT)
+        );
+        // Without them, or if they hold something else, there is none.
+        let root = Inherited::default();
+        let without = transitions(&style, &root, &BoxStyle::INITIAL);
+        assert_eq!(without, []);
+        let swapped = Style::new().transition([Transition::new(
+            Property::Opacity,
+            var("out"),
+        )]);
+        let swapped =
+            transitions(&swapped, &theme, &BoxStyle::INITIAL);
+        assert_eq!(swapped, []);
+    }
+
+    #[test]
+    fn a_nodes_transitions_are_not_passed_on_unless_asked_for() {
+        let root = Inherited::default();
+        let fades = Style::new().transition([Transition::new(
+            Property::Opacity,
+            ms(100.0),
+        )]);
+        let (parent, _) = resolve(&fades, State::NONE, &root);
+        assert_eq!(transitions(&Style::new(), &root, &parent), []);
+        let inherits = Style::new()
+            .transition_property(Keyword::Inherit)
+            .transition_duration(Keyword::Inherit);
+        assert_eq!(
+            transitions(&inherits, &root, &parent),
+            parent.transition.as_deref().expect("it has one")
+        );
     }
 }

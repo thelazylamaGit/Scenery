@@ -8,17 +8,22 @@ use peniko::color::{Srgb, parse_color};
 
 use super::{Failure, fail};
 use crate::{
-    Align, ColorValue, Cursor, Display, Extent, FlexDirection,
-    FlexWrap, FontFamily, FontStyle, FontVariantNumeric, Justify,
-    Keyword, Length, Overflow, PointerEvents, Position,
-    ScrollbarWidth, Shadow, Shadows, TextAlign, TextOverflow,
-    UserSelect, Value, Var, VarValue, Visibility, WhiteSpace, ZIndex,
+    Align, ColorValue, Cursor, Display, Easing, Extent,
+    FlexDirection, FlexWrap, FontFamily, FontStyle,
+    FontVariantNumeric, Jump, Justify, Keyword, Length, Overflow,
+    PointerEvents, Position, ScrollbarWidth, Shadow, Shadows,
+    TextAlign, TextOverflow, Time, TransitionBehavior, UserSelect,
+    Value, Var, VarValue, Visibility, WhiteSpace, ZIndex,
 };
 
-type Parsed<'i, T> = Result<T, Failure<'i>>;
+pub(super) type Parsed<'i, T> = Result<T, Failure<'i>>;
 
 /// A property's type, as CSS writes it.
 pub(crate) trait Css: Sized {
+    /// Whether it is made of values of its own that can be variables, so
+    /// that one is never the whole of it.
+    const HOLDS_VARS: bool = false;
+
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self>;
 
     /// Writes the Rust that makes this, with every type by its own name.
@@ -410,7 +415,7 @@ fn parse_var<'i, T: Css>(
     })
 }
 
-fn is_var(input: &mut Parser<'_, '_>) -> bool {
+pub(super) fn is_var(input: &mut Parser<'_, '_>) -> bool {
     let start = input.state();
     let found = input.expect_function_matching("var").is_ok();
     input.reset(&start);
@@ -419,10 +424,10 @@ fn is_var(input: &mut Parser<'_, '_>) -> bool {
 
 /// Reads part of a property's value: a `T` or a variable. The keywords
 /// for any property are only ever the whole of one.
-fn part<'i, T: Css>(
+pub(super) fn part<'i, T: Css>(
     input: &mut Parser<'i, '_>,
 ) -> Parsed<'i, Value<T>> {
-    if is_var(input) {
+    if !T::HOLDS_VARS && is_var(input) {
         let (var, or) = parse_var(input)?;
         return Ok(Value::Var(var, or));
     }
@@ -453,6 +458,12 @@ impl Css for VarValue {
         if let Ok(number) = input.try_parse(f64::parse) {
             return Ok(Self::Number(number));
         }
+        if let Ok(time) = input.try_parse(Time::parse) {
+            return Ok(Self::Time(time));
+        }
+        if let Ok(easing) = input.try_parse(Easing::parse) {
+            return Ok(Self::Easing(easing));
+        }
         let start = input.state();
         if matches!(input.next(), Ok(Token::Dimension { .. })) {
             input.reset(&start);
@@ -467,6 +478,8 @@ impl Css for VarValue {
             Self::Color(v) => ("Color", &|out| v.write(out)),
             Self::Length(v) => ("Length", &|out| v.write(out)),
             Self::Number(v) => ("Number", &|out| v.write(out)),
+            Self::Time(v) => ("Time", &|out| v.write(out)),
+            Self::Easing(v) => ("Easing", &|out| v.write(out)),
             Self::Var(v) => ("Var", &|out| v.write(out)),
         };
         put!(out, "VarValue::{name}(");
@@ -475,20 +488,26 @@ impl Css for VarValue {
     }
 }
 
+/// Reads one of the keywords for any property, if one is next.
+pub(super) fn keyword(input: &mut Parser<'_, '_>) -> Option<Keyword> {
+    [
+        ("inherit", Keyword::Inherit),
+        ("initial", Keyword::Initial),
+        ("unset", Keyword::Unset),
+    ]
+    .into_iter()
+    .find(|(name, _)| {
+        input.try_parse(|i| i.expect_ident_matching(name)).is_ok()
+    })
+    .map(|(_, keyword)| keyword)
+}
+
 impl<T: Css> Css for Value<T> {
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
-        for (name, keyword) in [
-            ("inherit", Keyword::Inherit),
-            ("initial", Keyword::Initial),
-            ("unset", Keyword::Unset),
-        ] {
-            let found =
-                input.try_parse(|i| i.expect_ident_matching(name));
-            if found.is_ok() {
-                return Ok(Self::Keyword(keyword));
-            }
+        match keyword(input) {
+            Some(keyword) => Ok(Self::Keyword(keyword)),
+            None => part(input),
         }
-        part(input)
     }
 
     fn write(&self, out: &mut String) {
@@ -610,5 +629,17 @@ words! {
     FontVariantNumeric {
         "normal" => Normal,
         "tabular-nums" => TabularNums,
+    }
+    TransitionBehavior {
+        "normal" => Normal,
+        "allow-discrete" => AllowDiscrete,
+    }
+    Jump {
+        "jump-start" => Start,
+        "start" => Start,
+        "jump-end" => End,
+        "end" => End,
+        "jump-none" => None,
+        "jump-both" => Both,
     }
 }

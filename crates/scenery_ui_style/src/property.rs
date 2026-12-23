@@ -1,14 +1,21 @@
 //! The table of properties, and [`Style`]: the declarations a node is
 //! styled with.
 
+use std::fmt;
 use std::mem;
+use std::ops::{BitAnd, BitOr};
+use std::sync::Arc;
 
+use super::animate::{AnimatedValue, Field};
 #[cfg(feature = "parse")]
 use super::parse::{Css, Failure, signed};
 use super::prop::{CustomProperty, IntoProp, One, Sides};
 use super::resolve::{Inherits, Picked, Resolving};
 use super::shadow::Shadows;
 use super::sheet::State;
+use super::transition::{
+    Easing, List, Time, Transition, TransitionBehavior,
+};
 use super::uses::Uses;
 use super::value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
@@ -24,6 +31,10 @@ use super::{
 /// Writes one property's value where it goes: into the box style, or a
 /// copy of the parent's text style made once a property needs it.
 macro_rules! assign {
+    // Kept until all are known, as they only mean something together.
+    (transition, $to:ident, $value:ident, $($path:ident).+) => {{
+        $to.transition.$($path).+ = Some($value);
+    }};
     (boxed, $to:ident, $value:ident, $($path:ident).+) => {{
         let value = match $to.pick($value, Inherits::No) {
             Picked::Is(value) => value.compute(&$to.cx).into(),
@@ -54,9 +65,45 @@ macro_rules! assign {
     }};
 }
 
+/// Reads or writes one property's computed value where it is kept, or
+/// says whether there is anything between its values.
+macro_rules! field {
+    (get boxed, $boxed:ident, $text:ident, $($path:ident).+) => {
+        Field::get(&$boxed.$($path).+)
+    };
+    (get text, $boxed:ident, $text:ident, $($path:ident).+) => {
+        Field::get(&$text.$($path).+)
+    };
+    (get $group:ident, $($rest:tt)+) => { None };
+    (set boxed, $boxed:ident, $text:ident, $value:ident, $($path:ident).+)
+    => {
+        Field::set(&mut $boxed.$($path).+, $value)
+    };
+    (set text, $boxed:ident, $text:ident, $value:ident, $($path:ident).+)
+    => {
+        Field::set(&mut Arc::make_mut($text).$($path).+, $value)
+    };
+    (set $group:ident, $($rest:tt)+) => {{}};
+    (blends boxed, $($path:ident).+) => {
+        blends(|style: &BoxStyle| &style.$($path).+)
+    };
+    (blends text, $($path:ident).+) => {
+        blends(|style: &TextStyle| &style.$($path).+)
+    };
+    (blends $group:ident, $($path:ident).+) => { false };
+}
+
+/// Whether there is anything between values of the type of the field
+/// that `field` reads.
+const fn blends<S, F: Field>(field: fn(&S) -> &F) -> bool {
+    let _ = field;
+    F::BLENDS
+}
+
 /// Declares every property once: its method and CSS name, its type, and
 /// where its computed value goes. `text` and `presence` properties
-/// inherit; `boxed` ones don't.
+/// inherit; `boxed` ones don't, nor does `transition`, whose are worked
+/// out together.
 macro_rules! properties {
     ($(
         $(#[$doc:meta])*
@@ -72,9 +119,56 @@ macro_rules! properties {
             Var(Var, VarValue),
         }
 
-        /// Each property's place in a set of [`Properties`].
-        enum Property {
-            $($variant,)+
+        /// One of CSS's properties, by its name: what a
+        /// [`Transition`](crate::Transition) moves.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Property {
+            $($(#[$doc])* $variant,)+
+        }
+
+        impl Property {
+            const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            /// Its value as it is kept, if it has others between.
+            pub(super) fn get(
+                self,
+                boxed: &BoxStyle,
+                text: &TextStyle,
+            ) -> Option<AnimatedValue> {
+                match self {
+                    $(Self::$variant => {
+                        field!(get $group, boxed, text, $($path).+)
+                    })+
+                }
+            }
+
+            /// Keeps `value` as its value.
+            pub(super) fn set(
+                self,
+                value: AnimatedValue,
+                boxed: &mut BoxStyle,
+                text: &mut Arc<TextStyle>,
+            ) {
+                match self {
+                    $(Self::$variant => {
+                        field!(
+                            set $group, boxed, text, value, $($path).+
+                        );
+                    })+
+                }
+            }
+        }
+
+        impl Properties {
+            /// Every property.
+            pub const ALL: Self =
+                Self((1 << Property::ALL.len()) - 1);
+
+            /// Those with values between others.
+            pub(super) const BLENDING: Self = Self(
+                0 $(| (field!(blends $group, $($path).+) as u128)
+                    << Property::$variant as u32)+
+            );
         }
 
         impl Declaration {
@@ -89,7 +183,10 @@ macro_rules! properties {
                 }
             }
 
-            pub(super) fn apply(&self, to: &mut Resolving<'_>) {
+            pub(super) fn apply<'a>(
+                &'a self,
+                to: &mut Resolving<'a>,
+            ) {
                 match self {
                     $(Self::$variant(value) => {
                         assign!($group, to, value, $($path).+);
@@ -118,10 +215,13 @@ macro_rules! properties {
             }
         }
 
-        /// Whether the table has a property CSS calls `name`.
+        /// The property CSS calls `name`, if the table has it.
         #[cfg(feature = "parse")]
-        pub(crate) fn is_property(name: &str) -> bool {
-            false $(|| is_method(name, stringify!($method)))+
+        pub(crate) fn property(name: &str) -> Option<Property> {
+            $(if is_method(name, stringify!($method)) {
+                return Some(Property::$variant);
+            })+
+            None
         }
 
         /// Reads the value of the property CSS calls `name`, which the
@@ -203,6 +303,20 @@ macro_rules! properties {
             ) -> Self {
                 self.scrollbar_thumb_color(thumb)
                     .scrollbar_track_color(track)
+            }
+
+            /// Has some of its properties move to a new value rather than
+            /// jump when a state, a class or a signal changes it: CSS's
+            /// `transition`. An array of none has nothing move.
+            fn transition(
+                mut self,
+                transitions: impl AsRef<[Transition]>,
+            ) -> Self {
+                let all = Transition::declare(transitions.as_ref());
+                for declaration in all {
+                    self.declare(declaration);
+                }
+                self
             }
 
             /// Sets how far each side is from its containing block's,
@@ -498,6 +612,22 @@ properties! {
     text_align TextAlign: TextAlign => text text_align;
     /// Whether lines of text wrap.
     white_space WhiteSpace: WhiteSpace => text white_space;
+    /// Which properties move to a new value rather than jump. Set all
+    /// there is to a transition at once with
+    /// [`transition`](Self::transition).
+    transition_property TransitionProperty: List<Properties>
+        => transition property;
+    /// How long each takes.
+    transition_duration TransitionDuration: List<Time>
+        => transition duration;
+    /// How each goes with time.
+    transition_timing_function TransitionTimingFunction: List<Easing>
+        => transition timing_function;
+    /// How long after the change each starts.
+    transition_delay TransitionDelay: List<Time> => transition delay;
+    /// Whether properties with nothing between their values take part.
+    transition_behavior TransitionBehavior: List<TransitionBehavior>
+        => transition behavior;
 }
 
 /// Whether `css`, a property's name in CSS, is that of the method `rust`.
@@ -508,14 +638,45 @@ fn is_method(css: &str, rust: &str) -> bool {
     css.bytes().eq(dashed)
 }
 
-/// A set of properties: a bit for each in the table.
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// A set of [properties](Property).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Properties(u128);
 
 impl Properties {
     /// No properties.
     pub const NONE: Self = Self(0);
+
+    /// Those whose places in the table `bits` has set: what the macros
+    /// write.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn from_bits(bits: u128) -> Self {
+        Self(bits)
+    }
+
+    /// This as bits.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn bits(self) -> u128 {
+        self.0
+    }
+
+    /// Whether `property` is one of them.
+    #[must_use]
+    pub const fn contains(self, property: Property) -> bool {
+        self.0 >> property as u32 & 1 != 0
+    }
+
+    /// Each of them, in the table's order.
+    pub fn iter(self) -> impl Iterator<Item = Property> {
+        let mut left = self.0;
+        std::iter::from_fn(move || {
+            let at = left.trailing_zeros();
+            // Takes it out.
+            left &= left.checked_sub(1)?;
+            Some(Property::ALL[at as usize])
+        })
+    }
 
     /// Adds those in `other`.
     pub fn insert(&mut self, other: Self) {
@@ -532,6 +693,50 @@ impl Properties {
         declaration
             .property()
             .is_some_and(|property| self.0 & property.0 != 0)
+    }
+}
+
+impl From<Property> for Properties {
+    fn from(property: Property) -> Self {
+        Self(1 << property as u32)
+    }
+}
+
+impl<const N: usize> From<[Property; N]> for Properties {
+    fn from(properties: [Property; N]) -> Self {
+        properties.into_iter().collect()
+    }
+}
+
+impl FromIterator<Property> for Properties {
+    fn from_iter<I: IntoIterator<Item = Property>>(all: I) -> Self {
+        let bits = all.into_iter().map(|p| 1 << p as u32);
+        Self(bits.fold(0, |all, bit: u128| all | bit))
+    }
+}
+
+impl BitOr for Properties {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl BitAnd for Properties {
+    type Output = Self;
+
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+
+impl fmt::Debug for Properties {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if *self == Self::ALL {
+            return f.write_str("ALL");
+        }
+        f.debug_set().entries(self.iter()).finish()
     }
 }
 
@@ -571,7 +776,8 @@ impl Declaration {
 
     /// Whether other properties are worked out from this one's value:
     /// `em` from the font size, `currentcolor` from the colour, anything
-    /// from a variable, and whether a border or an outline takes the
+    /// from a variable, a node's transitions from all that is said of
+    /// them, and whether a border or an outline takes the
     /// text's colour from whether it has a width.
     fn reaches_others(&self) -> bool {
         matches!(
@@ -584,6 +790,11 @@ impl Declaration {
                 | Self::BorderBottomWidth(_)
                 | Self::BorderLeftWidth(_)
                 | Self::OutlineWidth(_)
+                | Self::TransitionProperty(_)
+                | Self::TransitionDuration(_)
+                | Self::TransitionTimingFunction(_)
+                | Self::TransitionDelay(_)
+                | Self::TransitionBehavior(_)
         )
     }
 

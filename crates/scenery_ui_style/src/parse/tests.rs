@@ -2,9 +2,11 @@
 
 use super::*;
 use crate::{
-    Cursor, CursorIcon, Keyword, Overflow, Position, ScrollbarWidth,
-    Shadow, Style, Styled, Tailwind, UserSelect, Visibility, auto,
-    current_color, em, pct, px, var,
+    Cursor, CursorIcon, Easing, IntoValue, Jump, Keyword, Overflow,
+    Position, Properties, Property, ScrollbarWidth, Shadow, Style,
+    Styled, Tailwind, Time, Transition, TransitionBehavior,
+    UserSelect, Value, Visibility, auto, current_color, em, ms, pct,
+    px, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -153,6 +155,82 @@ fn css_and_rust_say_the_same() {
                 .set_var(var("gap"), px(4.0))
                 .set_var(var("a"), var("b"))
         }),
+        ("transition: opacity 0.15s", {
+            Style::new().transition([Transition::new(
+                Property::Opacity,
+                ms(150.0),
+            )])
+        }),
+        (
+            "transition: background-color 150ms \
+             cubic-bezier(0.4, 0, 0.2, 1) 50ms, var(--d) \
+             padding-inline var(--e), 1s steps(4, start) -1s \
+             allow-discrete",
+            {
+                let mut last =
+                    Transition::new(Properties::ALL, ms(1000.0))
+                        .easing(Easing::steps(4, Jump::Start))
+                        .delay(ms(-1000.0));
+                last.behavior = TransitionBehavior::AllowDiscrete;
+                Style::new().transition([
+                    Transition::new(Property::Background, ms(150.0))
+                        .easing(Easing::cubic_bezier(
+                            0.4, 0.0, 0.2, 1.0,
+                        ))
+                        .delay(ms(50.0)),
+                    Transition::new(
+                        [
+                            Property::PaddingLeft,
+                            Property::PaddingRight,
+                        ],
+                        var("d"),
+                    )
+                    .easing(var("e")),
+                    last,
+                ])
+            },
+        ),
+        ("transition: none", Style::new().transition([])),
+        (
+            "transition-property: color, Border-Radius; \
+             transition-duration: var(--d), 2s; \
+             transition-timing-function: ease-in-out; \
+             transition-delay: -5ms",
+            {
+                Style::new()
+                    .transition_property([
+                        Properties::from(Property::Color),
+                        [
+                            Property::BorderTopLeftRadius,
+                            Property::BorderTopRightRadius,
+                            Property::BorderBottomRightRadius,
+                            Property::BorderBottomLeftRadius,
+                        ]
+                        .into(),
+                    ])
+                    .transition_duration([
+                        var("d").into_value(),
+                        IntoValue::<Time>::into_value(ms(2000.0)),
+                    ])
+                    .transition_timing_function(Easing::EASE_IN_OUT)
+                    .transition_delay(ms(-5.0))
+            },
+        ),
+        ("transition-behavior: normal, allow-discrete", {
+            Style::new().transition_behavior([
+                TransitionBehavior::Normal,
+                TransitionBehavior::AllowDiscrete,
+            ])
+        }),
+        (
+            "--fast: 100ms; --out: ease-out; --s: steps(2, jump-none)",
+            {
+                Style::new()
+                    .set_var(var("fast"), ms(100.0))
+                    .set_var(var("out"), Easing::EASE_OUT)
+                    .set_var(var("s"), Easing::steps(2, Jump::None))
+            },
+        ),
         ("max-width: none; COLOR: Inherit", {
             Style::new()
                 .max_width(auto())
@@ -161,6 +239,34 @@ fn css_and_rust_say_the_same() {
     ] {
         assert_eq!(style(css), rust, "{css}");
     }
+}
+
+#[test]
+fn linear_easings_have_their_stops_placed() {
+    let css = "transition-timing-function: \
+               linear(0, 0.5 10% 30%, 90% 0.8, 1)";
+    let [Declaration::TransitionTimingFunction(Value::Is(list))] =
+        &declarations(css)[..]
+    else {
+        panic!("one easing");
+    };
+    let [Value::Is(easing @ Easing::Linear(stops))] = &**list else {
+        panic!("one easing");
+    };
+    let stops: Vec<_> =
+        stops.iter().map(|s| (s.time, s.progress)).collect();
+    assert_eq!(
+        stops,
+        [(0.0, 0.0), (0.1, 0.5), (0.3, 0.5), (0.9, 0.8), (1.0, 1.0)]
+    );
+    let mut rust = String::new();
+    easing.write(&mut rust);
+    assert!(
+        rust.starts_with(
+            "Easing::Linear(&[Stop { time: 0.0, progress: 0.0 }, "
+        ),
+        "{rust}"
+    );
 }
 
 #[test]
@@ -218,6 +324,25 @@ fn what_isnt_supported_says_so() {
         (".a { position: sticky }", "`sticky` isn't supported"),
         (".a { color: #ggg }", "isn't a colour"),
         (".a { color: }", "missing before the end"),
+        (".a { transition: colr 1s }", "no property `colr`"),
+        (".a { transition: all 0 }", "even `0ms`"),
+        (".a { transition: all 1s 1s 1s }", "takes two times"),
+        (".a { transition: all -1s }", "duration can't be negative"),
+        (".a { transition-duration: 0 }", "`0` needs a unit: `0ms`"),
+        (".a { transition-duration: 1px }", "`px` isn't a unit"),
+        (".a { transition-duration: -1s }", "can't be negative"),
+        (
+            ".a { transition-timing-function: cubic-bezier(2,0,0,0) }",
+            "times, from 0 to 1",
+        ),
+        (
+            ".a { transition-timing-function: steps(1, jump-none) }",
+            "takes 2 or more",
+        ),
+        (
+            ".a { transition-timing-function: bounce }",
+            "didn't expect",
+        ),
     ] {
         let errors = errors(css);
         assert_eq!(errors.len(), 1, "{css}: {errors:?}");

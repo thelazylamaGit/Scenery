@@ -20,6 +20,8 @@ reactive = []
 cursor-icon = { workspace = true }
 cssparser = { version = "0.37", default-features = false, optional = true }
 kurbo = "0.13"
+# CSS's easings, shared with timelines.
+motiongfx_interp = { workspace = true }
 peniko = { workspace = true, features = ["std"] }
 
 [lints]

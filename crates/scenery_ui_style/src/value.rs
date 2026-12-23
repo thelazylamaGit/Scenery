@@ -10,6 +10,7 @@ use peniko::Color;
 
 use super::resolve::Vars;
 use super::shadow::{Shadow, Shadows};
+use super::transition::{Easing, Time};
 use super::uses::{Noted, Uses};
 use super::{
     Align, Cursor, Dimension, Display, FlexDirection, FlexWrap,
@@ -249,6 +250,10 @@ pub enum VarValue {
     Length(Length),
     /// A plain number.
     Number(f64),
+    /// A time.
+    Time(Time),
+    /// How a transition goes with time.
+    Easing(Easing),
     /// Whatever another variable holds on the same node.
     Var(Var),
 }
@@ -262,6 +267,18 @@ impl From<Color> for VarValue {
 impl From<Length> for VarValue {
     fn from(length: Length) -> Self {
         Self::Length(length)
+    }
+}
+
+impl From<Time> for VarValue {
+    fn from(time: Time) -> Self {
+        Self::Time(time)
+    }
+}
+
+impl From<Easing> for VarValue {
+    fn from(easing: Easing) -> Self {
+        Self::Easing(easing)
     }
 }
 

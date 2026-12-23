@@ -98,15 +98,18 @@ mod reactive;
 pub mod style {
     #[doc(inline)]
     pub use scenery_ui_style::{
-        Align, BoxShadow, BoxStyle, Class, ColorValue, Cursor,
-        CursorIcon, Dimension, Display, Edges, Extent, FlexDirection,
+        Align, AnimatedValue, BoxShadow, BoxStyle, BoxTransition,
+        Class, ColorValue, CubicBezier, Cursor, CursorIcon,
+        Dimension, Display, Easing, Edges, Extent, FlexDirection,
         FlexWrap, FontFamily, FontStyle, FontVariantNumeric,
-        IntoProp, IntoSides, IntoValue, Justify, Keyword, Length,
-        Overflow, PointerEvents, Position, Presence, ScrollbarWidth,
-        Shadow, Shadows, Style, Styled, Stylesheet, Tailwind,
-        TextAlign, TextOverflow, TextStyle, UserSelect, Value, Var,
-        VarValue, Visibility, WhiteSpace, ZIndex, auto,
-        current_color, em, pct, px, rem, var,
+        IntoProp, IntoSides, IntoValue, Jump, Justify, Keyword,
+        Length, List, Overflow, PointerEvents, Position, Presence,
+        Properties, Property, ScrollbarWidth, Shadow, Shadows, Steps,
+        Stop, Style, Styled, Stylesheet, Tailwind, TextAlign,
+        TextOverflow, TextStyle, Time, Transition,
+        TransitionBehavior, UserSelect, Value, Var, VarValue,
+        Visibility, WhiteSpace, ZIndex, auto, current_color, em, ms,
+        pct, px, rem, var,
     };
 }
 mod space;

@@ -3,15 +3,15 @@
 use cssparser::Parser;
 
 use super::value::{Css, put, variable, widen};
-use super::{Failure, fail};
-use crate::property::{Declaration, is_property, parse_property};
+use super::{Failure, fail, transition};
+use crate::property::{Declaration, parse_property, property};
 use crate::{
     ColorValue, Extent, Keyword, Length, Overflow, Value, VarValue,
 };
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several, and `background-color`, all `background` takes here.
-const SHORTHANDS: [&str; 18] = [
+const SHORTHANDS: [&str; 19] = [
     "background-color",
     "border",
     "border-radius",
@@ -30,6 +30,7 @@ const SHORTHANDS: [&str; 18] = [
     "padding-block",
     "padding-inline",
     "scrollbar-color",
+    "transition",
 ];
 
 /// Whether there is a property CSS calls `name`.
@@ -37,7 +38,7 @@ pub(super) fn is_supported(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.starts_with("--")
         || SHORTHANDS.contains(&name.as_str())
-        || is_property(&name)
+        || property(&name).is_some()
 }
 
 /// Reads the value of the property CSS calls `name`, adding what it sets
@@ -174,6 +175,7 @@ pub(super) fn parse<'i>(
             ]);
         }
         "flex" => flex(input, out)?,
+        "transition" => transition::shorthand(input, out)?,
         "background-color" => out.push(single("background", input)?),
         _ => out.push(single(&name, input)?),
     }
@@ -210,6 +212,7 @@ fn single<'i>(
         "max-height" if word("none").is_ok() => {
             Some(D::MaxHeight(Value::Is(Extent::Auto)))
         }
+        "transition-property" => transition::no_properties(input),
         _ => None,
     };
     match known {
@@ -236,6 +239,7 @@ pub(crate) fn signed<'i, T: Css>(
                 | "left"
                 | "letter-spacing"
                 | "outline-offset"
+                | "transition-delay"
         );
     if value.is_negative() && !takes_negative {
         Err(at.new_custom_error("it can't be negative"))

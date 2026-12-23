@@ -18,8 +18,10 @@ use std::sync::Arc;
 
 pub use cursor_icon::CursorIcon;
 use kurbo::RoundedRectRadii;
+pub use motiongfx_interp::css::{CubicBezier, Jump, Steps, Stop};
 use peniko::Color;
 
+mod animate;
 #[cfg(feature = "reactive")]
 mod follow;
 #[cfg(feature = "parse")]
@@ -30,9 +32,11 @@ mod resolve;
 mod shadow;
 mod sheet;
 mod tailwind;
+mod transition;
 mod uses;
 mod value;
 
+pub use animate::AnimatedValue;
 #[cfg(feature = "reactive")]
 #[doc(hidden)]
 pub use follow::{Follow, Node};
@@ -43,8 +47,8 @@ pub use parse::{ParseError, ParsedSheet};
 pub use prop::{CustomProperty, One, Sides};
 pub use prop::{Fixed, Follows, IntoProp};
 #[doc(hidden)]
-pub use property::{Declaration, Difference, Properties};
-pub use property::{Style, Styled};
+pub use property::{Declaration, Difference};
+pub use property::{Properties, Property, Style, Styled};
 #[doc(hidden)]
 pub use resolve::{Cascade, Inherited, Resolved};
 pub use shadow::{BoxShadow, Shadow, Shadows};
@@ -54,6 +58,10 @@ pub use sheet::{
     ClassInfo, Compound, Contents, Media, Relation, Rule, State,
 };
 pub use tailwind::Tailwind;
+pub use transition::{
+    BoxTransition, Easing, List, Time, Transition,
+    TransitionBehavior, ms,
+};
 #[doc(hidden)]
 pub use uses::Uses;
 pub use value::{
@@ -458,6 +466,9 @@ pub struct BoxStyle {
     pub border_color: Option<Color>,
     /// Its corners' radii, fitted to its size as CSS fits them.
     pub border_radius: RoundedRectRadii,
+    /// Which of its properties move to a new value rather than jump, if
+    /// any do.
+    pub transition: Option<Arc<[BoxTransition]>>,
 }
 
 impl BoxStyle {
@@ -503,6 +514,7 @@ impl BoxStyle {
             bottom_right: 0.0,
             bottom_left: 0.0,
         },
+        transition: None,
     };
 
     /// Whether any side has a border.

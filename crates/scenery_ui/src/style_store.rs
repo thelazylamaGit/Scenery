@@ -19,8 +19,8 @@ use peniko::Color;
 
 use crate::layout::engine_style;
 use crate::style::{
-    Align, BoxShadow, BoxStyle, Dimension, Display, Edges,
-    FlexDirection, FlexWrap, Justify, Overflow, Position,
+    Align, BoxShadow, BoxStyle, BoxTransition, Dimension, Display,
+    Edges, FlexDirection, FlexWrap, Justify, Overflow, Position,
     ScrollbarWidth, TextOverflow,
 };
 
@@ -282,19 +282,31 @@ impl StyleStore {
 struct LayoutKey([u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4]);
 
 /// The rest of a style, as bits: its enums packed in one word, then its
-/// `z-index`, 3 colours of 2, 4 radii and 3 numbers; and its shadows,
-/// which few have.
+/// `z-index`, 3 colours of 2, 4 radii and 3 numbers; and its shadows and
+/// transitions, which few have.
 #[derive(PartialEq)]
 struct PaintKey {
     words: [u64; 1 + 1 + 3 * 2 + 4 + 3],
     shadows: Option<Arc<[BoxShadow]>>,
+    transitions: Option<Arc<[BoxTransition]>>,
 }
 
 impl PaintKey {
     fn hash(&self, start: u64) -> u64 {
-        let Self { words, shadows } = self;
+        let Self {
+            words,
+            shadows,
+            transitions,
+        } = self;
+        let mut hash = fold(start, words);
+        // Not all there is to them: few styles have the same times and
+        // differ in the rest.
+        for transition in transitions.iter().flat_map(|all| &**all) {
+            let times = [transition.duration, transition.delay];
+            hash = fold(hash, &times.map(f64::to_bits));
+        }
         let shadows = shadows.as_deref().unwrap_or_default();
-        shadows.iter().fold(fold(start, words), |hash, shadow| {
+        shadows.iter().fold(hash, |hash, shadow| {
             let BoxShadow {
                 x,
                 y,
@@ -372,6 +384,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         background,
         border_color,
         border_radius,
+        transition,
     } = style;
     let mut layout = Words::new();
     layout.push(pack(&[
@@ -437,6 +450,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     let paint = PaintKey {
         words: paint.finish(),
         shadows: box_shadow.clone(),
+        transitions: transition.clone(),
     };
     (LayoutKey(layout.finish()), paint)
 }
