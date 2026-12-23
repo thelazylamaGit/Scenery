@@ -3,7 +3,11 @@
 use std::alloc::{GlobalAlloc, Layout as Block, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use std::time::Duration;
+
 use callgrind_text_input::*;
+use kurbo::Size;
+use scenery_ui::{Ui, div};
 
 struct Counting;
 static BLOCKS: AtomicUsize = AtomicUsize::new(0);
@@ -89,4 +93,23 @@ fn main() {
         size_of::<scenery_text::PreparedText>()
     );
     count("  laid out", || whole(&mut system, SHORT, None));
+
+    text_nodes("1,000 short labels", |at| format!("Item {at}"));
+    text_nodes("1,000 texts wrapped to three lines", |at| {
+        format!("{at} {}", "the quick brown fox ".repeat(5))
+    });
+}
+
+/// What a `Ui` holds for a thousand `Text` nodes, laid out and recorded.
+fn text_nodes(name: &str, text: impl Fn(usize) -> String) {
+    let mut ui = Ui::new();
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(300.0, 800.0), 1.0);
+    let root = ui.content(window);
+    ui.frame(Duration::ZERO);
+    count(name, || {
+        let texts = div().children((0..1_000).map(text));
+        ui.mount(root, texts).expect("the root is there");
+        ui.frame(Duration::ZERO);
+    });
 }

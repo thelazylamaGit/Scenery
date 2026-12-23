@@ -1,15 +1,13 @@
-//! Text nodes' data: their text, their resolved style, and the layouts
-//! measuring and painting reuse.
+//! Text nodes' data: their text, their resolved style, and the shaped text
+//! measuring and painting share.
 
 use std::sync::Arc;
 
-use kurbo::{Affine, Size};
+use kurbo::{Affine, Point, Rect, Size, Vec2};
 use scenery_render::{
     Glyph, GlyphMethod, GlyphRun, GlyphStyle, Sink,
 };
-use scenery_text::{
-    FontStyle, FontSystem, LayoutCache, LayoutStyle, PreparedText,
-};
+use scenery_text::{FontStyle, FontSystem, LayoutStyle, Paragraph};
 
 use crate::style::{TextAlign, TextStyle, WhiteSpace};
 
@@ -19,7 +17,7 @@ use crate::style::{TextAlign, TextStyle, WhiteSpace};
 const FIT_TOLERANCE: f64 = 0.01;
 
 /// The wrap width that breaks at every opportunity, for the min-content
-/// width. scenery_text reads zero as unbounded.
+/// width.
 const NARROWEST: f64 = 0.001;
 
 /// What a text node holds.
@@ -28,15 +26,32 @@ pub(crate) struct TextData {
     pub(crate) style: Arc<TextStyle>,
     /// `style` as scenery_text reads it, unwrapped.
     layout: LayoutStyle,
-    /// On one line: the max-content size, and what paints when it fits.
-    unwrapped: LayoutCache,
-    /// Wrapped to the last width asked for narrower than one line, or cut
-    /// short to fit it.
-    wrapped: LayoutCache,
     /// Whether one line that doesn't fit ends with an ellipsis.
     ellipsis: bool,
-    /// The min-content size and the font revision it was measured with.
-    min_content: Option<(u64, Size)>,
+    /// `content` in that style, once it has been needed.
+    shaped: Option<Shaped>,
+}
+
+/// Text shaped once, for every width it is measured and painted at.
+struct Shaped {
+    /// Broken to the last width asked for.
+    text: Paragraph,
+    /// The fonts it was shaped with.
+    revision: u64,
+    /// Its size on one line: the max-content size.
+    one_line: Size,
+    /// Its size with a line for each word, once asked for.
+    min_content: Option<Size>,
+    /// What shows of it in a box too narrow for it, if it is cut short.
+    cut: Option<Box<Cut>>,
+}
+
+/// The start of a text and an ellipsis, to fit a width.
+struct Cut {
+    width: f64,
+    /// How many bytes of the text it starts with.
+    kept: usize,
+    text: Paragraph,
 }
 
 impl TextData {
@@ -48,17 +63,15 @@ impl TextData {
             content,
             style,
             layout,
-            unwrapped: LayoutCache::default(),
-            wrapped: LayoutCache::default(),
             ellipsis: false,
-            min_content: None,
+            shaped: None,
         }
     }
 
-    /// Shows `content`; the caches notice on their next use.
+    /// Shows `content`, shaped when it is next needed.
     pub(crate) fn set_content(&mut self, content: Arc<str>) {
         self.content = content;
-        self.min_content = None;
+        self.shaped = None;
     }
 
     /// Sets the style. Returns what changed: whether layout must measure
@@ -77,12 +90,13 @@ impl TextData {
             return None;
         }
         let layout = layout_style(style);
-        let relayout = layout != self.layout
-            || style.white_space != self.style.white_space;
+        let reshape = layout != self.layout;
+        let relayout =
+            reshape || style.white_space != self.style.white_space;
         self.style = Arc::clone(style);
-        if relayout {
+        if reshape {
             self.layout = layout;
-            self.min_content = None;
+            self.shaped = None;
         }
         Some(relayout)
     }
@@ -97,24 +111,6 @@ impl TextData {
         self.style.white_space == WhiteSpace::Normal
     }
 
-    /// The text on one line.
-    fn one_line(&mut self, fonts: &mut FontSystem) -> &PreparedText {
-        self.unwrapped.get(fonts, &self.content, &self.layout)
-    }
-
-    /// The text wrapped to `width`.
-    fn wrapped_to(
-        &mut self,
-        fonts: &mut FontSystem,
-        width: f64,
-    ) -> &PreparedText {
-        let style = LayoutStyle {
-            wrap_width: width.max(NARROWEST),
-            ..self.layout.clone()
-        };
-        self.wrapped.get(fonts, &self.content, &style)
-    }
-
     /// The size of the text's box: on one line if it fits `width` (or
     /// nothing bounds it), else wrapped to `width`.
     pub(crate) fn measure(
@@ -122,92 +118,22 @@ impl TextData {
         fonts: &mut FontSystem,
         width: Width,
     ) -> Size {
-        let one_line = self.one_line(fonts).size;
-        let width = match width {
-            Width::MaxContent => return one_line,
-            Width::MinContent if !self.wraps() => return one_line,
-            Width::MinContent => return self.min_content(fonts),
-            Width::Definite(width) => width,
-        };
-        if !self.wraps() || one_line.width <= width + FIT_TOLERANCE {
-            return one_line;
+        let wraps = self.wraps();
+        let shaped = Shaped::keep(
+            &mut self.shaped,
+            fonts,
+            &self.content,
+            &self.layout,
+        );
+        match width {
+            Width::MinContent if wraps => shaped.min_content(),
+            Width::Definite(width)
+                if wraps && !shaped.fits_one_line(width) =>
+            {
+                shaped.wrapped_to(Some(width)).size()
+            }
+            _ => shaped.one_line,
         }
-        self.wrapped_to(fonts, width).size
-    }
-
-    /// The width of the longest word, and the height with a line for
-    /// each.
-    fn min_content(&mut self, fonts: &mut FontSystem) -> Size {
-        let revision = fonts.revision();
-        if let Some((at, size)) = self.min_content
-            && at == revision
-        {
-            return size;
-        }
-        let style = LayoutStyle {
-            wrap_width: NARROWEST,
-            ..self.layout.clone()
-        };
-        let size =
-            fonts.layout(Arc::clone(&self.content), &style).size;
-        self.min_content = Some((revision, size));
-        size
-    }
-
-    /// The layout that fills a content box `width` wide, as measured.
-    fn laid_out(
-        &mut self,
-        fonts: &mut FontSystem,
-        width: f64,
-    ) -> &PreparedText {
-        let one_line = self.one_line(fonts).size;
-        if one_line.width <= width + FIT_TOLERANCE {
-            return self.one_line(fonts);
-        }
-        if self.wraps() {
-            self.wrapped_to(fonts, width)
-        } else if self.ellipsis {
-            self.cut_to(fonts, width)
-        } else {
-            self.one_line(fonts)
-        }
-    }
-
-    /// As much of the one line as fits `width` with an ellipsis after it,
-    /// but at least its first letter, as in CSS.
-    fn cut_to(
-        &mut self,
-        fonts: &mut FontSystem,
-        width: f64,
-    ) -> &PreparedText {
-        const ELLIPSIS: &str = "\u{2026}";
-        let ellipsis = fonts.layout(ELLIPSIS.into(), &self.layout);
-        let spare = width + FIT_TOLERANCE - ellipsis.size.width;
-        let line = self.one_line(fonts);
-        // The advance of each cluster, in reading order: glyphs are in
-        // visual order, and those of one cluster share its bounds.
-        let mut clusters: Vec<_> = line
-            .runs
-            .iter()
-            .flat_map(|run| &run.glyphs)
-            .map(|glyph| (glyph.source.clone(), glyph.bounds.width()))
-            .collect();
-        clusters.sort_by_key(|(source, _)| source.start);
-        clusters.dedup_by_key(|(source, _)| source.start);
-        let first =
-            clusters.first().map_or(0, |(source, _)| source.end);
-        let kept = clusters
-            .iter()
-            .scan(0.0, |taken, (source, advance)| {
-                *taken += advance;
-                (*taken <= spare).then_some(source.end)
-            })
-            .last()
-            .unwrap_or(first);
-        let mut cut = String::with_capacity(kept + ELLIPSIS.len());
-        cut.push_str(&self.content[..kept]);
-        cut.push_str(ELLIPSIS);
-        self.wrapped.get(fonts, &cut.into(), &self.layout)
     }
 
     /// Paints the text in a content box of `width` whose top-left is at
@@ -215,42 +141,145 @@ impl TextData {
     pub(crate) fn paint(
         &mut self,
         fonts: &mut FontSystem,
-        origin: kurbo::Point,
+        origin: Point,
         width: f64,
         sink: &mut impl Sink,
-    ) -> kurbo::Rect {
+    ) -> Rect {
         let color = self.style.color;
         let align = self.style.text_align;
-        let prepared = self.laid_out(fonts, width);
-        // Lines line up with each other in the block; the block lines up
-        // in the box.
-        let spare = (width - prepared.size.width).max(0.0);
-        let x = origin.x
-            + match align {
-                TextAlign::Start => 0.0,
-                TextAlign::Center => spare / 2.0,
-                TextAlign::End => spare,
+        let (wraps, ellipsis) = (self.wraps(), self.ellipsis);
+        let shaped = Shaped::keep(
+            &mut self.shaped,
+            fonts,
+            &self.content,
+            &self.layout,
+        );
+        let one_line = shaped.fits_one_line(width);
+        // Wrapped lines are lined up in the width they are wrapped to.
+        // Others only with each other, so their block is, in the box.
+        let (text, spare) = if wraps && !one_line {
+            (shaped.wrapped_to(Some(width)), 0.0)
+        } else {
+            let text = if ellipsis && !one_line {
+                shaped.cut_to(
+                    fonts,
+                    &self.content,
+                    &self.layout,
+                    width,
+                )
+            } else {
+                shaped.wrapped_to(None)
             };
-        let transform = Affine::translate((x, origin.y));
-        for run in &prepared.runs {
-            if run.glyphs.is_empty() {
+            (text, (width - text.size().width).max(0.0))
+        };
+        let shift = match align {
+            TextAlign::Start => 0.0,
+            TextAlign::Center => spare / 2.0,
+            TextAlign::End => spare,
+        };
+        let at = origin.to_vec2() + Vec2::new(shift, 0.0);
+        for run in text.runs() {
+            let glyphs = run.glyphs();
+            if glyphs.clone().next().is_none() {
                 continue;
             }
             sink.glyphs(
                 GlyphRun {
-                    transform,
-                    font: &run.font,
-                    font_size: run.font_size,
-                    normalized_coords: &run.normalized_coords,
+                    transform: Affine::translate(at),
+                    font: run.font(),
+                    font_size: run.font_size(),
+                    normalized_coords: run.normalized_coords(),
                     style: GlyphStyle::Fill,
                     method: GlyphMethod::Atlas,
                 },
-                run.glyphs
-                    .iter()
-                    .map(|g| Glyph::new(g.id, g.x, g.y, color)),
+                glyphs.map(|g| Glyph::new(g.id, g.x, g.y, color)),
             );
         }
-        kurbo::Rect::from_origin_size((x, origin.y), prepared.size)
+        text.bounds() + at
+    }
+}
+
+impl Shaped {
+    /// What `kept` holds, or `content` in `style` shaped again if that was
+    /// with other fonts, or there is nothing.
+    fn keep<'a>(
+        kept: &'a mut Option<Self>,
+        fonts: &mut FontSystem,
+        content: &str,
+        style: &LayoutStyle,
+    ) -> &'a mut Self {
+        let revision = fonts.revision();
+        if kept.as_ref().is_some_and(|it| it.revision != revision) {
+            *kept = None;
+        }
+        kept.get_or_insert_with(|| {
+            let text = fonts.paragraph(content, style);
+            Self {
+                one_line: text.size(),
+                text,
+                revision,
+                min_content: None,
+                cut: None,
+            }
+        })
+    }
+
+    /// Whether all of it fits a box `width` wide without wrapping.
+    fn fits_one_line(&self, width: f64) -> bool {
+        self.one_line.width <= width + FIT_TOLERANCE
+    }
+
+    /// The text broken to `width`, or only at its own line breaks if that
+    /// is `None`.
+    fn wrapped_to(&mut self, width: Option<f64>) -> &Paragraph {
+        // scenery_text reads zero as unbounded.
+        self.text
+            .wrap(width.map_or(0.0, |width| width.max(NARROWEST)));
+        &self.text
+    }
+
+    /// The width of the longest word, and the height with a line for
+    /// each.
+    fn min_content(&mut self) -> Size {
+        if let Some(size) = self.min_content {
+            return size;
+        }
+        let size = self.wrapped_to(Some(NARROWEST)).size();
+        self.min_content = Some(size);
+        size
+    }
+
+    /// As much of the one line as fits `width` with an ellipsis after it,
+    /// but at least its first letter, as in CSS. It is `content` in
+    /// `style` that was shaped.
+    fn cut_to(
+        &mut self,
+        fonts: &mut FontSystem,
+        content: &str,
+        style: &LayoutStyle,
+        width: f64,
+    ) -> &Paragraph {
+        const ELLIPSIS: &str = "\u{2026}";
+        let cut = match self.cut.take() {
+            Some(cut) if cut.width == width => cut,
+            last => {
+                let ellipsis =
+                    fonts.paragraph(ELLIPSIS, style).size();
+                let spare = width + FIT_TOLERANCE - ellipsis.width;
+                let kept = self.wrapped_to(None).fitting(spare);
+                let mut cut = last
+                    .filter(|last| last.kept == kept)
+                    .unwrap_or_else(|| {
+                        let shown =
+                            [&content[..kept], ELLIPSIS].concat();
+                        let text = fonts.paragraph(&shown, style);
+                        Box::new(Cut { width, kept, text })
+                    });
+                cut.width = width;
+                cut
+            }
+        };
+        &self.cut.insert(cut).text
     }
 }
 
@@ -280,8 +309,7 @@ fn layout_style(style: &TextStyle) -> LayoutStyle {
         letter_spacing: style.letter_spacing,
         tabular_numbers: style.tabular_nums,
         wrap_width: 0.0,
-        // The block's lines line up with each other here; the block is
-        // placed in its box when painted.
+        // In the width wrapped to; on one line, painting does it.
         align: match style.text_align {
             TextAlign::Start => scenery_text::TextAlign::Left,
             TextAlign::Center => scenery_text::TextAlign::Center,
@@ -303,12 +331,7 @@ mod tests {
     fn text_asks_for_the_atlas() {
         let mut fonts = FontSystem::default();
         let mut list = scenery_render::DisplayList::new();
-        data("Play").paint(
-            &mut fonts,
-            kurbo::Point::ZERO,
-            100.0,
-            &mut list,
-        );
+        data("Play").paint(&mut fonts, Point::ZERO, 100.0, &mut list);
         let methods: Vec<GlyphMethod> = list
             .items()
             .filter_map(|item| match item {
@@ -372,6 +395,22 @@ mod tests {
         );
     }
 
+    /// How many bytes come before the ellipsis, if there is one, and the
+    /// width painted, in a box `width` wide.
+    fn shown(
+        text: &mut TextData,
+        fonts: &mut FontSystem,
+        width: f64,
+    ) -> (Option<usize>, f64) {
+        let mut list = scenery_render::DisplayList::new();
+        let painted =
+            text.paint(fonts, Point::ZERO, width, &mut list);
+        let shaped = text.shaped.as_ref().expect("it was painted");
+        let cut = (text.ellipsis && !shaped.fits_one_line(width))
+            .then(|| shaped.cut.as_ref().expect("it was cut").kept);
+        (cut, painted.width())
+    }
+
     #[test]
     fn a_line_cut_short_keeps_what_fits_before_the_ellipsis() {
         let mut fonts = FontSystem::default();
@@ -381,29 +420,29 @@ mod tests {
             ..TextStyle::default()
         }));
         let full = text.measure(&mut fonts, Width::MaxContent).width;
-        let shown = |text: &mut TextData, fonts: &mut _, width| {
-            let shown = text.laid_out(fonts, width);
-            (shown.source.to_string(), shown.size.width)
-        };
-        let (cut, _) = shown(&mut text, &mut fonts, full / 2.0);
-        assert_eq!(cut, "Play from the start", "not unless asked to");
+        let (kept, width) = shown(&mut text, &mut fonts, full / 2.0);
+        assert_eq!(kept, None, "not unless asked to");
+        assert!((width - full).abs() < 0.01);
 
         assert!(text.set_ellipsis(true));
         assert!(!text.set_ellipsis(true));
-        let (whole, _) = shown(&mut text, &mut fonts, full);
-        assert_eq!(whole, "Play from the start");
+        let (kept, _) = shown(&mut text, &mut fonts, full);
+        assert_eq!(kept, None);
         let mut last = usize::MAX;
         for tenth in (2..10).rev() {
             let room = full * f64::from(tenth) / 10.0;
-            let (cut, width) = shown(&mut text, &mut fonts, room);
-            let kept = cut.strip_suffix('\u{2026}').unwrap();
-            assert!("Play from the start".starts_with(kept));
-            assert!(width <= room + 0.5, "{cut}: {width} in {room}");
-            assert!(kept.len() < last, "{cut} in {room}");
-            last = kept.len();
+            let (kept, width) = shown(&mut text, &mut fonts, room);
+            let kept = kept.expect("it doesn't fit");
+            assert!(width <= room + 0.5, "{kept}: {width} in {room}");
+            assert!(kept < last, "{kept} in {room}");
+            last = kept;
         }
         let (least, _) = shown(&mut text, &mut fonts, 0.0);
-        assert_eq!(least, "P\u{2026}");
+        assert_eq!(least, Some(1));
+        // Wide enough again.
+        let (kept, width) = shown(&mut text, &mut fonts, full);
+        assert_eq!(kept, None);
+        assert!((width - full).abs() < 0.01);
     }
 
     #[test]
@@ -417,10 +456,73 @@ mod tests {
         }));
         text.set_ellipsis(true);
         for width in 0..60 {
-            let cut = text.laid_out(&mut fonts, f64::from(width));
-            let letters = cut.source.trim_end_matches('\u{2026}');
-            assert_eq!(letters.len() % 3, 0, "{:?}", cut.source);
+            let (kept, _) =
+                shown(&mut text, &mut fonts, f64::from(width));
+            assert_eq!(kept.expect("it doesn't fit") % 3, 0);
         }
+    }
+
+    /// Where each line's first glyph is drawn in a box `width` wide.
+    fn line_starts(
+        text: &mut TextData,
+        fonts: &mut FontSystem,
+        width: f64,
+    ) -> Vec<f64> {
+        let mut list = scenery_render::DisplayList::new();
+        text.paint(fonts, Point::ZERO, width, &mut list);
+        list.items()
+            .filter_map(|item| match item {
+                scenery_render::Item::Glyphs { run, glyphs } => {
+                    let at = run.transform.translation().x;
+                    glyphs.first().map(|g| at + f64::from(g.x))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn wrapped_lines_are_aligned_in_the_box_once() {
+        let mut fonts = FontSystem::default();
+        let mut text = data("wide wide wide tiny");
+        text.set_style(&Arc::new(TextStyle {
+            text_align: TextAlign::End,
+            ..TextStyle::default()
+        }));
+        // As wide as three words and half of the space after them.
+        let width = data("wide wide wide")
+            .measure(&mut fonts, Width::MaxContent)
+            .width
+            + 20.0;
+        let starts = line_starts(&mut text, &mut fonts, width);
+        assert_eq!(starts.len(), 2, "{starts:?}");
+        assert!((starts[0] - 20.0).abs() < 1.0, "{starts:?}");
+    }
+
+    #[test]
+    fn new_fonts_and_new_styles_shape_the_text_again() {
+        let mut fonts = FontSystem::default();
+        let mut text = data("Play from the start");
+        let small = text.measure(&mut fonts, Width::MaxContent);
+        let revision = |text: &TextData| {
+            text.shaped.as_ref().map(|shaped| shaped.revision)
+        };
+        let before = revision(&text);
+        assert!(before.is_some());
+        let bold = include_bytes!(
+            "../../scenery_text/fonts/FiraSans-Bold.ttf"
+        );
+        assert!(fonts.register_font(bold));
+        text.measure(&mut fonts, Width::MaxContent);
+        assert!(revision(&text) > before);
+
+        let big = TextStyle {
+            font_size: text.style.font_size * 2.0,
+            ..TextStyle::default()
+        };
+        text.set_style(&Arc::new(big));
+        let big = text.measure(&mut fonts, Width::MaxContent);
+        assert!(big.width > small.width * 1.8);
     }
 
     #[test]

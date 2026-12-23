@@ -423,10 +423,29 @@ and run-time stylesheets. Rejected for `scenery_ui`:
 
 ### Text
 
-`Text` nodes keep a `scenery_text::LayoutCache`: laid out again only when
-their text, style or the fonts change, and painted through `Sink::glyphs`
-as scene text is. One `FontSystem` per `Ui`. Editable text is the
+A `Text` node keeps a `scenery_text::Paragraph`, shaped again only when
+its text, style or the fonts change. Layout asks for up to three sizes (on
+one line, a line for each word, and the width it gets), and each is the
+same shaped text broken again. It is painted through `Sink::glyphs`, as
+scene text is. One `FontSystem` per `Ui`. Editable text is the
 `text-input` feature ([alongside the steps](#alongside-the-steps)).
+
+Before 2026-12-23 it kept two sets of placed glyphs, each shaped on its
+own. Keeping the shaped text instead, in instructions:
+
+| | Two layouts | One paragraph | |
+| --- | --- | --- | --- |
+| Building the editor window | 32,526,120 | 19,360,594 | −40% |
+| A frame that changes a value's text | 87,377 | 53,858 | −38% |
+| A letter in one of 100 `Text` nodes that wrap | 800,814 | 470,966 | −41% |
+| Moving a row of 1,000 | 4,737,418 | 5,036,528 | +6% |
+| Memory of a short label's node | 3.9 kB | 5.0 kB | +1.1 kB |
+| Memory of a node with 100 letters on three lines | 28.4 kB | 12.9 kB | −54% |
+
+Recording text again without a change to it, as moving a row does, costs
+about 90 instructions more for each glyph, read from the shaper's clusters.
+Pushing glyphs one by one into the display list halves that, but makes
+painting a window 4% dearer, which every drawn frame pays.
 
 How glyphs are drawn is the renderer's text method
 ([scenery-plan.md](scenery-plan.md)), not the UI's. UI text is small,
@@ -1953,8 +1972,9 @@ with a `Ui`'s frame, the text not drawn:
 | One node keeping its paragraphs | 99,165 | 311,237 | 333,162 |
 
 With a node for each, layout visits every paragraph beside the one typed
-in, about 1,450 instructions each, and `Text` nodes shape text that wraps
-twice: once on one line, once to its width. So a field is **one leaf node
+in, about 1,450 instructions each. (`Text` nodes also shaped text that wraps
+twice then; now that they don't, 100 take 470,966 and 1,000 take 1,775,608,
+which doesn't change the choice.) So a field is **one leaf node
 that keeps its own paragraphs**, in a box that scrolls.
 
 **How it fits:**
@@ -1966,8 +1986,8 @@ that keeps its own paragraphs**, in a box that scrolls.
   letters, not 296,000. It answers in our types: its size at a width,
   the offset at a point, the caret of an offset, a range's rectangles, the
   next offset along or up and down a line, and its glyphs.
-  `FontSystem::layout` is built on the same code. Scene text and `Text`
-  nodes keep `PreparedText` and `LayoutCache`.
+  `FontSystem::layout` is built on the same code. `Text` nodes keep one too;
+  scene text keeps `PreparedText` and `LayoutCache`.
 - **Hit testing and carets are parley's `Cursor` and `Selection`,** which
   work on any `Layout`, clusters and affinity included, with no
   `PlainEditor`. zgui-edit's `hit` (about 600 lines) isn't ported; its
@@ -2020,9 +2040,8 @@ rather than building it again. Graphemes come from
    turn; the text field's role, value and selection. AccessKit wants a run
    for each line, which we write: parley's helper is built on AccessKit
    0.24 and we use 0.25.
-4. **Selecting plain text** (400–600): `user-select: text | none`. A
-   `Text` node gets a `Paragraph` when it is pressed and keeps it only
-   while something in it is selected, so others pay nothing.
+4. **Selecting plain text** (400–600): `user-select: text | none`, over
+   the `Paragraph` each `Text` node keeps.
 5. **The to-do list** types its items.
 
 `text-input` is on by default, and off in the player. What it adds to a

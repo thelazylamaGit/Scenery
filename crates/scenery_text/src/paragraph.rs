@@ -517,7 +517,9 @@ impl ParagraphRun<'_> {
     }
 
     /// Its glyphs from left to right.
-    pub fn glyphs(&self) -> impl Iterator<Item = ParagraphGlyph> {
+    pub fn glyphs(
+        &self,
+    ) -> impl Iterator<Item = ParagraphGlyph> + Clone {
         let (mut x, baseline) = (self.x, self.baseline);
         self.run
             .visual_clusters()
