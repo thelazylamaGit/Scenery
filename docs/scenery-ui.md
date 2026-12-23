@@ -1321,6 +1321,13 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
 - [ ] B. **Text input** (`text-input`): editing, selection, clipboard and
   input methods. `zgui-edit` (3,800 lines) is the reference. Text longer
   than its field scrolls, so after A. The to-do list's items can be typed.
+  The model is zgui-edit's: the buffer is split into paragraphs, and an
+  edit reshapes only the paragraphs it touched. A single-line field is one
+  paragraph and costs about what one string would, so the same field serves
+  everything from a search box to a long document. It isn't meant for
+  code-editor scale, such as files of hundreds of thousands of lines or one
+  enormous paragraph. Those need a rope and shaping only what is visible,
+  as Zed's editor does, and would be a custom widget of their own.
 - [ ] C. **Virtualized lists:** `each` over more rows than are made, only
   those near the view being nodes. After A. Trees and tables follow later.
 - [ ] D. **[Developer tools](#developer-tools)** (`devtools`): needs none
