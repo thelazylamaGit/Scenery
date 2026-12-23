@@ -161,6 +161,7 @@ impl Ui {
         if self.is_dirty() {
             self.run_passes(&mut work);
         }
+        self.skips_transitions = false;
         self.finish_removed();
         if self.access_changes.wanted {
             self.update_access();

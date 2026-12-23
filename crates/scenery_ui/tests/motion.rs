@@ -643,3 +643,22 @@ fn a_stylesheet_answers_a_wish_for_less_motion() {
     assert_eq!(motions(&h), 2);
     assert_eq!(h.rect(inside).width(), 10.0);
 }
+
+#[test]
+fn changes_can_skip_their_transitions_for_a_frame() {
+    let (mut h, id) = at_corner(div().class(styles::BUTTON));
+    h.move_to(ON);
+    h.frame();
+    h.wait(ms(50));
+    // One on its way is overtaken, too.
+    h.press();
+    h.ui_mut().skip_transitions();
+    h.frame();
+    assert_eq!(h.ui().motions().count(), 0);
+    assert_eq!(background(&h, id), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(h.ui().next_frame(), None);
+    // Only for that frame.
+    h.release();
+    h.frame();
+    assert_eq!(h.ui().motions().count(), 1);
+}

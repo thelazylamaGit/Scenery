@@ -111,7 +111,11 @@ pub fn todo_app() -> impl IntoNode {
                         },
                         styles::QUIET,
                     )
-                    .on_click(move |_| light.update(|on| *on = !*on)),
+                    .on_click(move |cx| {
+                        light.update(|on| *on = !*on);
+                        // Else what fades would be behind the rest.
+                        cx.skip_transitions();
+                    }),
                 ),
         )
         .child(

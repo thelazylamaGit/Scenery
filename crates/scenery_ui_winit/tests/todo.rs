@@ -255,3 +255,21 @@ fn a_list_longer_than_its_window_scrolls() {
     todo.harness.settle();
     assert_eq!(offset(&todo).y, 0.0);
 }
+
+#[test]
+fn the_theme_changes_all_at_once() {
+    let mut todo = Todo::new();
+    let row = todo.rows().next().unwrap();
+    let background = |todo: &Todo, id| {
+        todo.ui().style(id).unwrap().background.unwrap()
+    };
+    let dark = [todo.app, row].map(|id| background(&todo, id));
+    let switch = todo.labelled("Light")[0];
+    todo.harness.click(switch);
+    todo.harness.frame();
+    let light = [todo.app, row].map(|id| background(&todo, id));
+    assert!(dark[0] != light[0] && dark[1] != light[1]);
+    todo.harness.settle();
+    let rest = [todo.app, row].map(|id| background(&todo, id));
+    assert_eq!(light, rest);
+}

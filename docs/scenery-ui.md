@@ -766,6 +766,13 @@ Step 7a, 2026-12-24, in `ui/transition.rs`, `ui/motion.rs` and
   nothing; two values with nothing in between, such as `px` and `%` (there
   is no `calc()`). `visibility`, `z-index` and the other properties of
   that kind change at once.
+- **A change of theme** goes through every colour in one frame, and only
+  some have transitions, so for as long as those take the window is in two
+  themes, as in a browser. `cx.skip_transitions()` in a handler, or the
+  method of `Ui`, has the next frame's changes happen at once: a flag, where
+  the web adds `* { transition: none }` and takes it away again
+  (next-themes), and like SwiftUI's `disablesAnimations`. A view transition (7i) needs it too: its new
+  picture is live, so fades within it would run under the cross-fade.
 - **Delays** are waited for without frames: `next_frame()` gives when the
   first one ends.
 - **The clock** (`Clock`) gives every UI motion its time. With `devtools`

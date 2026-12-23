@@ -94,6 +94,8 @@ pub struct Ui {
     /// The thread that reads sheets again, if there is one.
     #[cfg(feature = "hot-reload")]
     reloader: Option<reload::Reloader>,
+    /// Whether no transition starts in the next frame.
+    skips_transitions: bool,
     /// What nodes that move between two styles show.
     shown: transition::ShownStyles,
     /// What each node passes on to those in it, by slot.
@@ -242,6 +244,7 @@ impl Ui {
             windows: Vec::new(),
             store: StyleStore::new(),
             styles: Vec::new(),
+            skips_transitions: false,
             shown: transition::ShownStyles::default(),
             declared: Vec::new(),
             sheets: Vec::new(),

@@ -624,6 +624,23 @@ impl EventCx<'_> {
         mark(self.nodes, self.node, Flags::LAYOUT | Flags::PAINT);
     }
 
+    /// Has what this event changes change at once, whatever its
+    /// `transition` says, as for a theme: see
+    /// [`Ui::skip_transitions`].
+    ///
+    /// ```
+    /// use scenery_ui::{RwSignal, div};
+    ///
+    /// let light = RwSignal::new(false);
+    /// let switch = div().child("Theme").on_click(move |cx| {
+    ///     light.update(|on| *on = !*on);
+    ///     cx.skip_transitions();
+    /// });
+    /// ```
+    pub fn skip_transitions(&mut self) {
+        self.requests.deferred.push(Box::new(Ui::skip_transitions));
+    }
+
     /// Runs `f` with the whole [`Ui`] once the event has finished
     /// travelling: how a handler changes the tree, or another node.
     ///

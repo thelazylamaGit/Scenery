@@ -24,7 +24,8 @@ use crate::field::Field;
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
 use crate::style::{
-    AnimatedValue, BoxStyle, Display, Property, TextStyle,
+    AnimatedValue, BoxStyle, BoxTransition, Display, Property,
+    TextStyle,
 };
 use crate::style_store::StyleStore;
 use crate::text::TextData;
@@ -69,18 +70,18 @@ impl Blend {
 type Styles<'a> = (&'a BoxStyle, &'a TextStyle);
 
 /// Brings the tracks of `node` in line with its style having changed from
-/// `was` to `is`, at `now`, as CSS starts, turns and cancels transitions.
+/// `was` to `is`, at `now`, as CSS starts, turns and cancels `transitions`.
 /// Those that start do from what `showing` has, and only if the node
 /// `showed` before.
 fn retarget(
     tracks: &mut Vec<Track>,
     node: NodeId,
     now: Duration,
+    transitions: &[BoxTransition],
     (was, is): (Styles<'_>, Styles<'_>),
     showing: Styles<'_>,
     showed: impl Fn() -> bool,
 ) {
-    let transitions = is.0.transition.as_deref().unwrap_or_default();
     // Those it no longer lists stop where they are, and jump.
     tracks.retain(|track| {
         let Moves::Property(property) = track.what else {
@@ -325,6 +326,17 @@ impl Ui {
         std::iter::successors(Some(id), |&id| self.parent(id))
     }
 
+    /// Has what changes by the next frame change at once, whatever its
+    /// `transition` says; from then on, they apply again.
+    ///
+    /// For a change of theme: only some nodes' colours have transitions,
+    /// so the rest would be in the new theme while those are on the way.
+    /// A handler asks by
+    /// [`EventCx::skip_transitions`](crate::EventCx::skip_transitions).
+    pub fn skip_transitions(&mut self) {
+        self.skips_transitions = true;
+    }
+
     /// Starts, turns and stops the transitions of `id` as its target is
     /// about to be `boxed`, or its box what it was, with `text`.
     #[inline(never)]
@@ -337,11 +349,18 @@ impl Ui {
         let slot = id.slot();
         let was = self.store.get(self.styles[slot]);
         let boxed = boxed.unwrap_or(was);
+        let transitions = match &boxed.transition {
+            Some(transitions) if !self.skips_transitions => {
+                transitions
+            }
+            _ => &[][..],
+        };
         let mut tracks = mem::take(&mut self.motions.running);
         retarget(
             &mut tracks,
             id,
             self.clock.motion(),
+            transitions,
             ((was, &self.inherited[slot].text), (boxed, text)),
             (self.shown_box(slot), self.shown_text(slot)),
             || boxed.display != Display::None && self.showed(id),
