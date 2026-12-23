@@ -1307,7 +1307,14 @@ is measured (below) before the next.
       texture's opacity, and 7c's transforms the same way;
     - every UI motion is sampled on one animation clock, kept by `Ui`
       apart from the frame's time, so the developer tools can slow it,
-      pause it and replay what ran.
+      pause it and replay what ran. Its rate is kept in every build,
+      fixed at 1 without `devtools`: one multiply a frame. It is the
+      UI's alone; a movie keeps its own timeline;
+    - tests read what the panel will: a node's animated value and the
+      running tracks, through the same queries as the inspector's
+      messages; which nodes a frame restyled, laid out or recorded
+      again; and frames drawn to pixels by `vello_cpu` at chosen times,
+      so a test or an agent can check motion without a window.
   - [ ] 7b. **Appearing and leaving in CSS** (300–500): `@starting-style`,
     `allow-discrete` for `display`, and `overlay`. Before the top layer,
     as a closing animation decides when a popover leaves it.
