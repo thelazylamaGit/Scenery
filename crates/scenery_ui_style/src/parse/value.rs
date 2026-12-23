@@ -11,8 +11,8 @@ use crate::{
     Align, ColorValue, Cursor, Display, Extent, FlexDirection,
     FlexWrap, FontFamily, FontStyle, FontVariantNumeric, Justify,
     Keyword, Length, Overflow, PointerEvents, Position,
-    ScrollbarWidth, Shadow, Shadows, TextAlign, TextOverflow, Value,
-    Var, VarValue, Visibility, WhiteSpace, ZIndex,
+    ScrollbarWidth, Shadow, Shadows, TextAlign, TextOverflow,
+    UserSelect, Value, Var, VarValue, Visibility, WhiteSpace, ZIndex,
 };
 
 type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -591,6 +591,7 @@ words! {
     TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
     ScrollbarWidth { "auto" => Auto, "thin" => Thin, "none" => None }
     Visibility { "visible" => Visible, "hidden" => Hidden }
+    UserSelect { "text" => Text, "none" => None }
     PointerEvents { "auto" => Auto, "none" => None }
     WhiteSpace { "normal" => Normal, "nowrap" => NoWrap }
     TextAlign {

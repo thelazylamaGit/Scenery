@@ -334,6 +334,20 @@ impl From<CursorIcon> for Cursor {
     }
 }
 
+/// Whether a pointer can select the text in a node, as CSS's
+/// `user-select`.
+///
+/// Text in something to click, such as a button, can't be selected either
+/// way, and text in a field always can.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UserSelect {
+    /// It can, within one text node.
+    #[default]
+    Text,
+    /// It can't, as for a label or a drag handle.
+    None,
+}
+
 /// Whether a node shows, and how it meets the pointer: the properties
 /// CSS inherits that aren't about text, resolved.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -344,6 +358,8 @@ pub struct Presence {
     pub pointer_events: PointerEvents,
     /// What the pointer looks like over it.
     pub cursor: Cursor,
+    /// Whether it can select the text in it.
+    pub user_select: UserSelect,
 }
 
 impl Presence {

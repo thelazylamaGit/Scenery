@@ -17,8 +17,8 @@ use super::value::{
 use super::{
     Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
     Justify, Overflow, PointerEvents, Position, Presence,
-    ScrollbarWidth, TextAlign, TextOverflow, TextStyle, Visibility,
-    WhiteSpace,
+    ScrollbarWidth, TextAlign, TextOverflow, TextStyle, UserSelect,
+    Visibility, WhiteSpace,
 };
 
 /// Writes one property's value where it goes: into the box style, or a
@@ -462,6 +462,8 @@ properties! {
         => presence pointer_events;
     /// What the pointer looks like over it.
     cursor Cursor: Cursor => presence cursor;
+    /// Whether the pointer can select text in it.
+    user_select UserSelect: UserSelect => presence user_select;
     /// How much of it, and all in it, shows, from 0 to 1. They fade as
     /// one picture, so what overlaps in it doesn't show through.
     opacity Opacity: f64 => boxed opacity;

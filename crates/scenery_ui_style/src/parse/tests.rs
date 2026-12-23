@@ -3,8 +3,8 @@
 use super::*;
 use crate::{
     Cursor, CursorIcon, Keyword, Overflow, Position, ScrollbarWidth,
-    Shadow, Style, Styled, Tailwind, Visibility, auto, current_color,
-    em, pct, px, var,
+    Shadow, Style, Styled, Tailwind, UserSelect, Visibility, auto,
+    current_color, em, pct, px, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -122,6 +122,9 @@ fn css_and_rust_say_the_same() {
              white-space: nowrap",
             Style::new().truncate(),
         ),
+        ("user-select: none", {
+            Style::new().user_select(UserSelect::None)
+        }),
         ("overflow: auto", Style::new().overflow(Overflow::Auto)),
         ("overflow: hidden scroll", {
             Style::new()

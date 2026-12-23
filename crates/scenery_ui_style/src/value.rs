@@ -14,7 +14,7 @@ use super::uses::{Noted, Uses};
 use super::{
     Align, Cursor, Dimension, Display, FlexDirection, FlexWrap,
     Justify, Overflow, PointerEvents, Position, ScrollbarWidth,
-    TextAlign, TextOverflow, Visibility, WhiteSpace,
+    TextAlign, TextOverflow, UserSelect, Visibility, WhiteSpace,
 };
 
 /// The size `rem` counts in, in logical pixels: CSS's default, so
@@ -613,6 +613,7 @@ keywords!(
     Visibility,
     PointerEvents,
     Cursor: CursorIcon,
+    UserSelect,
     WhiteSpace,
     TextAlign,
     FontStyle,
