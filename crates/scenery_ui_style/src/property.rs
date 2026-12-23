@@ -567,13 +567,13 @@ properties! {
     /// Space between a container's rows.
     row_gap RowGap: Length => boxed row_gap;
     /// Whether content past its sides is drawn, or scrolled. Set both
-    /// axes at once with [`overflow`](Self::overflow).
+    /// axes at once with [`overflow`](Styled::overflow).
     overflow_x OverflowX: Overflow => boxed overflow_x;
     /// Whether content past its top and bottom is drawn, or scrolled.
     overflow_y OverflowY: Overflow => boxed overflow_y;
     /// How a line of text too long for it ends. For this,
-    /// [`overflow_x`](Self::overflow_x) must cut it off, and
-    /// [`white_space`](Self::white_space) keep it on one line.
+    /// [`overflow_x`](Styled::overflow_x) must cut it off, and
+    /// [`white_space`](Styled::white_space) keep it on one line.
     text_overflow TextOverflow: TextOverflow => boxed text_overflow;
     /// How wide its scrollbars are; `ScrollbarWidth::None` hides them,
     /// and it scrolls all the same.
@@ -581,7 +581,7 @@ properties! {
         => boxed scrollbar_width;
     /// The colour of its scrollbars' thumbs, and those of all in it. Set
     /// both colours at once with
-    /// [`scrollbar_color`](Self::scrollbar_color).
+    /// [`scrollbar_color`](Styled::scrollbar_color).
     scrollbar_thumb_color ScrollbarThumbColor: ColorValue
         => text scrollbar_thumb_color;
     /// The colour of its scrollbars' tracks, and those of all in it.
@@ -632,7 +632,7 @@ properties! {
     white_space WhiteSpace: WhiteSpace => text white_space;
     /// Which properties move to a new value rather than jump. Set all
     /// there is to a transition at once with
-    /// [`transition`](Self::transition).
+    /// [`transition`](Styled::transition).
     transition_property TransitionProperty: List<Properties>
         => transition property;
     /// How long each takes.
