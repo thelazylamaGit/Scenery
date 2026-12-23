@@ -412,7 +412,7 @@ impl<'i> AtRuleParser<'i> for Reader {
     }
 }
 
-/// Reads `(min-width: 600px) and (max-width: 900px)`.
+/// Reads `(min-width: 600px) and (prefers-reduced-motion: reduce)`.
 fn parse_media<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Result<Media, Failure<'i>> {
@@ -422,11 +422,20 @@ fn parse_media<'i>(
         input.parse_nested_block(|input| {
             let at = input.current_source_location();
             let name = input.expect_ident_cloned()?;
+            if name.eq_ignore_ascii_case("prefers-reduced-motion") {
+                let reduced = parse_reduced_motion(input)?;
+                if media.reduced_motion == Some(!reduced) {
+                    // Both at once never are.
+                    media.max_width = f64::NEG_INFINITY;
+                }
+                media.reduced_motion = Some(reduced);
+                return Ok(());
+            }
             let is_min = name.eq_ignore_ascii_case("min-width");
             if !is_min && !name.eq_ignore_ascii_case("max-width") {
                 return Err(at.new_custom_error(format!(
-                    "`{name}` isn't supported; `min-width` and \
-                     `max-width` are"
+                    "`{name}` isn't supported; `min-width`, \
+                     `max-width` and `prefers-reduced-motion` are"
                 )));
             }
             input.expect_colon()?;
@@ -443,6 +452,29 @@ fn parse_media<'i>(
             return Ok(media);
         }
         input.expect_ident_matching("and")?;
+    }
+}
+
+/// Reads what follows `prefers-reduced-motion`: whether it asks that the
+/// user wants less, as it does with no value.
+fn parse_reduced_motion<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<bool, Failure<'i>> {
+    if input.is_exhausted() {
+        return Ok(true);
+    }
+    input.expect_colon()?;
+    let at = input.current_source_location();
+    let value = input.expect_ident_cloned()?;
+    if value.eq_ignore_ascii_case("reduce") {
+        Ok(true)
+    } else if value.eq_ignore_ascii_case("no-preference") {
+        Ok(false)
+    } else {
+        Err(at.new_custom_error(format!(
+            "`prefers-reduced-motion` is `reduce` or \
+             `no-preference`, not `{value}`"
+        )))
     }
 }
 

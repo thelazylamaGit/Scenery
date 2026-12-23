@@ -5,8 +5,10 @@
 //! for it on a node around them, so a node looks at few rules, and a
 //! change reaches only nodes some rule connects to it.
 
+use std::mem;
+
 use scenery_ui_style::{
-    Compound, Media, Properties, Relation, Rule, State,
+    Compound, Media, Properties, Relation, Rule, State, Viewing,
 };
 
 use super::{NodeId, Ui, WindowId};
@@ -247,7 +249,7 @@ impl Ui {
         for &index in rules {
             let rule = &sheet.rules()[usize::from(index)];
             if self.is(id, state, sheet, &rule.subject)
-                && rule.media.matches(self.width_around(id, rule))
+                && rule.media.matches(self.viewing(id, rule))
                 && self.is_in(id, sheet, rule.around)
             {
                 let place = (u64::from(rule.specificity) << 48)
@@ -301,11 +303,22 @@ impl Ui {
         false
     }
 
-    /// The width of the window `id` is in, if `rule` asks about it.
-    fn width_around(&self, id: NodeId, rule: &Rule) -> f64 {
-        if rule.media == Media::ALL {
-            return 0.0;
+    /// How the window `id` is in is seen, if `rule` asks about it.
+    #[inline]
+    fn viewing(&self, id: NodeId, rule: &Rule) -> Viewing {
+        let width = if rule.media == Media::ALL {
+            0.0
+        } else {
+            self.width_around(id)
+        };
+        Viewing {
+            width,
+            reduced_motion: self.reduced_motion,
         }
+    }
+
+    /// The width of the window `id` is in.
+    fn width_around(&self, id: NodeId) -> f64 {
         let mut root = id;
         while let Some(parent) = self.parent(root) {
             root = parent;
@@ -371,6 +384,61 @@ impl Ui {
         });
     }
 
+    /// Tells stylesheets whether the user asked for less motion, which
+    /// `@media (prefers-reduced-motion)` asks about. They didn't, until
+    /// this says so.
+    ///
+    /// Nothing else changes: what moves less, and how, is the
+    /// stylesheets' to say.
+    ///
+    /// ```
+    /// use scenery_ui::Ui;
+    ///
+    /// mod styles {
+    ///     scenery_ui::css!(
+    ///         ".card { transition: opacity 150ms; }
+    ///          @media (prefers-reduced-motion: reduce) {
+    ///            .card { transition: none; }
+    ///          }"
+    ///     );
+    /// }
+    ///
+    /// let mut ui = Ui::new();
+    /// ui.set_reduced_motion(true);
+    /// ```
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        let before = mem::replace(&mut self.reduced_motion, reduced);
+        if before == reduced {
+            return;
+        }
+        // The `:root` rules.
+        if self.sheets.iter().any(|sheet| sheet.root().media) {
+            for root in self.roots() {
+                self.mark(root, Flags::STYLE);
+            }
+        }
+        for window in &self.windows {
+            let seen = |reduced_motion| Viewing {
+                width: window.size.width,
+                reduced_motion,
+            };
+            for root in [window.content, window.overlay] {
+                self.viewing_changed(
+                    root,
+                    seen(before),
+                    seen(reduced),
+                );
+            }
+        }
+    }
+
+    /// Whether the user asked for less motion, as
+    /// [`set_reduced_motion`](Self::set_reduced_motion) was last told.
+    #[must_use]
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
     /// Marks what `window` going from one width to another restyles.
     pub(super) fn width_changed(
         &self,
@@ -378,20 +446,34 @@ impl Ui {
         before: f64,
         after: f64,
     ) {
+        let seen = |width| Viewing {
+            width,
+            reduced_motion: self.reduced_motion,
+        };
+        for root in [self.content(window), self.overlay(window)] {
+            self.viewing_changed(root, seen(before), seen(after));
+        }
+    }
+
+    /// Marks what the window of `root` being seen otherwise restyles.
+    fn viewing_changed(
+        &self,
+        root: NodeId,
+        before: Viewing,
+        after: Viewing,
+    ) {
         if !self.uses_media || before == after {
             return;
         }
-        for root in [self.content(window), self.overlay(window)] {
-            self.restyle_classed(root, |class| {
-                let rules = class.sheet().rules();
-                let info = class.info();
-                info.media
-                    && info.rules.iter().any(|&index| {
-                        let media = rules[usize::from(index)].media;
-                        media.matches(before) != media.matches(after)
-                    })
-            });
-        }
+        self.restyle_classed(root, |class| {
+            let rules = class.sheet().rules();
+            let info = class.info();
+            info.media
+                && info.rules.iter().any(|&index| {
+                    let media = rules[usize::from(index)].media;
+                    media.matches(before) != media.matches(after)
+                })
+        });
     }
 
     /// `parent`'s first and last children, to see later

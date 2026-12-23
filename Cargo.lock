@@ -4524,12 +4524,15 @@ dependencies = [
  "block2 0.6.2",
  "kurbo",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "peniko",
  "scenery_present",
  "scenery_render",
  "scenery_ui",
  "ui-events-winit",
+ "windows-sys 0.61.2",
  "winit",
+ "zbus",
 ]
 
 [[package]]

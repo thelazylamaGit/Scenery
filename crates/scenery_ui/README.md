@@ -85,6 +85,19 @@ Text input, behind the `text-input` feature (on by default):
 - A host passes on `Ui::take_clipboard_request` after each input, and places
   an input method's window by `Ui::caret`.
 
+Step 7a, transitions:
+
+- `transition` and its longhands, in CSS or by `.transition([..])`, move
+  colours, lengths, opacity, shadows and the like to their new values, and
+  turn as CSS says when interrupted. `Ui::next_frame` gives when the next
+  frame is wanted, a delay's end included.
+- `@media (prefers-reduced-motion: reduce)` applies once a host says so by
+  `Ui::set_reduced_motion`.
+- The `devtools` feature, for development, says what is moving
+  (`Ui::motions`) and what a frame did (`Ui::frame_cost`), and slows or
+  pauses the UI's motion (`Ui::set_motion_rate`).
+
 This crate opens no window:
 [`scenery_ui_winit`](../scenery_ui_winit/README.md) does, and its `todo`
-example is a small application. Next: transitions.
+example is a small application. Next: nodes
+appearing and leaving (`@starting-style`).

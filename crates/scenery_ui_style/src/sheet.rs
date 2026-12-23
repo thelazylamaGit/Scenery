@@ -318,8 +318,8 @@ pub enum Relation {
     Child,
 }
 
-/// The window widths a rule applies at, in logical pixels, both ends
-/// included.
+/// Where a rule applies: the window widths, in logical pixels, both ends
+/// included, and what the user prefers.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Media {
@@ -327,18 +327,35 @@ pub struct Media {
     pub min_width: f64,
     /// The most.
     pub max_width: f64,
+    /// Only where the user asked for less motion, or only where they
+    /// didn't.
+    pub reduced_motion: Option<bool>,
+}
+
+/// What an `@media` asks about, as it is for a window.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Viewing {
+    /// The window's width in logical pixels.
+    pub width: f64,
+    /// Whether the user asked for less motion.
+    pub reduced_motion: bool,
 }
 
 impl Media {
-    /// Every width.
+    /// Everywhere.
     pub const ALL: Self = Self {
         min_width: 0.0,
         max_width: f64::INFINITY,
+        reduced_motion: None,
     };
 
-    /// Whether a window `width` wide is in it.
+    /// Whether a window seen as `viewing` is in it.
     #[must_use]
-    pub fn matches(&self, width: f64) -> bool {
-        (self.min_width..=self.max_width).contains(&width)
+    pub fn matches(&self, viewing: Viewing) -> bool {
+        (self.min_width..=self.max_width).contains(&viewing.width)
+            && self
+                .reduced_motion
+                .is_none_or(|asked| asked == viewing.reduced_motion)
     }
 }

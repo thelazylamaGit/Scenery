@@ -31,6 +31,9 @@
 //! into, by input methods too, and text can be selected. With the
 //! `clipboard` feature, also on by default, it can be copied and pasted.
 //!
+//! Stylesheets' `prefers-reduced-motion` follows the system's setting on
+//! Windows and macOS, and with the `a11y` feature on Linux.
+//!
 //! With the `system-fonts` feature, on by default, text is set in the
 //! system's font unless `font-family` says otherwise, and the system's
 //! others draw the letters and emoji a font lacks. A font of the
@@ -52,6 +55,7 @@ mod error;
 mod host;
 #[cfg(target_os = "macos")]
 mod macos;
+mod reduced_motion;
 mod screen;
 #[cfg(feature = "text-input")]
 mod typing;
@@ -199,11 +203,12 @@ impl Window {
     pub fn run_app(self, app: impl App) -> Result<(), Error> {
         let event_loop =
             EventLoop::<Wake>::with_user_event().build()?;
-        let mut host = Host::new(self, app);
+        let mut host =
+            Host::new(self, app, event_loop.create_proxy());
         #[cfg(feature = "a11y")]
-        host.accessible(event_loop.create_proxy());
+        host.accessible();
         #[cfg(feature = "hot-reload")]
-        host.hot_reload(event_loop.create_proxy());
+        host.hot_reload();
         event_loop.run_app(&mut host)?;
         host.finish()
     }

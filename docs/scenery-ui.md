@@ -782,6 +782,25 @@ One test changes a tree of nested nodes at random while they move, and
 compares where everything comes to rest with a tree that has no
 transitions: rectangles, text styles and pixels.
 
+**Reduced motion.** `@media (prefers-reduced-motion: reduce)`, or
+`no-preference`, joins the width queries, alone or with `and`.
+`Ui::set_reduced_motion` tells stylesheets, and restyles only nodes with a
+rule whose answer changed. It does nothing else to what moves; a transition
+a rule takes away goes to its end at once. The winit host
+(`reduced_motion.rs`) reads the system's setting:
+
+| System | Setting | Read by | Changes |
+|---|---|---|---|
+| Windows | Accessibility, Animation effects, off | `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)`, before the first frame | `WM_SETTINGCHANGE`, by a subclass of the window, as winit hands on none |
+| macOS | Accessibility, Reduce motion | `NSWorkspace`, before the first frame | its `AccessibilityDisplayOptionsDidChange` notification |
+| Linux, BSD | the desktop's own | the settings portal over D-Bus: `reduced-motion`, or where a portal lacks it GNOME's `enable-animations`, off | the portal's `SettingChanged` |
+
+The portal answers from a thread, so on Linux the first frames may come
+before it. It needs the host's `a11y` feature (on by default), which speaks
+D-Bus already. With no portal, or on another system, the user is taken not
+to ask. Windows was tried in a window; macOS is only checked to compile, and
+Linux to compile, with its reading of values tested.
+
 **Costs**, by callgrind (`scripts/callgrind/ui`), in instructions:
 
 | Frame | Before | With transitions |
@@ -1366,13 +1385,15 @@ is measured (below) before the next.
   projection, `accesskit_winit` in the winit host.
 - [ ] 7. **Transitions**, in two parts. The rest of motion (7c to 7i) is
   [E, alongside](#motion-planned-2026-12-23); the editor needs only these.
-  - [ ] 7a. **CSS transitions** (600–900): [`transition`](#transitions-in-css)
+  - [x] 7a. **CSS transitions** (done 2026-12-24,
+    [as built](#transitions-as-built)): [`transition`](#transitions-in-css)
     and its longhands; the CSS easings (`cubic-bezier()`, `steps()`,
     `linear()`) added to `motiongfx_interp`; blending by each property's
     type from the property table; reversing when interrupted, as CSS
     says; delays; on the tracks, along the cheapest path. The
-    `prefers-reduced-motion` media query, read from the system. The editor's widgets transition colours,
-    opacity and a width. Built so what follows needs no rework:
+    `prefers-reduced-motion` media query, read from the system. The to-do
+    example's hover, press and focus states use them. Built so what
+    follows needs no rework:
     - a track's value is read where the frame uses it: opacity when the
       frame is put together, as a group around the node's recording,
       never baked into it, so a layer can later take it over as a

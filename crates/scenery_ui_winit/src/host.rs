@@ -14,7 +14,9 @@ use winit::dpi::LogicalSize;
 use winit::event::{
     MouseScrollDelta, StartCause, TouchPhase, WindowEvent,
 };
-use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, EventLoopProxy,
+};
 use winit::window::Window as WinitWindow;
 
 use crate::cadence::Cadence;
@@ -27,6 +29,12 @@ const REFRESH: u32 = 60_000;
 /// What wakes the event loop that isn't an event of the window's.
 #[derive(Debug)]
 pub(crate) enum Wake {
+    /// The system was read again: whether the user asks for less motion.
+    #[cfg_attr(
+        not(any(windows, target_os = "macos", feature = "a11y")),
+        expect(dead_code, reason = "nothing tells of it there")
+    )]
+    ReducedMotion(bool),
     /// A stylesheet was read again.
     #[cfg(feature = "hot-reload")]
     Reloaded,
@@ -39,6 +47,8 @@ pub(crate) enum Wake {
 pub(crate) struct Host<A> {
     app: A,
     screen: Screen,
+    /// Wakes the event loop from elsewhere.
+    wake: EventLoopProxy<Wake>,
     /// What the window is opened with.
     options: Window,
     /// Before the window, as it must be let go of first.
@@ -78,7 +88,12 @@ enum WindowState {
 
 impl<A: App> Host<A> {
     /// Builds `app`; its window opens when the event loop starts.
-    pub(crate) fn new(options: Window, mut app: A) -> Self {
+    /// What happens outside its window reaches it through `wake`.
+    pub(crate) fn new(
+        options: Window,
+        mut app: A,
+        wake: EventLoopProxy<Wake>,
+    ) -> Self {
         // First, as the startup report begins with it.
         let presenter = Presenter::new(options.backend);
         // The system's first, so that the application's don't stand for
@@ -99,6 +114,7 @@ impl<A: App> Host<A> {
         ui.set_coasting(!cfg!(target_os = "macos"));
         // And there, scrolling past an end stretches it.
         ui.set_overscroll(cfg!(target_os = "macos"));
+        ui.set_reduced_motion(crate::reduced_motion::now());
         for sheet in &options.sheets {
             ui.add_stylesheet(sheet);
         }
@@ -106,6 +122,7 @@ impl<A: App> Host<A> {
             screen: Screen::new(ui, &mut app),
             app,
             options,
+            wake,
             #[cfg(feature = "a11y")]
             access: crate::access::Access::default(),
             #[cfg(feature = "text-input")]
@@ -125,13 +142,11 @@ impl<A: App> Host<A> {
     }
 
     /// Reads the window's CSS files again as they change, waking the event
-    /// loop through `wake` to show them. Says on stderr what is wrong in
+    /// loop to show them. Says on stderr what is wrong in
     /// one, or that they can't be watched.
     #[cfg(feature = "hot-reload")]
-    pub(crate) fn hot_reload(
-        &mut self,
-        wake: winit::event_loop::EventLoopProxy<Wake>,
-    ) {
+    pub(crate) fn hot_reload(&mut self) {
+        let wake = self.wake.clone();
         let watching =
             self.screen.ui.hot_reload(move |read| match read {
                 // Fails only once the event loop is gone.
@@ -144,12 +159,10 @@ impl<A: App> Host<A> {
     }
 
     /// Tells assistive technology what is in the window, once it opens.
-    /// What that asks for arrives through `wake`.
+    /// What that asks for wakes the event loop.
     #[cfg(feature = "a11y")]
-    pub(crate) fn accessible(
-        &mut self,
-        wake: winit::event_loop::EventLoopProxy<Wake>,
-    ) {
+    pub(crate) fn accessible(&mut self) {
+        let wake = self.wake.clone();
         let Screen { ui, window, .. } = &mut self.screen;
         self.access.start(wake, ui, *window, &self.options.title);
     }
@@ -216,6 +229,10 @@ impl<A: App> Host<A> {
                     Arc::new(event_loop.create_window(attributes)?);
                 #[cfg(target_os = "macos")]
                 crate::macos::install();
+                crate::reduced_motion::watch(
+                    &window,
+                    self.wake.clone(),
+                );
                 #[cfg(feature = "a11y")]
                 self.access.open(event_loop, &window);
                 window
@@ -448,6 +465,9 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
         wake: Wake,
     ) {
         match wake {
+            Wake::ReducedMotion(reduced) => {
+                self.screen.ui.set_reduced_motion(reduced);
+            }
             // The frame reads it.
             #[cfg(feature = "hot-reload")]
             Wake::Reloaded => {}

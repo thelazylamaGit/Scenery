@@ -199,6 +199,16 @@ mod styles {
         .button:hover { background: #ffffff; }
         .button:active { background: #ff0000; }
 
+        :root { --quick: 100ms; }
+        .calm { transition: opacity var(--quick) linear; }
+        .calm:hover { opacity: 0; }
+        .calm .inside { width: 10px; }
+        @media (prefers-reduced-motion: reduce) {
+            :root { --quick: 0ms; }
+            .button { transition: none; }
+            .calm .inside { width: 20px; }
+        }
+
         .grows {
             width: 50px; height: 50px;
             transition: width 100ms linear;
@@ -591,4 +601,45 @@ fn whatever_moved_comes_to_rest_as_if_it_had_not() {
         assert!(a.rgba == b.rgba, "drawn apart with seed {seed}");
     }
     assert!(moved > 1000, "only {moved} moved");
+}
+
+#[test]
+fn a_stylesheet_answers_a_wish_for_less_motion() {
+    let mut h = Harness::new();
+    h.ui_mut().add_stylesheet(&styles::STYLESHEET);
+    let calm = div()
+        .class(styles::CALM)
+        .height(px(50.0))
+        .child(div().class(styles::INSIDE).height(px(5.0)));
+    let calm = h.mount(calm);
+    let button = h.mount(div().class(styles::BUTTON));
+    h.frame();
+    let inside = h.ui().children(calm).next().expect("it has one");
+    let motions = |h: &Harness| h.ui().motions().count();
+
+    h.move_to((5.0, 55.0));
+    h.frame();
+    h.wait(ms(50));
+    assert_eq!(motions(&h), 1);
+    // Asked for while one runs, it goes to its end.
+    h.ui_mut().set_reduced_motion(true);
+    assert!(h.ui().reduced_motion());
+    assert_eq!(h.ui().next_frame(), Some(h.now()));
+    h.frame();
+    assert_eq!(motions(&h), 0);
+    assert_eq!(background(&h, button), [1.0; 4]);
+    assert_eq!(h.rect(inside).width(), 20.0);
+    // By a variable, too.
+    h.move_to(ON);
+    h.frame();
+    assert_eq!((motions(&h), opacity(&h, calm)), (0, 0.0));
+
+    // Told again, nothing is to do.
+    h.ui_mut().set_reduced_motion(true);
+    assert_eq!(h.ui().next_frame(), None);
+    h.ui_mut().set_reduced_motion(false);
+    h.move_to((5.0, 55.0));
+    h.frame();
+    assert_eq!(motions(&h), 2);
+    assert_eq!(h.rect(inside).width(), 10.0);
 }

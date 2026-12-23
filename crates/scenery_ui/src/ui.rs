@@ -87,6 +87,8 @@ pub struct Ui {
     declared: Vec<Option<Box<Declared>>>,
     /// The sheets whose `:root` rules apply.
     sheets: Vec<&'static Stylesheet>,
+    /// Whether the user asked for less motion.
+    reduced_motion: bool,
     /// Whether any node has had a class with rules in an `@media`.
     uses_media: bool,
     /// The thread that reads sheets again, if there is one.
@@ -243,6 +245,7 @@ impl Ui {
             shown: transition::ShownStyles::default(),
             declared: Vec::new(),
             sheets: Vec::new(),
+            reduced_motion: false,
             uses_media: false,
             #[cfg(feature = "hot-reload")]
             reloader: None,

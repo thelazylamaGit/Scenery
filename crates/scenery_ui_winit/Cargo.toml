@@ -15,8 +15,9 @@ vello_gpu = ["scenery_present/vello_gpu"]
 vello_cpu = ["scenery_present/vello_cpu"]
 vello_cpu_multithreading = ["scenery_present/vello_cpu_multithreading"]
 # Tells screen readers and other assistive technology what is in the
-# window, through the platform's own interface for them.
-a11y = ["dep:accesskit_winit"]
+# window, through the platform's own interface for them. On Linux, also
+# lets stylesheets know whether the user asks for less motion.
+a11y = ["dep:accesskit_winit", "dep:zbus"]
 # Fields to type into, by keys and input methods, and text to select.
 text-input = ["scenery_ui/text-input"]
 # Copying, cutting and pasting text, by the system's clipboard.
@@ -40,14 +41,22 @@ arboard = { workspace = true, optional = true }
 # Turns winit's events into the ones scenery_ui takes.
 ui-events-winit = { workspace = true }
 
-# AppKit's scroll phases, which winit folds into one.
+# The setting for less motion.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# AppKit's scroll phases, which winit folds into one, and its setting for
+# less motion.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent", "block2", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSEvent", "NSWorkspace", "block2", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSNotification", "NSOperation", "NSString", "block2"] }
 
 # Where the compositor lets it, without going through X11.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 arboard = { workspace = true, optional = true, features = ["wayland-data-control"] }
+# The settings portal, by which it is asked whether to move less.
+zbus = { version = "5.19", optional = true }
 
 [[example]]
 name = "todo"

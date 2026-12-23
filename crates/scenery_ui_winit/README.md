@@ -38,6 +38,10 @@ after another; otherwise the event loop sleeps. With the `hot-reload`
 feature, for development, the window's CSS files are read again as they
 change, and what is wrong in one is printed to stderr.
 
+Stylesheets' `@media (prefers-reduced-motion: reduce)` follows the system's
+setting as it changes: on Windows and macOS, and on Linux through the
+desktop's settings portal, with the `a11y` feature.
+
 With the `a11y` feature, on by default, screen readers and other assistive
 technology are told what is in the window and can use it, through
 AccessKit. It costs nothing at run time until one asks.

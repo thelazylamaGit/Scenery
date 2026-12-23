@@ -56,6 +56,7 @@ pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
 pub use sheet::{
     ClassInfo, Compound, Contents, Media, Relation, Rule, State,
+    Viewing,
 };
 pub use tailwind::Tailwind;
 pub use transition::{

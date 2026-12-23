@@ -1,6 +1,7 @@
 //! What CSS reads as, what is refused and how, and the Rust written.
 
 use super::*;
+use crate::sheet::Viewing;
 use crate::{
     Cursor, CursorIcon, Easing, IntoValue, Jump, Keyword, Overflow,
     Position, Properties, Property, ScrollbarWidth, Shadow, Style,
@@ -395,6 +396,32 @@ fn media_holds_for_the_rules_in_it() {
         (160.0, 400.0)
     );
     assert_eq!(b.media, Media::ALL);
+}
+
+#[test]
+fn media_asks_whether_the_user_wants_less_motion() {
+    let holds = |query: &str| {
+        let sheet = ParsedSheet::parse(&format!(
+            "@media {query} {{ .a {{}} }}"
+        ));
+        let media = sheet.expect("it is right").rules[0].media;
+        [false, true].map(|reduced_motion| {
+            media.matches(Viewing {
+                width: 500.0,
+                reduced_motion,
+            })
+        })
+    };
+    let reduce = "(prefers-reduced-motion: reduce)";
+    let any = "(prefers-reduced-motion: no-preference)";
+    assert_eq!(holds(reduce), [false, true]);
+    assert_eq!(holds("(prefers-reduced-motion)"), [false, true]);
+    assert_eq!(holds(any), [true, false]);
+    let narrow = format!("{reduce} and (max-width: 400px)");
+    assert_eq!(holds(&narrow), [false, false]);
+    assert_eq!(holds(&format!("{reduce} and {any}")), [false; 2]);
+    let wrong = "@media (prefers-reduced-motion: less) { .a {} }";
+    assert!(ParsedSheet::parse(wrong).is_err());
 }
 
 #[test]

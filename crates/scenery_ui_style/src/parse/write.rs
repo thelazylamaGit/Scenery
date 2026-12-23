@@ -257,7 +257,8 @@ impl ParsedRule {
             self.media.min_width.write(out);
             out.push_str(", max_width: ");
             self.media.max_width.write(out);
-            out.push_str(" }");
+            let motion = self.media.reduced_motion;
+            put!(out, ", reduced_motion: {motion:?} }}");
         }
         put!(out, ", declarations: &SETS_{index} }}");
     }

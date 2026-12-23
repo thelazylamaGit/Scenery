@@ -30,7 +30,9 @@
 ///   `:disabled`, `:first-child`, `:last-child`, what is around a node
 ///   (`.row:hover .delete`, `.bar > .button`), and `:root` for the
 ///   sheets [added](crate::Ui::add_stylesheet) to a `Ui`.
-/// - **`@media`** with `min-width` and `max-width`, of the window.
+/// - **`@media`** with `min-width` and `max-width`, of the window, and
+///   `prefers-reduced-motion`, which the host
+///   [tells](crate::Ui::set_reduced_motion).
 ///
 /// As in CSS, the more specific selector wins, then the later rule, and
 /// what is set on a node in Rust beats every rule. Between sheets, that
