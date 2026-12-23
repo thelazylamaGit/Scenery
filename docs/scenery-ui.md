@@ -892,6 +892,41 @@ fixed now so it needs no rework later:
   DevTools Protocol, to reuse Chrome's own front end, is possible in
   principle but maps poorly onto a tree that isn't a DOM; not planned.
 
+#### The first version and its order
+
+Planned 2026-12-24. Each part is useful on its own and committed before
+the next. `zgui-devtools` is the reference: a panel docked beside the
+window with tree, element, frame, timeline, memory and reactive panels,
+and a probe the framework reports each frame through. Nothing in the
+framework depends on it.
+
+1. **The probe and the messages** (300–500 lines): with `devtools`, each
+   frame reports what it did: the passes run and their times, the nodes
+   restyled, laid out and recorded again, the damage. The inspector API
+   above (query the tree, read a node, subscribe to frame reports) is
+   answered from it. Without the feature, none of it is compiled.
+2. **Picking and the box overlay** (300–500): hovering the inspected
+   window highlights the node under the pointer, with its content,
+   padding, border and margin drawn over it, as browsers do; clicking
+   selects it.
+3. **The panel and the tree** (600–900): a window of its own, built with
+   `scenery_ui` and marked so it never inspects itself. The node tree on
+   C's virtualized list, expanded to the selected node, each row with its
+   kind, debug name and classes.
+4. **The element panel** (500–800): the selected node's state flags,
+   handlers, box, and resolved style. Where each property came from
+   (stylesheet and line, or the Rust call site) needs provenance, kept
+   in styles only with the feature; edited live through hot reload's
+   path.
+5. **Rendering and frames** (400–700): damage flashed each frame; each
+   node's recording and how often it was recorded again; a timeline of
+   frames and their passes, so a frame that cost too much is found and
+   asked why.
+6. **Later:** the accessibility tree as AccessKit gives it; the reactive
+   graph (signals, memos and what they drive), as zgui shows it;
+   memory; running tracks and transitions; inspecting from outside the
+   process over the same messages.
+
 ### Ownership and borrowing
 
 Rust UIs get slow when the tree is built of owning pointers, as in C++:
@@ -1375,11 +1410,15 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   enormous paragraph. Those need a rope and shaping only what is visible,
   as Zed's editor does, and would be a custom widget of their own.
 - [ ] C. **Virtualized lists:** `each` over more rows than are made, only
-  those near the view being nodes. After A. Trees and tables follow later.
-- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): needs none
-  of the others for picking a node and showing its box, style and damage;
-  its tree panel wants A and C. The earlier it comes, the more it helps
-  with the rest. `zgui-devtools` is 4,800 lines.
+  those near the view being nodes. After A. Before D (decided 2026-12-24),
+  as the inspector's tree is the first list that needs it: an
+  application's tree is thousands of nodes. Tried first on the to-do
+  example, with a way to fill it with thousands of items, so scrolling,
+  ticking, deleting and filtering a long list are measured where they're
+  used. Trees and tables follow later.
+- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): after C,
+  in the parts [below](#the-first-version-and-its-order). The earlier it
+  comes, the more it helps with the rest. `zgui-devtools` is 4,800 lines.
 - [ ] E. **[Motion](#motion-planned-2026-12-23)** beyond transitions
   (7c to 7i, 4,600–7,400 with layers): transforms, the Rust motion API,
   springs in CSS, keyframes, leaving the tree, layout animations and view
