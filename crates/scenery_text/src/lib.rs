@@ -4,12 +4,18 @@
 //! text out again.
 #![warn(missing_docs)]
 
+mod paragraph;
+
 use kurbo::{Rect, Size};
 pub use parley::FontStyle;
 use parley::{FontContext, LayoutContext, LineHeight, StyleProperty};
 pub use peniko::FontData;
 use std::{fmt, ops::Range, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
+
+pub use paragraph::{
+    Affinity, Paragraph, ParagraphGlyph, ParagraphRun, TextPosition,
+};
 
 /// Continuous weight; the resolved font determines its available range/faces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -368,19 +374,29 @@ impl FontSystem {
     }
     /// Shape and wrap text. Unknown families fall back to embedded Fira Sans.
     /// Invalid numeric styles produce empty output; see `LayoutStyle::is_valid`.
+    ///
+    /// For text that is wrapped to several widths, edited or selected, keep
+    /// a [`paragraph`](Self::paragraph) instead.
     pub fn layout(
         &mut self,
         source: Arc<str>,
         style: &LayoutStyle,
     ) -> PreparedText {
+        self.paragraph(&source, style).prepared(source)
+    }
+
+    /// Shapes `source` and breaks it into lines, as
+    /// [`layout`](Self::layout) does, but keeps what the shaper worked out.
+    /// An invalid style gives a paragraph with no lines.
+    pub fn paragraph(
+        &mut self,
+        source: &str,
+        style: &LayoutStyle,
+    ) -> Paragraph {
         // Animated numeric properties can cross invalid ranges. Do not pass
         // invalid sizes to the shaper; an invalid style produces no glyphs.
         if !style.is_valid() {
-            return PreparedText {
-                source,
-                runs: Vec::new(),
-                size: Size::ZERO,
-            };
+            return Paragraph::empty();
         }
         let family = if self
             .fonts
@@ -394,7 +410,7 @@ impl FontSystem {
         };
         let mut builder = self.layouts.ranged_builder(
             &mut self.fonts,
-            &source,
+            source,
             1.0,
             false,
         );
@@ -421,94 +437,12 @@ impl FontSystem {
                 (&TABULAR).into(),
             ));
         }
-        let mut layout = builder.build(&source);
-        layout.break_all_lines(
-            (style.wrap_width > 0.0)
-                .then_some(style.wrap_width as f32),
-        );
-        layout.align(
-            match style.align {
-                TextAlign::Left => parley::Alignment::Left,
-                TextAlign::Center => parley::Alignment::Center,
-                TextAlign::Right => parley::Alignment::Right,
-            },
-            parley::AlignmentOptions::default(),
-        );
-        let size =
-            Size::new(layout.width() as f64, layout.height() as f64);
-        let mut runs = Vec::new();
-        for line in layout.lines() {
-            let mut x = line.metrics().offset;
-            for run in line.runs() {
-                let run_start = x;
-                let clusters: Vec<_> = run.clusters().collect();
-                let mut ranges: Vec<_> =
-                    clusters.iter().map(|c| c.text_range()).collect();
-                // Parley may split a ligature into logical caret components.
-                // Keep all components associated with its drawable glyph(s).
-                let mut start = 0;
-                while start < clusters.len() {
-                    let mut end = start + 1;
-                    while end < clusters.len()
-                        && clusters[end].is_ligature_continuation()
-                    {
-                        end += 1;
-                    }
-                    let range =
-                        ranges[start].start..ranges[end - 1].end;
-                    ranges[start..end].fill(range);
-                    start = end;
-                }
-                let mut glyphs = Vec::new();
-                for (visual_index, cluster) in
-                    run.visual_clusters().enumerate()
-                {
-                    let range = ranges[run
-                        .visual_to_logical(visual_index)
-                        .expect(
-                            "every visual cluster has a logical one",
-                        )]
-                    .clone();
-                    let cluster_x = x;
-                    let bounds = Rect::new(
-                        cluster_x as f64,
-                        (line.metrics().baseline
-                            - line.metrics().ascent)
-                            as f64,
-                        (cluster_x
-                            + cluster
-                                .glyphs()
-                                .map(|g| g.advance)
-                                .sum::<f32>()
-                                .max(cluster.advance()))
-                            as f64,
-                        (line.metrics().baseline
-                            + line.metrics().descent)
-                            as f64,
-                    );
-                    for glyph in cluster.glyphs() {
-                        glyphs.push(Glyph {
-                            id: glyph.id,
-                            x: x + glyph.x,
-                            y: line.metrics().baseline + glyph.y,
-                            source: range.clone(),
-                            bounds,
-                        });
-                        x += glyph.advance;
-                    }
-                }
-                x = run_start + run.advance();
-                runs.push(GlyphRun {
-                    font: run.font().clone(),
-                    font_size: run.font_size(),
-                    normalized_coords: run
-                        .normalized_coords()
-                        .to_vec(),
-                    glyphs,
-                });
-            }
-        }
-        PreparedText { source, runs, size }
+        Paragraph::new(
+            builder.build(source),
+            source,
+            style.align,
+            style.wrap_width,
+        )
     }
 }
 

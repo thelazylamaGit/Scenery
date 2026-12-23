@@ -18,6 +18,14 @@ is continuous and clamped to 1–1000 at layout; actual variation depends on the
 font. The embedded faces are static, so changing weight selects faces rather
 than providing a continuous variable-font morph.
 
+`Paragraph` keeps what the shaper worked out, for text that is wrapped to
+several widths, edited or selected. It breaks into lines of another width
+without shaping again, and answers where its letters are: the place under a
+point, where a caret is drawn, the letters to its left and right as they are
+drawn, and the boxes that highlight a range. Places are between whole letters
+(grapheme clusters), with an affinity for the offsets drawn in two places, at a
+wrap or a change of direction. `FontSystem::layout` gives the glyphs of one.
+
 `LayoutCache` retains one layout per owning text object, keyed by source,
 layout style and font registration revision. Paint, opacity and transforms are
 deliberately absent. Animated font size/spacing/weight can require reshaping;
