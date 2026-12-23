@@ -345,7 +345,17 @@ impl Ui {
         }
         // Every space is its window's, moved only by scrolling, so a
         // box's place in its own is where it is with nothing scrolled.
-        let mut shown = self.places[id.slot()].rect;
+        self.show_in_containers(id, self.places[id.slot()].rect);
+        true
+    }
+
+    /// Scrolls each container live `id` is in by as little as brings
+    /// `shown` into view, a part of `id` in the space that is in.
+    pub(super) fn show_in_containers(
+        &mut self,
+        id: NodeId,
+        mut shown: Rect,
+    ) {
         let mut at = self.parent(id);
         while let Some(container) = at {
             at = self.parent(container);
@@ -372,7 +382,6 @@ impl Ui {
             // What of it shows, in the space the container is in.
             shown = (shown - to).intersect(port);
         }
-        true
     }
 
     /// Scrolls the containers `from` is in that a person can scroll, the
@@ -949,6 +958,10 @@ impl Ui {
     /// out: how far its content reaches past its padding box, along an
     /// axis that scrolls.
     pub(super) fn scroll_range(&self, id: NodeId) -> Vec2 {
+        #[cfg(feature = "text-input")]
+        if let Some(field) = self.field(id) {
+            return self.field_range(id, field);
+        }
         let style = self.store.get(self.styles[id.slot()]);
         let layout = self.layout.get(id.slot());
         // From the padding box's corner, with the container's end
@@ -1043,6 +1056,9 @@ impl Ui {
             }
         } else if moved {
             self.damage_in(outer, area);
+        } else {
+            // By less than a pixel, which its thumbs may still show.
+            self.damage_scrollbars(id);
         }
         if moved && self.access_changes.wanted {
             // What is in it is moved by its transform.
@@ -1054,7 +1070,7 @@ impl Ui {
 /// Where an offset puts a box from `start` to `end` in a view from
 /// `from` to `to` with as little change as shows it: its start, if it is
 /// before the view or larger than it; its end if it is after.
-fn nearest(
+pub(super) fn nearest(
     offset: f64,
     start: f64,
     end: f64,
@@ -1071,7 +1087,7 @@ fn nearest(
 }
 
 /// `offset` within zero and `range`.
-fn clamp(offset: Vec2, range: Vec2) -> Vec2 {
+pub(super) fn clamp(offset: Vec2, range: Vec2) -> Vec2 {
     Vec2::new(
         offset.x.clamp(0.0, range.x),
         offset.y.clamp(0.0, range.y),
@@ -1079,7 +1095,7 @@ fn clamp(offset: Vec2, range: Vec2) -> Vec2 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use dpi::PhysicalPosition;
     use std::time::Duration;
 
@@ -1096,9 +1112,11 @@ mod tests {
     };
     use crate::{Div, WindowId, div, text};
 
-    const SIZE: (u16, u16) = (120, 90);
+    pub(in crate::ui) const SIZE: (u16, u16) = (120, 90);
 
-    fn random(seed: u64) -> impl FnMut(usize) -> usize {
+    pub(in crate::ui) fn random(
+        seed: u64,
+    ) -> impl FnMut(usize) -> usize {
         let mut state = seed;
         move |n| {
             state ^= state << 13;
@@ -1147,7 +1165,7 @@ mod tests {
     }
 
     /// The whole window drawn from nothing, with nothing left out.
-    fn drawn(
+    pub(in crate::ui) fn drawn(
         ui: &Ui,
         window: WindowId,
         renderer: &mut Renderer,
@@ -1163,7 +1181,7 @@ mod tests {
 
     /// Draws the last frame's damage alone into `kept`, which holds the
     /// frame before.
-    fn redraw(
+    pub(in crate::ui) fn redraw(
         ui: &Ui,
         window: WindowId,
         renderer: &mut Renderer,

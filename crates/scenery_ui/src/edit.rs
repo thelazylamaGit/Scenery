@@ -11,12 +11,14 @@
 mod buffer;
 mod editor;
 mod history;
+mod keys;
 #[cfg(test)]
 mod tests;
 mod words;
 
 pub(crate) use buffer::{Lines, Splice};
 pub(crate) use editor::{
-    Command, Direction, Editor, Move, Reach, Reply, Selection,
+    Command, Direction, Editor, Move, Reach, Reply, Selection, Shown,
 };
-pub(crate) use words::WordStop;
+pub(crate) use keys::{Action, Keymap, action};
+pub(crate) use words::{Unit, WordStop, word_starts};

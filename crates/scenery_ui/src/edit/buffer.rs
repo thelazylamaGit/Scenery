@@ -52,6 +52,11 @@ impl Block {
         &self.text
     }
 
+    /// Its layout and size, if they are up to date.
+    pub(super) fn laid_out(&self) -> Option<(&Paragraph, Size)> {
+        Some((self.shaped.as_deref()?, self.size?))
+    }
+
     /// Whether it is laid out, at any width.
     #[cfg(test)]
     pub(super) fn is_shaped(&self) -> bool {

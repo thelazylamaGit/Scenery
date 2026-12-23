@@ -208,6 +208,9 @@ pub struct LayoutStyle {
     pub tabular_numbers: bool,
     /// Zero means unconstrained width.
     pub wrap_width: f64,
+    /// Whether to break a word too long for a line of its own, which
+    /// otherwise reaches past the width.
+    pub break_words: bool,
     /// How lines line up; the block's width is its longest line's.
     pub align: TextAlign,
 }
@@ -222,6 +225,7 @@ impl Default for LayoutStyle {
             letter_spacing: 0.0,
             tabular_numbers: false,
             wrap_width: 0.0,
+            break_words: false,
             align: TextAlign::Left,
         }
     }
@@ -427,6 +431,11 @@ impl FontSystem {
         builder.push_default(StyleProperty::LetterSpacing(
             style.letter_spacing as f32,
         ));
+        if style.break_words {
+            builder.push_default(StyleProperty::OverflowWrap(
+                parley::OverflowWrap::BreakWord,
+            ));
+        }
         if style.tabular_numbers {
             const TABULAR: [parley::FontFeature; 1] =
                 [parley::FontFeature {

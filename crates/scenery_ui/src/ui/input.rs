@@ -39,7 +39,7 @@ pub(super) struct Pointer {
     /// The window it is in, by index.
     pub(super) window: usize,
     /// Where it is, in logical pixels.
-    point: Point,
+    pub(super) point: Point,
     /// Whether a button is down, or a touch lasts.
     pub(super) down: bool,
     /// The node under it, when places were last [`tested`](Self::tested).
@@ -54,7 +54,7 @@ pub(super) struct Pointer {
     /// [`ACTIVE`](Flags::ACTIVE) is set on it and its ancestors.
     pressed: Option<NodeId>,
     /// The node its events go to, wherever it is.
-    captured: Option<NodeId>,
+    pub(super) captured: Option<NodeId>,
     /// Whether the capture is the one every touch makes, rather than
     /// asked for.
     implicit: bool,
@@ -230,7 +230,11 @@ impl Ui {
     }
 
     /// Whether `id` is `top`, or an event at `id` goes through it.
-    fn is_below(&self, id: Option<NodeId>, top: NodeId) -> bool {
+    pub(super) fn is_below(
+        &self,
+        id: Option<NodeId>,
+        top: NodeId,
+    ) -> bool {
         let mut at = id;
         while let Some(id) = at {
             if id == top {
@@ -281,6 +285,13 @@ impl Ui {
             self.inherited[id.slot()].presence.cursor
         });
         match cursor {
+            // As CSS's `auto` is.
+            #[cfg(feature = "text-input")]
+            Cursor::Auto
+                if over.is_some_and(|id| self.selectable(id)) =>
+            {
+                Some(CursorIcon::Text)
+            }
             Cursor::Auto => Some(CursorIcon::Default),
             Cursor::None => None,
             Cursor::Icon(icon) => Some(icon),
@@ -352,6 +363,15 @@ impl Ui {
                 &mut requests,
             );
         }
+        // Before it goes on up, so that what is typed isn't also a
+        // shortcut of what the field is in.
+        #[cfg(feature = "text-input")]
+        if !requests.default_prevented
+            && self.type_in(delivery, &mut requests)
+        {
+            requests.stopped = true;
+            requests.default_prevented = true;
+        }
         for &id in above {
             if requests.stopped {
                 break;
@@ -380,7 +400,7 @@ impl Ui {
     /// Runs what `id` has for an event in `phase`: its handlers, and at
     /// the target its widget's own method, after handlers that run on
     /// the way down and before the rest.
-    fn deliver(
+    pub(super) fn deliver(
         &mut self,
         id: NodeId,
         phase: Phase,
@@ -427,7 +447,7 @@ impl Ui {
                     Payload::Drag(e) => widget.drag(&mut cx, e),
                     Payload::Focus(e) => widget.focus(&mut cx, &e),
                     Payload::Access(e) => widget.access(&mut cx, e),
-                    Payload::Click => {}
+                    _ => {}
                 }
             }
             if phase != Phase::Capture
@@ -512,11 +532,14 @@ impl Ui {
 
     // Pointers.
 
-    fn pointer(&self, key: PointerKey) -> Option<&Pointer> {
+    pub(super) fn pointer(
+        &self,
+        key: PointerKey,
+    ) -> Option<&Pointer> {
         self.input.pointers.iter().find(|p| key_of(&p.info) == key)
     }
 
-    fn pointer_mut(
+    pub(super) fn pointer_mut(
         &mut self,
         key: PointerKey,
     ) -> Option<&mut Pointer> {
@@ -645,7 +668,12 @@ impl Ui {
                 self.hover_again(key);
                 let target = self.aim(key);
                 let target = target.and_then(|id| self.enabled(id));
-                (target, self.send_pointer(key, target, payload))
+                let reply = self.send_pointer(key, target, payload);
+                #[cfg(feature = "text-input")]
+                if !reply.default_prevented {
+                    self.drag_text(key);
+                }
+                (target, reply)
             }
             PointerEvent::Scroll(scroll) => self.scroll_input(
                 window,
@@ -834,6 +862,10 @@ impl Ui {
                 at = self.event_parent(id);
             }
             self.set_focus(window, at, false);
+            #[cfg(feature = "text-input")]
+            if primary {
+                self.press_text(key, target, payload);
+            }
         }
         (target, reply)
     }
@@ -856,6 +888,10 @@ impl Ui {
         let target = aimed.and_then(|id| self.enabled(id));
         let reply = self.send_pointer(key, target, payload);
         let mut clicked = None;
+        #[cfg(feature = "text-input")]
+        if primary {
+            self.typing.drag.take_if(|drag| drag.key == key);
+        }
         if primary {
             let pressed = self.pointer(key).and_then(|p| p.pressed);
             self.set_pressed(key, None);
@@ -890,6 +926,11 @@ impl Ui {
         };
         pointer.down = false;
         pointer.implicit = false;
+        #[cfg(feature = "text-input")]
+        self.typing.drag.take_if(|drag| drag.key == key);
+        let Some(pointer) = self.pointer_mut(key) else {
+            return;
+        };
         let captured = pointer.captured.take();
         let target = captured.or(pointer.pressed);
         let cancel = PointerEvent::Cancel(pointer.info);
@@ -1207,6 +1248,10 @@ impl Ui {
             && self.is_below(Some(drag.container), top)
         {
             self.input.bar = None;
+        }
+        #[cfg(feature = "text-input")]
+        if !moving {
+            self.let_go_of_text(top);
         }
         for at in 0..self.windows.len() {
             if moving {

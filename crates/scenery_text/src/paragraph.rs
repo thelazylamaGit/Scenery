@@ -3,7 +3,7 @@
 
 use kurbo::{Point, Rect, Size};
 use parley::editing::{Cursor, Selection};
-use parley::{AlignmentOptions, Cluster, Layout};
+use parley::{AlignmentOptions, BreakReason, Cluster, Layout};
 use std::ops::Range;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -11,6 +11,9 @@ use unicode_segmentation::UnicodeSegmentation;
 pub use parley::Affinity;
 
 use crate::{FontData, Glyph, GlyphRun, PreparedText, TextAlign};
+
+/// How wide a highlighted line break is, in heights of its line's text.
+const BREAK_WIDTH: f32 = 0.25;
 
 /// A place between two letters of a text, where a caret can be.
 ///
@@ -241,13 +244,51 @@ impl Paragraph {
     /// is kept within the width wrapped to.
     #[must_use]
     pub fn caret(&self, at: TextPosition) -> Rect {
-        let at = self.cursor(at).geometry(&self.layout, 0.0);
+        let cursor = self.cursor(at);
+        let at = self.beside_letter(cursor).unwrap_or_else(|| {
+            let at = cursor.geometry(&self.layout, 0.0);
+            Rect::new(at.x0, at.y0, at.x1, at.y1)
+        });
         let mut x = at.x0;
         if self.width > 0.0 {
             // A letter wider than the width may reach past it.
             x = x.clamp(0.0, self.width.max(self.size().width));
         }
         Rect::new(x, at.y0, x, at.y1)
+    }
+
+    /// Where `cursor` is drawn, if a letter is beside it on its line. Asked
+    /// this, parley goes by the letter drawn to its left, which at the
+    /// start of a line is one on the line above, unless both lines are
+    /// read left to right.
+    fn beside_letter(&self, cursor: Cursor) -> Option<Rect> {
+        let letter = |at| Cluster::from_byte_index(&self.layout, at);
+        let index = cursor.index();
+        let after = letter(index).map(|letter| {
+            let right = letter.is_rtl();
+            (letter, right)
+        });
+        let before = || {
+            let letter = letter(index.checked_sub(1)?)?;
+            let right = !letter.is_rtl();
+            (!letter.is_hard_line_break()).then_some((letter, right))
+        };
+        let (letter, right) = match cursor.affinity() {
+            Affinity::Upstream => before().or(after)?,
+            Affinity::Downstream => after.or_else(before)?,
+        };
+        let mut x = letter.visual_offset()?;
+        if right {
+            x += letter.advance();
+        }
+        let line = letter.line();
+        let at = line.metrics();
+        Some(Rect::new(
+            x.into(),
+            at.block_min_coord.into(),
+            x.into(),
+            at.block_max_coord.into(),
+        ))
     }
 
     /// The line a caret at `at` is on.
@@ -323,18 +364,112 @@ impl Paragraph {
 
     /// Calls `f` with the boxes that highlight `range`: one for each line
     /// it is on, or more where the direction of writing changes.
+    ///
+    /// A line break in it shows as a space after its line.
     pub fn highlight(
         &self,
         range: Range<usize>,
         mut f: impl FnMut(Rect),
     ) {
-        Selection::new(
-            self.cursor(TextPosition::before(range.start)),
-            self.cursor(TextPosition::after(range.end)),
-        )
-        .geometry_with(&self.layout, |part, _| {
-            f(Rect::new(part.x0, part.y0, part.x1, part.y1));
-        });
+        let whole = |offset| {
+            self.letter_around(offset)
+                .map_or(offset, |letter| letter.start)
+        };
+        let range = whole(range.start)..whole(range.end);
+        for line in self.layout.lines() {
+            let text = line.text_range();
+            if text.end <= range.start {
+                continue;
+            }
+            if text.start >= range.end {
+                break;
+            }
+            let at = line.metrics();
+            let mut highlight = |from: f32, to: f32| {
+                if to > from {
+                    f(Rect::new(
+                        from.into(),
+                        at.block_min_coord.into(),
+                        to.into(),
+                        at.block_max_coord.into(),
+                    ));
+                }
+            };
+            let (mut from, mut x) = (at.offset, at.offset);
+            if range.start <= text.start && text.end <= range.end {
+                x += at.advance;
+            } else {
+                for run in line.runs() {
+                    for part in run.visual_clusters() {
+                        let start = part.text_range().start;
+                        if range.contains(&start) {
+                            x += part.advance();
+                        } else {
+                            highlight(from, x);
+                            x += part.advance();
+                            from = x;
+                        }
+                    }
+                }
+            }
+            if line.break_reason() == BreakReason::Explicit
+                && text.end <= range.end
+            {
+                x += (at.ascent + at.descent) * BREAK_WIDTH;
+            }
+            highlight(from, x);
+        }
+    }
+
+    /// The letters on line `line`, in the order they are read: the bytes
+    /// of each, and the box it is drawn in, as tall as the line. There are
+    /// none on a line past the last.
+    pub fn letters(
+        &self,
+        line: usize,
+    ) -> impl Iterator<Item = (Range<usize>, Rect)> {
+        let mut letters: Vec<(Range<usize>, Rect)> = Vec::new();
+        if let Some(line) = self.layout.get(line) {
+            let at = line.metrics();
+            let (top, bottom) = (
+                f64::from(at.block_min_coord),
+                f64::from(at.block_max_coord),
+            );
+            let mut left = f64::from(at.offset);
+            for run in line.runs() {
+                let right = left + f64::from(run.advance());
+                // Read from whichever side it is written from.
+                let mut from =
+                    if run.is_rtl() { right } else { left };
+                for part in run.clusters() {
+                    let advance = f64::from(part.advance());
+                    let to = if run.is_rtl() {
+                        from - advance
+                    } else {
+                        from + advance
+                    };
+                    let place =
+                        Rect::new(from, top, to, bottom).abs();
+                    let range = part.text_range();
+                    from = to;
+                    match letters.last_mut() {
+                        Some((whole, all))
+                            if self
+                                .letter_around(range.start)
+                                .is_some() =>
+                        {
+                            whole.end = range.end;
+                            *all = all.union(place);
+                        }
+                        _ => letters.push((range, place)),
+                    }
+                }
+                left = right;
+            }
+            // Runs are in the order they are drawn.
+            letters.sort_by_key(|(range, _)| range.start);
+        }
+        letters.into_iter()
     }
 
     /// How many bytes of its text fit in `width` when it is on one line,

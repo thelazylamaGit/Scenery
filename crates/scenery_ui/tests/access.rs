@@ -22,6 +22,8 @@ use scenery_ui::{
     IntoNode, NodeId, Role, RwSignal, Ui, Widget, WindowId, canvas,
     custom, div, text,
 };
+#[cfg(feature = "text-input")]
+use scenery_ui::{TextEvent, TextInput, text_input};
 
 /// Hears which nodes were called or valued something else.
 #[derive(Default)]
@@ -557,9 +559,14 @@ fn changes_add_up_to_the_whole() {
         let any = nodes[next(nodes.len())];
         let other = nodes[next(nodes.len())];
         // Those refused change nothing.
-        match next(19) {
+        match next(20) {
             0..=3 => {
-                let element: Element = match next(4) {
+                let element: Element = match next(5) {
+                    #[cfg(feature = "text-input")]
+                    3 => text_input()
+                        .multiline()
+                        .value("some words\n\nof its own")
+                        .into_element(),
                     0 => div().into_element(),
                     1 => button().child("in").into_element(),
                     2 => custom(Track(2)).into_element(),
@@ -617,6 +624,21 @@ fn changes_add_up_to_the_whole() {
                 let handlers = Handlers::new().on_click(|_| {});
                 ui.add_handlers(any, handlers);
             }
+            #[cfg(feature = "text-input")]
+            18 => {
+                if ui.focus(any) {
+                    let typed = ["a", "b \n", "\u{5d0}"][next(3)];
+                    let typed = TextEvent::Insert(typed.into());
+                    for told in &told {
+                        if ui.focused(told.window) == Some(any) {
+                            ui.input(
+                                told.window,
+                                &Input::Text(typed.clone()),
+                            );
+                        }
+                    }
+                }
+            }
             _ => {
                 let scale = [1.0, 1.5][next(2)];
                 let size = Size::new(400.0, 300.0);
@@ -644,5 +666,171 @@ fn changes_add_up_to_the_whole() {
                 }
             }
         }
+    }
+}
+
+#[cfg(feature = "text-input")]
+mod fields {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use scenery_ui::accesskit::{TextPosition, TextSelection};
+    use scenery_ui::style::px;
+    use ui_events::keyboard::{Key, Modifiers, NamedKey};
+
+    use super::*;
+
+    fn focused(field: TextInput) -> (Reader, NodeId) {
+        let mut reader = Reader::new(field.label("Notes"));
+        let root = reader.harness.root();
+        let id = reader.harness.ui().children(root).next().unwrap();
+        reader.harness.ui_mut().focus(id);
+        reader.frame();
+        (reader, id)
+    }
+
+    /// What is selected, and whether that ends where the text does.
+    fn selected(reader: &Reader) -> (String, bool) {
+        let field = reader.find("Notes");
+        let range = field.text_selection().expect("a selection");
+        let at_end = range.end() == field.document_range().end();
+        (range.text(), at_end)
+    }
+
+    fn all(reader: &Reader) -> String {
+        reader.find("Notes").document_range().text()
+    }
+
+    #[test]
+    fn a_field_is_read_with_what_is_selected() {
+        let (mut reader, _) = focused(
+            text_input().placeholder("Type here").value("one two"),
+        );
+        assert_eq!(
+            reader.read(),
+            "Window\n  TextInput \"Notes\" focused\n"
+        );
+        let field = reader.find("Notes");
+        assert_eq!(field.value().as_deref(), Some("one two"));
+        assert_eq!(selected(&reader), (String::new(), true));
+        reader.harness.hold(Modifiers::SHIFT);
+        for _ in 0..3 {
+            reader.harness.key(Key::Named(NamedKey::ArrowLeft));
+        }
+        reader.frame();
+        assert_eq!(selected(&reader).0, "two");
+        // Emptied, it says what it is for.
+        reader.harness.key(Key::Named(NamedKey::Home));
+        reader.harness.hold(Modifiers::empty());
+        reader.harness.key(Key::Named(NamedKey::End));
+        for _ in 0..7 {
+            reader.harness.key(Key::Named(NamedKey::Backspace));
+        }
+        reader.frame();
+        let field = reader.find("Notes");
+        assert_eq!(field.value().as_deref(), Some(""));
+        assert_eq!(field.placeholder(), Some("Type here"));
+    }
+
+    /// Lines wrapped and broken, blank, right to left, of both, longer
+    /// than a run can be, and with a letter longer than one can say.
+    #[test]
+    fn every_line_reads_as_it_is() {
+        let long = "word ".repeat(200);
+        let accents = format!("e{}", "\u{301}".repeat(200));
+        for text in [
+            "",
+            "\n",
+            "a\n\nb\n",
+            "some words to wrap",
+            "\u{5d0}\u{5d1} \u{5d2}",
+            "ab \u{5d0}\u{5d1} cd",
+            "e\u{301}a\u{308}",
+            &long,
+            &accents,
+        ] {
+            for field in [
+                text_input().multiline().width(px(80.0)),
+                text_input().multiline().width(px(9_000.0)),
+            ] {
+                let (reader, _) = focused(field.value(text));
+                assert_eq!(all(&reader), text);
+                let caret = (String::new(), true);
+                assert_eq!(selected(&reader), caret, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn words_and_places_match_what_is_drawn() {
+        let (reader, id) = focused(
+            text_input()
+                .multiline()
+                .padding(px(7.0))
+                .value("one, two\nthree"),
+        );
+        let field = reader.find("Notes");
+        let mut at = field.document_range().start();
+        let mut words = Vec::new();
+        while !at.is_document_end() {
+            let next = at.forward_to_word_end();
+            let mut word = at.to_degenerate_range();
+            word.set_end(next);
+            words.push(word.text());
+            at = next;
+        }
+        assert_eq!(words, ["one", ", ", "two\n", "three"]);
+        let boxes = field.document_range().bounding_boxes();
+        let inside = reader.harness.rect(id).inset(-6.5);
+        assert_eq!(boxes.len(), 2);
+        for part in boxes {
+            assert!(part.x0 >= inside.x0 && part.x1 <= inside.x1);
+            assert!(part.y0 >= inside.y0 && part.y1 <= inside.y1);
+        }
+    }
+
+    #[test]
+    fn a_reader_selects_and_replaces_as_a_person_does() {
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let to = Rc::clone(&heard);
+        let (mut reader, id) = focused(
+            text_input().multiline().value("one\ntwo").on_change(
+                move |_, text| {
+                    to.borrow_mut().push(text.to_owned());
+                },
+            ),
+        );
+        let runs: Vec<_> = reader
+            .find("Notes")
+            .children()
+            .map(|run| run.locate().0)
+            .collect();
+        let at = |node, character_index| TextPosition {
+            node,
+            character_index,
+        };
+        let select = ActionData::SetTextSelection(TextSelection {
+            anchor: at(runs[0], 1),
+            focus: at(runs[1], 2),
+        });
+        reader.ask("Notes", Action::SetTextSelection, Some(select));
+        reader.frame();
+        assert_eq!(selected(&reader).0, "ne\ntw");
+        let value = |text: &str| Some(ActionData::Value(text.into()));
+        reader.ask("Notes", Action::ReplaceSelectedText, value("-"));
+        assert_eq!(
+            reader.harness.ui().value(id).as_deref(),
+            Some("o-o")
+        );
+        reader.ask("Notes", Action::SetValue, value("new"));
+        reader.frame();
+        assert_eq!(all(&reader), "new");
+        assert_eq!(*heard.borrow(), ["o-o", "new"]);
+
+        reader.harness.ui_mut().set_disabled(id, true);
+        reader.frame();
+        reader.ask("Notes", Action::SetValue, value("no"));
+        reader.frame();
+        assert_eq!(all(&reader), "new");
     }
 }

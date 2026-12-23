@@ -44,11 +44,17 @@ mod reload;
 mod restyle;
 mod scroll;
 mod scrollbar;
+#[cfg(feature = "text-input")]
+mod select;
+#[cfg(feature = "text-input")]
+mod typing;
 
 use cascade::Declared;
 pub(crate) use hit::EMPTY;
 #[cfg(feature = "hot-reload")]
 pub use reload::ReloadError;
+#[cfg(feature = "text-input")]
+pub use typing::ClipboardRequest;
 
 /// A user interface: every node of every window, in one arena, linked into
 /// trees.
@@ -135,6 +141,9 @@ pub struct Ui {
     wheel_glides: bool,
     /// The containers whose content shows past its ends.
     edges: Vec<scroll::Edge>,
+    /// Text fields, and what is selected.
+    #[cfg(feature = "text-input")]
+    typing: typing::Typing,
 }
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
@@ -247,6 +256,8 @@ impl Ui {
             overscrolls: false,
             wheel_glides: true,
             edges: Vec::new(),
+            #[cfg(feature = "text-input")]
+            typing: typing::Typing::default(),
         }
     }
 
@@ -639,6 +650,10 @@ impl Ui {
             return true;
         }
         text.set_content(content);
+        #[cfg(feature = "text-input")]
+        if self.typing.selected.is_some_and(|it| it.node == id) {
+            self.select_text(None);
+        }
         self.mark(
             id,
             Flags::LAYOUT | Flags::PAINT | Flags::ACCESSIBILITY,
@@ -801,6 +816,10 @@ impl Ui {
                 Kind::Custom(self.widgets.insert(widget))
             }
             ElementKind::Surface => Kind::Surface,
+            #[cfg(feature = "text-input")]
+            ElementKind::Field(field) => {
+                Kind::Field(self.typing.fields.insert(*field))
+            }
         };
         let flags = if children.is_empty() {
             Flags::DIRTY
@@ -810,6 +829,12 @@ impl Ui {
         let node = Node::new(kind, flags | state);
         let id = NodeId(self.nodes.insert(node));
         self.reset_columns(id, style, classes);
+        #[cfg(feature = "text-input")]
+        if let Kind::Field(key) = kind
+            && let Some(field) = self.typing.fields.get_mut(key)
+        {
+            field.node = Some(id);
+        }
         if !handlers.is_empty() {
             self.handlers[id.slot()] = Some(Box::new(handlers));
         }
@@ -907,6 +932,10 @@ impl Ui {
                 }
                 Kind::Custom(key) => {
                     self.widgets.remove(key);
+                }
+                #[cfg(feature = "text-input")]
+                Kind::Field(key) => {
+                    self.typing.fields.remove(key);
                 }
             }
             self.store.release(self.styles[doomed.slot()]);

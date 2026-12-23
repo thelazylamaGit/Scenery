@@ -35,6 +35,8 @@ const LAST_ROUNDS: usize = 20;
 pub(crate) enum Bound {
     Style(Follow),
     Text(Box<dyn Fn() -> Arc<str>>),
+    #[cfg(feature = "text-input")]
+    Value(Box<dyn Fn() -> Arc<str>>),
     Class(Class, Box<dyn Fn() -> bool>),
     Disabled(Box<dyn Fn() -> bool>),
     Label(Box<dyn Fn() -> Arc<str>>),
@@ -70,6 +72,8 @@ impl fmt::Debug for Bound {
         f.write_str(match self {
             Self::Style(_) => "Style",
             Self::Text(_) => "Text",
+            #[cfg(feature = "text-input")]
+            Self::Value(_) => "Value",
             Self::Class(..) => "Class",
             Self::Disabled(_) => "Disabled",
             Self::Label(_) => "Label",
@@ -233,6 +237,12 @@ impl Ui {
             Bound::Text(content) => {
                 if let Some(content) = binding.tracked.run(content) {
                     self.set_text(id, content);
+                }
+            }
+            #[cfg(feature = "text-input")]
+            Bound::Value(value) => {
+                if let Some(value) = binding.tracked.run(value) {
+                    self.set_value(id, &value);
                 }
             }
             Bound::Class(class, holds) => {

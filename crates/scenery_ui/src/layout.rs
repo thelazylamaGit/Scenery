@@ -35,6 +35,8 @@ use kurbo::Size;
 use scenery_text::FontSystem;
 
 use crate::arena::Arena;
+#[cfg(feature = "text-input")]
+use crate::field::Field;
 use crate::node::{Kind, Node, NodeId, past_markers};
 use crate::style::{
     Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
@@ -75,6 +77,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) styles: &'a [StyleId],
     pub(crate) texts: &'a mut Arena<TextData>,
     pub(crate) widgets: &'a mut Arena<Box<dyn Widget>>,
+    #[cfg(feature = "text-input")]
+    pub(crate) fields: &'a mut Arena<Field>,
     pub(crate) fonts: &'a mut FontSystem,
 }
 
@@ -145,6 +149,8 @@ impl LayoutState {
             styles,
             texts,
             widgets,
+            #[cfg(feature = "text-input")]
+            fields,
             fonts,
         } = inputs;
         let mut tree = Tree {
@@ -153,6 +159,8 @@ impl LayoutState {
             store,
             texts,
             widgets,
+            #[cfg(feature = "text-input")]
+            fields,
             fonts,
             moved,
             overflowed,
@@ -374,6 +382,8 @@ struct Tree<'a> {
     store: &'a mut StyleStore,
     texts: &'a mut Arena<TextData>,
     widgets: &'a mut Arena<Box<dyn Widget>>,
+    #[cfg(feature = "text-input")]
+    fields: &'a mut Arena<Field>,
     fonts: &'a mut FontSystem,
     moved: &'a mut Vec<NodeId>,
     overflowed: &'a mut Vec<NodeId>,
@@ -412,6 +422,8 @@ impl Tree<'_> {
             | Kind::Custom(_)
             | Kind::Surface
             | Kind::Marker => None,
+            #[cfg(feature = "text-input")]
+            Kind::Field(_) => None,
         }
     }
 }
@@ -495,6 +507,8 @@ impl LayoutTree for Tree<'_> {
                 | Kind::Surface
                 | Kind::Text(_)
                 | Kind::Marker => EngineKind::LeafIgnoringHeight,
+                #[cfg(feature = "text-input")]
+                Kind::Field(_) => EngineKind::LeafIgnoringHeight,
                 Kind::Custom(_) => EngineKind::Leaf,
             },
         }
@@ -510,9 +524,9 @@ impl LayoutTree for Tree<'_> {
 
     #[inline]
     fn is_measured_leaf(&self, node: EngineId) -> bool {
-        matches!(
+        !matches!(
             self.node(node).kind,
-            Kind::Text(_) | Kind::Custom(_)
+            Kind::Div | Kind::Surface | Kind::Marker
         )
     }
 
@@ -523,12 +537,10 @@ impl LayoutTree for Tree<'_> {
         _: Option<&mut cephal::compute::block::BlockContext<'_>>,
     ) -> LayoutOutput {
         match self.node(node).kind {
-            Kind::Text(_) | Kind::Custom(_) => {
-                compute_leaf_layout(self, node, inputs)
-            }
             Kind::Div | Kind::Surface | Kind::Marker => {
                 compute_empty_leaf_layout(self, node, inputs)
             }
+            _ => compute_leaf_layout(self, node, inputs),
         }
     }
 
@@ -594,6 +606,19 @@ impl LayoutTree for Tree<'_> {
                     &mut MeasureCx { fonts: self.fonts },
                     available,
                 )
+            }
+            #[cfg(feature = "text-input")]
+            Kind::Field(key) => {
+                let available = match input.available_space.width {
+                    AvailableSpace::Definite(px) => f64::from(px),
+                    _ => f64::INFINITY,
+                };
+                let field = self
+                    .fields
+                    .get_mut(key)
+                    .expect("a live field node has its field");
+                let known = known.width.map(f64::from);
+                field.measure(self.fonts, known, available)
             }
             Kind::Div | Kind::Surface | Kind::Marker => Size::ZERO,
         };

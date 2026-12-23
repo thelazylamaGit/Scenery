@@ -146,10 +146,18 @@ impl Ui {
         };
 
         let Resolved {
-            boxed,
+            #[cfg_attr(
+                not(feature = "text-input"),
+                expect(unused_mut, reason = "only fields change it")
+            )]
+            mut boxed,
             mut inherited,
             uses,
         } = resolved;
+        #[cfg(feature = "text-input")]
+        if let Some(field) = self.field(id) {
+            field.keep_inside(&mut boxed);
+        }
         let mut passes_on = before.changes(&inherited);
         if passes_on == Uses::NONE {
             // Kept, so what it already shares with the nodes in it
@@ -242,6 +250,15 @@ impl Ui {
                 Some(false) => needs |= Flags::PAINT,
                 None => {}
             }
+        }
+        #[cfg(feature = "text-input")]
+        if let Some(Kind::Field(key)) =
+            self.nodes.get(id.0).map(|n| n.kind)
+            && let Some(field) = self.typing.fields.get_mut(key)
+            && self.inherited[slot].text != inherited.text
+        {
+            field.set_style(&inherited.text);
+            needs |= Flags::LAYOUT | Flags::PAINT;
         }
         if self.inherited[slot].disabled != inherited.disabled {
             needs |= Flags::ACCESSIBILITY;

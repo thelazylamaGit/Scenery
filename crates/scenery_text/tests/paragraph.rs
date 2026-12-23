@@ -12,6 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 const MIXED: &str = "report.pdf ملف تقرير سنوي";
 /// Reads right to left, with Latin in it.
 const MIXED_RTL: &str = "ملف report.pdf سنوي";
+const RTL: &str = "ملف تقرير سنوي ملف تقرير";
 /// Letters of several `char`s, which Fira Sans has no one glyph for.
 const COMPOUND: &str =
     "e\u{301}a\u{308} 👩\u{200d}👩\u{200d}👧 office";
@@ -316,5 +317,75 @@ fn places_are_never_inside_a_letter() {
             text.caret(start),
             "inside the letter at {start:?}"
         );
+    }
+}
+
+/// Lines of words read either way, at random.
+fn random_texts(count: usize) -> impl Iterator<Item = String> {
+    let words = ["a", "wide ", "gone", " ", "i", "אב", "א", "ב "];
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = move |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    (0..count).map(move |_| {
+        let length = 1 + next(14);
+        (0..length).map(|_| words[next(words.len())]).collect()
+    })
+}
+
+#[test]
+fn letters_are_read_in_order_and_drawn_between_their_carets() {
+    let texts = [MIXED, MIXED_RTL, RTL, COMPOUND, WORDS];
+    let texts = texts.map(String::from).into_iter();
+    for text in texts.chain(random_texts(300)) {
+        let text = text.as_str();
+        let shown = wrapped(text, 90.0);
+        let mut read = Vec::new();
+        for line in 0..shown.line_count() {
+            for (range, place) in shown.letters(line) {
+                let mut highlighted = Vec::new();
+                shown.highlight(range.clone(), |part| {
+                    highlighted.push(part);
+                });
+                let same = |part: &Rect| {
+                    (part.x0 - place.x0).abs() < 0.01
+                        && (part.x1 - place.x1).abs() < 0.01
+                        && part.y0 == place.y0
+                };
+                assert!(
+                    highlighted.iter().any(same),
+                    "{range:?} of {text:?}: {place:?}, not {highlighted:?}"
+                );
+                // A caret is on either side of it, but kept in the width.
+                let sides = [
+                    TextPosition::before(range.start),
+                    TextPosition::after(range.end),
+                ];
+                let mut sides = sides.map(|side| shown.caret(side));
+                sides.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+                for (caret, x) in
+                    sides.into_iter().zip([place.x0, place.x1])
+                {
+                    let x = x
+                        .clamp(0.0, 90.0_f64.max(shown.size().width));
+                    assert!(
+                        (caret.x0 - x).abs() < 0.01
+                            && caret.y0 == place.y0,
+                        "beside {range:?} of {text:?}: {caret:?}"
+                    );
+                }
+                read.push(range);
+            }
+        }
+        let starts: Vec<_> = read
+            .iter()
+            .map(|letter| letter.start)
+            .chain([text.len()])
+            .collect();
+        assert_eq!(starts, letter_starts(text));
+        assert_eq!(shown.letters(99).count(), 0);
     }
 }

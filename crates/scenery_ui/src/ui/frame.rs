@@ -21,18 +21,18 @@ use crate::style::{BoxStyle, Display, Position, Visibility};
 use crate::widget::PaintCx;
 
 /// Where a window is being painted.
-struct Painting<'a, S> {
+pub(super) struct Painting<'a, S> {
     /// The window's area, in logical pixels.
     window: Rect,
-    scale: f64,
+    pub(super) scale: f64,
     /// From the space being painted in to the window.
-    shift: Vec2,
+    pub(super) shift: Vec2,
     /// Where what is being painted isn't cut off, in the window's logical
     /// pixels: the bounds of the clips it is in.
-    clip: Rect,
+    pub(super) clip: Rect,
     /// What is asked for, in physical pixels.
     areas: &'a [Rect],
-    sink: &'a mut S,
+    pub(super) sink: &'a mut S,
     surface: &'a mut dyn FnMut(SurfaceSlot, &mut S),
 }
 
@@ -44,7 +44,7 @@ impl<S> Painting<'_, S> {
 
     /// Whether what draws in `area`, in the window's logical pixels,
     /// draws where it is asked for.
-    fn wants(&self, area: Rect) -> bool {
+    pub(super) fn wants(&self, area: Rect) -> bool {
         let margin = Self::MARGIN / self.scale;
         let shown = area.inflate(margin, margin).intersect(self.clip);
         if shown.is_zero_area() {
@@ -52,6 +52,20 @@ impl<S> Painting<'_, S> {
         }
         let shown = shown.scale_from_origin(self.scale);
         self.areas.iter().any(|area| area.overlaps(shown))
+    }
+}
+
+#[cfg(feature = "text-input")]
+impl<S> Painting<'_, S> {
+    /// The bounds of all that [`wants`](Self::wants) says yes to.
+    pub(super) fn wanted(&self) -> Rect {
+        let margin = Self::MARGIN / self.scale;
+        let areas = self.areas.iter().map(|area| {
+            area.scale_from_origin(self.scale.recip())
+                .inflate(margin, margin)
+        });
+        let all = areas.reduce(|all, area| all.union(area));
+        all.unwrap_or_default().intersect(self.clip)
     }
 }
 
@@ -121,6 +135,8 @@ impl Ui {
             std::mem::swap(&mut window.damage, &mut window.pending);
             window.pending.clear();
         }
+        #[cfg(feature = "text-input")]
+        self.type_on(self.now);
         if self.fonts.revision() != self.font_revision {
             self.font_revision = self.fonts.revision();
             self.mark_texts();
@@ -132,6 +148,8 @@ impl Ui {
         #[cfg(feature = "reactive")]
         self.follow_signals();
         self.run_passes(&mut work);
+        #[cfg(feature = "text-input")]
+        self.reveal_caret();
         self.settle_input();
         #[cfg(feature = "reactive")]
         self.follow_signals();
@@ -151,6 +169,8 @@ impl Ui {
         self.nodes.recycle();
         self.texts.recycle();
         self.widgets.recycle();
+        #[cfg(feature = "text-input")]
+        self.typing.fields.recycle();
         self.work = work;
     }
 
@@ -160,11 +180,17 @@ impl Ui {
     /// [`input`](Self::input), after changing nodes and after each frame.
     ///
     /// A time no later than the last frame's means as soon as the display
-    /// can show it: something changed, or moves.
+    /// can show it: something changed, or moves. A later one is when a
+    /// text field's caret next blinks.
     #[must_use]
     pub fn next_frame(&self) -> Option<Duration> {
-        (self.has_work() || !self.motions.is_idle())
-            .then_some(self.now)
+        if self.has_work() || !self.motions.is_idle() {
+            return Some(self.now);
+        }
+        #[cfg(feature = "text-input")]
+        return self.next_typing();
+        #[cfg(not(feature = "text-input"))]
+        None
     }
 
     /// Whether the next frame has changes to bring up to date.
@@ -207,7 +233,7 @@ impl Ui {
         self.record(work);
     }
 
-    /// Marks every text node to be measured and drawn again, as after
+    /// Marks every node that shows text of its own to be measured and drawn again, as after
     /// the fonts changed.
     fn mark_texts(&mut self) {
         let mut texts = std::mem::take(&mut self.scratch);
@@ -215,7 +241,10 @@ impl Ui {
             self.nodes
                 .iter()
                 .filter(|(_, node)| {
-                    matches!(node.kind, Kind::Text(_))
+                    !matches!(
+                        node.kind,
+                        Kind::Div | Kind::Surface | Kind::Custom(_)
+                    )
                 })
                 .map(|(key, _)| NodeId(key)),
         );
@@ -256,6 +285,8 @@ impl Ui {
                 styles: &self.styles,
                 texts: &mut self.texts,
                 widgets: &mut self.widgets,
+                #[cfg(feature = "text-input")]
+                fields: &mut self.typing.fields,
                 fonts: &mut self.fonts,
             },
             &work.layout,
@@ -263,6 +294,8 @@ impl Ui {
             &mut work.moved,
             &mut work.overflowed,
         );
+        #[cfg(feature = "text-input")]
+        self.settle_fields();
     }
 
     /// Places every node whose box moved, or that moved in the tree, and
@@ -475,7 +508,7 @@ impl Ui {
         else {
             return false;
         };
-        let (_, width) = content_box(self.layout.get(id.slot()));
+        let width = content_box(self.layout.get(id.slot())).width();
         self.texts
             .get(key)
             .is_some_and(|text| text.drawn_width() != Some(width))
@@ -517,6 +550,10 @@ impl Ui {
             let place = &self.places[slot];
 
             let size = place.rect.size();
+            #[cfg(feature = "text-input")]
+            let selected = self.selected_in(id);
+            #[cfg(not(feature = "text-input"))]
+            let selected = 0..0;
             let presence = self.inherited[slot].presence;
             let shows = presence.visibility == Visibility::Visible;
             list.clear();
@@ -533,15 +570,15 @@ impl Ui {
                     Kind::Text(key) => {
                         // Its exact width, which it was measured in. In
                         // whole pixels it might no longer fit.
-                        let (origin, width) = content_box(layout);
+                        let content = content_box(layout);
                         let text = self
                             .texts
                             .get_mut(key)
                             .expect("a live text node has its text");
                         let text = text.paint(
                             &mut self.fonts,
-                            origin,
-                            width,
+                            content,
+                            selected,
                             list,
                         );
                         ink = union(ink, text);
@@ -561,6 +598,9 @@ impl Ui {
                         );
                     }
                     Kind::Div | Kind::Marker => {}
+                    // Its text is painted as the window is.
+                    #[cfg(feature = "text-input")]
+                    Kind::Field(_) => draws = true,
                     Kind::Surface => {
                         draws = true;
                         sized = true;
@@ -799,6 +839,12 @@ impl Ui {
             to.sink.pop_clip();
             to.sink.section();
         }
+        #[cfg(feature = "text-input")]
+        if let Kind::Field(_) = node.kind
+            && place.draws
+        {
+            self.paint_field(id, style, to);
+        }
         if leaf {
             return;
         }
@@ -845,7 +891,7 @@ impl Ui {
     /// Paints `id`'s scrollbars, if it shows any. Apart, so painting
     /// what has none pays nothing for them.
     #[inline(never)]
-    fn paint_scrollbars<S: Sink>(
+    pub(super) fn paint_scrollbars<S: Sink>(
         &self,
         id: NodeId,
         to: &mut Painting<'_, S>,
@@ -927,12 +973,15 @@ impl Ui {
     }
 }
 
-/// Where the content of a box is in it, and how wide.
-fn content_box(layout: &Layout) -> (Point, f64) {
+/// Where the content of a box is in it.
+pub(super) fn content_box(layout: &Layout) -> Rect {
     let (border, padding) = (&layout.border, &layout.padding);
     let left = f64::from(border.left + padding.left);
     let top = f64::from(border.top + padding.top);
     let right = f64::from(border.right + padding.right);
+    let bottom = f64::from(border.bottom + padding.bottom);
     let width = f64::from(layout.size.width) - left - right;
-    (Point::new(left, top), width.max(0.0))
+    let height = f64::from(layout.size.height) - top - bottom;
+    let size = Size::new(width.max(0.0), height.max(0.0));
+    Rect::from_origin_size((left, top), size)
 }

@@ -8,6 +8,9 @@
 //! made at the end of a frame, when every node linked has been through
 //! the passes and so has been sent.
 
+#[cfg(feature = "text-input")]
+mod typed;
+
 use std::collections::HashMap;
 
 use accesskit::{
@@ -22,6 +25,8 @@ use crate::access::{
     Access, AccessCx, AccessEvent, named_by_content,
 };
 use crate::arena::Key;
+#[cfg(feature = "text-input")]
+use crate::event::TextEvent;
 use crate::event::{Handlers, Payload};
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
@@ -34,16 +39,17 @@ pub(super) struct Changes {
     pub(super) wanted: bool,
     /// Nodes something said of may have changed, some more than once.
     pub(super) marked: Vec<NodeId>,
-    /// Widgets painted again, which may now describe themselves
-    /// differently.
+    /// Widgets and fields painted again, which may now describe
+    /// themselves differently.
     painted: Vec<NodeId>,
-    /// What each widget last said.
+    /// What each widget and field last said.
     widgets: HashMap<NodeId, Described>,
     /// The ID the last item made was given.
     last_item: u32,
 }
 
-/// What a widget said of itself and its items.
+/// What was said of a widget and its items, or of a field and the runs of
+/// its text.
 #[derive(PartialEq)]
 struct Described {
     node: Node,
@@ -52,7 +58,7 @@ struct Described {
 
 #[derive(PartialEq)]
 struct Item {
-    /// The widget's name for it.
+    /// The widget's name for it, or the run's place among the others.
     key: u64,
     /// AccessKit's.
     id: accesskit::NodeId,
@@ -193,6 +199,10 @@ impl Ui {
         let declared = self.declared_access(id);
         if let Some(role) = declared.and_then(|access| access.role) {
             return role;
+        }
+        #[cfg(feature = "text-input")]
+        if let Some(field) = self.field(id) {
+            return typed::role(field);
         }
         if node.flags().contains(Flags::FOCUSABLE)
             && self.is_clickable(id)
@@ -382,8 +392,8 @@ impl Ui {
         node
     }
 
-    /// Adds live `id` to `nodes`, with its items if it is a widget:
-    /// unless it `may_be_same` as it was, and is.
+    /// Adds live `id` to `nodes`, with its items if it is a widget or a
+    /// field: unless it `may_be_same` as it was, and is.
     fn describe_into(
         &mut self,
         id: NodeId,
@@ -391,31 +401,54 @@ impl Ui {
         nodes: &mut Vec<(accesskit::NodeId, Node)>,
     ) {
         let mut node = self.describe(id);
-        let Some(Kind::Custom(key)) =
-            self.nodes.get(id.0).map(|n| n.kind)
-        else {
-            nodes.push((name(id), node));
-            return;
-        };
         // In the space of what is in it, as its children's are.
         let place = self.places[id.slot()].rect;
         let mut said = Vec::new();
         let presence = self.inherited[id.slot()].presence;
-        if presence.visibility == Visibility::Visible
-            && let Some(widget) = self.widgets.get(key)
-        {
-            widget.accessibility(&mut AccessCx {
-                size: place.size(),
-                node: &mut node,
-                items: &mut said,
-            });
+        let shows = presence.visibility == Visibility::Visible;
+        match self.nodes.get(id.0).map(|n| n.kind) {
+            Some(Kind::Custom(key)) => {
+                if shows && let Some(widget) = self.widgets.get(key) {
+                    widget.accessibility(&mut AccessCx {
+                        size: place.size(),
+                        node: &mut node,
+                        items: &mut said,
+                    });
+                }
+            }
+            #[cfg(feature = "text-input")]
+            Some(Kind::Field(_)) => {
+                if shows && let Some(field) = self.field(id) {
+                    let origin = self.text_origin(id, field);
+                    said = typed::describe(
+                        field,
+                        origin.to_vec2(),
+                        &mut node,
+                    );
+                }
+            }
+            _ => {
+                nodes.push((name(id), node));
+                return;
+            }
         }
+        #[cfg(feature = "text-input")]
+        let selection = self
+            .field(id)
+            .filter(|_| shows)
+            .map(|field| field.editor.selection());
         let changes = &mut self.access_changes;
         let before = changes.widgets.get(&id);
         let mut items = Vec::with_capacity(said.len());
-        for (key, mut item) in said {
+        for (at, (key, mut item)) in said.into_iter().enumerate() {
+            // Most are where they were.
             let known = before.and_then(|before| {
-                before.items.iter().find(|item| item.key == key)
+                let same = |item: &&Item| item.key == key;
+                let items = &before.items;
+                items
+                    .get(at)
+                    .filter(same)
+                    .or_else(|| items.iter().find(same))
             });
             let item_id = match known {
                 Some(item) => item.id,
@@ -445,6 +478,10 @@ impl Ui {
                 node: item,
             });
         }
+        #[cfg(feature = "text-input")]
+        if let Some(selection) = selection {
+            typed::connect(&mut node, &mut items, selection);
+        }
         let now = Described { node, items };
         if may_be_same && before == Some(&now) {
             return;
@@ -469,9 +506,16 @@ impl Ui {
                 let marked = &mut self.access_changes.marked;
                 marked.push(id);
                 marked.extend(named);
-            } else if matches!(node.kind, Kind::Custom(_))
-                && flags.intersects(Flags::PAINT | Flags::PAINT_PART)
-            {
+                continue;
+            }
+            // A part of a field is its caret, or an edit, which says so.
+            let says_more = match node.kind {
+                Kind::Custom(_) => Flags::PAINT | Flags::PAINT_PART,
+                #[cfg(feature = "text-input")]
+                Kind::Field(_) => Flags::PAINT,
+                _ => continue,
+            };
+            if flags.intersects(says_more) {
                 self.access_changes.painted.push(id);
             }
         }
@@ -601,6 +645,12 @@ impl Ui {
         if self.window_of(id) != Some(window) || !self.reachable(id) {
             return (None, Reply::default());
         }
+        #[cfg(feature = "text-input")]
+        if item.is_none()
+            && let Some(reply) = self.ask_field(id, request)
+        {
+            return (Some(id), reply);
+        }
         let own = item.is_none();
         let reply = match request.action {
             Action::Click if own && self.is_clickable(id) => {
@@ -634,6 +684,44 @@ impl Ui {
             }),
         };
         (Some(id), reply)
+    }
+
+    /// Does what is asked of the text in `id`, if it is a field and that is
+    /// something it does: edits it as typing does, so that it can be
+    /// undone and is heard of.
+    #[cfg(feature = "text-input")]
+    fn ask_field(
+        &mut self,
+        id: NodeId,
+        request: &ActionRequest,
+    ) -> Option<Reply> {
+        self.field(id)?;
+        if self.inherited[id.slot()].disabled {
+            return None;
+        }
+        match (request.action, &request.data) {
+            (
+                Action::SetTextSelection,
+                Some(ActionData::SetTextSelection(asked)),
+            ) => {
+                let said = self.access_changes.widgets.get(&id)?;
+                let selection = typed::selection(&said.items, asked)?;
+                self.select_in_field(id, selection);
+                self.reveal_later(id);
+                Some(Reply::default())
+            }
+            (
+                Action::SetValue | Action::ReplaceSelectedText,
+                Some(ActionData::Value(text)),
+            ) => {
+                if request.action == Action::SetValue {
+                    self.select_all_in(id);
+                }
+                let text = TextEvent::Paste(String::from(&**text));
+                Some(self.send_to(Some(id), Payload::Text(&text)))
+            }
+            _ => None,
+        }
     }
 
     /// The live node AccessKit names `target`; or the one it is an item

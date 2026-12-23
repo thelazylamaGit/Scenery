@@ -10,8 +10,8 @@ use scenery_text::{
 use super::buffer::{Buffer, Lines, Splice, with_breaks};
 use super::history::{Change, History, Kind};
 use super::words::{
-    WordStop, letter_after, letter_before, letter_start, word_after,
-    word_before,
+    Unit, WordStop, letter_after, letter_before, letter_start,
+    word_after, word_before,
 };
 
 /// What is selected: from where it began to where the caret is, which may
@@ -41,6 +41,44 @@ impl Selection {
     pub(crate) fn is_caret(self) -> bool {
         self.anchor == self.focus.offset
     }
+
+    /// What a drag from `from` that came to `at`, in `to`, selects: all of
+    /// both, with the caret at the far end of `to`.
+    pub(crate) fn dragged(
+        from: &Range<usize>,
+        to: &Range<usize>,
+        at: TextPosition,
+    ) -> Self {
+        if to.is_empty() {
+            return Self {
+                anchor: from.start,
+                focus: at,
+            };
+        }
+        if to.end <= from.start {
+            Self {
+                anchor: from.end,
+                focus: TextPosition::before(to.start),
+            }
+        } else {
+            Self {
+                anchor: from.start,
+                focus: TextPosition::after(to.end.max(from.end)),
+            }
+        }
+    }
+}
+
+/// A paragraph as it is laid out.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shown<'a> {
+    /// How far its top is below the text's.
+    pub(crate) top: f64,
+    /// The offset it starts at.
+    pub(crate) start: usize,
+    pub(crate) text: &'a str,
+    pub(crate) size: Size,
+    pub(crate) paragraph: &'a Paragraph,
 }
 
 /// Something to do to a text, as a key or a menu asks for.
@@ -170,6 +208,15 @@ impl Editor {
         self.composition = None;
         self.goal = None;
         self.selection = Selection::caret(self.end());
+    }
+
+    /// Whether there is no text.
+    pub(crate) fn is_empty(&self) -> bool {
+        matches!(self.buffer.blocks(), [only] if only.text().is_empty())
+    }
+
+    pub(crate) fn lines(&self) -> Lines {
+        self.lines
     }
 
     pub(crate) fn selection(&self) -> Selection {
@@ -521,6 +568,42 @@ impl Editor {
             size.height += height;
         }
         size
+    }
+
+    /// The paragraphs, from the top, as [`size`](Self::size) last laid
+    /// them out. One changed since then is left out.
+    pub(crate) fn paragraphs(
+        &self,
+    ) -> impl Iterator<Item = Shown<'_>> {
+        let (mut top, mut start) = (0.0, 0);
+        self.buffer.blocks().iter().filter_map(move |block| {
+            let text = block.text();
+            let at = (top, start);
+            start += text.len() + 1;
+            let (paragraph, size) = block.laid_out()?;
+            top += size.height;
+            Some(Shown {
+                top: at.0,
+                start: at.1,
+                text,
+                size,
+                paragraph,
+            })
+        })
+    }
+
+    /// The word or paragraph at `at`, if that is the `unit`.
+    pub(crate) fn around(
+        &self,
+        at: TextPosition,
+        unit: Unit,
+    ) -> Range<usize> {
+        let (index, offset) = self.buffer.locate(at.offset);
+        let start = at.offset.min(self.buffer.len()) - offset;
+        let within = TextPosition { offset, ..at };
+        let text = self.buffer.blocks()[index].text();
+        let range = unit.around(text, within);
+        start + range.start..start + range.end
     }
 
     /// The place nearest `point`, from the top left of the text.

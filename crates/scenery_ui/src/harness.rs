@@ -202,6 +202,12 @@ impl Harness {
         self.input(PointerEvent::Up(self.button()))
     }
 
+    /// Has presses from now on be the `count`th of several quick ones at
+    /// one place: 2 for a double click. One on its own is 1.
+    pub fn count_presses(&mut self, count: u8) {
+        self.mouse.count = count;
+    }
+
     fn button(&self) -> PointerButtonEvent {
         PointerButtonEvent {
             button: Some(PointerButton::Primary),
@@ -262,6 +268,13 @@ impl Harness {
         outcome
     }
 
+    /// Presses the key of each letter of `text` in turn.
+    pub fn type_text(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.key(Key::Character(letter.to_string()));
+        }
+    }
+
     fn key_event(&self, state: KeyState, key: Key) -> KeyboardEvent {
         KeyboardEvent {
             state,
@@ -307,6 +320,9 @@ impl Harness {
             }
             Some(NodeKind::Surface) => {
                 writeln!(out, "{:indent$}surface", "")
+            }
+            Some(NodeKind::Field) => {
+                writeln!(out, "{:indent$}field", "")
             }
             None => return,
         };

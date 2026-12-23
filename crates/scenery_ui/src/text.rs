@@ -1,12 +1,18 @@
 //! Text nodes' data: their text, their resolved style, and the shaped text
 //! measuring and painting share.
 
+use std::ops::Range;
 use std::sync::Arc;
 
-use kurbo::{Affine, Point, Rect, Size, Vec2};
+#[cfg(feature = "text-input")]
+use kurbo::Point;
+use kurbo::{Affine, Rect, Size, Vec2};
+use peniko::Color;
 use scenery_render::{
-    Glyph, GlyphMethod, GlyphRun, GlyphStyle, Sink,
+    Glyph, GlyphMethod, GlyphRun, GlyphStyle, Paint, Sink,
 };
+#[cfg(feature = "text-input")]
+use scenery_text::TextPosition;
 use scenery_text::{FontStyle, FontSystem, LayoutStyle, Paragraph};
 
 use crate::style::{TextAlign, TextStyle, WhiteSpace};
@@ -144,17 +150,59 @@ impl TextData {
         }
     }
 
-    /// Paints the text in a content box of `width` whose top-left is at
-    /// `origin`, in the node's space. Returns the area its lines take.
+    /// Paints the text in its content box, in the node's space, with
+    /// `selected` highlighted. Returns the area its lines take.
     pub(crate) fn paint(
         &mut self,
         fonts: &mut FontSystem,
-        origin: Point,
-        width: f64,
+        content: Rect,
+        selected: Range<usize>,
         sink: &mut impl Sink,
     ) -> Rect {
-        self.drawn_width = Some(width);
+        self.drawn_width = Some(content.width());
         let color = self.style.color;
+        let (text, at, kept) = self.shown(fonts, content);
+        let selected =
+            selected.start.min(kept)..selected.end.min(kept);
+        if !selected.is_empty() {
+            let paint = Paint {
+                fill: Some(highlighted(color).into()),
+                stroke: None,
+            };
+            text.highlight(selected, |part| {
+                sink.rect(Affine::translate(at), part.into(), paint);
+            });
+        }
+        paint_glyphs(text, Affine::translate(at), color, sink);
+        text.bounds() + at
+    }
+
+    /// The place in the text nearest `point`, shown in a `content` box of
+    /// the same space.
+    #[cfg(feature = "text-input")]
+    pub(crate) fn hit(
+        &mut self,
+        fonts: &mut FontSystem,
+        content: Rect,
+        point: Point,
+    ) -> TextPosition {
+        let (text, at, kept) = self.shown(fonts, content);
+        let hit = text.hit(point - at);
+        if hit.offset > kept {
+            // On the ellipsis, which stands for the rest.
+            return TextPosition::after(self.content.len());
+        }
+        hit
+    }
+
+    /// The text as it shows in a `content` box, where that starts, and how
+    /// many bytes of it show if it is cut short, or else its length.
+    fn shown(
+        &mut self,
+        fonts: &mut FontSystem,
+        content: Rect,
+    ) -> (&Paragraph, Vec2, usize) {
+        let width = content.width();
         let align = self.style.text_align;
         let (wraps, ellipsis) = (self.wraps(), self.ellipsis);
         let shaped = Shaped::keep(
@@ -166,10 +214,11 @@ impl TextData {
         let one_line = shaped.fits_one_line(width);
         // Wrapped lines are lined up in the width they are wrapped to.
         // Others only with each other, so their block is, in the box.
-        let (text, spare) = if wraps && !one_line {
-            (shaped.wrapped_to(Some(width)), 0.0)
+        let whole = self.content.len();
+        let (text, spare, kept) = if wraps && !one_line {
+            (shaped.wrapped_to(Some(width)), 0.0, whole)
         } else {
-            let text = if ellipsis && !one_line {
+            let (text, kept) = if ellipsis && !one_line {
                 shaped.cut_to(
                     fonts,
                     &self.content,
@@ -177,35 +226,51 @@ impl TextData {
                     width,
                 )
             } else {
-                shaped.wrapped_to(None)
+                (shaped.wrapped_to(None), whole)
             };
-            (text, (width - text.size().width).max(0.0))
+            let spare = (width - text.size().width).max(0.0);
+            (text, spare, kept)
         };
         let shift = match align {
             TextAlign::Start => 0.0,
             TextAlign::Center => spare / 2.0,
             TextAlign::End => spare,
         };
-        let at = origin.to_vec2() + Vec2::new(shift, 0.0);
-        for run in text.runs() {
-            let glyphs = run.glyphs();
-            if glyphs.clone().next().is_none() {
-                continue;
-            }
-            sink.glyphs(
-                GlyphRun {
-                    transform: Affine::translate(at),
-                    font: run.font(),
-                    font_size: run.font_size(),
-                    normalized_coords: run.normalized_coords(),
-                    style: GlyphStyle::Fill,
-                    method: GlyphMethod::Atlas,
-                },
-                glyphs.map(|g| Glyph::new(g.id, g.x, g.y, color)),
-            );
-        }
-        text.bounds() + at
+        let at = content.origin().to_vec2() + Vec2::new(shift, 0.0);
+        (text, at, kept)
     }
+}
+
+/// Paints `text`'s glyphs in `color`.
+pub(crate) fn paint_glyphs(
+    text: &Paragraph,
+    transform: Affine,
+    color: Color,
+    sink: &mut impl Sink,
+) {
+    for run in text.runs() {
+        let glyphs = run.glyphs();
+        if glyphs.clone().next().is_none() {
+            continue;
+        }
+        sink.glyphs(
+            GlyphRun {
+                transform,
+                font: run.font(),
+                font_size: run.font_size(),
+                normalized_coords: run.normalized_coords(),
+                style: GlyphStyle::Fill,
+                method: GlyphMethod::Atlas,
+            },
+            glyphs.map(|g| Glyph::new(g.id, g.x, g.y, color)),
+        );
+    }
+}
+
+/// What is behind selected text of `color`: its own colour, faint, which
+/// stands out wherever the text does (zgui's).
+pub(crate) fn highlighted(color: Color) -> Color {
+    color.multiply_alpha(0.3)
 }
 
 impl Shaped {
@@ -259,7 +324,8 @@ impl Shaped {
     }
 
     /// As much of the one line as fits `width` with an ellipsis after it,
-    /// but at least its first letter, as in CSS. It is `content` in
+    /// but at least its first letter, as in CSS, and how many bytes that
+    /// is. It is `content` in
     /// `style` that was shaped.
     fn cut_to(
         &mut self,
@@ -267,7 +333,7 @@ impl Shaped {
         content: &str,
         style: &LayoutStyle,
         width: f64,
-    ) -> &Paragraph {
+    ) -> (&Paragraph, usize) {
         const ELLIPSIS: &str = "\u{2026}";
         let cut = match self.cut.take() {
             Some(cut) if cut.width == width => cut,
@@ -288,7 +354,8 @@ impl Shaped {
                 cut
             }
         };
-        &self.cut.insert(cut).text
+        let cut = self.cut.insert(cut);
+        (&cut.text, cut.kept)
     }
 }
 
@@ -304,7 +371,7 @@ pub(crate) enum Width {
 }
 
 /// `style` as scenery_text lays it out, on one line.
-fn layout_style(style: &TextStyle) -> LayoutStyle {
+pub(crate) fn layout_style(style: &TextStyle) -> LayoutStyle {
     LayoutStyle {
         family: style.font_family.clone().into(),
         size: style.font_size,
@@ -318,6 +385,7 @@ fn layout_style(style: &TextStyle) -> LayoutStyle {
         letter_spacing: style.letter_spacing,
         tabular_numbers: style.tabular_nums,
         wrap_width: 0.0,
+        break_words: false,
         // In the width wrapped to; on one line, painting does it.
         align: match style.text_align {
             TextAlign::Start => scenery_text::TextAlign::Left,
@@ -340,7 +408,8 @@ mod tests {
     fn text_asks_for_the_atlas() {
         let mut fonts = FontSystem::default();
         let mut list = scenery_render::DisplayList::new();
-        data("Play").paint(&mut fonts, Point::ZERO, 100.0, &mut list);
+        let content = Rect::new(0.0, 0.0, 100.0, 100.0);
+        data("Play").paint(&mut fonts, content, 0..0, &mut list);
         let methods: Vec<GlyphMethod> = list
             .items()
             .filter_map(|item| match item {
@@ -412,8 +481,8 @@ mod tests {
         width: f64,
     ) -> (Option<usize>, f64) {
         let mut list = scenery_render::DisplayList::new();
-        let painted =
-            text.paint(fonts, Point::ZERO, width, &mut list);
+        let content = Rect::new(0.0, 0.0, width, 100.0);
+        let painted = text.paint(fonts, content, 0..0, &mut list);
         let shaped = text.shaped.as_ref().expect("it was painted");
         let cut = (text.ellipsis && !shaped.fits_one_line(width))
             .then(|| shaped.cut.as_ref().expect("it was cut").kept);
@@ -478,7 +547,8 @@ mod tests {
         width: f64,
     ) -> Vec<f64> {
         let mut list = scenery_render::DisplayList::new();
-        text.paint(fonts, Point::ZERO, width, &mut list);
+        let content = Rect::new(0.0, 0.0, width, 100.0);
+        text.paint(fonts, content, 0..0, &mut list);
         list.items()
             .filter_map(|item| match item {
                 scenery_render::Item::Glyphs { run, glyphs } => {

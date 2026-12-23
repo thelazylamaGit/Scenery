@@ -27,6 +27,10 @@ impl Ui {
         let target = state.focus.unwrap_or(state.content);
         let target = self.enabled(target);
         let reply = self.send_to(target, Payload::Key(event));
+        #[cfg(feature = "text-input")]
+        if down && !reply.default_prevented {
+            self.copy_selected(event);
+        }
         let chorded = event.modifiers.intersects(
             Modifiers::CONTROL | Modifiers::ALT | Modifiers::META,
         );
@@ -116,7 +120,7 @@ impl Ui {
         self.set_focus(window, None, false);
     }
 
-    /// Where the focused widget's text caret is in `window`, in logical
+    /// Where the focused text field's or widget's caret is in `window`, in logical
     /// pixels: for the host to place an input method's window by. `None`
     /// if the focused node isn't editing text.
     ///
@@ -126,6 +130,10 @@ impl Ui {
     #[must_use]
     pub fn caret(&self, window: WindowId) -> Option<Rect> {
         let id = self.window(window).focus?;
+        #[cfg(feature = "text-input")]
+        if let Some(caret) = self.field_caret(id) {
+            return Some(caret);
+        }
         let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
             return None;
         };
@@ -192,6 +200,8 @@ impl Ui {
             pointer: None,
             point: None,
         });
+        #[cfg(feature = "text-input")]
+        self.field_focus(target, event);
     }
 
     /// Moves focus to the next focusable node in the tree's order, or the

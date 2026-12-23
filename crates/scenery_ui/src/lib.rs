@@ -58,17 +58,11 @@ mod access;
 pub mod arena;
 mod css;
 #[cfg(feature = "text-input")]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        unused_imports,
-        reason = "the field that uses it comes next"
-    )
-)]
 mod edit;
 mod element;
 mod event;
+#[cfg(feature = "text-input")]
+mod field;
 mod flags;
 pub mod harness;
 mod layout;
@@ -99,9 +93,9 @@ pub mod style {
         IntoProp, IntoSides, IntoValue, Justify, Keyword, Length,
         Overflow, PointerEvents, Position, Presence, ScrollbarWidth,
         Shadow, Shadows, Style, Styled, Stylesheet, Tailwind,
-        TextAlign, TextOverflow, TextStyle, Value, Var, VarValue,
-        Visibility, WhiteSpace, ZIndex, auto, current_color, em, pct,
-        px, rem, var,
+        TextAlign, TextOverflow, TextStyle, UserSelect, Value, Var,
+        VarValue, Visibility, WhiteSpace, ZIndex, auto,
+        current_color, em, pct, px, rem, var,
     };
 }
 mod space;
@@ -119,6 +113,8 @@ pub use element::{
     Child, Condition, Content, Custom, Div, Element, IntoChild,
     IntoNode, Surface, Text, canvas, custom, div, surface, text,
 };
+#[cfg(feature = "text-input")]
+pub use element::{TextInput, text_input};
 pub use event::{
     DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
     Input, Outcome, Phase, ScrollPhase, TextEvent,
@@ -131,6 +127,8 @@ pub use reactive::{
     ArcRwSignal, Each, Effect, Memo, RwSignal, Selector, Show, each,
     on_cleanup, show, untrack,
 };
+#[cfg(feature = "text-input")]
+pub use ui::ClipboardRequest;
 #[cfg(feature = "hot-reload")]
 pub use ui::ReloadError;
 pub use ui::{TreeError, Ui, WindowId};

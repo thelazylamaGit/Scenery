@@ -116,7 +116,8 @@ pub struct Outcome {
     /// The node it was sent to, if any.
     pub target: Option<NodeId>,
     /// Whether a handler called
-    /// [`prevent_default`](EventCx::prevent_default).
+    /// [`prevent_default`](EventCx::prevent_default), or a text field used
+    /// it.
     pub default_prevented: bool,
     /// Whether the node under a drag would take it: see
     /// [`accept_drop`](EventCx::accept_drop).
@@ -128,6 +129,9 @@ pub struct Outcome {
 pub enum TextEvent {
     /// Text to insert, replacing any composition.
     Insert(String),
+    /// Text from the clipboard: the host's answer to a request to read
+    /// it, or a program's own.
+    Paste(String),
     /// The text an input method is composing, shown but not yet entered.
     CompositionUpdate {
         /// All of the composed text so far.
@@ -221,9 +225,17 @@ pub(crate) enum Payload<'a> {
     Drag(&'a DragEvent),
     Focus(FocusEvent),
     Access(&'a AccessEvent),
+    /// A field's text is now this.
+    #[cfg(feature = "text-input")]
+    Change(&'a str),
+    /// Enter was pressed in a field of one line, with this text.
+    #[cfg(feature = "text-input")]
+    Submit(&'a str),
 }
 
 type Callback<E> = Box<dyn FnMut(&mut EventCx<'_>, &E)>;
+#[cfg(feature = "text-input")]
+type TextCallback = Box<dyn FnMut(&mut EventCx<'_>, &str)>;
 
 enum Handler {
     Pointer(Callback<PointerEvent>),
@@ -232,6 +244,10 @@ enum Handler {
     Text(Callback<TextEvent>),
     Drag(Callback<DragEvent>),
     Focus(Callback<FocusEvent>),
+    #[cfg(feature = "text-input")]
+    Change(TextCallback),
+    #[cfg(feature = "text-input")]
+    Submit(TextCallback),
 }
 
 struct Listener {
@@ -350,6 +366,33 @@ impl Handlers {
         self.with(false, Handler::Focus(Box::new(f)))
     }
 
+    /// Calls `f` with a field's text each time it is edited. Only fields
+    /// send it, so it is their builder's alone.
+    #[cfg(feature = "text-input")]
+    pub(crate) fn on_change(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, &str) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Change(Box::new(f)))
+    }
+
+    /// Calls `f` with a field's text when Enter is pressed on one line.
+    #[cfg(feature = "text-input")]
+    pub(crate) fn on_submit(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, &str) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Submit(Box::new(f)))
+    }
+
+    /// Whether anything is told of a field's edits.
+    #[cfg(feature = "text-input")]
+    pub(crate) fn hears_changes(&self) -> bool {
+        self.listeners
+            .iter()
+            .any(|l| matches!(l.handler, Handler::Change(_)))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.listeners.is_empty()
     }
@@ -386,6 +429,11 @@ impl Handlers {
                 (Handler::Text(f), Payload::Text(e)) => f(cx, e),
                 (Handler::Drag(f), Payload::Drag(e)) => f(cx, e),
                 (Handler::Focus(f), Payload::Focus(e)) => f(cx, &e),
+                #[cfg(feature = "text-input")]
+                (Handler::Change(f), Payload::Change(text))
+                | (Handler::Submit(f), Payload::Submit(text)) => {
+                    f(cx, text);
+                }
                 _ => {}
             }
         }
@@ -402,6 +450,10 @@ impl fmt::Debug for Handlers {
                 Handler::Text(_) => "text",
                 Handler::Drag(_) => "drag",
                 Handler::Focus(_) => "focus",
+                #[cfg(feature = "text-input")]
+                Handler::Change(_) => "change",
+                #[cfg(feature = "text-input")]
+                Handler::Submit(_) => "submit",
             }))
             .finish()
     }
@@ -516,8 +568,8 @@ impl EventCx<'_> {
     }
 
     /// Stops what the [`Ui`] would do about the event itself: focusing
-    /// what is pressed, moving focus on Tab, and clicking on Enter and
-    /// Space.
+    /// what is pressed, moving focus on Tab, clicking on Enter and Space,
+    /// and in a text field, typing and selecting.
     pub fn prevent_default(&mut self) {
         self.requests.default_prevented = true;
     }

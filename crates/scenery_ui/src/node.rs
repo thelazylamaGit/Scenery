@@ -4,6 +4,8 @@ use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::arena::{Arena, Key};
+#[cfg(feature = "text-input")]
+use crate::field::Field;
 use crate::flags::Flags;
 use crate::text::TextData;
 use crate::widget::Widget;
@@ -54,6 +56,13 @@ pub enum NodeKind {
     Custom,
     /// A box the host paints into, such as a movie's.
     Surface,
+    /// Text to type into, from
+    #[cfg_attr(
+        feature = "text-input",
+        doc = "[`text_input`](crate::text_input)."
+    )]
+    #[cfg_attr(not(feature = "text-input"), doc = "`text_input`.")]
+    Field,
 }
 
 /// A node's kind, with the key to its data in that kind's column.
@@ -63,6 +72,8 @@ pub(crate) enum Kind {
     Text(Key<TextData>),
     Custom(Key<Box<dyn Widget>>),
     Surface,
+    #[cfg(feature = "text-input")]
+    Field(Key<Field>),
     /// Where the nodes a region puts in go. It is linked among its
     /// siblings, but no pass sees it and no one is given its ID.
     #[cfg_attr(
@@ -79,6 +90,8 @@ impl Kind {
             Self::Text(_) => NodeKind::Text,
             Self::Custom(_) => NodeKind::Custom,
             Self::Surface => NodeKind::Surface,
+            #[cfg(feature = "text-input")]
+            Self::Field(_) => NodeKind::Field,
             Self::Marker => return None,
         })
     }

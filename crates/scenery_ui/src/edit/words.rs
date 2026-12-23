@@ -1,6 +1,9 @@
 //! Where the caret stops, and deleting does, going by letters or words of
 //! one paragraph.
 
+use std::ops::Range;
+
+use scenery_text::{Affinity, TextPosition};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Where a step of one word stops, which platforms differ on.
@@ -43,6 +46,79 @@ impl Kind {
     }
 }
 
+/// What a press of the pointer selects, and a drag after it goes by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unit {
+    /// Nothing: it puts the caret somewhere.
+    Letter,
+    /// The word, marks or spaces under it.
+    Word,
+    /// All up to the line breaks around it.
+    Paragraph,
+}
+
+impl Unit {
+    /// What the last of `count` quick presses selects. A fourth starts
+    /// over.
+    pub(crate) fn of_presses(count: u8) -> Self {
+        match count.saturating_sub(1) % 3 {
+            0 => Self::Letter,
+            1 => Self::Word,
+            _ => Self::Paragraph,
+        }
+    }
+
+    /// The one of these at `at` in `text`.
+    pub(crate) fn around(
+        self,
+        text: &str,
+        at: TextPosition,
+    ) -> Range<usize> {
+        let TextPosition { offset, affinity } = at;
+        match self {
+            Self::Letter => offset..offset,
+            Self::Word => word_at(text, offset, affinity),
+            Self::Paragraph => {
+                let start = text[..offset].rfind('\n');
+                let end = text[offset..].find('\n');
+                start.map_or(0, |at| at + 1)
+                    ..end.map_or(text.len(), |at| offset + at)
+            }
+        }
+    }
+}
+
+/// The word, marks or spaces at `at`: between two, those `affinity` says
+/// it is beside.
+fn word_at(
+    text: &str,
+    at: usize,
+    affinity: Affinity,
+) -> Range<usize> {
+    let before = at == text.len()
+        || (at > 0 && affinity == Affinity::Upstream);
+    let mut found: Option<(Range<usize>, Kind)> = None;
+    for (start, run) in text.split_word_bound_indices() {
+        let kind = Kind::of(run);
+        let end = start + run.len();
+        match &mut found {
+            // Unicode has each mark a run of its own.
+            Some((range, last))
+                if *last == kind && kind != Kind::Word =>
+            {
+                range.end = end;
+            }
+            Some((range, _))
+                if at < range.end || (before && at == range.end) =>
+            {
+                break;
+            }
+            _ => found = Some((start..end, kind)),
+        }
+    }
+    found.map_or(0..0, |(range, _)| range)
+}
+
 /// The end of the letter after `at`, which is short of `text`'s end.
 pub(super) fn letter_after(text: &str, at: usize) -> usize {
     let letter = text[at..].graphemes(true).next();
@@ -72,20 +148,32 @@ pub(super) fn word_after(
     at: usize,
     stop: WordStop,
 ) -> usize {
-    let place = |(start, run): (usize, &str)| match stop {
-        WordStop::Start => start,
-        WordStop::End => start + run.len(),
-    };
+    word_stops(text, stop)
+        .find(|&place| place > at)
+        .unwrap_or(text.len())
+}
+
+/// Where words start, with punctuation a word of its own.
+pub(crate) fn word_starts(text: &str) -> impl Iterator<Item = usize> {
+    word_stops(text, WordStop::Start)
+}
+
+fn word_stops(
+    text: &str,
+    stop: WordStop,
+) -> impl Iterator<Item = usize> {
     let mut in_punctuation = false;
     text.split_word_bound_indices()
-        .find(|&run| {
-            let kind = Kind::of(run.1);
+        .filter_map(move |(start, run)| {
+            let kind = Kind::of(run);
             // Unicode has each mark a run of its own.
             let more = in_punctuation && kind == Kind::Punctuation;
             in_punctuation = kind == Kind::Punctuation;
-            !more && kind.is_stop(stop) && place(run) > at
+            (!more && kind.is_stop(stop)).then_some(match stop {
+                WordStop::Start => start,
+                WordStop::End => start + run.len(),
+            })
         })
-        .map_or(text.len(), place)
 }
 
 /// The start of the word before `at`, or that `at` is inside.
@@ -145,6 +233,28 @@ mod tests {
         assert_eq!(word_before(text, 6, WordStop::Start), 4);
         assert_eq!(word_after(text, 1, WordStop::Start), 4);
         assert_eq!(word_after(text, 1, WordStop::End), 3);
+    }
+
+    #[test]
+    fn a_press_selects_what_it_is_beside() {
+        let text = "one  two->x\nnext";
+        let at = |unit: Unit, at| &text[unit.around(text, at)];
+        let word = |place| at(Unit::Word, place);
+        assert_eq!(word(TextPosition::before(1)), "one");
+        assert_eq!(word(TextPosition::after(3)), "one");
+        assert_eq!(word(TextPosition::before(3)), "  ");
+        assert_eq!(word(TextPosition::before(8)), "->");
+        assert_eq!(word(TextPosition::after(9)), "->");
+        assert_eq!(word(TextPosition::before(10)), "x");
+        assert_eq!(word(TextPosition::before(text.len())), "next");
+        let line = |place| at(Unit::Paragraph, place);
+        assert_eq!(line(TextPosition::before(4)), "one  two->x");
+        assert_eq!(line(TextPosition::before(12)), "next");
+        assert_eq!(at(Unit::Letter, TextPosition::before(4)), "");
+        assert_eq!(word_at("", 0, Affinity::Upstream), 0..0);
+        let units = [1, 2, 3, 4].map(Unit::of_presses);
+        assert_eq!(units[0], units[3]);
+        assert_eq!(units[1..3], [Unit::Word, Unit::Paragraph]);
     }
 
     #[test]
