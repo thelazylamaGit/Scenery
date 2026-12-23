@@ -1318,13 +1318,14 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   compose pass; then momentum and overscroll. `zgui-scroll` (2,800 lines)
   is the reference. The to-do list scrolls once it is longer than its
   window.
-- [ ] B. **Text input** (`text-input`): editing, selection, clipboard and
-  input methods. `zgui-edit` (3,800 lines) is the reference. Text longer
-  than its field scrolls, so after A. The to-do list's items can be typed.
+- [ ] B. **[Text input](#text-input-planned-2026-12-23)** (`text-input`):
+  editing, selection, clipboard and input methods. `zgui-edit` (3,800
+  lines) is the reference. Text longer than its field scrolls, so after A.
+  The to-do list's items can be typed.
   The model is zgui-edit's: the buffer is split into paragraphs, and an
   edit reshapes only the paragraphs it touched. A single-line field is one
-  paragraph and costs about what one string would, so the same field serves
-  everything from a search box to a long document. It isn't meant for
+  paragraph and costs what one string would (measured), so the same field
+  serves everything from a search box to a long document. It isn't meant for
   code-editor scale, such as files of hundreds of thousands of lines or one
   enormous paragraph. Those need a rope and shaping only what is visible,
   as Zed's editor does, and would be a custom widget of their own.
@@ -1808,6 +1809,130 @@ give it its motion: the layer item in `scenery_render` and its drawing on
 `wgpu` and `vello_cpu` (500–800 lines); tiles and their damage (400–700);
 scrollers and `will-change` choosing them (200–400); each measured
 against whole frames, pixel for pixel in tests.
+
+#### Text input (planned 2026-12-23)
+
+zgui-edit's model on parley's layouts: the text is a list of paragraphs,
+each with a layout of its own, an edit says which it touched, and only
+those are shaped again. Measured before building, with prototypes in
+`scripts/callgrind/text_input`.
+
+**What typing a letter costs**, in instructions, for the text, its layout
+and where the caret is:
+
+| | Short field (22 letters) | 100 paragraphs of 90 letters | 1,000 |
+| --- | --- | --- | --- |
+| Paragraphs in a list | 85,949 | 296,294 | 309,924 |
+| The same, the first kept inline | 85,929 | 296,199 | 309,815 |
+| One string, parley's `PlainEditor` | 86,777 | 28,190,240 | not run |
+| One string, `FontSystem::layout` (no caret or undo) | 96,444 | 31,457,533 | not run |
+
+- **A short field costs what one string does,** 1% less, undo included.
+  Nearly all of it is parley's layout: the model's own share is 375.
+- **Keeping the first paragraph inline isn't worth it.** It saves about 20
+  instructions a letter and one allocation of 304 bytes a field, and every
+  use of the list would have two cases.
+- **A long field costs what its paragraph does.** One of 90 letters takes
+  3.4 times one of 22 however many are beside it; finding the paragraph
+  adds about 15 for each one in the field. A single very long paragraph is
+  still shaped whole.
+- **Size:** the prototype's editor is 64 bytes (`PlainEditor` is 472), and a
+  paragraph 304, 280 of them parley's `Layout`. Laid out, 22 letters hold
+  2.4 kB in 7 allocations, as `PlainEditor`'s do. A letter typed makes 12
+  allocations, all parley's, the same as there.
+
+**Where the paragraphs go in the tree** decides the rest. The same letter
+with a `Ui`'s frame, the text not drawn:
+
+| | Short field | 100 paragraphs | 1,000 |
+| --- | --- | --- | --- |
+| One `Text` node, as now | 110,337 | 63,524,665 | not run |
+| A `Text` node for each, zgui's way | 110,337 | 808,150 | 2,120,456 |
+| One node keeping its paragraphs | 99,165 | 311,237 | 333,162 |
+
+With a node for each, layout visits every paragraph beside the one typed
+in, about 1,450 instructions each, and `Text` nodes shape text that wraps
+twice: once on one line, once to its width. So a field is **one leaf node
+that keeps its own paragraphs**, in a box that scrolls.
+
+**How it fits:**
+
+- **`scenery_text` gets a `Paragraph`:** parley's `Layout`, kept, where
+  `PreparedText` keeps only glyphs. `PreparedText` has no lines, directions
+  or carets inside ligatures, and has to be shaped again for each width;
+  breaking a kept layout to another width takes 10,382 instructions for 90
+  letters, not 296,000. It answers in our types: its size at a width,
+  the offset at a point, the caret of an offset, a range's rectangles, the
+  next offset along or up and down a line, and its glyphs.
+  `FontSystem::layout` is built on the same code. Scene text and `Text`
+  nodes keep `PreparedText` and `LayoutCache`.
+- **Hit testing and carets are parley's `Cursor` and `Selection`,** which
+  work on any `Layout`, clusters and affinity included, with no
+  `PlainEditor`. zgui-edit's `hit` (about 600 lines) isn't ported; its
+  tests for text of mixed direction are, against ours.
+- **The model is a private module of `scenery_ui`** (`src/edit/`), behind
+  `text-input`. Nothing else uses it, and a crate would need a public API.
+  It is tested without a window or a tree.
+- **The text is drawn while the window is painted,** not recorded, as
+  scrollbars are: only paragraphs in the areas asked for, straight from
+  their layouts. A recording would hold every paragraph, and be made again
+  for each letter. Glyphs ask for the atlas as `Text` nodes' do; it keys
+  them by font, size and glyph, so paragraphs share them.
+- **The caret and selection are drawn there too.** A blink then records
+  nothing and damages the caret's rectangle alone; a selection dragged
+  damages the lines it changed on; a letter, its paragraph, and what is
+  below only if its height changed.
+
+**Changed from zgui-edit:** deleting and moving there join the whole text
+into one string first, so they cost its length. Here they look only at the
+paragraph the caret is in. Typing inserts into the paragraph's string
+rather than building it again. Graphemes come from
+`unicode-segmentation`, which `scenery_text` has, not a table of ranges.
+
+**In order,** each part finished, tested and measured before the next:
+
+1. **The model** (900–1,200 lines and as many of tests): `Paragraph` in
+   `scenery_text`; then text, selection, movement by grapheme, word and
+   line, deletion, undo and composition. Left and right follow parley's
+   clusters, so they go the way the arrow points in text of mixed
+   direction. A paste's line endings become `\n`.
+2. **The field** (1,000–1,400): `text_input()`, a focusable box that
+   scrolls around the leaf, on one line or, with `.multiline()`, several.
+   - *Keys* by platform: Ctrl, or Cmd and Option on macOS, and where a
+     word's step stops (its end on macOS, the next word's start on
+     Windows). What the field uses goes no further, so an application's
+     Space or arrows don't act while someone types.
+   - *Pointer:* click, drag, double-click a word and triple-click a line,
+     with shift to extend, and an I-beam.
+   - *The caret* moves into view through the box's own scrolling, and a
+     drag past an edge scrolls on the frame clock.
+   - *The blink:* zgui's, 500 ms on and off, 20 phases, then on.
+     `Ui::next_frame` returns when it next changes, which the host already
+     sleeps until; once settled nothing is asked for.
+   - *Programs* read and set the text, and are told when it changes or
+     Enter is pressed on one line.
+3. **The platform** (400–700, in `scenery_ui_winit`): winit's preedit and
+   commit as `TextEvent`s, input methods allowed only while a field has
+   focus, and their window placed by `Ui::caret`; the clipboard through
+   `arboard`, asked for by the `Ui` and answered by the host on a later
+   turn; the text field's role, value and selection. AccessKit wants a run
+   for each line, which we write: parley's helper is built on AccessKit
+   0.24 and we use 0.25.
+4. **Selecting plain text** (400–600): `user-select: text | none`. A
+   `Text` node gets a `Paragraph` when it is pressed and keeps it only
+   while something in it is selected, so others pay nothing.
+5. **The to-do list** types its items.
+
+`text-input` is on by default, and off in the player. What it adds to a
+release build is measured with part 3.
+
+**Budgets,** to become cases of `scripts/callgrind/ui`: a letter in a short
+field under 110,000 instructions, today's text change; the same paragraph
+among 1,000 within 10% of it alone; a blink and a dragged selection
+measured first in part 2; the idle frame unchanged.
+
+**Left out:** passwords, placeholders, spell checking, styled text, and
+selecting across `Text` nodes, which comes after part 4.
 
 ### Measurement
 
