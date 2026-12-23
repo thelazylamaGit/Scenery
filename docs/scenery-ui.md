@@ -140,7 +140,7 @@ text events keep its names, to be replaced by its types once released.
 | `widgets` | yes | The built-in widgets (button, slider, popover, menu, …) |
 | `hot-reload` | no | Watch stylesheets and restyle on change; development only ([below](#hot-reload)) |
 | `devtools` | no | The inspector and its instrumentation; development only ([below](#developer-tools)) |
-| `text-input` | later | Editable text, IME, selection, clipboard |
+| `text-input` | yes | Editable text, IME, selection, clipboard |
 
 Without `reactive`, properties are set through handles; everything else
 works the same. The player gains an `editor` feature for the timeline and
@@ -1240,7 +1240,7 @@ is measured (below) before the next.
      showing nodes' cursors and reloading stylesheets in development
      ([done](#hosts-as-built) 2026-12-21);
   5. a to-do list on it, whose items are ticked, deleted and filtered
-     (typing new ones waits for `text-input`)
+     (typed since step B)
      ([done](../crates/scenery_ui_winit/examples/todo/app.rs) 2026-12-21).
 - [x] 6. **Accessibility** (500–800; done 2026-12-22, about 1,900 with
   tests; [below](#accessibility-as-built)): roles, labels, actions, the
@@ -1362,7 +1362,8 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   compose pass; then momentum and overscroll. `zgui-scroll` (2,800 lines)
   is the reference. The to-do list scrolls once it is longer than its
   window.
-- [ ] B. **[Text input](#text-input-planned-2026-12-23)** (`text-input`):
+- [x] B. **[Text input](#text-input-planned-2026-12-23)** (`text-input`, done
+  2026-12-24):
   editing, selection, clipboard and input methods. `zgui-edit` (3,800
   lines) is the reference. Text longer than its field scrolls, so after A.
   The to-do list's items can be typed.
@@ -1939,8 +1940,9 @@ Each part is measured, with budgets in the benchmarks:
 
 zgui-edit's model on parley's layouts: the text is a list of paragraphs,
 each with a layout of its own, an edit says which it touched, and only
-those are shaped again. Measured before building, with prototypes in
-`scripts/callgrind/text_input`.
+those are shaped again. Measured before building, with prototypes since
+removed (`scripts/callgrind/text_input`, last in 33432c5); the field itself
+is in `scripts/callgrind/ui`.
 
 **What typing a letter costs**, in instructions, for the text, its layout
 and where the caret is:
@@ -2023,7 +2025,7 @@ rather than building it again. Graphemes come from
    line, deletion, undo and composition. Left and right follow parley's
    clusters, so they go the way the arrow points in text of mixed
    direction. A paste's line endings become `\n`.
-2. **The field** (1,000–1,400): `text_input()`, a focusable box that
+2. **The field** (done 2026-12-24; [as built](#the-field-as-built)): `text_input()`, a focusable box that
    scrolls around the leaf, on one line or, with `.multiline()`, several.
    - *Keys* by platform: Ctrl, or Cmd and Option on macOS, and where a
      word's step stops (its end on macOS, the next word's start on
@@ -2038,28 +2040,25 @@ rather than building it again. Graphemes come from
      sleeps until; once settled nothing is asked for.
    - *Programs* read and set the text, and are told when it changes or
      Enter is pressed on one line.
-3. **The platform** (400–700, in `scenery_ui_winit`): winit's preedit and
+3. **The platform** (done 2026-12-24, in `scenery_ui_winit`): winit's preedit and
    commit as `TextEvent`s, input methods allowed only while a field has
    focus, and their window placed by `Ui::caret`; the clipboard through
    `arboard`, asked for by the `Ui` and answered by the host on a later
    turn; the text field's role, value and selection. AccessKit wants a run
    for each line, which we write: parley's helper is built on AccessKit
    0.24 and we use 0.25.
-4. **Selecting plain text** (400–600): `user-select: text | none`, over
+4. **Selecting plain text** (done 2026-12-24): `user-select: text | none`, over
    the `Paragraph` each `Text` node keeps.
 
-The to-do list types its items from part 2 on.
-
-`text-input` is on by default, and off in the player. What it adds to a
-release build is measured with part 3.
+`text-input` is on by default, and off in the player.
 
 **Budgets,** to become cases of `scripts/callgrind/ui`: a letter in a short
 field under 110,000 instructions, today's text change; the same paragraph
 among 1,000 within 10% of it alone; a blink and a dragged selection
 measured first in part 2; the idle frame unchanged.
 
-**Left out:** passwords, placeholders, spell checking, styled text, and
-selecting across `Text` nodes, which comes after part 4.
+**Left out:** passwords, spell checking, styled text, and selecting across
+`Text` nodes.
 
 ##### The model, as built
 
@@ -2100,6 +2099,95 @@ field is wrapped to 400 px, its paragraphs of 90 letters on two lines:
 Nearly all of a letter is shaping its paragraph. What grows with the number
 of paragraphs is adding up their heights, so each keeps its size beside its
 text: reading it from the layouts took about 45 instructions more for each.
+
+##### The field, as built
+
+`text_input()` (2026-12-24): `src/field.rs`, `src/ui/typing.rs`,
+`src/ui/select.rs` and `src/ui/access/typed.rs`.
+
+- **It is one node,** where the plan had a leaf in a box that scrolls. The
+  node keeps its editor and is also the box: it scrolls its text inside
+  itself with the scrolling every container has. An application styles,
+  focuses and asks one node, and nothing has to keep two in step.
+- **What it does with an event comes after its own handlers** and before
+  those of what it is in. A handler on the field can
+  `prevent_default` to keep a key for itself; a key the field used, down or
+  up, goes no further. While an input method composes, keys are its own and
+  are passed on unused.
+- **`on_change` tells of what a person did,** and `Ui::set_value` isn't
+  told, so a signal can both be set by a field and set it. Setting the text
+  it already has does nothing, and so keeps the undo.
+- **What is damaged:** a letter, its paragraph; a caret moved, both places
+  it was; a selection extended, the lines between; all of the box if the
+  text's height changed. A test makes 6,000 random edits, in one line, in
+  several and at a scale of 1.5, and compares drawing only the damage with
+  drawing everything.
+- **Letters may reach out of their line,** as accents do and other fonts'
+  letters. A field allows a quarter of the font size above and below, both
+  in what it damages and in which paragraphs it paints.
+- **Long words break** in a field of several lines, as in a browser, so it
+  never scrolls sideways (`LayoutStyle::break_words`).
+- **It shows focus however it got it:** `:focus-visible` applies after a
+  click too, as in browsers.
+- **The clipboard is asked for, not read:** `Ui::take_clipboard_request`
+  gives the host what to write or that someone pasted, and the answer
+  arrives as a `TextEvent::Paste`. `scenery_ui_winit` does so with
+  `arboard`, behind `clipboard`.
+- **Input methods are allowed only while something has a caret,** and
+  switched off and on again between two fields, so that what was composed
+  in one doesn't go on in the other. Their window goes by `Ui::caret`.
+- **Selecting plain text** (`user-select: text | none`) goes by letters,
+  words or the paragraph, within one `Text` node, and one window has one
+  selection. Text in something to click can't be selected, so a button
+  needs no style for it. What is selected is dropped if the text changes.
+- **Assistive technology** reads a field by lines: AccessKit's text runs,
+  with each letter's length and place and where words start, and the
+  selection. It can select, replace what is selected and set the text, which
+  is an edit like any other. All the runs are made again after each change,
+  but only while something listens. A line of both directions says no places,
+  which AccessKit has one direction a run for.
+
+**Two of parley's answers are replaced** (`Paragraph::caret` and
+`highlight`). At the start of a wrapped line, where either it or the line
+above reads right to left, parley puts the caret at the end of the line
+above, and then highlights nothing up to it. Ours goes by the letter the
+caret belongs to. Tested on every letter of 300 random texts of both
+directions; worth offering upstream.
+
+**Fonts:** the bundled Fira Sans has no Chinese, Hebrew or emoji, which are
+drawn as boxes, so that what is drawn is the same everywhere. For what
+people type, `system-fonts` draws them with the system's. It is off by
+default, as movies are meant to look the same everywhere. Finding a font
+took 3–4 ms the first time on Windows, and building it on Linux needs
+fontconfig's headers. Fira Sans stays in the program either way: its four
+files are 1.86 MB, nearly a third of a small one.
+
+**What it costs,** in instructions, painting what changed included:
+
+| Case | Cost | Budget |
+| --- | --- | --- |
+| A letter in a short field | 102,827 | 110,000 |
+| A letter in a paragraph of 90 | 329,548 | 340,000 |
+| The same, with 999 more below | 351,324 | 10% over alone (it is 6.6%) |
+| A blink, short field | 7,089 | 7,500 |
+| A blink, 1,000 paragraphs | 25,723 | 27,000 |
+| A selection dragged on, one paragraph | 24,076 | 25,500 |
+| The same, among 1,000 | 36,588 | 38,500 |
+| A short field's text set | 95,703 | 100,000 |
+
+A blink beside another paragraph paints that too, as its letters may reach
+into the caret's line; that is most of the difference between the two.
+
+What doesn't type pays little, against the commit before: an idle frame 65
+instructions more (1,611 → 1,676), one node's change 0.5–1%, building and
+list changes 0.1–0.3%, painting 0.4–0.8%, and a variable read by many nodes
+1.4%.
+
+In a release build for the CPU (6.33 MB), `text-input` adds 216 kB, used or
+not, a field 6 kB more, `clipboard` 8 kB and `system-fonts` 77 kB.
+
+**Not tested by hand yet:** input methods, screen readers, and the clipboard
+on macOS and Linux.
 
 ### Measurement
 
@@ -2323,9 +2411,9 @@ frames.
 - **Enter and Space** click a focused node that has a click handler,
   Enter when pressed and Space when released. A handler that prevents the
   press prevents the click, so the root can take Space for playing even
-  with a button focused (`on_key_capture`). Once text can be edited,
-  such shortcuts must leave a focused editor's keys alone; that comes
-  with `text-input`.
+  with a button focused (`on_key_capture`). One that captures keys gets
+  them before a text field does, so it must leave a focused field's alone;
+  `on_key` hears only what the field didn't use.
 - **Disabled** subtrees get no events but are still hit, and hovered, so
   a tooltip can say why.
 - **Leaving the tree:** hover, presses, capture and focus are let go of
@@ -2655,17 +2743,17 @@ What differs from the plan:
   with the next frame, which a minimised window may not draw.
 
 **The to-do list** is `scenery_ui_winit`'s `todo` example: about 200
-lines of Rust and 170 of CSS, with two themes, and tests that click through
-it without a window. "Add" takes the next of a few items. Writing it
+lines of Rust and 190 of CSS, with two themes, and tests that click and type
+through it without a window. Writing it
 changed nothing in `scenery_ui`, but showed what an app soon misses:
 scrolling, for a list longer than its window, and a fallback for characters
-the bundled font lacks (a "✓" draws as a missing glyph). Built for the CPU
+the bundled font lacks (a "✓" draws as a missing glyph without
+`system-fonts`). Built for the CPU
 alone (`vello_cpu`) it is a 6.4 MB program that shows its first frame in 30
 ms, where the GPU takes about 380 ms, nearly all opening the device (this
 machine, release build, single launches).
 
-Left: several windows, text from input methods (with
-[`text-input`](#alongside-the-steps)), files dragged in, and waking the
+Left: several windows, files dragged in, and waking the
 window from another thread, which nothing needs while signals stay on one.
 
 ### Accessibility as built
@@ -2724,9 +2812,7 @@ of any case. Painting and hit testing are unchanged. `a11y` adds 0.49 MB
 to the to-do list's release build (6.43 → 6.93 MB). A frame while
 something listens hasn't been measured.
 
-Left: scrolling a node into view (with [scrolling](#alongside-the-steps)),
-text editing's selection and caret (with `text-input`), and more of ARIA's
-states, such as expanded, as widgets need them.
+Left: more of ARIA's states, such as expanded, as widgets need them.
 
 ## Decisions fixed now
 

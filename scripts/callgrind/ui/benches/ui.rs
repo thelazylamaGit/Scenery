@@ -1,7 +1,8 @@
 //! `scenery_ui`'s frame: building a tree, a frame with no changes, the
 //! changes a player and an editor make (a label's text, a colour, a
 //! playing movie, a new window size), painting the window, finding the
-//! node under a point, and moving the pointer. Needs no window or GPU.
+//! node under a point, moving the pointer, and typing. Needs no window or
+//! GPU.
 //!
 //! The tree is about the editor's size: a movie above a list of 100
 //! rows, each a flex row of a label, a coloured swatch, a value and a
@@ -20,12 +21,13 @@ use scenery_ui::style::{
 };
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::pointer::{
-    PointerEvent, PointerId, PointerInfo, PointerScrollEvent,
-    PointerState, PointerType, PointerUpdate,
+    PointerButton, PointerButtonEvent, PointerEvent, PointerId,
+    PointerInfo, PointerScrollEvent, PointerState, PointerType,
+    PointerUpdate,
 };
 use scenery_ui::{
-    Div, Flags, Input, NodeId, RwSignal, Selector, Ui, WindowId, div,
-    each, surface, text,
+    Div, Flags, Input, NodeId, RwSignal, Selector, TextEvent, Ui,
+    WindowId, div, each, surface, text, text_input,
 };
 
 const ROWS: usize = 100;
@@ -566,12 +568,149 @@ fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
     black_box(editor)
 }
 
+/// 90 letters, on two lines of a field 400 wide.
+const PARAGRAPH: &str = "The quick brown fox jumps over the lazy dog, \
+     then sleeps until the evening under an old tree. ";
+
+/// A field with the keyboard in a window of its own, and what comes next.
+struct Typing {
+    ui: Box<Ui>,
+    window: WindowId,
+    field: NodeId,
+    next: Input,
+    painted: DisplayList,
+}
+
+impl Typing {
+    /// What the host does once a frame is due: runs it, and paints what
+    /// it changed.
+    fn show(&mut self, now: Duration) {
+        self.ui.frame(now);
+        let areas = self.ui.damage(self.window).rects().to_vec();
+        let painted = &mut self.painted;
+        self.ui.paint_areas(self.window, &areas, painted, |_, _| {});
+    }
+}
+
+/// A field of `value` that a letter was just typed at the end of the first
+/// paragraph of, and another is to be.
+fn typing(value: &str) -> Typing {
+    let mut ui = Ui::new();
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
+    let root = ui.content(window);
+    let field = match value.contains(PARAGRAPH) {
+        true => text_input().multiline().height(px(300.0)),
+        false => text_input(),
+    };
+    let field =
+        ui.mount(root, field.width(px(400.0)).value(value)).unwrap();
+    ui.frame(Duration::ZERO);
+    // At the end of what is on the first two lines.
+    let at = Point::new(380.0, ui.rect(field).unwrap().y1.min(30.0));
+    let at = at - Vec2::new(0.0, 1.0);
+    ui.input(window, &pressed(true, at));
+    ui.input(window, &pressed(false, at));
+    assert_eq!(ui.focused(window), Some(field));
+    let next = Input::Text(TextEvent::Insert("a".into()));
+    ui.input(window, &next);
+    let mut typing = Typing {
+        ui: Box::new(ui),
+        window,
+        field,
+        next,
+        painted: DisplayList::new(),
+    };
+    typing.show(Duration::ZERO);
+    typing.painted.clear();
+    typing
+}
+
+fn pressed(down: bool, at: Point) -> Input {
+    let Input::Pointer(PointerEvent::Move(PointerUpdate {
+        pointer,
+        mut current,
+        ..
+    })) = pointer_at(at)
+    else {
+        unreachable!("a move")
+    };
+    current.count = 1;
+    let event = PointerButtonEvent {
+        button: Some(PointerButton::Primary),
+        pointer,
+        state: current,
+    };
+    Input::Pointer(match down {
+        true => PointerEvent::Down(event),
+        false => PointerEvent::Up(event),
+    })
+}
+
+fn paragraphs(count: usize) -> Typing {
+    typing(&vec![PARAGRAPH; count].join("\n"))
+}
+
+// A letter typed, and shown: in a short field, in a paragraph, and in the
+// same one with 999 more below it.
+#[library_benchmark]
+#[bench::short(typing("Twenty-two letters, ok"))]
+#[bench::alone(paragraphs(1))]
+#[bench::long(paragraphs(1_000))]
+fn type_frame(mut typing: Typing) -> Typing {
+    typing.ui.input(typing.window, &typing.next);
+    typing.show(Duration::ZERO);
+    black_box(typing)
+}
+
+// The caret going, as it blinks.
+#[library_benchmark]
+#[bench::short(typing("Twenty-two letters, ok"))]
+#[bench::long(paragraphs(1_000))]
+fn blink_frame(mut typing: Typing) -> Typing {
+    typing.show(Duration::from_millis(500));
+    black_box(typing)
+}
+
+/// Text being selected by the pointer, which is to move on a few letters.
+fn selecting(count: usize) -> Typing {
+    let mut typing = paragraphs(count);
+    let ui = &mut typing.ui;
+    ui.input(typing.window, &pressed(true, Point::new(20.0, 10.0)));
+    ui.input(typing.window, &pointer_at(Point::new(200.0, 10.0)));
+    typing.show(Duration::ZERO);
+    typing.painted.clear();
+    typing.next = pointer_at(Point::new(230.0, 10.0));
+    typing
+}
+
+// A selection dragged a few letters further.
+#[library_benchmark]
+#[bench::alone(selecting(1))]
+#[bench::long(selecting(1_000))]
+fn select_frame(mut typing: Typing) -> Typing {
+    typing.ui.input(typing.window, &typing.next);
+    typing.show(Duration::ZERO);
+    black_box(typing)
+}
+
+// What the text of a node costs to change is `text_frame`; this is a whole
+// field's, as a program sets it.
+#[library_benchmark]
+#[bench::short(typing("Twenty-two letters, ok"))]
+fn set_value_frame(mut typing: Typing) -> Typing {
+    typing.ui.set_value(typing.field, "Another twenty letters");
+    typing.show(Duration::ZERO);
+    black_box(typing)
+}
+
 library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame,
         signal_frame, list_frame, resize_frame, paint, paint_long,
         scroll_frame, glide_frame,
-        hit_editor, hit_wide, pointer_move
+        hit_editor, hit_wide, pointer_move,
+        type_frame, blink_frame, select_frame, set_value_frame
 );
 main!(library_benchmark_groups = ui);
