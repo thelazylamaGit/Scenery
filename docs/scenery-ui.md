@@ -695,8 +695,12 @@ render again each frame something moves, is what this avoids.
   [layers](#layers-planned-2026-12-23) come, `will-change: transform` and
   `opacity` become how a node asks for one.
 
-Reduced motion (the system's setting) shortens or skips motion; it waits
-for the hosts to read it.
+Reduced motion is the stylesheet's to answer, as on the web (decided
+2026-12-24): a `prefers-reduced-motion` media query, kept up to date by the
+host, which styles and motion tokens use to shorten motion or swap
+movement for fades. The framework doesn't stop or speed up motion itself;
+a transition of no duration never starts, so whatever waits for one to
+end takes that as ended.
 
 What keeps them cheap:
 
@@ -1298,8 +1302,8 @@ is measured (below) before the next.
     and its longhands; the CSS easings (`cubic-bezier()`, `steps()`,
     `linear()`) added to `motiongfx_interp`; blending by each property's
     type from the property table; reversing when interrupted, as CSS
-    says; delays; on the tracks, along the cheapest path. Reduced motion
-    read from the system. The editor's widgets transition colours,
+    says; delays; on the tracks, along the cheapest path. The
+    `prefers-reduced-motion` media query, read from the system. The editor's widgets transition colours,
     opacity and a width. Built so what follows needs no rework:
     - a track's value is read where the frame uses it: opacity when the
       frame is put together, as a group around the node's recording,
@@ -1307,9 +1311,9 @@ is measured (below) before the next.
       texture's opacity, and 7c's transforms the same way;
     - every UI motion is sampled on one animation clock, kept by `Ui`
       apart from the frame's time, so the developer tools can slow it,
-      pause it and replay what ran. Its rate is kept in every build,
-      fixed at 1 without `devtools`: one multiply a frame. It is the
-      UI's alone; a movie keeps its own timeline;
+      pause it and replay what ran. Its rate and anchor exist only
+      with `devtools`; without it the animation time is the frame's
+      time, and nothing is computed. It is the UI's alone; a movie keeps its own timeline;
     - tests read what the panel will: a node's animated value and the
       running tracks, through the same queries as the inspector's
       messages; which nodes a frame restyled, laid out or recorded
