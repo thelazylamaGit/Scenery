@@ -147,9 +147,26 @@ fn buttons_show_a_hand_and_answer_the_keyboard() {
     let add = todo.labelled("Add")[0];
     let at = todo.harness.rect(add).center();
     todo.harness.move_to(at);
-    assert_eq!(todo.ui().cursor(window), Some(CursorIcon::Pointer));
+    assert_eq!(
+        todo.harness.ui_mut().cursor(window),
+        Some(CursorIcon::Pointer)
+    );
     todo.harness.move_to((5.0, 5.0));
-    assert_eq!(todo.ui().cursor(window), Some(CursorIcon::Default));
+    assert_eq!(
+        todo.harness.ui_mut().cursor(window),
+        Some(CursorIcon::Default)
+    );
+
+    // The arrow in a row beside its title, and the I-beam over it.
+    let title = todo.harness.rect(todo.labelled(TYPE)[0]);
+    let y = title.center().y;
+    for (x, icon) in [
+        (title.x0 + 3.0, CursorIcon::Text),
+        (title.x1 - 3.0, CursorIcon::Default),
+    ] {
+        todo.harness.move_to((x, y));
+        assert_eq!(todo.harness.ui_mut().cursor(window), Some(icon));
+    }
 
     // From the field, past "Light", to "Add".
     for _ in 0..2 {

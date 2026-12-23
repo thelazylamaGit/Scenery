@@ -79,6 +79,38 @@ impl Ui {
         }
     }
 
+    /// Whether pointer `key`, in `id`, is over text it can select, as
+    /// CSS's `cursor: auto` asks: anywhere in a field, but only the lines
+    /// of a text node, whose box can be bigger. A drag that selects keeps
+    /// to its text wherever it goes.
+    pub(super) fn over_text(
+        &mut self,
+        key: PointerKey,
+        id: NodeId,
+    ) -> bool {
+        if !self.selectable(id) {
+            return false;
+        }
+        let Some(Kind::Text(text)) =
+            self.nodes.get(id.0).map(|node| node.kind)
+        else {
+            return true;
+        };
+        if self.typing.drag.as_ref().is_some_and(|it| it.key == key) {
+            return true;
+        }
+        let content =
+            super::frame::content_box(self.layout.get(id.slot()));
+        let origin = self.window_rect(id).origin().to_vec2();
+        let point = self.pointer(key).map(|it| it.point - origin);
+        let (Some(point), Some(text)) =
+            (point, self.texts.get_mut(text))
+        else {
+            return false;
+        };
+        text.contains(&mut self.fonts, content, point)
+    }
+
     /// Starts selecting text in `target` with the press `payload` of
     /// pointer `key`, if there is text in it that can be.
     pub(super) fn press_text(
@@ -352,7 +384,8 @@ mod tests {
         h.frame();
         let rect = h.rect(id);
         h.move_to(left(rect));
-        assert_eq!(h.ui().cursor(h.window()), Some(CursorIcon::Text));
+        let window = h.window();
+        assert_eq!(h.ui_mut().cursor(window), Some(CursorIcon::Text));
         h.press();
         h.release();
         assert_eq!(h.ui().focused(h.window()), Some(id));
@@ -456,6 +489,33 @@ mod tests {
     }
 
     #[test]
+    fn the_i_beam_is_only_over_the_text_itself() {
+        let mut h = Harness::new();
+        let id = h.mount(text("a longer\nb").width(px(300.0)));
+        h.frame();
+        let rect = h.rect(id);
+        let (top, bottom) = (rect.y0 + 3.0, rect.y1 - 3.0);
+        let window = h.window();
+        let mut over = |x, y| {
+            h.move_to((rect.x0 + x, y));
+            h.ui_mut().cursor(window) == Some(CursorIcon::Text)
+        };
+        assert!(over(3.0, top) && over(3.0, bottom));
+        // As far along, the first line has letters.
+        assert!(over(30.0, top) && !over(30.0, bottom));
+        assert!(!over(200.0, top));
+        // Pressed there it still selects, and keeps the I-beam.
+        h.press();
+        h.move_to((rect.x0 + 250.0, top));
+        assert_eq!(h.ui_mut().cursor(window), Some(CursorIcon::Text));
+        h.release();
+        assert_eq!(
+            h.ui_mut().cursor(window),
+            Some(CursorIcon::Default)
+        );
+    }
+
+    #[test]
     fn a_press_elsewhere_selects_nothing() {
         let mut h = Harness::new();
         let id = h.mount(text("words").width(px(100.0)));
@@ -488,8 +548,9 @@ mod tests {
             let rect = h.rect(text);
             drag(&mut h, left(rect), right(rect));
             assert_eq!(copied(&mut h), None);
+            let window = h.window();
             assert_eq!(
-                h.ui().cursor(h.window()),
+                h.ui_mut().cursor(window),
                 Some(CursorIcon::Default)
             );
         }

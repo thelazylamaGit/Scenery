@@ -228,19 +228,26 @@ fn the_cursor_is_that_of_the_node_under_the_pointer() {
             .child(sized(40.0, 10.0).cursor(Cursor::None)),
     );
     h.frame();
-    let cursor = |h: &Harness| h.ui().cursor(h.window());
-    assert_eq!(cursor(&h), Some(CursorIcon::Default));
+    let cursor = |h: &mut Harness| {
+        let window = h.window();
+        h.ui_mut().cursor(window)
+    };
+    assert_eq!(cursor(&mut h), Some(CursorIcon::Default));
     h.move_to((5.0, 5.0));
-    assert_eq!(cursor(&h), Some(CursorIcon::EwResize), "inherited");
+    assert_eq!(
+        cursor(&mut h),
+        Some(CursorIcon::EwResize),
+        "inherited"
+    );
     h.move_to((5.0, 15.0));
-    assert_eq!(cursor(&h), None);
+    assert_eq!(cursor(&mut h), None);
     h.move_to((5.0, 35.0));
-    assert_eq!(cursor(&h), Some(CursorIcon::EwResize));
+    assert_eq!(cursor(&mut h), Some(CursorIcon::EwResize));
     h.ui_mut().set_style(bar, |s| s.cursor(CursorIcon::Grab));
     h.frame();
-    assert_eq!(cursor(&h), Some(CursorIcon::Grab));
+    assert_eq!(cursor(&mut h), Some(CursorIcon::Grab));
     h.move_to((90.0, 90.0));
-    assert_eq!(cursor(&h), Some(CursorIcon::Default));
+    assert_eq!(cursor(&mut h), Some(CursorIcon::Default));
 }
 
 // The way events take.

@@ -2623,8 +2623,9 @@ knows whether it is found under the pointer without asking its ancestors.
 - **`visibility: hidden`** keeps a node's place and draws nothing; what is
   in it can still be `visible`. It can't have focus or the pointer.
 - **`cursor`** takes every keyword of CSS's, through the `cursor-icon` crate
-  winit uses, but no images. `auto` is always the arrow: text here can't be
-  selected, so it has no I-beam.
+  winit uses, but no images. `auto` is the I-beam in a field and over text
+  that can be selected, and the arrow elsewhere, also in the room a text
+  node's box has beside its lines.
 - **The host asks** `Ui::cursor(window)` after input and frames, rather than
   being told: a pure function of what is hovered needs no state to keep in
   step. The player does so once it uses `scenery_ui` (step 5).

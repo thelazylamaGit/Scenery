@@ -195,6 +195,19 @@ impl TextData {
         hit
     }
 
+    /// Whether `point` is over the text itself, shown in a `content` box
+    /// of the same space, rather than the room left beside it.
+    #[cfg(feature = "text-input")]
+    pub(crate) fn contains(
+        &mut self,
+        fonts: &mut FontSystem,
+        content: Rect,
+        point: Point,
+    ) -> bool {
+        let (text, at, _) = self.shown(fonts, content);
+        text.contains(point - at)
+    }
+
     /// The text as it shows in a `content` box, where that starts, and how
     /// many bytes of it show if it is cut short, or else its length.
     fn shown(

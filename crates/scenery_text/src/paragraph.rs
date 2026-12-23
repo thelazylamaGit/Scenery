@@ -157,20 +157,30 @@ impl Paragraph {
     /// so centred lines may start to the right of zero.
     #[must_use]
     pub fn bounds(&self) -> Rect {
-        self.layout
-            .lines()
-            .map(|line| {
-                let at = line.metrics();
-                let width = at.advance - at.trailing_whitespace;
-                Rect::new(
-                    f64::from(at.offset),
-                    f64::from(at.block_min_coord),
-                    f64::from(at.offset + width),
-                    f64::from(at.block_max_coord),
-                )
-            })
+        self.line_boxes()
             .reduce(|all, line| all.union(line))
             .unwrap_or_default()
+    }
+
+    /// Whether `point` is over one of its lines, rather than beside a
+    /// short one.
+    #[must_use]
+    pub fn contains(&self, point: Point) -> bool {
+        self.line_boxes().any(|line| line.contains(point))
+    }
+
+    /// Where each line is, without the spaces it ends with.
+    fn line_boxes(&self) -> impl Iterator<Item = Rect> {
+        self.layout.lines().map(|line| {
+            let at = line.metrics();
+            let width = at.advance - at.trailing_whitespace;
+            Rect::new(
+                f64::from(at.offset),
+                f64::from(at.block_min_coord),
+                f64::from(at.offset + width),
+                f64::from(at.block_max_coord),
+            )
+        })
     }
 
     /// How many lines it has. Empty text has one.

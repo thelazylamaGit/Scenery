@@ -269,7 +269,7 @@ impl Ui {
     ///
     /// If `window` is from another `Ui`.
     #[must_use]
-    pub fn cursor(&self, window: WindowId) -> Option<CursorIcon> {
+    pub fn cursor(&mut self, window: WindowId) -> Option<CursorIcon> {
         let window = self.window_index(window);
         let over = self
             .input
@@ -279,16 +279,20 @@ impl Ui {
                 p.window == window
                     && p.info.pointer_type != PointerType::Touch
             })
-            .find_map(|p| p.captured.or(p.hover))
-            .filter(|&id| self.contains(id));
-        let cursor = over.map_or(Cursor::Auto, |id| {
+            .find_map(|p| {
+                Some((p.captured.or(p.hover)?, key_of(&p.info)))
+            })
+            .filter(|&(id, _)| self.contains(id));
+        let cursor = over.map_or(Cursor::Auto, |(id, _)| {
             self.inherited[id.slot()].presence.cursor
         });
         match cursor {
             // As CSS's `auto` is.
             #[cfg(feature = "text-input")]
             Cursor::Auto
-                if over.is_some_and(|id| self.selectable(id)) =>
+                if over.is_some_and(|(id, key)| {
+                    self.over_text(key, id)
+                }) =>
             {
                 Some(CursorIcon::Text)
             }
