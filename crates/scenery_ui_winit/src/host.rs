@@ -144,11 +144,25 @@ impl<A: App> Host<A> {
         event_loop.exit();
     }
 
+    /// Asks for a frame, unless no one can see the window: what changed
+    /// while it was minimized, hidden or covered is drawn when it shows.
     fn request_redraw(&mut self) {
-        if let WindowState::Active(window) = &self.window {
+        if let WindowState::Active(window) = &self.window
+            && self.seen()
+        {
             self.redraw_asked = true;
             window.request_redraw();
         }
+    }
+
+    /// Whether the window can be seen: it is open, not occluded, and has
+    /// an area.
+    fn seen(&self) -> bool {
+        let WindowState::Active(window) = &self.window else {
+            return false;
+        };
+        let size = window.inner_size();
+        !self.occluded && size.width > 0 && size.height > 0
     }
 
     /// Opens the window, or reuses the one kept while suspended, connects
@@ -246,12 +260,10 @@ impl<A: App> Host<A> {
         event_loop: &ActiveEventLoop,
         started: Instant,
     ) {
+        let seen = self.seen();
         let WindowState::Active(window) = &self.window else {
             return;
         };
-        let size = window.inner_size();
-        let seen =
-            !self.occluded && size.width > 0 && size.height > 0;
         let due = self.screen.next_frame().filter(|_| seen);
         let Some(due) = due else {
             self.cadence.park();
@@ -280,6 +292,9 @@ impl<A: App> Host<A> {
     /// Asks for a frame after something outside one changed the nodes,
     /// as soon as it can be drawn, or waits for when one is due.
     fn changed(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.seen() {
+            return;
+        }
         match self.screen.next_frame() {
             Some(due) if due <= Instant::now() => {
                 self.request_redraw()
