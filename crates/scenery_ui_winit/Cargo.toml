@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["wgpu", "a11y", "text-input", "clipboard"]
+default = ["wgpu", "a11y", "text-input", "clipboard", "system-fonts"]
 # The backends frames are drawn with, each a `Backend` of the same name; at
 # least one is needed (see scenery_present).
 wgpu = ["scenery_present/wgpu"]
@@ -21,8 +21,9 @@ a11y = ["dep:accesskit_winit"]
 text-input = ["scenery_ui/text-input"]
 # Copying, cutting and pasting text, by the system's clipboard.
 clipboard = ["text-input", "dep:arboard"]
-# The system's fonts, for letters the bundled ones lack: for text a person
-# types in any language. Building it on Linux needs fontconfig's headers.
+# Sets text in the system's fonts, unless the application bundles its own,
+# and draws what those lack. Building it on Linux needs fontconfig's
+# development files (libfontconfig1-dev on Debian and Ubuntu).
 system-fonts = ["scenery_ui/system-fonts"]
 # For development: a window's CSS files are read again as they change.
 hot-reload = ["scenery_ui/hot-reload"]

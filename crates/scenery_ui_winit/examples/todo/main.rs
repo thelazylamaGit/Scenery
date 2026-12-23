@@ -4,8 +4,7 @@
 //! cargo run -p scenery_ui_winit --example todo --features hot-reload
 //! ```
 //!
-//! With `hot-reload`, edit `todo.css` while it runs. With `system-fonts`,
-//! items can be typed in any language.
+//! With `hot-reload`, edit `todo.css` while it runs.
 
 mod app;
 

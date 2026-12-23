@@ -1,5 +1,7 @@
 use kurbo::Point;
-use scenery_text::{FontSystem, LayoutStyle, TextPosition};
+use scenery_text::{
+    FIRA_SANS, FontSystem, LayoutStyle, TextPosition,
+};
 
 use super::{
     Command, Direction, Editor, Lines, Move, Reach, Reply, Selection,
@@ -31,7 +33,7 @@ impl Field {
                 },
             ),
         });
-        let fonts = FontSystem::default();
+        let fonts = FontSystem::bundled(FIRA_SANS);
         Self { editor, fonts }
     }
 
@@ -185,7 +187,7 @@ fn styles_and_fonts_shape_the_text_again() {
 #[test]
 fn one_line_keeps_no_breaks() {
     let mut editor = Editor::new(Lines::One, WordStop::Start);
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     editor.set_text("a\r\nb");
     editor.apply(Command::Paste("\nc"), &mut fonts);
     editor.compose("d\ne", None);

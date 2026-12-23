@@ -4,18 +4,24 @@ Renderer-independent font shaping/layout for animated text. Parley resolves
 glyphs, kerning, bidirectional runs, clusters, font metrics and line breaking.
 There is no window, scene, GPU or second timeline here.
 
-`FontSystem` owns shared font/layout contexts. It embeds Fira Sans regular,
-bold, italic and bold italic. System font discovery is disabled for reproducible
-output; applications register other font bytes explicitly with `register_font`.
-Unknown family names fall back to Fira Sans. Embedded fonts do not cover every
-script: applications must provide suitable fonts for additional character sets.
+`FontSystem` owns shared font/layout contexts, and starts with no fonts.
+Applications register font files with `register_font`, or, with the
+`system-fonts` feature, start from the fonts installed on the computer
+(`FontSystem::with_system_fonts`). A style's family is a list as CSS writes it,
+`"Inter, system-ui"`: each letter is drawn with the first family that has it,
+then with the system's. Without the system's fonts, the first font registered
+stands for `system-ui`, and letters no font has are drawn as boxes.
+
+`FIRA_SANS` holds the regular, bold, italic and bold italic files of Fira Sans,
+for text that is to look the same on every computer: movies are set in it.
+Programs that don't use it don't hold it.
 
 `LayoutStyle` contains layout inputs; `PreparedText` contains positioned glyph
 runs, normalized variation coordinates and source cluster ranges. Font data is
 Peniko `FontData`, and bounds use Kurbo, independently of Vello. Invalid numeric
 styles produce empty output; `LayoutStyle::is_valid` exposes the check. Weight
 is continuous and clamped to 1–1000 at layout; actual variation depends on the
-font. The embedded faces are static, so changing weight selects faces rather
+font. Fira Sans's faces are static, so changing weight selects faces rather
 than providing a continuous variable-font morph.
 
 `Paragraph` keeps what the shaper worked out, for text that is wrapped to

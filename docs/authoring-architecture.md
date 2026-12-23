@@ -57,7 +57,7 @@ culling to bindings. See [measurements](chart-retained-performance.md).
 | [`motiongfx_interp`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_interp/README.md) | Interpolation support. |
 | [`scenery_motiongfx`](../crates/scenery_motiongfx/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. Optional timeline audio adapters; no window dependency. Its `canvas` module is the 2D model: builders, typed handles, styles and field targets for `scenery_2d`'s objects, a painter and `PaintedScene`. |
 | [`peniko_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
-| [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
+| [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, registered and system fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
 | [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. The examples author it through `scenery_motiongfx::canvas`. See [scenery-2d.md](scenery-2d.md). |
 | [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations and compiled-scene scores. |
 | [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. Among the crates under `crates/`, only `scenery_motiongfx` depends on MotionGfx. The root `scenery` facade combines authoring and preview. `scenery_2d`'s `Painter` paints a world into any sink, and `canvas::PaintedScene` is a compiled scene as a `Movie`. See [render.md](render.md). |
@@ -540,9 +540,8 @@ Useful comparison cases:
 Native `Text` now uses Parley shaping and Vello glyph runs. The independent
 `scenery_text` crate retains source/cluster mappings and advance/line bounds;
 `scenery_2d` owns text and selection state, and each text's layout; Vello owns
-glyph rendering. Default output uses embedded Fira Sans, not OS
-font discovery or the old hardcoded lettering. Additional fonts can be registered
-on the renderer and supplied to the host with `Window::renderer`.
+glyph rendering. Worlds register Fira Sans, and never use the
+system's fonts. More can be registered with `World::fonts_mut`.
 
 Layout keys contain content and font/layout inputs plus font registration revision.
 Paint, opacity and transforms do not reshape. Paint spans map contiguous glyph

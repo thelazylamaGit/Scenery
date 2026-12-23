@@ -6,6 +6,7 @@ use std::time::Duration;
 use kurbo::Size;
 use peniko::Color;
 use scenery_render::{Movie, Sink, View};
+use scenery_text::FIRA_SANS;
 use scenery_ui::style::{Styled, Tailwind, px};
 use scenery_ui::{
     Flags, Handlers, NodeId, Role, SurfaceSlot, Ui, WindowId, custom,
@@ -102,6 +103,9 @@ fn send(ui: &mut Ui, id: NodeId, command: Command) {
 
 impl<M: Movie> App for Player<M> {
     fn build(&mut self, ui: &mut Ui, window: WindowId) {
+        // What the controls are set in, in captures as in windows. Movies
+        // with text hold it already.
+        ui.fonts_mut().register_font(FIRA_SANS[0]);
         let config = PlaybackConfig::new(self.movie.duration())
             .with_mode(self.mode);
         let root = ui.content(window);

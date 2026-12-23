@@ -8,7 +8,11 @@ mod paragraph;
 
 use kurbo::{Rect, Size};
 pub use parley::FontStyle;
-use parley::{FontContext, LayoutContext, LineHeight, StyleProperty};
+use parley::fontique::{Collection, CollectionOptions, SourceCache};
+use parley::{
+    FontContext, FontFamilyName, GenericFamily, LayoutContext,
+    LineHeight, StyleProperty,
+};
 pub use peniko::FontData;
 use std::{fmt, ops::Range, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
@@ -191,7 +195,10 @@ pub enum TextAlign {
 /// Layout inputs only. Transform, fill, opacity and selection paint are absent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutStyle {
-    /// Font family name; unknown names fall back to Fira Sans.
+    /// The font families to use, best first, as CSS's `font-family` lists
+    /// them: names, and generic ones such as `system-ui` and `monospace`.
+    /// Each letter is drawn with the first that has it, and `system-ui` and
+    /// `sans-serif` are tried after them all.
     pub family: Arc<str>,
     /// Font size in layout units per em.
     pub size: f64,
@@ -217,7 +224,7 @@ pub struct LayoutStyle {
 impl Default for LayoutStyle {
     fn default() -> Self {
         Self {
-            family: "Fira Sans".into(),
+            family: "system-ui".into(),
             size: 24.0,
             weight: FontWeight::NORMAL,
             style: FontStyle::Normal,
@@ -305,10 +312,38 @@ impl PreparedText {
     }
 }
 
-/// Shared by an application's renderer. Embedded fonts make default output
-/// reproducible; the system's are used only with the `system-fonts`
-/// feature. Register more font files through `register_font`. No windowing or
-/// rendering dependency.
+/// The regular, bold, italic and bold italic files of Fira Sans, to
+/// [register](FontSystem::register_font) where text should look the same
+/// on every computer. A program that doesn't use them doesn't hold them.
+// Not a `const`, of which every crate using it would hold a copy.
+pub static FIRA_SANS: [&[u8]; 4] = [
+    include_bytes!("../fonts/FiraSans-Regular.ttf"),
+    include_bytes!("../fonts/FiraSans-Bold.ttf"),
+    include_bytes!("../fonts/FiraSans-Italic.ttf"),
+    include_bytes!("../fonts/FiraSans-BoldItalic.ttf"),
+];
+
+/// What text is set in when the families it names are missing, or lack a
+/// letter: as browsers do.
+const LAST_RESORTS: [GenericFamily; 2] =
+    [GenericFamily::SystemUi, GenericFamily::SansSerif];
+
+/// The fonts text is laid out with: the ones registered, and the system's
+/// if it was made [with them](Self::with_system_fonts). It starts with
+/// none, and text without any draws nothing.
+///
+/// ```
+/// use scenery_text::{FIRA_SANS, FontSystem, LayoutStyle};
+///
+/// let mut fonts = FontSystem::new();
+/// // As a program would its own, with `include_bytes!`.
+/// fonts.register_font(FIRA_SANS[0]);
+/// let style = LayoutStyle {
+///     family: "'Fira Sans', sans-serif".into(),
+///     ..LayoutStyle::default()
+/// };
+/// assert!(fonts.layout("Hello".into(), &style).size.width > 0.0);
+/// ```
 pub struct FontSystem {
     fonts: FontContext,
     layouts: LayoutContext<()>,
@@ -335,49 +370,111 @@ impl Clone for FontSystem {
 
 impl Default for FontSystem {
     fn default() -> Self {
-        let mut system = Self {
-            fonts: FontContext::new(),
-            layouts: LayoutContext::new(),
-            revision: 0,
-        };
-        for bytes in [
-            include_bytes!("../fonts/FiraSans-Regular.ttf")
-                .as_slice(),
-            include_bytes!("../fonts/FiraSans-Bold.ttf").as_slice(),
-            include_bytes!("../fonts/FiraSans-Italic.ttf").as_slice(),
-            include_bytes!("../fonts/FiraSans-BoldItalic.ttf")
-                .as_slice(),
-        ] {
+        Self::new()
+    }
+}
+
+impl FontSystem {
+    /// No fonts, until some are registered.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_options(CollectionOptions {
+            shared: false,
+            system_fonts: false,
+        })
+    }
+
+    /// The fonts installed on this computer, by their names and as what
+    /// `system-ui`, `monospace` and the like stand for. They also draw the
+    /// letters and emoji other fonts lack.
+    #[cfg(feature = "system-fonts")]
+    #[must_use]
+    pub fn with_system_fonts() -> Self {
+        Self::with_options(CollectionOptions {
+            shared: false,
+            system_fonts: true,
+        })
+    }
+
+    /// Only the fonts in `files`, each a font file's contents, such as
+    /// [`FIRA_SANS`].
+    ///
+    /// # Panics
+    ///
+    /// If one holds no readable fonts.
+    #[must_use]
+    pub fn bundled(
+        files: impl IntoIterator<Item = &'static [u8]>,
+    ) -> Self {
+        let mut system = Self::new();
+        for (index, file) in files.into_iter().enumerate() {
             assert!(
-                system.register_font(bytes),
-                "embedded font must be valid"
+                system.register_font(file),
+                "font file {index} holds no readable fonts"
             );
         }
         system
     }
-}
-impl FontSystem {
-    /// Adds the fonts in `bytes` (a font file's contents). Returns false
-    /// when it holds no readable fonts. Layouts made before are rebuilt on
-    /// next use, since their key includes the [`revision`](Self::revision).
-    pub fn register_font(&mut self, bytes: &[u8]) -> bool {
-        let added = self.fonts.collection.register_fonts(
-            peniko::Blob::new(Arc::new(bytes.to_vec())),
-            None,
-        );
-        if added.is_empty() {
+
+    fn with_options(options: CollectionOptions) -> Self {
+        Self {
+            fonts: FontContext {
+                collection: Collection::new(options),
+                source_cache: SourceCache::default(),
+            },
+            layouts: LayoutContext::new(),
+            revision: 0,
+        }
+    }
+
+    /// Adds the fonts in `bytes` (a font file's contents), to be named by
+    /// their family. Returns false when it holds no readable fonts. Layouts
+    /// made before are rebuilt on next use, since their key includes the
+    /// [`revision`](Self::revision).
+    ///
+    /// Without the system's fonts, the first registered also stands for
+    /// `system-ui`, and so draws text whose own families are missing.
+    pub fn register_font(
+        &mut self,
+        bytes: impl AsRef<[u8]> + Send + Sync + 'static,
+    ) -> bool {
+        let added = self
+            .fonts
+            .collection
+            .register_fonts(peniko::Blob::new(Arc::new(bytes)), None);
+        let Some(&(first, _)) = added.first() else {
             return false;
+        };
+        if !self.has_last_resort() {
+            self.fonts.collection.append_generic_families(
+                GenericFamily::SystemUi,
+                std::iter::once(first),
+            );
         }
         self.revision += 1;
         true
     }
+
+    /// Whether there's a font for text whose own families are missing:
+    /// there is as soon as there are any fonts.
+    fn has_last_resort(&mut self) -> bool {
+        LAST_RESORTS.into_iter().any(|generic| {
+            self.fonts
+                .collection
+                .generic_families(generic)
+                .next()
+                .is_some()
+        })
+    }
+
     /// How many times fonts were registered: changes whenever layouts may
     /// come out differently.
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
     }
-    /// Shape and wrap text. Unknown families fall back to embedded Fira Sans.
+    /// Shape and wrap text.
+    ///
     /// Invalid numeric styles produce empty output; see `LayoutStyle::is_valid`.
     ///
     /// For text that is wrapped to several widths, edited or selected, keep
@@ -403,23 +500,30 @@ impl FontSystem {
         if !style.is_valid() {
             return Paragraph::empty();
         }
-        let family = if self
-            .fonts
-            .collection
-            .family_id(&style.family)
-            .is_some()
-        {
-            style.family.as_ref()
-        } else {
-            "Fira Sans"
-        };
+        #[cfg(debug_assertions)]
+        if !source.is_empty() && !self.has_last_resort() {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                eprintln!(
+                    "text isn't drawn, as there are no fonts: \
+                     register one, or use the system's"
+                );
+            });
+        }
+        let families: Vec<_> =
+            FontFamilyName::parse_css_list(&style.family)
+                .map_while(Result::ok)
+                .chain(LAST_RESORTS.map(Into::into))
+                .collect();
         let mut builder = self.layouts.ranged_builder(
             &mut self.fonts,
             source,
             1.0,
             false,
         );
-        builder.push_default(parley::FontFamily::named(family));
+        builder.push_default(parley::FontFamily::from(
+            families.as_slice(),
+        ));
         builder
             .push_default(StyleProperty::FontSize(style.size as f32));
         builder.push_default(parley::FontWeight::new(

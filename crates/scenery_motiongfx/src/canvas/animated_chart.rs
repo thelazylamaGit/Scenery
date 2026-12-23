@@ -846,7 +846,7 @@ where
             grid_clip: None,
             kept: None,
             edge: PlotEdge::default(),
-            family: "Fira Sans".into(),
+            family: "system-ui".into(),
             label_style: None,
             label_opacity: 1.0,
         }
@@ -977,7 +977,7 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
-    /// Font family used for the pre-laid-out labels.
+    /// Font families used, best first, for the pre-laid-out labels.
     #[must_use]
     pub fn font_family(self, family: impl Into<Arc<str>>) -> Self {
         Self {

@@ -113,7 +113,7 @@ fn values_of_every_type_can_be_compiled() {
     assert_eq!((shadows[1].blur, shadows[1].color), (4.0, RED));
     assert_eq!((shadows[2].blur, shadows[2].color), (0.0, BLUE));
     let text = h.ui().text_style(node).expect("a live node");
-    assert_eq!(&*text.font_family, "Fira Code");
+    assert_eq!(&*text.font_family, "\"Fira Code\"");
 }
 
 #[test]

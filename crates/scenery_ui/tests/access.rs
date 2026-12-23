@@ -16,6 +16,7 @@ use scenery_ui::accesskit::{
     Rect, TreeId, TreeUpdate,
 };
 use scenery_ui::harness::Harness;
+use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{Display, Overflow, Styled, Visibility, px};
 use scenery_ui::{
     AccessCx, AccessEvent, Div, Element, EventCx, Handlers, Input,
@@ -532,7 +533,7 @@ fn changes_add_up_to_the_whole() {
         state ^= state << 17;
         (state % n as u64) as usize
     };
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
     let mut told = [0, 1].map(|_| {
         let window = ui.add_window();
         ui.set_accessible(window, true);

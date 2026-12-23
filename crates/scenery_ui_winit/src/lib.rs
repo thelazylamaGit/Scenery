@@ -30,8 +30,12 @@
 //! With the `text-input` feature, on by default, there are fields to type
 //! into, by input methods too, and text can be selected. With the
 //! `clipboard` feature, also on by default, it can be copied and pasted.
-//! With the `system-fonts` feature, letters the bundled fonts lack, such as
-//! Chinese, are drawn with the system's.
+//!
+//! With the `system-fonts` feature, on by default, text is set in the
+//! system's font unless `font-family` says otherwise, and the system's
+//! others draw the letters and emoji a font lacks. A font of the
+//! application's own is added with [`Window::font`]; without the feature,
+//! one is needed.
 //!
 //! With the `a11y` feature, on by default, screen readers and other
 //! assistive technology are told what is in the window, and can use it.
@@ -72,6 +76,7 @@ pub struct Window {
     min_size: Size,
     backend: Backend,
     sheets: Vec<&'static Stylesheet>,
+    fonts: Vec<&'static [u8]>,
 }
 
 impl Window {
@@ -101,6 +106,7 @@ impl Window {
             min_size: Size::ZERO,
             backend: Backend::default(),
             sheets: Vec::new(),
+            fonts: Vec::new(),
         }
     }
 
@@ -140,6 +146,33 @@ impl Window {
     #[must_use]
     pub fn stylesheet(mut self, sheet: &'static Stylesheet) -> Self {
         self.sheets.push(sheet);
+        self
+    }
+
+    /// Bundle the font file `bytes`, as CSS's `@font-face` does. Name its
+    /// family in `font-family` to use it:
+    ///
+    /// ```no_run
+    /// # use scenery_ui::div;
+    /// use scenery_ui::scenery_text::FIRA_SANS;
+    /// use scenery_ui::style::Styled;
+    /// use scenery_ui_winit::Window;
+    ///
+    /// // Or `include_bytes!` of a font of your own.
+    /// Window::new("Hello", (320.0, 200.0))
+    ///     .font(FIRA_SANS[0])
+    ///     .run(|| {
+    ///         div().font_family("Fira Sans, system-ui").child("Hello")
+    ///     })?;
+    /// # Ok::<(), scenery_ui_winit::Error>(())
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When the window opens, if the file holds no readable fonts.
+    #[must_use]
+    pub fn font(mut self, bytes: &'static [u8]) -> Self {
+        self.fonts.push(bytes);
         self
     }
 

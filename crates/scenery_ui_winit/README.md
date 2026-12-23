@@ -26,7 +26,7 @@ A window can be resized to nothing unless it is given a least size, as with
 The [`todo`](examples/todo/app.rs) example is a small application:
 
 ```sh
-cargo run -p scenery_ui_winit --example todo --features hot-reload,system-fonts
+cargo run -p scenery_ui_winit --example todo --features hot-reload
 ```
 
 `Window::run_app` takes an `App` instead, for one that has time pass
@@ -44,7 +44,23 @@ AccessKit. It costs nothing at run time until one asks.
 
 With `text-input` and `clipboard`, both on by default, there are fields to
 type into, by keys or input methods, and text can be selected, copied and
-pasted. `system-fonts` draws letters the bundled fonts lack, such as Chinese,
-with the system's.
+pasted.
+
+Text is set in the system's font, and `font-family` lists others as in CSS.
+To bundle a font, give the window its file and name it, as with `@font-face`:
+
+```rust
+Window::new("Notes", (320.0, 200.0))
+    .font(include_bytes!("../fonts/Inter.ttf"))
+```
+
+```css
+.app { font-family: Inter, system-ui; }
+```
+
+The system's fonts draw what it lacks, such as emoji and Chinese. They are the
+`system-fonts` feature, on by default; without it the first font bundled is the
+default. Building it on Linux needs fontconfig's development files
+(`libfontconfig1-dev` on Debian and Ubuntu).
 
 Not yet: several windows, and files dragged in.

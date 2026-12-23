@@ -19,6 +19,7 @@ pub use group::Group;
 pub use line::Line;
 pub use path::{Path, Trim};
 pub use rectangle::{Rectangle, anchor};
+pub(crate) use text::world_fonts;
 pub use text::{Selection, Text};
 pub use tip::{Tip, TipShape};
 pub use triangle::Triangle;

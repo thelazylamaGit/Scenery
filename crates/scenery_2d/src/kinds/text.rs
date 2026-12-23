@@ -6,8 +6,8 @@ use std::sync::Arc;
 use kurbo::{Point, Size};
 use peniko::Color;
 use scenery_text::{
-    FontSystem, FontWeight, LayoutCache, LayoutStyle, PreparedText,
-    TextAlign, TextRange,
+    FIRA_SANS, FontSystem, FontWeight, LayoutCache, LayoutStyle,
+    PreparedText, TextAlign, TextRange,
 };
 
 use crate::Transform;
@@ -157,8 +157,14 @@ pub(crate) struct PaintSpan {
     covering: std::ops::Range<usize>,
 }
 
+/// The fonts a world starts with: Fira Sans and never the system's, so
+/// that a movie looks the same on every computer.
+pub(crate) fn world_fonts() -> Box<FontSystem> {
+    Box::new(FontSystem::bundled(FIRA_SANS))
+}
+
 impl Text {
-    /// White 24-unit text in the embedded Fira Sans.
+    /// White 24-unit text in Fira Sans.
     #[must_use]
     pub fn new(content: impl Into<Arc<str>>) -> Self {
         Self {
@@ -190,8 +196,9 @@ impl Text {
         self
     }
 
-    /// In font family `family`; it must be registered with the world's
-    /// [`fonts_mut`](crate::World::fonts_mut), or Fira Sans is used.
+    /// In the first font of `family` that has each letter, listed as CSS's
+    /// `font-family` lists them. They must be registered with the world's
+    /// [`fonts_mut`](crate::World::fonts_mut); Fira Sans is used otherwise.
     #[must_use]
     pub fn family(mut self, family: impl Into<Arc<str>>) -> Self {
         self.layout.family = family.into();
@@ -443,7 +450,7 @@ impl Text {
             ..
         } = &mut *self.shaped;
         cache.get(
-            fonts.get_or_insert_with(Box::default),
+            fonts.get_or_insert_with(world_fonts),
             &self.content,
             &self.layout,
         );

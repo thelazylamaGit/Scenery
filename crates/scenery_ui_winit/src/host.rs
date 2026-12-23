@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use scenery_present::{Frame, Presenter};
+use scenery_ui::scenery_text::FontSystem;
 use scenery_ui::style::CursorIcon;
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{Input, ScrollPhase, Ui};
@@ -80,7 +81,19 @@ impl<A: App> Host<A> {
     pub(crate) fn new(options: Window, mut app: A) -> Self {
         // First, as the startup report begins with it.
         let presenter = Presenter::new(options.backend);
-        let mut ui = Ui::new();
+        // The system's first, so that the application's don't stand for
+        // them.
+        #[cfg(feature = "system-fonts")]
+        let mut fonts = FontSystem::with_system_fonts();
+        #[cfg(not(feature = "system-fonts"))]
+        let mut fonts = FontSystem::new();
+        for (index, file) in options.fonts.iter().enumerate() {
+            assert!(
+                fonts.register_font(*file),
+                "font {index} of the window holds no readable fonts"
+            );
+        }
+        let mut ui = Ui::with_fonts(fonts);
         // The system moves the content on after a touchpad's fingers
         // lift, sending it as scrolls, which the gesture follows.
         ui.set_coasting(!cfg!(target_os = "macos"));

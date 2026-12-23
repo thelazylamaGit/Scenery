@@ -575,8 +575,7 @@ pub enum TextAlign {
 /// resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
-    /// The font family; unknown names fall back to the bundled Fira
-    /// Sans.
+    /// The font families, best first.
     pub font_family: FontFamily,
     /// The font size in logical pixels.
     pub font_size: f64,
@@ -614,11 +613,11 @@ impl TextStyle {
 }
 
 impl Default for TextStyle {
-    /// 14 px Fira Sans in black, as a starting point until themes set
-    /// it.
+    /// 14 px in the system's font, in black, as a starting point until
+    /// themes set it.
     fn default() -> Self {
         Self {
-            font_family: FontFamily::new("Fira Sans"),
+            font_family: FontFamily::new("system-ui"),
             font_size: 14.0,
             font_weight: Self::NORMAL,
             italic: false,

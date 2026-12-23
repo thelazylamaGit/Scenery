@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use kurbo::{Point, Rect, Size};
 use scenery_render::DisplayList;
+use scenery_text::{FIRA_SANS, FontSystem};
 use ui_events::ScrollDelta;
 use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers};
 use ui_events::pointer::{
@@ -54,10 +55,11 @@ const MOUSE: PointerInfo = PointerInfo {
 };
 
 impl Harness {
-    /// A UI with one empty window.
+    /// A UI with one empty window, set in Fira Sans so that text is as big
+    /// on every computer.
     #[must_use]
     pub fn new() -> Self {
-        let mut ui = Ui::new();
+        let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
         let window = ui.add_window();
         Self {
             ui,

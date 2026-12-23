@@ -14,8 +14,8 @@ use scenery_motiongfx::{all, chain, flow, wait};
 
 fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
-    // Fira Sans is embedded by default. Register other font files on the
-    // renderer before using their family names; no OS font install is needed.
+    // Movies are set in Fira Sans unless another font is registered with
+    // the world and named.
     let (_, letters, words) = scene.add(
         Text::new("Make words move.")
             .font_size(72.0)

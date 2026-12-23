@@ -334,29 +334,34 @@ impl Css for Cursor {
 
 impl Css for FontFamily {
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
-        let mut name = String::new();
-        if let Ok(text) =
-            input.try_parse(Parser::expect_string_cloned)
-        {
-            name.push_str(&text);
-        } else {
-            name.push_str(input.expect_ident()?);
-            // Names needn't be quoted, whatever words they have.
-            while let Ok(word) =
-                input.try_parse(Parser::expect_ident_cloned)
+        let mut list = String::new();
+        loop {
+            if let Ok(name) =
+                input.try_parse(Parser::expect_string_cloned)
             {
-                name.push(' ');
-                name.push_str(&word);
+                // Still quoted, as `"monospace"` is a font's name and
+                // `monospace` isn't.
+                let quote =
+                    if name.contains('"') { '\'' } else { '"' };
+                list.push(quote);
+                list.push_str(&name);
+                list.push(quote);
+            } else {
+                list.push_str(input.expect_ident()?);
+                // Names needn't be quoted, whatever words they have.
+                while let Ok(word) =
+                    input.try_parse(Parser::expect_ident_cloned)
+                {
+                    list.push(' ');
+                    list.push_str(&word);
+                }
             }
+            if input.try_parse(Parser::expect_comma).is_err() {
+                break;
+            }
+            list.push_str(", ");
         }
-        if input.try_parse(Parser::expect_comma).is_ok() {
-            return Err(fail(
-                input,
-                "lists of fonts aren't supported: name one, and \
-                 characters it lacks come from Fira Sans",
-            ));
-        }
-        Ok(Arc::<str>::from(name).into())
+        Ok(Arc::<str>::from(list).into())
     }
 
     fn write(&self, out: &mut String) {

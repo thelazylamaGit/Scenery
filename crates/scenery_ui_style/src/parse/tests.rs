@@ -144,6 +144,10 @@ fn css_and_rust_say_the_same() {
         ("font-family: Fira Code", {
             Style::new().font_family("Fira Code")
         }),
+        ("font-family: 'Fira Code' , Source Sans,monospace", {
+            Style::new()
+                .font_family("\"Fira Code\", Source Sans, monospace")
+        }),
         ("--gap: 4px; --a: var(--b)", {
             Style::new()
                 .set_var(var("gap"), px(4.0))

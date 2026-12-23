@@ -14,6 +14,7 @@ use std::time::Duration;
 use kurbo::Size;
 use peniko::Color;
 use scenery_render_vello_cpu::Renderer;
+use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{Class, Tailwind};
 use scenery_ui::ui_events::pointer::{
     PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
@@ -80,7 +81,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|| "transport.png".into());
     let size = Size::new(640.0, 88.0);
 
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
     let window = ui.add_window();
     ui.set_viewport(window, size, SCALE);
     let root = ui.content(window);

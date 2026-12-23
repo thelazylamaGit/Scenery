@@ -368,7 +368,7 @@ any measurement, as the earlier steps do.
     stays fixed: the plot's date and price scales animate, and all text,
     grid and line widths remain in canvas units. The stock line uses
     straight segments, as the source does; its gradient area has no stroke.
-    Text uses the embedded Fira Sans, native y-up positions and shared
+    Text uses Fira Sans, native y-up positions and shared
     `TextStyle` settings. There is no source-coordinate wrapper or system
     font loading. The source-specific CSV reader lives beside the asset in
     `data/nvda.rs`; the scene only asks for chronological price points.

@@ -4,6 +4,8 @@
 use peniko::Color;
 use scenery_text::FontSystem;
 
+use crate::kinds::world_fonts;
+
 use kurbo::Affine;
 
 use super::World;
@@ -69,7 +71,7 @@ impl World {
         &mut self.background
     }
 
-    /// The fonts texts are laid out with: the embedded Fira Sans, and any
+    /// The fonts texts are laid out with: Fira Sans, and any
     /// registered here. Texts are laid out again at the next
     /// [`update`](Self::update).
     pub fn fonts_mut(&mut self) -> &mut FontSystem {
@@ -78,6 +80,6 @@ impl World {
         // Every text may change size.
         #[cfg(feature = "layout")]
         self.layout.all_written();
-        self.fonts.get_or_insert_with(Box::default)
+        self.fonts.get_or_insert_with(world_fonts)
     }
 }

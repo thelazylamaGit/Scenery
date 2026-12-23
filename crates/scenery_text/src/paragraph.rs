@@ -70,9 +70,9 @@ impl From<Cursor> for TextPosition {
 /// one, and those given to it are rounded down to the start of one.
 ///
 /// ```
-/// use scenery_text::{FontSystem, LayoutStyle, TextPosition};
+/// use scenery_text::{FIRA_SANS, FontSystem, LayoutStyle, TextPosition};
 ///
-/// let mut fonts = FontSystem::default();
+/// let mut fonts = FontSystem::bundled(FIRA_SANS);
 /// let mut text =
 ///     fonts.paragraph("two words", &LayoutStyle::default());
 /// let caret = text.caret(TextPosition::before(4));

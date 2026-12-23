@@ -214,10 +214,16 @@ const CHILDREN_CHANGED: Flags = Flags::from_bits(
 );
 
 impl Ui {
-    /// A UI with no windows.
+    /// A UI with no windows, and no fonts until some are registered with
+    /// [`fonts_mut`](Self::fonts_mut).
     #[must_use]
     pub fn new() -> Self {
-        let fonts = FontSystem::default();
+        Self::with_fonts(FontSystem::new())
+    }
+
+    /// A UI with no windows, whose text is set in `fonts`.
+    #[must_use]
+    pub fn with_fonts(fonts: FontSystem) -> Self {
         Self {
             nodes: Arena::new(),
             texts: Arena::new(),
@@ -1105,6 +1111,8 @@ mod tests {
     use std::collections::HashMap;
     use std::rc::Rc;
 
+    use scenery_text::FIRA_SANS;
+
     use super::*;
     use crate::style::{Dimension, Styled, px};
     use crate::{custom, div, text};
@@ -1125,6 +1133,7 @@ mod tests {
     #[test]
     fn moved_text_is_not_drawn_again() {
         let (mut ui, root) = new_ui();
+        ui.fonts_mut().register_font(FIRA_SANS[0]);
         let red = peniko::Color::from_rgb8(255, 0, 0);
         let spacer = ui.mount(root, div().height(px(1.0))).unwrap();
         let rows = (0..20).map(|n| div().child(format!("row {n}")));

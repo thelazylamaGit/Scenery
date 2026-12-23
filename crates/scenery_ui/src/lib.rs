@@ -127,6 +127,9 @@ pub use reactive::{
     ArcRwSignal, Each, Effect, Memo, RwSignal, Selector, Show, each,
     on_cleanup, show, untrack,
 };
+/// The crate of the [`FontSystem`](scenery_text::FontSystem) text is set
+/// with.
+pub use scenery_text;
 #[cfg(feature = "text-input")]
 pub use ui::ClipboardRequest;
 #[cfg(feature = "hot-reload")]

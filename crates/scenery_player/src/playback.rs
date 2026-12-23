@@ -260,6 +260,7 @@ impl PlaybackControls {
             clock: Playback::new(config),
             dragging: false,
             style: LayoutStyle {
+                family: "Fira Sans".into(),
                 size: 13.0,
                 tabular_numbers: true,
                 ..LayoutStyle::default()

@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use scenery_text::{
-    FontSystem, LayoutCache, LayoutStyle, TextAlign, TextRange,
+    FIRA_SANS, FontSystem, LayoutCache, LayoutStyle, TextAlign,
+    TextRange,
 };
 
 #[test]
 fn embedded_font_shapes_lowercase_unicode_and_ligatures() {
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     let text = "office café π";
     let layout = fonts.layout(text.into(), &LayoutStyle::default());
     let glyphs: Vec<_> =
@@ -39,7 +40,7 @@ fn ranges_validate_utf8_and_remain_bound_to_their_source() {
 
 #[test]
 fn wrapping_preserves_source_bounds_and_font_fallback() {
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     let style = LayoutStyle::default();
     let wide = fonts.layout("hello world hello world".into(), &style);
     let wrapped = fonts.layout(
@@ -76,7 +77,7 @@ fn wrapping_preserves_source_bounds_and_font_fallback() {
 
 #[test]
 fn cache_invalidates_only_for_layout_inputs_or_registered_fonts() {
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     let mut cache = LayoutCache::default();
     let mut style = LayoutStyle::default();
     let hello: Arc<str> = "hello".into();
@@ -103,7 +104,7 @@ fn cache_invalidates_only_for_layout_inputs_or_registered_fonts() {
 
 #[test]
 fn invalid_animated_layout_values_produce_no_glyphs() {
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     for size in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         let layout = fonts.layout(
             "text".into(),
@@ -118,7 +119,7 @@ fn invalid_animated_layout_values_produce_no_glyphs() {
 
 #[test]
 fn tabular_numbers_give_digits_equal_advances() {
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     let mut width = |text: &str, tabular_numbers| {
         let style = LayoutStyle {
             tabular_numbers,
@@ -150,7 +151,7 @@ fn letters_keep_clusters_whole_and_words_skip_spaces() {
 
 #[test]
 fn alignment_lines_up_wrapped_lines() {
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     let text = "a long first line\nshort";
     let mut start_of_last_line = |align| {
         let layout = fonts.layout(
@@ -168,4 +169,76 @@ fn alignment_lines_up_wrapped_lines() {
     let (right, _) = start_of_last_line(TextAlign::Right);
     assert_eq!(left, 0.0);
     assert!(center > 0.0 && center < right && right < width);
+}
+
+/// The families whose fonts `text` is drawn with, by their files' sizes.
+fn files(
+    fonts: &mut FontSystem,
+    family: &str,
+    text: &str,
+) -> Vec<usize> {
+    let style = LayoutStyle {
+        family: family.into(),
+        ..LayoutStyle::default()
+    };
+    let runs = fonts.layout(text.into(), &style).runs;
+    runs.iter().map(|run| run.font.data.len()).collect()
+}
+
+/// A font of four glyphs, named "Dots", that has only "A", "B" and "C".
+const DOTS: &[u8] = include_bytes!("dots.ttf");
+
+#[test]
+fn each_letter_is_in_the_first_family_that_has_it() {
+    let fira = FIRA_SANS[0];
+    let mut fonts = FontSystem::bundled([fira, DOTS]);
+    let (fira, dots) = (vec![fira.len()], vec![DOTS.len()]);
+    for (family, text, drawn) in [
+        ("Dots", "A", &dots),
+        ("'Dots', Fira Sans", "A", &dots),
+        ("Fira Sans, Dots", "A", &fira),
+        ("Missing, \"Dots\"", "A", &dots),
+        // Neither in the list nor in its font: the first registered.
+        ("Missing", "A", &fira),
+        ("monospace", "A", &fira),
+        ("", "A", &fira),
+        ("Dots", "x", &fira),
+    ] {
+        assert_eq!(
+            &files(&mut fonts, family, text),
+            drawn,
+            "{text} in {family}"
+        );
+    }
+    assert_eq!(
+        files(&mut fonts, "Dots", "Ax"),
+        [dots, fira].concat()
+    );
+}
+
+#[test]
+fn without_fonts_text_is_laid_out_as_nothing() {
+    let layout = FontSystem::new()
+        .layout("text\nand more".into(), &LayoutStyle::default());
+    assert!(layout.runs.is_empty());
+    assert_eq!(layout.size.width, 0.0);
+}
+
+#[test]
+#[should_panic(expected = "font file 1")]
+fn a_bundled_font_must_be_readable() {
+    let _ = FontSystem::bundled([DOTS, b"not a font"]);
+}
+
+#[cfg(feature = "system-fonts")]
+#[test]
+fn the_systems_font_stays_the_default_beside_registered_ones() {
+    let mut fonts = FontSystem::with_system_fonts();
+    let before = files(&mut fonts, "system-ui", "A");
+    if before.is_empty() {
+        return; // A computer without fonts.
+    }
+    assert!(fonts.register_font(DOTS));
+    assert_eq!(files(&mut fonts, "system-ui", "A"), before);
+    assert_eq!(files(&mut fonts, "Dots", "A"), [DOTS.len()]);
 }

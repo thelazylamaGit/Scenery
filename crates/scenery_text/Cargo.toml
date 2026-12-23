@@ -6,8 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-# Letters the bundled fonts lack are drawn with the system's fonts, which
-# can also be named. The same text may then look different elsewhere.
+# `FontSystem::with_system_fonts`. Building it on Linux needs fontconfig's
+# development files.
 system-fonts = ["parley/system"]
 
 [dependencies]

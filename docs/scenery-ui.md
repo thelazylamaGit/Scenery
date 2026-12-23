@@ -2154,13 +2154,26 @@ above, and then highlights nothing up to it. Ours goes by the letter the
 caret belongs to. Tested on every letter of 300 random texts of both
 directions; worth offering upstream.
 
-**Fonts:** the bundled Fira Sans has no Chinese, Hebrew or emoji, which are
-drawn as boxes, so that what is drawn is the same everywhere. For what
-people type, `system-fonts` draws them with the system's. It is off by
-default, as movies are meant to look the same everywhere. Finding a font
-took 3–4 ms the first time on Windows, and building it on Linux needs
-fontconfig's headers. Fira Sans stays in the program either way: its four
-files are 1.86 MB, nearly a third of a small one.
+**Fonts** are handled as browsers and native toolkits do:
+
+- `font-family` is a list, `Inter, system-ui, monospace`, and each letter is
+  drawn with the first family that has it. `system-ui` and `sans-serif` are
+  tried after every list, then the font the system has for that script, or
+  for emoji. A stylesheet that names none gets `system-ui`.
+- An application bundles a font by its file, `Window::font` (or
+  `FontSystem::register_font`), as `@font-face` does, and names it in
+  `font-family`.
+- The system's fonts are `scenery_ui_winit`'s `system-fonts` feature, on by
+  default. Finding one took 3–4 ms the first time on Windows. On Linux
+  they are found by fontconfig, linked as GTK and Qt do, so building needs
+  its development files. Without the feature, the first font registered
+  stands for `system-ui`.
+- No font is built in. Movies are to look the same everywhere, so a
+  `World` registers Fira Sans (`scenery_text::FIRA_SANS`) for itself and
+  never looks at the system's, whatever features are on, and so do the
+  player's controls. Programs without a movie don't hold its 1.86 MB.
+- Tests that measure or draw letters register Fira Sans; the rest need no
+  font.
 
 **What it costs,** in instructions, painting what changed included:
 
@@ -2183,7 +2196,7 @@ instructions more (1,611 → 1,676), one node's change 0.5–1%, building and
 list changes 0.1–0.3%, painting 0.4–0.8%, and a variable read by many nodes
 1.4%.
 
-In a release build for the CPU (6.33 MB), `text-input` adds 216 kB, used or
+In a release build for the CPU, `text-input` adds 216 kB, used or
 not, a field 6 kB more, `clipboard` 8 kB and `system-fonts` 77 kB.
 
 **Not tested by hand yet:** input methods, screen readers, and the clipboard
@@ -2516,7 +2529,7 @@ div().class(styles::BUTTON).class(on.then_some(styles::SELECTED))
   one while they share a target folder; `rust-analyzer.cargo.targetDir`
   set to `true` gives the editor its own.
 - **Left out so far,** each an error: rules inside rules, `!important`,
-  `calc()`, percentages outside sizes, margins and insets, lists of font families and
+  `calc()`, percentages outside sizes, margins and insets, and
   `border` on one side (`border-bottom-width` works).
 
 Instructions, on the benchmarks' 503 nodes (2026-12-20):
@@ -2746,10 +2759,9 @@ What differs from the plan:
 lines of Rust and 190 of CSS, with two themes, and tests that click and type
 through it without a window. Writing it
 changed nothing in `scenery_ui`, but showed what an app soon misses:
-scrolling, for a list longer than its window, and a fallback for characters
-the bundled font lacks (a "✓" draws as a missing glyph without
-`system-fonts`). Built for the CPU
-alone (`vello_cpu`) it is a 6.4 MB program that shows its first frame in 30
+scrolling, for a list longer than its window, and the system's fonts for
+characters another lacks, such as "✓". Built for the CPU
+alone (`vello_cpu`) it is a 5.0 MB program (2026-12-24) that shows its first frame in 30
 ms, where the GPU takes about 380 ms, nearly all opening the device (this
 machine, release build, single launches).
 

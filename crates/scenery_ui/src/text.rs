@@ -397,6 +397,8 @@ pub(crate) fn layout_style(style: &TextStyle) -> LayoutStyle {
 
 #[cfg(test)]
 mod tests {
+    use scenery_text::FIRA_SANS;
+
     use super::*;
 
     fn data(content: &str) -> TextData {
@@ -406,7 +408,7 @@ mod tests {
     /// UI text is small and upright, so it asks for the atlas.
     #[test]
     fn text_asks_for_the_atlas() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         let mut list = scenery_render::DisplayList::new();
         let content = Rect::new(0.0, 0.0, 100.0, 100.0);
         data("Play").paint(&mut fonts, content, 0..0, &mut list);
@@ -429,7 +431,7 @@ mod tests {
 
     #[test]
     fn text_that_fits_stays_on_one_line() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         let mut text = data("Play from the start");
         let one_line = text.measure(&mut fonts, Width::MaxContent);
         assert!(one_line.width > 50.0);
@@ -439,7 +441,7 @@ mod tests {
 
     #[test]
     fn narrow_boxes_wrap_and_min_content_is_the_longest_word() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         let mut text = data("Play from the start");
         let one_line = text.measure(&mut fonts, Width::MaxContent);
         let min = text.measure(&mut fonts, Width::MinContent);
@@ -456,7 +458,7 @@ mod tests {
 
     #[test]
     fn no_wrap_keeps_one_line() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         let mut text = data("Play from the start");
         text.set_style(&Arc::new(TextStyle {
             white_space: WhiteSpace::NoWrap,
@@ -491,7 +493,7 @@ mod tests {
 
     #[test]
     fn a_line_cut_short_keeps_what_fits_before_the_ellipsis() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         let mut text = data("Play from the start");
         text.set_style(&Arc::new(TextStyle {
             white_space: WhiteSpace::NoWrap,
@@ -525,7 +527,7 @@ mod tests {
 
     #[test]
     fn a_cut_never_splits_a_letter() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         // An e and a combining accent, over and over.
         let mut text = data(&"e\u{301}".repeat(12));
         text.set_style(&Arc::new(TextStyle {
@@ -562,7 +564,7 @@ mod tests {
 
     #[test]
     fn wrapped_lines_are_aligned_in_the_box_once() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         let mut text = data("wide wide wide tiny");
         text.set_style(&Arc::new(TextStyle {
             text_align: TextAlign::End,
@@ -580,7 +582,7 @@ mod tests {
 
     #[test]
     fn new_fonts_and_new_styles_shape_the_text_again() {
-        let mut fonts = FontSystem::default();
+        let mut fonts = FontSystem::bundled(FIRA_SANS);
         let mut text = data("Play from the start");
         let small = text.measure(&mut fonts, Width::MaxContent);
         let revision = |text: &TextData| {

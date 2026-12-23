@@ -15,6 +15,7 @@ use gungraun::{library_benchmark, library_benchmark_group, main};
 use kurbo::{Point, Size, Vec2};
 use peniko::Color;
 use scenery_render::DisplayList;
+use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{
     Display, FlexDirection, FlexWrap, Overflow, Styled, Tailwind, px,
     var,
@@ -93,7 +94,7 @@ fn row(index: usize) -> Div {
 
 /// The tree, built and mounted but not yet framed.
 fn mounted(row: fn(usize) -> Div) -> Editor {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
@@ -260,7 +261,7 @@ struct List {
 }
 
 fn framed_list() -> List {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
@@ -339,7 +340,7 @@ fn paint(
 
 /// 1,000 rows in a window that shows about 40 of them.
 fn painted_long() -> (Editor, DisplayList) {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
@@ -373,7 +374,7 @@ fn paint_long(
 /// once so its content has a space of its own, with the pointer over it
 /// and one notch of the wheel to come.
 fn scrolling() -> (Editor, DisplayList, Input) {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
@@ -595,7 +596,7 @@ impl Typing {
 /// A field of `value` that a letter was just typed at the end of the first
 /// paragraph of, and another is to be.
 fn typing(value: &str) -> Typing {
-    let mut ui = Ui::new();
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
     let window = ui.add_window();
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);

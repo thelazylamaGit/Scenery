@@ -3,8 +3,8 @@
 
 use kurbo::{Point, Rect};
 use scenery_text::{
-    Affinity, FontSystem, LayoutStyle, Paragraph, TextAlign,
-    TextPosition,
+    Affinity, FIRA_SANS, FontSystem, LayoutStyle, Paragraph,
+    TextAlign, TextPosition,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -23,7 +23,7 @@ fn wrapped(text: &str, width: f64) -> Paragraph {
         wrap_width: width,
         ..LayoutStyle::default()
     };
-    FontSystem::default().paragraph(text, &style)
+    FontSystem::bundled(FIRA_SANS).paragraph(text, &style)
 }
 
 fn one_line(text: &str) -> Paragraph {
@@ -53,7 +53,7 @@ fn letter_starts(text: &str) -> Vec<usize> {
 
 #[test]
 fn wrapping_again_is_the_same_as_laying_out_at_that_width() {
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     for align in
         [TextAlign::Left, TextAlign::Center, TextAlign::Right]
     {
@@ -109,7 +109,8 @@ fn a_style_that_cant_be_laid_out_gives_no_lines_and_no_panics() {
         size: f64::NAN,
         ..LayoutStyle::default()
     };
-    let mut text = FontSystem::default().paragraph(WORDS, &style);
+    let mut text =
+        FontSystem::bundled(FIRA_SANS).paragraph(WORDS, &style);
     text.wrap(50.0);
     assert_eq!(text.line_count(), 0);
     assert_eq!(text.bounds(), Rect::ZERO);
@@ -293,7 +294,7 @@ fn bounds_are_where_the_lines_are() {
         align,
         ..LayoutStyle::default()
     };
-    let mut fonts = FontSystem::default();
+    let mut fonts = FontSystem::bundled(FIRA_SANS);
     let left = fonts.paragraph(WORDS, &style(TextAlign::Left));
     let right = fonts.paragraph(WORDS, &style(TextAlign::Right));
     assert_eq!(left.bounds().x0, 0.0);

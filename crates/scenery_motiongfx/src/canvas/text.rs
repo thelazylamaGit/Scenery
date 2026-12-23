@@ -25,7 +25,7 @@ impl Interpolation<super::CanvasInterp> for FontWeight {
 
 /// A block of text, its top at its position and its side set by its
 /// alignment. Create one with [`Text::new`]. The font defaults to the
-/// embedded Fira Sans; share settings between texts with a [`TextStyle`].
+/// Fira Sans; share settings between texts with a [`TextStyle`].
 /// In the world it is a [`scenery_2d::Text`].
 #[derive(Debug)]
 pub enum Text {}

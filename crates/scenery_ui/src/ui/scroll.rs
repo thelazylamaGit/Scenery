@@ -1102,6 +1102,7 @@ pub(super) mod tests {
     use kurbo::{Point, Size};
     use peniko::Color;
     use scenery_render_vello_cpu::{Area, Renderer};
+    use scenery_text::{FIRA_SANS, FontSystem};
     use ui_events::keyboard::{Key, Modifiers, NamedKey};
 
     use super::*;
@@ -1269,7 +1270,8 @@ pub(super) mod tests {
     fn redrawing_the_damage_is_redrawing_everything() {
         for scale in [1.0, 1.5] {
             let mut next = random(0x9E37_79B9_7F4A_7C15);
-            let mut ui = Ui::new();
+            let mut ui =
+                Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
             let window = ui.add_window();
             let (w, h) = (f64::from(SIZE.0), f64::from(SIZE.1));
             ui.set_viewport(window, Size::new(w, h) / scale, scale);

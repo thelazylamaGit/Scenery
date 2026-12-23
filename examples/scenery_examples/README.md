@@ -21,7 +21,7 @@ scrubbing controls from `scenery_player`:
 | `camera_zoom` | Manim-style `Zoom` | Parallel camera pan/zoom, a hold, and returning to the original view |
 | `sine_unit_circle` | Manim `SineCurveUnitCircle` | Shared progress signal, `.map`/`computed!` positions, reactive object inputs, and cached path reveal |
 | `bezier_explainer` | Quadratic Bézier lesson | Typed signals/computed values, source-aware object creation, exact quadratic geometry, and ping-pong playback |
-| `text_animation` | Native font text | Embedded Fira Sans, letter-by-letter rise, word-by-word fill and scale, and a rocking word |
+| `text_animation` | Native font text | Fira Sans, letter-by-letter rise, word-by-word fill and scale, and a rocking word |
 | `simulations` | Manim `RotationUpdater` and a bouncing ball | Fixed-step simulations run at compile: one reads a timeline-switched rate, one is free-running physics; both scrub exactly |
 | `radius_area` | Motion Canvas radius/area signals | One animated radius drives circle size, a dashed line with inline triangle tips, label positions and computed area text; labels share a typed `TextStyle` |
 | `mask_reveal` | Feathered masks | A title wiped in through a soft-edged mask, and a hole opened through a cover by an inverted rounded mask's expansion and feather |
@@ -82,7 +82,7 @@ The displayed area is `PI * r * r`, in mathematical units; only geometry uses
 the 100px/unit scale. Source y-down label positions are converted to y-up,
 with a 20px top inset replacing the source's text padding. The radius line
 uses reusable native dash/arrow/endpoint-trim support, with its tip 8px inside
-the circle. Authored Text uses embedded Fira Sans through Parley/Vello; metrics can differ
+the circle. Authored Text uses Fira Sans through Parley/Vello; metrics can differ
 from the source scene font.
 `scene.set_background(..)` selects a light clear color without a background
 rectangle, making the supplied red/dark annotation colors easy to inspect.

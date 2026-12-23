@@ -150,7 +150,12 @@ impl From<FontVariantNumeric> for bool {
     }
 }
 
-/// The name of a font family.
+/// The font families to set text in, best first, as CSS lists them:
+/// `"Inter, system-ui"`. Names CSS wouldn't take as words, or that are also
+/// generic ones, are quoted: `"'Source Sans 3', sans-serif"`.
+///
+/// Each letter is drawn with the first family that has it, then the
+/// system's own.
 #[derive(Clone)]
 pub struct FontFamily(Name);
 
@@ -162,10 +167,10 @@ enum Name {
 }
 
 impl FontFamily {
-    /// The family called `name`.
+    /// The families in `list`.
     #[must_use]
-    pub const fn new(name: &'static str) -> Self {
-        Self(Name::Static(name))
+    pub const fn new(list: &'static str) -> Self {
+        Self(Name::Static(list))
     }
 }
 

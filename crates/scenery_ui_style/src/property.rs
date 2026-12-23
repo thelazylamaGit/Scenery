@@ -479,7 +479,7 @@ properties! {
     background Background: ColorValue => boxed background;
     /// The colour of text in it.
     color Color: ColorValue => text color;
-    /// The font family of text in it.
+    /// The font families of text in it, best first.
     font_family FontFamily: FontFamily => text font_family;
     /// The font size of text in it.
     font_size FontSize: Length => text font_size;
