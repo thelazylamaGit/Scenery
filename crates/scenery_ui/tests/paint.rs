@@ -5,8 +5,10 @@ use kurbo::{Rect, Size};
 use peniko::Color;
 use scenery_render::{DisplayList, Item};
 use scenery_ui::harness::Harness;
-use scenery_ui::style::{Overflow, Shadow, Styled, Tailwind, px};
-use scenery_ui::{Div, div};
+use scenery_ui::style::{
+    Align, Overflow, Shadow, Styled, Tailwind, px,
+};
+use scenery_ui::{Div, div, text};
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);
@@ -215,4 +217,28 @@ fn a_clip_cuts_off_the_outlines_in_it() {
     assert_eq!(painted.len(), 4, "{painted:?}");
     assert_eq!(painted[2], "line 4 at -2 -2 22 22");
     assert_eq!(painted[3], "PopClip");
+}
+
+/// Rounding a box to whole pixels may leave it narrower than the text it
+/// was made to fit, which is no reason to wrap it.
+#[test]
+fn labels_stay_on_one_line_wherever_their_pixels_fall() {
+    let mut app = Harness::new();
+    app.resize(Size::new(400.0, 2_000.0));
+    let row =
+        div().flex().flex_col().align_items(Align::Start).children(
+            (0..40).map(|n| {
+                div()
+                    .padding_left(px(f64::from(n) * 0.13))
+                    .child(text(format!("a few words {n}")))
+            }),
+        );
+    app.mount(row);
+    app.frame();
+    let list = app.paint();
+    let lines = list
+        .items()
+        .filter(|item| matches!(item, Item::Glyphs { .. }))
+        .count();
+    assert_eq!(lines, 40, "one run of glyphs for each label");
 }

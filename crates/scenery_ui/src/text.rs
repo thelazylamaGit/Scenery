@@ -30,6 +30,8 @@ pub(crate) struct TextData {
     ellipsis: bool,
     /// `content` in that style, once it has been needed.
     shaped: Option<Shaped>,
+    /// The width it was last painted in.
+    drawn_width: Option<f64>,
 }
 
 /// Text shaped once, for every width it is measured and painted at.
@@ -65,7 +67,13 @@ impl TextData {
             layout,
             ellipsis: false,
             shaped: None,
+            drawn_width: None,
         }
+    }
+
+    /// The width it was last [painted](Self::paint) in, if it was.
+    pub(crate) fn drawn_width(&self) -> Option<f64> {
+        self.drawn_width
     }
 
     /// Shows `content`, shaped when it is next needed.
@@ -145,6 +153,7 @@ impl TextData {
         width: f64,
         sink: &mut impl Sink,
     ) -> Rect {
+        self.drawn_width = Some(width);
         let color = self.style.color;
         let align = self.style.text_align;
         let (wraps, ellipsis) = (self.wraps(), self.ellipsis);

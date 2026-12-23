@@ -438,14 +438,18 @@ own. Keeping the shaped text instead, in instructions:
 | Building the editor window | 32,526,120 | 19,360,594 | −40% |
 | A frame that changes a value's text | 87,377 | 53,858 | −38% |
 | A letter in one of 100 `Text` nodes that wrap | 800,814 | 470,966 | −41% |
-| Moving a row of 1,000 | 4,737,418 | 5,036,528 | +6% |
+| Moving a row of 1,000 | 4,737,360 | 4,007,309 | −15% |
 | Memory of a short label's node | 3.9 kB | 5.0 kB | +1.1 kB |
 | Memory of a node with 100 letters on three lines | 28.4 kB | 12.9 kB | −54% |
 
-Recording text again without a change to it, as moving a row does, costs
-about 90 instructions more for each glyph, read from the shaper's clusters.
-Pushing glyphs one by one into the display list halves that, but makes
-painting a window 4% dearer, which every drawn frame pays.
+Recording text again takes about 90 instructions more for each glyph, read
+from the shaper's clusters, so it is done less (2026-12-24). A node is
+recorded again for its new size in whole pixels only if it draws something
+that has that size, such as a background. Text goes by its exact width: a
+line isn't a whole number of pixels tall, so moving a list used to record
+about 400 of its 1,000 labels again for nothing. Its exact width is also
+what it is painted in. In whole pixels a label could come out narrower than
+its text, and wrapped.
 
 How glyphs are drawn is the renderer's text method
 ([scenery-plan.md](scenery-plan.md)), not the UI's. UI text is small,
@@ -2043,7 +2047,8 @@ rather than building it again. Graphemes come from
    0.24 and we use 0.25.
 4. **Selecting plain text** (400–600): `user-select: text | none`, over
    the `Paragraph` each `Text` node keeps.
-5. **The to-do list** types its items.
+
+The to-do list types its items from part 2 on.
 
 `text-input` is on by default, and off in the player. What it adds to a
 release build is measured with part 3.

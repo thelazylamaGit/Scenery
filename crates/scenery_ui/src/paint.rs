@@ -69,6 +69,9 @@ pub(crate) struct Place {
     /// Whether it draws anything: changes to a node that doesn't damage
     /// nothing.
     pub(crate) draws: bool,
+    /// Whether what it draws depends on its size in whole pixels, as a
+    /// background's does. Text goes by its own width instead.
+    pub(crate) sized: bool,
     /// Whether what is in it has a space of its own.
     pub(crate) scrolls: bool,
     /// The space it is in, by index.
@@ -90,6 +93,7 @@ impl Default for Place {
             drawn: EMPTY,
             reach: Reach::default(),
             draws: false,
+            sized: false,
             scrolls: false,
             space: 0,
             composed: 0,

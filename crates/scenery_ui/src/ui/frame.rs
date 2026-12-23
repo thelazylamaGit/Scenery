@@ -3,6 +3,7 @@
 use std::collections::BinaryHeap;
 use std::time::Duration;
 
+use cephal::Layout;
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use scenery_render::{DisplayList, Mask, Paint, Sink};
 use scenery_ui_style::Uses;
@@ -442,8 +443,10 @@ impl Ui {
         }
         let place = &self.places[slot];
         let clips_again = place.reach.clips != reach.clips;
-        let resized =
-            !placed_before || place.rect.size() != rect.size();
+        let outdated = !placed_before
+            || place.rect.is_zero_area() != rect.is_zero_area()
+            || (place.sized && place.rect.size() != rect.size())
+            || self.text_width_changed(id);
         let place = &mut self.places[slot];
         place.origin = origin;
         place.rect = rect;
@@ -459,11 +462,23 @@ impl Ui {
         if scrolls {
             self.scroll_settled(id, clips_again);
         }
-        // What a box draws depends on its size; a surface is drawn each
-        // frame by its host.
-        if resized {
+        if outdated {
             repaint.push((id, true));
         }
+    }
+
+    /// Whether `id` is text whose box has another width than it was last
+    /// drawn in.
+    fn text_width_changed(&self, id: NodeId) -> bool {
+        let Some(Kind::Text(key)) =
+            self.nodes.get(id.0).map(|node| node.kind)
+        else {
+            return false;
+        };
+        let (_, width) = content_box(self.layout.get(id.slot()));
+        self.texts
+            .get(key)
+            .is_some_and(|text| text.drawn_width() != Some(width))
     }
 
     /// Records again what each changed node draws, damaging its old and
@@ -507,30 +522,18 @@ impl Ui {
             list.clear();
             let mut ink = Rect::ZERO;
             let mut draws = false;
+            let mut sized = false;
             if shows && size.width > 0.0 && size.height > 0.0 {
                 let style = self.store.get(self.styles[slot]);
                 ink = record_box(style, size, list);
                 draws = style.has_outline();
+                sized = draws || !list.is_empty();
                 let layout = self.layout.get(slot);
                 match kind {
                     Kind::Text(key) => {
-                        let inset = |a: f32, b: f32| f64::from(a + b);
-                        let origin = Point::new(
-                            inset(
-                                layout.border.left,
-                                layout.padding.left,
-                            ),
-                            inset(
-                                layout.border.top,
-                                layout.padding.top,
-                            ),
-                        );
-                        let width = size.width
-                            - origin.x
-                            - inset(
-                                layout.border.right,
-                                layout.padding.right,
-                            );
+                        // Its exact width, which it was measured in. In
+                        // whole pixels it might no longer fit.
+                        let (origin, width) = content_box(layout);
                         let text = self
                             .texts
                             .get_mut(key)
@@ -538,7 +541,7 @@ impl Ui {
                         let text = text.paint(
                             &mut self.fonts,
                             origin,
-                            width.max(0.0),
+                            width,
                             list,
                         );
                         ink = union(ink, text);
@@ -548,6 +551,7 @@ impl Ui {
                             self.widgets.get_mut(key).expect(
                                 "a live custom node has its widget",
                             );
+                        sized = true;
                         widget.paint(
                             &mut PaintCx {
                                 size,
@@ -557,7 +561,10 @@ impl Ui {
                         );
                     }
                     Kind::Div | Kind::Marker => {}
-                    Kind::Surface => draws = true,
+                    Kind::Surface => {
+                        draws = true;
+                        sized = true;
+                    }
                 }
                 draws |= !list.is_empty();
             }
@@ -573,6 +580,7 @@ impl Ui {
             let place = &mut self.places[slot];
             place.ink = ink;
             place.draws = draws;
+            place.sized = sized;
             place.recorded = self.pass;
             let (area, shows) = (place.own_drawn(), place.shows());
             self.draws_in(id, area);
@@ -917,4 +925,14 @@ impl Ui {
             false => (0, false),
         }
     }
+}
+
+/// Where the content of a box is in it, and how wide.
+fn content_box(layout: &Layout) -> (Point, f64) {
+    let (border, padding) = (&layout.border, &layout.padding);
+    let left = f64::from(border.left + padding.left);
+    let top = f64::from(border.top + padding.top);
+    let right = f64::from(border.right + padding.right);
+    let width = f64::from(layout.size.width) - left - right;
+    (Point::new(left, top), width.max(0.0))
 }

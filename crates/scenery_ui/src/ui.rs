@@ -1091,6 +1091,41 @@ mod tests {
         ui.children(id).collect()
     }
 
+    /// Lines of text aren't whole pixels tall, so boxes around them come
+    /// to be a pixel taller or shorter as they move.
+    #[test]
+    fn moved_text_is_not_drawn_again() {
+        let (mut ui, root) = new_ui();
+        let red = peniko::Color::from_rgb8(255, 0, 0);
+        let spacer = ui.mount(root, div().height(px(1.0))).unwrap();
+        let rows = (0..20).map(|n| div().child(format!("row {n}")));
+        ui.mount(root, div().children(rows)).unwrap();
+        let filled = ui
+            .mount(root, div().background(red).child("filled"))
+            .unwrap();
+        ui.frame(Duration::ZERO);
+        let mut filled_again = 0;
+        for tenth in 11..31 {
+            let height = px(f64::from(tenth) / 10.0);
+            ui.set_style(spacer, |style| style.height(height));
+            let before = ui.places[filled.slot()].rect.size();
+            ui.frame(Duration::ZERO);
+            let drawn: Vec<_> = ui
+                .nodes
+                .iter()
+                .map(|(key, _)| NodeId(key))
+                .filter(|id| *id != spacer)
+                .filter(|id| ui.places[id.slot()].recorded == ui.pass)
+                .collect();
+            let resized =
+                ui.places[filled.slot()].rect.size() != before;
+            filled_again += usize::from(resized);
+            let expected = resized.then_some(filled);
+            assert_eq!(drawn, Vec::from_iter(expected));
+        }
+        assert!(filled_again > 0, "what is filled goes by its size");
+    }
+
     #[test]
     fn mount_builds_children_in_order() {
         let (mut ui, root) = new_ui();
