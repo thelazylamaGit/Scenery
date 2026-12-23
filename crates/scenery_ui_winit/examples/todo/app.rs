@@ -1,37 +1,33 @@
 //! The list's state and nodes, apart from its window so that tests can
 //! use them without one.
 
+use std::sync::Arc;
+
 use scenery_ui::style::Class;
 use scenery_ui::{
     ArcRwSignal, Content, Div, IntoNode, Memo, Role, RwSignal, div,
-    each, show, text,
+    each, show, text, text_input,
 };
 
 mod styles {
     scenery_ui::include_css!("todo.css");
 }
 
-/// What "Add" adds, one after another, until there is text input.
-const IDEAS: [&str; 5] = [
-    "Water the plants",
-    "Reply to the landlord",
-    "Book the train",
-    "Return the library books",
-    "Plan Saturday's walk",
-];
-
 #[derive(Clone)]
 struct Todo {
     id: usize,
-    title: &'static str,
+    title: Arc<str>,
     /// Made by a click and kept with the list, so it belongs to no row.
     done: ArcRwSignal<bool>,
 }
 
 impl Todo {
-    fn new(id: usize, title: &'static str, done: bool) -> Self {
-        let done = ArcRwSignal::new(done);
-        Self { id, title, done }
+    fn new(id: usize, title: &str, done: bool) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            done: ArcRwSignal::new(done),
+        }
     }
 }
 
@@ -77,11 +73,18 @@ pub fn todo_app() -> impl IntoNode {
         })
     };
     let next = RwSignal::new(3);
+    // What is typed, until it is added.
+    let draft = RwSignal::new(String::new());
     let add = move || {
+        let typed = draft.get();
+        let title = typed.trim();
+        if title.is_empty() {
+            return;
+        }
         let id = next.get();
         next.set(id + 1);
-        let title = IDEAS[id % IDEAS.len()];
         todos.update(|all| all.push(Todo::new(id, title, false)));
+        draft.set(String::new());
     };
     let tab = move |label: &'static str, to| {
         button(label, styles::TAB)
@@ -109,6 +112,20 @@ pub fn todo_app() -> impl IntoNode {
                         styles::QUIET,
                     )
                     .on_click(move |_| light.update(|on| *on = !*on)),
+                ),
+        )
+        .child(
+            div()
+                .class(styles::BAR)
+                .child(
+                    text_input()
+                        .class(styles::FIELD)
+                        .placeholder("What needs doing?")
+                        .value(move || draft.get())
+                        .on_change(move |_, text| {
+                            draft.set(text.to_owned());
+                        })
+                        .on_submit(move |_, _| add()),
                 )
                 .child(
                     button("Add", styles::PRIMARY)
@@ -172,14 +189,14 @@ fn row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
                 .class(styles::TICK)
                 .focusable(true)
                 .role(Role::CheckBox)
-                .label(title)
+                .label(title.clone())
                 .toggled(move || done.get())
                 .child(div().class(styles::MARK))
                 .on_click(move |_| {
                     done.update(|done| *done = !*done)
                 }),
         )
-        .child(text(title).class(styles::TITLE))
+        .child(text(title.clone()).class(styles::TITLE))
         .child(
             button("Delete", styles::DELETE)
                 .label(format!("Delete {title}"))

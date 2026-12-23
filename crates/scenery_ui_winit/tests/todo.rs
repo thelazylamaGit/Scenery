@@ -30,9 +30,28 @@ impl Todo {
         self.harness.ui()
     }
 
+    fn list(&self) -> NodeId {
+        self.ui().children(self.app).nth(2).unwrap()
+    }
+
+    /// The field new items are typed in.
+    fn field(&self) -> NodeId {
+        let bar = self.ui().children(self.app).nth(1).unwrap();
+        self.ui().children(bar).next().unwrap()
+    }
+
+    /// Types `title` in the field, in place of what is there.
+    fn type_in(&mut self, title: &str) {
+        let field = self.field();
+        self.harness.count_presses(3);
+        self.harness.click(field);
+        self.harness.count_presses(1);
+        self.harness.type_text(title);
+        self.harness.frame();
+    }
+
     fn rows(&self) -> impl Iterator<Item = NodeId> {
-        let list = self.ui().children(self.app).nth(1).unwrap();
-        self.ui().children(list)
+        self.ui().children(self.list())
     }
 
     /// The rows' titles, in order.
@@ -101,11 +120,20 @@ fn items_are_added_deleted_and_cleared() {
     let mut todo = Todo::new();
     todo.click("Delete", 1);
     assert_eq!(todo.titles(), [OPEN, TYPE]);
-    todo.click("Add", 0);
-    todo.click("Add", 0);
     let added = ["Return the library books", "Plan Saturday's walk"];
+    todo.type_in(added[0]);
+    todo.click("Add", 0);
+    todo.type_in(added[1]);
+    todo.harness.key(Key::Named(NamedKey::Enter));
+    todo.harness.frame();
     assert_eq!(todo.titles(), [OPEN, TYPE, added[0], added[1]]);
-    // One added by a click is like any other.
+    // The field is ready for the next, which has to say something.
+    assert_eq!(todo.ui().value(todo.field()).unwrap(), "");
+    todo.type_in("  ");
+    todo.harness.key(Key::Named(NamedKey::Enter));
+    todo.click("Add", 0);
+    assert_eq!(todo.titles().len(), 4);
+    // One added is like any other.
     todo.tick(2);
     todo.click("Clear done", 0);
     assert_eq!(todo.titles(), [TYPE, added[1]]);
@@ -123,23 +151,27 @@ fn buttons_show_a_hand_and_answer_the_keyboard() {
     todo.harness.move_to((5.0, 5.0));
     assert_eq!(todo.ui().cursor(window), Some(CursorIcon::Default));
 
-    // To the second, "Add".
+    // From the field, past "Light", to "Add".
     for _ in 0..2 {
         todo.harness.key(Key::Named(NamedKey::Tab));
     }
+    todo.harness.type_text("Call home");
+    todo.harness.key(Key::Named(NamedKey::Tab));
     todo.harness.key(Key::Named(NamedKey::Enter));
     todo.harness.frame();
-    assert_eq!(todo.titles().len(), 4);
-    assert!(!todo.ui().next_frame().is_some());
+    assert_eq!(todo.titles().last(), Some(&"Call home"));
+    assert!(todo.ui().next_frame().is_none());
 }
 
 #[test]
 fn a_list_longer_than_its_window_scrolls() {
     let mut todo = Todo::new();
     for _ in 0..20 {
-        todo.click("Add", 0);
+        todo.type_in("Another");
+        todo.harness.key(Key::Named(NamedKey::Enter));
     }
-    let list = todo.ui().children(todo.app).nth(1).unwrap();
+    todo.harness.frame();
+    let list = todo.list();
     let offset = |todo: &Todo| todo.ui().scroll_offset(list).unwrap();
     let last = todo.rows().last().unwrap();
     let port = todo.harness.rect(list);

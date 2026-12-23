@@ -48,6 +48,20 @@
   font-size: 24px;
 }
 
+.field {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.field:focus-visible {
+  border-color: var(--primary);
+}
+
 .count {
   flex: 1;
   color: var(--muted);
@@ -119,6 +133,8 @@
 }
 
 .button.primary {
+  height: 36px;
+  padding: 0 16px;
   background: var(--primary);
   color: var(--primary-foreground);
 }
