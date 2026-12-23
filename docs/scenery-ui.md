@@ -2625,7 +2625,8 @@ knows whether it is found under the pointer without asking its ancestors.
 - **`cursor`** takes every keyword of CSS's, through the `cursor-icon` crate
   winit uses, but no images. `auto` is the I-beam in a field and over text
   that can be selected, and the arrow elsewhere, also in the room a text
-  node's box has beside its lines.
+  node's box has beside its lines. Selecting makes no difference, as in
+  Chrome and Firefox (Safari keeps the I-beam until the release).
 - **The host asks** `Ui::cursor(window)` after input and frames, rather than
   being told: a pure function of what is hovered needs no state to keep in
   step. The player does so once it uses `scenery_ui` (step 5).

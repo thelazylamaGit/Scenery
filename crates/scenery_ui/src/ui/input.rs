@@ -262,7 +262,7 @@ impl Ui {
     /// What `window`'s pointer should look like, from the
     /// [`cursor`](crate::style::Styled::cursor) of the node under it, or
     /// the one that [captured](EventCx::capture_pointer) it: `None` for
-    /// nothing. Ask after each [`input`](Self::input) and
+    /// nothing. Selecting text doesn't change it. Ask after each [`input`](Self::input) and
     /// [`frame`](Self::frame), and tell the window when it changes.
     ///
     /// # Panics
@@ -281,8 +281,16 @@ impl Ui {
             })
             .find_map(|p| {
                 Some((p.captured.or(p.hover)?, key_of(&p.info)))
-            })
-            .filter(|&(id, _)| self.contains(id));
+            });
+        // Selecting captures the pointer, but CSS goes by what it is over.
+        #[cfg(feature = "text-input")]
+        let over = match over {
+            Some((_, key)) if self.selecting(key) => {
+                self.under(key).map(|id| (id, key))
+            }
+            over => over,
+        };
+        let over = over.filter(|&(id, _)| self.contains(id));
         let cursor = over.map_or(Cursor::Auto, |(id, _)| {
             self.inherited[id.slot()].presence.cursor
         });

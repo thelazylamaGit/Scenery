@@ -79,10 +79,14 @@ impl Ui {
         }
     }
 
+    /// Whether pointer `key` is selecting text.
+    pub(super) fn selecting(&self, key: PointerKey) -> bool {
+        self.typing.drag.as_ref().is_some_and(|it| it.key == key)
+    }
+
     /// Whether pointer `key`, in `id`, is over text it can select, as
     /// CSS's `cursor: auto` asks: anywhere in a field, but only the lines
-    /// of a text node, whose box can be bigger. A drag that selects keeps
-    /// to its text wherever it goes.
+    /// of a text node, whose box can be bigger.
     pub(super) fn over_text(
         &mut self,
         key: PointerKey,
@@ -96,9 +100,6 @@ impl Ui {
         else {
             return true;
         };
-        if self.typing.drag.as_ref().is_some_and(|it| it.key == key) {
-            return true;
-        }
         let content =
             super::frame::content_box(self.layout.get(id.slot()));
         let origin = self.window_rect(id).origin().to_vec2();
@@ -504,15 +505,40 @@ mod tests {
         // As far along, the first line has letters.
         assert!(over(30.0, top) && !over(30.0, bottom));
         assert!(!over(200.0, top));
-        // Pressed there it still selects, and keeps the I-beam.
-        h.press();
-        h.move_to((rect.x0 + 250.0, top));
-        assert_eq!(h.ui_mut().cursor(window), Some(CursorIcon::Text));
-        h.release();
-        assert_eq!(
-            h.ui_mut().cursor(window),
-            Some(CursorIcon::Default)
+    }
+
+    /// As in CSS, a press or a drag that selects makes no difference.
+    #[test]
+    fn selecting_leaves_the_cursor_to_what_is_under_it() {
+        let mut h = Harness::new();
+        let id = h.mount(text("words").width(px(300.0)));
+        let hand = h.mount(
+            div()
+                .width(px(50.0))
+                .height(px(20.0))
+                .cursor(CursorIcon::Pointer),
         );
+        h.frame();
+        let (rect, hand) = (h.rect(id), h.rect(hand).center());
+        let window = h.window();
+        // Beside the text, whether pressed there or on it.
+        let beside = right(rect);
+        for from in [beside, left(rect)] {
+            h.move_to(from);
+            h.press();
+            for (to, icon) in [
+                (beside, CursorIcon::Default),
+                (left(rect), CursorIcon::Text),
+                (Point::new(400.0, 300.0), CursorIcon::Default),
+                // Below the middle of the word.
+                (hand, CursorIcon::Pointer),
+            ] {
+                h.move_to(to);
+                assert_eq!(h.ui_mut().cursor(window), Some(icon));
+            }
+            assert!(copied(&mut h).is_some(), "it does select");
+            h.release();
+        }
     }
 
     #[test]
