@@ -1412,10 +1412,11 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
 - [ ] C. **Virtualized lists:** `each` over more rows than are made, only
   those near the view being nodes. After A. Before D (decided 2026-12-24),
   as the inspector's tree is the first list that needs it: an
-  application's tree is thousands of nodes. Tried first on the to-do
-  example, with a way to fill it with thousands of items, so scrolling,
-  ticking, deleting and filtering a long list are measured where they're
-  used. Trees and tables follow later.
+  application's tree is thousands of nodes. Shown by an example of its
+  own beside the to-do list, which stays a small, plain app: a list of
+  many thousands of rows of differing heights to scroll, change and
+  filter, with headless tests and callgrind cases on the same rows.
+  Trees and tables follow later.
 - [ ] D. **[Developer tools](#developer-tools)** (`devtools`): after C,
   in the parts [below](#the-first-version-and-its-order). The earlier it
   comes, the more it helps with the rest. `zgui-devtools` is 4,800 lines.
