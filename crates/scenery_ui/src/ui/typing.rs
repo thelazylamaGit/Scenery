@@ -581,10 +581,10 @@ impl Ui {
     /// When the caret next blinks, or a drag next scrolls.
     pub(super) fn next_typing(&self) -> Option<Duration> {
         if self.typing.drag.as_ref().is_some_and(TextDrag::scrolls) {
-            return Some(self.now);
+            return Some(self.clock.now());
         }
         let since = self.typing.caret.as_ref()?.since?;
-        let blinked = blinked(since, self.now);
+        let blinked = blinked(since, self.clock.now());
         (blinked < BLINKS).then(|| since + BLINK * (blinked + 1))
     }
 

@@ -126,9 +126,9 @@ impl Ui {
     ///
     /// A frame with no changes does nothing but check.
     pub fn frame(&mut self, now: Duration) {
-        self.now = self.now.max(now);
+        self.clock.advance(now);
         if !self.motions.is_idle() {
-            self.animate(self.now);
+            self.animate();
         }
         let mut work = std::mem::take(&mut self.work);
         for window in &mut self.windows {
@@ -136,7 +136,7 @@ impl Ui {
             window.pending.clear();
         }
         #[cfg(feature = "text-input")]
-        self.type_on(self.now);
+        self.type_on(self.clock.now());
         if self.fonts.revision() != self.font_revision {
             self.font_revision = self.fonts.revision();
             self.mark_texts();
@@ -184,13 +184,13 @@ impl Ui {
     /// text field's caret next blinks.
     #[must_use]
     pub fn next_frame(&self) -> Option<Duration> {
-        if self.has_work() || !self.motions.is_idle() {
-            return Some(self.now);
+        if self.has_work() {
+            return Some(self.clock.now());
         }
+        let moves = self.next_motion();
         #[cfg(feature = "text-input")]
-        return self.next_typing();
-        #[cfg(not(feature = "text-input"))]
-        None
+        let moves = moves.into_iter().chain(self.next_typing()).min();
+        moves
     }
 
     /// Whether the next frame has changes to bring up to date.

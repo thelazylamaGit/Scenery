@@ -901,7 +901,7 @@ impl Ui {
             if glide {
                 // Taking over from a glide, from where it was at the last
                 // frame, without a frame's pause.
-                let now = self.now;
+                let now = self.clock.motion();
                 let sampled = self.motions.sample(id, what, now);
                 let (value, speed) = sampled.unwrap_or((shown, 0.0));
                 let start = sampled.map(|_| now);

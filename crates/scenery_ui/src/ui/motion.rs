@@ -332,9 +332,18 @@ impl Motions {
 }
 
 impl Ui {
-    /// Moves every running track to `now`, writing what it moves, and
-    /// lets go of those that end.
-    pub(super) fn animate(&mut self, now: Duration) {
+    /// When what moves next needs a frame; `None` if nothing does.
+    pub(super) fn next_motion(&self) -> Option<Duration> {
+        if self.motions.is_idle() {
+            return None;
+        }
+        self.clock.due(self.clock.motion())
+    }
+
+    /// Moves every running track to the frame's time, writing what it
+    /// moves, and lets go of those that end.
+    pub(super) fn animate(&mut self) {
+        let now = self.clock.motion();
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &mut self.motions.running[i];

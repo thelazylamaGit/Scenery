@@ -172,7 +172,7 @@ impl Ui {
             return;
         };
         let scrolls = self.dragged_past(key, node) != Vec2::ZERO;
-        let now = self.now;
+        let now = self.clock.now();
         let Some(drag) = &mut self.typing.drag else {
             return;
         };

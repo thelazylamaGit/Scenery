@@ -3,7 +3,6 @@
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
 
 use kurbo::{Rect, Size};
 #[cfg(feature = "reactive")]
@@ -34,6 +33,7 @@ use crate::widget::Widget;
 
 mod access;
 mod cascade;
+mod clock;
 mod focus;
 mod frame;
 mod hit;
@@ -129,8 +129,8 @@ pub struct Ui {
     scratch: Vec<NodeId>,
     /// Reused by each frame's passes.
     work: frame::Work,
-    /// The time the last frame was for.
-    now: Duration,
+    /// The time the last frame was for, and what moves is at.
+    clock: clock::Clock,
     /// What moves on its own.
     motions: motion::Motions,
     /// Whether letting go of a touchpad's gesture coasts on.
@@ -256,7 +256,7 @@ impl Ui {
             pass: 0,
             scratch: Vec::new(),
             work: frame::Work::default(),
-            now: Duration::ZERO,
+            clock: clock::Clock::default(),
             motions: motion::Motions::default(),
             coasts: true,
             overscrolls: false,
@@ -1110,6 +1110,7 @@ impl fmt::Debug for Ui {
 mod tests {
     use std::collections::HashMap;
     use std::rc::Rc;
+    use std::time::Duration;
 
     use scenery_text::FIRA_SANS;
 

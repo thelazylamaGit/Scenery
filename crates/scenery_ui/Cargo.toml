@@ -20,6 +20,9 @@ system-fonts = ["scenery_text/system-fonts"]
 # For development: programs can read their CSS files again as they change,
 # with `Ui::hot_reload`. They then hold the parser and the files' paths.
 hot-reload = ["dep:notify", "scenery_ui_style/hot-reload"]
+# For development: looking into a `Ui` as it runs. What moves and where it
+# is, what each frame cost, and its motions slowed or held.
+devtools = []
 
 [dependencies]
 # Only its words for what nodes are: the adapters that speak to a platform
@@ -57,6 +60,10 @@ accesskit_consumer = "0.39"
 # The styling example draws to an image.
 png = "0.18"
 scenery_render_vello_cpu = { workspace = true }
+
+[[test]]
+name = "motion"
+required-features = ["devtools"]
 
 [lints]
 workspace = true
