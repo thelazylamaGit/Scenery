@@ -129,7 +129,9 @@
   border-radius: 7px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--quick), color var(--quick),
+  transition:
+    background var(--quick),
+    color var(--quick),
     opacity var(--quick);
 }
 
@@ -172,7 +174,9 @@
   border: 1px solid var(--muted);
   border-radius: 10px;
   cursor: pointer;
-  transition: background var(--quick), border-color var(--quick);
+  transition:
+    background var(--quick),
+    border-color var(--quick);
 }
 
 .row.done .tick {
