@@ -922,10 +922,22 @@ framework depends on it.
    node's recording and how often it was recorded again; a timeline of
    frames and their passes, so a frame that cost too much is found and
    asked why.
-6. **Later:** the accessibility tree as AccessKit gives it; the reactive
+6. **Animations** (500–800), as Chrome's Animations panel has them:
+   - every running track listed: its node, property, kind (transition,
+     spring, glide, scroll), and its timing drawn as a bar, with
+     animations started together grouped;
+   - the animation clock slowed (100%, 25%, 10%) or paused, for the
+     whole window;
+   - a group scrubbed and replayed, which tracks worked out from their
+     start time allow; a transition's start and end values are kept
+     while the panel is open, so one that has ended can be replayed;
+   - a transition's duration, delay and easing changed live, its
+     curve shown.
+   Needs 7a, and grows with E: springs, keyframes, leaving and layout
+   animations each show here.
+7. **Later:** the accessibility tree as AccessKit gives it; the reactive
    graph (signals, memos and what they drive), as zgui shows it;
-   memory; running tracks and transitions; inspecting from outside the
-   process over the same messages.
+   memory; inspecting from outside the process over the same messages.
 
 ### Ownership and borrowing
 
@@ -1288,7 +1300,14 @@ is measured (below) before the next.
     type from the property table; reversing when interrupted, as CSS
     says; delays; on the tracks, along the cheapest path. Reduced motion
     read from the system. The editor's widgets transition colours,
-    opacity and a width.
+    opacity and a width. Built so what follows needs no rework:
+    - a track's value is read where the frame uses it: opacity when the
+      frame is put together, as a group around the node's recording,
+      never baked into it, so a layer can later take it over as a
+      texture's opacity, and 7c's transforms the same way;
+    - every UI motion is sampled on one animation clock, kept by `Ui`
+      apart from the frame's time, so the developer tools can slow it,
+      pause it and replay what ran.
   - [ ] 7b. **Appearing and leaving in CSS** (300–500): `@starting-style`,
     `allow-discrete` for `display`, and `overlay`. Before the top layer,
     as a closing animation decides when a popover leaves it.
