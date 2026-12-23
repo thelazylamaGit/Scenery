@@ -38,6 +38,8 @@ mod focus;
 mod frame;
 mod hit;
 mod input;
+#[cfg(feature = "devtools")]
+pub(crate) mod inspect;
 mod motion;
 #[cfg(feature = "hot-reload")]
 mod reload;
@@ -133,6 +135,9 @@ pub struct Ui {
     clock: clock::Clock,
     /// What moves on its own.
     motions: motion::Motions,
+    /// What the last frame did.
+    #[cfg(feature = "devtools")]
+    cost: inspect::FrameCost,
     /// Whether letting go of a touchpad's gesture coasts on.
     coasts: bool,
     /// Whether a touchpad's gesture pulls past the ends.
@@ -258,6 +263,8 @@ impl Ui {
             work: frame::Work::default(),
             clock: clock::Clock::default(),
             motions: motion::Motions::default(),
+            #[cfg(feature = "devtools")]
+            cost: inspect::FrameCost::default(),
             coasts: true,
             overscrolls: false,
             wheel_glides: true,

@@ -13,6 +13,8 @@ use motiongfx_interp::spring::{
 };
 
 use super::Ui;
+#[cfg(feature = "devtools")]
+use super::inspect::Motion;
 use crate::node::NodeId;
 
 /// How long a glide takes: long enough for the eye to follow, short
@@ -50,9 +52,10 @@ const BACK: f64 = 0.25;
 /// Slower than this, in logical pixels a second, an edge is still.
 const STILL: f64 = 4.0;
 
-/// What a track moves.
+/// What of a node a motion moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum What {
+#[non_exhaustive]
+pub enum Moves {
     /// How far what is in a node is scrolled, across.
     ScrollX,
     /// How far what is in a node is scrolled, down.
@@ -63,7 +66,20 @@ pub(super) enum What {
     StretchY,
 }
 
-impl What {
+/// How a motion moves what it does.
+#[cfg(feature = "devtools")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MotionKind {
+    /// To an end over a time, as a wheel's notch scrolls.
+    Glide,
+    /// Slowing to a stop, as a flick let go does.
+    Decay,
+    /// As a spring to rest, as an edge pulled past its end does.
+    Spring,
+}
+
+impl Moves {
     /// The scroll offset's axis that moves, along `x` or not.
     pub(super) const fn scroll(x: bool) -> Self {
         if x { Self::ScrollX } else { Self::ScrollY }
@@ -199,6 +215,15 @@ impl Segment {
         }
     }
 
+    #[cfg(feature = "devtools")]
+    fn kind(self) -> MotionKind {
+        match self {
+            Self::Glide { .. } => MotionKind::Glide,
+            Self::Decay { .. } => MotionKind::Decay,
+            Self::Spring { .. } => MotionKind::Spring,
+        }
+    }
+
     /// Whether it glides to where it ends.
     pub(super) const fn is_glide(self) -> bool {
         matches!(self, Self::Glide { .. })
@@ -253,7 +278,7 @@ impl Segment {
 #[derive(Clone, Copy, Debug)]
 struct Track {
     node: NodeId,
-    what: What,
+    what: Moves,
     segment: Segment,
     /// When it started; `None` until the first frame that shows it.
     start: Option<Duration>,
@@ -272,7 +297,7 @@ impl Motions {
     }
 
     /// The track moving `what` of `node`, if one runs.
-    fn find(&self, node: NodeId, what: What) -> Option<usize> {
+    fn find(&self, node: NodeId, what: Moves) -> Option<usize> {
         self.running
             .iter()
             .position(|t| t.node == node && t.what == what)
@@ -282,7 +307,7 @@ impl Motions {
     pub(super) fn segment(
         &self,
         node: NodeId,
-        what: What,
+        what: Moves,
     ) -> Option<Segment> {
         self.find(node, what).map(|i| self.running[i].segment)
     }
@@ -291,7 +316,7 @@ impl Motions {
     pub(super) fn sample(
         &self,
         node: NodeId,
-        what: What,
+        what: Moves,
         now: Duration,
     ) -> Option<(f64, f64)> {
         let track = &self.running[self.find(node, what)?];
@@ -307,7 +332,7 @@ impl Motions {
     pub(super) fn start(
         &mut self,
         node: NodeId,
-        what: What,
+        what: Moves,
         segment: Segment,
         start: Option<Duration>,
     ) {
@@ -323,8 +348,37 @@ impl Motions {
         }
     }
 
+    /// Every track, as it is at `now`.
+    #[cfg(feature = "devtools")]
+    pub(super) fn running(
+        &self,
+        now: Duration,
+    ) -> impl Iterator<Item = Motion> + '_ {
+        self.running.iter().map(move |track| {
+            let Track {
+                node,
+                what,
+                segment,
+                start,
+            } = *track;
+            let length = Duration::from_secs_f64(segment.seconds());
+            let time = start
+                .map_or(Duration::ZERO, |s| now.saturating_sub(s));
+            Motion {
+                node,
+                moves: what,
+                kind: segment.kind(),
+                start,
+                end: start.map(|start| start + length),
+                from: segment.at(0.0).0,
+                to: segment.end(),
+                value: segment.at(time.as_secs_f64()).0,
+            }
+        })
+    }
+
     /// Stops `what` of `node` where it is, if it moves.
-    pub(super) fn stop(&mut self, node: NodeId, what: What) {
+    pub(super) fn stop(&mut self, node: NodeId, what: Moves) {
         if let Some(i) = self.find(node, what) {
             self.running.swap_remove(i);
         }
@@ -351,19 +405,19 @@ impl Ui {
             let time = now.saturating_sub(start).as_secs_f64();
             let ended = time >= track.segment.seconds();
             if ended
-                && let (What::ScrollX | What::ScrollY, Some(thrown)) =
+                && let (Moves::ScrollX | Moves::ScrollY, Some(thrown)) =
                     (track.what, track.segment.throws())
             {
                 // The edge goes on from when the coast met the end, later
                 // in this walk.
-                let x = track.what == What::ScrollX;
+                let x = track.what == Moves::ScrollX;
                 let at = start
                     + Duration::from_secs_f64(
                         track.segment.seconds(),
                     );
                 let edge = Track {
                     node: track.node,
-                    what: What::stretch(x),
+                    what: Moves::stretch(x),
                     segment: thrown,
                     start: Some(at),
                 };
@@ -391,12 +445,12 @@ impl Ui {
     }
 
     /// Sets `what` of `node` to `value`.
-    fn write(&mut self, node: NodeId, what: What, value: f64) {
+    fn write(&mut self, node: NodeId, what: Moves, value: f64) {
         let (x, scroll) = match what {
-            What::ScrollX => (true, true),
-            What::ScrollY => (false, true),
-            What::StretchX => (true, false),
-            What::StretchY => (false, false),
+            Moves::ScrollX => (true, true),
+            Moves::ScrollY => (false, true),
+            Moves::StretchX => (true, false),
+            Moves::StretchY => (false, false),
         };
         let mut to = if scroll {
             self.scroll_offset(node).unwrap_or_default()

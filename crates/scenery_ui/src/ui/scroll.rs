@@ -8,7 +8,7 @@ use kurbo::{Rect, Vec2};
 use ui_events::ScrollDelta;
 
 use super::Ui;
-use super::motion::{Segment, What};
+use super::motion::{Moves, Segment};
 use crate::event::ScrollPhase;
 use crate::flags::Flags;
 use crate::node::NodeId;
@@ -250,7 +250,7 @@ impl Ui {
             return false;
         }
         for x in [true, false] {
-            self.motions.stop(id, What::scroll(x));
+            self.motions.stop(id, Moves::scroll(x));
         }
         self.set_scroll(id, to);
         true
@@ -461,7 +461,7 @@ impl Ui {
                     at_node = self.parent(id);
                     if self.stretch(id) != Vec2::ZERO {
                         for x in [true, false] {
-                            self.motions.stop(id, What::stretch(x));
+                            self.motions.stop(id, Moves::stretch(x));
                         }
                         self.input.gesture.latched.get_or_insert(id);
                     }
@@ -576,7 +576,7 @@ impl Ui {
                 (true, stretch.x, speed.x),
                 (false, stretch.y, speed.y),
             ] {
-                let what = What::stretch(x);
+                let what = Moves::stretch(x);
                 if self.motions.segment(node, what).is_none()
                     && let Some(segment) =
                         Segment::let_go(value, speed)
@@ -647,7 +647,7 @@ impl Ui {
             if past && let Some(segment) = Segment::thrown(speed) {
                 self.motions.start(
                     id,
-                    What::stretch(x),
+                    Moves::stretch(x),
                     segment,
                     None,
                 );
@@ -698,7 +698,7 @@ impl Ui {
             let fingers = offset + stretch * STIFFNESS + by;
             let end = fingers.clamp(0.0, range);
             let shown = (fingers - end) / STIFFNESS;
-            for what in [What::scroll(x), What::stretch(x)] {
+            for what in [Moves::scroll(x), Moves::stretch(x)] {
                 self.motions.stop(id, what);
             }
             if x {
@@ -811,9 +811,9 @@ impl Ui {
                 // A spring is the edge's, thrown from the end it is at.
                 let what =
                     if matches!(segment, Segment::Spring { .. }) {
-                        What::stretch(x)
+                        Moves::stretch(x)
                     } else {
-                        What::scroll(x)
+                        Moves::scroll(x)
                     };
                 self.motions.start(id, what, segment, None);
             }
@@ -827,7 +827,7 @@ impl Ui {
         while let Some(id) = at {
             at = self.parent(id);
             for x in [true, false] {
-                let what = What::scroll(x);
+                let what = Moves::scroll(x);
                 if self
                     .motions
                     .segment(id, what)
@@ -881,7 +881,7 @@ impl Ui {
             if !moves {
                 continue;
             }
-            let what = What::scroll(x);
+            let what = Moves::scroll(x);
             let (shown, by, range) = if x {
                 (offset.x, by.x, range.x)
             } else {

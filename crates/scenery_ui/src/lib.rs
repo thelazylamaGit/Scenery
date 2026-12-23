@@ -57,6 +57,17 @@
 mod access;
 pub mod arena;
 mod css;
+/// Looking into a [`Ui`] as it runs, for tests and developer tools.
+///
+/// [`Ui::motions`] lists what is moving, [`Ui::frame_cost`] says what the
+/// last frame did, and [`Ui::set_motion_rate`] slows the UI's motions
+/// down or holds them.
+#[cfg(feature = "devtools")]
+pub mod devtools {
+    pub use crate::ui::inspect::{
+        FrameCost, Motion, MotionKind, Moves,
+    };
+}
 #[cfg(feature = "text-input")]
 mod edit;
 mod element;

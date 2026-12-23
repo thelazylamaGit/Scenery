@@ -141,6 +141,7 @@ impl LayoutState {
         roots: &[(NodeId, Size)],
         moved: &mut Vec<NodeId>,
         overflowed: &mut Vec<NodeId>,
+        #[cfg(feature = "devtools")] laid_out: &mut Vec<NodeId>,
     ) {
         self.pass = self.pass.wrapping_add(1).max(1);
         let Inputs {
@@ -164,6 +165,8 @@ impl LayoutState {
             fonts,
             moved,
             overflowed,
+            #[cfg(feature = "devtools")]
+            laid_out,
             generation: self.pass,
             speculation: 0,
         };
@@ -387,6 +390,9 @@ struct Tree<'a> {
     fonts: &'a mut FontSystem,
     moved: &'a mut Vec<NodeId>,
     overflowed: &'a mut Vec<NodeId>,
+    /// Every node given a layout.
+    #[cfg(feature = "devtools")]
+    laid_out: &'a mut Vec<NodeId>,
     generation: u32,
     speculation: u32,
 }
@@ -642,6 +648,12 @@ impl LayoutTree for Tree<'_> {
         let overflowed = entry.layout.scrollable_overflow_rect
             != layout.scrollable_overflow_rect;
         entry.layout = *layout;
+        // The roots are placed in every pass, with something to do or
+        // not.
+        #[cfg(feature = "devtools")]
+        if changed || overflowed || self.node(node).parent.is_some() {
+            self.laid_out.push(node_id(node));
+        }
         if changed {
             self.moved.push(node_id(node));
         } else if overflowed {

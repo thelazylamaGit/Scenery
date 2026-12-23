@@ -127,6 +127,8 @@ impl Ui {
     /// A frame with no changes does nothing but check.
     pub fn frame(&mut self, now: Duration) {
         self.clock.advance(now);
+        #[cfg(feature = "devtools")]
+        self.cost.clear();
         if !self.motions.is_idle() {
             self.animate();
         }
@@ -172,6 +174,8 @@ impl Ui {
         #[cfg(feature = "text-input")]
         self.typing.fields.recycle();
         self.work = work;
+        #[cfg(feature = "devtools")]
+        self.cost.finish();
     }
 
     /// When the next [`frame`](Self::frame) is wanted, on the clock its
@@ -293,6 +297,8 @@ impl Ui {
             &work.roots,
             &mut work.moved,
             &mut work.overflowed,
+            #[cfg(feature = "devtools")]
+            &mut self.cost.laid_out,
         );
         #[cfg(feature = "text-input")]
         self.settle_fields();
@@ -543,6 +549,8 @@ impl Ui {
             if place.recorded == self.pass {
                 continue;
             }
+            #[cfg(feature = "devtools")]
+            self.cost.recorded.push(id);
             let space = place.space;
             if whole && place.shows() {
                 self.damage_in(space, place.area());

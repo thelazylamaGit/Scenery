@@ -55,6 +55,10 @@ impl Ui {
             let whole = flags.contains(Flags::STYLE)
                 || passed.intersects(self.uses[slot])
                 || (passed != Uses::NONE && only.is_some());
+            #[cfg(feature = "devtools")]
+            if whole || only.is_some() || passed != Uses::NONE {
+                self.cost.restyled.push(id);
+            }
             if whole || only.is_some() {
                 let only = if whole { None } else { only };
                 let (changed, more) =
