@@ -836,6 +836,51 @@ rows fell. Reading `transition` itself had added about 2% to a colour set
 more (190,021 to 204,948), about 30 instructions a node; resizing the
 window 1.0% more, and building the tree 0.7%.
 
+#### Mounting and unmounting
+
+Planned 2026-12-24 after Svelte's `transition:`, `in:` and `out:`; none of
+it is built. Every name here is a placeholder, to be settled when it is.
+
+Not by `@starting-style`, which is another thing. That runs whenever a node
+had no style before: for everything when an application opens, and for all
+in a panel when the panel appears. It is in the ordinary cascade, so a more
+specific rule, or a value set in Rust, silently cancels it. Not by a
+pseudo-class for leaving either: CSS has none, and it would lose to
+specificity the same way. View transitions animate a picture of the whole
+window and can't be turned round, so they are for changes of page.
+
+- **When** is `show`'s condition and `each`'s list, as `{#if}` and
+  `{#each}` are. An animation set on a node belongs to the nearest one
+  around it, and plays when that adds or removes the node: not when the
+  application opens, nor with something further out.
+- **Leaving:** the node stays until its animation ends, then goes as today.
+  Until then its signals wait, and it takes no clicks or focus and isn't
+  told to assistive technology; `each` doesn't count it. With no animation,
+  or one of no duration, it goes in the same frame.
+- **Coming back** meanwhile keeps the node, with its state. The animation
+  turns round where it is and takes as long as it had run; what its signals
+  missed is caught up with.
+- **What it looks like** is given by what differs while it is away: a
+  style, or a CSS class, blended with what the node shows. For what two
+  ends can't say, a function of how far it is, from 0 to 1, run each frame.
+  Either is put over the cascade, so nothing in it cancels it. The other
+  end is the node's own style at that moment, so a hover or a change of
+  theme meanwhile is followed, and nothing is left behind at the end.
+- **Built in:** a fade and a slide first, the slide measuring the node as
+  `auto` heights don't blend. Flying and scaling need transforms (7c);
+  Svelte's `crossfade`, which moves one node to another's place, needs
+  7h's measuring too; a blur needs `filter`.
+- **Events,** as Svelte's `introstart`, `introend`, `outrostart` and
+  `outroend`: a handler told which way it goes and whether it starts or
+  ends. Turned round, the first way never ends and the other starts. One of
+  no duration still tells both, so what waits for an end isn't left
+  waiting.
+- **Durations** can be variables, so that a stylesheet's rule for reduced
+  motion reaches them.
+
+A Svelte-like language over this would compile its `transition:` to the
+same calls.
+
 ### The top layer
 
 Agreed 2026-12-20, replacing the overlay root: popovers, dialogs and
@@ -1451,9 +1496,12 @@ is measured (below) before the next.
       so a test or an agent can check motion without a window.
   - [x] **Painted pseudo-elements** after 7a. Overlay scrollbars use
     [the shared CSS and motion machinery](#painted-pseudo-elements).
-  - [ ] 7b. **Appearing and leaving in CSS** (300–500): `@starting-style`,
-    `allow-discrete` for `display`, and `overlay`. Before the top layer,
-    as a closing animation decides when a popover leaves it.
+  - [ ] 7b. **Appearing and leaving in CSS** (300–500): `@starting-style`
+    and `allow-discrete` for `display`, as the specification has them, for
+    nodes that stay in the tree. They know nothing of `show` and `each`,
+    whose animations are [their own](#mounting-and-unmounting). Before the
+    top layer, as a closing animation decides when a popover leaves it;
+    `overlay` comes with that layer (step 8), which it needs to be tried.
 - [ ] 8. **The top layer** (800–1,200): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
   dismissal, focus given back and kept in; the overlay root goes.
@@ -2337,11 +2385,11 @@ order, as each needs the one before:
   `will-change`, and `transform` and `opacity` motion moving or fading a
   texture rather than painting again, on both backends. After 7c, which
   gives them what to move.
-- [ ] 7g. **Leaving the tree** (400–600), as Framer Motion's
-  `AnimatePresence` and Svelte's `out:` do. CSS animates only to
-  `display: none`, never a node removed. A node `show` or `each` removes
-  stays, inert, until its exit animation ends; the to-do list's deleted
-  rows animate out.
+- [ ] 7g. **[Mounting and unmounting](#mounting-and-unmounting)**
+  (600–900), as Svelte's transitions do: what `show` and `each` add and
+  remove animates in and out. Fades need only 7b's groundwork, so it can
+  come right after that; moving and scaling need 7c. The to-do list's
+  deleted rows animate out.
 - [ ] 7h. **Layout animations** (800–1,200), as Framer Motion's `layout`
   and `layoutId` do, by FLIP:
   - after layout, a marked node's old and new boxes are compared;
