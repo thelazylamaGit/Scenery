@@ -554,6 +554,48 @@ impl Ui {
         }
     }
 
+    /// Where `id`'s bar along `axis` draws, were it wholly there: only
+    /// its thumb, unless something behind that has a colour.
+    fn bar_area(&self, id: NodeId, axis: Axis) -> Option<Rect> {
+        let bar = self.scrollbars(id)[axis as usize]?;
+        let style = self.bars.shown(id, axis)?;
+        let track = self.look(id)?.track;
+        let thumb = bar.drawn_thumb(style).rect();
+        let draws = |color: Color| color.components[3] > 0.0;
+        let behind = bar.arrows > 0.0
+            || draws(style.bar.fill(Color::TRANSPARENT))
+            || draws(style.track.fill(track));
+        Some(if behind {
+            thumb.union(bar.track)
+        } else {
+            thumb
+        })
+    }
+
+    /// Damages where `id`'s bar along `axis` draws now and where it did
+    /// (`before`, unless that is the same), once how it looks changed,
+    /// but not where it is. How far in it went then is `reach`.
+    fn damage_bar_look(
+        &mut self,
+        id: NodeId,
+        axis: Axis,
+        before: Option<Rect>,
+        reach: Option<f64>,
+    ) {
+        let now = self.bars.shown(id, axis).map(|s| s.reach());
+        if reach != now {
+            // The other bar makes room for this one.
+            return self.damage_bar_change(id, axis, reach, now);
+        }
+        let Some(after) = self.bar_area(id, axis) else {
+            return self.damage_bar_change(id, axis, reach, now);
+        };
+        let before = before.unwrap_or(after);
+        let space = self.places[id.slot()].space;
+        let port = self.scrollport(id);
+        self.damage_in(space, before.union(after).intersect(port));
+    }
+
     fn damage_strips(
         &mut self,
         id: NodeId,

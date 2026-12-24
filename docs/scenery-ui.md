@@ -2012,7 +2012,8 @@ as it is painted, inside its clip and not moved by its scrolling, so
 scrolling records nothing again. A press on a bar is the bar's, not the
 content's: on the thumb it drags it, which draws it 8 px thick (6 thin)
 while held; on the track it pages toward the press, once. What changes a
-bar damages its strips: scrolling damages the whole container already,
+bar damages
+[what it draws](#what-a-changing-bar-draws-again): scrolling damages the whole container already,
 content that reaches further its strips, and a new `scrollbar-color` the
 same. `scrollbar-width: auto | thin | none` and `scrollbar-color: auto |
 <thumb> <track>` are CSS's, the colours inherited; in Rust,
@@ -2153,6 +2154,17 @@ render over 160 frames, including interrupted transitions.
 Highlights such as `::selection` would also need ranges from the text
 engine. Generated content that participates in layout would need boxes.
 Tooltips and popovers remain ordinary nodes in the [top layer](#the-top-layer).
+
+#### What a changing bar draws again
+
+A bar that fades, or whose thumb widens under the pointer, damages its thumb
+alone, before and after (2026-12-24). It damages its whole strip only if
+something behind the thumb has a colour or it has arrows, before or after:
+a background that comes and goes with a hover is drawn whole. Before, it was
+always the strip. Working out where the thumb is costs a fade 1,460
+instructions a frame, and a scroll about as many for each bar it wakes. A scroll still damages all it scrolls, until
+[pixels are moved](#moving-pixels-planned-2026-12-23) or there are
+[layers](#layers-planned-2026-12-23).
 
 #### Scrollbar instruction counts
 

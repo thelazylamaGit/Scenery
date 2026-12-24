@@ -37,9 +37,13 @@ impl Paint {
         fallback: Color,
         opacity: f64,
     ) -> Color {
-        self.background
-            .unwrap_or(fallback)
+        self.fill(fallback)
             .multiply_alpha((opacity * self.opacity) as f32)
+    }
+
+    /// Its colour when nothing fades it.
+    pub(super) fn fill(self, fallback: Color) -> Color {
+        self.background.unwrap_or(fallback)
     }
 }
 
@@ -451,6 +455,11 @@ impl Ui {
     ) {
         let node = key.node;
         let axis = Instance::from(key.instance).axis;
+        // Where it draws, if that can change.
+        let before = match property {
+            P::Opacity | P::Visibility | P::Color => None,
+            _ => self.bar_area(node, axis),
+        };
         let Some(bar) = self.bars.live.get_mut(&(node, axis)) else {
             return;
         };
@@ -459,7 +468,7 @@ impl Ui {
         let value = match sample {
             Sample::Moving(value) | Sample::Finished(value) => value,
         };
-        let before = bar.shown.reach();
+        let reach = bar.shown.reach();
         let mut parts = bar.shown();
         let changed = match (property, value) {
             // A fade only changes one scalar. Avoid rebuilding a box
@@ -500,11 +509,7 @@ impl Ui {
             }
         };
         if changed {
-            let reach = self
-                .bars
-                .shown(node, axis)
-                .map(|shown| shown.reach());
-            self.damage_bar_change(node, axis, Some(before), reach);
+            self.damage_bar_look(node, axis, before, Some(reach));
         }
     }
 
@@ -591,7 +596,7 @@ impl Ui {
             }
             next.shown().read(key, &style);
         }
-        self.replace_bar(id, axis, previous.as_ref(), next);
+        self.replace_bar(id, axis, previous, next);
     }
 
     /// Has `next` show as `id`'s bar along `axis`, where `previous` did.
@@ -599,7 +604,7 @@ impl Ui {
         &mut self,
         id: NodeId,
         axis: Axis,
-        previous: Option<&Animated>,
+        previous: Option<Animated>,
         next: Animated,
     ) {
         let shows = |bar: &Animated| {
@@ -609,15 +614,22 @@ impl Ui {
         let found = |bar: &Animated| {
             (bar.shown.visible, bar.buttons.is_some())
         };
-        let changed = previous.map(shows) != Some(shows(&next));
+        let previous_shows = previous.as_ref().map(shows);
+        let changed = previous_shows != Some(shows(&next));
         self.bars.turned |=
-            previous.map_or((false, false), found) != found(&next);
-        let old = previous.map(|p| p.shown.reach());
-        let new = next.shown.reach();
-        self.bars.live.insert((id, axis), next);
-        if changed {
-            self.damage_bar_change(id, axis, old, Some(new));
+            previous.as_ref().map_or((false, false), found)
+                != found(&next);
+        if !changed {
+            self.bars.live.insert((id, axis), next);
+            return;
         }
+        let reach = previous.as_ref().map(|p| p.shown.reach());
+        let before = previous.and_then(|previous| {
+            self.bars.live.insert((id, axis), previous);
+            self.bar_area(id, axis)
+        });
+        self.bars.live.insert((id, axis), next);
+        self.damage_bar_look(id, axis, before, reach);
     }
 
     /// Has the arrow `key` go to its colour in `next` from the one it had

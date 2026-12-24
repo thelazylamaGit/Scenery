@@ -1380,6 +1380,83 @@ pub(super) mod tests {
         assert!(frames > 20, "it sprang back over {frames} frames");
     }
 
+    mod bar_css {
+        crate::css!(
+            ".backed::scrollbar:hover { background: #ff000080; }"
+        );
+    }
+
+    /// A bar that shows, widens under the pointer and fades away draws
+    /// again no more than its thumb, or all of it while it has a track,
+    /// and as one comes and goes.
+    #[test]
+    fn a_bar_that_changes_draws_again_only_what_it_draws() {
+        let size = Size::new(f64::from(SIZE.0), f64::from(SIZE.1));
+        #[derive(Clone, Copy, PartialEq)]
+        enum Track {
+            None,
+            Always,
+            Hovered,
+        }
+        for track in [Track::None, Track::Always, Track::Hovered] {
+            let mut h = Harness::new();
+            let window = h.window();
+            h.ui_mut().set_viewport(window, size, 1.0);
+            let (list, _) = scrolling_list(&mut h);
+            match track {
+                Track::None => {}
+                Track::Always => {
+                    h.ui_mut().set_style(list, |s| {
+                        s.scrollbar_color(Color::BLACK, Color::BLACK)
+                    });
+                }
+                Track::Hovered => {
+                    let class = bar_css::backed;
+                    h.ui_mut().set_class(list, class, true);
+                }
+            }
+            h.ui_mut().scroll_to(list, Vec2::new(0.0, 20.0));
+            h.frame();
+            let mut renderer = Renderer::new(SIZE.0, SIZE.1);
+            let mut kept = drawn(h.ui(), window, &mut renderer);
+            let port = h.rect(list);
+            let (mut frames, mut whole) = (0, 0);
+            let mut watch = |h: &mut Harness| {
+                while h.ui().next_frame().is_some() {
+                    h.wait(Duration::from_millis(16));
+                    redraw(h.ui(), window, &mut renderer, &mut kept);
+                    let now = drawn(h.ui(), window, &mut renderer);
+                    assert!(
+                        kept.iter()
+                            .zip(&now)
+                            .all(|(&a, &b)| same(a, b)),
+                        "frame {frames}"
+                    );
+                    if let Some(area) = h.ui().damage(window).bounds()
+                    {
+                        let all = area.height() == port.height();
+                        let widest = if all { 12.0 } else { 8.0 };
+                        assert!(area.width() <= widest, "{area:?}");
+                        whole += usize::from(all);
+                        frames += 1;
+                    }
+                }
+            };
+            h.move_to((port.x1 - 5.0, port.y0 + 24.0));
+            watch(&mut h);
+            h.move_to((port.x0 + 2.0, port.y0 + 2.0));
+            watch(&mut h);
+            assert!(frames > 20, "it changed over {frames} frames");
+            match track {
+                Track::None => assert_eq!(whole, 0),
+                Track::Always => assert_eq!(whole, frames),
+                Track::Hovered => {
+                    assert!(whole > 10 && whole < frames, "{whole}");
+                }
+            }
+        }
+    }
+
     /// A list of ten 20 px rows in a 50 px box at (10, 30).
     fn list(h: &mut Harness) -> (NodeId, Vec<NodeId>) {
         let row = |_| div().height(px(20.0)).background(Color::BLACK);
