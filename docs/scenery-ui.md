@@ -535,6 +535,27 @@ Rust is what makes it reloadable. Reloading Rust code itself is a separate,
 development-only tool (Dioxus's `subsecond` hot-patching) and isn't
 planned.
 
+#### Container queries (planned)
+
+`@container (min-width: 400px)` asks how wide the box around a node is, not
+the window, so a panel lays itself out by the room it was given. Not
+scheduled; most useful once panels can be resized.
+
+- **A query answers from layout, which comes after styles.** So a frame
+  that resizes a container styles what is in it again and lays that out
+  again. `container-type: inline-size` keeps this from going round: such a
+  box's width can't depend on what is in it, so one pass from the outside
+  in settles it.
+- **What is there:** `@media`'s conditions and its way of finding the
+  classes a new width restyles, asked of a container rather than a window.
+  **What isn't:** that containment in layout, and going back to styles
+  within a frame.
+- **First:** `container-type`, `container-name` and widths; heights,
+  `cqw` and the like as they are needed.
+- **`@container anchored(..)` is added as soon as these are there,** for
+  [anchors](#anchors-planned). It needs no containment, but the same way
+  back to styles.
+
 #### Why not Stylo
 
 zgui styles with Stylo, Firefox's engine, which gives full CSS: the
@@ -1127,13 +1148,8 @@ sees under the web's names.
 - **Dialogs:** a modal one makes everything behind it inert (no pointer, no
   focus, nothing to a screen reader), keeps Tab inside it and closes on
   Escape. `::backdrop` styles what covers the rest.
-- **Anchors** (CSS anchor positioning): a popover's anchor is the node that
-  opened it, or one named with `anchor-name` and `position-anchor`.
-  `position-area` places it beside the anchor, `position-try-fallbacks`
-  turns it over where it doesn't fit, `anchor-size()` makes a menu as wide
-  as its button, and `position-visibility` hides it once the anchor has
-  scrolled away. `anchor()` inside `calc()` waits until something needs
-  it.
+- **Anchors** place a popover beside the node that opened it, or another:
+  [CSS anchor positioning](#anchors-planned).
 - **Tooltips** are `hint` popovers shown while the pointer or keyboard
   focus is on their anchor (the web's interest invokers, `interestfor`),
   after a delay set in CSS. They show for disabled controls too, as those
@@ -1189,6 +1205,36 @@ What a stylesheet says (nothing here reads it yet):
   .tooltip:popover-open { opacity: 0; }
 }
 ```
+
+#### Anchors (planned)
+
+Step 9 (scope agreed 2026-12-25): all of CSS anchor positioning but its
+container queries.
+
+- **The anchor:** a popover's is the node that opened it. Any other is
+  named with `anchor-name` and `position-anchor` in CSS, or by a `NodeRef`
+  in Rust. `anchor-scope` lets a repeated component use one name in each
+  copy.
+- **Placing:** `position-area` for a side or corner; `anchor()` in insets,
+  alone or in `calc()`, for an exact place, such as an arrow's or that of a
+  highlight sliding between tabs; `anchor-center` in `align-self` and
+  `justify-self`, which centres on the anchor but stays in the window.
+- **Size:** `anchor-size()`, as for a menu as wide as its button.
+- **Where it doesn't fit:** `position-try-fallbacks` with `flip-block`,
+  `flip-inline`, `flip-start` and their combinations, `position-area`
+  values, and `@position-try` rules of a program's own;
+  `position-try-order` for the side with the most room.
+- **When the anchor is scrolled away:** `position-visibility`.
+
+An anchored box is placed from where another ended up, so its anchor has to
+be laid out first. That order is most of the work.
+
+`@container anchored(..)`, which styles by the fallback chosen (to turn a
+tooltip's arrow round, say), comes with
+[container queries](#container-queries-planned). Until then Rust can ask
+which was chosen.
+
+It gets an example app: menus, submenus, tooltips and a tab highlight.
 
 ### Accessibility
 
@@ -2125,7 +2171,9 @@ is measured (below) before the next.
 - [ ] 8. **The top layer** (800–1,200): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
   dismissal, focus given back and kept in; the overlay root goes.
-- [ ] 9. **Anchors** (500–800): `position-area`, fallbacks, `anchor-size()`.
+- [ ] 9. **[Anchors](#anchors-planned)** (1,000–1,400): `position-area`,
+  `anchor()`, `anchor-size()`, `anchor-center`, every fallback with
+  `@position-try`, `position-visibility` and `anchor-scope`.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
   - [ ] 10a. The theme, variants, button, toggle, icon (the editor's
@@ -4119,7 +4167,9 @@ Scrolling, text input, virtualized lists and developer tools were here,
 and are now [alongside the steps](#alongside-the-steps).
 
 1. **Resizable panels:** a splitter widget, capturing the pointer and
-   setting its panes' flex basis; small on the MVP core.
+   setting its panes' flex basis; small on the MVP core. Then [container
+   queries](#container-queries-planned) (500–800), so a panel's content
+   follows its width, and `@container anchored(..)` with them.
 2. **Inspector widgets,** as [components](#reusable-components): checkbox,
    switch, select, tabs, number fields dragged to change, curve editor.
 3. **Context menus,** on the popover.
