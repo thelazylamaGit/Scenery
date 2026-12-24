@@ -66,12 +66,14 @@ mod css;
 /// frames collect what they do, which [`Ui::frame_report`] then says.
 /// Each answer can be written as text, with `{}`.
 ///
+/// [`Ui::set_property`] changes a property where it is set, and
 /// [`Ui::set_motion_rate`] slows the UI's motions down or holds them.
 #[cfg(feature = "devtools")]
 pub mod devtools {
     pub use crate::ui::inspect::{
         BoxModel, FrameReport, Motion, MotionKind, Moves, NodeReport,
-        Pass, PropertyReport, Setting, Source, Tree, TreeNode,
+        Pass, PropertyReport, SetPropertyError, Setting, Source,
+        Tree, TreeNode,
     };
     pub use scenery_ui_style::PseudoElement;
 }

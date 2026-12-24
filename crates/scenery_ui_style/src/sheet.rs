@@ -83,7 +83,7 @@ pub struct Stylesheet {
     #[cfg(feature = "devtools")]
     origin: Origin,
     /// What the file said when it was last read while running.
-    #[cfg(feature = "hot-reload")]
+    #[cfg(feature = "replace")]
     reread: std::sync::RwLock<Option<Reread>>,
 }
 
@@ -109,7 +109,7 @@ pub struct Written {
 }
 
 /// What a [`Stylesheet`]'s file says, read while running.
-#[cfg(feature = "hot-reload")]
+#[cfg(feature = "replace")]
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
 pub struct Reread {
@@ -153,19 +153,19 @@ impl Stylesheet {
             file,
             #[cfg(feature = "devtools")]
             origin,
-            #[cfg(feature = "hot-reload")]
+            #[cfg(feature = "replace")]
             reread: std::sync::RwLock::new(None),
         }
     }
 
     /// What it says now.
-    #[cfg(not(feature = "hot-reload"))]
+    #[cfg(not(feature = "replace"))]
     fn contents(&self) -> Contents {
         self.compiled
     }
 
     /// What it says now.
-    #[cfg(feature = "hot-reload")]
+    #[cfg(feature = "replace")]
     fn contents(&self) -> Contents {
         self.reread
             .read()
@@ -181,11 +181,11 @@ impl Stylesheet {
         &self,
         index: usize,
     ) -> Option<(&'static str, Written)> {
-        #[cfg(feature = "hot-reload")]
+        #[cfg(feature = "replace")]
         let reread = *self.reread.read().expect("lock poisoned");
-        #[cfg(feature = "hot-reload")]
+        #[cfg(feature = "replace")]
         let rules = reread.map_or(self.origin.rules, |r| r.rules);
-        #[cfg(not(feature = "hot-reload"))]
+        #[cfg(not(feature = "replace"))]
         let rules = self.origin.rules;
         Some((self.origin.file, *rules.get(index)?))
     }
@@ -205,9 +205,10 @@ impl Stylesheet {
     }
 }
 
-#[cfg(feature = "hot-reload")]
+#[cfg(feature = "replace")]
 impl Stylesheet {
     /// The file it is from, if it isn't written in Rust.
+    #[cfg(feature = "hot-reload")]
     #[doc(hidden)]
     #[must_use]
     pub fn file(&self) -> Option<&'static str> {
@@ -228,6 +229,45 @@ impl Stylesheet {
         let names = self.compiled.classes.iter().map(|c| c.name);
         super::ParsedSheet::parse_again(css, names)
             .map(super::ParsedSheet::leak)
+    }
+
+    /// This with `declarations` in rule `index`, each where that sets
+    /// the same property, or else after the others. What it returns is
+    /// never freed.
+    ///
+    /// # Panics
+    ///
+    /// If it has no such rule.
+    #[cfg(feature = "devtools")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_declared(
+        &self,
+        index: usize,
+        declarations: Vec<Declaration>,
+    ) -> Reread {
+        let reread = *self.reread.read().expect("lock poisoned");
+        let contents = self.contents();
+        let mut rules = contents.rules.to_vec();
+        let rule = &mut rules[index];
+        let mut all = rule.declarations.to_vec();
+        for new in declarations {
+            // The last that sets it is the one that holds.
+            let held =
+                all.iter_mut().rev().find(|d| d.same_property(&new));
+            match held {
+                Some(held) => *held = new,
+                None => all.push(new),
+            }
+        }
+        rule.declarations = all.leak();
+        Reread {
+            contents: Contents {
+                rules: rules.leak(),
+                ..contents
+            },
+            rules: reread.map_or(self.origin.rules, |r| r.rules),
+        }
     }
 
     /// Makes it say what `reread` does, which it [`read`](Self::read). Nodes
@@ -400,7 +440,7 @@ impl PartState {
 
 /// One selector and what it sets.
 #[doc(hidden)]
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Rule {
     /// Which part of the subject the declarations style, if any.
     pub pseudo: Option<(PseudoElement, PartState)>,

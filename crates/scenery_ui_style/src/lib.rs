@@ -56,7 +56,7 @@ pub use property::{Properties, Property, Style, Styled};
 #[doc(hidden)]
 pub use resolve::{Cascade, Inherited, Resolved};
 pub use shadow::{BoxShadow, Shadow, Shadows};
-#[cfg(feature = "hot-reload")]
+#[cfg(feature = "replace")]
 #[doc(hidden)]
 pub use sheet::Reread;
 pub use sheet::{Class, Stylesheet};

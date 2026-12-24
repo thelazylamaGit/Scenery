@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use super::value::{Css, put};
 use super::{ParsedCompound, ParsedRule, ParsedSheet};
-#[cfg(all(feature = "hot-reload", feature = "devtools"))]
+#[cfg(all(feature = "replace", feature = "devtools"))]
 use crate::sheet::Written;
-#[cfg(feature = "hot-reload")]
+#[cfg(feature = "replace")]
 use crate::sheet::{ClassInfo, Compound, Contents, Reread, Rule};
 use crate::sheet::{Media, State};
 
@@ -39,7 +39,7 @@ impl Filed {
         self.media |= rule.media != Media::ALL;
     }
 
-    #[cfg(feature = "hot-reload")]
+    #[cfg(feature = "replace")]
     fn leak(self, name: String) -> ClassInfo {
         let Self {
             rules,
@@ -222,7 +222,7 @@ impl ParsedSheet {
     }
 
     /// This as a running program holds one, never to be freed.
-    #[cfg(feature = "hot-reload")]
+    #[cfg(feature = "replace")]
     pub(crate) fn leak(self) -> Reread {
         let (filed, root) = self.filed();
         let classes: Vec<_> = self
@@ -272,7 +272,7 @@ impl ParsedRule {
         u8::try_from(count).unwrap_or(u8::MAX)
     }
 
-    #[cfg(feature = "hot-reload")]
+    #[cfg(feature = "replace")]
     fn leak(self) -> Rule {
         let specificity = self.specificity();
         let Self {
@@ -333,7 +333,7 @@ impl ParsedRule {
 }
 
 impl ParsedCompound {
-    #[cfg(feature = "hot-reload")]
+    #[cfg(feature = "replace")]
     fn leak(self) -> Compound {
         Compound {
             classes: self.classes.leak(),

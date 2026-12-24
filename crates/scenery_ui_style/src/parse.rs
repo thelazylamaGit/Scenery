@@ -145,9 +145,36 @@ impl ParsedSheet {
         Self::default().read(css)
     }
 
+    /// What `name: value` declares, for a style changed while a program
+    /// runs.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with it.
+    #[cfg(feature = "devtools")]
+    #[doc(hidden)]
+    pub fn declarations(
+        name: &str,
+        value: &str,
+    ) -> Result<Vec<Declaration>, String> {
+        let css = format!(".a {{ {name}: {value}\n}}");
+        let sheet = Self::parse(&css).map_err(|errors| {
+            let messages = errors.into_iter().map(|e| e.message);
+            messages.collect::<Vec<_>>().join("; ")
+        })?;
+        // The value may have ended the rule and begun another.
+        let mut rules = sheet.rules.into_iter();
+        match (rules.next(), rules.next()) {
+            (Some(rule), None) if !rule.declarations.is_empty() => {
+                Ok(rule.declarations)
+            }
+            _ => Err(format!("`{value}` isn't one value")),
+        }
+    }
+
     /// Reads `css`, whose classes called `names` are numbered as they
     /// are there, whether or not it still has them.
-    #[cfg(feature = "hot-reload")]
+    #[cfg(feature = "replace")]
     pub(crate) fn parse_again<'a>(
         css: &str,
         names: impl Iterator<Item = &'a str>,

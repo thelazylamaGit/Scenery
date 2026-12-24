@@ -107,6 +107,27 @@ impl Ui {
         }
     }
 
+    /// Has `sheet` say what `now` does, and marks the nodes it styles.
+    #[cfg(any(feature = "hot-reload", feature = "devtools"))]
+    pub(super) fn replace_sheet(
+        &mut self,
+        sheet: &'static Stylesheet,
+        now: scenery_ui_style::Reread,
+    ) {
+        sheet.replace(now);
+        let contents = now.contents;
+        self.uses_media |= contents.classes.iter().any(|c| c.media);
+        let mut classes =
+            contents.classes.iter().chain([contents.root]);
+        self.uses_starting |= classes.any(|c| !c.starting.is_empty());
+        for root in self.roots() {
+            if self.sheets.contains(&sheet) {
+                self.mark(root, Flags::STYLE);
+            }
+            self.restyle_classed(root, |c| c.sheet() == sheet);
+        }
+    }
+
     /// Gives `id` the class, after those it has, or takes it away.
     /// Returns whether `id` is live.
     ///

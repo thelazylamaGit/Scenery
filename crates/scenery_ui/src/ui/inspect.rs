@@ -9,16 +9,18 @@ use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
 
-use kurbo::{Insets, Rect, Vec2};
-use scenery_ui_style::Declaration;
+use kurbo::{Insets, Rect, Shape, Vec2};
+use scenery_render::Item;
+use scenery_ui_style::{Declaration, State};
 
 use super::Ui;
 use super::cascade::Matched;
+pub use super::change::SetPropertyError;
 pub use super::motion::{MotionKind, Moves};
 pub use super::report::{FrameReport, Pass};
 use crate::flags::Flags;
 use crate::node::{NodeId, NodeKind};
-use crate::style::{AnimatedValue, Property, Var};
+use crate::style::{AnimatedValue, Property, Stylesheet, Var};
 
 /// A value a [`Ui`] is moving on its own, from [`Ui::motions`].
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +109,13 @@ pub struct NodeReport {
     pub properties: Vec<PropertyReport>,
     /// What of it is moving.
     pub motions: Vec<Motion>,
+    /// What it draws of its own, in order: each item of its recording, as
+    /// text. Not what is in it, its scrollbars, or a surface's or
+    /// field's contents, which are drawn as the window is.
+    pub recording: Vec<String>,
+    /// How often that was recorded since
+    /// [`Ui::report_frames`] asked.
+    pub recorded: u32,
 }
 
 /// The boxes CSS gives a node, each around the next, in its window and in
@@ -167,6 +176,9 @@ pub enum Source {
     /// On the node itself, in Rust.
     Rust,
 }
+
+/// A rule, by its sheet and its number there.
+pub(super) type RuleAt = (&'static Stylesheet, usize);
 
 /// What a declaration sets.
 #[derive(Clone, Copy, PartialEq)]
@@ -310,6 +322,14 @@ impl Ui {
             }),
             properties: self.list_properties(id),
             motions,
+            recording: self.recordings[slot]
+                .iter()
+                .flat_map(|recording| recording.items())
+                .map(|item| item_words(&item))
+                .collect(),
+            recorded: self.reporter.as_ref().map_or(0, |reporter| {
+                reporter.recorded.get(&id).copied().unwrap_or(0)
+            }),
         })
     }
 
@@ -403,46 +423,94 @@ impl Ui {
     /// Everything that sets a property of `id`, each over those before:
     /// what the rules it matches do, then its own style.
     fn settings(&self, id: NodeId) -> Vec<(Sets, Setting)> {
-        let outer = self.parent(id).map_or(&self.initial, |outer| {
-            &self.inherited[outer.slot()]
-        });
-        let state = self.state(id, outer.disabled);
-        let mut matched = Vec::new();
-        self.match_rules(id, state, &mut matched);
         let mut all = Vec::new();
-        for &rule in &matched {
-            let source = self.source(id, rule);
-            for declaration in rule.1.declarations {
+        for (sheet, index) in self.rules_of(id) {
+            let source = Self::source((sheet, index));
+            for declaration in sheet.rules()[index].declarations {
                 all.push(setting(declaration, source.clone()));
             }
         }
         if let Some(declared) = &self.declared[id.slot()] {
-            let own = declared.style.holding(state);
+            let own = declared.style.holding(self.state_of(id));
             all.extend(own.map(|d| setting(d, Source::Rust)));
         }
         all
     }
 
-    /// Where the rule `id` matched is written.
-    fn source(&self, id: NodeId, (place, rule): Matched) -> Source {
-        // Its place ends in its number in its sheet, which is one of
-        // these.
-        let index = (place & u64::from(u16::MAX)) as usize;
-        let classes = self.classes(id).iter().map(|c| c.sheet());
-        let sheet = self.sheets.iter().copied().chain(classes).find(
-            |sheet| {
-                let own = sheet.rules().get(index);
-                own.is_some_and(|own| std::ptr::eq(own, rule))
-            },
-        );
+    /// The states rules are matched with for `id`.
+    fn state_of(&self, id: NodeId) -> State {
+        let outer = self.parent(id).map_or(&self.initial, |outer| {
+            &self.inherited[outer.slot()]
+        });
+        self.state(id, outer.disabled)
+    }
+
+    /// The rules `id` matches, each over those before, by their sheets
+    /// and numbers there.
+    pub(super) fn rules_of(&self, id: NodeId) -> Vec<RuleAt> {
+        let mut matched = Vec::new();
+        self.match_rules(id, self.state_of(id), &mut matched);
+        let at = |&(place, rule): &Matched| {
+            // Its place ends in its number in its sheet, which is one of
+            // these.
+            let index = (place & u64::from(u16::MAX)) as usize;
+            let classes = self.classes(id).iter().map(|c| c.sheet());
+            let sheet = self
+                .sheets
+                .iter()
+                .copied()
+                .chain(classes)
+                .find(|sheet| {
+                    let own = sheet.rules().get(index);
+                    own.is_some_and(|own| std::ptr::eq(own, rule))
+                })
+                .expect("a rule a node matches is of its sheets");
+            (sheet, index)
+        };
+        matched.iter().map(at).collect()
+    }
+
+    /// Where a rule is written.
+    pub(super) fn source((sheet, index): RuleAt) -> Source {
         let (file, written) = sheet
-            .and_then(|sheet| sheet.source(index))
-            .expect("a rule a node matches is of one of its sheets");
+            .source(index)
+            .expect("each rule has where it is written");
         Source::Rule {
             selector: written.selector,
             file,
             line: written.line,
         }
+    }
+}
+
+/// What `item` draws.
+fn item_words(item: &Item<'_>) -> String {
+    let sized = |name, rect: Rect| format!("{name} {}", Area(rect));
+    match item {
+        Item::Rect { shape, .. } => sized("rect", shape.rect()),
+        Item::Circle { shape, .. } => {
+            sized("circle", shape.bounding_box())
+        }
+        Item::Segment { shape, .. } => {
+            sized("line", shape.bounding_box())
+        }
+        Item::Outline { elements, .. } => {
+            sized("path", elements.bounding_box())
+        }
+        Item::Path { geometry, .. } => {
+            sized("path", geometry.bounding_box())
+        }
+        Item::Glyphs { glyphs, .. } => {
+            format!("{} glyphs", glyphs.len())
+        }
+        Item::BoxShadow { shape, .. } => {
+            sized("shadow", shape.rect())
+        }
+        Item::PushClip { .. } => "clip".into(),
+        Item::PopClip => "end of clip".into(),
+        Item::PushMask { .. } => "mask".into(),
+        Item::PopMask => "end of mask".into(),
+        _ => "something else".into(),
     }
 }
 
@@ -669,6 +737,13 @@ impl fmt::Display for NodeReport {
         for motion in &self.motions {
             writeln!(f, "  moving {motion}")?;
         }
+        if !self.recording.is_empty() {
+            writeln!(f, "  draws {}", self.recording.join(", "))?;
+        }
+        if self.recorded > 0 {
+            writeln!(f, "  recorded {} times", self.recorded)?;
+        }
+
         for property in &self.properties {
             let passed_down = property.inherited_from.is_some()
                 && property.name.starts_with("--");

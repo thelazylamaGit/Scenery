@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use kurbo::{Rect, Size, Vec2};
+use peniko::Color;
 use scenery_ui::devtools::{
-    NodeReport, Pass, PropertyReport, Source,
+    NodeReport, Pass, PropertyReport, SetPropertyError, Source,
 };
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Styled, px};
@@ -313,4 +314,83 @@ fn values_are_written_as_css() {
         assert_eq!(of_it.value, computed, "{name}");
         assert_eq!(set(of_it), [(declared, ".all")], "{name}");
     }
+}
+
+#[test]
+fn a_property_is_changed_where_it_is_set() {
+    // Of its own, as a sheet is the same for every test.
+    mod css {
+        scenery_ui::css!(
+            ".row { width: 40px; height: 10px; }
+             .row.wide { width: 80px; }"
+        );
+    }
+    let mut h = Harness::new();
+    let row = || div().class(css::row);
+    let narrow = h.mount(row());
+    let wide = h.mount(row().class(css::wide).height(px(20.0)));
+    h.frame();
+    let set = |h: &mut Harness, id, name: &str, value: &str| {
+        let report = h.ui().inspect(id).unwrap();
+        let property = report.properties.iter();
+        let mut property = property.filter(|p| p.name == name);
+        let settings = &property.next().unwrap().settings;
+        let source = settings[0].source.clone();
+        let done = h.ui_mut().set_property(id, &source, name, value);
+        h.frame();
+        done
+    };
+
+    // In its rule, for every node that has it.
+    set(&mut h, wide, "width", "100px").unwrap();
+    assert_eq!(h.rect(wide).width(), 100.0);
+    assert_eq!(h.rect(narrow).width(), 40.0);
+    set(&mut h, narrow, "height", "12px").unwrap();
+    assert_eq!(h.rect(narrow).height(), 12.0);
+    let report = h.ui().inspect(wide).unwrap().to_string();
+    assert!(report.contains("over 12px  .row"), "{report}");
+
+    // On the node alone.
+    set(&mut h, wide, "height", "30px").unwrap();
+    assert_eq!(h.rect(wide).height(), 30.0);
+    assert_eq!(h.rect(narrow).height(), 12.0);
+
+    // What it can't read, it says, and nothing changes.
+    let wrong =
+        [("width", "red"), ("width", "1px } .row { width: 1px")];
+    for (name, value) in wrong {
+        let error = set(&mut h, narrow, name, value).unwrap_err();
+        assert!(matches!(error, SetPropertyError::Css(_)));
+    }
+    assert_eq!(h.rect(narrow).width(), 40.0);
+    let gone = Source::Rule {
+        selector: ".other",
+        file: "",
+        line: 1,
+    };
+    assert_eq!(
+        h.ui_mut().set_property(narrow, &gone, "width", "1px"),
+        Err(SetPropertyError::NotThere)
+    );
+}
+
+#[test]
+fn a_node_says_what_it_draws_and_how_often_that_was_recorded() {
+    let mut h = Harness::new();
+    let id = h.mount(text("Hello").background(Color::WHITE));
+    h.frame();
+    let ui = h.ui();
+    let report = ui.inspect(id).unwrap();
+    assert_eq!(report.recording.len(), 2);
+    assert!(report.recording[0].starts_with("rect "));
+    assert_eq!(report.recording[1], "5 glyphs");
+    assert_eq!(report.recorded, 0);
+
+    h.ui_mut().report_frames(true);
+    for word in ["Hi", "Ho"] {
+        h.ui_mut().set_text(id, word);
+        h.frame();
+        h.frame();
+    }
+    assert_eq!(h.ui().inspect(id).unwrap().recorded, 2);
 }

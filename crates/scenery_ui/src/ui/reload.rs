@@ -20,7 +20,7 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use scenery_ui_style::{ParseError, Reread as Sheet};
 
 use super::Ui;
-use crate::flags::Flags;
+
 use crate::style::Stylesheet;
 
 /// How long a file must be left alone before it is read: saving one can
@@ -176,24 +176,11 @@ impl Ui {
         let Some(reloader) = &self.reloader else {
             return;
         };
-        let mut reread =
-            reloader.reread.lock().expect("lock poisoned");
-        let reread = std::mem::take(&mut *reread);
+        let reread = std::mem::take(
+            &mut *reloader.reread.lock().expect("lock poisoned"),
+        );
         for (sheet, now) in reread {
-            sheet.replace(now);
-            let contents = now.contents;
-            self.uses_media |=
-                contents.classes.iter().any(|c| c.media);
-            let mut classes =
-                contents.classes.iter().chain([contents.root]);
-            self.uses_starting |=
-                classes.any(|c| !c.starting.is_empty());
-            for root in self.roots() {
-                if self.sheets.contains(&sheet) {
-                    self.mark(root, Flags::STYLE);
-                }
-                self.restyle_classed(root, |c| c.sheet() == sheet);
-            }
+            self.replace_sheet(sheet, now);
         }
     }
 }

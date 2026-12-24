@@ -896,7 +896,7 @@ impl Declaration {
     }
 
     /// Whether this and `other` set the same property.
-    fn same_property(&self, other: &Self) -> bool {
+    pub(crate) fn same_property(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Var(a, _), Self::Var(b, _)) => a == b,
             _ => mem::discriminant(self) == mem::discriminant(other),

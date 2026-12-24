@@ -1,7 +1,7 @@
 //! What a frame did: the passes it ran, how long each took, and the nodes
 //! they did again. Collected only while something asks.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::time::{Duration, Instant};
 
@@ -109,6 +109,8 @@ impl fmt::Display for FrameReport {
 /// Collects a [`FrameReport`] as a frame runs.
 pub(super) struct Reporter {
     pub(super) report: FrameReport,
+    /// How often each node was recorded since this was made.
+    pub(super) recorded: HashMap<NodeId, u32>,
     /// When the pass before ended.
     lap: Instant,
 }
@@ -117,6 +119,8 @@ impl Reporter {
     fn new() -> Self {
         Self {
             report: FrameReport::default(),
+            recorded: HashMap::new(),
+
             lap: Instant::now(),
         }
     }
@@ -159,6 +163,9 @@ impl Reporter {
             seen.clear();
             list.retain(|&id| seen.insert(id));
         }
+        for &id in &self.report.recorded {
+            *self.recorded.entry(id).or_default() += 1;
+        }
     }
 }
 
@@ -196,5 +203,10 @@ impl Ui {
             }
         }
         reporter.finish();
+        // Not more than there are nodes, however many come and go.
+        let nodes = &self.nodes;
+        if reporter.recorded.len() > 2 * nodes.len() {
+            reporter.recorded.retain(|id, _| nodes.contains(id.0));
+        }
     }
 }
