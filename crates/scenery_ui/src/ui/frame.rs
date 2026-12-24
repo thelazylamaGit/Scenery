@@ -951,38 +951,34 @@ impl Ui {
         id: NodeId,
         to: &mut Painting<'_, S>,
     ) {
+        // Most that scrolls shows none, as a text field.
+        if !self.bars.any_visible(id) {
+            return;
+        }
         let transform =
             Affine::scale(to.scale) * Affine::translate(to.shift);
-        for (area, shape, color) in
-            self.scrollbar_shapes(id).into_iter().flatten()
-        {
-            if to.wants(area + to.shift) {
-                let paint = Paint {
-                    fill: Some(color.into()),
-                    stroke: None,
-                };
-                to.sink.rect(transform, shape.into(), paint);
+        let paint = |color: Color| Paint {
+            fill: Some(color.into()),
+            stroke: None,
+        };
+        for part in self.scrollbar_shapes(id).in_order() {
+            if to.wants(part.area + to.shift) {
+                let shape = part.shape.into();
+                to.sink.rect(transform, shape, paint(part.color));
             }
         }
-        self.scrollbar_buttons(
-            id,
-            |area, shape, back, arrow, color| {
-                if to.wants(area + to.shift) {
-                    let paint = |color: Color| Paint {
-                        fill: Some(color.into()),
-                        stroke: None,
-                    };
-                    if back.components[3] > 0.0 {
-                        to.sink.rect(
-                            transform,
-                            shape.into(),
-                            paint(back),
-                        );
-                    }
-                    to.sink.outline(transform, &arrow, paint(color));
-                }
-            },
-        );
+        for button in self.scrollbar_buttons(id) {
+            let back = button.back;
+            if !to.wants(back.area + to.shift) {
+                continue;
+            }
+            if back.color.components[3] > 0.0 {
+                let shape = back.shape.into();
+                to.sink.rect(transform, shape, paint(back.color));
+            }
+            let color = paint(button.color);
+            to.sink.outline(transform, &button.arrow, color);
+        }
     }
 
     /// Paints siblings, then their outlines, so that no sibling covers a

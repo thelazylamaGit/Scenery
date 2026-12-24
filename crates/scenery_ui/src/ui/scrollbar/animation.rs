@@ -7,14 +7,16 @@ use super::super::{
     pseudo::{Sample, Target},
     user_agent,
 };
-use super::{Axis, NodeId, ScrollbarWidth, Ui, WIDEST};
+use super::{Axis, Instance, NodeId, ScrollbarWidth, Ui, WIDEST};
 use crate::style::{
     AnimatedValue, BoxStyle, Dimension, Display, Property as P,
     Visibility,
 };
 use kurbo::{RoundedRectRadii, Vec2};
 use peniko::Color;
-use scenery_ui_style::{PartState as S, PseudoElement as Part};
+use scenery_ui_style::{
+    BoxTransition, Inherited, PartState as S, PseudoElement as Part,
+};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -145,12 +147,12 @@ impl Parts<'_> {
 
 /// Which end of its bar a button is at: 0 for the start.
 fn end_of(key: Target) -> usize {
-    usize::from(key.instance >> 1)
+    usize::from(Instance::from(key.instance).after)
 }
 
 /// Whether `instance` of a part is of the bar along `axis`.
 fn is_along(instance: u8, axis: Axis) -> bool {
-    instance & 1 == axis as u8
+    Instance::from(instance).axis == axis
 }
 
 #[derive(Debug)]
@@ -162,6 +164,68 @@ struct Animated {
 }
 
 impl Animated {
+    /// A bar whose parts' styles aren't read yet.
+    fn new() -> Self {
+        let base = Paint::from(&BoxStyle::INITIAL);
+        let bare = Appearance {
+            bar: base,
+            strip: WIDEST,
+            visible: true,
+            thickness: 0.0,
+            gap: Some(0.0),
+            thumb: base,
+            track: base,
+        };
+        Self {
+            target: bare,
+            shown: bare,
+            buttons: None,
+        }
+    }
+
+    /// Takes what only `key`'s kind of part has from its `style` and what
+    /// it `inherited`.
+    fn read_own(
+        &mut self,
+        key: Target,
+        style: &BoxStyle,
+        inherited: &Inherited,
+    ) {
+        match key.part {
+            Part::Scrollbar => {
+                self.target.visible = inherited.presence.visibility
+                    == Visibility::Visible;
+                self.shown.visible = self.target.visible;
+            }
+            Part::ScrollbarThumb => {
+                let margin = match Instance::from(key.instance).axis {
+                    Axis::Down => style.margin.right,
+                    Axis::Across => style.margin.bottom,
+                };
+                self.target.gap = match margin {
+                    Dimension::Auto => None,
+                    Dimension::Px(px) => Some(px.max(0.0)),
+                    Dimension::Percent(_) => Some(0.0),
+                };
+                self.shown.gap = self.target.gap;
+            }
+            Part::ScrollbarButton => {
+                let color = inherited.text.color;
+                let paint = Paint::from(&BoxStyle::INITIAL);
+                let bare = [Button { paint, color }; 2];
+                let buttons = self.buttons.get_or_insert_with(|| {
+                    Box::new(Buttons {
+                        target: bare,
+                        shown: bare,
+                    })
+                });
+                buttons.target[end_of(key)].color = color;
+                buttons.shown[end_of(key)].color = color;
+            }
+            Part::ScrollbarTrack => {}
+        }
+    }
+
     fn target(&mut self) -> Parts<'_> {
         Parts {
             look: &mut self.target,
@@ -184,8 +248,8 @@ pub(in crate::ui) struct Bars {
     moved: Vec<(NodeId, Axis)>,
     // Deadlines are sparse so idle frames never walk inactive bars.
     active: Vec<((NodeId, Axis), Duration)>,
-    /// Whether one started or stopped showing, so a still pointer may
-    /// now be over it.
+    /// Whether one, or its arrows, started or stopped showing, so a
+    /// still pointer may now be over it.
     turned: bool,
 }
 
@@ -225,9 +289,17 @@ impl Bars {
         }
     }
 
-    /// Whether a bar started or stopped showing since this was asked.
+    /// Whether a bar, or its arrows, started or stopped showing since
+    /// this was asked.
     pub(in crate::ui) fn take_turned(&mut self) -> bool {
         std::mem::take(&mut self.turned)
+    }
+
+    /// Whether `id` has a bar that shows, even if faded out.
+    pub(in crate::ui) fn any_visible(&self, id: NodeId) -> bool {
+        [Axis::Across, Axis::Down].into_iter().any(|axis| {
+            self.shown(id, axis).is_some_and(|s| s.visible)
+        })
     }
 
     /// The arrows of `id`'s bar along `axis`, if its style shows them.
@@ -303,10 +375,10 @@ impl Ui {
                 continue;
             }
             let idle = self.shown_box(key.0.slot()).scrollbar_idle;
-            // As long as a duration holds, if a program asks for more.
+            // For good, if a program asks for more than a duration holds.
             let idle = Duration::try_from_secs_f64(idle.max(0.0))
-                .unwrap_or(Duration::from_secs(u64::from(u32::MAX)));
-            let ends = now + idle.max(QUIET);
+                .unwrap_or(Duration::MAX);
+            let ends = now.saturating_add(idle.max(QUIET));
             let bars = &mut self.bars;
             if let Some((_, until)) =
                 bars.active.iter_mut().find(|(k, _)| *k == key)
@@ -378,11 +450,7 @@ impl Ui {
         sample: Sample,
     ) {
         let node = key.node;
-        let axis = if is_along(key.instance, Axis::Across) {
-            Axis::Across
-        } else {
-            Axis::Down
-        };
+        let axis = Instance::from(key.instance).axis;
         let Some(bar) = self.bars.live.get_mut(&(node, axis)) else {
             return;
         };
@@ -471,21 +539,7 @@ impl Ui {
         matched: &mut Vec<Matched>,
     ) {
         let mut previous = self.bars.live.remove(&(id, axis));
-        let base = Paint::from(&BoxStyle::INITIAL);
-        let bare = Appearance {
-            bar: base,
-            strip: WIDEST,
-            visible: true,
-            thickness: 0.0,
-            gap: Some(0.0),
-            thumb: base,
-            track: base,
-        };
-        let mut next = Animated {
-            target: bare,
-            shown: bare,
-            buttons: None,
-        };
+        let mut next = Animated::new();
         let state = self.bar_state(id, axis);
         let thin = self.shown_box(id.slot()).scrollbar_width
             == ScrollbarWidth::Thin;
@@ -494,70 +548,41 @@ impl Ui {
         } else {
             &[user_agent::OVERLAY][..]
         };
-        for (part, end) in [
-            (Part::Scrollbar, 0),
-            (Part::ScrollbarThumb, 0),
-            (Part::ScrollbarTrack, 0),
-            (Part::ScrollbarButton, 0),
-            (Part::ScrollbarButton, 1),
+        for (part, after) in [
+            (Part::Scrollbar, false),
+            (Part::ScrollbarThumb, false),
+            (Part::ScrollbarTrack, false),
+            (Part::ScrollbarButton, false),
+            (Part::ScrollbarButton, true),
         ] {
             let key = Target {
                 node: id,
                 part,
-                instance: axis as u8 | end << 1,
+                instance: Instance { axis, after }.into(),
             };
             let flags = state.for_part(key);
-            let (mut style, inherited) =
+            let (mut style, mut inherited) =
                 key.resolve(self, flags, defaults, matched);
-            let color = inherited.text.color;
-            match part {
-                Part::Scrollbar => {
-                    // A hidden box's bar is hidden with it, whatever its
-                    // own style says.
-                    let owner = self.inherited[id.slot()].presence;
-                    next.target.visible = [owner, inherited.presence]
-                        .iter()
-                        .all(|p| p.visibility == Visibility::Visible);
-                    next.shown.visible = next.target.visible;
+            if part == Part::ScrollbarButton
+                && style.display == Display::None
+            {
+                // Without one, it has neither.
+                next.buttons = None;
+                if previous
+                    .as_ref()
+                    .is_some_and(|p| p.buttons.is_some())
+                {
+                    self.stop_parts(id, axis, |of| of == part);
                 }
-                Part::ScrollbarThumb => {
-                    let margin = match axis {
-                        Axis::Down => style.margin.right,
-                        Axis::Across => style.margin.bottom,
-                    };
-                    next.target.gap = match margin {
-                        Dimension::Auto => None,
-                        Dimension::Px(px) => Some(px.max(0.0)),
-                        Dimension::Percent(_) => Some(0.0),
-                    };
-                    next.shown.gap = next.target.gap;
-                }
-                Part::ScrollbarButton => {
-                    if style.display == Display::None {
-                        if previous
-                            .as_ref()
-                            .is_some_and(|p| p.buttons.is_some())
-                        {
-                            self.stop_parts(id, axis, |part| {
-                                part == Part::ScrollbarButton
-                            });
-                        }
-                        next.buttons = None;
-                        break;
-                    }
-                    let bare = Button { paint: base, color };
-                    let buttons =
-                        next.buttons.get_or_insert_with(|| {
-                            Box::new(Buttons {
-                                target: [bare; 2],
-                                shown: [bare; 2],
-                            })
-                        });
-                    buttons.target[usize::from(end)].color = color;
-                    buttons.shown[usize::from(end)].color = color;
-                }
-                Part::ScrollbarTrack => {}
+                break;
             }
+            // A hidden box's bar is hidden with it, whatever its own
+            // style says.
+            let owner = self.inherited[id.slot()].presence;
+            if owner.visibility == Visibility::Hidden {
+                inherited.presence.visibility = Visibility::Hidden;
+            }
+            next.read_own(key, &style, &inherited);
             next.target().read(key, &style);
             if let Some(previous) = &mut previous {
                 self.transition_part(
@@ -566,18 +591,83 @@ impl Ui {
             }
             next.shown().read(key, &style);
         }
+        self.replace_bar(id, axis, previous.as_ref(), next);
+    }
+
+    /// Has `next` show as `id`'s bar along `axis`, where `previous` did.
+    fn replace_bar(
+        &mut self,
+        id: NodeId,
+        axis: Axis,
+        previous: Option<&Animated>,
+        next: Animated,
+    ) {
         let shows = |bar: &Animated| {
             (bar.shown, bar.buttons.as_ref().map(|b| b.shown))
         };
-        let changed =
-            previous.as_ref().map(shows) != Some(shows(&next));
-        let reach = previous.as_ref().map(|p| p.shown.reach());
-        self.bars.turned |= previous.is_some_and(|p| p.shown.visible)
-            != next.shown.visible;
-        let shown = next.shown.reach();
+        // What a still pointer may now be over, or no longer.
+        let found = |bar: &Animated| {
+            (bar.shown.visible, bar.buttons.is_some())
+        };
+        let changed = previous.map(shows) != Some(shows(&next));
+        self.bars.turned |=
+            previous.map_or((false, false), found) != found(&next);
+        let old = previous.map(|p| p.shown.reach());
+        let new = next.shown.reach();
         self.bars.live.insert((id, axis), next);
         if changed {
-            self.damage_bar_change(id, axis, reach, Some(shown));
+            self.damage_bar_change(id, axis, old, Some(new));
+        }
+    }
+
+    /// Has the arrow `key` go to its colour in `next` from the one it had
+    /// in `previous`.
+    fn transition_color(
+        &mut self,
+        key: Target,
+        previous: &Animated,
+        next: &mut Animated,
+        transitions: &[BoxTransition],
+    ) {
+        let (Some(was), Some(is)) =
+            (&previous.buttons, &mut next.buttons)
+        else {
+            return;
+        };
+        let end = end_of(key);
+        let color = |button: &Button| {
+            Some(AnimatedValue::Color(button.color))
+        };
+        let values =
+            (color(&was.target[end]), color(&is.target[end]));
+        if let Some(AnimatedValue::Color(color)) =
+            key.transition(self, P::Color, values, transitions)
+        {
+            is.shown[end].color = color;
+        }
+    }
+
+    /// Has the bar `key` start or stop showing in `next` as it does in
+    /// `previous`, or on the way between them.
+    fn transition_visibility(
+        &mut self,
+        key: Target,
+        previous: &Animated,
+        next: &mut Animated,
+        transitions: &[BoxTransition],
+    ) {
+        let value = |bar: &Animated| {
+            Some(AnimatedValue::Visibility(if bar.target.visible {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            }))
+        };
+        let values = (value(previous), value(next));
+        if let Some(AnimatedValue::Visibility(value)) =
+            key.transition(self, P::Visibility, values, transitions)
+        {
+            next.shown.visible = value == Visibility::Visible;
         }
     }
 
@@ -593,51 +683,28 @@ impl Ui {
     ) {
         let transitions = style.transition.clone();
         let transitions = transitions.as_deref().unwrap_or_default();
-        let was_target = previous.target.visible;
-        let mut before = previous.target();
-        if key.part == Part::ScrollbarButton {
-            let Some(was) = before.buttons.as_deref() else {
-                // There were none, so there is nothing to move from.
+        match key.part {
+            // There were none, so there is nothing to move from.
+            Part::ScrollbarButton if previous.buttons.is_none() => {
                 return;
-            };
-            let end = end_of(key);
-            let from = was[end].color;
-            if let Some(buttons) = &mut next.buttons {
-                let to = buttons.target[end].color;
-                let values = [from, to]
-                    .map(|color| Some(AnimatedValue::Color(color)));
-                if let Some(AnimatedValue::Color(color)) = key
-                    .transition(
-                        self,
-                        P::Color,
-                        values.into(),
-                        transitions,
-                    )
-                {
-                    buttons.shown[end].color = color;
-                }
             }
-        }
-        if key.part == Part::Scrollbar {
-            let values =
-                [was_target, next.target.visible].map(|shows| {
-                    Some(AnimatedValue::Visibility(if shows {
-                        Visibility::Visible
-                    } else {
-                        Visibility::Hidden
-                    }))
-                });
-            if let Some(AnimatedValue::Visibility(value)) = key
-                .transition(
-                    self,
-                    P::Visibility,
-                    values.into(),
+            Part::ScrollbarButton => {
+                self.transition_color(
+                    key,
+                    previous,
+                    next,
                     transitions,
-                )
-            {
-                next.shown.visible = value == Visibility::Visible;
+                );
             }
+            Part::Scrollbar => self.transition_visibility(
+                key,
+                previous,
+                next,
+                transitions,
+            ),
+            Part::ScrollbarThumb | Part::ScrollbarTrack => {}
         }
+        let mut before = previous.target();
         let mut from = before.style(key);
         // Interpolate from/to the inherited colour without making it a
         // permanent override when the transition ends.

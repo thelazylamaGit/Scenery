@@ -822,15 +822,17 @@ impl Ui {
 
     /// The scrollbar arrow held down, while the pointer is over it, and
     /// when it scrolls again.
+    ///
+    /// Looked for where the bar is now rather than in what is hovered: a
+    /// touch hovers nothing, and a style can take the arrow away.
     fn held_arrow(&self) -> Option<(BarPress, Duration)> {
         let press = self.input.bar?;
         let at = press.repeats?;
-        let arrow = press.part.target(press.container, press.axis);
-        let over = self.pointer(press.key)?.over_bar;
-        (over == Some(arrow)
-            // A touch hovers nothing.
-            || press.key.1 == PointerType::Touch)
-            .then_some((press, at))
+        let point = self.pointer(press.key)?.point;
+        let (id, bar, part) =
+            self.bar_at(Some(press.container), point)?;
+        let held = (press.container, press.axis, press.part);
+        ((id, bar.axis, part) == held).then_some((press, at))
     }
 
     /// When a scrollbar's arrow held down scrolls again.
