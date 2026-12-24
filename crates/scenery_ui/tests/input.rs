@@ -95,7 +95,7 @@ fn space() -> Key {
 // Hit testing.
 
 #[test]
-fn the_last_painted_is_hit_first_and_the_overlay_above_all() {
+fn the_last_painted_is_hit_first() {
     let mut h = Harness::new();
     let pair = h.mount(
         row()
@@ -109,12 +109,6 @@ fn the_last_painted_is_hit_first_and_the_overlay_above_all() {
     assert_eq!(hit(&h, 100.0, 5.0), Some(pair));
     assert_eq!(hit(&h, 100.0, 500.0), Some(h.root()));
     assert_eq!(hit(&h, 800.0, 5.0), None, "outside the window");
-
-    let overlay = h.ui().overlay(h.window());
-    let menu = h.ui_mut().mount(overlay, sized(8.0, 8.0)).unwrap();
-    h.frame();
-    assert_eq!(hit(&h, 5.0, 5.0), Some(menu));
-    assert_eq!(hit(&h, 9.0, 9.0), Some(a), "the rest is clear");
 }
 
 #[test]
@@ -829,17 +823,12 @@ fn a_focus_scope_keeps_tab_in_it() {
     let mut h = Harness::new();
     let log = Log::default();
     h.mount(button("behind", &log));
-    let overlay = h.ui().overlay(h.window());
-    let popover = h
-        .ui_mut()
-        .mount(
-            overlay,
-            div()
-                .focus_scope(true)
-                .child(button("a", &log))
-                .child(button("b", &log)),
-        )
-        .unwrap();
+    let popover = h.mount(
+        div()
+            .focus_scope(true)
+            .child(button("a", &log))
+            .child(button("b", &log)),
+    );
     h.frame();
     let (a, b) = (child(&h, popover, 0), child(&h, popover, 1));
     h.ui_mut().focus(a);
@@ -918,7 +907,7 @@ fn the_root_can_take_space_before_a_focused_button() {
 }
 
 #[test]
-fn keys_reach_the_root_from_the_overlay_and_with_no_focus() {
+fn keys_reach_the_root_from_what_has_focus_and_without() {
     let mut h = Harness::new();
     let log = Log::default();
     let root = h.root();
@@ -931,11 +920,7 @@ fn keys_reach_the_root_from_the_overlay_and_with_no_focus() {
             }
         }),
     );
-    let overlay = h.ui().overlay(h.window());
-    let item = h
-        .ui_mut()
-        .mount(overlay, sized(5.0, 5.0).focusable(true))
-        .unwrap();
+    let item = h.mount(sized(5.0, 5.0).focusable(true));
     h.frame();
     h.key(Key::Character("k".into()));
     h.ui_mut().focus(item);

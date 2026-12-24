@@ -718,7 +718,7 @@ impl Dimension {
 
     fn amount(&self) -> Option<Amount> {
         Some(match self {
-            Self::Auto => return None,
+            Self::Auto | Self::Content(_) => return None,
             Self::Px(px) => Amount::Linear(Linear::of(*px, Unit::Px)),
             Self::Percent(part) => Amount::Linear(Linear::of(
                 part * 100.0,
@@ -729,11 +729,11 @@ impl Dimension {
     }
 
     /// This in logical pixels where the whole is `whole` long; `None` for
-    /// `auto`.
+    /// what only layout knows, such as `auto`.
     #[must_use]
     pub fn at(&self, whole: f64) -> Option<f64> {
         match self {
-            Self::Auto => None,
+            Self::Auto | Self::Content(_) => None,
             Self::Px(px) => Some(*px),
             Self::Percent(part) => Some(part * whole),
             Self::Calc(calc) => Some(calc.at(whole)),
@@ -781,17 +781,21 @@ impl From<Var> for Calc {
     }
 }
 
-/// `auto` is no length to calculate with.
+/// `auto` is no length to calculate with, nor is a size its content
+/// decides.
 ///
 /// # Panics
 ///
-/// If `extent` is [`Extent::Auto`].
+/// If `extent` is [`Extent::Auto`] or [`Extent::Content`].
 impl From<Extent> for Calc {
     #[track_caller]
     fn from(extent: Extent) -> Self {
         match extent {
             Extent::Auto => {
                 panic!("`auto` can't be calculated with, as in CSS")
+            }
+            Extent::Content(size) => {
+                panic!("{size:?}-content can't be calculated with")
             }
             Extent::Length(length) => length.into(),
             Extent::Percent(value) => {

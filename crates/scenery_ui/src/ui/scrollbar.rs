@@ -633,7 +633,7 @@ impl Ui {
     ) -> Option<(NodeId, Bar, Part)> {
         let mut at = under;
         while let Some(id) = at {
-            at = self.parent(id);
+            at = self.outer(id);
             let style = self.store.get(self.styles[id.slot()]);
             if !style.overflow_x.user_scrolls()
                 && !style.overflow_y.user_scrolls()

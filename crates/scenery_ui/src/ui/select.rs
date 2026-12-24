@@ -12,7 +12,7 @@ use super::Ui;
 use super::input::PointerKey;
 use super::typing::ClipboardRequest;
 use crate::edit::{Action, Keymap, Lines, Selection, Unit, action};
-use crate::event::{Handlers, Payload};
+use crate::event::Payload;
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
 use crate::style::UserSelect;
@@ -65,15 +65,11 @@ impl Ui {
                 if presence.user_select == UserSelect::None {
                     return false;
                 }
-                let clickable = |id: NodeId| {
-                    self.handlers[id.slot()]
-                        .as_deref()
-                        .is_some_and(Handlers::clickable)
-                };
-                let above = std::iter::successors(Some(id), |&id| {
-                    self.parent(id)
-                });
-                !above.into_iter().any(clickable)
+                let mut above =
+                    std::iter::successors(Some(id), |&id| {
+                        self.outer(id)
+                    });
+                !above.any(|id| self.is_clickable(id))
             }
             _ => false,
         }

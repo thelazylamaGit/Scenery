@@ -395,9 +395,9 @@ impl Ui {
         id: NodeId,
         mut shown: Rect,
     ) {
-        let mut at = self.parent(id);
+        let mut at = self.outer(id);
         while let Some(container) = at {
-            at = self.parent(container);
+            at = self.outer(container);
             if !self
                 .store
                 .get(self.styles[container.slot()])
@@ -437,7 +437,7 @@ impl Ui {
         let mut moved = None;
         let mut at = Some(from);
         while let Some(id) = at {
-            at = self.parent(id);
+            at = self.outer(id);
             let style = self.store.get(self.styles[id.slot()]);
             let axes = (
                 style.overflow_x.user_scrolls(),
@@ -497,7 +497,7 @@ impl Ui {
                 // and the innermost is what they move.
                 let mut at_node = Some(from);
                 while let Some(id) = at_node {
-                    at_node = self.parent(id);
+                    at_node = self.outer(id);
                     if self.stretch(id) != Vec2::ZERO {
                         for x in [true, false] {
                             self.motions.stop(id, Moves::stretch(x));
@@ -789,7 +789,7 @@ impl Ui {
         let mut found = None;
         let mut at = Some(from);
         while let Some(id) = at {
-            at = self.parent(id);
+            at = self.outer(id);
             let axes = self.stretch_axes(id);
             let by = self.step_in(id, step);
             if (axes.0 && by.x != 0.0) || (axes.1 && by.y != 0.0) {
@@ -864,7 +864,7 @@ impl Ui {
     pub(super) fn stop_coasting(&mut self, from: NodeId) {
         let mut at = Some(from);
         while let Some(id) = at {
-            at = self.parent(id);
+            at = self.outer(id);
             for x in [true, false] {
                 let what = Moves::scroll(x);
                 if self

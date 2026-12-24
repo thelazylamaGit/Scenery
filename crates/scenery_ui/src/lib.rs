@@ -1,11 +1,11 @@
 //! A retained UI framework for Scenery, drawn through `scenery_render` with
 //! any backend.
 //!
-//! A [`Ui`] keeps every node in one arena, linked into trees: a content
-//! root and an overlay per window. Nodes are described with builders
+//! A [`Ui`] keeps every node in one arena, linked into a tree per window.
+//! Nodes are described with builders
 //! ([`div`], [`text`], [`custom`]) and mounted; after that they are named
 //! by [`NodeId`]s, which stay valid until the node is removed, and are
-//! moved between parents, roots and windows keeping their state.
+//! moved between parents and windows keeping their state.
 //!
 //! ```
 //! use std::time::Duration;
@@ -37,6 +37,9 @@
 //! The tree stays as it is while an event travels: handlers
 //! [defer](EventCx::defer) changes to it until after.
 //!
+//! Menus, tooltips and other [popovers](Div::popover), and [`dialog()`]s,
+//! open over the rest of their window from wherever they are in the tree.
+//!
 //! With the `reactive` feature, on by default, text, properties, classes
 //! and whether a node is disabled also take closures. They are called
 //! again when an [`RwSignal`] or [`Memo`] they read changes, and set only
@@ -57,7 +60,6 @@
 
 mod access;
 pub mod arena;
-#[cfg(feature = "text-input")]
 mod bindable;
 mod css;
 /// Looking into a [`Ui`] as it runs, for tests and developer tools.
@@ -90,6 +92,7 @@ pub mod harness;
 mod layout;
 mod node;
 mod paint;
+mod popup;
 #[cfg(feature = "reactive")]
 mod reactive;
 /// What nodes look like and how they are laid out: CSS's properties, set
@@ -111,10 +114,10 @@ pub mod style {
     pub use scenery_ui_style::{
         Align, Angle, AnimatedValue, BoxGradient, BoxShadow,
         BoxStyle, BoxTransition, Calc, Class, ColorStop, ColorStops,
-        ColorValue, ConicGradient, Corner, CubicBezier, Cursor,
-        CursorIcon, Dimension, Direction, Display, Easing, Edges,
-        Extent, FlexDirection, FlexWrap, FontFamily, FontStyle,
-        FontVariantNumeric, Gradient, Gradients, IntoProp,
+        ColorValue, ConicGradient, ContentSize, Corner, CubicBezier,
+        Cursor, CursorIcon, Dimension, Direction, Display, Easing,
+        Edges, Extent, FlexDirection, FlexWrap, FontFamily,
+        FontStyle, FontVariantNumeric, Gradient, Gradients, IntoProp,
         IntoRadialSize, IntoSides, IntoStop, IntoValue, Jump,
         Justify, Keyword, Length, LinearGradient, List, Overflow,
         PointerEvents, Position, Presence, Properties, Property,
@@ -123,9 +126,9 @@ pub mod style {
         Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
         TextStyle, Time, Transition, TransitionBehavior, UserSelect,
         Value, Var, VarValue, Visibility, WhiteSpace, ZIndex, auto,
-        clamp, conic_gradient, current_color, deg, em,
-        linear_gradient, max, min, ms, pct, px, radial_gradient, rem,
-        stop, var,
+        clamp, conic_gradient, current_color, deg, em, fit_content,
+        linear_gradient, max, max_content, min, min_content, ms, pct,
+        px, radial_gradient, rem, stop, var,
     };
 }
 mod space;
@@ -139,13 +142,13 @@ pub use access::{Access, AccessCx, AccessEvent};
 /// [`Access`] and [`AccessCx`] use.
 pub use accesskit;
 pub use accesskit::Role;
-#[cfg(feature = "text-input")]
 pub use bindable::{Bindable, IntoBindable};
-#[cfg(all(feature = "text-input", feature = "reactive"))]
+#[cfg(feature = "reactive")]
 pub use bindable::{Binding, bind, bind_with};
 pub use element::{
-    Child, Condition, Content, Custom, Div, Element, IntoChild,
-    IntoNode, Surface, Text, canvas, custom, div, surface, text,
+    Child, Condition, Content, Custom, Dialog, Div, Element,
+    IntoChild, IntoNode, Surface, Text, canvas, custom, dialog, div,
+    surface, text,
 };
 #[cfg(feature = "text-input")]
 pub use element::{TextInput, text_input};
@@ -156,6 +159,7 @@ pub use event::{
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
+pub use popup::{ClosedBy, Popover};
 #[cfg(feature = "reactive")]
 pub use reactive::{
     ArcRwSignal, Each, Effect, Memo, NodeRef, RwSignal, Selector,

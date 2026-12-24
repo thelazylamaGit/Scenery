@@ -68,6 +68,32 @@ impl Target {
         (resolved.boxed, resolved.inherited)
     }
 
+    /// The style it appears from, if `@starting-style` has one for it and
+    /// its owner wasn't there before.
+    pub(super) fn starting(
+        self,
+        ui: &Ui,
+        matched: &mut Vec<Matched>,
+    ) -> Option<BoxStyle> {
+        let slot = self.node.slot();
+        let inherited = &ui.inherited[slot];
+        let owner = ui.state(self.node, inherited.disabled);
+        let part = Some((self.part, PartState::default()));
+        if !ui.uses_starting
+            || !ui.match_starting(self.node, (owner, part), matched)
+        {
+            return None;
+        }
+        let resolved = Cascade {
+            rules: matched,
+            style: None,
+            state: State::NONE,
+            moving: &[],
+        }
+        .resolve(inherited, ui.shown_box(slot));
+        Some(resolved.boxed)
+    }
+
     fn movement(self, property: Property) -> Moves {
         Moves::Pseudo {
             part: self.part,
@@ -173,6 +199,11 @@ impl Ui {
             | PseudoElement::ScrollbarTrack
             | PseudoElement::ScrollbarButton => {
                 self.write_bar(target, property, value);
+            }
+            PseudoElement::Backdrop => {
+                let (Sample::Moving(value) | Sample::Finished(value)) =
+                    value;
+                self.write_backdrop(target.node, property, value);
             }
         }
     }

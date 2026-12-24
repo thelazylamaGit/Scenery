@@ -144,8 +144,8 @@ impl Ui {
     /// Pointer events go to the node under the pointer, or the one that
     /// [captured](EventCx::capture_pointer) it; keys and text to the
     /// focused node, or for keys the content root if nothing has focus.
-    /// Events in the overlay go on to the content root, so its handlers
-    /// see every event. A [disabled](Self::set_disabled) node gets none:
+    /// From there they go up the tree to the content root, whose handlers
+    /// so see every event. A [disabled](Self::set_disabled) node gets none:
     /// the first ancestor that isn't is the target instead.
     ///
     /// Nodes are found where the last [`frame`](Self::frame) put them.
@@ -239,18 +239,6 @@ impl Ui {
 
     // The path events take.
 
-    /// Where an event goes after `id` on its way up: its parent, or from
-    /// the overlay's root, the content's.
-    fn event_parent(&self, id: NodeId) -> Option<NodeId> {
-        let node = self.nodes.get(id.0)?;
-        node.parent.or_else(|| {
-            self.windows
-                .iter()
-                .find(|window| window.overlay == id)
-                .map(|window| window.content)
-        })
-    }
-
     /// Whether `id` is `top`, or an event at `id` goes through it.
     pub(super) fn is_below(
         &self,
@@ -262,7 +250,7 @@ impl Ui {
             if id == top {
                 return true;
             }
-            at = self.event_parent(id);
+            at = self.parent(id);
         }
         false
     }
@@ -272,7 +260,7 @@ impl Ui {
     pub(super) fn enabled(&self, id: NodeId) -> Option<NodeId> {
         let (mut nearest, mut at) = (Some(id), Some(id));
         while let Some(id) = at {
-            at = self.event_parent(id);
+            at = self.parent(id);
             let flags = self.flags(id)?;
             if flags.contains(Flags::DISABLED) {
                 nearest = at;
@@ -333,12 +321,16 @@ impl Ui {
     }
 
     /// Whether `id` is live, enabled, and showing: not
-    /// `visibility: hidden`, nor in a `display: none`.
+    /// `visibility: hidden`, nor in a `display: none`, nor behind an open
+    /// dialog.
     pub(super) fn reachable(&self, id: NodeId) -> bool {
         if self.contains(id)
             && self.inherited[id.slot()].presence.visibility
                 == Visibility::Hidden
         {
+            return false;
+        }
+        if self.is_inert(id) {
             return false;
         }
         let mut at = Some(id);
@@ -363,9 +355,7 @@ impl Ui {
         while let Some(parent) = self.parent(root) {
             root = parent;
         }
-        self.windows
-            .iter()
-            .position(|w| w.content == root || w.overlay == root)
+        self.windows.iter().position(|w| w.content == root)
     }
 
     // Delivery.
@@ -378,7 +368,7 @@ impl Ui {
         let mut at = Some(delivery.target);
         while let Some(id) = at {
             path.push(id);
-            at = self.event_parent(id);
+            at = self.parent(id);
         }
         let mut requests = Requests::default();
         let above = path.iter().skip(1);
@@ -413,6 +403,11 @@ impl Ui {
             self.deliver(id, Phase::Bubble, delivery, &mut requests);
         }
         self.input.path = path;
+        if matches!(delivery.payload, Payload::Click)
+            && !requests.default_prevented
+        {
+            requests.toggle = self.popover_toggled(delivery.target);
+        }
         self.carry_out(requests, delivery)
     }
 
@@ -429,6 +424,23 @@ impl Ui {
             &mut requests,
         );
         self.carry_out(requests, delivery)
+    }
+
+    /// Sends `payload` to `target` alone, from no pointer.
+    pub(super) fn dispatch_alone_to(
+        &mut self,
+        target: NodeId,
+        payload: Payload<'_>,
+    ) -> Reply {
+        if !self.contains(target) {
+            return Reply::default();
+        }
+        self.dispatch_alone(&Delivery {
+            target,
+            payload,
+            pointer: None,
+            point: None,
+        })
     }
 
     /// Runs what `id` has for an event in `phase`: its handlers, and at
@@ -518,6 +530,9 @@ impl Ui {
                 }
             }
             None => {}
+        }
+        if let Some((popup, source)) = requests.toggle {
+            self.toggle_popup(popup, source);
         }
         for change in requests.deferred {
             change(self);
@@ -743,6 +758,12 @@ impl Ui {
                 let primary =
                     is_primary(release.button, release.pointer);
                 let last = release.state.buttons.is_empty();
+                let end = self.aim(key);
+                if let Some(point) =
+                    self.pointer(key).map(|p| p.point)
+                {
+                    self.release_outside(window, end, point);
+                }
                 if primary
                     && let Some(drag) = self.input.bar
                     && drag.key == key
@@ -951,6 +972,10 @@ impl Ui {
     ) -> (Option<NodeId>, Reply) {
         self.input.keyboard = false;
         self.hover_again(key);
+        let start = self.aim(key);
+        if let Some(point) = self.pointer(key).map(|p| p.point) {
+            self.press_outside(window, start, point);
+        }
         // A press catches what coasts under it.
         if let Some(under) = self.under(key) {
             self.stop_coasting(under);
@@ -981,7 +1006,7 @@ impl Ui {
                 if self.focus_allowed(id) {
                     break;
                 }
-                at = self.event_parent(id);
+                at = self.parent(id);
             }
             self.set_focus(window, at, false);
             #[cfg(feature = "text-input")]
@@ -1022,7 +1047,7 @@ impl Ui {
             while let Some(id) = clicked
                 && !self.is_below(end, id)
             {
-                clicked = self.event_parent(id);
+                clicked = self.parent(id);
             }
         }
         if last && let Some(pointer) = self.pointer_mut(key) {
@@ -1168,7 +1193,7 @@ impl Ui {
             && !self.is_below(other, id)
         {
             out.push(id);
-            at = self.event_parent(id);
+            at = self.parent(id);
         }
     }
 
@@ -1204,7 +1229,7 @@ impl Ui {
             && !node.insert_flags(flag).contains(flag)
         {
             self.states_changed(id, flag);
-            at = self.event_parent(id);
+            at = self.parent(id);
         }
         let mut at = before;
         while let Some(id) = at
@@ -1213,7 +1238,7 @@ impl Ui {
         {
             node.remove_flags(flag);
             self.states_changed(id, flag);
-            at = self.event_parent(id);
+            at = self.parent(id);
         }
     }
 
@@ -1314,8 +1339,8 @@ impl Ui {
     }
 
     /// Takes the pointer and focus from nodes that were hidden or
-    /// disabled.
-    fn drop_unreachable(&mut self) {
+    /// disabled, or that a dialog opened over.
+    pub(super) fn drop_unreachable(&mut self) {
         for window in 0..self.windows.len() {
             if let Some(id) = self.windows[window].focus
                 && !self.reachable(id)

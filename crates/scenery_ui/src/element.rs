@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
-#[cfg(all(feature = "text-input", feature = "reactive"))]
+#[cfg(feature = "reactive")]
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -16,7 +16,8 @@ use ui_events::pointer::PointerEvent;
 
 use crate::access::Access;
 #[cfg(feature = "text-input")]
-use crate::bindable::{Bindable, IntoBindable, Source};
+use crate::bindable::Bindable;
+use crate::bindable::{IntoBindable, Source};
 #[cfg(feature = "text-input")]
 use crate::edit::Lines;
 use crate::event::{
@@ -25,11 +26,16 @@ use crate::event::{
 #[cfg(feature = "text-input")]
 use crate::field::Field;
 use crate::flags::Flags;
+use crate::popup::{ClosedBy, Kind, Popover, Popup};
 #[cfg(feature = "reactive")]
-use crate::reactive::{NodeRef, binding::Bound, region::Contents};
+use crate::reactive::{
+    NodeRef,
+    binding::{Bound, Relation},
+    region::Contents,
+};
 use crate::style::{Class, Style, Styled};
 use crate::widget::{PaintCx, Widget};
-#[cfg(all(feature = "text-input", feature = "reactive"))]
+#[cfg(feature = "reactive")]
 use crate::{bindable::Binding, reactive::untrack};
 
 /// A node not yet in a [`Ui`](crate::Ui), with its children: what the
@@ -49,6 +55,8 @@ pub(crate) struct Base {
     /// State it starts with: focusable, a focus scope, disabled.
     pub(crate) flags: Flags,
     pub(crate) access: Access,
+    /// How it opens over the others, if it does.
+    pub(crate) popup: Option<Popup>,
     /// What of it follows signals.
     #[cfg(feature = "reactive")]
     pub(crate) bindings: Vec<Bound>,
@@ -158,6 +166,64 @@ impl Base {
             }
         }
         self.access.selected = Some(selected.holds);
+    }
+
+    /// Has it open as `kind`, keeping whether it is.
+    fn set_popup(&mut self, kind: Kind) {
+        let open = self.popup.is_some_and(|popup| popup.open);
+        self.popup = Some(Popup { kind, open });
+    }
+
+    /// Has it open and close by `open`; as a popover, if it isn't said
+    /// to be anything.
+    fn set_open(&mut self, open: Source<bool>) {
+        let popup = self.popup.get_or_insert(Popup {
+            kind: Kind::Popover(Popover::Auto),
+            open: false,
+        });
+        #[cfg(feature = "reactive")]
+        self.bindings.retain(|b| !matches!(b, Bound::Open(_)));
+        match open {
+            Source::Fixed(open) => popup.open = open,
+            #[cfg(feature = "reactive")]
+            Source::Follows(open) => {
+                self.bindings.push(Bound::Open(open.into()));
+            }
+            #[cfg(feature = "reactive")]
+            Source::Bound(binding) => self.bind_open(binding),
+        }
+    }
+
+    /// Has whether it is open and `binding` stay the same.
+    #[cfg(feature = "reactive")]
+    fn bind_open(&mut self, binding: Binding<bool>) {
+        let Binding { get, set } = binding;
+        let kept = Rc::clone(&get);
+        let hears = Handlers::new().on_toggle(move |cx, open| {
+            if untrack(|| kept()) == open {
+                return;
+            }
+            set(open);
+            let kept = untrack(|| kept());
+            if kept != open {
+                let node = cx.node();
+                // It wouldn't have it so.
+                cx.defer(move |ui| ui.want_open(node, kept, false));
+            }
+        });
+        // First, so that other handlers find it set.
+        let others = std::mem::replace(&mut self.handlers, hears);
+        self.handlers.append(others);
+        self.bindings.push(Bound::Open(get));
+    }
+
+    /// Has it relate to `node` as `relation`, and to no other so.
+    #[cfg(feature = "reactive")]
+    fn relate(&mut self, relation: Relation, node: NodeRef) {
+        self.bindings.retain(
+            |b| !matches!(b, Bound::Related(r, _) if *r == relation),
+        );
+        self.bindings.push(Bound::Related(relation, node));
     }
 
     fn set_flag(&mut self, flag: Flags, on: bool) {
@@ -458,8 +524,18 @@ macro_rules! common {
                 self.flag(Flags::FOCUSABLE, focusable)
             }
 
+            /// This node, given focus when the popover or dialog it is
+            /// in, or is, opens, or not (as by default): HTML's
+            /// `autofocus`. Without one, a dialog gives focus to the
+            /// first node in it that can have it, and a popover leaves
+            /// it where it is.
+            pub fn autofocus(self, autofocus: bool) -> Self {
+                self.flag(Flags::AUTOFOCUS, autofocus)
+            }
+
             /// This node, keeping Tab among the nodes in it once one has
-            /// focus, or not (as by default): for popovers and dialogs.
+            /// focus, or not (as by default). A [`dialog`] does without
+            /// it.
             pub fn focus_scope(self, scope: bool) -> Self {
                 self.flag(Flags::FOCUS_SCOPE, scope)
             }
@@ -515,6 +591,56 @@ macro_rules! common {
                 selected: impl Into<Condition>,
             ) -> Self {
                 self.base.set_selected(selected.into());
+                self
+            }
+
+            /// This node, opening the popover or dialog `popover` when it
+            /// is clicked, or closing it if it is open: HTML's
+            /// `popovertarget`. No handler is needed, and one can
+            /// [prevent](EventCx::prevent_default) it. Assistive
+            /// technology is told that it does, and whether it is open.
+            ///
+            /// ```
+            /// use scenery_ui::{IntoNode, NodeRef, Popover, div};
+            ///
+            /// fn file_menu() -> impl IntoNode {
+            ///     let menu = NodeRef::new();
+            ///     div()
+            ///         .child(
+            ///             div()
+            ///                 .focusable(true)
+            ///                 .popover_target(menu)
+            ///                 .child("File"),
+            ///         )
+            ///         .child(
+            ///             div()
+            ///                 .popover(Popover::Auto)
+            ///                 .node_ref(menu)
+            ///                 .child("Open…"),
+            ///         )
+            /// }
+            /// ```
+            #[cfg(feature = "reactive")]
+            pub fn popover_target(mut self, popover: NodeRef) -> Self {
+                self.base.relate(Relation::Opens, popover);
+                self
+            }
+
+            /// This node, called what `title` says by assistive
+            /// technology, as a dialog is by its heading: ARIA's
+            /// `aria-labelledby`.
+            #[cfg(feature = "reactive")]
+            pub fn labelled_by(mut self, title: NodeRef) -> Self {
+                self.base.relate(Relation::LabelledBy, title);
+                self
+            }
+
+            /// This node, told to assistive technology to change what is
+            /// in `node`, as a tab does its panel: ARIA's
+            /// `aria-controls`.
+            #[cfg(feature = "reactive")]
+            pub fn controls(mut self, node: NodeRef) -> Self {
+                self.base.relate(Relation::Controls, node);
                 self
             }
 
@@ -639,6 +765,47 @@ pub struct Div {
 common!(Div);
 
 impl Div {
+    /// This div, there only while it is open, and then over everything
+    /// in its window: HTML's `popover`. `popover` is what closes it.
+    ///
+    /// It stays where it is in the tree, so it inherits from what it is
+    /// in, whose handlers hear its events, but nothing it is in clips or
+    /// scrolls it. Closed, it is `display: none`; open, it is
+    /// `position: fixed` in the middle of the window, unless its style
+    /// says otherwise. `:popover-open` and `::backdrop` style it.
+    ///
+    /// [`popover_target`](Self::popover_target) has a button open it, or
+    /// [`open`](Self::open) a signal, or
+    /// [`Ui::show_popover`](crate::Ui::show_popover) anything.
+    pub fn popover(mut self, popover: Popover) -> Self {
+        self.base.set_popup(Kind::Popover(popover));
+        self
+    }
+
+    /// This popover, open or not: a `bool` to start with, a closure that
+    /// returns one, called again when a signal it read changes, or a
+    /// binding, which is also set when it closes by itself:
+    /// `open(bind(shown))`. See [`IntoBindable`].
+    ///
+    /// A div that isn't said to be a [`popover`](Self::popover) becomes
+    /// a [`Popover::Auto`].
+    pub fn open<M>(
+        mut self,
+        open: impl IntoBindable<bool, M>,
+    ) -> Self {
+        self.base.set_open(open.into_bindable().0);
+        self
+    }
+
+    /// Calls `f` when this popover has opened or closed, by whatever
+    /// did it, with whether it is open now.
+    pub fn on_toggle(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
+    ) -> Self {
+        self.handlers(|h| h.on_toggle(f))
+    }
+
     /// This div with `child` after its other children.
     pub fn child(mut self, child: impl IntoChild) -> Self {
         self.children.push(child.into_child());
@@ -658,6 +825,84 @@ impl Div {
 }
 
 impl IntoNode for Div {
+    fn into_element(self) -> Element {
+        Element {
+            kind: ElementKind::Div,
+            base: self.base,
+            children: self.children,
+        }
+    }
+}
+
+/// A box that opens over everything in its window and keeps the rest out
+/// of reach until it closes; made with [`dialog`].
+#[derive(Debug)]
+#[must_use]
+pub struct Dialog {
+    base: Base,
+    children: Vec<Child>,
+}
+
+common!(Dialog);
+
+impl Dialog {
+    /// This dialog with `child` after its other children.
+    pub fn child(mut self, child: impl IntoChild) -> Self {
+        self.children.push(child.into_child());
+        self
+    }
+
+    /// This dialog with `children` after its other children.
+    pub fn children<I>(mut self, children: I) -> Self
+    where
+        I: IntoIterator,
+        I::Item: IntoChild,
+    {
+        self.children
+            .extend(children.into_iter().map(IntoChild::into_child));
+        self
+    }
+
+    /// This dialog, open or not: a `bool` to start with, a closure that
+    /// returns one, called again when a signal it read changes, or a
+    /// binding, which is also set when a person closes it:
+    /// `open(bind(asking))`. See [`IntoBindable`].
+    pub fn open<M>(
+        mut self,
+        open: impl IntoBindable<bool, M>,
+    ) -> Self {
+        self.base.set_open(open.into_bindable().0);
+        self
+    }
+
+    /// Calls `f` when this dialog has opened or closed, by whatever did
+    /// it, with whether it is open now.
+    pub fn on_toggle(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
+    ) -> Self {
+        self.handlers(|h| h.on_toggle(f))
+    }
+
+    /// Calls `f` when a person asks for this dialog to close, with Escape
+    /// or a press outside it. It stays open if `f`
+    /// [prevents](EventCx::prevent_default) that.
+    pub fn on_cancel(
+        self,
+        f: impl FnMut(&mut EventCx<'_>) + 'static,
+    ) -> Self {
+        self.handlers(|h| h.on_cancel(f))
+    }
+
+    /// This dialog, closed by a person with `closed_by`:
+    /// [`ClosedBy::CloseRequest`] if it doesn't say.
+    pub fn closed_by(mut self, closed_by: ClosedBy) -> Self {
+        self.base.set_popup(Kind::Dialog(closed_by));
+        self
+    }
+}
+
+impl IntoNode for Dialog {
     fn into_element(self) -> Element {
         Element {
             kind: ElementKind::Div,
@@ -865,6 +1110,43 @@ fn bind_value(mut base: Base, binding: Binding<String>) -> Base {
 /// An empty box to put other nodes in.
 pub fn div() -> Div {
     Div::default()
+}
+
+/// A box that asks something of a person before they go on: HTML's
+/// `<dialog>`, opened as a modal one.
+///
+/// Like a [popover](Div::popover) it is there only while it is
+/// [`open`](Dialog::open), over everything in its window. While it is,
+/// nothing else in the window takes the pointer, has focus or is told to
+/// assistive technology; Tab goes round in it, and Escape closes it. It
+/// gives focus back when it closes. `:open`, `:modal` and `::backdrop`
+/// style it. For a panel that leaves the rest in reach, use a
+/// [`Popover::Manual`].
+///
+/// ```
+/// use scenery_ui::{IntoNode, NodeRef, RwSignal, bind, dialog, div};
+///
+/// fn confirm(asking: RwSignal<bool>) -> impl IntoNode {
+///     let title = NodeRef::new();
+///     dialog()
+///         .open(bind(asking))
+///         .labelled_by(title)
+///         .child(div().node_ref(title).child("Delete the clip?"))
+///         .child(
+///             div()
+///                 .focusable(true)
+///                 .on_click(move |_| asking.set(false))
+///                 .child("Cancel"),
+///         )
+/// }
+/// ```
+pub fn dialog() -> Dialog {
+    let mut base = Base::default();
+    base.set_popup(Kind::Dialog(ClosedBy::default()));
+    Dialog {
+        base,
+        children: Vec::new(),
+    }
 }
 
 /// A run of text showing `content`: a string, or a closure that returns

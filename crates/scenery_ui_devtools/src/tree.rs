@@ -111,10 +111,6 @@ impl TreeSection {
     fn list(self, app: &Ui, window: WindowId) -> Vec<Row> {
         let mut rows = Vec::new();
         let mut left = vec![(app.content(window), 0)];
-        let overlay = app.overlay(window);
-        if app.children(overlay).next().is_some() {
-            left.insert(0, (overlay, 0));
-        }
         while let Some((id, depth)) = left.pop() {
             let Some(node) = app.inspect_node(id) else {
                 continue;

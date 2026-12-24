@@ -24,7 +24,10 @@ impl Ui {
             self.input.keyboard = true;
         }
         let state = &self.windows[window];
-        let target = state.focus.unwrap_or(state.content);
+        let target = state
+            .focus
+            .or_else(|| self.modal(window))
+            .unwrap_or(state.content);
         let target = self.enabled(target);
         let reply = self.send_to(target, Payload::Key(event));
         #[cfg(feature = "text-input")]
@@ -50,14 +53,15 @@ impl Ui {
             return (target, reply);
         }
         let shift = event.modifiers.contains(Modifiers::SHIFT);
-        let clicks =
-            self.windows[window].focus.is_some_and(|focus| {
-                self.handlers[focus.slot()]
-                    .as_ref()
-                    .is_some_and(|h| h.clickable())
-            });
+        let clicks = self.windows[window]
+            .focus
+            .is_some_and(|focus| self.is_clickable(focus));
         if event.key == Key::Named(NamedKey::Tab) {
             self.move_focus(window, shift);
+        } else if event.key == Key::Named(NamedKey::Escape) {
+            if !event.repeat {
+                self.escape(window);
+            }
         } else if let Some(step) = Step::of_key(&event.key, shift)
             && !(space && clicks)
         {
@@ -66,14 +70,13 @@ impl Ui {
             let from = state
                 .focus
                 .or(state.navigate_from)
-                .filter(|&id| self.contains(id))
+                .filter(|&id| self.contains(id) && !self.is_inert(id))
+                .or_else(|| self.modal(window))
                 .unwrap_or(state.content);
             self.scroll_chain(from, step, true);
         } else if !event.repeat
             && let Some(focus) = self.windows[window].focus
-            && self.handlers[focus.slot()]
-                .as_ref()
-                .is_some_and(|h| h.clickable())
+            && self.is_clickable(focus)
         {
             if space {
                 self.arm(Some(focus));
@@ -214,33 +217,32 @@ impl Ui {
 
     /// Moves focus to the next focusable node in the tree's order, or the
     /// one before, round from the last to the first: within the nearest
-    /// [focus scope](crate::Div::focus_scope), or the whole window, its
-    /// content before its overlay. With nothing focused it starts from
-    /// what was last pressed or focused, as browsers do.
+    /// [focus scope](crate::Div::focus_scope), an open dialog, or the
+    /// whole window. With nothing focused it starts from what was last
+    /// pressed or focused, as browsers do.
     fn move_focus(&mut self, window: usize, backwards: bool) {
         let state = &self.windows[window];
+        let modal = self.modal(window);
         let from =
             state.navigate_from.filter(|&id| self.contains(id));
+        let from = match modal {
+            Some(modal) if !self.is_below(from, modal) => Some(modal),
+            _ => from,
+        };
         let mut scope = from;
         while let Some(id) = scope
+            && scope != modal
             && !self
                 .flags(id)
                 .is_some_and(|f| f.contains(Flags::FOCUS_SCOPE))
         {
             scope = self.parent(id);
         }
-        let tops = match scope {
-            Some(scope) => [Some(scope), None],
-            None => [Some(state.content), Some(state.overlay)],
-        };
+        let top = scope.unwrap_or(state.content);
         // Whether `from` itself takes part, and how many come before it.
         let (mut start, mut at_start) = (0, false);
         let mut order = Vec::new();
-        for id in tops
-            .into_iter()
-            .flatten()
-            .flat_map(|t| self.descendants(t))
-        {
+        for id in self.tab_order(window, top) {
             let focusable = self.focus_allowed(id);
             if Some(id) == from {
                 start = order.len();

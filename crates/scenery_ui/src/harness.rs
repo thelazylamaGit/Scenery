@@ -32,7 +32,7 @@ use crate::ui::{Ui, WindowId};
 /// harness.mount(div().child(text("Play")).child("Stop"));
 /// assert_eq!(
 ///     harness.outline(),
-///     "window\n  div\n    text \"Play\"\n    text \"Stop\"\noverlay\n",
+///     "window\n  div\n    text \"Play\"\n    text \"Stop\"\n",
 /// );
 /// ```
 #[derive(Debug)]
@@ -286,21 +286,13 @@ impl Harness {
         }
     }
 
-    /// The window's trees, one node a line, indented by depth: its content
-    /// under `window`, then its overlay under `overlay`.
+    /// The window's tree, one node a line, indented by depth, under
+    /// `window`.
     #[must_use]
     pub fn outline(&self) -> String {
-        let mut out = String::new();
-        let roots = [
-            ("window", self.root()),
-            ("overlay", self.ui.overlay(self.window)),
-        ];
-        for (name, root) in roots {
-            out.push_str(name);
-            out.push('\n');
-            for child in self.ui.children(root) {
-                self.write_node(&mut out, child, 1);
-            }
+        let mut out = String::from("window\n");
+        for child in self.ui.children(self.root()) {
+            self.write_node(&mut out, child, 1);
         }
         out
     }
@@ -349,16 +341,13 @@ mod tests {
     impl Widget for Track {}
 
     #[test]
-    fn outlines_show_both_roots_and_every_kind() {
+    fn outlines_show_every_kind() {
         let mut harness = Harness::new();
-        let menu =
-            harness.mount(div().child("Open").child(custom(Track)));
-        let overlay = harness.ui().overlay(harness.window());
-        harness.ui_mut().append(overlay, menu).unwrap();
+        harness.mount(div().child("Open").child(custom(Track)));
         harness.frame();
         assert_eq!(
             harness.outline(),
-            "window\noverlay\n  div\n    text \"Open\"\n    custom Track\n"
+            "window\n  div\n    text \"Open\"\n    custom Track\n"
         );
     }
 }

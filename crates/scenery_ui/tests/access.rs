@@ -20,8 +20,8 @@ use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{Display, Overflow, Styled, Visibility, px};
 use scenery_ui::{
     AccessCx, AccessEvent, Div, Element, EventCx, Handlers, Input,
-    IntoNode, NodeId, Role, RwSignal, Ui, Widget, WindowId, canvas,
-    custom, div, text,
+    IntoNode, NodeId, Popover, Role, RwSignal, Ui, Widget, WindowId,
+    bind, canvas, custom, dialog, div, text,
 };
 #[cfg(feature = "text-input")]
 use scenery_ui::{TextEvent, TextInput, text_input};
@@ -121,6 +121,9 @@ fn read(node: NodeRef<'_>, depth: usize, out: &mut String) {
         (node.toggled() == Some(false.into()), "off"),
         (node.is_selected() == Some(true), "selected"),
         (node.is_focused(), "focused"),
+        (node.data().is_expanded() == Some(true), "expanded"),
+        (node.data().is_expanded() == Some(false), "collapsed"),
+        (node.is_modal(), "modal"),
     ];
     for (_, state) in states.into_iter().filter(|(is, _)| *is) {
         let _ = write!(out, " {state}");
@@ -138,6 +141,11 @@ fn find<'a>(node: NodeRef<'a>, name: &str) -> Option<NodeRef<'a>> {
     }
     node.filtered_children(common_filter)
         .find_map(|child| find(child, name))
+}
+
+/// A button that has no handler.
+fn button_only() -> Div {
+    div().focusable(true)
 }
 
 fn button() -> Div {
@@ -223,6 +231,92 @@ Window focused
     let (_, renamed) = reader.frame().unwrap();
     assert_eq!(renamed, ["Save now"]);
     assert!(reader.read().contains("Label \"Gone\""));
+}
+
+#[test]
+fn what_opens_is_told_with_what_opens_it() {
+    let menu = scenery_ui::NodeRef::new();
+    let mut reader = Reader::new(
+        div()
+            .child(
+                button_only()
+                    .popover_target(menu)
+                    .child("File")
+                    .child(
+                        div()
+                            .popover(Popover::Auto)
+                            .label("Files")
+                            .node_ref(menu)
+                            .child("Open"),
+                    ),
+            )
+            .child("Other"),
+    );
+    let closed = "\
+Window focused
+  Button \"File\" collapsed
+  Label \"Other\"
+";
+    assert_eq!(reader.read(), closed);
+    reader.ask("File", Action::Click, None);
+    reader.frame().unwrap();
+    assert_eq!(
+        reader.read(),
+        "\
+Window focused
+  Button \"File\" expanded
+  Label \"Other\"
+  Group \"Files\"
+    Label \"Open\"
+",
+        "it is over the window, and names nothing it is in"
+    );
+    reader.ask("File", Action::Click, None);
+    reader.frame().unwrap();
+    assert_eq!(reader.read(), closed);
+}
+
+#[test]
+fn only_an_open_dialog_is_there() {
+    let title = scenery_ui::NodeRef::new();
+    let asking = RwSignal::new(false);
+    let mut reader = Reader::new(
+        div()
+            .child(button().child("Play"))
+            .child(
+                dialog()
+                    .open(bind(asking))
+                    .labelled_by(title)
+                    .child(text("Delete it?").node_ref(title))
+                    .child(button().child("Yes")),
+            )
+            .child("Status"),
+    );
+    let closed = "\
+Window focused
+  Button \"Play\"
+  Label \"Status\"
+";
+    assert_eq!(reader.read(), closed);
+    asking.set(true);
+    reader.frame().unwrap();
+    assert_eq!(
+        reader.read(),
+        "\
+Window
+  Dialog \"Delete it?\" modal
+    Label \"Delete it?\"
+    Button \"Yes\" focused
+"
+    );
+    // One that goes is no longer named.
+    let id = title.get_untracked().unwrap();
+    reader.harness.ui_mut().remove(id).unwrap();
+    reader.frame().unwrap();
+    assert!(reader.read().contains("  Dialog modal\n"));
+    asking.set(false);
+    reader.frame().unwrap();
+    assert_eq!(reader.read(), closed);
 }
 
 #[test]

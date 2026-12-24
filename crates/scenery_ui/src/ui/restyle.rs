@@ -187,6 +187,10 @@ impl Ui {
             let styles = (&mut boxed, &mut inherited);
             self.start_transitions(id, only, styles, matched);
         }
+        let mut needs = Flags::NONE;
+        if self.is_on_top(id) {
+            needs |= self.turn_overlay(id, &mut boxed);
+        }
         let before = &self.inherited[slot];
         let mut passes_on = before.changes(&inherited);
         if passes_on == Uses::NONE {
@@ -201,7 +205,6 @@ impl Ui {
             self.uses[slot] = uses;
         }
 
-        let mut needs = Flags::NONE;
         let old = self.styles[slot];
         let was = self.store.get(old);
         if boxed.overflow_x.user_scrolls()

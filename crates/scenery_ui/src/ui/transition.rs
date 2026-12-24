@@ -433,7 +433,7 @@ impl Ui {
             None => (&self.initial, &BoxStyle::INITIAL),
         };
         let state = self.state(id, parent.disabled);
-        if !self.match_starting(id, state, matched) {
+        if !self.match_starting(id, (state, None), matched) {
             return None;
         }
         let cascade = Cascade {
@@ -604,7 +604,7 @@ impl Ui {
     /// Starts, turns or stops the track of a [held](Moves::is_held)
     /// property that was `from`, if its node was there, and is to be
     /// `to`. Returns what it is in this frame, if it moves.
-    fn hold(
+    pub(super) fn hold(
         &mut self,
         (id, what): (NodeId, Moves),
         timing: Option<BoxTransition>,
@@ -658,6 +658,9 @@ impl Ui {
                 Some(AnimatedValue::Visibility(visibility)) => {
                     visibility
                         != self.inherited[slot].presence.visibility
+                }
+                Some(AnimatedValue::Overlay(stays)) => {
+                    stays != self.is_on_top(id)
                 }
                 _ => false,
             };
@@ -1001,6 +1004,8 @@ impl Ui {
         // Which may be held.
         let target = self.store.get(self.styles[id.slot()]);
         boxed.display = target.display;
+        // Which the top layer decides for what is in it.
+        boxed.position = target.position;
         #[cfg(feature = "text-input")]
         if let Some(field) = self.field(id) {
             field.keep_inside(&mut boxed);

@@ -7,6 +7,8 @@ use std::sync::Arc;
 use accesskit::{Action, ActionData, Node, Role};
 use kurbo::Size;
 
+use crate::node::NodeId;
+
 /// What a node says of itself to assistive technology, over what is known
 /// without: its text, whether it is disabled, and what can be done with
 /// it. The builders have the same methods; this changes a node already
@@ -24,6 +26,25 @@ pub struct Access {
     pub(crate) label: Option<Arc<str>>,
     pub(crate) toggled: Option<bool>,
     pub(crate) selected: Option<bool>,
+    /// Boxed, as few nodes have any.
+    related: Option<Box<Related>>,
+}
+
+/// The other nodes a node names.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Related {
+    pub(crate) labelled_by: Option<NodeId>,
+    pub(crate) controls: Option<NodeId>,
+    /// The popover or dialog it opens.
+    pub(crate) popover: Option<NodeId>,
+}
+
+impl Related {
+    pub(crate) fn nodes(self) -> impl Iterator<Item = NodeId> {
+        [self.labelled_by, self.controls, self.popover]
+            .into_iter()
+            .flatten()
+    }
 }
 
 impl Access {
@@ -53,6 +74,33 @@ impl Access {
     /// Whether it is the chosen one of several.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = Some(selected);
+        self
+    }
+
+    /// What it is called: the text in `node`, such as a dialog's title.
+    pub fn labelled_by(self, node: NodeId) -> Self {
+        self.relate(|related| related.labelled_by = Some(node))
+    }
+
+    /// What it changes: the panel a tab shows, say.
+    pub fn controls(self, node: NodeId) -> Self {
+        self.relate(|related| related.controls = Some(node))
+    }
+
+    /// The other nodes it names.
+    pub(crate) fn related(&self) -> Related {
+        self.related.as_deref().copied().unwrap_or_default()
+    }
+
+    /// This, with `change` made to the nodes it names.
+    pub(crate) fn relate(
+        mut self,
+        change: impl FnOnce(&mut Related),
+    ) -> Self {
+        let mut related = self.related();
+        change(&mut related);
+        self.related = (related != Related::default())
+            .then(|| Box::new(related));
         self
     }
 

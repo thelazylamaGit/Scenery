@@ -27,7 +27,7 @@ use crate::widget::PaintCx;
 /// Where a window is being painted.
 pub(super) struct Painting<'a, S> {
     /// The window's area, in logical pixels.
-    window: Rect,
+    pub(super) window: Rect,
     pub(super) scale: f64,
     /// From the space being painted in to the window.
     pub(super) shift: Vec2,
@@ -86,7 +86,7 @@ pub(super) struct Work {
     stack: Vec<NodeId>,
     /// What layout is asked to redo.
     layout: Vec<Dirty>,
-    /// Each window's roots and the size they fill.
+    /// Each window's root and the size it fills.
     roots: Vec<(NodeId, Size)>,
     /// Nodes whose box layout moved or resized.
     moved: Vec<NodeId>,
@@ -178,6 +178,7 @@ impl Ui {
 
         #[cfg(feature = "reactive")]
         self.follow_signals();
+        self.open_wanted();
         #[cfg(feature = "devtools")]
         if REPORT {
             self.passed(Pass::Update);
@@ -190,9 +191,11 @@ impl Ui {
         if !self.scrolled.is_empty() {
             self.send_scrolls();
         }
+        self.focus_opened();
         self.settle_input();
         #[cfg(feature = "reactive")]
         self.follow_signals();
+        self.open_wanted();
         if self.is_dirty() {
             #[cfg(feature = "devtools")]
             if REPORT {
@@ -205,6 +208,7 @@ impl Ui {
         if !self.bars.is_empty() || self.bars.pending() {
             self.update_bars(&mut work.matched);
         }
+        self.update_backdrops(&mut work.matched);
         if !self.motions.is_idle() {
             self.sample_parts(self.clock.motion());
         }
@@ -270,6 +274,7 @@ impl Ui {
         self.is_dirty()
             || !self.scrolled.is_empty()
             || self.bars.pending()
+            || self.top.is_waiting()
             || self.fonts.revision() != self.font_revision
             || self.windows.iter().any(|w| !w.pending.is_empty())
             || self.access_waiting()
@@ -364,7 +369,6 @@ impl Ui {
         work.roots.clear();
         for window in &self.windows {
             work.roots.push((window.content, window.size));
-            work.roots.push((window.overlay, window.size));
         }
         self.layout.run(
             Inputs {
@@ -414,7 +418,8 @@ impl Ui {
             if self.places[top.slot()].composed == self.pass {
                 continue;
             }
-            let before = self.places[top.slot()].hit;
+            let place = &self.places[top.slot()];
+            let (before, was_top) = (place.hit, place.top);
             work.placed.clear();
             work.stack.clear();
             work.stack.push(top);
@@ -424,7 +429,15 @@ impl Ui {
                 work.stack.extend(self.children(id));
             }
             self.bound_placed(&work.placed);
-            self.report_bounds(top, before, work);
+            let is_top = self.places[top.slot()].top;
+            if is_top != was_top {
+                // It joins its parent's bounds, or is no longer in them.
+                if let Some(parent) = self.parent(top) {
+                    self.list_bounds(parent, work);
+                }
+            } else {
+                self.report_bounds(top, before, work);
+            }
             self.report_drawn(top);
         }
         let mut changed = !compose.is_empty();
@@ -536,19 +549,27 @@ impl Ui {
         let slot = id.slot();
         let reach = self.reach(id);
         let parent = self.parent(id);
+        let top = self.is_on_top(id);
         let (origin, space) = match parent {
             Some(parent) => {
                 let place = &self.places[parent.slot()];
                 let location = self.layout.get(slot).location;
                 let offset =
                     (f64::from(location.x), f64::from(location.y));
-                (place.origin + offset, self.space_in(parent))
+                let space = if top {
+                    // Laid out in the window, and scrolled by nothing.
+                    let window = self.spaces.window(place.space);
+                    self.windows[window].space
+                } else {
+                    self.space_in(parent)
+                };
+                (place.origin + offset, space)
             }
             None => {
                 let window = self
                     .windows
                     .iter()
-                    .find(|w| w.content == id || w.overlay == id)
+                    .find(|w| w.content == id)
                     .expect("a node without a parent is a root");
                 (Point::ZERO, window.space)
             }
@@ -581,6 +602,7 @@ impl Ui {
         place.rect = rect;
         place.space = space;
         place.composed = self.pass;
+        place.top = top;
         place.reach = reach;
         place.hit = place.own_hit();
         place.drawn = place.own_drawn();
@@ -758,6 +780,7 @@ impl Ui {
                 self.damage_in(place.space, place.area());
             }
         }
+        self.forget_relations();
         // Once nothing that was in them is left to look at.
         for &id in &removed {
             if self.places[id.slot()].scrolls {
@@ -769,8 +792,8 @@ impl Ui {
     }
 
     /// Paints `window` into `sink`, as the last [`frame`](Self::frame)
-    /// left it: its content, then its overlay, each node's recording
-    /// replayed at its place, in physical pixels. Leaves out what is
+    /// left it: its content, then what is open over it, each node's
+    /// recording replayed at its place, in physical pixels. Leaves out what is
     /// wholly out of view; [`paint_areas`](Self::paint_areas) paints less.
     ///
     /// Each surface node is handed to `surface` with its place, inside a clip
@@ -838,8 +861,19 @@ impl Ui {
             sink,
             surface: &mut surface,
         };
-        for root in [state.content, state.overlay] {
-            self.paint_node(root, &mut to);
+        self.paint_node(state.content, &mut to);
+        for entry in &state.top {
+            let id = entry.node;
+            // It is over what it is in, but not there without it.
+            if !self.places[id.slot()].top || !self.showed(id) {
+                continue;
+            }
+            Self::paint_backdrop(&entry.backdrop, &mut to);
+            if to.wants(self.places[id.slot()].drawn)
+                && self.paint_wanted(id, &mut to)
+            {
+                self.paint_outline_of(id, &mut to);
+            }
         }
     }
 
@@ -850,10 +884,22 @@ impl Ui {
         id: NodeId,
         to: &mut Painting<'_, S>,
     ) -> bool {
-        let slot = id.slot();
-        if !to.wants(self.places[slot].drawn + to.shift) {
+        let place = &self.places[id.slot()];
+        // What is in the top layer is painted after all of this.
+        if !to.wants(place.drawn + to.shift) || place.top {
             return false;
         }
+        self.paint_wanted(id, to)
+    }
+
+    /// As [`paint_node`](Self::paint_node), for `id` that is in the area
+    /// to paint.
+    fn paint_wanted<S: Sink>(
+        &self,
+        id: NodeId,
+        to: &mut Painting<'_, S>,
+    ) -> bool {
+        let slot = id.slot();
         let style = self.shown_box(slot);
         if style.display == Display::None || style.opacity <= 0.0 {
             return false;
@@ -894,8 +940,10 @@ impl Ui {
         } else {
             Rect::ZERO
         };
-        let inside =
-            self.children(id).fold(Rect::ZERO, |area, id| {
+        let inside = self
+            .children(id)
+            .filter(|id| !self.places[id.slot()].top)
+            .fold(Rect::ZERO, |area, id| {
                 union(area, self.drawn_area(id))
             });
         let inside = if place.scrolls {
@@ -1044,7 +1092,9 @@ impl Ui {
         if outlined {
             for id in siblings() {
                 // A faded one's is drawn with the rest of it.
-                if self.shown_box(id.slot()).opacity >= 1.0 {
+                if self.shown_box(id.slot()).opacity >= 1.0
+                    && !self.places[id.slot()].top
+                {
                     self.paint_outline_of(id, to);
                 }
             }

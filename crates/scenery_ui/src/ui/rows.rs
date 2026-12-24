@@ -147,7 +147,7 @@ impl Ui {
             if style.overflow_y.scrolls() {
                 return Some(id);
             }
-            at = self.parent(id);
+            at = self.outer(id);
         }
         None
     }
@@ -166,16 +166,19 @@ impl Ui {
             view.end = view.end.min(bottom + offset);
         };
         let mut at = Some(id);
+        // Not by what is around the top layer, which it is over.
+        let mut moves = true;
         while let Some(id) = at {
             let style = self.store.get(self.styles[id.slot()]);
             if style.display == Display::None {
                 return None;
             }
-            if style.overflow_y.scrolls() {
+            if moves && style.overflow_y.scrolls() {
                 offset += self.scroll_offset(id)?.y;
                 let port = self.scrollport(id);
                 within(port.y0, port.y1, offset);
             }
+            moves &= !self.places[id.slot()].top;
             at = self.parent(id);
         }
         within(0.0, window.size.height, offset);

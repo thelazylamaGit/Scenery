@@ -144,10 +144,15 @@ macro_rules! properties {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Property {
             $($(#[$doc])* $variant,)+
+            /// Whether an open popover or dialog is in the top layer. Only
+            /// opening and closing it sets this, but a transition can name
+            /// it, to keep one that closes there until the transition ends.
+            Overlay,
         }
 
         impl Property {
-            const ALL: &'static [Self] = &[$(Self::$variant,)+];
+            const ALL: &'static [Self] =
+                &[$(Self::$variant,)+ Self::Overlay];
 
             /// Its value as it is kept, if it has others between.
             pub(super) fn get(
@@ -159,6 +164,7 @@ macro_rules! properties {
                     $(Self::$variant => {
                         field!(get $group, boxed, text, $($path).+)
                     })+
+                    Self::Overlay => None,
                 }
             }
 
@@ -168,6 +174,7 @@ macro_rules! properties {
             pub const fn is_text(self) -> bool {
                 match self {
                     $(Self::$variant => field!(is_text $group),)+
+                    Self::Overlay => false,
                 }
             }
 
@@ -181,6 +188,7 @@ macro_rules! properties {
                     $(Self::$variant => {
                         field!(set boxed $group, to, value, $($path).+);
                     })+
+                    Self::Overlay => {}
                 }
             }
 
@@ -194,6 +202,7 @@ macro_rules! properties {
                     $(Self::$variant => {
                         field!(set text $group, to, value, $($path).+);
                     })+
+                    Self::Overlay => {}
                 }
             }
         }
@@ -207,6 +216,7 @@ macro_rules! properties {
             pub fn name(self) -> String {
                 match self {
                     $(Self::$variant => stringify!($method),)+
+                    Self::Overlay => "overlay",
                 }
                 .replace('_', "-")
             }
@@ -216,10 +226,12 @@ macro_rules! properties {
             pub const fn inherits(self) -> bool {
                 match self {
                     $(Self::$variant => field!(inherits $group),)+
+                    Self::Overlay => false,
                 }
             }
 
-            /// Its value in a node with these styles, as CSS writes it.
+            /// Its value in a node with these styles, as CSS writes it;
+            /// nothing for [`Overlay`](Self::Overlay), which no style has.
             #[must_use]
             pub fn computed_css(
                 self,
@@ -233,6 +245,7 @@ macro_rules! properties {
                         $group, boxed, text, presence, $($path).+
                     )
                     .describe_computed(self, &mut out),)+
+                    Self::Overlay => {}
                 }
                 out
             }
@@ -571,6 +584,20 @@ macro_rules! properties {
                 change: impl FnOnce(Style) -> Style,
             ) -> Self {
                 self.when(State::DISABLED, change)
+            }
+
+            /// Styles it while it is an open popover: `:popover-open`.
+            fn popover_open(
+                self,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                self.when(State::POPOVER_OPEN, change)
+            }
+
+            /// Styles it while it is an open dialog, which nothing outside
+            /// it can be reached past: `:modal`.
+            fn modal(self, change: impl FnOnce(Style) -> Style) -> Self {
+                self.when(State::MODAL, change)
             }
 
             #[doc(hidden)]

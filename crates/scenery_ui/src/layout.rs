@@ -42,8 +42,8 @@ use crate::arena::Arena;
 use crate::field::Field;
 use crate::node::{Kind, Node, NodeId, past_markers};
 use crate::style::{
-    Align, BoxStyle, Calc, Dimension, Display, Edges, FlexDirection,
-    FlexWrap, Justify, Overflow, Position,
+    Align, BoxStyle, Calc, ContentSize, Dimension, Display, Edges,
+    FlexDirection, FlexWrap, Justify, Overflow, Position,
 };
 use crate::style_store::{Laid, LayoutId, StyleId, StyleStore};
 use crate::text::{TextData, Width};
@@ -347,6 +347,11 @@ impl Lengths {
             Dimension::Calc(calc) => {
                 CDimension::calc(self.calc(calc, 0.0))
             }
+            Dimension::Content(size) => match size {
+                ContentSize::Min => CDimension::MIN_CONTENT,
+                ContentSize::Max => CDimension::MAX_CONTENT,
+                ContentSize::Fit => CDimension::FIT_CONTENT,
+            },
         }
     }
 
@@ -367,7 +372,7 @@ impl Lengths {
     ) -> LengthPercentageAuto {
         type Length = LengthPercentageAuto;
         match value {
-            Dimension::Auto => Length::AUTO,
+            Dimension::Auto | Dimension::Content(_) => Length::AUTO,
             Dimension::Px(px) => Length::length(*px as f32),
             Dimension::Percent(fraction) => {
                 Length::percent(*fraction as f32)

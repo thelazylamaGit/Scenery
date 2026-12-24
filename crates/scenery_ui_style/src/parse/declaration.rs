@@ -6,7 +6,8 @@ use super::value::{Css, put, variable, widen};
 use super::{Failure, fail, gradient, transition};
 use crate::property::{Declaration, parse_property, property};
 use crate::{
-    ColorValue, Extent, Keyword, Length, Overflow, Value, VarValue,
+    ColorValue, ContentSize, Extent, Keyword, Length, Overflow,
+    Value, VarValue,
 };
 
 /// The names CSS has that the table of properties doesn't: shorthands
@@ -37,6 +38,16 @@ const SHORTHANDS: [&str; 24] = [
     "scrollbar-color",
     "transition",
 ];
+
+/// What to say of a property CSS calls `name` that there isn't.
+pub(super) fn unsupported(name: &str) -> String {
+    if name.eq_ignore_ascii_case("overlay") {
+        return "`overlay` can't be set, as in CSS, only named in \
+                `transition`"
+            .into();
+    }
+    format!("the property `{name}` isn't supported")
+}
 
 /// Whether there is a property CSS calls `name`.
 pub(super) fn is_supported(name: &str) -> bool {
@@ -257,12 +268,29 @@ fn single<'i>(
             Some(D::MaxHeight(Value::Is(Extent::Auto)))
         }
         "transition-property" => transition::no_properties(input),
+        "width" => content_size(input).map(D::Width),
+        "height" => content_size(input).map(D::Height),
+        "flex-basis" => content_size(input).map(D::FlexBasis),
         _ => None,
     };
     match known {
         Some(declaration) => Ok(declaration),
         None => parse_property(name, input),
     }
+}
+
+/// Reads a size its content decides, which only some properties take.
+fn content_size(input: &mut Parser<'_, '_>) -> Option<Value<Extent>> {
+    let size = input.try_parse(|input| {
+        let name = input.expect_ident().map_err(|_| ())?;
+        Ok(match name.to_ascii_lowercase().as_str() {
+            "min-content" => ContentSize::Min,
+            "max-content" => ContentSize::Max,
+            "fit-content" => ContentSize::Fit,
+            _ => return Err(()),
+        })
+    });
+    size.ok().map(|size| Value::Is(Extent::Content(size)))
 }
 
 /// Reads a `T`, which may be negative only where `name` takes that.

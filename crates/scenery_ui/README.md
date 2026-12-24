@@ -10,15 +10,15 @@ Built so far (step 1, the core):
   as long as they live, keys are 8 bytes (`Option` of one too), a stale
   key resolves to nothing, and removed values stay readable until
   `recycle`, once per frame, drops them and reuses their slots.
-- `Ui`: windows with a content root and an overlay; nodes (`Div`,
+- `Ui`: windows, each with a root; nodes (`Div`,
   `Text`, `Custom`) linked as trees, each record one cache line; mount,
-  move (keeping state, across roots and windows) and remove, refused with
+  move (keeping state, across windows) and remove, refused with
   a `TreeError` rather than a panic; preorder walks over the links; dirty
   flags marked up to the first ancestor that already knows.
 - Builders: `div()`, `text(..)`, `custom(widget)` and strings, through
   `IntoNode`.
 - `harness::Harness`: one window, no event loop or GPU, and an outline of
-  the trees for tests.
+  the tree for tests.
 
 Step 2, layout, text and paint:
 
@@ -100,6 +100,21 @@ Step 7a, transitions:
 - The `devtools` feature, for development, says what is moving
   (`Ui::motions`), and slows or pauses the UI's motion
   (`Ui::set_motion_rate`).
+
+Step 8, popovers and dialogs, over everything in their window:
+
+- `.popover(Popover::Auto)` has a div open as one, and
+  `.popover_target(menu)` has a button open and close it, `menu` being the
+  div's `NodeRef`. Escape, a press outside it or another popover closes it;
+  `Popover::Manual` stays, and `Popover::Hint` is for tooltips.
+- `dialog()` keeps the rest of the window out of reach while it is open.
+- `.open(bind(signal))` keeps a signal and whether either is open the same;
+  `.on_toggle(..)` hears of it, and a dialog's `.on_cancel(..)` can refuse
+  to close.
+- `:popover-open`, `:open`, `:modal` and `::backdrop` style them, and
+  `overlay` in a `transition` keeps one on top until it has faded out.
+  [`examples/popovers`](../scenery_ui_winit/examples/popovers) shows all
+  of it.
 
 The inspector's reading API, with `devtools`: `Ui::inspect_tree` lists the
 nodes, `Ui::inspect` says all of one, with the rule each property is from and

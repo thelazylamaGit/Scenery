@@ -11,7 +11,7 @@ use super::property::Declaration;
 /// What CSS's pseudo-classes say of a node.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct State(u8);
+pub struct State(u16);
 
 impl State {
     /// Nothing.
@@ -30,16 +30,22 @@ impl State {
     pub const LAST_CHILD: Self = Self(1 << 5);
     /// `:root`.
     pub const ROOT: Self = Self(1 << 6);
+    /// `:popover-open`.
+    pub const POPOVER_OPEN: Self = Self(1 << 7);
+    /// `:open`.
+    pub const OPEN: Self = Self(1 << 8);
+    /// `:modal`.
+    pub const MODAL: Self = Self(1 << 9);
 
     /// The state as bits.
     #[must_use]
-    pub const fn bits(self) -> u8 {
+    pub const fn bits(self) -> u16 {
         self.0
     }
 
     /// The state of these bits.
     #[must_use]
-    pub const fn from_bits(bits: u8) -> Self {
+    pub const fn from_bits(bits: u16) -> Self {
         Self(bits)
     }
 
@@ -395,6 +401,8 @@ pub enum PseudoElement {
     ScrollbarTrack,
     /// The arrow at either end.
     ScrollbarButton,
+    /// What is behind a node in the top layer, over the whole window.
+    Backdrop,
 }
 
 /// States of a pseudo-element, independent of its owner's states.

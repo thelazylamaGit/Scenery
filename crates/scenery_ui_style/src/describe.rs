@@ -16,8 +16,8 @@ use super::property::{Properties, Property};
 use super::shadow::{BoxShadow, Shadow, Shadows};
 use super::transition::{Easing, List, Time};
 use super::value::{
-    Angle, ColorValue, Extent, FontFamily, Keyword, Length, Value,
-    VarValue, ZIndex,
+    Angle, ColorValue, ContentSize, Extent, FontFamily, Keyword,
+    Length, Value, VarValue, ZIndex,
 };
 use super::word::Word;
 use super::{BoxTransition, Cursor, Dimension, Stop};
@@ -128,7 +128,18 @@ impl Describe for Extent {
                 value.describe(out);
                 out.push('%');
             }
+            Self::Content(size) => size.describe(out),
         }
+    }
+}
+
+impl Describe for ContentSize {
+    fn describe(&self, out: &mut String) {
+        out.push_str(match self {
+            Self::Min => "min-content",
+            Self::Max => "max-content",
+            Self::Fit => "fit-content",
+        });
     }
 }
 
@@ -141,6 +152,7 @@ impl Describe for Dimension {
                 Extent::Percent(part * 100.0).describe(out);
             }
             Self::Calc(ref calc) => calc.describe(out),
+            Self::Content(size) => size.describe(out),
         }
     }
 }
@@ -725,6 +737,8 @@ impl fmt::Display for AnimatedValue {
             Self::Shadows(shadows) => described(shadows),
             Self::Visibility(visibility) => described(visibility),
             Self::Display(display) => described(display),
+            Self::Overlay(true) => "auto".into(),
+            Self::Overlay(false) => "none".into(),
         })
     }
 }

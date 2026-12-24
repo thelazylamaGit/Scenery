@@ -12,7 +12,7 @@ use scenery_ui_style::{
     Relation, Rule, State, Viewing,
 };
 
-use super::{NodeId, Ui, WindowId};
+use super::{NodeId, Ui, WindowId, top};
 use crate::flags::Flags;
 use crate::node::{Node, past_markers};
 use crate::style::{Class, Style, Stylesheet};
@@ -67,7 +67,7 @@ fn state(flags: Flags) -> State {
     ]
     .into_iter()
     .filter(|&(flag, _)| flags.contains(flag))
-    .fold(State::NONE, |all, (_, state)| all | state)
+    .fold(top::state(flags), |all, (_, state)| all | state)
 }
 
 impl Ui {
@@ -234,25 +234,30 @@ impl Ui {
     ) {
         matched.clear();
         self.gather(id, target, |filed| filed.rules, matched);
+        if target.1.is_none() {
+            self.match_defaults(id, target.0, matched);
+        }
         matched.sort_unstable_by_key(|&(place, _)| place);
     }
 
-    /// Lists the rules `id` matches in `state` with those in
+    /// Lists the rules `target` of `id` matches with those in
     /// `@starting-style`, each over those before. Returns whether there
     /// are any of the latter; if not, `matched` isn't to be used.
     pub(super) fn match_starting(
         &self,
         id: NodeId,
-        state: State,
+        target: (State, Option<(PseudoElement, PartState)>),
         matched: &mut Vec<Matched>,
     ) -> bool {
         matched.clear();
-        let target = (state, None);
         self.gather(id, target, |filed| filed.starting, matched);
         if matched.is_empty() {
             return false;
         }
         self.gather(id, target, |filed| filed.rules, matched);
+        if target.1.is_none() {
+            self.match_defaults(id, target.0, matched);
+        }
         matched.sort_unstable_by_key(|&(place, _)| place);
         true
     }
@@ -405,7 +410,7 @@ impl Ui {
         }
         self.windows
             .iter()
-            .find(|w| w.content == root || w.overlay == root)
+            .find(|w| w.content == root)
             .map_or(0.0, |window| window.size.width)
     }
 
@@ -416,7 +421,7 @@ impl Ui {
         self.state_changed(id, state(flags));
     }
 
-    fn state_changed(&self, id: NodeId, state: State) {
+    pub(super) fn state_changed(&self, id: NodeId, state: State) {
         let Some(declared) = &self.declared[id.slot()] else {
             return;
         };
@@ -524,13 +529,11 @@ impl Ui {
                 width: window.size.width,
                 reduced_motion,
             };
-            for root in [window.content, window.overlay] {
-                self.viewing_changed(
-                    root,
-                    seen(before),
-                    seen(reduced),
-                );
-            }
+            self.viewing_changed(
+                window.content,
+                seen(before),
+                seen(reduced),
+            );
         }
     }
 
@@ -552,9 +555,8 @@ impl Ui {
             width,
             reduced_motion: self.reduced_motion,
         };
-        for root in [self.content(window), self.overlay(window)] {
-            self.viewing_changed(root, seen(before), seen(after));
-        }
+        let root = self.content(window);
+        self.viewing_changed(root, seen(before), seen(after));
     }
 
     /// Marks what the window of `root` being seen otherwise restyles.

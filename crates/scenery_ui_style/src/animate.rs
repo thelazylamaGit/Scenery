@@ -26,6 +26,8 @@ pub enum AnimatedValue {
     Visibility(Visibility),
     /// How it lays out its children, or that it isn't there.
     Display(Display),
+    /// Whether it is in the top layer.
+    Overlay(bool),
 }
 
 impl AnimatedValue {
@@ -36,8 +38,8 @@ impl AnimatedValue {
     /// Colours blend as in CSS, with their opacity multiplied in, in
     /// sRGB. Visibility is [`Visible`](Visibility::Visible) all the way
     /// between the two, so what fades out shows until it is gone, and
-    /// so is a display between [`None`](Display::None) and another. Two
-    /// others change half of the way.
+    /// so is a display between [`None`](Display::None) and another,
+    /// and being in the top layer. Two others change half of the way.
     #[must_use]
     pub fn blend(&self, to: &Self, progress: f64) -> Option<Self> {
         let number = |a: f64, b: f64| a + (b - a) * progress;
@@ -73,6 +75,15 @@ impl AnimatedValue {
                     | (shown, Display::None) => shown,
                     (a, _) if progress < 0.5 => a,
                     (_, b) => b,
+                })
+            }
+            (Self::Overlay(a), Self::Overlay(b)) => {
+                Self::Overlay(if progress <= 0.0 {
+                    *a
+                } else if progress >= 1.0 {
+                    *b
+                } else {
+                    *a || *b
                 })
             }
             _ => return None,
@@ -290,7 +301,9 @@ impl Property {
                 AnimatedValue::Dimension(match v {
                     // Layout keeps a calculated size from being
                     // negative, once it knows it.
-                    Dimension::Auto | Dimension::Calc(_) => v,
+                    Dimension::Auto
+                    | Dimension::Calc(_)
+                    | Dimension::Content(_) => v,
                     Dimension::Px(v) => {
                         Dimension::Px(v.clamp(low, high))
                     }
@@ -441,6 +454,22 @@ mod tests {
                 blend(D(a), D(b), progress),
                 Some(D(expected)),
                 "{progress} from {a:?} to {b:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_is_in_the_top_layer_is_until_its_end() {
+        use AnimatedValue::Overlay as O;
+        for (a, b, progress, expected) in [
+            (true, false, 0.9, true),
+            (true, false, 1.0, false),
+            (false, true, 0.0, false),
+            (false, true, 0.1, true),
+        ] {
+            assert_eq!(
+                blend(O(a), O(b), progress),
+                Some(O(expected))
             );
         }
     }

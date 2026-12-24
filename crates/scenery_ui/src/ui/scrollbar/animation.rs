@@ -111,6 +111,7 @@ impl Parts<'_> {
                 let buttons = self.buttons.as_deref_mut()?;
                 &mut buttons[end_of(key)].paint
             }
+            Part::Backdrop => return None,
         })
     }
 
@@ -207,7 +208,7 @@ impl Animated {
                     Axis::Across => &style.margin.bottom,
                 };
                 self.target.gap = match margin {
-                    Dimension::Auto => None,
+                    Dimension::Auto | Dimension::Content(_) => None,
                     Dimension::Px(px) => Some(px.max(0.0)),
                     Dimension::Percent(_) | Dimension::Calc(_) => {
                         Some(0.0)
@@ -228,7 +229,7 @@ impl Animated {
                 buttons.target[end_of(key)].color = color;
                 buttons.shown[end_of(key)].color = color;
             }
-            Part::ScrollbarTrack => {}
+            Part::ScrollbarTrack | Part::Backdrop => {}
         }
     }
 
@@ -716,7 +717,9 @@ impl Ui {
                 next,
                 transitions,
             ),
-            Part::ScrollbarThumb | Part::ScrollbarTrack => {}
+            Part::ScrollbarThumb
+            | Part::ScrollbarTrack
+            | Part::Backdrop => {}
         }
         let mut before = previous.target();
         let mut from = before.style(key);
@@ -730,9 +733,9 @@ impl Ui {
             let fallback = match key.part {
                 Part::ScrollbarThumb => look.thumb,
                 Part::ScrollbarTrack => look.track,
-                Part::Scrollbar | Part::ScrollbarButton => {
-                    Color::TRANSPARENT
-                }
+                Part::Scrollbar
+                | Part::ScrollbarButton
+                | Part::Backdrop => Color::TRANSPARENT,
             };
             from.background_color.get_or_insert(fallback);
             style.background_color.get_or_insert(fallback);

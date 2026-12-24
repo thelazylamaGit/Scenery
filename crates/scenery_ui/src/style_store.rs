@@ -562,6 +562,7 @@ impl<const LEN: usize> Words<LEN> {
             Dimension::Px(px) => (1, *px),
             Dimension::Percent(fraction) => (2, *fraction),
             Dimension::Calc(calc) => (3, calculated(calc, calcs)),
+            Dimension::Content(size) => (4, f64::from(*size as u8)),
         };
         self.push(tag);
         self.number(value);

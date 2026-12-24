@@ -64,6 +64,11 @@ impl NodeRef {
         self.0.get_untracked()
     }
 
+    /// As [`get`](Self::get), or `None` if it was dropped.
+    pub(super) fn try_get(self) -> Option<Option<NodeId>> {
+        self.0.try_get()
+    }
+
     /// Has it name `id`, just made.
     pub(super) fn fill(self, id: NodeId) {
         self.0.set(Some(id));

@@ -210,7 +210,7 @@ impl Ui {
 
     /// `id` and all in it, as the last [`frame`](Self::frame) left them;
     /// `None` if it was removed. For a whole window, ask about its
-    /// [`content`](Self::content) or its [`overlay`](Self::overlay).
+    /// [`content`](Self::content).
     ///
     /// ```
     /// use scenery_ui::{div, harness::Harness, text};
@@ -393,7 +393,9 @@ impl Ui {
             }
         };
         let mut all = Vec::new();
-        for property in scenery_ui_style::Properties::ALL.iter() {
+        let styled = scenery_ui_style::Properties::ALL.iter();
+        // No style sets it.
+        for property in styled.filter(|p| *p != Property::Overlay) {
             let (settings, inherited_from) =
                 find(Sets::Property(property), property.inherits());
             all.push(PropertyReport {

@@ -157,7 +157,7 @@ pub enum StopPosition {
 impl From<Extent> for StopPosition {
     fn from(extent: Extent) -> Self {
         match extent {
-            Extent::Auto => Self::Auto,
+            Extent::Auto | Extent::Content(_) => Self::Auto,
             Extent::Length(length) => Self::Length(length),
             Extent::Percent(value) => Self::Percent(value),
         }

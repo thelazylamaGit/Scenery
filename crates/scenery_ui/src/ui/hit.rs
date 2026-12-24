@@ -68,8 +68,9 @@ fn may_shrink(outer: Rect, before: Rect, after: Rect) -> bool {
 impl Ui {
     /// The node at `point` in `window`, in logical pixels, as the last
     /// [`frame`](Self::frame) placed them: the one painted last of those
-    /// whose shape holds it, the overlay's before the content's. Clipped
-    /// content counts only where it shows, and nodes that are
+    /// whose shape holds it, what is open over the content before that.
+    /// While a dialog is, it is the dialog anywhere outside it, as its
+    /// backdrop is there. Clipped content counts only where it shows, and nodes that are
     /// hidden or have
     /// [`PointerEvents::None`](crate::style::PointerEvents::None) don't
     /// count. `None` outside the window.
@@ -119,15 +120,63 @@ impl Ui {
         {
             return None;
         }
-        // The overlay's root is only a place to put things: where
-        // nothing in it is hit, the content is.
-        self.hit_children(find, state.overlay, point)
-            .or_else(|| self.hit_node(find, state.content, point))
+        if !state.top.is_empty()
+            && let Some(hit) = self.hit_top_layer(find, window, point)
+        {
+            return Some(hit);
+        }
+        self.hit_node(find, state.content, point)
+    }
+
+    /// As [`hit_window`](Self::hit_window), of what is over the content.
+    fn hit_top_layer(
+        &self,
+        find: Find,
+        window: usize,
+        point: Point,
+    ) -> Option<NodeId> {
+        let modal =
+            self.modal(window).filter(|_| find == Find::Target);
+        for entry in self.windows[window].top.iter().rev() {
+            let id = entry.node;
+            let reached =
+                modal.is_none_or(|m| self.is_below(Some(id), m));
+            let place = &self.places[id.slot()];
+            if reached
+                && place.top
+                && place.hit.contains(point)
+                && self.showed(id)
+                && let Some(hit) = self.hit_inside(find, id, point)
+            {
+                return Some(hit);
+            }
+            if modal == Some(id) {
+                return modal;
+            }
+        }
+        None
     }
 
     /// The topmost node at `point`, in the space `id` is in, of `id` and
-    /// what is in it.
+    /// what is in it. None if `id` is in the top layer, which is looked
+    /// through before what `id` is in.
     fn hit_node(
+        &self,
+        find: Find,
+        id: NodeId,
+        point: Point,
+    ) -> Option<NodeId> {
+        let place = &self.places[id.slot()];
+        // Few hold the point, so what is on top is only asked of those.
+        if !place.hit.contains(point) || place.top {
+            return None;
+        }
+        self.hit_inside(find, id, point)
+    }
+
+    /// As [`hit_node`](Self::hit_node), for `id` whose bounds hold
+    /// `point`.
+    fn hit_inside(
         &self,
         find: Find,
         id: NodeId,
@@ -135,9 +184,6 @@ impl Ui {
     ) -> Option<NodeId> {
         let slot = id.slot();
         let place = &self.places[slot];
-        if !place.hit.contains(point) {
-            return None;
-        }
         if let Some(hit) = self.hit_children(find, id, point) {
             return Some(hit);
         }
@@ -221,7 +267,12 @@ impl Ui {
     /// first, from the bottom up.
     pub(super) fn bound_placed(&mut self, placed: &[NodeId]) {
         for &id in placed.iter().skip(1).rev() {
-            let Place { hit, drawn, .. } = self.places[id.slot()];
+            let Place {
+                hit, drawn, top, ..
+            } = self.places[id.slot()];
+            if top {
+                continue;
+            }
             let parent = self
                 .parent(id)
                 .expect("a node below another has a parent");
@@ -244,7 +295,7 @@ impl Ui {
                 return;
             }
             place.drawn = grown;
-            at = self.parent(id).filter(|parent| {
+            at = self.outer(id).filter(|parent| {
                 !self.places[parent.slot()].reach.bounds_itself()
             });
         }
@@ -252,7 +303,7 @@ impl Ui {
 
     /// Has the parent of `id`, just placed, cover what is drawn in it.
     pub(super) fn report_drawn(&mut self, id: NodeId) {
-        if let Some(parent) = self.parent(id)
+        if let Some(parent) = self.outer(id)
             && !self.places[parent.slot()].reach.bounds_itself()
         {
             self.draws_in(parent, self.places[id.slot()].drawn);
@@ -270,7 +321,7 @@ impl Ui {
         work: &mut Work,
     ) {
         let (mut id, mut before) = (id, before);
-        while let Some(parent) = self.parent(id) {
+        while let Some(parent) = self.outer(id) {
             let after = self.places[id.slot()].hit;
             let place = &mut self.places[parent.slot()];
             if place.reach.bounds_itself() {
@@ -314,8 +365,11 @@ impl Ui {
             let mut bounds = place.own_hit();
             if !place.reach.bounds_itself() {
                 for child in self.children(id) {
-                    bounds =
-                        merge(bounds, self.places[child.slot()].hit);
+                    let Place { hit, top, .. } =
+                        self.places[child.slot()];
+                    if !top {
+                        bounds = merge(bounds, hit);
+                    }
                 }
             }
             if bounds != before {
@@ -344,7 +398,7 @@ mod tests {
     use crate::style::{
         Display, Overflow, PointerEvents, Position, Styled, px,
     };
-    use crate::{Div, div};
+    use crate::{Div, Popover, div};
 
     /// What every node's bounds should be, from scratch.
     fn expected(ui: &Ui, id: NodeId) -> Rect {
@@ -354,7 +408,9 @@ mod tests {
         assert!(covers(place.own_drawn()), "{id:?}");
         for child in ui.children(id) {
             let hit = expected(ui, child);
-            if !place.reach.bounds_itself() {
+            let top = ui.places[child.slot()].top;
+            assert_eq!(top, ui.is_on_top(child), "{child:?}");
+            if !place.reach.bounds_itself() && !top {
                 bounds = merge(bounds, hit);
                 let drawn = ui.places[child.slot()].drawn;
                 assert!(covers(drawn), "{child:?} in {id:?}");
@@ -371,13 +427,14 @@ mod tests {
             .width(px(w))
             .height(px(h))
             .margin((px(margin), px(-margin)));
-        match next(12) {
+        match next(13) {
             0 => node.overflow(Overflow::Hidden),
             1 => node.display(Display::None),
             2 | 3 => node.display(Display::Flex),
             4 => node.position(Position::Relative).top(px(margin)),
             5 => node.position(Position::Absolute).left(px(margin)),
             6 => node.position(Position::Fixed).bottom(px(margin)),
+            7 => node.popover(Popover::Manual),
             _ => node,
         }
     }
@@ -401,13 +458,15 @@ mod tests {
                 let nodes: Vec<_> = ui.descendants(root).collect();
                 let a = nodes[next(nodes.len())];
                 let b = nodes[next(nodes.len())];
-                match next(8) {
+                match next(10) {
                     0..=2 => {
                         ui.mount(a, random_div(&mut next)).unwrap();
                     }
                     3 => drop(ui.append(a, b)),
                     4 => drop(ui.insert_before(a, b)),
                     5 if nodes.len() > 40 => drop(ui.remove(a)),
+                    6 => drop(ui.show_popover(a)),
+                    7 => drop(ui.hide_popover(a)),
                     _ => {
                         let wide = next(90) as f64;
                         let kind = next(6);

@@ -37,13 +37,11 @@ fn rects(list: &DisplayList) -> Vec<(Affine, Rect)> {
 }
 
 #[test]
-fn roots_fill_the_window() {
+fn the_root_fills_the_window() {
     let mut h = Harness::new();
     h.resize(Size::new(300.0, 200.0));
     h.frame();
     assert_eq!(h.rect(h.root()), Rect::new(0.0, 0.0, 300.0, 200.0));
-    let overlay = h.ui().overlay(h.window());
-    assert_eq!(h.rect(overlay), Rect::new(0.0, 0.0, 300.0, 200.0));
 }
 
 #[test]

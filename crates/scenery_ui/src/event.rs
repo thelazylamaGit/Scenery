@@ -245,9 +245,14 @@ pub(crate) enum Payload<'a> {
     /// Enter was pressed in a field of one line, with this text.
     #[cfg(feature = "text-input")]
     Submit(&'a str),
+    /// The popover or dialog opened, or closed.
+    Toggle(bool),
+    /// A person asks for the dialog to close.
+    Cancel,
 }
 
 type Callback<E> = Box<dyn FnMut(&mut EventCx<'_>, &E)>;
+type ToggleCallback = Box<dyn FnMut(&mut EventCx<'_>, bool)>;
 #[cfg(feature = "text-input")]
 type TextCallback = Box<dyn FnMut(&mut EventCx<'_>, &str)>;
 
@@ -263,6 +268,8 @@ enum Handler {
     Change(TextCallback),
     #[cfg(feature = "text-input")]
     Submit(TextCallback),
+    Toggle(ToggleCallback),
+    Cancel(Box<dyn FnMut(&mut EventCx<'_>)>),
 }
 
 impl Handler {
@@ -280,6 +287,8 @@ impl Handler {
             Self::Change(_) => "change",
             #[cfg(feature = "text-input")]
             Self::Submit(_) => "submit",
+            Self::Toggle(_) => "toggle",
+            Self::Cancel(_) => "cancel",
         }
     }
 }
@@ -441,6 +450,22 @@ impl Handlers {
         self.with(false, Handler::Submit(Box::new(f)))
     }
 
+    /// Calls `f` with whether the popover or dialog is open now.
+    pub(crate) fn on_toggle(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Toggle(Box::new(f)))
+    }
+
+    /// Calls `f` before a person closes the dialog.
+    pub(crate) fn on_cancel(
+        self,
+        f: impl FnMut(&mut EventCx<'_>) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Cancel(Box::new(f)))
+    }
+
     /// Whether anything is told of a field's edits.
     #[cfg(feature = "text-input")]
     pub(crate) fn hears_changes(&self) -> bool {
@@ -495,7 +520,11 @@ impl Handlers {
                 (Handler::Pointer(f), Payload::Pointer(e)) => {
                     f(cx, e)
                 }
-                (Handler::Click(f), Payload::Click) => f(cx),
+                (Handler::Click(f), Payload::Click)
+                | (Handler::Cancel(f), Payload::Cancel) => f(cx),
+                (Handler::Toggle(f), Payload::Toggle(open)) => {
+                    f(cx, open);
+                }
                 (Handler::Key(f), Payload::Key(e)) => f(cx, e),
                 (Handler::Text(f), Payload::Text(e)) => f(cx, e),
                 (Handler::Drag(f), Payload::Drag(e)) => f(cx, e),
@@ -535,6 +564,8 @@ pub(crate) struct Requests {
     pub(crate) pointer: Option<CaptureRequest>,
     /// The node to focus, or `Some(None)` for none.
     pub(crate) focus: Option<Option<NodeId>>,
+    /// The popover or dialog to open or close, and what was used to.
+    pub(crate) toggle: Option<(NodeId, NodeId)>,
     pub(crate) deferred: Vec<Deferred>,
 }
 
@@ -632,7 +663,8 @@ impl EventCx<'_> {
 
     /// Stops what the [`Ui`] would do about the event itself: focusing
     /// what is pressed, moving focus on Tab, clicking on Enter and Space,
-    /// and in a text field, typing and selecting.
+    /// closing a popover or a dialog, opening what a button does, and in a
+    /// text field, typing and selecting.
     pub fn prevent_default(&mut self) {
         self.requests.default_prevented = true;
     }

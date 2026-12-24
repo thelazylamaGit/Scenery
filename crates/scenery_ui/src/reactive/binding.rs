@@ -8,7 +8,6 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::mem;
-#[cfg(feature = "text-input")]
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -19,6 +18,7 @@ use super::NodeRef;
 use super::region::{Region, RegionName};
 use super::tracked::{Queue, Tracked};
 use super::{effects_waiting, report_loop, run_effects};
+use crate::access::Related;
 use crate::element::{Element, IntoNode};
 use crate::node::NodeId;
 use crate::style::Class;
@@ -48,6 +48,19 @@ pub(crate) enum Bound {
     Label(Box<dyn Fn() -> Arc<str>>),
     Toggled(Box<dyn Fn() -> bool>),
     Selected(Box<dyn Fn() -> bool>),
+    /// Whether the popover or dialog is open.
+    Open(Rc<dyn Fn() -> bool>),
+    /// What it names of other nodes.
+    Related(Relation, NodeRef),
+}
+
+/// How a node relates to another, for assistive technology.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Relation {
+    LabelledBy,
+    Controls,
+    /// It opens and closes the other.
+    Opens,
 }
 
 impl Bound {
@@ -87,6 +100,8 @@ impl fmt::Debug for Bound {
             Self::Label(_) => "Label",
             Self::Toggled(_) => "Toggled",
             Self::Selected(_) => "Selected",
+            Self::Open(_) => "Open",
+            Self::Related(..) => "Related",
         })
     }
 }
@@ -315,6 +330,28 @@ impl Ui {
                 if let Some(selected) = binding.tracked.run(selected)
                 {
                     self.set_access(id, |a| a.selected(selected));
+                }
+            }
+            Bound::Open(open) => {
+                if let Some(open) = binding.tracked.run(&**open) {
+                    self.want_open(id, open, true);
+                }
+            }
+            Bound::Related(relation, node) => {
+                // One whose component went names nothing.
+                let named = || node.try_get().flatten();
+                if let Some(to) = binding.tracked.run(named) {
+                    let change =
+                        |related: &mut Related| match relation {
+                            Relation::LabelledBy => {
+                                related.labelled_by = to
+                            }
+                            Relation::Controls => {
+                                related.controls = to
+                            }
+                            Relation::Opens => related.popover = to,
+                        };
+                    self.set_access(id, |a| a.relate(change));
                 }
             }
         }

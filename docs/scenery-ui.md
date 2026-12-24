@@ -174,8 +174,7 @@ its controls; without it, it keeps the minimal controls.
 - **Roots:** one arena per `Ui`, with a root per window. Popovers,
   dialogs and tooltips are not under a root of their own: they stay where
   they are declared, and are shown in the window's
-  [top layer](#the-top-layer). (Steps 1 to 4 have a second, overlay root
-  per window, which step 8 replaces.)
+  [top layer](#the-top-layer).
   A subtree moves between roots, windows included, by changing its parent,
   keeping its state, signals and focus: the basis for docking and
   tear-off windows.
@@ -911,8 +910,8 @@ What keeps them cheap:
 
 As CSS declares them (agreed 2026-12-20; `transition` is
 [built](#transitions-as-built), as are `@starting-style` and
-[`allow-discrete`](#appearing-and-leaving-as-built); `overlay` is
-step 8's):
+[`allow-discrete`](#appearing-and-leaving-as-built), and `overlay` with
+[the top layer](#the-top-layer-as-built)):
 
 - **`transition`** lists properties with a duration, an easing and a
   delay. Which properties can blend, and how, comes from the property
@@ -1128,9 +1127,10 @@ same calls.
 
 ### The top layer
 
-Agreed 2026-12-20, replacing the overlay root: popovers, dialogs and
-tooltips as the web has them, with the parts a program or a stylesheet
-sees under the web's names.
+Agreed 2026-12-20: popovers, dialogs and tooltips as the web has them,
+with the parts a program or a stylesheet sees under the web's names. Popovers
+and dialogs are [built](#the-top-layer-as-built).
+`crates/scenery_ui_winit/examples/popovers` shows them.
 
 - **Nothing moves in the tree.** `showPopover()` and `showModal()` leave
   an element where it is, and add it to the document's top layer: a list,
@@ -1155,7 +1155,7 @@ sees under the web's names.
   after a delay set in CSS. They show for disabled controls too, as those
   are still hovered.
 
-The API (agreed 2026-12-25, not built):
+The API (agreed 2026-12-25):
 
 ```rust
 let menu = NodeRef::new();
@@ -1190,7 +1190,7 @@ dialog()
   `position: fixed` and in the middle, as browsers have it, without
   browsers' border and colours.
 
-What a stylesheet says (nothing here reads it yet):
+What a stylesheet says (`position-area` and its fallbacks are step 9's):
 
 ```css
 .tooltip {
@@ -1205,6 +1205,69 @@ What a stylesheet says (nothing here reads it yet):
   .tooltip:popover-open { opacity: 0; }
 }
 ```
+
+#### The top layer, as built
+
+Done 2026-12-25 (`ui/top.rs`, `ui/backdrop.rs`, `popup.rs`).
+
+- **A window has one root,** its content, and a list of what is open.
+  `Ui::overlay` is gone; `Ui::top_layer(window)` lists what is open or on
+  its way out, in the order painted.
+- **The passes** treat a node in the list as its window's: it is laid out
+  against the window (it is always `position: fixed`, whatever its style
+  says), its place is in the window's space, so no scrolling moves it, and
+  its bounds are no part of its parent's. Painting and hit testing skip it
+  where it is in the tree, and go over the list instead.
+- **`display` still goes by the tree.** An open popover in something that is
+  `display: none` isn't there, nor is its backdrop.
+- **The default styles** are in `user_agent.css`, as HTML's standard has
+  them without the border, padding and colours. They come before any rule of
+  a program's, so an author's `display: flex` on a popover shows it closed
+  too, as in browsers. Say it for `:popover-open`.
+- **`width`, `height` and `flex-basis` take `min-content`, `max-content`
+  and `fit-content`,** which the default styles need. cephal has no such
+  limits, so `min-width` and the like don't take them.
+- **Opening and closing** follow HTML's algorithms, named in the code. A
+  popover belongs to the one it is in or was opened from, so a submenu
+  that is elsewhere in the tree doesn't close its menu. A press closes only
+  if it and its release are both outside, and what opens a popover counts
+  as in it, so its click can close it.
+- **`.open(..)`** takes effect in the next frame, before styles resolve.
+  A binding is set when anything else opens or closes it. If the program
+  keeps another value, the popover goes back to that without telling
+  `on_toggle` again.
+- **Focus** moves in once the frame has laid it out. A dialog gives it to
+  the first node that is `.autofocus(true)`, or else to the first that can
+  have it; a popover only to the former. Closing or removing it gives focus
+  back if it was in it, but not when a press elsewhere closed it.
+- **Tab** goes from a button to what is in the popover it opened, then on
+  after the button, wherever the popover is in the tree.
+- **Behind a dialog,** a press finds the dialog, as its backdrop is there.
+  Assistive technology is told that the rest is hidden.
+- **`::backdrop`** takes `background`, `opacity`, `display` and their
+  transitions. It inherits from its node, as CSS has it since 2023, so
+  variables reach it. It is painted straight from its style, with no node
+  or recording of its own; it damages the whole window when it changes.
+- **`overlay`** is a property that only transitions name. While one holds
+  it, a closed node stays in its place in the list.
+
+It isn't built: `Ui::hide_popover` has no way to say which button closed
+it, and HTML's `beforetoggle` has no handler, as nothing needs them.
+
+Callgrind, with nothing open, against the overlay root (instructions):
+
+| | Before | After | |
+| --- | --- | --- | --- |
+| Mounting the editor's rows | 17.80 M | 17.93 M | +0.7% |
+| A frame that changes one colour | 15,274 | 14,461 | −5.3% |
+| A list with a row added | 3.25 M | 3.29 M | +1.5% |
+| Painting a whole window | 97,035 | 100,392 | +3.5% |
+| Hit testing 1,000 siblings | 561,002 | 380,965 | −32% |
+| Moving the pointer within a node | 9,701 | 7,826 | −19% |
+
+Few nodes hold the point or are in the area to paint, so only those are
+asked whether they are in the top layer. Asked of every child, it made hit
+testing 28% slower.
 
 #### Anchors (planned)
 
@@ -2158,7 +2221,7 @@ is measured (below) before the next.
     nodes that stay in the tree. They know nothing of `show` and `each`,
     whose animations are [their own](#mounting-and-unmounting). Before the
     top layer, as a closing animation decides when a popover leaves it;
-    `overlay` comes with that layer (step 8), which it needs to be tried.
+    `overlay` came with that layer (step 8), which it needed to be tried.
 - [ ] After 7b: **the first developer tools**, with virtualized lists (C):
   [the reading API, the lists, picking, then the docked
   panel](#the-first-version-and-its-order).
@@ -2168,9 +2231,10 @@ is measured (below) before the next.
   `conic-gradient()` and their repeating forms in CSS and Rust, as a list
   over `background-color` ([as built](#backgrounds)). The editor doesn't
   need them; the colour picker does.
-- [ ] 8. **The top layer** (800–1,200): [popovers and modal
+- [x] 8. **The top layer** (done 2026-12-25,
+  [as built](#the-top-layer-as-built)): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
-  dismissal, focus given back and kept in; the overlay root goes.
+  dismissal, focus given back and kept in.
 - [ ] 9. **[Anchors](#anchors-planned)** (1,000–1,400): `position-area`,
   `anchor()`, `anchor-size()`, `anchor-center`, every fallback with
   `@position-try`, `position-visibility` and `anchor-scope`.
@@ -3705,10 +3769,8 @@ frames.
 - **Dispatch** (`ui/input.rs`): capture, target, bubble. At the target,
   capture handlers run first, then the widget's own method, then the
   rest. `Enter`, `Leave` and focus events go to their node alone.
-- **The overlay's events go on to the content root,** as the top layer's
-  do in a browser, so an open popover doesn't cut off the root's
-  shortcuts. Step 8's popovers stay in the tree, so theirs bubble as
-  any node's do.
+- **A popover's events go up the tree to the content root,** as any
+  node's do, so an open one doesn't cut off the root's shortcuts.
 - **Hover** is checked again inside `frame`, after compose, when any node
   moved. What its handlers change is done in the same frame, once: a
   hover that moves what it hovers settles, and never asks for a frame.
@@ -3722,7 +3784,7 @@ frames.
   if it ends there.
 - **Focus** (`ui/focus.rs`) is kept per window, and goes with a subtree moved to another.
   Tab goes from what was last focused or pressed, and stays in the nearest
-  `focus_scope`, the hook for step 8's modal dialogs.
+  `focus_scope`, or in an open dialog.
 - **Enter and Space** click a focused node that has a click handler,
   Enter when pressed and Space when released. A handler that prevents the
   press prevents the click, so the root can take Space for playing even

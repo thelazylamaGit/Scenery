@@ -1,6 +1,7 @@
 /* Framework defaults, before application rules. The internal classes
-   select the overlay and its scrollbar-width preset. Later rules win
-   here, whatever their selectors. */
+   select the overlay scrollbar and its scrollbar-width preset, and what
+   opens over a window. Later rules win here, whatever their
+   selectors. */
 
 /* Hidden, a bar lets the pointer through to what is under it, so only
    scrolling reveals it. Its visibility lasts as long as its fade, so
@@ -69,4 +70,27 @@
     .overlay::scrollbar-button {
         transition: none;
     }
+}
+
+/* As HTML's standard has them, but for the border, padding and colours it
+   gives them, as nothing else here has a look by default. */
+.popover,
+.dialog {
+    display: none;
+    position: fixed;
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
+    overflow: auto;
+}
+
+.dialog {
+    max-width: calc(100% - 6px - 2em);
+    max-height: calc(100% - 6px - 2em);
+}
+
+.popover:popover-open,
+.dialog:modal {
+    display: block;
 }

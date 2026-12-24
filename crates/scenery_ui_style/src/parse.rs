@@ -323,8 +323,11 @@ impl Reader {
                             Some((
                                 PseudoElement::Scrollbar,
                                 states,
-                            )) if part
-                                != PseudoElement::Scrollbar =>
+                            )) if !matches!(
+                                part,
+                                PseudoElement::Scrollbar
+                                    | PseudoElement::Backdrop
+                            ) =>
                             {
                                 states.of_bar()
                             }
@@ -341,7 +344,13 @@ impl Reader {
                         continue;
                     }
                     let name = next_name(input)?;
-                    if let Some((_, states)) = &mut compound.pseudo {
+                    if let Some((part, states)) = &mut compound.pseudo
+                    {
+                        if *part == PseudoElement::Backdrop {
+                            return Err(at.new_custom_error(
+                                "nothing can follow `::backdrop`",
+                            ));
+                        }
                         states.0 |=
                             part_state(&name).ok_or_else(|| {
                                 at.new_custom_error(format!(
@@ -356,7 +365,9 @@ impl Reader {
                                 "`:{name}` isn't supported; `:hover`, \
                                  `:active`, `:focus-visible`, \
                                  `:disabled`, `:first-child`, \
-                                 `:last-child` and `:root` are"
+                                 `:last-child`, `:root`, \
+                                 `:popover-open`, `:open` and \
+                                 `:modal` are"
                             ))
                         })?;
                 }
@@ -404,6 +415,7 @@ fn pseudo_element<'i>(
         "scrollbar-thumb" => PseudoElement::ScrollbarThumb,
         "scrollbar-track" => PseudoElement::ScrollbarTrack,
         "scrollbar-button" => PseudoElement::ScrollbarButton,
+        "backdrop" => PseudoElement::Backdrop,
         _ => {
             return Err(fail(
                 input,
@@ -433,6 +445,9 @@ fn pseudo_class(name: &str) -> Option<State> {
         "first-child" => State::FIRST_CHILD,
         "last-child" => State::LAST_CHILD,
         "root" => State::ROOT,
+        "popover-open" => State::POPOVER_OPEN,
+        "open" => State::OPEN,
+        "modal" => State::MODAL,
         _ => return None,
     })
 }
@@ -485,7 +500,10 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         }
         let starts = self.starting || !body.starting.is_empty();
         let on_part =
-            selectors.iter().any(|(s, _)| s.subject.pseudo.is_some());
+            selectors.iter().any(|(s, _)| match s.subject.pseudo {
+                None | Some((PseudoElement::Backdrop, _)) => false,
+                Some(_) => true,
+            });
         if starts && on_part {
             return Err(fail(
                 input,
@@ -702,8 +720,8 @@ impl<'i> DeclarationParser<'i> for Body {
             if !declaration::is_supported(&name) {
                 return Err(start
                     .source_location()
-                    .new_custom_error(format!(
-                        "the property `{name}` isn't supported"
+                    .new_custom_error(declaration::unsupported(
+                        &name,
                     )));
             }
             declaration::parse(&name, input, &mut self.declarations)?;

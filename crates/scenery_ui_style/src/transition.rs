@@ -107,8 +107,8 @@ pub enum TransitionBehavior {
     #[default]
     Normal,
     /// It changes part of the way through, or for `display` to or from
-    /// `none`, at the end that has it there the longest. Only `display`
-    /// does so yet.
+    /// `none`, at the end that has it there the longest, as it does for
+    /// `overlay`. Only those two do so yet.
     AllowDiscrete,
 }
 
@@ -344,8 +344,8 @@ impl Transition {
         }
     }
 
-    /// This, with `display` taking part too, as CSS's `allow-discrete`
-    /// has it: a node going away stays until this ends.
+    /// This, with `display` and `overlay` taking part too, as CSS's
+    /// `allow-discrete` has it: a node going away stays until this ends.
     pub fn allow_discrete(self) -> Self {
         Self {
             behavior: TransitionBehavior::AllowDiscrete,

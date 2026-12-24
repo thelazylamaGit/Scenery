@@ -8,8 +8,8 @@ use crate::{
     Property, RadialExtent, ScrollbarWidth, Shadow, Style, Styled,
     Tailwind, Time, Transition, TransitionBehavior, UserSelect,
     Value, Visibility, auto, clamp, conic_gradient, current_color,
-    deg, em, linear_gradient, max, min, ms, pct, px, radial_gradient,
-    stop, var,
+    deg, em, fit_content, linear_gradient, max, max_content, min,
+    min_content, ms, pct, px, radial_gradient, stop, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -40,6 +40,13 @@ fn css_and_rust_say_the_same() {
     for (css, rust) in [
         ("width: 4.2px", Style::new().width(px(4.2))),
         ("width: 30%", Style::new().width(pct(30.0))),
+        ("width: fit-content; height: MAX-content", {
+            Style::new().width(fit_content()).height(max_content())
+        }),
+        (
+            "flex-basis: min-content",
+            Style::new().flex_basis(min_content()),
+        ),
         ("padding: 2px 0.5em", {
             Style::new().padding((px(2.0), em(0.5)))
         }),
@@ -541,6 +548,11 @@ fn what_isnt_supported_says_so() {
     for (css, part) in [
         (".a::missing {}", "unknown pseudo-element"),
         (".a::scrollbar .child {}", "must end"),
+        (".a::backdrop .child {}", "must end"),
+        (".a::backdrop:hover {}", "can follow `::backdrop`"),
+        (".a::backdrop::scrollbar {}", "only a scrollbar's"),
+        (".a { overlay: auto }", "only named in `transition`"),
+        (".a { min-width: fit-content }", "didn't expect"),
         (".a::scrollbar-thumb::scrollbar {}", "only a scrollbar's"),
         (".a::scrollbar::scrollbar {}", "only a scrollbar's"),
         (".a::scrollbar-track { thickness: 1px }", "isn't supported"),
@@ -671,6 +683,35 @@ fn selectors_are_read_from_the_inside_out() {
     );
     assert_eq!(row.state, State::HOVER);
     assert!(other.selector.around.is_empty());
+}
+
+#[test]
+fn what_is_open_has_states_and_a_backdrop() {
+    let sheet = ParsedSheet::parse(
+        ".a:popover-open, .a:open:modal::backdrop { opacity: 1; }
+         @starting-style { .a:open::backdrop { opacity: 0; } }
+         .a { transition: overlay 1s allow-discrete; }",
+    )
+    .expect("it is right");
+    let subjects: Vec<_> = sheet
+        .rules
+        .iter()
+        .map(|r| {
+            (r.selector.subject.state, r.selector.subject.pseudo)
+        })
+        .collect();
+    let backdrop =
+        Some((PseudoElement::Backdrop, PartState::default()));
+    assert_eq!(
+        subjects,
+        [
+            (State::POPOVER_OPEN, None),
+            (State::OPEN | State::MODAL, backdrop),
+            (State::OPEN, backdrop),
+            (State::NONE, None),
+        ]
+    );
+    assert!(sheet.rules[2].starting);
 }
 
 #[test]

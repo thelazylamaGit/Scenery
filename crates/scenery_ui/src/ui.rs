@@ -23,6 +23,7 @@ use crate::flags::Flags;
 use crate::layout::LayoutState;
 use crate::node::{Kind, Node, NodeId, NodeKind};
 use crate::paint::{Damage, Place};
+use crate::popup::Popup;
 #[cfg(feature = "reactive")]
 use crate::reactive::binding::Bindings;
 use crate::space::Spaces;
@@ -32,6 +33,7 @@ use crate::text::TextData;
 use crate::widget::Widget;
 
 mod access;
+mod backdrop;
 mod cascade;
 #[cfg(feature = "devtools")]
 mod change;
@@ -53,6 +55,7 @@ mod restyle;
 mod rows;
 mod scroll;
 mod scrollbar;
+mod top;
 mod user_agent {
     crate::include_css!("user_agent.css");
 }
@@ -74,8 +77,9 @@ pub use typing::ClipboardRequest;
 /// A user interface: every node of every window, in one arena, linked into
 /// trees.
 ///
-/// Each window has two roots: its content, and an overlay above it for
-/// popovers, menus and tooltips (CSS's top layer). Nodes are put in with
+/// Each window has a root, its content. Popovers and dialogs open over all
+/// of it from wherever they are in the tree (CSS's top layer): see
+/// [`show_popover`](Self::show_popover). Nodes are put in with
 /// [`mount`](Self::mount), moved with [`append`](Self::append) and
 /// [`insert_before`](Self::insert_before), keeping their state, and taken
 /// out with [`remove`](Self::remove).
@@ -174,6 +178,8 @@ pub struct Ui {
     #[cfg(feature = "reactive")]
     lists: rows::Lists,
     bars: scrollbar::Bars,
+    /// What can open over the windows.
+    top: top::TopLayer,
     /// Text fields, and what is selected.
     #[cfg(feature = "text-input")]
     typing: typing::Typing,
@@ -185,8 +191,9 @@ pub struct WindowId(NodeId);
 
 struct Window {
     content: NodeId,
-    overlay: NodeId,
-    /// The space both are in.
+    /// What is over the content, in the order it opened.
+    top: Vec<top::Entry>,
+    /// The space they are in.
     space: u32,
     /// The drawing area, in logical pixels.
     size: Size,
@@ -225,7 +232,7 @@ impl fmt::Display for TreeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Dead => "the node was removed or is from another Ui",
-            Self::Root => "a window's roots can't be moved, removed or given siblings",
+            Self::Root => "a window's root can't be moved, removed or given siblings",
             Self::Cycle => "a node can't be put inside itself",
             Self::Leaf => "only divs hold children",
         })
@@ -304,21 +311,20 @@ impl Ui {
             #[cfg(feature = "reactive")]
             lists: rows::Lists::default(),
             bars: scrollbar::Bars::default(),
+            top: top::TopLayer::default(),
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),
         }
     }
 
-    /// Adds a window: an empty content root and an empty overlay, both
-    /// filling a drawing area of 800 × 600 logical pixels until
+    /// Adds a window: an empty content root, filling a drawing area of 800 × 600 logical pixels until
     /// [`set_viewport`](Self::set_viewport) says otherwise.
     pub fn add_window(&mut self) -> WindowId {
         let content = self.add_root();
-        let overlay = self.add_root();
         let space = self.spaces.add_window(self.windows.len() as u32);
         self.windows.push(Window {
             content,
-            overlay,
+            top: Vec::new(),
             space,
             size: Size::new(800.0, 600.0),
             scale: 1.0,
@@ -396,8 +402,8 @@ impl Ui {
     }
 
     /// Sets `window`'s drawing area: `size` in logical pixels, drawn at
-    /// `scale_factor` physical pixels per logical one. Its roots fill it,
-    /// and the next frame lays them out again and damages all of it.
+    /// `scale_factor` physical pixels per logical one. Its root fills it,
+    /// and the next frame lays it out again and damages all of it.
     ///
     /// # Panics
     ///
@@ -416,17 +422,15 @@ impl Ui {
         let before = std::mem::replace(&mut state.size, size);
         state.scale = scale_factor;
         state.pending.add(Rect::from_origin_size((0.0, 0.0), size));
-        let (content, overlay) = (state.content, state.overlay);
-        for root in [content, overlay] {
-            // The scale is told to assistive technology by the root.
-            self.mark(
-                root,
-                Flags::STYLE | Flags::LAYOUT | Flags::ACCESSIBILITY,
-            );
-            // Every edge snaps to a new grid at a new scale.
-            if rescaled {
-                self.mark_subtree(root, Flags::TRANSFORM);
-            }
+        let root = state.content;
+        // The scale is told to assistive technology by the root.
+        self.mark(
+            root,
+            Flags::STYLE | Flags::LAYOUT | Flags::ACCESSIBILITY,
+        );
+        // Every edge snaps to a new grid at a new scale.
+        if rescaled {
+            self.mark_subtree(root, Flags::TRANSFORM);
         }
         self.width_changed(window, before.width, size.width);
     }
@@ -553,21 +557,23 @@ impl Ui {
         window.0
     }
 
-    /// The root of `window`'s overlay, painted above its content.
+    /// The popovers and dialogs over `window`'s content, in the order they
+    /// are painted: those open, and those closed whose `overlay` is still
+    /// in transition.
     ///
     /// # Panics
     ///
     /// If `window` is from another `Ui`.
-    #[must_use]
-    pub fn overlay(&self, window: WindowId) -> NodeId {
-        self.window(window).overlay
+    pub fn top_layer(
+        &self,
+        window: WindowId,
+    ) -> impl Iterator<Item = NodeId> + '_ {
+        self.window(window).top.iter().map(|entry| entry.node)
     }
 
-    /// Every root in paint order: each window's content, then its overlay.
+    /// Every root: each window's content.
     pub fn roots(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.windows
-            .iter()
-            .flat_map(|window| [window.content, window.overlay])
+        self.windows.iter().map(|window| window.content)
     }
 
     fn node(&self, id: NodeId) -> Result<&Node, TreeError> {
@@ -850,6 +856,7 @@ impl Ui {
                     handlers,
                     flags: state,
                     access,
+                    popup,
                     #[cfg(feature = "reactive")]
                     bindings,
                     #[cfg(feature = "reactive")]
@@ -891,6 +898,12 @@ impl Ui {
         if !access.is_empty() {
             self.access[id.slot()] = Some(Box::new(access));
         }
+        if let Some(Popup { kind, open }) = popup {
+            self.add_popup(id, kind);
+            if open {
+                self.want_open(id, true, true);
+            }
+        }
         #[cfg(feature = "reactive")]
         {
             self.name(id, refs);
@@ -904,8 +917,8 @@ impl Ui {
 
     /// Moves `child`, with everything below it, to be `parent`'s last
     /// child. Its state and its ID are kept: this is how subtrees move
-    /// between parents, and from a window's content to its overlay or to
-    /// another window.
+    /// between parents, and to another window. What is open in it stays
+    /// open.
     ///
     /// # Errors
     ///
@@ -964,6 +977,7 @@ impl Ui {
             return Err(TreeError::Root);
         }
         let parent = node.parent;
+        let refocus = self.forget_popups(id);
         self.let_go(id, false);
         let ends = parent.map(|parent| self.ends(parent));
         self.unlink(id);
@@ -1006,6 +1020,9 @@ impl Ui {
         #[cfg(feature = "reactive")]
         for owner in owners.into_iter().rev() {
             owner.cleanup();
+        }
+        if let Some(refocus) = refocus {
+            self.focus(refocus);
         }
         Ok(())
     }
@@ -1054,6 +1071,7 @@ impl Ui {
         self.unlink(child);
         self.link(parent, child, before);
         self.follow_focus(child);
+        self.follow_popups(child);
         self.surroundings_changed(child);
         self.ends_changed(parent, ends);
         if let (Some(old), Some(ends)) = (old, old_ends) {
@@ -1256,19 +1274,16 @@ mod tests {
     fn moving_keeps_ids_and_data_across_roots() {
         let mut ui = Ui::new();
         let window = ui.add_window();
-        let (content, overlay) =
-            (ui.content(window), ui.overlay(window));
+        let content = ui.content(window);
         let menu = ui.mount(content, div().child("Open")).unwrap();
-        ui.append(overlay, menu).unwrap();
-        assert_eq!(children(&ui, content), []);
-        assert_eq!(children(&ui, overlay), [menu]);
         let item = ui.children(menu).next().unwrap();
         assert_eq!(ui.text(item), Some("Open"));
 
         let other = ui.add_window();
         ui.append(ui.content(other), menu).unwrap();
+        assert_eq!(children(&ui, content), []);
         assert_eq!(ui.parent(menu), Some(ui.content(other)));
-        assert_eq!(ui.roots().count(), 4);
+        assert_eq!(ui.roots().count(), 2);
     }
 
     #[test]
@@ -1350,7 +1365,7 @@ mod tests {
         );
         ui.frame(Duration::ZERO);
         assert_eq!(Rc::strong_count(&held), 1);
-        assert_eq!(ui.nodes.len(), 2, "the window's two roots");
+        assert_eq!(ui.nodes.len(), 1, "the window's root");
     }
 
     #[test]
@@ -1526,7 +1541,6 @@ mod tests {
         for _ in 0..2 {
             let window = ui.add_window();
             model.add(None, ui.content(window), true);
-            model.add(None, ui.overlay(window), true);
         }
         for step in 0..4_000 {
             let nodes: Vec<NodeId> =

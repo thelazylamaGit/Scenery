@@ -164,6 +164,9 @@ impl Css for Extent {
                 length.write(out);
                 out.push(')');
             }
+            Self::Content(size) => {
+                put!(out, "Extent::Content(ContentSize::{size:?})");
+            }
         }
     }
 
@@ -176,7 +179,7 @@ impl Css for Extent {
 
     fn is_negative(&self) -> bool {
         match self {
-            Self::Auto => false,
+            Self::Auto | Self::Content(_) => false,
             Self::Percent(value) => *value < 0.0,
             Self::Length(length) => length.is_negative(),
         }

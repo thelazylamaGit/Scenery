@@ -79,6 +79,9 @@ pub(crate) struct Place {
     pub(crate) sized: bool,
     /// Whether what is in it has a space of its own.
     pub(crate) scrolls: bool,
+    /// Whether it is in the top layer, and so in its window's own space
+    /// and no part of what it is in here.
+    pub(crate) top: bool,
     /// The space it is in, by index.
     pub(crate) space: u32,
     /// The frame it was last composed in, so a subtree is composed once
@@ -100,6 +103,7 @@ impl Default for Place {
             draws: false,
             sized: false,
             scrolls: false,
+            top: false,
             space: 0,
             composed: 0,
             recorded: 0,

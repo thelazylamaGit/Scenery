@@ -104,7 +104,11 @@ impl Moves {
     pub(super) const fn is_held(self) -> bool {
         matches!(
             self,
-            Self::Property(Property::Visibility | Property::Display)
+            Self::Property(
+                Property::Visibility
+                    | Property::Display
+                    | Property::Overlay
+            )
         )
     }
 

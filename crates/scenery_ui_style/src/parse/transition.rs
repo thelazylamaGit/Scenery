@@ -255,6 +255,7 @@ fn named_properties(name: &str) -> Option<Properties> {
         ]),
         "padding-block" => [P::PaddingTop, P::PaddingBottom].into(),
         "padding-inline" => [P::PaddingLeft, P::PaddingRight].into(),
+        "overlay" => P::Overlay.into(),
         "thickness" => P::Width.into(),
         "scrollbar-color" => {
             [P::ScrollbarThumbColor, P::ScrollbarTrackColor].into()

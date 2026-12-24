@@ -86,10 +86,10 @@ pub use transition::{
 #[doc(hidden)]
 pub use uses::Uses;
 pub use value::{
-    Angle, ColorValue, Extent, FontFamily, FontStyle,
+    Angle, ColorValue, ContentSize, Extent, FontFamily, FontStyle,
     FontVariantNumeric, IntoSides, IntoValue, Keyword, Length, Value,
-    Var, VarValue, ZIndex, auto, current_color, deg, em, pct, px,
-    rem, var,
+    Var, VarValue, ZIndex, auto, current_color, deg, em, fit_content,
+    max_content, min_content, pct, px, rem, var,
 };
 
 /// A length that may be left to layout: CSS's `auto`, pixels, a
@@ -106,6 +106,8 @@ pub enum Dimension {
     /// Pixels and percentages together, as `calc(100% - 20px)`; shared,
     /// as few styles have one. [`at`](Self::at) works it out.
     Calc(Arc<Calc>),
+    /// As much as its content asks for, which only a size can be.
+    Content(ContentSize),
 }
 
 impl Dimension {

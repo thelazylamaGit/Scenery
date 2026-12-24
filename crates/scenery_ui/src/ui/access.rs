@@ -154,6 +154,9 @@ impl Ui {
         if before == after {
             return true;
         }
+        if after.related().nodes().next().is_some() {
+            self.relate(id);
+        }
         self.access[slot] =
             (!after.is_empty()).then(|| Box::new(after));
         self.mark(id, Flags::ACCESSIBILITY);
@@ -176,10 +179,12 @@ impl Ui {
     }
 
     /// Whether `id` does something when clicked.
-    fn is_clickable(&self, id: NodeId) -> bool {
+    /// Whether `id` does something when clicked.
+    pub(super) fn is_clickable(&self, id: NodeId) -> bool {
         self.handlers[id.slot()]
             .as_deref()
             .is_some_and(Handlers::clickable)
+            || self.popover_of(id).is_some()
     }
 
     /// What live `id` is to assistive technology: see [`Access`].
@@ -188,13 +193,7 @@ impl Ui {
             return Role::GenericContainer;
         };
         if node.is_root {
-            let content =
-                self.windows.iter().any(|w| w.content == id);
-            return if content {
-                Role::Window
-            } else {
-                Role::GenericContainer
-            };
+            return Role::Window;
         }
         let declared = self.declared_access(id);
         if let Some(role) = declared.and_then(|access| access.role) {
@@ -203,6 +202,9 @@ impl Ui {
         #[cfg(feature = "text-input")]
         if let Some(field) = self.field(id) {
             return typed::role(field);
+        }
+        if node.flags().contains(Flags::DIALOG) {
+            return Role::Dialog;
         }
         if node.flags().contains(Flags::FOCUSABLE)
             && self.is_clickable(id)
@@ -223,10 +225,10 @@ impl Ui {
     /// The node that text in `id`'s place is the name of, if any: the
     /// nearest that says anything, if that is called by its content.
     fn named_around(&self, id: NodeId) -> Option<NodeId> {
-        let mut at = self.parent(id);
+        let mut at = self.outer(id);
         while let Some(id) = at {
             match self.role(id) {
-                Role::GenericContainer => at = self.parent(id),
+                Role::GenericContainer => at = self.outer(id),
                 role => return named_by_content(role).then_some(id),
             }
         }
@@ -259,7 +261,8 @@ impl Ui {
         for child in self.children(id) {
             let slot = child.slot();
             let style = self.store.get(self.styles[slot]);
-            if style.display == Display::None {
+            if style.display == Display::None || self.places[slot].top
+            {
                 continue;
             }
             let role = self.role(child);
@@ -320,12 +323,21 @@ impl Ui {
             Vec2::ZERO
         };
         node.set_bounds(rect(place.rect - shift));
+        // What is in the top layer is the window's, as it is painted.
+        let on_top = |id: NodeId| self.places[id.slot()].top;
         node.set_children(
-            self.children(id).map(name).collect::<Vec<_>>(),
+            self.children(id)
+                .filter(|&id| !on_top(id))
+                .map(name)
+                .collect::<Vec<_>>(),
         );
         let mut transform = Affine::IDENTITY;
         if id == window.content {
-            node.push_child(name(window.overlay));
+            for entry in &window.top {
+                if on_top(entry.node) {
+                    node.push_child(name(entry.node));
+                }
+            }
             transform = Affine::scale(window.scale);
         }
         if shift != Vec2::ZERO {
@@ -353,7 +365,13 @@ impl Ui {
             }
             node.add_action(Action::SetScrollOffset);
         }
-        if style.display == Display::None {
+        let on_top = on_top(id);
+        if style.display == Display::None
+            || (on_top && !self.showed(id))
+            // All of the window but the open dialog.
+            || ((on_top || self.parent(id) == Some(window.content))
+                && self.is_inert(id))
+        {
             node.set_hidden();
         }
         if style.clips() {
@@ -378,6 +396,25 @@ impl Ui {
             if let Some(selected) = access.selected {
                 node.set_selected(selected);
             }
+            // What went isn't told of, nor what another window has.
+            let near = |&id: &NodeId| {
+                self.contains(id) && {
+                    let space = self.places[id.slot()].space;
+                    self.spaces.window(space)
+                        == self.spaces.window(place.space)
+                }
+            };
+            let related = access.related();
+            if let Some(by) = related.labelled_by.filter(near) {
+                node.set_labelled_by([name(by)]);
+            }
+            if let Some(popover) = related.popover.filter(near) {
+                node.set_expanded(self.is_open(popover));
+            }
+            let controls = [related.controls, related.popover];
+            for id in controls.into_iter().flatten().filter(near) {
+                node.push_controlled(name(id));
+            }
         }
         #[cfg(feature = "reactive")]
         if !self.bindings.lists.is_empty() {
@@ -387,6 +424,12 @@ impl Ui {
             if let Some(count) = self.row_count(id) {
                 node.set_size_of_set(count);
             }
+        }
+        if self
+            .flags(id)
+            .is_some_and(|f| f.contains(Flags::DIALOG | Flags::OPEN))
+        {
+            node.set_modal();
         }
         // As ARIA's roles of these names are.
         match role {
@@ -557,6 +600,9 @@ impl Ui {
     pub(super) fn update_access(&mut self) {
         let mut marked =
             std::mem::take(&mut self.access_changes.marked);
+        if self.nodes.removed().next().is_some() {
+            self.list_unrelated(&mut marked);
+        }
         marked.sort_unstable_by_key(|id| id.to_bits());
         marked.dedup();
         marked.retain(|&id| self.contains(id));
@@ -622,11 +668,7 @@ impl Ui {
         let whole = to.whole || to.update.is_some();
         if whole {
             nodes.clear();
-            let roots = [root, self.windows[at].overlay];
-            let all: Vec<_> = roots
-                .into_iter()
-                .flat_map(|root| self.descendants(root))
-                .collect();
+            let all: Vec<_> = self.descendants(root).collect();
             for id in all {
                 self.describe_into(id, false, &mut nodes);
             }

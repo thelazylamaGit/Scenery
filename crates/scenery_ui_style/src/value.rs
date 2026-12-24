@@ -64,6 +64,22 @@ pub enum Extent {
     Length(Length),
     /// Hundredths of the containing block's size.
     Percent(f64),
+    /// As much as its content asks for. Only a size can be: as an inset,
+    /// a margin or a limit this is [`Auto`](Self::Auto).
+    Content(ContentSize),
+}
+
+/// A size its content decides, as CSS's sizing keywords; made with
+/// [`min_content`], [`max_content`] or [`fit_content`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentSize {
+    /// The least that nothing in it sticks out of, as with every line of
+    /// text broken where it can be.
+    Min,
+    /// What it takes with no line of text broken.
+    Max,
+    /// That, but no more than there is room for.
+    Fit,
 }
 
 /// `value` logical pixels.
@@ -94,6 +110,26 @@ pub const fn pct(value: f64) -> Extent {
 #[must_use]
 pub const fn auto() -> Extent {
     Extent::Auto
+}
+
+/// The least size its content fits in: CSS's `min-content`.
+#[must_use]
+pub const fn min_content() -> Extent {
+    Extent::Content(ContentSize::Min)
+}
+
+/// The size its content has with no line of text broken: CSS's
+/// `max-content`.
+#[must_use]
+pub const fn max_content() -> Extent {
+    Extent::Content(ContentSize::Max)
+}
+
+/// The size its content has, up to what there is room for: CSS's
+/// `fit-content`.
+#[must_use]
+pub const fn fit_content() -> Extent {
+    Extent::Content(ContentSize::Fit)
 }
 
 /// An angle, as CSS's `<angle>`; made with [`deg`].
@@ -570,6 +606,7 @@ impl Specified for Extent {
             Self::Auto => Dimension::Auto,
             Self::Length(length) => Dimension::Px(length.compute(cx)),
             Self::Percent(value) => Dimension::Percent(value / 100.0),
+            Self::Content(size) => Dimension::Content(*size),
         }
     }
 

@@ -77,7 +77,23 @@ impl Flags {
     /// What is in it was scrolled, all of it together.
     pub(crate) const SCROLL: Self = Self(1 << 18);
 
-    const NAMES: [(Self, &'static str); 19] = [
+    /// It is an open popover or dialog.
+    pub const OPEN: Self = Self(1 << 19);
+
+    /// It is over everything in its window: open, or closed and still on
+    /// its way out.
+    pub(crate) const TOP_LAYER: Self = Self(1 << 20);
+
+    /// It can open as a popover.
+    pub(crate) const POPOVER: Self = Self(1 << 21);
+
+    /// It can open as a dialog.
+    pub(crate) const DIALOG: Self = Self(1 << 22);
+
+    /// It has focus first when what it is in opens.
+    pub(crate) const AUTOFOCUS: Self = Self(1 << 23);
+
+    const NAMES: [(Self, &'static str); 24] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -97,6 +113,11 @@ impl Flags {
         (Self::PROPERTIES, "PROPERTIES"),
         (Self::BOX_INHERITED, "BOX_INHERITED"),
         (Self::SCROLL, "SCROLL"),
+        (Self::OPEN, "OPEN"),
+        (Self::TOP_LAYER, "TOP_LAYER"),
+        (Self::POPOVER, "POPOVER"),
+        (Self::DIALOG, "DIALOG"),
+        (Self::AUTOFOCUS, "AUTOFOCUS"),
     ];
 
     /// The flags as bits.
