@@ -11,7 +11,6 @@ use super::{BoxStyle, Dimension, Display, TextStyle, Visibility};
 
 /// A property's computed value, of the types with others between them.
 #[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
 pub enum AnimatedValue {
     /// A number, or a length in logical pixels.
     Number(f64),

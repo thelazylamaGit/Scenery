@@ -1128,7 +1128,9 @@ its own wait, each for [what it needs](#what-each-part-waits-for). So that
 they are added and nothing is redone:
 
 - the API's types are `#[non_exhaustive]`, and a new kind of motion is a
-  new variant;
+  new variant.
+  `AnimatedValue` isn't: whoever shows one should hear from the compiler
+  of a new kind of value;
 - the panel's sections are apart from each other, each asking the API for
   what it shows, so another is only added;
 - the panel doesn't know where it is drawn; only the host does;
