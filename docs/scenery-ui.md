@@ -1262,7 +1262,7 @@ Callgrind, with nothing open, against the overlay root (instructions):
 | A frame that changes one colour | 15,274 | 14,461 | −5.3% |
 | A list with a row added | 3.25 M | 3.29 M | +1.5% |
 | Painting a whole window | 97,035 | 100,392 | +3.5% |
-| Hit testing 1,000 siblings | 561,002 | 380,965 | −32% |
+| Hit testing 10,000 siblings | 561,002 | 380,965 | −32% |
 | Moving the pointer within a node | 9,701 | 7,826 | −19% |
 
 Few nodes hold the point or are in the area to paint, so only those are
