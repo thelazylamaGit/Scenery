@@ -779,7 +779,9 @@ Step 7a, 2026-12-24, in `ui/transition.rs`, `ui/motion.rs` and
   themes, as in a browser. `cx.skip_transitions()` in a handler, or the
   method of `Ui`, has the next frame's changes happen at once: a flag, where
   the web adds `* { transition: none }` and takes it away again
-  (next-themes), and like SwiftUI's `disablesAnimations`. A view transition (7i) needs it too: its new
+  (next-themes), and like SwiftUI's `disablesAnimations`. Whatever starts a
+  transition asks `Motions::allowed` which ones a style may start; while
+  they are skipped that is none, as if it had `transition: none`. A view transition (7i) needs it too: its new
   picture is live, so fades within it would run under the cross-fade.
 - **Delays** are waited for without frames: `next_frame()` gives when the
   first one ends.

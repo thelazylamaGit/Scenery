@@ -17,7 +17,7 @@ use super::Ui;
 use super::inspect::Motion;
 use super::transition::Blend;
 use crate::node::NodeId;
-use crate::style::{AnimatedValue, Easing, Property};
+use crate::style::{AnimatedValue, BoxTransition, Easing, Property};
 
 /// How long a glide takes: long enough for the eye to follow, short
 /// enough not to fight a held key (zgui's).
@@ -373,13 +373,39 @@ impl Track {
     }
 }
 
-/// The tracks running.
+/// The tracks running, and whether transitions may add to them.
 #[derive(Debug, Default)]
 pub(super) struct Motions {
     pub(super) running: Vec<Track>,
+    /// Whether what changes in this frame changes at once. Read by
+    /// [`allowed`](Self::allowed) alone.
+    skips: bool,
 }
 
 impl Motions {
+    /// The transitions to go by in this frame, of those a style has
+    /// `listed`: none while they are skipped, as if it had
+    /// `transition: none`. Whatever starts a transition asks this first.
+    #[inline]
+    pub(super) fn allowed<'a>(
+        &self,
+        listed: &'a [BoxTransition],
+    ) -> &'a [BoxTransition] {
+        if self.skips { &[] } else { listed }
+    }
+
+    /// Skips transitions until the [end](Self::end_skip) of the next
+    /// frame.
+    pub(super) fn skip(&mut self) {
+        self.skips = true;
+    }
+
+    /// Allows transitions again, once a frame has shown what changed.
+    #[inline]
+    pub(super) fn end_skip(&mut self) {
+        self.skips = false;
+    }
+
     /// Whether nothing moves.
     pub(super) fn is_idle(&self) -> bool {
         self.running.is_empty()

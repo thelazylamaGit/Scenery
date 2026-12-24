@@ -91,10 +91,9 @@ impl Target {
         if at.is_none() && from == to {
             return None;
         }
+        let transitions = ui.motions.allowed(transitions);
         let tracks = &mut ui.motions.running;
-        let Some(timing) = timing_for(transitions, property)
-            .filter(|_| !ui.skips_transitions)
-        else {
+        let Some(timing) = timing_for(transitions, property) else {
             if let Some(at) = at {
                 tracks.swap_remove(at);
             }

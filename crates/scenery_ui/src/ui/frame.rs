@@ -177,7 +177,7 @@ impl Ui {
             self.update_bars(&mut work.matched);
             self.sample_parts(self.clock.motion());
         }
-        self.skips_transitions = false;
+        self.motions.end_skip();
         self.finish_removed();
         if self.access_changes.wanted {
             self.update_access();

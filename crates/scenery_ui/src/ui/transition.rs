@@ -366,7 +366,7 @@ impl Ui {
     /// A handler asks by
     /// [`EventCx::skip_transitions`](crate::EventCx::skip_transitions).
     pub fn skip_transitions(&mut self) {
-        self.skips_transitions = true;
+        self.motions.skip();
     }
 
     /// Starts, turns and stops the transitions of `id` as its target is
@@ -381,12 +381,9 @@ impl Ui {
         let slot = id.slot();
         let was = self.store.get(self.styles[slot]);
         let boxed = boxed.unwrap_or(was);
-        let transitions = match &boxed.transition {
-            Some(transitions) if !self.skips_transitions => {
-                transitions
-            }
-            _ => &[][..],
-        };
+        let transitions = self
+            .motions
+            .allowed(boxed.transition.as_deref().unwrap_or_default());
         let mut tracks = mem::take(&mut self.motions.running);
         retarget(
             &mut tracks,
@@ -446,7 +443,9 @@ impl Ui {
         let boxed = boxed
             .unwrap_or_else(|| self.store.get(self.styles[slot]));
         let timing = timing_for(
-            boxed.transition.as_deref().unwrap_or_default(),
+            self.motions.allowed(
+                boxed.transition.as_deref().unwrap_or_default(),
+            ),
             Property::Visibility,
         );
         let arrived = at.is_some_and(|at| {
@@ -454,11 +453,9 @@ impl Ui {
             track.is_over(now)
                 && track.blend.as_ref().is_some_and(|b| b.to == to)
         });
-        let Some(timing) = timing.filter(|_| {
-            !arrived
-                && !self.skips_transitions
-                && boxed.display != Display::None
-        }) else {
+        let Some(timing) = timing
+            .filter(|_| !arrived && boxed.display != Display::None)
+        else {
             if let Some(at) = at {
                 self.motions.running.swap_remove(at);
             }

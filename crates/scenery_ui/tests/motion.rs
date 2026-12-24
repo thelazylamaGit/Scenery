@@ -188,6 +188,13 @@ fn a_strip_shows_a_motion_going_on() {
 mod css {
     scenery_ui::css!(
         "
+        .themed { --thumb: black; }
+        .themed.light { --thumb: white; }
+        .themed::scrollbar-thumb {
+            background: var(--thumb);
+            transition: background 100ms linear;
+        }
+
         .fades {
             width: 50px; height: 50px;
             background: black;
@@ -775,4 +782,40 @@ fn hiding_is_at_once_without_a_transition_or_once_gone() {
     h.ui_mut().set_style(outer, |s| s.display(Display::Block));
     h.settle();
     assert!(!shows(&mut h, inner));
+}
+
+#[test]
+fn a_skip_holds_for_a_scrollbars_thumb() {
+    let mut h = Harness::new();
+    let list = list(&mut h);
+    h.ui_mut().set_class(list, css::themed, true);
+    // Its bar shows once it scrolls.
+    h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
+    h.frame();
+    h.wait(ms(300));
+    let recolours = |h: &Harness| {
+        h.ui().motions().any(|motion| {
+            matches!(
+                motion.moves,
+                Moves::Pseudo {
+                    property: Property::Background,
+                    ..
+                }
+            )
+        })
+    };
+    assert!(!recolours(&h));
+    h.ui_mut().set_class(list, css::light, true);
+    h.frame();
+    assert!(recolours(&h));
+
+    // Back while that is on its way, all at once.
+    h.ui_mut().set_class(list, css::light, false);
+    h.ui_mut().skip_transitions();
+    h.frame();
+    assert!(!recolours(&h));
+    // For that frame only.
+    h.ui_mut().set_class(list, css::light, true);
+    h.frame();
+    assert!(recolours(&h));
 }
