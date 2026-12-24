@@ -1351,8 +1351,8 @@ Not in it: the component that made a node, which nothing records yet; adding
 and removing classes; the parts of a scrollbar; and the panel's own
 accessibility, as the host tells of one tree a window. What using
 `scenery_ui` for it missed: `border-bottom` and the other one-sided border
-shorthands, `text-decoration` (settings gone over are faded, not struck
-through), and tooltips, menus and split panes, which steps 8 to 10 bring.
+shorthands (added since), `text-decoration` (settings gone over are faded,
+not struck through), and tooltips, menus and split panes, which steps 8 to 10 bring.
 
 ##### Where the panel is
 
@@ -3405,8 +3405,7 @@ div().class(css::button).class(on.then_some(css::selected))
   one while they share a target folder; `rust-analyzer.cargo.targetDir`
   set to `true` gives the editor its own.
 - **Left out so far,** each an error: rules inside rules, `!important`,
-  `calc()`, percentages outside sizes, margins and insets, and
-  `border` on one side (`border-bottom-width` works).
+  `calc()`, and percentages outside sizes, margins and insets.
 
 Instructions, on the benchmarks' 503 nodes (2026-12-20):
 
@@ -3470,6 +3469,15 @@ have different widths, which were drawn as wide as the widest.
   neighbour doesn't cover a focus ring. Its colour is the text's unless
   set. CSS draws it over the whole stacking context, so there a parent's
   next sibling doesn't cover it either. Its corners follow the border's.
+- **Each side of a border has its own width and colour** (2026-12-24):
+  `border-bottom: 1px solid red` leaves the other three alone, and
+  `border-color` takes one to four colours. A border all of one colour is
+  drawn as before. Otherwise there is a path for each colour, and two
+  sides meet along the line from the box's corner through its padding's;
+  with round corners, each path clips the whole border.
+  Four colours to keep and compare add about 300 instructions to a frame
+  that restyles one node (2%), about 700 where it has as much style as a
+  button (4.6%), and 0.5% to building a tree.
 - **Only `solid` lines,** for outlines as for borders; `auto`, the
   browser's own focus ring, is an error.
 

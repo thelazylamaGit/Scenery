@@ -133,7 +133,11 @@ fn what_is_set_above_reaches_only_what_uses_it() {
     let middle = child(&h, outer, 0);
     let at = |h: &Harness, n| child(h, middle, n);
     let border = |h: &Harness| {
-        h.ui().style(at(h, 2)).expect("a live node").border_color
+        h.ui()
+            .style(at(h, 2))
+            .expect("a live node")
+            .border_color
+            .top
     };
 
     h.ui_mut().set_style(outer, |s| s.set_var(accent, BLUE));

@@ -83,6 +83,21 @@ fn css_and_rust_say_the_same() {
                 .border_width(px(1.0))
                 .border_color(var("line"))
         }),
+        ("border-bottom: 1px solid red", {
+            Style::new()
+                .border_bottom_width(px(1.0))
+                .border_bottom_color(red)
+        }),
+        ("border-left: none; border-top: 2px solid", {
+            Style::new()
+                .border_left_width(px(0.0))
+                .border_left_color(current_color())
+                .border_top_width(px(2.0))
+                .border_top_color(current_color())
+        }),
+        ("border-color: red var(--line)", {
+            Style::new().border_color((red, var("line")))
+        }),
         ("border: 0; outline: none", {
             Style::new()
                 .border_width(px(0.0))

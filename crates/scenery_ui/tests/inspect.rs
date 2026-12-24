@@ -291,7 +291,7 @@ fn values_are_written_as_css() {
         ("z-index", "3", "3"),
         ("flex-grow", "2", "2"),
         ("background", "#01020380", "#01020380"),
-        ("border-color", "currentcolor", "#000000"),
+        ("border-left-color", "currentcolor", "#000000"),
         (
             "box-shadow",
             "inset 1px 2px 3px 0px #ff0000, 0px 0px 1px 0px var(--x)",

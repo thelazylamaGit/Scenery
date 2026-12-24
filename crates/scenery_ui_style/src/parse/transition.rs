@@ -183,12 +183,31 @@ fn named_properties(name: &str) -> Option<Properties> {
             P::BorderLeftWidth,
         ]
     };
+    let border_color = || {
+        [
+            P::BorderTopColor,
+            P::BorderRightColor,
+            P::BorderBottomColor,
+            P::BorderLeftColor,
+        ]
+    };
     Some(match name.as_str() {
         "all" => Properties::ALL,
         "background-color" => P::Background.into(),
         "border" => {
-            Properties::from(border_width()) | P::BorderColor.into()
+            Properties::from(border_width()) | border_color().into()
         }
+        "border-bottom" => {
+            [P::BorderBottomWidth, P::BorderBottomColor].into()
+        }
+        "border-color" => sides(border_color()),
+        "border-left" => {
+            [P::BorderLeftWidth, P::BorderLeftColor].into()
+        }
+        "border-right" => {
+            [P::BorderRightWidth, P::BorderRightColor].into()
+        }
+        "border-top" => [P::BorderTopWidth, P::BorderTopColor].into(),
         "border-width" => sides(border_width()),
         "border-radius" => sides([
             P::BorderTopLeftRadius,

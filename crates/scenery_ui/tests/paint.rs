@@ -1,9 +1,9 @@
 //! `opacity`, `box-shadow`, `outline` and borders through the public
 //! API.
 
-use kurbo::{Rect, Size};
+use kurbo::{PathEl, Point, Rect, Size};
 use peniko::Color;
-use scenery_render::{DisplayList, Item};
+use scenery_render::{ClipShape, DisplayList, Item};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
     Align, Overflow, Shadow, Styled, Tailwind, px,
@@ -12,6 +12,15 @@ use scenery_ui::{Div, div, text};
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);
+
+mod css {
+    scenery_ui::css!(
+        "
+        .under { border-bottom: 1px solid red; }
+        .sides { border: 2px solid red; border-bottom: 4px solid blue; }
+        "
+    );
+}
 
 fn sized(width: f64, height: f64) -> Div {
     div().width(px(width)).height(px(height))
@@ -204,6 +213,82 @@ fn sides_of_a_border_have_their_own_widths() {
     mount(&mut h, 5.0);
     h.frame();
     assert_eq!(painted(&h.paint()), ["ring"]);
+}
+
+/// The colour each filled path has, and the corners of its parts, or
+/// whether it is cut to those.
+fn filled_paths(list: &DisplayList) -> Vec<String> {
+    let tenths = |v: f64| (v * 10.0).round() / 10.0;
+    let at = |p: &Point| format!("{},{}", tenths(p.x), tenths(p.y));
+    let points = |path: &[PathEl]| {
+        let points = path.iter().filter_map(|part| match part {
+            PathEl::MoveTo(p) => Some(format!("from {}", at(p))),
+            PathEl::LineTo(p) => Some(at(p)),
+            _ => None,
+        });
+        points.collect::<Vec<_>>().join(" ")
+    };
+    list.items()
+        .filter_map(|item| match item {
+            Item::Outline {
+                elements, paint, ..
+            } => {
+                let color = if paint.fill == Some(RED.into()) {
+                    "red"
+                } else {
+                    "blue"
+                };
+                let curved = elements
+                    .iter()
+                    .any(|part| matches!(part, PathEl::CurveTo(..)));
+                Some(if curved {
+                    format!("{color} ring")
+                } else {
+                    format!("{color} {}", points(elements))
+                })
+            }
+            Item::PushClip {
+                shape: ClipShape::Path(path),
+                ..
+            } => Some(format!("in {}", points(path.elements()))),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_border_on_one_side_leaves_the_others() {
+    let mut h = harness();
+    h.mount(sized(20.0, 20.0).class(css::under));
+    h.frame();
+    assert_eq!(painted(&h.paint()), ["fill 0 19 20 20"]);
+}
+
+#[test]
+fn sides_of_a_border_have_their_own_colours() {
+    let mut h = harness();
+    let sharp = h.mount(sized(20.0, 20.0).class(css::sides));
+    h.frame();
+    // Those of one colour as one, and each meeting the next at a slant.
+    assert_eq!(
+        filled_paths(&h.paint()),
+        [
+            "red from 0,0 20,0 18,2 2,2 from 20,0 20,20 18,16 18,2 \
+             from 0,20 0,0 2,2 2,16",
+            "blue from 20,20 0,20 2,16 18,16",
+        ]
+    );
+    h.ui_mut().remove(sharp).unwrap();
+    let round =
+        sized(20.0, 20.0).class(css::sides).border_radius(px(8.0));
+    h.mount(round.border_right_color(Color::TRANSPARENT));
+    h.frame();
+    // Cut where the sides meet, further in than their widths, as the
+    // corners are.
+    let paths = filled_paths(&h.paint());
+    assert_eq!(paths.len(), 4, "{paths:?}");
+    assert_eq!((&*paths[1], &*paths[3]), ("red ring", "blue ring"));
+    assert_eq!(paths[2], "in from 20,20 0,20 6.7,6.7 13.3,6.7");
 }
 
 #[test]

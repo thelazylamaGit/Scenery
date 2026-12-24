@@ -8,8 +8,11 @@
 //! recordings in paint order. Damage is the union of the old and new
 //! areas of everything that moved, changed or went.
 
+use std::sync::Arc;
+
 use kurbo::{
-    Affine, Point, Rect, RoundedRectRadii, Shape, Size, Stroke, Vec2,
+    Affine, BezPath, Point, Rect, RoundedRectRadii, Shape, Size,
+    Stroke, Vec2,
 };
 use peniko::Color;
 use scenery_render::{
@@ -295,8 +298,8 @@ pub(crate) fn record_box(
             render_shadow(shadow),
         );
     }
-    if let Some(color) = visible(style.border_color) {
-        record_border(style, outer, color, list);
+    if style.has_border() {
+        record_border(style, outer, list);
     }
     match outline(style, size) {
         Some((shape, width)) => {
@@ -356,7 +359,114 @@ fn stroke(
     sink.rect(transform, shape, paint);
 }
 
+/// How far apart a curved border's lines and its curve may be.
+const TOLERANCE: f64 = 0.05;
+
 fn record_border(
+    style: &BoxStyle,
+    outer: RoundedBox,
+    list: &mut DisplayList,
+) {
+    let widths = style.border_width.sides();
+    let colors = style.border_color.sides();
+    let mut shown = widths
+        .into_iter()
+        .zip(colors)
+        .filter(|(width, _)| *width > 0.0)
+        .map(|(_, color)| color);
+    let Some(first) = shown.next() else { return };
+    if !shown.all(|color| color == first) {
+        record_colored_sides(style, outer, list);
+    } else if let Some(color) = visible(first) {
+        record_plain_border(style, outer, color, list);
+    }
+}
+
+/// Records a border whose sides aren't all one colour. Two sides meet
+/// along the line from the box's corner through its padding's, as
+/// browsers draw them.
+fn record_colored_sides(
+    style: &BoxStyle,
+    outer: RoundedBox,
+    list: &mut DisplayList,
+) {
+    // Clockwise from the top, each from one corner to the next.
+    let widths = style.border_width.sides();
+    let colors = style.border_color.sides().map(visible);
+    let rect = outer.rect();
+    let corners = [
+        Point::new(rect.x0, rect.y0),
+        Point::new(rect.x1, rect.y0),
+        Point::new(rect.x1, rect.y1),
+        Point::new(rect.x0, rect.y1),
+    ];
+    let along = [
+        Vec2::new(1.0, 0.0),
+        Vec2::new(0.0, 1.0),
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(0.0, -1.0),
+    ];
+    let lengths = [rect.width(), rect.height()];
+    let sharp = outer.is_sharp();
+    let add_side = |at: usize, path: &mut BezPath| {
+        let (before, after) =
+            (widths[(at + 3) % 4], widths[(at + 1) % 4]);
+        // How far in it goes, in its own widths. A corner's curve may go
+        // further than one, so there it goes on until it meets the
+        // others.
+        let depth = if sharp {
+            1.0
+        } else {
+            let opposite = widths[(at + 2) % 4];
+            let across =
+                lengths[(at + 1) % 2] / (widths[at] + opposite);
+            across.min(lengths[at % 2] / (before + after))
+        };
+        let (start, end) = (corners[at], corners[(at + 1) % 4]);
+        let inward = along[(at + 1) % 4] * widths[at];
+        path.move_to(start);
+        path.line_to(end);
+        path.line_to(end + (inward - along[at] * after) * depth);
+        path.line_to(start + (inward + along[at] * before) * depth);
+        path.close_path();
+    };
+    let ring = (!sharp).then(|| ring(style, outer));
+    for (first, color) in colors.into_iter().enumerate() {
+        let same =
+            |at: &usize| widths[*at] > 0.0 && colors[*at] == color;
+        let Some(color) = color else { continue };
+        if (0..4).find(same) != Some(first) {
+            continue;
+        }
+        // Sides of one colour are one path, so no seam shows where they
+        // meet.
+        let mut part = BezPath::new();
+        (0..4).filter(same).for_each(|at| add_side(at, &mut part));
+        let paint = Paint {
+            fill: Some(color.into()),
+            stroke: None,
+        };
+        if let Some(ring) = &ring {
+            let shape = Arc::new(part);
+            list.push_clip(Affine::IDENTITY, ClipShape::Path(&shape));
+            list.outline(Affine::IDENTITY, ring.elements(), paint);
+            list.pop_clip();
+        } else {
+            list.outline(Affine::IDENTITY, part.elements(), paint);
+        }
+    }
+}
+
+/// What is between a border's outer edge and its inner one.
+fn ring(style: &BoxStyle, outer: RoundedBox) -> BezPath {
+    let inner = clip_box(style, outer.rect().size());
+    let mut ring = outer.to_path(TOLERANCE);
+    // Wound the other way, to be left empty.
+    ring.extend(inner.to_path(TOLERANCE).reverse_subpaths());
+    ring
+}
+
+fn record_plain_border(
     style: &BoxStyle,
     outer: RoundedBox,
     color: Color,
@@ -393,11 +503,7 @@ fn record_border(
         }
         return;
     }
-    // Between its outer edge and its inner one, which is wound the other
-    // way to be left empty.
-    const TOLERANCE: f64 = 0.05;
-    let mut ring = outer.to_path(TOLERANCE);
-    ring.extend(inner.to_path(TOLERANCE).reverse_subpaths());
+    let ring = ring(style, outer);
     let paint = Paint {
         fill: Some(color.into()),
         stroke: None,

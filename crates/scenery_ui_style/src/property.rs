@@ -475,6 +475,22 @@ macro_rules! properties {
                 self
             }
 
+            /// Sets the border's colour on each side: its text's, unless
+            /// set.
+            fn border_color<M>(
+                mut self,
+                value: impl IntoProp<Self, Sides<ColorValue>, M>,
+            ) -> Self {
+                let sides = [
+                    Declaration::BorderTopColor,
+                    Declaration::BorderRightColor,
+                    Declaration::BorderBottomColor,
+                    Declaration::BorderLeftColor,
+                ];
+                value.set(&mut self, Sides(sides));
+                self
+            }
+
             /// Sets each corner's radius: one for all, or four from the
             /// top left, clockwise. Two or three mean what they do in
             /// CSS.
@@ -624,8 +640,18 @@ properties! {
     /// Its left border's width.
     border_left_width BorderLeftWidth: Length
         => boxed border_width.left;
-    /// Its border's colour: its text's, unless set.
-    border_color BorderColor: ColorValue => boxed border_color;
+    /// Its top border's colour: its text's, unless set.
+    border_top_color BorderTopColor: ColorValue
+        => boxed border_color.top;
+    /// Its right border's colour: its text's, unless set.
+    border_right_color BorderRightColor: ColorValue
+        => boxed border_color.right;
+    /// Its bottom border's colour: its text's, unless set.
+    border_bottom_color BorderBottomColor: ColorValue
+        => boxed border_color.bottom;
+    /// Its left border's colour: its text's, unless set.
+    border_left_color BorderLeftColor: ColorValue
+        => boxed border_color.left;
     /// Its top left corner's radius.
     border_top_left_radius BorderTopLeftRadius: Length
         => boxed border_radius.top_left;

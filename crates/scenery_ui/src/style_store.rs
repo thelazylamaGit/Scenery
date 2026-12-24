@@ -293,11 +293,11 @@ impl StyleStore {
 struct LayoutKey([u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4]);
 
 /// The rest of a style, as bits: its enums packed in one word, then its
-/// `z-index`, 3 colours of 2, 4 radii and 4 numbers; and its shadows and
+/// `z-index`, 6 colours of 2, 4 radii and 4 numbers; and its shadows and
 /// transitions, which few have.
 #[derive(PartialEq)]
 struct PaintKey {
-    words: [u64; 1 + 1 + 3 * 2 + 4 + 4],
+    words: [u64; 1 + 1 + 6 * 2 + 4 + 4],
     shadows: Option<Arc<[BoxShadow]>>,
     transitions: Option<Arc<[BoxTransition]>>,
 }
@@ -420,20 +420,21 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         layout.dimension(*dimension);
     }
     for edges in [inset, margin] {
-        for value in sides(*edges) {
+        for value in edges.sides() {
             layout.dimension(value);
         }
     }
     for edges in [padding, border_width] {
-        for value in sides(*edges) {
+        for value in edges.sides() {
             layout.number(value);
         }
     }
 
+    let border_bits = border_bits(border_color);
     let mut paint = Words::new();
     paint.push(pack(&[
         background.is_some().into(),
-        border_color.is_some().into(),
+        border_bits,
         z_index.is_some().into(),
         outline_color.is_some().into(),
         (*text_overflow == TextOverflow::Ellipsis).into(),
@@ -445,7 +446,14 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     ]));
     paint.push(z_index.unwrap_or(0).cast_unsigned().into());
     paint.color(background.unwrap_or(Color::TRANSPARENT));
-    paint.color(border_color.unwrap_or(Color::TRANSPARENT));
+    if border_bits == 0 {
+        // As most are, and their words are already zero.
+        paint.at += 4 * 2;
+    } else {
+        for color in border_color.sides() {
+            paint.color(color.unwrap_or(Color::TRANSPARENT));
+        }
+    }
     paint.color(outline_color.unwrap_or(Color::TRANSPARENT));
     let RoundedRectRadii {
         top_left,
@@ -469,14 +477,12 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     (LayoutKey(layout.finish()), paint)
 }
 
-fn sides<T>(edges: Edges<T>) -> [T; 4] {
-    let Edges {
-        top,
-        right,
-        bottom,
-        left,
-    } = edges;
-    [top, right, bottom, left]
+/// Which sides have a colour, a bit each.
+fn border_bits(colors: &Edges<Option<Color>>) -> u64 {
+    colors
+        .sides()
+        .iter()
+        .fold(0, |bits, color| bits << 1 | u64::from(color.is_some()))
 }
 
 /// A key being written.
@@ -659,7 +665,7 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 14] = [
+        let changes: [fn(&mut BoxStyle); 15] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
@@ -682,7 +688,8 @@ mod tests {
                     inset: true,
                 }]));
             },
-            |s| s.border_color = Some(Color::from_rgb8(0, 0, 1)),
+            |s| s.border_color.top = Some(Color::from_rgb8(0, 0, 1)),
+            |s| s.border_color.left = Some(Color::from_rgb8(0, 0, 1)),
         ];
         let mut seen = vec![initial];
         for change in changes {

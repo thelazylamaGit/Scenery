@@ -382,9 +382,7 @@ impl Cascade<'_> {
 fn finish(boxed: &mut BoxStyle, cx: &Context<'_>) {
     // Only where they show, so text colours don't make styles that look
     // alike differ.
-    if boxed.has_border() {
-        boxed.border_color.get_or_insert_with(|| cx.color());
-    }
+    boxed.color_border(|| cx.color());
     if boxed.has_outline() {
         boxed.outline_color.get_or_insert_with(|| cx.color());
     }
@@ -673,7 +671,7 @@ mod tests {
             .border_color(var("round"));
         let own = plain(&style);
         assert_eq!(own.background, Some(RED));
-        assert_eq!(own.border_color, Some(Color::BLACK));
+        assert_eq!(own.border_color, Edges::all(Some(Color::BLACK)));
     }
 
     #[test]
@@ -848,9 +846,16 @@ mod tests {
     #[test]
     fn borders_are_the_texts_colour_unless_set() {
         let style = Style::new().color(RED).border_width(px(1.0));
-        assert_eq!(plain(&style).border_color, Some(RED));
+        assert_eq!(plain(&style).border_color, Edges::all(Some(RED)));
         let style = style.border_color(BLUE);
-        assert_eq!(plain(&style).border_color, Some(BLUE));
+        assert_eq!(
+            plain(&style).border_color,
+            Edges::all(Some(BLUE))
+        );
+        // A side that isn't there has no colour to keep.
+        let style = Style::new().color(RED).border_top_width(px(1.0));
+        let color = plain(&style).border_color;
+        assert_eq!((color.top, color.left), (Some(RED), None));
         let filled =
             Style::new().background(current_color()).color(RED);
         assert_eq!(plain(&filled).background, Some(RED));

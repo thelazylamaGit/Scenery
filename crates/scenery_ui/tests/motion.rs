@@ -240,6 +240,11 @@ mod css {
         .moves-off { transition: all 60ms linear allow-discrete; }
         @starting-style { .moves-off { opacity: 0; width: 5px; } }
         .moves-ink { transition: color 90ms, border-color 40ms 20ms; }
+        .underlined {
+            border: 1px solid black;
+            transition: border-bottom 100ms linear;
+        }
+        .underlined:hover { border-color: red; }
         .bordered { border: 1px solid; padding: 0.2em; }
 
         .card {
@@ -305,6 +310,21 @@ fn at_corner(node: scenery_ui::Div) -> (Harness, NodeId) {
     let id = h.mount(node);
     h.frame();
     (h, id)
+}
+
+#[test]
+fn a_side_of_a_border_moves_without_the_others() {
+    let node = div().class(css::underlined).width(px(10.0));
+    let (mut h, id) = at_corner(node.height(px(10.0)));
+    h.move_to(ON);
+    h.frame();
+    h.wait(ms(50));
+    let colors = h.ui().style(id).expect("it's live").border_color;
+    let red = |color: Option<Color>| {
+        color.expect("it has a border").components[0]
+    };
+    assert_eq!(red(colors.top), 1.0);
+    assert_near(red(colors.bottom).into(), 0.5);
 }
 
 #[test]

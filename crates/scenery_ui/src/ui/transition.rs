@@ -302,7 +302,10 @@ fn needs(property: Property) -> Flags {
     use Property as P;
     match property {
         P::Background
-        | P::BorderColor
+        | P::BorderTopColor
+        | P::BorderRightColor
+        | P::BorderBottomColor
+        | P::BorderLeftColor
         | P::BorderTopLeftRadius
         | P::BorderTopRightRadius
         | P::BorderBottomRightRadius

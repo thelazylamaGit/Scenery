@@ -394,7 +394,7 @@ macro_rules! sides {
     )+};
 }
 
-sides!(Length, Extent);
+sides!(Length, Extent, ColorValue);
 
 /// What relative values are relative to.
 #[derive(Debug)]

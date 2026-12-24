@@ -11,10 +11,15 @@ use crate::{
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several, and `background-color`, all `background` takes here.
-const SHORTHANDS: [&str; 19] = [
+const SHORTHANDS: [&str; 24] = [
     "background-color",
     "border",
+    "border-bottom",
+    "border-color",
+    "border-left",
     "border-radius",
+    "border-right",
+    "border-top",
     "border-width",
     "flex",
     "gap",
@@ -100,6 +105,12 @@ pub(super) fn parse<'i>(
         "border-width" => {
             out.extend(border_widths(four(input, length)?));
         }
+        "border-color" => {
+            let color = |input: &mut Parser<'i, '_>| {
+                signed::<Value<ColorValue>>(&name, input)
+            };
+            out.extend(border_colors(four(input, color)?));
+        }
         "border-radius" => {
             let [tl, tr, br, bl] = four(input, length)?;
             out.extend([
@@ -143,7 +154,40 @@ pub(super) fn parse<'i>(
                 width.clone(),
                 width,
             ]));
-            out.push(D::BorderColor(color));
+            out.extend(border_colors([
+                color.clone(),
+                color.clone(),
+                color.clone(),
+                color,
+            ]));
+        }
+        "border-top" => {
+            let (width, color) = line(&name, input)?;
+            out.extend([
+                D::BorderTopWidth(width),
+                D::BorderTopColor(color),
+            ]);
+        }
+        "border-right" => {
+            let (width, color) = line(&name, input)?;
+            out.extend([
+                D::BorderRightWidth(width),
+                D::BorderRightColor(color),
+            ]);
+        }
+        "border-bottom" => {
+            let (width, color) = line(&name, input)?;
+            out.extend([
+                D::BorderBottomWidth(width),
+                D::BorderBottomColor(color),
+            ]);
+        }
+        "border-left" => {
+            let (width, color) = line(&name, input)?;
+            out.extend([
+                D::BorderLeftWidth(width),
+                D::BorderLeftColor(color),
+            ]);
         }
         "outline" => {
             let (width, color) = line(&name, input)?;
@@ -296,7 +340,18 @@ fn border_widths(
     ]
 }
 
-/// What `border` and `outline` (`name`) take: a width, `solid` and a
+fn border_colors(
+    [top, right, bottom, left]: [Value<ColorValue>; 4],
+) -> [Declaration; 4] {
+    [
+        Declaration::BorderTopColor(top),
+        Declaration::BorderRightColor(right),
+        Declaration::BorderBottomColor(bottom),
+        Declaration::BorderLeftColor(left),
+    ]
+}
+
+/// What `border`, one of its sides and `outline` (`name`) take: a width, `solid` and a
 /// colour, in any order, or `none`.
 fn line<'i>(
     name: &str,

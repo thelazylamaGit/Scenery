@@ -187,7 +187,11 @@ impl Describe for Option<Color> {
                 out.push_str("transparent");
             }
             (
-                Property::BorderColor | Property::OutlineColor,
+                Property::BorderTopColor
+                | Property::BorderRightColor
+                | Property::BorderBottomColor
+                | Property::BorderLeftColor
+                | Property::OutlineColor,
                 None,
             ) => out.push_str("currentcolor"),
             _ => self.describe(out),

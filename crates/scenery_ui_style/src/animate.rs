@@ -235,9 +235,11 @@ impl Property {
             match self {
                 Self::Background => Some(Color::TRANSPARENT),
                 // What it would have, were there a line to draw.
-                Self::BorderColor | Self::OutlineColor => {
-                    Some(text.color)
-                }
+                Self::BorderTopColor
+                | Self::BorderRightColor
+                | Self::BorderBottomColor
+                | Self::BorderLeftColor
+                | Self::OutlineColor => Some(text.color),
                 // The others switch, and scrollbars nobody styled have
                 // colours only the UI knows.
                 _ => None,
@@ -283,11 +285,7 @@ impl Property {
             Self::BorderTopWidth
             | Self::BorderRightWidth
             | Self::BorderBottomWidth
-            | Self::BorderLeftWidth
-                if boxed.has_border() =>
-            {
-                boxed.border_color.get_or_insert(color);
-            }
+            | Self::BorderLeftWidth => boxed.color_border(|| color),
             Self::OutlineWidth if boxed.has_outline() => {
                 boxed.outline_color.get_or_insert(color);
             }

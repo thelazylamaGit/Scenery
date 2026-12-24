@@ -138,6 +138,13 @@ impl<T: Copy> Edges<T> {
             left: horizontal,
         }
     }
+
+    /// The top, right, bottom and left, in that order.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn sides(self) -> [T; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
 }
 
 /// How a box lays out its children, as CSS's `display`.
@@ -473,8 +480,9 @@ pub struct BoxStyle {
     pub outline_offset: f64,
     /// The colour behind its content, if any.
     pub background: Option<Color>,
-    /// Its border's colour; `None` if it has no border to colour.
-    pub border_color: Option<Color>,
+    /// Its border's colours; `None` for a side with no border to
+    /// colour.
+    pub border_color: Edges<Option<Color>>,
     /// Its corners' radii, fitted to its size as CSS fits them.
     pub border_radius: RoundedRectRadii,
     /// Which of its properties move to a new value rather than jump, if
@@ -519,7 +527,7 @@ impl BoxStyle {
         outline_color: None,
         outline_offset: 0.0,
         background: None,
-        border_color: None,
+        border_color: Edges::all(None),
         border_radius: RoundedRectRadii {
             top_left: 0.0,
             top_right: 0.0,
@@ -534,6 +542,26 @@ impl BoxStyle {
     #[must_use]
     pub fn has_border(&self) -> bool {
         self.border_width != Edges::ZERO
+    }
+
+    /// Has the sides whose border has a width and no colour take
+    /// `color`, which is only asked for then.
+    pub(crate) fn color_border(&mut self, color: impl Fn() -> Color) {
+        if !self.has_border() {
+            return;
+        }
+        let (widths, colors) =
+            (&self.border_width, &mut self.border_color);
+        for (width, side) in [
+            (widths.top, &mut colors.top),
+            (widths.right, &mut colors.right),
+            (widths.bottom, &mut colors.bottom),
+            (widths.left, &mut colors.left),
+        ] {
+            if width > 0.0 {
+                side.get_or_insert_with(&color);
+            }
+        }
     }
 
     /// Whether a line of text too long for it ends with an ellipsis.
