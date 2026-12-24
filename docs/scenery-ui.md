@@ -1916,10 +1916,11 @@ its visibility turns. That check is now inlined, and the rest is called
 only where it does or something moves.
 
 A later tidy of the painting against `1be2fec`: a box that scrolls but
-shows no bar, as a text field, now skips painting bars. A caret blink in
-1,000 paragraphs takes 24,997 instructions (-5.79%), a notch over 1,000
-rows 255,674 (+0.27%), moving onto a thumb 92,372 (-0.45%), an idle frame
-12 more, and a frame during a fade the same.
+shows no bar, as a text field, skips painting bars, and the rest paint
+in one pass over each bar, placed once. A caret blink in 1,000
+paragraphs takes 25,013 instructions (-5.73%), a notch over 1,000 rows
+254,936 (-0.02%), moving onto a thumb 92,380 (-0.44%), an idle frame 12
+more, and a frame during a fade the same.
 
 **Part 3, planned (2026-12-22)**, on the
 [animation foundation](#the-foundation-agreed-2026-12-22), each committed

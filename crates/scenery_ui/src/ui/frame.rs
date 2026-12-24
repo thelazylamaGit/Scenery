@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use cephal::Layout;
 use kurbo::{Affine, Point, Rect, Size, Vec2};
-use peniko::Color;
 use scenery_render::{DisplayList, Mask, Paint, Sink};
 use scenery_ui_style::Uses;
 
 use super::Ui;
 use super::cascade::Matched;
+use super::scrollbar::Shape;
 use super::transition::Showing;
 use crate::flags::Flags;
 use crate::layout::{Dirty, Inputs};
@@ -951,34 +951,28 @@ impl Ui {
         id: NodeId,
         to: &mut Painting<'_, S>,
     ) {
-        // Most that scrolls shows none, as a text field.
-        if !self.bars.any_visible(id) {
-            return;
-        }
         let transform =
             Affine::scale(to.scale) * Affine::translate(to.shift);
-        let paint = |color: Color| Paint {
-            fill: Some(color.into()),
-            stroke: None,
-        };
-        for part in self.scrollbar_shapes(id).in_order() {
-            if to.wants(part.area + to.shift) {
-                let shape = part.shape.into();
-                to.sink.rect(transform, shape, paint(part.color));
+        self.paint_bars(id, |part| {
+            if !to.wants(part.area + to.shift) {
+                return;
             }
-        }
-        for button in self.scrollbar_buttons(id) {
-            let back = button.back;
-            if !to.wants(back.area + to.shift) {
-                continue;
+            let paint = Paint {
+                fill: Some(part.color.into()),
+                stroke: None,
+            };
+            match part.shape {
+                Shape::Back(shape)
+                | Shape::Track(shape)
+                | Shape::Thumb(shape)
+                | Shape::Button(shape) => {
+                    to.sink.rect(transform, shape.into(), paint);
+                }
+                Shape::Arrow(path) => {
+                    to.sink.outline(transform, path, paint);
+                }
             }
-            if back.color.components[3] > 0.0 {
-                let shape = back.shape.into();
-                to.sink.rect(transform, shape, paint(back.color));
-            }
-            let color = paint(button.color);
-            to.sink.outline(transform, &button.arrow, color);
-        }
+        });
     }
 
     /// Paints siblings, then their outlines, so that no sibling covers a

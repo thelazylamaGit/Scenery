@@ -71,42 +71,25 @@ impl From<u8> for Instance {
     }
 }
 
-/// A shape painted of a bar.
+/// Something painted of a bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Shape {
-    /// The area it may reach.
+pub(super) struct Painted<'a> {
+    pub(super) shape: Shape<'a>,
+    /// The area it may reach, in the container's space.
     pub(super) area: Rect,
-    pub(super) shape: RoundedRect,
     pub(super) color: Color,
 }
 
-/// What is painted of a container's bars, across then down, but for their
-/// arrows.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Shapes {
-    /// What is behind all of each.
-    backs: [Option<Shape>; 2],
-    tracks: [Option<Shape>; 2],
-    thumbs: [Option<Shape>; 2],
-}
-
-impl Shapes {
-    /// Each there is, those below first.
-    pub(super) fn in_order(&self) -> impl Iterator<Item = &Shape> {
-        [&self.backs, &self.tracks, &self.thumbs]
-            .into_iter()
-            .flatten()
-            .flatten()
-    }
-}
-
-/// The button at an end of a bar, as painted.
+/// What a [`Painted`] is, and its outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct PaintedButton {
-    /// What is behind the arrow, which stays in the same area.
-    pub(super) back: Shape,
-    pub(super) arrow: Arrow,
-    pub(super) color: Color,
+pub(super) enum Shape<'a> {
+    /// What is behind all of the bar.
+    Back(RoundedRect),
+    Track(RoundedRect),
+    Thumb(RoundedRect),
+    /// What is behind an arrow.
+    Button(RoundedRect),
+    Arrow(&'a Arrow),
 }
 
 /// What of a bar is where.
@@ -453,106 +436,72 @@ impl Ui {
         )
     }
 
-    /// What `id`'s bars draw over what is in it, in its space, but
-    /// for their arrows.
-    pub(super) fn scrollbar_shapes(&self, id: NodeId) -> Shapes {
-        let mut shapes = Shapes::default();
-        let bars = self.scrollbars(id);
-        if bars == [None, None] {
-            return shapes;
+    /// Hands `draw` what `id`'s bars paint over what is in it, those
+    /// below first: all of one bar, then of the other, as their strips
+    /// are apart.
+    pub(super) fn paint_bars(
+        &self,
+        id: NodeId,
+        mut draw: impl FnMut(Painted<'_>),
+    ) {
+        // Most that scrolls shows none, as a text field.
+        if !self.bars.any_visible(id) {
+            return;
         }
         let Some(look) = self.look(id) else {
-            return shapes;
+            return;
         };
-        for (at, bar) in bars.into_iter().enumerate() {
-            let Some(bar) = bar else {
-                continue;
-            };
+        let mut draw = |shape: Shape<'_>, area, color: Color| {
+            if color.components[3] > 0.0 {
+                draw(Painted { shape, area, color });
+            }
+        };
+        for bar in self.scrollbars(id).into_iter().flatten() {
             let Some(style) =
                 self.bars.shown(id, bar.axis).filter(|s| s.visible)
             else {
                 continue;
             };
-            let strip = |paint: &animation::Paint, color| {
-                let area = bar.track;
-                let shape =
-                    RoundedRect::from_rect(area, paint.radius);
-                Shape { area, shape, color }
-            };
-            let back = style.bar.color(Color::TRANSPARENT, 1.0);
-            if back.components[3] > 0.0 {
-                shapes.backs[at] = Some(strip(&style.bar, back));
+            let area = bar.track;
+            let opacity = style.bar.opacity;
+            let rounded = RoundedRect::from_rect;
+            draw(
+                Shape::Back(rounded(area, style.bar.radius)),
+                area,
+                style.bar.color(Color::TRANSPARENT, 1.0),
+            );
+            draw(
+                Shape::Track(rounded(area, style.track.radius)),
+                area,
+                style.track.color(look.track, opacity),
+            );
+            draw(
+                Shape::Thumb(bar.drawn_thumb(style)),
+                area,
+                style.thumb.color(look.thumb, opacity),
+            );
+            if bar.arrows <= 0.0 {
+                continue;
             }
-            let track =
-                style.track.color(look.track, style.bar.opacity);
-            if track.components[3] > 0.0 {
-                shapes.tracks[at] = Some(strip(&style.track, track));
-            }
-            let thumb =
-                style.thumb.color(look.thumb, style.bar.opacity);
-            if thumb.components[3] > 0.0 {
-                shapes.thumbs[at] = Some(Shape {
-                    area: bar.track,
-                    shape: bar.drawn_thumb(style),
-                    color: thumb,
-                });
-            }
-        }
-        shapes
-    }
-
-    /// The buttons of `id`'s bars that show, in its space.
-    pub(super) fn scrollbar_buttons(
-        &self,
-        id: NodeId,
-    ) -> impl Iterator<Item = PaintedButton> {
-        // Most bars have none, and then needn't be placed.
-        let any = [Axis::Across, Axis::Down]
-            .iter()
-            .any(|&axis| self.bars.buttons(id, axis).is_some());
-        let bars = if any { self.scrollbars(id) } else { [None; 2] };
-        bars.into_iter()
-            .flatten()
-            .filter_map(move |bar| self.painted_buttons(id, &bar))
-            .flatten()
-            .flatten()
-    }
-
-    /// The buttons at the start and the end of `bar`, of `id`; `None` if
-    /// it shows none.
-    fn painted_buttons(
-        &self,
-        id: NodeId,
-        bar: &Bar,
-    ) -> Option<[Option<PaintedButton>; 2]> {
-        let style =
-            self.bars.shown(id, bar.axis).filter(|s| s.visible)?;
-        let [start, end] = self.bars.buttons(id, bar.axis)?;
-        if bar.arrows <= 0.0 {
-            return None;
-        }
-        let painted = |button: &animation::Button, after| {
-            let shows = style.bar.opacity * button.paint.opacity;
-            (shows > 0.0).then(|| {
+            let buttons = self.bars.buttons(id, bar.axis);
+            for (button, after) in
+                buttons.into_iter().flatten().zip([false, true])
+            {
                 let area = bar.button(after);
-                PaintedButton {
-                    back: Shape {
-                        area,
-                        shape: RoundedRect::from_rect(
-                            area,
-                            button.paint.radius,
-                        ),
-                        color: button.paint.color(
-                            Color::TRANSPARENT,
-                            style.bar.opacity,
-                        ),
-                    },
-                    arrow: bar.arrow(after),
-                    color: button.color.multiply_alpha(shows as f32),
-                }
-            })
-        };
-        Some([painted(start, false), painted(end, true)])
+                let paint = button.paint;
+                draw(
+                    Shape::Button(rounded(area, paint.radius)),
+                    area,
+                    paint.color(Color::TRANSPARENT, opacity),
+                );
+                let shows = (opacity * paint.opacity) as f32;
+                draw(
+                    Shape::Arrow(&bar.arrow(after)),
+                    area,
+                    button.color.multiply_alpha(shows),
+                );
+            }
+        }
     }
 
     /// Damages where `id`'s bars are or may have been: the strips at
@@ -717,6 +666,38 @@ mod tests {
     use crate::harness::Harness;
     use crate::style::{Overflow, Position, Styled, px};
 
+    /// A rounded rectangle painted of a bar.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Drawn {
+        area: Rect,
+        shape: RoundedRect,
+        color: Color,
+    }
+
+    /// What is painted of the bars across and down, but for arrows.
+    #[derive(Default)]
+    struct Shapes {
+        backs: [Option<Drawn>; 2],
+        tracks: [Option<Drawn>; 2],
+        thumbs: [Option<Drawn>; 2],
+    }
+
+    fn drawn(h: &Harness, id: NodeId) -> Shapes {
+        let mut shapes = Shapes::default();
+        h.ui().paint_bars(id, |Painted { shape, area, color }| {
+            let (of, shape) = match shape {
+                Shape::Back(shape) => (&mut shapes.backs, shape),
+                Shape::Track(shape) => (&mut shapes.tracks, shape),
+                Shape::Thumb(shape) => (&mut shapes.thumbs, shape),
+                Shape::Button(_) | Shape::Arrow(_) => return,
+            };
+            // The one across is wider than it is tall.
+            let down = usize::from(area.height() > area.width());
+            of[down] = Some(Drawn { area, shape, color });
+        });
+        shapes
+    }
+
     /// Ten 20 px rows in a 40 by 50 box at (10, 30) that scrolls.
     fn list(h: &mut Harness) -> NodeId {
         let row = |_| div().height(px(20.0)).background(Color::BLACK);
@@ -770,11 +751,7 @@ mod tests {
         h.ui_mut().set_class(root, vars::PANEL, true);
         h.ui_mut().set_class(id, vars::LIST, true);
         let width = |h: &Harness| {
-            h.ui().scrollbar_shapes(id).thumbs[1]
-                .unwrap()
-                .shape
-                .rect()
-                .width()
+            drawn(h, id).thumbs[1].unwrap().shape.rect().width()
         };
         h.settle();
         assert_eq!(width(&h), 3.0);
@@ -848,7 +825,7 @@ mod tests {
         h.frame();
         h.wait(Duration::from_millis(16));
         assert!(
-            h.ui().scrollbar_shapes(id).thumbs[1].is_some(),
+            drawn(&h, id).thumbs[1].is_some(),
             "scroll was delayed"
         );
     }
@@ -868,8 +845,7 @@ mod tests {
         h.settle();
         let ms = Duration::from_millis;
         let thumb = |h: &Harness| {
-            h.ui().scrollbar_shapes(id).thumbs[1]
-                .expect("partially revealed thumb")
+            drawn(h, id).thumbs[1].expect("partially revealed thumb")
         };
         h.move_to((44.0, 35.0));
         h.frame();
@@ -889,7 +865,7 @@ mod tests {
         );
         assert_eq!(thumb(&h).shape.rect().width(), 11.0);
         h.wait(ms(200));
-        assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_none());
+        assert!(drawn(&h, id).thumbs[1].is_none());
     }
 
     #[test]
@@ -902,14 +878,14 @@ mod tests {
         h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
         h.frame();
         h.wait(ms(100));
-        assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_some());
+        assert!(drawn(&h, id).thumbs[1].is_some());
         h.settle();
         let mouse = h.ui().input.pointers[0].info;
         for point in [(48.0, 35.0), (49.0, 75.0)] {
             h.move_to(point);
             h.frame();
             h.wait(ms(16));
-            assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_none());
+            assert!(drawn(&h, id).thumbs[1].is_none());
             h.input(PointerEvent::Leave(mouse));
             h.frame();
             h.wait(ms(100));
@@ -917,9 +893,9 @@ mod tests {
             h.move_to(point);
             h.frame();
             h.wait(ms(85));
-            assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_none());
+            assert!(drawn(&h, id).thumbs[1].is_none());
             h.settle();
-            assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_none());
+            assert!(drawn(&h, id).thumbs[1].is_none());
         }
     }
 
@@ -938,12 +914,12 @@ mod tests {
             .unwrap();
         h.ui_mut().set_class(id, wide::VISIBLE, true);
         h.frame();
-        let before = h.ui().scrollbar_shapes(id);
+        let before = drawn(&h, id);
         let bottom = before.thumbs[0].unwrap().shape.rect().y1;
         let right = before.thumbs[1].unwrap().shape.rect().x1;
         h.ui_mut().set_class(id, wide::WIDE, true);
         h.settle();
-        let shapes = h.ui().scrollbar_shapes(id);
+        let shapes = drawn(&h, id);
         let horizontal = shapes.thumbs[0].unwrap().shape.rect();
         let vertical = shapes.thumbs[1].unwrap().shape.rect();
         assert_eq!(
@@ -961,7 +937,7 @@ mod tests {
     /// How much of `id`'s vertical thumb shows, of what shows of it at
     /// most.
     fn alpha(h: &Harness, id: NodeId) -> f32 {
-        let thumb = h.ui().scrollbar_shapes(id).thumbs[1];
+        let thumb = drawn(h, id).thumbs[1];
         thumb.map_or(0.0, |s| s.color.components[3]) * 255.0 / 150.0
     }
 
@@ -981,15 +957,15 @@ mod tests {
         h.ui_mut().set_class(id, rules::MID, true);
         h.settle();
         let check = |h: &Harness, wide: f64| {
-            let shapes = h.ui().scrollbar_shapes(id);
-            let Shape {
+            let shapes = drawn(h, id);
+            let Drawn {
                 area: strip,
                 shape: thumb,
                 ..
             } = shapes.thumbs[1].unwrap();
             assert_eq!(thumb.rect().width(), wide);
             assert_eq!(thumb.rect().center().x, strip.center().x);
-            let Shape {
+            let Drawn {
                 area: strip,
                 shape: thumb,
                 ..
@@ -1142,12 +1118,24 @@ mod tests {
         );
     }
 
-    /// Each arrow's background and colour.
+    /// Each arrow's area, background and colour.
     fn arrows(h: &Harness, id: NodeId) -> Vec<(Rect, Color, Color)> {
-        h.ui()
-            .scrollbar_buttons(id)
-            .map(|b| (b.back.area, b.back.color, b.color))
-            .collect()
+        let mut back = Color::TRANSPARENT;
+        let mut arrows = Vec::new();
+        h.ui().paint_bars(id, |Painted { shape, area, color }| {
+            match shape {
+                Shape::Button(_) => back = color,
+                Shape::Arrow(_) => {
+                    let back = std::mem::replace(
+                        &mut back,
+                        Color::TRANSPARENT,
+                    );
+                    arrows.push((area, back, color));
+                }
+                _ => {}
+            }
+        });
+        arrows
     }
 
     /// The list, 100 tall, with arrows.
@@ -1163,7 +1151,7 @@ mod tests {
     fn hovering_the_bar_shows_what_is_behind_it_and_its_arrows() {
         let mut h = Harness::new();
         let id = panel(&mut h);
-        let back = |h: &Harness| h.ui().scrollbar_shapes(id).backs[1];
+        let back = |h: &Harness| drawn(h, id).backs[1];
         assert_eq!((arrows(&h, id).len(), back(&h)), (0, None));
         // On the thumb, which is none of them.
         h.move_to((44.0, 50.0));
@@ -1177,7 +1165,7 @@ mod tests {
         let part = arrows(&h, id)[0].2.components[3];
         assert!(part > 0.0 && part < 1.0, "it fades: {part}");
         h.settle();
-        let Shape { area, color, .. } = back(&h).unwrap();
+        let Drawn { area, color, .. } = back(&h).unwrap();
         assert_eq!(area, Rect::new(38.0, 30.0, 50.0, 130.0));
         assert_eq!(color, Color::WHITE);
 
@@ -1341,7 +1329,7 @@ mod tests {
             .unwrap();
         h.ui_mut().set_class(id, css::CUSTOM, true);
         h.settle();
-        let shapes = h.ui().scrollbar_shapes(id);
+        let shapes = drawn(&h, id);
         assert_eq!(
             shapes.thumbs[0].unwrap().color,
             Color::from_rgb8(0, 255, 0)
@@ -1357,7 +1345,7 @@ mod tests {
         h.move_to((44.0, 35.0));
         h.frame();
         h.wait(Duration::from_millis(100));
-        let shapes = h.ui().scrollbar_shapes(id);
+        let shapes = drawn(&h, id);
         assert_eq!(
             shapes.thumbs[1].unwrap().shape.rect().width(),
             6.0
@@ -1380,18 +1368,14 @@ mod tests {
         h.press();
         h.settle();
         assert_eq!(
-            h.ui().scrollbar_shapes(id).thumbs[1]
-                .unwrap()
-                .shape
-                .rect()
-                .width(),
+            drawn(&h, id).thumbs[1].unwrap().shape.rect().width(),
             10.0
         );
         h.release();
         h.ui_mut().scroll_to(id, Vec2::new(0.0, 20.0));
         h.frame();
         assert_eq!(
-            h.ui().scrollbar_shapes(id).tracks[1].unwrap().color,
+            drawn(&h, id).tracks[1].unwrap().color,
             Color::WHITE.multiply_alpha(0.5)
         );
         h.ui_mut().remove(id).unwrap();
@@ -1410,23 +1394,19 @@ mod tests {
         h.move_to((44.0, 35.0));
         h.frame();
         assert_eq!(h.ui().next_frame(), None);
-        assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_none());
+        assert!(drawn(&h, id).thumbs[1].is_none());
         h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
         h.frame();
         assert_eq!(
-            h.ui().scrollbar_shapes(id).thumbs[1]
-                .unwrap()
-                .shape
-                .rect()
-                .width(),
+            drawn(&h, id).thumbs[1].unwrap().shape.rect().width(),
             8.0
         );
         h.move_to((20.0, 35.0));
         h.settle();
-        assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_none());
+        assert!(drawn(&h, id).thumbs[1].is_none());
         h.ui_mut().set_class(id, css::CUSTOM, true);
         h.settle();
-        assert!(h.ui().scrollbar_shapes(id).thumbs[1].is_some());
+        assert!(drawn(&h, id).thumbs[1].is_some());
     }
 
     fn bars(h: &Harness, id: NodeId) -> [Option<Bar>; 2] {
@@ -1539,7 +1519,7 @@ mod tests {
         h.move_to((44.0, 75.0));
         h.press();
         h.frame();
-        let shapes = h.ui().scrollbar_shapes(id);
+        let shapes = drawn(&h, id);
         assert_eq!(
             shapes.tracks[1].unwrap().color.components[3],
             1.0
@@ -1551,10 +1531,7 @@ mod tests {
         h.release();
         h.frame();
         assert_eq!(
-            h.ui().scrollbar_shapes(id).tracks[1]
-                .unwrap()
-                .color
-                .components[3],
+            drawn(&h, id).tracks[1].unwrap().color.components[3],
             0.5
         );
     }
@@ -1605,9 +1582,8 @@ mod tests {
         h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
         h.frame();
         h.wait(Duration::from_millis(100));
-        let shapes = h.ui().scrollbar_shapes(id);
-        let colors: Vec<_> =
-            shapes.in_order().map(|s| s.color).collect();
+        let mut colors = Vec::new();
+        h.ui().paint_bars(id, |part| colors.push(part.color));
         assert_eq!(colors, [Color::BLACK, red], "inherited");
         assert_eq!(bars(&h, id)[1].unwrap().track.width(), 8.0);
     }
