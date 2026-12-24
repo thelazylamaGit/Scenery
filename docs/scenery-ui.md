@@ -1062,8 +1062,8 @@ framework depends on it.
    window highlights the node under the pointer, with its content,
    padding, border and margin drawn over it, as browsers do; clicking
    selects it.
-3. **The panel and the tree** (600–900): a window of its own, built with
-   `scenery_ui` and marked so it never inspects itself. The node tree on
+3. **The panel and the tree** (600–900): built with `scenery_ui`, and
+   [docked or in a window of its own](#where-the-panel-is). The node tree on
    C's virtualized list, expanded to the selected node, each row with its
    kind, debug name and classes.
 4. **The element panel** (500–800): the selected node's state flags,
@@ -1109,11 +1109,29 @@ framework depends on it.
    graph (signals, memos and what they drive), as zgui shows it;
    memory; inspecting from outside the process over the same messages.
 
+##### Where the panel is
+
+Wanted 2026-12-24: both, as Chrome has them, switched while it is open.
+
+- **Docked** at a side or the bottom of the inspected window, with an edge
+  to drag. The application's viewport is what is left, so its layout and
+  width queries answer as in a smaller window. The edge needs only pointer
+  capture, which there is.
+- **In a window of its own,** moved and sized by the system. The winit host
+  opens one window today, so this waits for it to open several. Docked
+  comes first.
+
+To try first: the panel as a `Ui` of its own, rather than marked roots in
+the application's. Pausing the application's motion then doesn't pause the
+panel, its frames aren't in the reports, the application's `:root` rules
+don't reach it, and docking or floating it changes only where the host draws
+it. The host then has two to draw in one window and to send input to.
+
 **What each waits for.** None of it waits for the numbered steps, or holds
 them up. 1 and 2 need nothing more, and part of 1 is there already
-(`Ui::motions`, `Ui::frame_cost`). 3 waits for virtualized lists (C) and
-for the winit host to open a second window, or for the panel to be docked
-in the first. 4 to 6 show in 3's panel; 7 needs only a few controls, but
+(`Ui::motions`, `Ui::frame_cost`). 3 waits for virtualized lists (C), as
+a tree opened out has thousands of rows, and is easier with step 10's
+widgets. 4 to 6 show in 3's panel; 7 needs only a few controls, but
 finished touch.
 
 ### Ownership and borrowing
