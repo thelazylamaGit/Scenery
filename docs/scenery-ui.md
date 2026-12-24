@@ -1341,9 +1341,17 @@ has two to draw and send input to, which is `tools.rs`.
   zooms at the pointer, and pans with Shift; *Zoom in* goes to the range.
   Looking into any holds them, as they would move away, until *Hold* or
   Escape lets go. The graph is one custom widget, not a node a bar.
-- **Several frames are summed by what nodes are** (`div.row × 40`), in order
-  of name. The last frame's own nodes came and went too fast to read. Names
-  are taken as a frame is heard, as its nodes may be gone when looked at.
+- **One table has the nodes,** a row for those that read the same
+  (`div.row`): how many there are, and how often they were restyled, laid out
+  and recorded. So one node done forty times isn't taken for forty. Pointing
+  at a row outlines all of them, and clicking selects one after another. The
+  last frame's own nodes came and went too fast to read. Names are taken as a
+  frame is heard, as its nodes may be gone when looked at. Chrome tells only
+  how many elements a style recalculation affected.
+- **Zooming keeps what is under the pointer there,** as the editor's track
+  does and by the same sums: the view is a start and a length, neither
+  rounded. When the track is ported (step 12) the two are to share one
+  viewport, in `scenery_ui_primitives`.
 - ***Flash what changes*** fades out each damaged area. The tracking is the
   `Ui`'s, so it is the same on every backend, but what it means differs:
   `vello_cpu` draws those areas alone (and those an older buffer missed),
@@ -1358,7 +1366,9 @@ With the panel open on the 50,000 messages, asking for all it shows took
 scrolled and rows came and went, and 1.3 ms when another node was selected
 (a development build, `Instant`: an idea of the size, not a benchmark).
 
-Not in it: the component that made a node, which nothing records yet; adding
+Not in it: why a node was done again (a state, a class, a variable, its
+parent's size), which would say most and which nothing records yet; the
+component that made a node, which nothing does either; adding
 and removing classes; the parts of a scrollbar; and the panel's own
 accessibility, as the host tells of one tree a window. What using
 `scenery_ui` for it missed: `border-bottom` and the other one-sided border

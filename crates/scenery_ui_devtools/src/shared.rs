@@ -1,5 +1,6 @@
 //! What the panel's sections and the highlight have in common.
 
+use kurbo::Rect;
 use scenery_ui::{NodeId, NodeKind, RwSignal};
 
 use crate::Dock;
@@ -14,6 +15,10 @@ pub(crate) struct Shared {
     pub(crate) selected: RwSignal<Option<NodeId>>,
     /// The node pointed at in the panel.
     pub(crate) hovered: RwSignal<Option<NodeId>>,
+    /// Several pointed at together, instead of one.
+    pub(crate) alike: RwSignal<Vec<NodeId>>,
+    /// Where those are.
+    pub(crate) outlined: RwSignal<Vec<Rect>>,
     pub(crate) highlight: RwSignal<Option<Shown>>,
     pub(crate) flashes: RwSignal<Vec<Flash>>,
 }
@@ -26,6 +31,8 @@ impl Shared {
             picking: RwSignal::new(false),
             selected: RwSignal::new(None),
             hovered: RwSignal::new(None),
+            alike: RwSignal::new(Vec::new()),
+            outlined: RwSignal::new(Vec::new()),
             highlight: RwSignal::new(None),
             flashes: RwSignal::new(Vec::new()),
         }

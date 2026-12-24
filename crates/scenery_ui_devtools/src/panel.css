@@ -299,10 +299,24 @@
   outline: 1px solid var(--accent);
 }
 
-.times {
-  margin-left: 8px;
-  color: var(--muted);
+/* The nodes, in columns. */
+.what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.number {
+  flex-shrink: 0;
+  width: 58px;
+  text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.titles {
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
 }
 
 .key {

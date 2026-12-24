@@ -27,7 +27,9 @@ cargo run -p scenery_ui_winit --example messages --features devtools
 - **Rendering** has how long each frame took and which nodes it did again.
   Click a frame or drag over several to look into them, and turn the wheel
   to zoom, or with Shift to pan. Escape goes back to the last frames.
-  It can also flash what changes over the window.
+  A table tells how many nodes were done again and how often. Point at a
+  row to see them, and click it to select one after another. It can also
+  flash what changes over the window.
 
 The panel is at the right or the bottom, and its edge can be dragged. The
 application is laid out in what is left.

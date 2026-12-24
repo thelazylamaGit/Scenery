@@ -2,7 +2,8 @@
 //! again, one at a time or over a range. And what each changed, flashed
 //! over the window.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -28,7 +29,7 @@ const LIVE: f64 = 120.0;
 /// The fewest zoomed in to.
 const CLOSEST: f64 = 8.0;
 
-/// The most rows listed for a kind of work.
+/// The most rows of nodes listed.
 const LISTED: usize = 30;
 
 /// The kinds of work a node is listed for.
@@ -121,132 +122,106 @@ fn add_pass(
 struct Detail {
     title: String,
     note: String,
+    /// What each pass took in a frame, those that took anything.
     passes: Vec<(Pass, Duration)>,
-    work: [Work; 3],
-}
-
-/// The nodes one kind of work was done for.
-#[derive(Clone, Default, PartialEq)]
-struct Work {
-    /// How often it was, for any of them.
-    count: usize,
     rows: Vec<Row>,
     /// How many rows there would be besides.
     more: usize,
-    /// Whether each row is a node by itself.
-    alone: bool,
 }
 
-/// A node, or all of several frames' that are the same to read: a row
-/// for each would come and go with every frame.
+/// The nodes that are the same to read, and what was done for them. One
+/// row for each would come and go with every frame.
 #[derive(Clone, PartialEq)]
 struct Row {
     words: Rc<str>,
-    /// How often it was done.
-    count: usize,
-    /// The last it was done for, to point at.
-    node: NodeId,
+    /// Each of them once.
+    nodes: Vec<NodeId>,
+    /// How often each of [`WORK`] was done, for all of them together.
+    done: [usize; WORK.len()],
 }
 
 impl Detail {
     fn of(frames: &[&Rc<Frame>], live: bool) -> Option<Self> {
         let (first, last) = (frames.first()?, frames.last()?);
+        let count = u32::try_from(frames.len()).unwrap_or(u32::MAX);
         let mut passes = Vec::new();
         for &(pass, took) in frames.iter().flat_map(|f| &f.passes) {
             add_pass(&mut passes, pass, took);
         }
-        let took: Duration = frames.iter().map(|f| f.took).sum();
-        let count = frames.len();
-        let (title, note) = if count == 1 && !live {
-            let at = first.at.as_secs_f64();
-            (
-                format!("Frame {} at {at:.3} s", first.number),
-                format!("Took {}", ms(took)),
-            )
-        } else {
-            let most = frames.iter().map(|f| f.took).max();
-            let title = if live {
-                format!("The last {count} frames")
-            } else {
-                let over = last.at.saturating_sub(first.at);
-                format!(
-                    "Frames {}–{} over {:.3} s",
-                    first.number,
-                    last.number,
-                    over.as_secs_f64()
-                )
-            };
-            let note = format!(
-                "Took {}, {} each, {} at most",
-                ms(took),
-                ms(took / u32::try_from(count).unwrap_or(u32::MAX)),
-                ms(most.unwrap_or_default())
-            );
-            (title, note)
-        };
-        let alone = count == 1 && !live;
-        let work = std::array::from_fn(|kind| {
-            Work::of(frames.iter().map(|f| &f.work[kind]), alone)
+        passes.retain_mut(|(_, took)| {
+            *took /= count;
+            // Less is shown as nothing.
+            *took >= Duration::from_nanos(500)
         });
+        let took: Duration = frames.iter().map(|f| f.took).sum();
+        let most = frames.iter().map(|f| f.took).max();
+        let several = format!(
+            "{} a frame, {} at most",
+            ms(took / count),
+            ms(most.unwrap_or_default())
+        );
+        let (title, note) = if live {
+            (format!("The last {count} frames"), several)
+        } else if count == 1 {
+            let at = first.at.as_secs_f64();
+            (format!("Frame {} at {at:.3} s", first.number), ms(took))
+        } else {
+            let over = last.at.saturating_sub(first.at);
+            let title = format!(
+                "Frames {}–{} over {:.3} s",
+                first.number,
+                last.number,
+                over.as_secs_f64()
+            );
+            (title, several)
+        };
+        let (rows, more) = Row::all(frames);
         Some(Self {
             title,
             note,
             passes,
-            work,
+            rows,
+            more,
         })
     }
 }
 
-impl Work {
-    /// Of frames that did it for these, each node by itself if `alone`.
-    fn of<'a>(
-        frames: impl Iterator<Item = &'a BTreeMap<Rc<str>, Vec<NodeId>>>,
-        alone: bool,
-    ) -> Self {
-        let mut all = BTreeMap::<&Rc<str>, Row>::new();
-        let mut rows = Vec::new();
-        for (words, nodes) in frames.flatten() {
-            let row = |node, count| Row {
-                words: Rc::clone(words),
-                count,
-                node,
-            };
-            if alone {
-                rows.extend(nodes.iter().map(|&node| row(node, 1)));
-            } else if let Some(&node) = nodes.last() {
-                all.entry(words)
-                    .and_modify(|row| {
-                        row.count += nodes.len();
-                        row.node = node;
-                    })
-                    .or_insert_with(|| row(node, nodes.len()));
+impl Row {
+    /// Those of `frames` by name, and how many more there are.
+    fn all(frames: &[&Rc<Frame>]) -> (Vec<Self>, usize) {
+        type Met = (HashSet<NodeId>, [usize; WORK.len()]);
+        let mut all = BTreeMap::<&Rc<str>, Met>::new();
+        for frame in frames {
+            for (kind, work) in frame.work.iter().enumerate() {
+                for (words, nodes) in work {
+                    let (met, done) = all.entry(words).or_default();
+                    met.extend(nodes);
+                    done[kind] += nodes.len();
+                }
             }
         }
-        rows.extend(all.into_values());
-        let count = rows.iter().map(|row| row.count).sum();
-        let more = rows.len().saturating_sub(LISTED);
+        let more = all.len().saturating_sub(LISTED);
         if more > 0 {
             // Those done most, but where their names put them, so that
             // they don't change places as they are counted.
-            let mut most: Vec<_> =
-                rows.iter().map(|row| row.count).collect();
-            most.sort_unstable_by(|a, b| b.cmp(a));
-            let least = most[LISTED - 1];
-            let above =
-                most.iter().filter(|&&count| count > least).count();
-            let mut level = LISTED - above;
-            rows.retain(|row| {
-                let fits = row.count == least && level > 0;
-                level -= usize::from(fits);
-                row.count > least || fits
-            });
+            let mut most: Vec<_> = all
+                .iter()
+                .map(|(words, (_, done))| {
+                    let done: usize = done.iter().sum();
+                    (Reverse(done), Rc::clone(words))
+                })
+                .collect();
+            most.sort_unstable();
+            for (_, words) in &most[LISTED..] {
+                all.remove(words);
+            }
         }
-        Self {
-            count,
-            rows,
-            more,
-            alone,
-        }
+        let rows = all.into_iter().map(|(words, (met, done))| Self {
+            words: Rc::clone(words),
+            nodes: met.into_iter().collect(),
+            done,
+        });
+        (rows.collect(), more)
     }
 }
 
@@ -267,6 +242,9 @@ pub(crate) struct FramesSection {
     /// How many bars fit in the graph at their widest.
     room: RwSignal<f64>,
     detail: RwSignal<Option<Detail>>,
+    /// The frames `detail` is of, and whether they are the last as they
+    /// come.
+    told_of: RwSignal<Option<(Range, bool)>>,
     /// What the graph's height stands for.
     top: RwSignal<Duration>,
     /// What the graph shows, as last asked to.
@@ -286,6 +264,7 @@ impl FramesSection {
             view: RwSignal::new(None),
             room: RwSignal::new(CLOSEST),
             detail: RwSignal::new(None),
+            told_of: RwSignal::new(None),
             top: RwSignal::new(Duration::ZERO),
             drawn: RwSignal::new(None),
             flash: RwSignal::new(false),
@@ -329,9 +308,14 @@ impl FramesSection {
         f: impl FnOnce(&[&Rc<Frame>]) -> T,
     ) -> T {
         self.frames.with_untracked(|frames| {
-            let among =
-                |f: &&Rc<Frame>| (first..=last).contains(&f.number);
-            f(&frames.iter().filter(among).collect::<Vec<_>>())
+            // Their numbers follow each other, so where they are is known.
+            let start = frames.front().map_or(0, |f| f.number);
+            let place = |number: u64| {
+                (number.saturating_sub(start) as usize)
+                    .min(frames.len())
+            };
+            let among = place(first)..place(last + 1);
+            f(&frames.range(among).collect::<Vec<_>>())
         })
     }
 
@@ -353,17 +337,22 @@ impl FramesSection {
         }
     }
 
+    /// Shows `view`, and no more frames as they come.
+    fn show(self, view: View) {
+        self.shared.set(self.held, true);
+        self.shared.set(self.view, Some(view));
+    }
+
     /// Shows `count` frames from `start`, or as near as there are.
     fn look_at(self, start: f64, count: f64) {
         let Some((first, last)) = self.kept() else {
             return;
         };
-        self.shared.set(self.held, true);
         let (first, end) = (first as f64, (last + 1) as f64);
         let most = (end - first).max(self.room.get_untracked());
         let count = count.clamp(CLOSEST, most);
         let start = start.min(end - count).max(first);
-        self.shared.set(self.view, Some(View { start, count }));
+        self.show(View { start, count });
     }
 
     /// Shows `times` as many frames, with what is `part` of the way
@@ -378,23 +367,29 @@ impl FramesSection {
         let count = (view.count * times).max(CLOSEST);
         // Not into the room after the last.
         let filled = ((last + 1) as f64 - view.start) / view.count;
-        let start =
-            view.start + (view.count - count) * part.min(filled);
+        let part = part.min(filled);
+        let start = view.start + (view.count - count) * part;
         if count > view.count {
             self.look_at(start, count);
         } else {
-            // All of it was in view, so there is nothing to keep to, and
-            // that would move it.
-            self.shared.set(self.held, true);
-            self.shared.set(self.view, Some(View { start, count }));
+            // It is all in what was in view. Kept to the frames there are,
+            // it would move if there is room after the last.
+            self.show(View { start, count });
         }
     }
 
     /// Shows the frames `by` views further on.
     pub(crate) fn pan(self, by: f64) {
-        if let Some(view) = self.viewed() {
-            self.look_at(view.start + view.count * by, view.count);
-        }
+        let (Some(view), Some((first, last))) =
+            (self.viewed(), self.kept())
+        else {
+            return;
+        };
+        // On to the last, but not back if there is room after it.
+        let end = (last + 1) as f64 - view.count;
+        let start = view.start + view.count * by;
+        let start = start.min(end.max(view.start)).max(first as f64);
+        self.show(View { start, ..view });
     }
 
     /// Whether it shows other than the last frames as they come.
@@ -509,113 +504,120 @@ impl FramesSection {
                         .child(text(move || took(pass)))
                 },
             ))
-            .children((0..WORK.len()).map(|kind| self.work(kind)))
+            .child(self.nodes())
     }
 
-    /// The nodes one of [`WORK`] was done for.
-    fn work(self, kind: usize) -> Div {
-        let count = Memo::new(move |_| {
-            self.work_of(kind, |work| (work.count, work.more))
+    /// The nodes something was done for, a row for those that are alike.
+    fn nodes(self) -> Div {
+        let more = Memo::new(move |_| {
+            self.detail.with(|d| d.as_ref().map_or(0, |d| d.more))
         });
         let rows = Memo::new(move |_| {
-            self.work_of(kind, |work| {
-                let key = |row: &Row| {
-                    (
-                        Rc::clone(&row.words),
-                        work.alone.then_some(row.node),
-                    )
-                };
-                work.rows.iter().map(key).collect::<Vec<_>>()
+            self.detail.with(|detail| {
+                let rows = detail.iter().flat_map(|d| &d.rows);
+                rows.map(|r| Rc::clone(&r.words)).collect::<Vec<_>>()
             })
         });
+        let titles = ["Nodes"].into_iter().chain(WORK);
         div()
             .class(css::styles)
             .child(
-                text(move || {
-                    format!("{} {}", WORK[kind], count.get().0)
-                })
-                .class(css::label),
+                div()
+                    .class([css::row, css::titles])
+                    .child(div().class(css::what))
+                    .children(
+                        titles.map(|title| {
+                            text(title).class(css::number)
+                        }),
+                    ),
             )
             .child(each(
                 move || rows.get(),
-                Clone::clone,
-                move |(words, node)| self.row(kind, words, node),
+                Rc::clone,
+                move |words| self.row(words),
             ))
             .child(show(
-                move || count.get().1 > 0,
+                move || more.get() > 0,
                 move || {
-                    text(move || {
-                        format!("and {} more", count.get().1)
-                    })
-                    .class(css::source)
+                    text(move || format!("and {} more", more.get()))
+                        .class(css::source)
                 },
             ))
     }
 
-    /// Reads one of [`WORK`], or `T`'s default if there is none.
-    fn work_of<T: Default>(
-        self,
-        kind: usize,
-        f: impl FnOnce(&Work) -> T,
-    ) -> T {
-        self.detail.with(|detail| {
-            detail
-                .as_ref()
-                .map(|detail| f(&detail.work[kind]))
-                .unwrap_or_default()
-        })
-    }
-
-    /// A node worked on, or the last of several alike: highlighted while
-    /// pointed at, and selected when clicked.
-    fn row(
-        self,
-        kind: usize,
-        words: Rc<str>,
-        node: Option<NodeId>,
-    ) -> Div {
+    /// The nodes that `words` are said of: how many there are, and how
+    /// often each kind of work was done for them. All are pointed out
+    /// while it is pointed at, and a click selects one after another.
+    fn row(self, words: Rc<str>) -> Div {
         let Shared {
-            hovered, selected, ..
+            hovered,
+            alike,
+            selected,
+            ..
         } = self.shared;
         let found = {
             let words = Rc::clone(&words);
             Memo::new(move |_| {
-                self.work_of(kind, |work| {
-                    let mut rows = work.rows.iter();
-                    let row = rows.find(|row| {
-                        row.words == words
-                            && node.is_none_or(|id| id == row.node)
-                    });
-                    row.map(|row| (row.count, row.node))
+                self.detail.with(|detail| {
+                    let mut rows =
+                        detail.iter().flat_map(|d| &d.rows);
+                    rows.find(|row| row.words == words).cloned()
                 })
             })
         };
-        let id = move || {
-            node.or_else(|| found.get_untracked().map(|(_, id)| id))
+        let of = move |f: fn(&Row) -> usize| {
+            found.with(|row| row.as_ref().map_or(0, f))
+        };
+        let number = move |f: fn(&Row) -> usize| {
+            text(move || match of(f) {
+                0 => "–".to_owned(),
+                count => count.to_string(),
+            })
+            .class(css::number)
+        };
+        let nodes = move || {
+            found
+                .with_untracked(|row| {
+                    row.as_ref().map(|r| r.nodes.clone())
+                })
+                .unwrap_or_default()
         };
         div()
             .class(css::row)
             .class_if(
                 move || {
-                    let id = found.get().map(|(_, id)| id);
-                    id.is_some() && selected.get() == id
+                    let id = selected.get();
+                    found.with(|row| {
+                        let mut all =
+                            row.iter().flat_map(|r| &r.nodes);
+                        all.any(|node| Some(*node) == id)
+                    })
                 },
                 css::selected,
             )
-            .child(text(&*words).class(css::classes))
-            .child(
-                text(move || match found.get() {
-                    Some((count, _)) if count > 1 => {
-                        format!("× {count}")
-                    }
-                    _ => String::new(),
-                })
-                .class(css::times),
-            )
-            .on_click(move |_| selected.set(id()))
+            .child(text(&*words).class([css::classes, css::what]))
+            .child(number(|row| row.nodes.len()))
+            .child(number(|row| row.done[0]))
+            .child(number(|row| row.done[1]))
+            .child(number(|row| row.done[2]))
+            .on_click(move |_| {
+                let nodes = nodes();
+                let at = selected.get_untracked().and_then(|id| {
+                    nodes.iter().position(|node| *node == id)
+                });
+                let next = at.map_or(0, |at| (at + 1) % nodes.len());
+                selected.set(nodes.get(next).copied());
+            })
             .on_pointer(move |_, event| match event {
-                PointerEvent::Enter(_) => hovered.set(id()),
-                PointerEvent::Leave(_) => hovered.set(None),
+                PointerEvent::Enter(_) => match &nodes()[..] {
+                    // One can be told more of.
+                    &[node] => hovered.set(Some(node)),
+                    several => alike.set(several.to_vec()),
+                },
+                PointerEvent::Leave(_) => {
+                    self.shared.set(hovered, None);
+                    self.shared.set(alike, Vec::new());
+                }
                 _ => {}
             })
     }
@@ -684,16 +686,27 @@ impl Section for FramesSection {
             return;
         }
         self.drawn.set(shows);
-        let viewed = viewed.map(View::frames);
+        // There may be room after the last.
+        let viewed = viewed
+            .map(View::frames)
+            .zip(self.kept())
+            .map(|((first, end), (_, last))| (first, end.min(last)));
         let top =
             viewed.map(|viewed| self.with_frames(viewed, Graph::top));
         self.shared.set(self.top, top.unwrap_or_default());
-        let detail = chosen.or(viewed).and_then(|range| {
-            self.with_frames(range, |frames| {
-                Detail::of(frames, chosen.is_none())
-            })
-        });
-        self.shared.set(self.detail, detail);
+        // A frame doesn't change, so zooming and panning past those chosen
+        // has nothing new to tell.
+        let told_of =
+            chosen.or(viewed).map(|range| (range, !self.is_held()));
+        if self.told_of.get_untracked() != told_of {
+            self.told_of.set(told_of);
+            let detail = told_of.and_then(|(range, live)| {
+                self.with_frames(range, |frames| {
+                    Detail::of(frames, live)
+                })
+            });
+            self.shared.set(self.detail, detail);
+        }
         let mut nodes =
             tools.roots().flat_map(|root| tools.descendants(root));
         let graph =

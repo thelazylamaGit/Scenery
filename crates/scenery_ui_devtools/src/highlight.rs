@@ -58,6 +58,28 @@ impl Shown {
     }
 }
 
+/// The most of several nodes that are pointed out: more would cover the
+/// window, and each is a node to draw.
+const MOST: usize = 200;
+
+/// Where those of `nodes` are that can be seen in `window`.
+pub(crate) fn areas(
+    ui: &Ui,
+    window: WindowId,
+    nodes: &[NodeId],
+) -> Vec<Rect> {
+    let all = ui.viewport(window).0.to_rect();
+    nodes
+        .iter()
+        .filter(|&&id| {
+            ui.inspect_node(id).is_some_and(|node| node.is_there)
+        })
+        .filter_map(|&id| Some(ui.box_model(id)?.border))
+        .filter(|area| !area.intersect(all).is_zero_area())
+        .take(MOST)
+        .collect()
+}
+
 /// An area just drawn again.
 #[derive(Clone)]
 pub(crate) struct Flash {
@@ -94,13 +116,17 @@ impl Flash {
     }
 
     fn view(self) -> Div {
-        div()
-            .class(css::flash)
-            .left(px(self.area.x0))
-            .top(px(self.area.y0))
-            .width(px(self.area.width()))
-            .height(px(self.area.height()))
+        placed(self.area).class(css::flash)
     }
+}
+
+/// A box over `area` of the window.
+fn placed(area: Rect) -> Div {
+    div()
+        .left(px(area.x0))
+        .top(px(area.y0))
+        .width(px(area.width()))
+        .height(px(area.height()))
 }
 
 /// All that is drawn over the inspected window: areas drawn again, and
@@ -109,6 +135,7 @@ pub(crate) fn view(shared: Shared) -> impl IntoNode {
     let Shared {
         highlight: shown,
         flashes,
+        outlined,
         ..
     } = shared;
     let flashes = each(
@@ -116,15 +143,31 @@ pub(crate) fn view(shared: Shared) -> impl IntoNode {
         |flash| flash.number,
         Flash::view,
     );
-    div().class(css::all).child(flashes).child(show(
-        move || shown.with(Option::is_some),
-        move || {
-            div()
-                .class(css::all)
-                .child(boxes(shown))
-                .child(label(shown))
+    let outlined = each(
+        move || outlined.get().into_iter().enumerate(),
+        // Another place is another node, as they are only looked at.
+        |(at, area)| {
+            (
+                *at,
+                [area.x0, area.y0, area.x1, area.y1]
+                    .map(f64::to_bits),
+            )
         },
-    ))
+        |(_, area)| placed(area).class(css::outlined),
+    );
+    div()
+        .class(css::all)
+        .child(flashes)
+        .child(outlined)
+        .child(show(
+            move || shown.with(Option::is_some),
+            move || {
+                div()
+                    .class(css::all)
+                    .child(boxes(shown))
+                    .child(label(shown))
+            },
+        ))
 }
 
 /// Reads `shown`, or `T`'s default while it is on its way out.

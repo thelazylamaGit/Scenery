@@ -252,6 +252,7 @@ impl DevTools {
             self.was_open = open;
             app.report_frames(open);
             self.shared.hovered.set(None);
+            self.shared.alike.set(Vec::new());
             // For there to be a panel to tell of what is read below.
             self.ui.frame(now);
         }
@@ -266,6 +267,10 @@ impl DevTools {
         self.point_at(
             pointed.and_then(|id| Shown::of(app, window, id)),
         );
+        let outlined = self.shared.alike.with_untracked(|alike| {
+            highlight::areas(app, window, alike)
+        });
+        self.shared.set(self.shared.outlined, outlined);
         self.ui.frame(now);
     }
 

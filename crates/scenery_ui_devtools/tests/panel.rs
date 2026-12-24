@@ -144,6 +144,15 @@ impl Bench {
         self.settle();
     }
 
+    /// What the row of nodes `words` has in its columns: how many there
+    /// are, and how often they were restyled, laid out and recorded.
+    fn counts(&self, words: &str) -> [String; 4] {
+        let texts = self.texts();
+        let row = texts.iter().position(|(_, text)| text == words);
+        let row = row.unwrap_or_else(|| panic!("no {words}"));
+        std::array::from_fn(|at| texts[row + 1 + at].1.clone())
+    }
+
     /// The nodes of the panel that `f` holds for.
     fn nodes(&self, f: impl Fn(&Ui, NodeId) -> bool) -> Vec<NodeId> {
         let ui = self.tools.ui();
@@ -291,9 +300,8 @@ fn frames_say_what_they_did_and_flash_it() {
     assert_eq!(flashed(&bench), 1);
     // It fades, and nothing it does is taken for the application's.
     bench.settle();
-    for words in ["Restyled 1", "Laid out 2", "Recorded 1"] {
-        assert!(bench.find(words).is_some(), "{:?}", bench.texts());
-    }
+    assert_eq!(bench.counts("div.card"), ["1", "1", "1", "1"]);
+    assert_eq!(bench.counts("div"), ["1", "–", "1", "–"]);
     bench.frame();
     assert_eq!(flashed(&bench), 0);
 
@@ -323,29 +331,59 @@ fn twenty_frames() -> (Bench, NodeId, Rect) {
 }
 
 #[test]
+fn several_nodes_alike_are_told_from_one_done_often() {
+    let child = || div().class(css::red).height(px(5.0));
+    let (mut bench, id) = Bench::new(div().class(css::card));
+    let ui = bench.app.ui_mut();
+    let others = [(); 2]
+        .map(|()| ui.mount(id, child()).expect("it takes children"));
+    bench.settle();
+    bench.click("Rendering");
+    bench.click("Clear");
+    for node in others {
+        bench.app.ui_mut().set_style(node, |s| s.width(px(50.0)));
+    }
+    bench.settle();
+    assert_eq!(bench.counts("div.red")[..2], ["2", "2"]);
+
+    // Pointed at, both are pointed out, and clicks select each.
+    let mut select = || {
+        bench.click("div.red");
+        bench.tools.selected()
+    };
+    let mut selected = [select(), select()];
+    let over = bench.tools.ui().content(bench.tools.over());
+    let ui = bench.tools.ui();
+    let pointed = ui
+        .descendants(over)
+        .filter(|&id| ui.rect(id).is_some_and(|r| r.width() == 50.0));
+    assert_eq!(pointed.count(), 2);
+    selected.sort_by_key(|id| *id != Some(others[0]));
+    assert_eq!(selected, others.map(Some));
+}
+
+#[test]
 fn a_range_of_frames_is_told_of_together() {
     let (mut bench, id, graph) = twenty_frames();
     bench.says("The last 20");
-    bench.says("Restyled 20");
+    assert_eq!(bench.counts("div.card")[..2], ["1", "20"]);
     // Each bar is 10 px: from the third to the seventh, backwards.
     let bar = |n: f64| graph.origin() + (n * 10.0 - 5.0, 40.0);
     bench.drag(bar(7.0), bar(3.0));
     bench.settle();
     let title = bench.says("Frames ");
     assert!(title.ends_with(" over 0.064 s"), "{title}");
-    bench.says("Restyled 5");
-    // The same node in each is one row.
-    assert_eq!(bench.says("×"), "× 5");
+    assert_eq!(bench.counts("div.card")[..2], ["1", "5"]);
     bench.click("div.card");
     assert_eq!(bench.tools.selected(), Some(id));
 
     // Looking into some holds them, until they are let go.
     bench.app.ui_mut().set_style(id, |s| s.width(px(10.0)));
     bench.settle();
-    bench.says("Restyled 5");
+    assert_eq!(bench.counts("div.card")[..2], ["1", "5"]);
     bench.drag(bar(4.0), bar(4.0));
     bench.settle();
-    bench.says("Restyled 1");
+    assert_eq!(bench.counts("div.card")[..2], ["1", "1"]);
     let one = bench.says("Frame ");
     bench.key(NamedKey::ArrowRight);
     assert_ne!(bench.says("Frame "), one);
@@ -414,13 +452,31 @@ fn zooming_leaves_what_is_under_the_pointer_there() {
     let next = at + (graph.width() / 8.0, 0.0);
     bench.drag(at, next);
     bench.settle();
-    bench.says("Restyled 2");
+    assert_eq!(bench.counts("div.card")[..2], ["1", "2"]);
     for _ in 0..40 {
         bench.wheel(at, -1.0);
     }
     bench.drag(at, at);
     bench.settle();
     assert_eq!(bench.says("Frame "), frame);
+}
+
+#[test]
+fn zoomed_in_it_tells_of_what_is_in_view() {
+    let (mut bench, _, graph) = twenty_frames();
+    // Near the first frame, so the last are out of view.
+    let at = graph.origin() + (5.0, 40.0);
+    for _ in 0..40 {
+        bench.wheel(at, 1.0);
+    }
+    let title = bench.says("Frames ");
+    assert!(title.starts_with("Frames 1–"), "{title}");
+    // Zooming out past what is chosen doesn't change what is told.
+    bench.drag(at, at + (graph.width() / 8.0, 0.0));
+    bench.settle();
+    let title = bench.says("Frames ");
+    bench.wheel(at, -1.0);
+    assert_eq!(bench.says("Frames "), title);
 }
 
 #[test]
@@ -438,7 +494,7 @@ fn rows_stay_while_frames_go_by() {
         bench.frame();
         assert_eq!(rows(&bench), before);
     }
-    bench.says("Restyled 40");
+    assert_eq!(bench.counts("div.card")[..2], ["1", "40"]);
 }
 
 #[test]

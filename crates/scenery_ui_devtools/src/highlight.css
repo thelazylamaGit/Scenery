@@ -12,6 +12,13 @@
   transition: opacity 400ms ease-in;
 }
 
+/* One of several alike. */
+.outlined {
+  position: absolute;
+  border: 1px solid #6fa8dc;
+  background: #6fa8dc66;
+}
+
 @starting-style {
   .flash {
     opacity: 1;
