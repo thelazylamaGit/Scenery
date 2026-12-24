@@ -1358,12 +1358,11 @@ mod tests {
         assert_eq!(h.ui().style(id).unwrap().opacity, 1.0);
         #[cfg(feature = "devtools")]
         {
-            let cost = h.ui().frame_cost();
-            assert!(
-                cost.laid_out.is_empty()
-                    && cost.recorded.is_empty()
-                    && cost.restyled.is_empty()
-            );
+            h.ui_mut().report_frames(true);
+            h.frame();
+            let did =
+                h.ui().frame_report().expect("it was asked for");
+            assert!(did.did_nothing_again());
         }
         h.press();
         h.settle();

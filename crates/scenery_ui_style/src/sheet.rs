@@ -79,9 +79,45 @@ pub struct Stylesheet {
     /// The file it is from, if it isn't written in Rust.
     #[cfg(feature = "hot-reload")]
     file: Option<&'static str>,
+    /// Where its rules are written, as it was compiled.
+    #[cfg(feature = "devtools")]
+    origin: Origin,
     /// What the file said when it was last read while running.
     #[cfg(feature = "hot-reload")]
-    reread: std::sync::RwLock<Option<Contents>>,
+    reread: std::sync::RwLock<Option<Reread>>,
+}
+
+/// Where a [`Stylesheet`]'s rules are written.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct Origin {
+    /// The file they are in, the CSS or the Rust one, as the compiler
+    /// names it.
+    pub file: &'static str,
+    /// Each rule's own place, in the rules' order.
+    pub rules: &'static [Written],
+}
+
+/// How and where a [`Rule`] is written.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// Its selector: one of them, where the rule has several.
+    pub selector: &'static str,
+    /// The line that is on, from 1.
+    pub line: u32,
+}
+
+/// What a [`Stylesheet`]'s file says, read while running.
+#[cfg(feature = "hot-reload")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct Reread {
+    /// What it says.
+    pub contents: Contents,
+    /// Where its rules are now.
+    #[cfg(feature = "devtools")]
+    pub(crate) rules: &'static [Written],
 }
 
 /// What a [`Stylesheet`] says.
@@ -98,19 +134,25 @@ pub struct Contents {
 
 impl Stylesheet {
     /// What the macros write. Without the `hot-reload` feature `file`
-    /// goes no further, so a program doesn't hold where it was built.
+    /// goes no further, and `origin` neither without `devtools`, so a
+    /// program doesn't hold where it was built.
     #[doc(hidden)]
     #[must_use]
     pub const fn new(
         contents: Contents,
         file: Option<&'static str>,
+        origin: Origin,
     ) -> Self {
         #[cfg(not(feature = "hot-reload"))]
         let _ = file;
+        #[cfg(not(feature = "devtools"))]
+        let _ = origin;
         Self {
             compiled: contents,
             #[cfg(feature = "hot-reload")]
             file,
+            #[cfg(feature = "devtools")]
+            origin,
             #[cfg(feature = "hot-reload")]
             reread: std::sync::RwLock::new(None),
         }
@@ -128,7 +170,24 @@ impl Stylesheet {
         self.reread
             .read()
             .expect("lock poisoned")
-            .unwrap_or(self.compiled)
+            .map_or(self.compiled, |reread| reread.contents)
+    }
+
+    /// The file rule `index` is in, and its place there.
+    #[cfg(feature = "devtools")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn source(
+        &self,
+        index: usize,
+    ) -> Option<(&'static str, Written)> {
+        #[cfg(feature = "hot-reload")]
+        let reread = *self.reread.read().expect("lock poisoned");
+        #[cfg(feature = "hot-reload")]
+        let rules = reread.map_or(self.origin.rules, |r| r.rules);
+        #[cfg(not(feature = "hot-reload"))]
+        let rules = self.origin.rules;
+        Some((self.origin.file, *rules.get(index)?))
     }
 
     /// Its rules, in order.
@@ -165,17 +224,17 @@ impl Stylesheet {
     pub fn read(
         &self,
         css: &str,
-    ) -> Result<Contents, Vec<super::ParseError>> {
+    ) -> Result<Reread, Vec<super::ParseError>> {
         let names = self.compiled.classes.iter().map(|c| c.name);
         super::ParsedSheet::parse_again(css, names)
             .map(super::ParsedSheet::leak)
     }
 
-    /// Makes it say `contents`, which it [`read`](Self::read). Nodes
+    /// Makes it say what `reread` does, which it [`read`](Self::read). Nodes
     /// with its classes must be styled again.
     #[doc(hidden)]
-    pub fn replace(&self, contents: Contents) {
-        *self.reread.write().expect("lock poisoned") = Some(contents);
+    pub fn replace(&self, reread: Reread) {
+        *self.reread.write().expect("lock poisoned") = Some(reread);
     }
 }
 

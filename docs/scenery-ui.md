@@ -793,8 +793,8 @@ Step 7a, 2026-12-24, in `ui/transition.rs`, `ui/motion.rs` and
   it is the frame's time.
 - **Looking into it,** with `devtools`: `Ui::motions()` and `Ui::motion()`
   say what runs (its node, what it moves, its kind, start, end and value),
-  and `Ui::frame_cost()` which nodes the last frame restyled, laid out and
-  recorded. The tests in `tests/motion.rs` read them, and draw frames with
+  and `Ui::frame_report()` which nodes the last frame restyled, laid out and
+  recorded ([the reading API](#the-reading-api-as-built)). The tests in `tests/motion.rs` read them, and draw frames with
   `vello_cpu` (`tests/support/pixels.rs`): one at a chosen time, or a
   strip of them to save as a PNG.
 
@@ -1142,8 +1142,7 @@ ask it. Nothing is worked out in the panel that text can't show.
 
 What it costs: without `devtools` none of it is compiled, and callgrind's
 counts are the same as without it. With the feature but nothing asking, a
-frame makes one check and collects nothing (`Ui::frame_cost` collects on
-every frame today, which is to change).
+frame makes one check and collects nothing.
 
 1. **The probe and the messages** (300–500 lines): with `devtools`, each
    frame reports what it did: the passes run and their times, the nodes
@@ -1201,6 +1200,58 @@ every frame today, which is to change).
    graph (signals, memos and what they drive), as zgui shows it;
    memory; inspecting from outside the process over the same messages.
 
+##### The reading API, as built
+
+Part 1, 2026-12-24, in `scenery_ui::devtools` (`ui/inspect.rs`,
+`ui/report.rs`). Four questions, asked of the `Ui`:
+
+| Asked with | Answers |
+| --- | --- |
+| `inspect_tree(id)` | a `Tree`: each node in `id`, parents first, with its depth, kind, text, classes, flags, box and how many of its values move |
+| `inspect(id)` | a `NodeReport`: one node in full, with its handlers, box model, scroll offset, motions and every property |
+| `motions()` | each `Motion`, as before |
+| `frame_report()` | a `FrameReport`: each pass and its time, the nodes restyled, laid out and recorded, and the damage |
+
+`{}` writes any of them as text. Decisions:
+
+- **Methods that return plain values, not messages yet.** An answer borrows
+  nothing from the `Ui`, so it can be kept, compared, or sent. An enum of
+  questions would only repeat the methods' names until there is a socket
+  to send it over; then it is added around them.
+- **A tree is a list with depths,** as a virtualized list and text both
+  want it.
+- **Where a property is from** is worked out by `match_rules` when asked, as
+  planned. A `PropertyReport` lists all that sets it, the winner first. One
+  that is inherited has the settings of the nearest node that sets it, and
+  that node's ID. A property's value is what the last frame showed, so on
+  its way where it moves; what is declared is written with its variables
+  (`var(--ink)`).
+- **A rule's place** isn't in `Rule`, which matching reads: each `Stylesheet`
+  has a list beside its rules (`Origin`) with each one's selector and line,
+  and one name for the file. The macros write it always, and
+  `Stylesheet::new`, a `const fn`, drops it without `devtools`, as it does
+  the path without `hot-reload`. A proc macro can't see its caller's
+  features. The file is as the compiler names it in errors, and hot reload
+  replaces the lines with the rules.
+- **Values as text** are written by `scenery_ui_style/src/describe.rs`, as CSS
+  that reads back as the same. It shares the words of keywords with the
+  parser (`word.rs`), but not the parser itself.
+- **Frames are reported only after `report_frames(true)`.** `frame` checks once
+  and runs one of two versions of itself (`run_frame<REPORT>`), so an idle frame
+  has no other. A node that a pass does again has a check of its own, as
+  the passes aren't doubled. `frame_cost`, which collected on every
+  frame, is gone.
+
+Not in it yet: the parts of a scrollbar, whose rules are matched with the
+state of each; the rules in `@starting-style`; the component that made a node.
+Setting a property from outside comes with the element panel.
+
+By callgrind, without `devtools` every count is the same as before it. With it
+and nobody asking, against collecting every frame: a variable changed at the
+root −53%, a list's changes −11 to −13%, a resize −9%, and an idle frame
+1,391 instructions for 1,220, as the passes, called from both versions, are
+no longer compiled into the one frame.
+
 ##### Where the panel is
 
 Wanted 2026-12-24: both, as Chrome has them, switched while it is open.
@@ -1221,8 +1272,7 @@ it. The host then has two to draw in one window and to send input to.
 
 ##### What each part waits for
 
-1 and 2 need nothing more, and part of 1 is there already (`Ui::motions`,
-`Ui::frame_cost`). 3 waits for virtualized lists (C), as a tree opened out
+1 is built and 2 needs nothing more. 3 waits for virtualized lists (C), as a tree opened out
 has thousands of rows; 4 to 6 show in 3's panel. 6 is better once springs
 and keyframes exist (E). 7 needs a few controls, and touch finished:
 scrolling by it, and the `hover` and `pointer` media queries. A window of

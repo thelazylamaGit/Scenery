@@ -97,8 +97,13 @@ Step 7a, transitions:
 - `@media (prefers-reduced-motion: reduce)` applies once a host says so by
   `Ui::set_reduced_motion`.
 - The `devtools` feature, for development, says what is moving
-  (`Ui::motions`) and what a frame did (`Ui::frame_cost`), and slows or
-  pauses the UI's motion (`Ui::set_motion_rate`).
+  (`Ui::motions`), and slows or pauses the UI's motion
+  (`Ui::set_motion_rate`).
+
+The inspector's reading API, with `devtools`: `Ui::inspect_tree` lists the
+nodes, `Ui::inspect` says all of one, with the rule each property is from and
+those it overrode, and `Ui::frame_report` what the last frame did, once
+`Ui::report_frames` asks. `println!("{}", ..)` writes each as text.
 
 ### Styling overlay scrollbars
 

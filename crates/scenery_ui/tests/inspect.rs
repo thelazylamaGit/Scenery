@@ -1,0 +1,316 @@
+//! What the inspector says of a UI, as values and as text.
+
+use std::time::Duration;
+
+use kurbo::{Rect, Size, Vec2};
+use scenery_ui::devtools::{
+    NodeReport, Pass, PropertyReport, Source,
+};
+use scenery_ui::harness::Harness;
+use scenery_ui::style::{Styled, px};
+use scenery_ui::{NodeId, div, text};
+
+const BEFORE: u32 = line!();
+mod css {
+    scenery_ui::css!(
+        "
+        .theme { --ink: #ff0000; --gap: 4px; color: var(--ink); }
+        .card { width: 100px; padding: 2px 4px; }
+        .card, .other { border: 1px solid black; }
+        .theme > .card { width: 120px; opacity: 0.5; }
+        .card:hover { width: 90px; }
+        .box { margin: 3px; }
+        .gone { display: none; }
+        .fades { opacity: 1; transition: opacity 100ms; }
+        .faded { opacity: 0; }
+        .list { height: 50px; overflow-y: scroll; }
+        "
+    );
+}
+
+fn property<'a>(
+    report: &'a NodeReport,
+    name: &str,
+) -> &'a PropertyReport {
+    let mut all = report.properties.iter();
+    all.find(|p| p.name == name).expect("it is a property")
+}
+
+/// The values set and the selectors that set them, the winner first.
+fn set(report: &PropertyReport) -> Vec<(&str, &'static str)> {
+    let from = |source: &Source| match source {
+        Source::Rule { selector, .. } => *selector,
+        _ => "Rust",
+    };
+    let settings = report.settings.iter();
+    settings.map(|s| (&*s.value, from(&s.source))).collect()
+}
+
+fn inspect(h: &Harness, id: NodeId) -> NodeReport {
+    h.ui().inspect(id).expect("it is live")
+}
+
+#[test]
+fn a_property_says_the_rule_that_won_and_those_it_overrode() {
+    let mut h = Harness::new();
+    let outer = h.mount(
+        div()
+            .class(css::theme)
+            .child(div().class(css::card).opacity(0.25)),
+    );
+    let card = h.ui().children(outer).next().expect("it has one");
+    h.frame();
+    let report = inspect(&h, card);
+    let width = property(&report, "width");
+    assert_eq!(width.value, "120px");
+    assert_eq!(
+        set(width),
+        [("120px", ".theme > .card"), ("100px", ".card")]
+    );
+    let Source::Rule { file, line, .. } = &width.settings[0].source
+    else {
+        panic!("a rule set it");
+    };
+    assert!(file.ends_with("inspect.rs"), "{file}");
+    assert_eq!(*line, BEFORE + 7);
+    let opacity = property(&report, "opacity");
+    assert_eq!(opacity.value, "0.25");
+    assert_eq!(
+        set(opacity),
+        [("0.25", "Rust"), ("0.5", ".theme > .card")]
+    );
+    // One selector of several, as the others say nothing of this node.
+    assert_eq!(
+        set(property(&report, "border-top-width")),
+        [("1px", ".card")]
+    );
+    let height = property(&report, "height");
+    assert_eq!((&*height.value, set(height)), ("auto", vec![]));
+
+    // A state's rule is only there while it holds.
+    h.move_to((10.0, 5.0));
+    h.frame();
+    let report = inspect(&h, card);
+    let last = set(property(&report, "width")).pop();
+    assert_eq!(last, Some(("100px", ".card")));
+    assert_eq!(property(&report, "width").settings.len(), 3);
+}
+
+#[test]
+fn what_is_inherited_says_from_where() {
+    let mut h = Harness::new();
+    let outer = h.mount(
+        div()
+            .class(css::theme)
+            .child(div().child(text("Play")).child("Stop")),
+    );
+    let middle = h.ui().children(outer).next().expect("it has one");
+    let inner = h.ui().children(middle).next().expect("it has one");
+    h.frame();
+    let report = inspect(&h, inner);
+    let color = property(&report, "color");
+    assert_eq!(color.value, "#ff0000");
+    assert_eq!(color.inherited_from, Some(outer));
+    assert_eq!(set(color), [("var(--ink)", ".theme")]);
+    let gap = property(&report, "--gap");
+    assert_eq!(
+        (&*gap.value, gap.inherited_from),
+        ("4px", Some(outer))
+    );
+    // What nothing sets is from nowhere, and a box's isn't inherited.
+    let size = property(&report, "font-size");
+    assert_eq!((&*size.value, size.inherited_from), ("14px", None));
+    assert_eq!(property(&report, "width").inherited_from, None);
+    let own = inspect(&h, outer);
+    assert_eq!(property(&own, "color").inherited_from, None);
+}
+
+#[test]
+fn a_box_is_told_apart_from_its_margin_border_and_padding() {
+    let mut h = Harness::new();
+    let id = h.mount(
+        div()
+            .class(css::card)
+            .class(css::r#box)
+            .height(px(20.0))
+            .on_click(|_| {})
+            .on_key_capture(|_, _| {}),
+    );
+    h.frame();
+    let report = inspect(&h, id);
+    let boxes = report.box_model;
+    assert_eq!(boxes.margin, Rect::new(0.0, 0.0, 106.0, 26.0));
+    assert_eq!(boxes.border, Rect::new(3.0, 3.0, 103.0, 23.0));
+    assert_eq!(boxes.padding, Rect::new(4.0, 4.0, 102.0, 22.0));
+    assert_eq!(boxes.content, Rect::new(8.0, 6.0, 98.0, 20.0));
+    assert_eq!(report.handlers, ["click", "key (capture)"]);
+    assert_eq!(h.ui().box_model(id), Some(boxes));
+    h.ui_mut().remove(id).expect("it is live");
+    assert_eq!(h.ui().inspect(id), None);
+}
+
+#[test]
+fn a_tree_lists_nodes_with_their_state() {
+    let mut h = Harness::new();
+    h.resize(Size::new(200.0, 100.0));
+    let gone = div().class(css::gone).child(text("Hidden"));
+    let id = h.mount(
+        div().class(css::card).child(text("Play")).child(gone),
+    );
+    h.move_to((5.0, 5.0));
+    h.frame();
+    let tree = h.ui().inspect_tree(h.root()).expect("it is live");
+    let depths: Vec<_> = tree.nodes.iter().map(|n| n.depth).collect();
+    assert_eq!(depths, [0, 1, 2, 2, 3]);
+    assert_eq!(tree.nodes[1].id, id);
+    assert_eq!(tree.nodes[2].text.as_deref(), Some("Play"));
+    let there: Vec<_> =
+        tree.nodes.iter().map(|n| n.is_there).collect();
+    assert_eq!(there, [true, true, true, false, false]);
+
+    // As text, a line each. IDs are of no interest here.
+    let written = tree.to_string();
+    let lines: Vec<_> = written.lines().collect();
+    assert_eq!(lines.len(), 5);
+    assert!(lines[1].starts_with("  div #"), "{written}");
+    let ends = ".card :hover 90×";
+    assert!(lines[1].contains(ends), "{written}");
+    assert!(lines[2].contains(" \"Play\" "), "{written}");
+    assert!(lines[4].ends_with(" \"Hidden\" not there"), "{written}");
+}
+
+#[test]
+fn a_node_is_written_in_full() {
+    let mut h = Harness::new();
+    let row = || div().height(px(40.0)).flex_shrink(0.0);
+    let list = div().class(css::list).child(row()).child(row());
+    let id = h.mount(list);
+    h.frame();
+    h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
+    h.frame();
+    let report = inspect(&h, id);
+    assert_eq!(
+        report.scroll,
+        Some((Vec2::new(0.0, 10.0), Vec2::new(0.0, 30.0)))
+    );
+    let written = report.to_string();
+    for line in [
+        ", children: 2",
+        "  scrolled 0,10 of 0,30",
+        "  height: 50px",
+        "    by scroll  .list ",
+    ] {
+        assert!(written.contains(line), "{line:?} in {written}");
+    }
+    // Unset, it is in the values and not in the text.
+    assert!(!written.contains("width: auto"), "{written}");
+}
+
+#[test]
+fn a_moving_value_is_shown_on_its_way() {
+    let mut h = Harness::new();
+    let id = h.mount(div().class(css::fades).height(px(5.0)));
+    h.frame();
+    h.ui_mut().set_class(id, css::faded, true);
+    h.frame();
+    h.wait(Duration::from_millis(50));
+    let report = inspect(&h, id);
+    let opacity = property(&report, "opacity");
+    assert!(opacity.value.starts_with("0."), "{}", opacity.value);
+    assert_eq!(set(opacity)[0], ("0", ".faded"));
+    assert_eq!(report.motions.len(), 1);
+    let written = report.to_string();
+    let moving = "transition from 1 to 0";
+    assert!(written.contains(moving), "{written}");
+    let transition = property(&report, "transition-duration");
+    assert_eq!(transition.value, "100ms");
+}
+
+#[test]
+fn frames_are_reported_only_while_asked_for() {
+    let mut h = Harness::new();
+    let id = h.mount(div().height(px(10.0)));
+    h.frame();
+    assert_eq!(h.ui().frame_report(), None);
+    h.ui_mut().report_frames(true);
+    h.ui_mut().set_style(id, |s| s.height(px(20.0)));
+    h.frame();
+    let did = h.ui().frame_report().expect("it was asked for");
+    assert_eq!(did.restyled, [id]);
+    let passes: Vec<_> = did.passes.iter().map(|p| p.0).collect();
+    assert_eq!(passes.first(), Some(&Pass::Update));
+    assert_eq!(passes.last(), Some(&Pass::Settle));
+    assert!(passes.contains(&Pass::Layout));
+    let written = did.to_string();
+    assert!(written.contains("\n  restyled 1: #"), "{written}");
+    h.ui_mut().report_frames(false);
+    h.frame();
+    assert_eq!(h.ui().frame_report(), None);
+}
+
+/// Every kind of value, written as CSS that reads back as the same.
+#[test]
+fn values_are_written_as_css() {
+    mod css {
+        scenery_ui::css!(
+            ".all {
+                --ease: ease-out;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                width: 50%;
+                max-width: 20em;
+                margin: auto;
+                z-index: 3;
+                flex-grow: 2;
+                background: rgb(1 2 3 / 50%);
+                border-color: currentcolor;
+                box-shadow: inset 1px 2px 3px red, 0 0 1px var(--x);
+                cursor: pointer;
+                font-family: 'Fira Sans', serif;
+                font-style: italic;
+                line-height: 1.5;
+                font-weight: inherit;
+                transition: opacity 1s cubic-bezier(0, 0.5, 1, 1),
+                    color 200ms var(--ease) 50ms;
+            }"
+        );
+    }
+    let mut h = Harness::new();
+    let id = h.mount(div().class(css::all));
+    h.frame();
+    let report = inspect(&h, id);
+    for (name, declared, computed) in [
+        ("display", "flex", "flex"),
+        ("justify-content", "space-between", "space-between"),
+        ("align-items", "center", "center"),
+        ("width", "50%", "50%"),
+        ("max-width", "20em", "280px"),
+        ("margin-top", "auto", "auto"),
+        ("z-index", "3", "3"),
+        ("flex-grow", "2", "2"),
+        ("background", "#01020380", "#01020380"),
+        ("border-color", "currentcolor", "#000000"),
+        (
+            "box-shadow",
+            "inset 1px 2px 3px 0px #ff0000, 0px 0px 1px 0px var(--x)",
+            "none",
+        ),
+        ("cursor", "pointer", "pointer"),
+        ("font-style", "italic", "italic"),
+        ("line-height", "1.5", "1.5"),
+        ("font-weight", "inherit", "400"),
+        ("transition-property", "opacity, color", "opacity, color"),
+        (
+            "transition-timing-function",
+            "cubic-bezier(0, 0.5, 1, 1), var(--ease)",
+            "cubic-bezier(0, 0.5, 1, 1), ease-out",
+        ),
+        ("transition-delay", "0ms, 50ms", "0ms, 50ms"),
+        ("--ease", "ease-out", "ease-out"),
+    ] {
+        let of_it = property(&report, name);
+        assert_eq!(of_it.value, computed, "{name}");
+        assert_eq!(set(of_it), [(declared, ".all")], "{name}");
+    }
+}

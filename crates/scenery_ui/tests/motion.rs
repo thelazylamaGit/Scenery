@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use kurbo::Size;
 use peniko::Color;
-use scenery_ui::devtools::{FrameCost, MotionKind, Moves};
+use scenery_ui::devtools::{FrameReport, MotionKind, Moves};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
     AnimatedValue, Display, Easing, Overflow, Property,
@@ -121,33 +121,33 @@ fn a_running_motion_says_what_it_moves_and_where_it_is() {
 #[test]
 fn a_frame_says_which_nodes_it_did_again() {
     let mut h = Harness::new();
+    h.ui_mut().report_frames(true);
     let list = list(&mut h);
     let cell =
         h.mount(div().child(div().width(px(10.0)).height(px(10.0))));
     h.frame();
     h.frame();
-    let nothing = FrameCost::default();
-    assert_eq!(h.ui().frame_cost(), &nothing, "nothing changed");
+    assert!(did(&h).did_nothing_again(), "nothing changed");
 
     // What scrolls moves as one: none of it is done again.
     h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
     h.frame();
     h.wait(ms(100));
     assert!(h.ui().motion(list, Moves::ScrollY).is_some());
-    assert_eq!(h.ui().frame_cost(), &nothing, "it only scrolled");
+    assert!(did(&h).did_nothing_again(), "it only scrolled");
     h.settle();
 
     // A colour is styled and drawn, a width also laid out.
     let inner = h.ui().children(cell).next().expect("it has one");
     h.ui_mut().set_style(inner, |s| s.background(Color::BLACK));
     h.frame();
-    let cost = h.ui().frame_cost();
+    let cost = did(&h);
     assert_eq!(cost.restyled, [inner]);
     assert_eq!(cost.recorded, [inner]);
     assert_eq!(cost.laid_out, []);
     h.ui_mut().set_style(inner, |s| s.width(px(20.0)));
     h.frame();
-    let cost = h.ui().frame_cost();
+    let cost = did(&h);
     assert_eq!(cost.restyled, [inner]);
     assert_eq!(cost.recorded, [inner]);
     assert!(cost.laid_out.contains(&inner));
@@ -293,9 +293,15 @@ fn assert_near(is: f64, should: f64) {
     assert!((is - should).abs() < 1e-4, "{is} isn't {should}");
 }
 
+/// What `h`'s last frame did, once it was asked to collect that.
+fn did(h: &Harness) -> &FrameReport {
+    h.ui().frame_report().expect("frames are reported")
+}
+
 /// Mounts `node` at the window's corner and frames it.
 fn at_corner(node: scenery_ui::Div) -> (Harness, NodeId) {
     let mut h = Harness::new();
+    h.ui_mut().report_frames(true);
     let id = h.mount(node);
     h.frame();
     (h, id)
@@ -333,11 +339,11 @@ fn a_fade_draws_nothing_again() {
     let (mut h, id) = at_corner(faded);
     h.move_to(ON);
     h.frame();
-    assert_eq!(h.ui().frame_cost().restyled, [id]);
-    assert_eq!(h.ui().frame_cost().recorded, []);
+    assert_eq!(did(&h).restyled, [id]);
+    assert_eq!(did(&h).recorded, []);
     for _ in 0..12 {
         h.wait(ms(10));
-        assert_eq!(h.ui().frame_cost(), &FrameCost::default());
+        assert!(did(&h).did_nothing_again());
     }
     assert_eq!(opacity(&h, id), 0.0);
 }
@@ -469,11 +475,11 @@ fn a_width_lays_out_on_its_way() {
     assert_eq!(h.rect(id).width(), 50.0);
     h.wait(ms(50));
     assert_near(h.rect(id).width(), 75.0);
-    assert!(h.ui().frame_cost().laid_out.contains(&id));
+    assert!(did(&h).laid_out.contains(&id));
     h.wait(ms(50));
     assert_eq!(h.rect(id).width(), 100.0);
     h.wait(ms(10));
-    assert_eq!(h.ui().frame_cost(), &FrameCost::default());
+    assert!(did(&h).did_nothing_again());
 }
 
 #[test]

@@ -10,6 +10,8 @@ use scenery_ui_style::Uses;
 
 use super::Ui;
 use super::cascade::Matched;
+#[cfg(feature = "devtools")]
+use super::report::Pass;
 use super::scrollbar::Shape;
 use super::transition::Showing;
 use crate::flags::Flags;
@@ -130,9 +132,29 @@ impl Ui {
     ///
     /// A frame with no changes does nothing but check.
     pub fn frame(&mut self, now: Duration) {
-        self.clock.advance(now);
         #[cfg(feature = "devtools")]
-        self.cost.clear();
+        if let Some(reporter) = &mut self.reporter {
+            reporter.begin(now);
+            self.run_frame::<true>(now);
+            self.finish_report();
+            return;
+        }
+        self.run_frame::<false>(now);
+    }
+
+    /// Notes for the inspector that a pass of the frame ended.
+    #[cfg(feature = "devtools")]
+    fn passed(&mut self, pass: Pass) {
+        if let Some(reporter) = &mut self.reporter {
+            reporter.passed(pass);
+        }
+    }
+
+    /// Runs a frame, noting when each pass ends if it is to `REPORT`.
+    // One of these is all of `frame` without `devtools`.
+    #[cfg_attr(not(feature = "devtools"), inline(always))]
+    fn run_frame<const REPORT: bool>(&mut self, now: Duration) {
+        self.clock.advance(now);
         if !self.motions.is_idle() {
             self.animate();
             self.find_turned();
@@ -156,14 +178,22 @@ impl Ui {
 
         #[cfg(feature = "reactive")]
         self.follow_signals();
-        self.run_passes(&mut work);
+        #[cfg(feature = "devtools")]
+        if REPORT {
+            self.passed(Pass::Update);
+        }
+        self.run_passes::<REPORT>(&mut work);
         #[cfg(feature = "text-input")]
         self.reveal_caret();
         self.settle_input();
         #[cfg(feature = "reactive")]
         self.follow_signals();
         if self.is_dirty() {
-            self.run_passes(&mut work);
+            #[cfg(feature = "devtools")]
+            if REPORT {
+                self.passed(Pass::Settle);
+            }
+            self.run_passes::<REPORT>(&mut work);
         }
         if !self.bars.is_empty() || self.bars.pending() {
             self.update_bars(&mut work.matched);
@@ -194,8 +224,6 @@ impl Ui {
         #[cfg(feature = "text-input")]
         self.typing.fields.recycle();
         self.work = Some(work);
-        #[cfg(feature = "devtools")]
-        self.cost.finish();
     }
 
     /// When the next [`frame`](Self::frame) is wanted, on the clock its
@@ -248,24 +276,38 @@ impl Ui {
         })
     }
 
-    fn run_passes(&mut self, work: &mut Work) {
+    fn run_passes<const REPORT: bool>(&mut self, work: &mut Work) {
+        /// Notes for the inspector that a pass ended.
+        macro_rules! passed {
+            ($pass:ident) => {
+                #[cfg(feature = "devtools")]
+                if REPORT {
+                    self.passed(Pass::$pass);
+                }
+            };
+        }
         self.pass = self.pass.wrapping_add(1).max(1);
         self.restyle(
             &mut work.restyle,
             &mut work.dirty,
             &mut work.matched,
         );
+        passed!(Restyle);
         self.show(
             &mut work.dirty,
             &mut work.showing,
             &mut work.matched,
         );
+        passed!(Show);
         self.run_layout(work);
+        passed!(Layout);
         self.compose(work);
+        passed!(Compose);
         if self.access_changes.wanted {
             self.list_access(&work.dirty);
         }
         self.record(work);
+        passed!(Record);
     }
 
     /// Marks every node that shows text of its own to be measured and drawn again, as after
@@ -330,7 +372,7 @@ impl Ui {
             &mut work.moved,
             &mut work.overflowed,
             #[cfg(feature = "devtools")]
-            &mut self.cost.laid_out,
+            self.reporter.as_mut().map(|r| &mut r.report.laid_out),
         );
         #[cfg(feature = "text-input")]
         self.settle_fields();
@@ -587,7 +629,9 @@ impl Ui {
                 continue;
             }
             #[cfg(feature = "devtools")]
-            self.cost.recorded.push(id);
+            if let Some(reporter) = &mut self.reporter {
+                reporter.report.recorded.push(id);
+            }
             let space = place.space;
             if whole && place.shows() {
                 self.damage_in(space, place.area());

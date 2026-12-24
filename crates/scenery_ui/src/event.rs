@@ -250,6 +250,24 @@ enum Handler {
     Submit(TextCallback),
 }
 
+impl Handler {
+    /// What it is told of.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Pointer(_) => "pointer",
+            Self::Click(_) => "click",
+            Self::Key(_) => "key",
+            Self::Text(_) => "text",
+            Self::Drag(_) => "drag",
+            Self::Focus(_) => "focus",
+            #[cfg(feature = "text-input")]
+            Self::Change(_) => "change",
+            #[cfg(feature = "text-input")]
+            Self::Submit(_) => "submit",
+        }
+    }
+}
+
 struct Listener {
     /// Whether it runs on the way down rather than on the way up.
     capture: bool,
@@ -393,6 +411,14 @@ impl Handlers {
             .any(|l| matches!(l.handler, Handler::Change(_)))
     }
 
+    /// What each is told of, and whether on the way down.
+    #[cfg(feature = "devtools")]
+    pub(crate) fn names(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, bool)> {
+        self.listeners.iter().map(|l| (l.handler.name(), l.capture))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.listeners.is_empty()
     }
@@ -443,18 +469,7 @@ impl Handlers {
 impl fmt::Debug for Handlers {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
-            .entries(self.listeners.iter().map(|l| match l.handler {
-                Handler::Pointer(_) => "pointer",
-                Handler::Click(_) => "click",
-                Handler::Key(_) => "key",
-                Handler::Text(_) => "text",
-                Handler::Drag(_) => "drag",
-                Handler::Focus(_) => "focus",
-                #[cfg(feature = "text-input")]
-                Handler::Change(_) => "change",
-                #[cfg(feature = "text-input")]
-                Handler::Submit(_) => "submit",
-            }))
+            .entries(self.listeners.iter().map(|l| l.handler.name()))
             .finish()
     }
 }

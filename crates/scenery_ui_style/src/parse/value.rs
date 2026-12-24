@@ -7,13 +7,10 @@ use peniko::Color;
 use peniko::color::{Srgb, parse_color};
 
 use super::{Failure, fail};
+use crate::word::Word;
 use crate::{
-    Align, ColorValue, Cursor, Display, Easing, Extent,
-    FlexDirection, FlexWrap, FontFamily, FontStyle,
-    FontVariantNumeric, Jump, Justify, Keyword, Length, Overflow,
-    PointerEvents, Position, ScrollbarWidth, Shadow, Shadows,
-    TextAlign, TextOverflow, Time, TransitionBehavior, UserSelect,
-    Value, Var, VarValue, Visibility, WhiteSpace, ZIndex,
+    ColorValue, Cursor, Easing, Extent, FontFamily, Keyword, Length,
+    Shadow, Shadows, Time, Value, Var, VarValue, ZIndex,
 };
 
 pub(super) type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -545,101 +542,41 @@ impl<T: Css> Css for Value<T> {
     }
 }
 
-/// Types that are one of a few words.
-macro_rules! words {
-    ($($ty:ident { $($word:literal => $variant:ident),+ $(,)? })+) => {$(
-        impl Css for $ty {
+/// Reads a type from its [`WORDS`](Word::WORDS).
+macro_rules! reads_words {
+    ($ty:ident) => {
+        impl $crate::parse::Css for $ty {
             fn parse<'i>(
-                input: &mut Parser<'i, '_>,
-            ) -> Parsed<'i, Self> {
-                let at = input.current_source_location();
-                let word = input.expect_ident_cloned()?;
-                $(if word.eq_ignore_ascii_case($word) {
-                    return Ok(Self::$variant);
-                })+
-                let known = [$(concat!("`", $word, "`")),+];
-                Err(at.new_custom_error(format!(
-                    "`{word}` isn't supported here; it takes {}",
-                    known.join(", "),
-                )))
+                input: &mut cssparser::Parser<'i, '_>,
+            ) -> Result<Self, $crate::parse::Failure<'i>> {
+                $crate::parse::parse_word(input)
             }
 
             fn write(&self, out: &mut String) {
-                put!(out, "{}::{self:?}", stringify!($ty));
+                out.push_str(&format!(
+                    "{}::{self:?}",
+                    stringify!($ty),
+                ));
             }
         }
-    )+};
+    };
 }
+pub(crate) use reads_words;
 
-words! {
-    Display { "block" => Block, "flex" => Flex, "none" => None }
-    Position {
-        "static" => Static,
-        "relative" => Relative,
-        "absolute" => Absolute,
-        "fixed" => Fixed,
-    }
-    FlexDirection {
-        "row" => Row,
-        "column" => Column,
-        "row-reverse" => RowReverse,
-        "column-reverse" => ColumnReverse,
-    }
-    FlexWrap { "nowrap" => NoWrap, "wrap" => Wrap }
-    Align {
-        "start" => Start,
-        "flex-start" => FlexStart,
-        "center" => Center,
-        "end" => End,
-        "flex-end" => FlexEnd,
-        "stretch" => Stretch,
-        "baseline" => Baseline,
-    }
-    Justify {
-        "start" => Start,
-        "flex-start" => FlexStart,
-        "center" => Center,
-        "end" => End,
-        "flex-end" => FlexEnd,
-        "space-between" => SpaceBetween,
-        "space-around" => SpaceAround,
-        "space-evenly" => SpaceEvenly,
-    }
-    Overflow {
-        "visible" => Visible,
-        "hidden" => Hidden,
-        "clip" => Clip,
-        "scroll" => Scroll,
-        "auto" => Auto,
-    }
-    TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
-    ScrollbarWidth { "auto" => Auto, "thin" => Thin, "none" => None }
-    Visibility { "visible" => Visible, "hidden" => Hidden }
-    UserSelect { "text" => Text, "none" => None }
-    PointerEvents { "auto" => Auto, "none" => None }
-    WhiteSpace { "normal" => Normal, "nowrap" => NoWrap }
-    TextAlign {
-        "start" => Start,
-        "left" => Start,
-        "center" => Center,
-        "end" => End,
-        "right" => End,
-    }
-    FontStyle { "normal" => Normal, "italic" => Italic }
-    FontVariantNumeric {
-        "normal" => Normal,
-        "tabular-nums" => TabularNums,
-    }
-    TransitionBehavior {
-        "normal" => Normal,
-        "allow-discrete" => AllowDiscrete,
-    }
-    Jump {
-        "jump-start" => Start,
-        "start" => Start,
-        "jump-end" => End,
-        "end" => End,
-        "jump-none" => None,
-        "jump-both" => Both,
-    }
+/// Reads one of a type's words.
+pub(crate) fn parse_word<'i, T: Word>(
+    input: &mut Parser<'i, '_>,
+) -> Parsed<'i, T> {
+    let at = input.current_source_location();
+    let word = input.expect_ident_cloned()?;
+    let known = || T::WORDS.iter();
+    let meant = known().find(|(w, _)| word.eq_ignore_ascii_case(w));
+    meant.map(|&(_, value)| value).ok_or_else(|| {
+        let known: Vec<_> =
+            known().map(|(word, _)| format!("`{word}`")).collect();
+        at.new_custom_error(format!(
+            "`{word}` isn't supported here; it takes {}",
+            known.join(", "),
+        ))
+    })
 }

@@ -59,13 +59,18 @@ pub mod arena;
 mod css;
 /// Looking into a [`Ui`] as it runs, for tests and developer tools.
 ///
-/// [`Ui::motions`] lists what is moving, [`Ui::frame_cost`] says what the
-/// last frame did, and [`Ui::set_motion_rate`] slows the UI's motions
-/// down or holds them.
+/// [`Ui::inspect_tree`] lists the nodes in one, and [`Ui::inspect`] says
+/// all there is to say of one, with the rule each of its properties is
+/// from. [`Ui::motions`] lists what is moving. [`Ui::report_frames`] has
+/// frames collect what they do, which [`Ui::frame_report`] then says.
+/// Each answer can be written as text, with `{}`.
+///
+/// [`Ui::set_motion_rate`] slows the UI's motions down or holds them.
 #[cfg(feature = "devtools")]
 pub mod devtools {
     pub use crate::ui::inspect::{
-        FrameCost, Motion, MotionKind, Moves,
+        BoxModel, FrameReport, Motion, MotionKind, Moves, NodeReport,
+        Pass, PropertyReport, Setting, Source, Tree, TreeNode,
     };
     pub use scenery_ui_style::PseudoElement;
 }

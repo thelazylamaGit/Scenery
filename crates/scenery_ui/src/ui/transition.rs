@@ -971,7 +971,9 @@ impl Ui {
         matched: &mut Vec<Matched>,
     ) -> (BoxStyle, Arc<TextStyle>) {
         #[cfg(feature = "devtools")]
-        self.cost.restyled.push(id);
+        if let Some(reporter) = &mut self.reporter {
+            reporter.report.restyled.push(id);
+        }
         let (parent, parent_box) = match self.parent(id) {
             Some(parent) => {
                 let slot = parent.slot();

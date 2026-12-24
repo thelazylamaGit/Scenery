@@ -5,8 +5,10 @@ use std::collections::HashMap;
 
 use super::value::{Css, put};
 use super::{ParsedCompound, ParsedRule, ParsedSheet};
+#[cfg(all(feature = "hot-reload", feature = "devtools"))]
+use crate::sheet::Written;
 #[cfg(feature = "hot-reload")]
-use crate::sheet::{ClassInfo, Compound, Contents, Rule};
+use crate::sheet::{ClassInfo, Compound, Contents, Reread, Rule};
 use crate::sheet::{Media, State};
 
 /// The name of every sheet's own static.
@@ -86,7 +88,9 @@ impl Filed {
 impl ParsedSheet {
     /// The items to put in the module that includes this sheet.
     ///
-    /// `file` is where it is from, if it isn't written in Rust. They name
+    /// `file` is where it is from, if it isn't written in Rust, and
+    /// `origin` what the compiler calls the file it is in, with the line
+    /// before its first there. They name
     /// what they use through `__scenery_ui`, which the macro replaces with
     /// the path to it.
     ///
@@ -96,6 +100,7 @@ impl ParsedSheet {
     pub fn write(
         &self,
         file: Option<&str>,
+        origin: (&str, u32),
     ) -> Result<String, String> {
         let mut out = String::new();
         let mut names = HashMap::from([(String::from(SHEET), None)]);
@@ -124,7 +129,7 @@ impl ParsedSheet {
                  __scenery_ui::Class::new(&{SHEET}, {index}); "
             );
         }
-        self.write_sheet(file, &mut out);
+        self.write_sheet(file, origin, &mut out);
         Ok(out)
     }
 
@@ -157,7 +162,12 @@ impl ParsedSheet {
         (filed, root)
     }
 
-    fn write_sheet(&self, file: Option<&str>, out: &mut String) {
+    fn write_sheet(
+        &self,
+        file: Option<&str>,
+        (origin, before): (&str, u32),
+        out: &mut String,
+    ) {
         let (filed, root) = self.filed();
         put!(
             out,
@@ -193,12 +203,27 @@ impl ParsedSheet {
         }
         out.push_str("], root: &");
         root.write("", out);
-        put!(out, " }}, {file:?}) }};");
+        put!(
+            out,
+            " }}, {file:?}, Origin {{ file: {origin:?}, rules: &["
+        );
+        for ParsedRule {
+            written: (selector, line),
+            ..
+        } in &self.rules
+        {
+            let line = before + line;
+            put!(
+                out,
+                "Written {{ selector: {selector:?}, line: {line} }},"
+            );
+        }
+        out.push_str("] }) };");
     }
 
     /// This as a running program holds one, never to be freed.
     #[cfg(feature = "hot-reload")]
-    pub(crate) fn leak(self) -> Contents {
+    pub(crate) fn leak(self) -> Reread {
         let (filed, root) = self.filed();
         let classes: Vec<_> = self
             .classes
@@ -206,12 +231,25 @@ impl ParsedSheet {
             .zip(filed)
             .map(|(class, filed)| filed.leak(class.name))
             .collect();
+        #[cfg(feature = "devtools")]
+        let written: Vec<_> = self
+            .rules
+            .iter()
+            .map(|rule| Written {
+                selector: rule.written.0.clone().leak(),
+                line: rule.written.1,
+            })
+            .collect();
         let rules: Vec<_> =
             self.rules.into_iter().map(ParsedRule::leak).collect();
-        Contents {
-            classes: classes.leak(),
-            rules: rules.leak(),
-            root: Box::leak(Box::new(root.leak(String::new()))),
+        Reread {
+            contents: Contents {
+                classes: classes.leak(),
+                rules: rules.leak(),
+                root: Box::leak(Box::new(root.leak(String::new()))),
+            },
+            #[cfg(feature = "devtools")]
+            rules: written.leak(),
         }
     }
 }

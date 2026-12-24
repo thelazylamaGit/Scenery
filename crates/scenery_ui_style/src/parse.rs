@@ -27,7 +27,7 @@ mod value;
 mod write;
 
 pub(crate) use declaration::signed;
-pub(crate) use value::Css;
+pub(crate) use value::{Css, parse_word, reads_words};
 
 /// Why something couldn't be read, before its place is worked out.
 pub(crate) type Failure<'i> = cssparser::ParseError<'i, String>;
@@ -113,6 +113,8 @@ struct ParsedClass {
 #[derive(Debug)]
 struct ParsedRule {
     selector: Selector,
+    /// The selector as written, and the line it is on.
+    written: (String, u32),
     media: Media,
     /// Whether it is in `@starting-style`.
     starting: bool,
@@ -407,25 +409,33 @@ fn pseudo_class(name: &str) -> Option<State> {
 }
 
 impl<'i> QualifiedRuleParser<'i> for Reader {
-    type Prelude = Vec<Selector>;
+    /// Each selector, with it as written and its line.
+    type Prelude = Vec<(Selector, (String, u32))>;
     type QualifiedRule = ();
     type Error = String;
 
     fn parse_prelude<'t>(
         &mut self,
         input: &mut Parser<'i, 't>,
-    ) -> Result<Vec<Selector>, Failure<'i>> {
-        input.parse_comma_separated(|input| self.selector(input))
+    ) -> Result<Self::Prelude, Failure<'i>> {
+        input.parse_comma_separated(|input| {
+            input.skip_whitespace();
+            let line = input.current_source_location().line + 1;
+            let start = input.position();
+            let selector = self.selector(input)?;
+            let written = input.slice_from(start).trim().into();
+            Ok((selector, (written, line)))
+        })
     }
 
     fn parse_block<'t>(
         &mut self,
-        selectors: Vec<Selector>,
+        selectors: Self::Prelude,
         start: &ParserState,
         input: &mut Parser<'i, 't>,
     ) -> Result<(), Failure<'i>> {
         let mut body = Body {
-            thick: selectors.iter().all(|s| {
+            thick: selectors.iter().all(|(s, _)| {
                 matches!(
                     s.subject.pseudo,
                     Some((
@@ -446,7 +456,7 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         }
         let starts = self.starting || !body.starting.is_empty();
         let on_part =
-            selectors.iter().any(|s| s.subject.pseudo.is_some());
+            selectors.iter().any(|(s, _)| s.subject.pseudo.is_some());
         if starts && on_part {
             return Err(fail(
                 input,
@@ -462,7 +472,7 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         if *media != Media::ALL {
             css = format!("@media {condition} {{\n{css}}}\n");
         }
-        for selector in selectors {
+        for (selector, written) in selectors {
             let around = selector.around.iter().map(|(_, part)| part);
             for part in around.chain([&selector.subject]) {
                 for &class in &part.classes {
@@ -476,12 +486,14 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
             let nested =
                 (!body.starting.is_empty()).then(|| ParsedRule {
                     selector: selector.clone(),
+                    written: written.clone(),
                     media: *media,
                     starting: true,
                     declarations: body.starting.clone(),
                 });
             self.sheet.rules.push(ParsedRule {
                 selector,
+                written,
                 media: *media,
                 starting: self.starting,
                 declarations: body.declarations.clone(),

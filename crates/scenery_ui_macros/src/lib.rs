@@ -58,9 +58,12 @@ pub fn include_css(
     // A program may run in another folder than it was compiled in.
     let file = path::absolute(&path).ok();
     let file = file.as_deref().and_then(Path::to_str);
-    let items = compile(&arguments, &css, file, &|line, column| {
-        format!("{}:{line}:{column}", path.display())
-    });
+    let shown = path.display().to_string();
+    let origin = (&*shown, 0);
+    let items =
+        compile(&arguments, &css, file, origin, &|line, column| {
+            format!("{shown}:{line}:{column}")
+        });
     quote! {
         #items
         // Compiles this again when the file changes.
@@ -80,7 +83,9 @@ pub fn css(
     let css = arguments.literal.value();
     let file = span.unwrap().file();
     let first = span.unwrap().line();
-    compile(&arguments, &css, None, &|line, column| {
+    let before = u32::try_from(first - 1).unwrap_or_default();
+    let origin = (&*file, before);
+    compile(&arguments, &css, None, origin, &|line, column| {
         // Columns on the first line count from the string's own.
         match usize::try_from(line) {
             Ok(line) if line > 1 => {
@@ -154,6 +159,7 @@ fn compile(
     arguments: &Arguments,
     css: &str,
     file: Option<&str>,
+    origin: (&str, u32),
     place: &dyn Fn(u32, u32) -> String,
 ) -> TokenStream {
     let span = arguments.literal.span();
@@ -169,7 +175,7 @@ fn compile(
                 .collect();
         }
     };
-    let items = match sheet.write(file) {
+    let items = match sheet.write(file, origin) {
         Ok(items) => items,
         Err(message) => return error(span, &message),
     };

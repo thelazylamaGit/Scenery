@@ -75,7 +75,7 @@ impl<T> Key<T> {
         (key.generation() != 0).then_some(key)
     }
 
-    fn generation(self) -> u16 {
+    pub(crate) fn generation(self) -> u16 {
         (self.raw.get() >> 32) as u16
     }
 

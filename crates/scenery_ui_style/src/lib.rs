@@ -22,6 +22,8 @@ pub use motiongfx_interp::css::{CubicBezier, Jump, Steps, Stop};
 use peniko::Color;
 
 mod animate;
+#[cfg(feature = "devtools")]
+mod describe;
 #[cfg(feature = "reactive")]
 mod follow;
 #[cfg(feature = "parse")]
@@ -35,6 +37,8 @@ mod tailwind;
 mod transition;
 mod uses;
 mod value;
+#[cfg(any(feature = "parse", feature = "devtools"))]
+mod word;
 
 pub use animate::AnimatedValue;
 #[cfg(feature = "reactive")]
@@ -52,11 +56,14 @@ pub use property::{Properties, Property, Style, Styled};
 #[doc(hidden)]
 pub use resolve::{Cascade, Inherited, Resolved};
 pub use shadow::{BoxShadow, Shadow, Shadows};
+#[cfg(feature = "hot-reload")]
+#[doc(hidden)]
+pub use sheet::Reread;
 pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
 pub use sheet::{
-    ClassInfo, Compound, Contents, Media, PartState, PseudoElement,
-    Relation, Rule, State, Viewing,
+    ClassInfo, Compound, Contents, Media, Origin, PartState,
+    PseudoElement, Relation, Rule, State, Viewing, Written,
 };
 pub use tailwind::Tailwind;
 pub use transition::{

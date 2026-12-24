@@ -41,6 +41,14 @@ impl PartialEq for Inherited {
 }
 
 impl Inherited {
+    /// Each variable that holds, and what it does.
+    #[cfg(feature = "devtools")]
+    pub fn variables(
+        &self,
+    ) -> impl Iterator<Item = (Var, VarValue)> + '_ {
+        self.vars.0.iter().copied()
+    }
+
     /// What differs in `after` for the nodes in this one.
     #[must_use]
     pub fn changes(&self, after: &Self) -> Uses {

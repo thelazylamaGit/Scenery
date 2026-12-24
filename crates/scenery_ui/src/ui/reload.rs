@@ -17,7 +17,7 @@ use std::thread;
 use std::time::Duration;
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-use scenery_ui_style::{Contents, ParseError};
+use scenery_ui_style::{ParseError, Reread as Sheet};
 
 use super::Ui;
 use crate::flags::Flags;
@@ -28,7 +28,7 @@ use crate::style::Stylesheet;
 const SETTLE: Duration = Duration::from_millis(50);
 
 /// Sheets read again, for the next frame.
-type Reread = Arc<Mutex<Vec<(&'static Stylesheet, Contents)>>>;
+type Reread = Arc<Mutex<Vec<(&'static Stylesheet, Sheet)>>>;
 
 /// What the thread is told.
 enum Message {
@@ -179,8 +179,9 @@ impl Ui {
         let mut reread =
             reloader.reread.lock().expect("lock poisoned");
         let reread = std::mem::take(&mut *reread);
-        for (sheet, contents) in reread {
-            sheet.replace(contents);
+        for (sheet, now) in reread {
+            sheet.replace(now);
+            let contents = now.contents;
             self.uses_media |=
                 contents.classes.iter().any(|c| c.media);
             let mut classes =
@@ -247,11 +248,11 @@ impl File {
     ) -> Option<Result<(), ReloadError>> {
         let css = fs::read_to_string(&self.path).ok()?;
         Some(match self.sheet.read(&css) {
-            Ok(contents) => {
+            Ok(now) => {
                 reread
                     .lock()
                     .expect("lock poisoned")
-                    .push((self.sheet, contents));
+                    .push((self.sheet, now));
                 Ok(())
             }
             Err(errors) => Err(ReloadError(Wrong::Css {
@@ -312,7 +313,7 @@ mod tests {
 
     use kurbo::Size;
     use peniko::Color;
-    use scenery_ui_style::{ClassInfo, State};
+    use scenery_ui_style::{ClassInfo, Contents, Origin, State};
 
     use super::*;
     use crate::style::{Class, Styled, px};
@@ -338,11 +339,19 @@ mod tests {
                 starting: &[],
             },
         };
-        let contents = Stylesheet::new(NOTHING, None)
+        const NOWHERE: Origin = Origin {
+            file: "",
+            rules: &[],
+        };
+        let read = Stylesheet::new(NOTHING, None, NOWHERE)
             .read(css)
             .expect("it is right");
         let path = path.to_str().expect("it is UTF-8").to_owned();
-        let sheet = Stylesheet::new(contents, Some(path.leak()));
+        let sheet = Stylesheet::new(
+            read.contents,
+            Some(path.leak()),
+            NOWHERE,
+        );
         Box::leak(Box::new(sheet))
     }
 
@@ -408,6 +417,12 @@ mod tests {
         ui.frame(Duration::ZERO);
         assert_eq!(background(&ui, inner), Some(BLUE));
         assert_eq!(background(&ui, outer), Some(RED));
+        #[cfg(feature = "devtools")]
+        {
+            let report = ui.inspect(inner).expect("it is live");
+            let is_from = "by var(--ink)  .a > .b :2";
+            assert!(report.to_string().contains(is_from), "{report}");
+        }
         let rect = ui.rect(outer).expect("a live node");
         assert_eq!(
             rect.size(),

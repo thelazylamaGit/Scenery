@@ -44,6 +44,8 @@ mod motion;
 mod pseudo;
 #[cfg(feature = "hot-reload")]
 mod reload;
+#[cfg(feature = "devtools")]
+mod report;
 mod restyle;
 mod scroll;
 mod scrollbar;
@@ -148,9 +150,9 @@ pub struct Ui {
     clock: clock::Clock,
     /// What moves on its own.
     motions: motion::Motions,
-    /// What the last frame did.
+    /// What collects what frames do, while something asks.
     #[cfg(feature = "devtools")]
-    cost: inspect::FrameCost,
+    reporter: Option<Box<report::Reporter>>,
     /// Whether letting go of a touchpad's gesture coasts on.
     coasts: bool,
     /// Whether a touchpad's gesture pulls past the ends.
@@ -281,7 +283,7 @@ impl Ui {
             clock: clock::Clock::default(),
             motions: motion::Motions::default(),
             #[cfg(feature = "devtools")]
-            cost: inspect::FrameCost::default(),
+            reporter: None,
             coasts: true,
             overscrolls: false,
             wheel_glides: true,

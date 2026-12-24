@@ -11,6 +11,8 @@ license.workspace = true
 parse = ["dep:cssparser"]
 # Stylesheets can be read again while a program runs.
 hot-reload = ["parse"]
+# Styles say what they set, and rules where they are written, as text.
+devtools = []
 # Properties of nodes take closures too, which `scenery_ui` calls again as
 # signals change.
 reactive = []

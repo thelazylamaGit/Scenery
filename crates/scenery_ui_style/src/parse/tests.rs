@@ -475,7 +475,9 @@ fn media_asks_whether_the_user_wants_less_motion() {
 #[test]
 fn names_that_meet_in_rust_are_refused() {
     let write = |css: &str| {
-        ParsedSheet::parse(css).expect("it is right").write(None)
+        ParsedSheet::parse(css)
+            .expect("it is right")
+            .write(None, ("a.css", 0))
     };
     let rust = write(".play-button {}").expect("one name");
     assert!(rust.contains("pub const r#play_button"), "{rust}");

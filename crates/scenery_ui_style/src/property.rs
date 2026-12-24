@@ -6,6 +6,8 @@ use std::mem;
 use std::ops::{BitAnd, BitOr};
 
 use super::animate::{AnimatedValue, Field};
+#[cfg(feature = "devtools")]
+use super::describe::{Describe, described};
 #[cfg(feature = "parse")]
 use super::parse::{Css, Failure, signed};
 use super::prop::{CustomProperty, IntoProp, One, Sides};
@@ -83,6 +85,9 @@ macro_rules! field {
     (set $of:ident $group:ident, $($rest:tt)+) => {{}};
     (is_text text) => { true };
     (is_text $group:ident) => { false };
+    (inherits text) => { true };
+    (inherits presence) => { true };
+    (inherits $group:ident) => { false };
     (blends boxed, $($path:ident).+) => {
         blends(|style: &BoxStyle| &style.$($path).+)
     };
@@ -90,6 +95,19 @@ macro_rules! field {
         blends(|style: &TextStyle| &style.$($path).+)
     };
     (blends $group:ident, $($path:ident).+) => { false };
+}
+
+/// Writes one property's computed value as CSS writes it, from where it is
+/// kept.
+#[cfg(feature = "devtools")]
+macro_rules! computed {
+    (transition, $boxed:ident, $($rest:tt)+) => { &$boxed.transition };
+    (boxed, $boxed:ident, $text:ident, $presence:ident, $($path:ident).+)
+        => { &$boxed.$($path).+ };
+    (text, $boxed:ident, $text:ident, $presence:ident, $($path:ident).+)
+        => { &$text.$($path).+ };
+    (presence, $boxed:ident, $text:ident, $presence:ident,
+        $($path:ident).+) => { &$presence.$($path).+ };
 }
 
 /// Whether there is anything between values of the type of the field
@@ -173,6 +191,64 @@ macro_rules! properties {
                     $(Self::$variant => {
                         field!(set text $group, to, value, $($path).+);
                     })+
+                }
+            }
+        }
+
+        /// What developer tools show.
+        #[cfg(feature = "devtools")]
+        #[doc(hidden)]
+        impl Property {
+            /// Its name in CSS.
+            #[must_use]
+            pub fn name(self) -> String {
+                match self {
+                    $(Self::$variant => stringify!($method),)+
+                }
+                .replace('_', "-")
+            }
+
+            /// Whether a node that doesn't set it has its parent's.
+            #[must_use]
+            pub const fn inherits(self) -> bool {
+                match self {
+                    $(Self::$variant => field!(inherits $group),)+
+                }
+            }
+
+            /// Its value in a node with these styles, as CSS writes it.
+            #[must_use]
+            pub fn computed_css(
+                self,
+                boxed: &BoxStyle,
+                text: &TextStyle,
+                presence: &Presence,
+            ) -> String {
+                let mut out = String::new();
+                match self {
+                    $(Self::$variant => computed!(
+                        $group, boxed, text, presence, $($path).+
+                    )
+                    .describe_computed(self, &mut out),)+
+                }
+                out
+            }
+        }
+
+        #[cfg(feature = "devtools")]
+        impl Declaration {
+            /// The property it sets; `None` for a custom one.
+            #[must_use]
+            pub fn sets(&self) -> Option<Property> {
+                self.property()?.iter().next()
+            }
+
+            /// What it sets it to, as CSS writes it.
+            #[must_use]
+            pub fn value_css(&self) -> String {
+                match self {
+                    $(Self::$variant(value) => described(value),)+
+                    Self::Var(_, value) => described(value),
                 }
             }
         }
@@ -992,7 +1068,8 @@ impl Style {
     }
 
     /// The declarations that hold in `state`, each over those before.
-    pub(super) fn holding(
+    #[doc(hidden)]
+    pub fn holding(
         &self,
         state: State,
     ) -> impl Iterator<Item = &Declaration> {
