@@ -1033,9 +1033,13 @@ The architecture supports it well, as a retained tree with stable IDs,
 typed styles and named passes is what an inspector reads. Two things are
 fixed now so it needs no rework later:
 
-- **Provenance:** with `devtools`, a style records each property's origin
-  next to its value. Without it the field doesn't exist, so it costs
-  nothing.
+- **Provenance** is worked out when asked, not stored in styles: the
+  node's rules are matched again, as a restyle does, and the declarations
+  walked in order, so the last to set a property is where it came from and
+  those before it are what it overrode. A frame does nothing for it. With
+  `devtools`, each compiled rule also has its file, line and selector.
+  A value set in Rust is reported as that; its call site would take a
+  location kept with each declaration, so it waits until it is missed.
 - **An inspector API as messages** (query the tree, read a node, set a
   property, subscribe to changes and frame reports), not direct calls
   from a panel. The first panel is a window in the same process built with
@@ -1054,7 +1058,8 @@ and a probe the framework reports each frame through. Nothing in the
 framework depends on it.
 
 Decided 2026-12-24: the start of 1 comes after step 7b, as the top layer
-and anchors are easier to get right with it: the tree, one node in full and
+and anchors are easier to get right with it: the tree, one node in full (with
+the rule each property came from, and those it overrode) and
 the last frame, read through `scenery_ui::devtools` and written as text.
 It only reads what the UI keeps, so the panel is built on it unchanged;
 its types are `#[non_exhaustive]`, to grow with what there is to show. The
@@ -1084,10 +1089,9 @@ every frame today, which is to change).
    C's virtualized list, expanded to the selected node, each row with its
    kind, debug name and classes.
 4. **The element panel** (500–800): the selected node's state flags,
-   handlers, box, and resolved style. Where each property came from
-   (stylesheet and line, or the Rust call site) needs provenance, kept
-   in styles only with the feature; edited live through hot reload's
-   path.
+   handlers, box, and resolved style. Each property is shown
+   with where it came from, which 1 already answers, and edited live
+   through hot reload's path.
 5. **Rendering and frames** (400–700): damage flashed each frame; each
    node's recording and how often it was recorded again; a timeline of
    frames and their passes, so a frame that cost too much is found and
