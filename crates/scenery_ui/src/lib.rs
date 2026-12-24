@@ -67,6 +67,7 @@ pub mod devtools {
     pub use crate::ui::inspect::{
         FrameCost, Motion, MotionKind, Moves,
     };
+    pub use scenery_ui_style::PseudoElement;
 }
 #[cfg(feature = "text-input")]
 mod edit;

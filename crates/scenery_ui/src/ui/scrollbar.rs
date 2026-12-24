@@ -7,6 +7,9 @@
 //! styled. Neither is recorded: they are drawn over what is in the
 //! container as it is painted, so scrolling records nothing again.
 
+mod animation;
+pub(super) use animation::Bars;
+
 use kurbo::{Point, Rect, RoundedRect, RoundedRectRadii, Vec2};
 use peniko::Color;
 
@@ -23,7 +26,7 @@ const MIN_THUMB: f64 = 20.0;
 const WIDEST: f64 = 12.0;
 
 /// An axis a bar scrolls along.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Axis {
     Across,
     Down,
@@ -52,20 +55,13 @@ pub(super) enum Part {
     Track { after: bool },
 }
 
-/// How a container's bars are drawn: built in, with what CSS sets of
-/// them on top. Transitions (step 7) animate the thickness and opacity.
+/// The hit strip and inherited colours shared by both axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
     /// How wide the strip that can be grabbed is.
     grab: f64,
-    /// How thick the thumb is drawn, in the middle of the strip.
-    thickness: f64,
-    /// How thick it is while dragged.
-    engaged: f64,
     thumb: Color,
     track: Color,
-    /// How much of the bar shows, from 0 to 1.
-    opacity: f32,
 }
 
 impl Look {
@@ -76,20 +72,17 @@ impl Look {
         thumb: Option<Color>,
         track: Option<Color>,
     ) -> Option<Self> {
-        let (grab, thickness, engaged) = match width {
-            ScrollbarWidth::Auto => (WIDEST, 6.0, 8.0),
-            ScrollbarWidth::Thin => (8.0, 4.0, 6.0),
+        let grab = match width {
+            ScrollbarWidth::Auto => WIDEST,
+            ScrollbarWidth::Thin => 8.0,
             ScrollbarWidth::None => return None,
         };
         Some(Self {
             grab,
-            thickness,
-            engaged,
             // Grey, half seen, shows on a light background and a dark.
             thumb: thumb
                 .unwrap_or(Color::from_rgba8(128, 128, 128, 150)),
             track: track.unwrap_or(Color::TRANSPARENT),
-            opacity: 1.0,
         })
     }
 }
@@ -145,8 +138,12 @@ impl Bar {
         self.along(point) - grab
     }
 
-    /// The thumb as drawn, `thickness` thick in the middle of its strip.
-    fn drawn_thumb(&self, thickness: f64) -> RoundedRect {
+    /// The thumb as drawn, centred and limited to its hit strip.
+    fn drawn_thumb(
+        &self,
+        thickness: f64,
+        radii: RoundedRectRadii,
+    ) -> RoundedRect {
         let slim = |from: f64, to: f64| {
             let inset = ((to - from) - thickness).max(0.0) / 2.0;
             (from + inset, to - inset)
@@ -161,12 +158,7 @@ impl Bar {
                 Rect::new(x0, self.thumb.y0, x1, self.thumb.y1)
             }
         };
-        // A capsule: its ends are half circles however slim it is.
-        let radius = rect.width().min(rect.height()) / 2.0;
-        RoundedRect::from_rect(
-            rect,
-            RoundedRectRadii::from_single_radius(radius),
-        )
+        RoundedRect::from_rect(rect, radii)
     }
 }
 
@@ -297,24 +289,35 @@ impl Ui {
         let Some(look) = self.look(id) else {
             return shapes;
         };
-        let fade = |color: Color| color.multiply_alpha(look.opacity);
         for (at, bar) in bars.into_iter().enumerate() {
             let Some(bar) = bar else {
                 continue;
             };
-            let track = fade(look.track);
-            if track.components[3] > 0.0 {
-                let shape = RoundedRect::from_rect(bar.track, 0.0);
-                shapes[at] = Some((bar.track, shape, track));
-            }
-            let thickness = if self.dragging_bar(id, bar.axis) {
-                look.engaged
-            } else {
-                look.thickness
+            let Some(style) = self.bars.shown(id, bar.axis) else {
+                continue;
             };
-            let thumb = bar.drawn_thumb(thickness);
-            shapes[2 + at] =
-                Some((bar.track, thumb, fade(look.thumb)));
+            let track = style.track.color(look.track, style.opacity);
+            if track.components[3] > 0.0 {
+                shapes[at] = Some((
+                    bar.track,
+                    RoundedRect::from_rect(
+                        bar.track,
+                        style.track.radius,
+                    ),
+                    track,
+                ));
+            }
+            let thumb = style.thumb.color(look.thumb, style.opacity);
+            if thumb.components[3] > 0.0 {
+                shapes[2 + at] = Some((
+                    bar.track,
+                    bar.drawn_thumb(
+                        style.thickness,
+                        style.thumb.radius,
+                    ),
+                    thumb,
+                ));
+            }
         }
         shapes
     }
@@ -398,6 +401,7 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use peniko::Color;
+    use std::time::Duration;
 
     use super::*;
     use crate::div;
@@ -419,6 +423,203 @@ mod tests {
         );
         h.frame();
         list
+    }
+
+    mod css {
+        crate::css!(
+            r#"
+            .custom { --ink: #ff0000; }
+            .custom::scrollbar { opacity: 1; transition: none; }
+            .custom::scrollbar-thumb {
+                thickness: 3px;
+                background: var(--ink);
+                transition: thickness 200ms linear, background 200ms linear;
+            }
+            .custom::scrollbar-thumb:hover { thickness: 9px; background: #0000ff; }
+            .custom::scrollbar-thumb:active { thickness: 10px; }
+            .custom::scrollbar-thumb:horizontal { background: #00ff00; }
+            .custom::scrollbar-track { background: #000000; opacity: 0.5; }
+            .custom::scrollbar-track:vertical:scrolling { background: #ffffff; }
+            .custom::scrollbar-track:active { opacity: 1; }
+        "#
+        );
+    }
+
+    #[test]
+    fn variables_follow_the_owner_and_hover_ends_on_leave() {
+        mod vars {
+            crate::css!(".panel { --handle: 3px; } .large { --handle: 7px; }
+                .list::scrollbar { opacity: 1; }
+                .panel .list::scrollbar-thumb { thickness: var(--handle); }
+                .list::scrollbar-thumb:hover { thickness: 10px; }");
+        }
+        let mut h = Harness::new();
+        let root = h.root();
+        let id = list(&mut h);
+        h.ui_mut().set_class(root, vars::PANEL, true);
+        h.ui_mut().set_class(id, vars::LIST, true);
+        let width = |h: &Harness| {
+            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width()
+        };
+        h.settle();
+        assert_eq!(width(&h), 3.0);
+        h.ui_mut().set_class(root, vars::LARGE, true);
+        h.settle();
+        assert_eq!(width(&h), 7.0);
+        h.move_to((44.0, 35.0));
+        h.settle();
+        assert_eq!(width(&h), 10.0);
+        h.move_to((-1.0, -1.0));
+        h.settle();
+        assert_eq!(width(&h), 7.0);
+    }
+
+    #[test]
+    fn partial_redraw_matches_full_frames_during_reversals() {
+        use crate::ui::scroll::tests::{SIZE, drawn, redraw};
+        use scenery_render_vello_cpu::Renderer;
+
+        let mut h = Harness::new();
+        let window = h.window();
+        let id = list(&mut h);
+        let mut renderer = Renderer::new(SIZE.0, SIZE.1);
+        let mut kept = drawn(h.ui(), window, &mut renderer);
+        for frame in 0..160 {
+            match frame {
+                56 | 110 => {
+                    h.move_to((44.0, 35.0));
+                }
+                62 | 122 => {
+                    h.move_to((20.0, 35.0));
+                }
+                65 => {
+                    h.ui_mut().set_class(id, css::CUSTOM, true);
+                }
+                75 => {
+                    h.ui_mut().set_class(id, css::CUSTOM, false);
+                }
+                _ => {}
+            }
+            h.wait(Duration::from_millis(16));
+            redraw(h.ui(), window, &mut renderer, &mut kept);
+            let whole = drawn(h.ui(), window, &mut renderer);
+            assert!(
+                kept == whole,
+                "partial redraw differs at frame {frame}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bar_sleeps_during_its_delay_and_wakes_on_hover() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        let ms = Duration::from_millis;
+        let alpha = |h: &Harness| {
+            h.ui().scrollbar_shapes(id)[3]
+                .map_or(0.0, |s| s.2.components[3])
+        };
+        let full = alpha(&h);
+        assert!(full > 0.0);
+        assert_eq!(h.ui().next_frame(), Some(h.now() + ms(800)));
+        h.wait(ms(900));
+        let fading = alpha(&h);
+        assert!(fading > 0.0 && fading < full);
+        h.move_to((44.0, 35.0));
+        assert!(h.ui().next_frame().is_some_and(|t| t <= h.now()));
+        h.frame();
+        assert_eq!(alpha(&h), fading);
+        h.wait(ms(150));
+        assert_eq!(alpha(&h), full);
+        assert_eq!(
+            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width(),
+            8.0
+        );
+        h.move_to((20.0, 35.0));
+        h.frame();
+        h.wait(ms(1100));
+        assert_eq!(alpha(&h), 0.0);
+        assert_eq!(h.ui().next_frame(), None);
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 30.0));
+        h.frame();
+        h.wait(ms(50));
+        assert!(alpha(&h) > 0.0 && alpha(&h) < full);
+        h.settle();
+        assert_eq!(alpha(&h), 0.0);
+    }
+
+    #[test]
+    fn author_rules_apply_to_independent_parts_and_axes() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut()
+            .mount(id, div().width(px(100.0)).height(px(20.0)))
+            .unwrap();
+        h.ui_mut().set_class(id, css::CUSTOM, true);
+        h.settle();
+        let shapes = h.ui().scrollbar_shapes(id);
+        assert_eq!(shapes[2].unwrap().2, Color::from_rgb8(0, 255, 0));
+        assert_eq!(shapes[3].unwrap().2, Color::from_rgb8(255, 0, 0));
+        assert_eq!(
+            shapes[1].unwrap().2,
+            Color::BLACK.multiply_alpha(0.5)
+        );
+        h.move_to((44.0, 35.0));
+        h.frame();
+        h.wait(Duration::from_millis(100));
+        let shapes = h.ui().scrollbar_shapes(id);
+        assert_eq!(shapes[3].unwrap().1.rect().width(), 6.0);
+        assert_eq!(shapes[2].unwrap().1.rect().height(), 3.0);
+        assert_eq!(bars(&h, id)[1].unwrap().track.width(), 12.0);
+        assert_eq!(h.ui().style(id).unwrap().opacity, 1.0);
+        #[cfg(feature = "devtools")]
+        {
+            let cost = h.ui().frame_cost();
+            assert!(
+                cost.laid_out.is_empty()
+                    && cost.recorded.is_empty()
+                    && cost.restyled.is_empty()
+            );
+        }
+        h.press();
+        h.settle();
+        assert_eq!(
+            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width(),
+            10.0
+        );
+        h.release();
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 20.0));
+        h.frame();
+        assert_eq!(
+            h.ui().scrollbar_shapes(id)[1].unwrap().2,
+            Color::WHITE.multiply_alpha(0.5)
+        );
+        h.ui_mut().remove(id).unwrap();
+        h.frame();
+        assert!(h.ui().bars.is_empty());
+        assert_eq!(h.ui().next_frame(), None);
+    }
+
+    #[test]
+    fn reduced_motion_and_author_visibility_override_the_defaults() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut().set_reduced_motion(true);
+        h.frame();
+        assert_eq!(h.ui().next_frame(), None);
+        h.move_to((44.0, 35.0));
+        h.frame();
+        assert_eq!(h.ui().next_frame(), None);
+        assert_eq!(
+            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width(),
+            8.0
+        );
+        h.move_to((20.0, 35.0));
+        h.frame();
+        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
+        h.ui_mut().set_class(id, css::CUSTOM, true);
+        h.settle();
+        assert!(h.ui().scrollbar_shapes(id)[3].is_some());
     }
 
     fn bars(h: &Harness, id: NodeId) -> [Option<Bar>; 2] {
@@ -517,6 +718,26 @@ mod tests {
         assert_eq!(
             h.ui().scroll_offset(id),
             Some(Vec2::new(0.0, 150.0))
+        );
+    }
+
+    #[test]
+    fn pressing_the_track_activates_only_the_track_and_bar() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut().set_class(id, css::CUSTOM, true);
+        h.settle();
+        h.move_to((44.0, 75.0));
+        h.press();
+        h.frame();
+        let shapes = h.ui().scrollbar_shapes(id);
+        assert_eq!(shapes[1].unwrap().2.components[3], 1.0);
+        assert_eq!(shapes[3].unwrap().1.rect().width(), 3.0);
+        h.release();
+        h.frame();
+        assert_eq!(
+            h.ui().scrollbar_shapes(id)[1].unwrap().2.components[3],
+            0.5
         );
     }
 

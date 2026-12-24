@@ -112,69 +112,84 @@ fn retarget(
             continue;
         };
         let to = property.value(is.0, is.1);
-        // What it moves from, and what of a turned one stays.
-        let (from, turned) = match at {
-            Some(at) => {
-                let track = &tracks[at];
-                let Some(blend) = &track.blend else {
-                    continue;
-                };
-                if Some(&blend.to) == to.as_ref() {
-                    continue;
-                }
-                let progress = track.progress(now);
-                let turned = (Some(&blend.reverses_to)
-                    == to.as_ref())
+        tween(tracks, (node, what), now, at, timing, to, || {
+            showed()
+                .then(|| property.value(showing.0, showing.1))
+                .flatten()
+        });
+    }
+}
+
+/// Start or reverse a CSS transition, including a part painted by its owner.
+pub(super) fn tween(
+    tracks: &mut Vec<Track>,
+    (node, what): (NodeId, Moves),
+    now: Duration,
+    at: Option<usize>,
+    timing: &BoxTransition,
+    to: Option<AnimatedValue>,
+    from: impl FnOnce() -> Option<AnimatedValue>,
+) {
+    // What it moves from, and what of a turned one stays.
+    let (from, turned) = match at {
+        Some(at) => {
+            let track = &tracks[at];
+            let Some(blend) = &track.blend else {
+                return;
+            };
+            if Some(&blend.to) == to.as_ref() {
+                return;
+            }
+            let progress = track.progress(now);
+            let turned = (Some(&blend.reverses_to) == to.as_ref())
                 .then(|| {
                     let part =
                         progress * blend.part + 1.0 - blend.part;
                     (blend.to.clone(), part.abs().clamp(0.0, 1.0))
                 });
-                (Some(blend.at(progress)), turned)
-            }
-            None => (property.value(showing.0, showing.1), None),
-        };
-        let new = match (from, to) {
-            (Some(from), Some(to))
-                if from != to
-                    && timing.moves()
-                    && from.blend(&to, 0.5).is_some()
-                    && (at.is_some() || showed()) =>
-            {
-                let mut blend = Blend::new(from, to);
-                let (mut delay, mut seconds) =
-                    (timing.delay, timing.duration);
-                if let Some((reverses_to, part)) = turned {
-                    // Back over the part it ran, in that part of the
-                    // time.
-                    seconds *= part;
-                    if delay < 0.0 {
-                        delay *= part;
-                    }
-                    blend.reverses_to = reverses_to;
-                    blend.part = part;
-                }
-                Some(Track {
-                    node,
-                    what,
-                    segment: Segment::Tween {
-                        delay,
-                        seconds,
-                        easing: timing.easing,
-                    },
-                    start: Some(now),
-                    blend: Some(Box::new(blend)),
-                })
-            }
-            _ => None,
-        };
-        match (at, new) {
-            (Some(at), Some(new)) => tracks[at] = new,
-            (None, Some(new)) => tracks.push(new),
-            // Nothing is on the way there: it jumps.
-            (Some(at), None) => drop(tracks.swap_remove(at)),
-            (None, None) => {}
+            (Some(blend.at(progress)), turned)
         }
+        None => (from(), None),
+    };
+    let new = match (from, to) {
+        (Some(from), Some(to))
+            if from != to
+                && timing.moves()
+                && from.blend(&to, 0.5).is_some() =>
+        {
+            let mut blend = Blend::new(from, to);
+            let (mut delay, mut seconds) =
+                (timing.delay, timing.duration);
+            if let Some((reverses_to, part)) = turned {
+                // Back over the part it ran, in that part of the
+                // time.
+                seconds *= part;
+                if delay < 0.0 {
+                    delay *= part;
+                }
+                blend.reverses_to = reverses_to;
+                blend.part = part;
+            }
+            Some(Track {
+                node,
+                what,
+                segment: Segment::Tween {
+                    delay,
+                    seconds,
+                    easing: timing.easing,
+                },
+                start: Some(now),
+                blend: Some(Box::new(blend)),
+            })
+        }
+        _ => None,
+    };
+    match (at, new) {
+        (Some(at), Some(new)) => tracks[at] = new,
+        (None, Some(new)) => tracks.push(new),
+        // Nothing is on the way there: it jumps.
+        (Some(at), None) => drop(tracks.swap_remove(at)),
+        (None, None) => {}
     }
 }
 
@@ -436,6 +451,10 @@ impl Ui {
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &self.motions.running[i];
+            if matches!(track.what, Moves::Pseudo { .. }) {
+                i += 1;
+                continue;
+            }
             let node = track.node;
             if track.blend.is_some()
                 && (!self.contains(node)

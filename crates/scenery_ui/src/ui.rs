@@ -41,11 +41,15 @@ mod input;
 #[cfg(feature = "devtools")]
 pub(crate) mod inspect;
 mod motion;
+mod pseudo;
 #[cfg(feature = "hot-reload")]
 mod reload;
 mod restyle;
 mod scroll;
 mod scrollbar;
+mod user_agent {
+    crate::include_css!("user_agent.css");
+}
 #[cfg(feature = "text-input")]
 mod select;
 pub(crate) mod transition;
@@ -154,6 +158,7 @@ pub struct Ui {
     wheel_glides: bool,
     /// The containers whose content shows past its ends.
     edges: Vec<scroll::Edge>,
+    bars: scrollbar::Bars,
     /// Text fields, and what is selected.
     #[cfg(feature = "text-input")]
     typing: typing::Typing,
@@ -280,6 +285,7 @@ impl Ui {
             overscrolls: false,
             wheel_glides: true,
             edges: Vec::new(),
+            bars: scrollbar::Bars::default(),
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),
         }

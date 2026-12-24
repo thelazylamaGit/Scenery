@@ -55,8 +55,8 @@ pub use shadow::{BoxShadow, Shadow, Shadows};
 pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
 pub use sheet::{
-    ClassInfo, Compound, Contents, Media, Relation, Rule, State,
-    Viewing,
+    ClassInfo, Compound, Contents, Media, PartState, PseudoElement,
+    Relation, Rule, State, Viewing,
 };
 pub use tailwind::Tailwind;
 pub use transition::{

@@ -305,6 +305,11 @@ fn every_mistake_is_reported_where_it_is() {
 #[test]
 fn what_isnt_supported_says_so() {
     for (css, part) in [
+        (".a::missing {}", "unknown pseudo-element"),
+        (".a::scrollbar .child {}", "must end"),
+        (".a::scrollbar::scrollbar-thumb {}", "only one"),
+        (".a::scrollbar:focus {}", "unknown scrollbar state"),
+        (".a { thickness: 10px }", "isn't supported"),
         (".a:has(.b) {}", "didn't expect"),
         (".a:nth-child(2) {}", "didn't expect"),
         (".a:checked {}", "`:checked` isn't supported"),

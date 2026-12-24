@@ -87,6 +87,7 @@ impl Ui {
                 // as it was.
                 passes_on = passed.without(Uses::BOX);
             }
+
             if needs != Flags::NONE {
                 dirty.push((id, needs));
             }
@@ -194,6 +195,13 @@ impl Ui {
         }
         let old = self.styles[slot];
         let was = self.store.get(old);
+        if boxed.overflow_x.user_scrolls()
+            || boxed.overflow_y.user_scrolls()
+            || was.overflow_x.user_scrolls()
+            || was.overflow_y.user_scrolls()
+        {
+            self.bars.refresh(id);
+        }
         if *was != boxed {
             let lends = self.nodes.get(id.0).is_some_and(|node| {
                 node.flags().contains(Flags::BOX_INHERITED)

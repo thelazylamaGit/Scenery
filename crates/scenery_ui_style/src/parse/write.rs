@@ -210,6 +210,9 @@ impl ParsedRule {
             .chain([&self.selector.subject])
             .map(|part| {
                 part.classes.len()
+                    + part.pseudo.map_or(0, |(_, states)| {
+                        states.0.count_ones() as usize
+                    })
                     + part.state.bits().count_ones() as usize
             })
             .sum();
@@ -230,6 +233,7 @@ impl ParsedRule {
             .map(|(relation, part)| (relation, part.leak()))
             .collect();
         Rule {
+            pseudo: selector.subject.pseudo,
             subject: selector.subject.leak(),
             around: around.leak(),
             specificity,
@@ -240,7 +244,17 @@ impl ParsedRule {
 
     /// Writes it as rule `index`, whose declarations are already.
     fn write(&self, index: usize, out: &mut String) {
-        out.push_str("Rule { subject: ");
+        out.push_str("Rule { pseudo: ");
+        if let Some((part, state)) = self.selector.subject.pseudo {
+            put!(
+                out,
+                "Some((PseudoElement::{part:?}, PartState({})))",
+                state.0
+            );
+        } else {
+            out.push_str("None");
+        }
+        out.push_str(", subject: ");
         self.selector.subject.write(out);
         out.push_str(", around: &[");
         for (relation, part) in &self.selector.around {

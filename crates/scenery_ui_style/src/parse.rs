@@ -12,9 +12,11 @@ use cssparser::{
     StyleSheetParser, ToCss, Token,
 };
 
-use crate::Length;
 use crate::property::Declaration;
-use crate::sheet::{Media, Relation, State};
+use crate::sheet::{
+    Media, PartState, PseudoElement, Relation, State,
+};
+use crate::{Extent, Length, Value};
 
 mod declaration;
 #[cfg(test)]
@@ -123,6 +125,7 @@ struct Selector {
 
 #[derive(Debug, Default)]
 struct ParsedCompound {
+    pseudo: Option<(PseudoElement, PartState)>,
     classes: Vec<u16>,
     state: State,
 }
@@ -225,6 +228,12 @@ impl Reader {
                 Err(_) => Relation::Inside,
             };
             input.skip_whitespace();
+            if subject.pseudo.is_some() {
+                return Err(fail(
+                    input,
+                    "a pseudo-element must end the selector",
+                ));
+            }
             if subject.classes.is_empty() {
                 return Err(fail(
                     input,
@@ -250,7 +259,9 @@ impl Reader {
             let at = input.current_source_location();
             let token = input.next_including_whitespace().cloned();
             match token {
-                Ok(Token::Delim('.')) => {
+                Ok(Token::Delim('.'))
+                    if compound.pseudo.is_none() =>
+                {
                     let name = next_name(input)?;
                     let class = self.sheet.class(&name);
                     if !compound.classes.contains(&class) {
@@ -258,7 +269,36 @@ impl Reader {
                     }
                 }
                 Ok(Token::Colon) => {
+                    if input
+                        .try_parse(|p| {
+                            match p.next_including_whitespace() {
+                                Ok(Token::Colon) => Ok(()),
+                                _ => Err(()),
+                            }
+                        })
+                        .is_ok()
+                    {
+                        if compound.pseudo.is_some() {
+                            return Err(fail(
+                                input,
+                                "a selector can name only one pseudo-element",
+                            ));
+                        }
+                        let part = pseudo_element(input)?;
+                        compound.pseudo =
+                            Some((part, PartState::default()));
+                        continue;
+                    }
                     let name = next_name(input)?;
+                    if let Some((_, states)) = &mut compound.pseudo {
+                        states.0 |=
+                            part_state(&name).ok_or_else(|| {
+                                at.new_custom_error(format!(
+                                    "unknown scrollbar state :{name}"
+                                ))
+                            })?;
+                        continue;
+                    }
                     compound.state |=
                         pseudo_class(&name).ok_or_else(|| {
                             at.new_custom_error(format!(
@@ -304,6 +344,34 @@ fn next_name<'i>(
     }
 }
 
+fn pseudo_element<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<PseudoElement, Failure<'i>> {
+    let name = next_name(input)?;
+    Ok(match name.to_ascii_lowercase().as_str() {
+        "scrollbar" => PseudoElement::Scrollbar,
+        "scrollbar-thumb" => PseudoElement::ScrollbarThumb,
+        "scrollbar-track" => PseudoElement::ScrollbarTrack,
+        _ => {
+            return Err(fail(
+                input,
+                format!("unknown pseudo-element ::{name}"),
+            ));
+        }
+    })
+}
+
+fn part_state(name: &str) -> Option<u8> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "hover" => PartState::HOVER,
+        "active" => PartState::ACTIVE,
+        "scrolling" => PartState::SCROLLING,
+        "horizontal" => PartState::HORIZONTAL,
+        "vertical" => PartState::VERTICAL,
+        _ => return None,
+    })
+}
+
 fn pseudo_class(name: &str) -> Option<State> {
     Some(match name.to_ascii_lowercase().as_str() {
         "hover" => State::HOVER,
@@ -336,6 +404,12 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         input: &mut Parser<'i, 't>,
     ) -> Result<(), Failure<'i>> {
         let mut body = Body {
+            thumb: selectors.iter().all(|s| {
+                matches!(
+                    s.subject.pseudo,
+                    Some((PseudoElement::ScrollbarThumb, _))
+                )
+            }),
             declarations: Vec::new(),
         };
         for item in RuleBodyParser::new(input, &mut body) {
@@ -480,6 +554,7 @@ fn parse_reduced_motion<'i>(
 
 /// What is between a rule's braces.
 struct Body {
+    thumb: bool,
     declarations: Vec<Declaration>,
 }
 
@@ -493,12 +568,31 @@ impl<'i> DeclarationParser<'i> for Body {
         input: &mut Parser<'i, 't>,
         start: &ParserState,
     ) -> Result<(), Failure<'i>> {
-        if !declaration::is_supported(&name) {
-            return Err(start.source_location().new_custom_error(
-                format!("the property `{name}` isn't supported"),
+        if self.thumb && name.eq_ignore_ascii_case("thickness") {
+            // Reuse width's interpolation without accepting percentages
+            // or auto. A painted part has no containing layout box.
+            let length = signed::<Value<Length>>(&name, input)?;
+            self.declarations.push(Declaration::Width(
+                match length {
+                    Value::Is(px) => Value::Is(Extent::Length(px)),
+                    Value::Var(var, fallback) => {
+                        Value::Var(var, fallback.map(Extent::Length))
+                    }
+                    Value::Keyword(keyword) => {
+                        Value::Keyword(keyword)
+                    }
+                },
             ));
+        } else {
+            if !declaration::is_supported(&name) {
+                return Err(start
+                    .source_location()
+                    .new_custom_error(format!(
+                        "the property `{name}` isn't supported"
+                    )));
+            }
+            declaration::parse(&name, input, &mut self.declarations)?;
         }
-        declaration::parse(&name, input, &mut self.declarations)?;
         input.skip_whitespace();
         let at = input.current_source_location();
         if input.try_parse(cssparser::parse_important).is_ok() {

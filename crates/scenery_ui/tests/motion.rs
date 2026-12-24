@@ -80,7 +80,16 @@ fn motions_slow_down_and_hold_where_they_are() {
 fn a_running_motion_says_what_it_moves_and_where_it_is() {
     let mut h = Harness::new();
     let list = list(&mut h);
-    assert_eq!(h.ui().motions().count(), 0);
+    let initial =
+        h.ui().motions().next().expect("the initial scrollbar fade");
+    assert!(matches!(
+        initial.moves,
+        Moves::Pseudo {
+            property: Property::Opacity,
+            ..
+        }
+    ));
+    assert_eq!(initial.node, list);
     h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
     let of = |h: &Harness| h.ui().motion(list, Moves::ScrollY);
 

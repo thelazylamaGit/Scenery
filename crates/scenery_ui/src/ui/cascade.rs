@@ -8,7 +8,8 @@
 use std::mem;
 
 use scenery_ui_style::{
-    Compound, Media, Properties, Relation, Rule, State, Viewing,
+    Compound, Media, PartState, Properties, PseudoElement, Relation,
+    Rule, State, Viewing,
 };
 
 use super::{NodeId, Ui, WindowId};
@@ -198,7 +199,18 @@ impl Ui {
         state: State,
         matched: &mut Vec<Matched>,
     ) {
+        self.match_target(id, (state, None), matched);
+    }
+
+    /// Match the owner as usual, keeping its parts in separate cascades.
+    pub(super) fn match_target(
+        &self,
+        id: NodeId,
+        target: (State, Option<(PseudoElement, PartState)>),
+        matched: &mut Vec<Matched>,
+    ) {
         matched.clear();
+        let state = target.0;
         let classes = self.classes_at(id.slot());
         let sheets: &[&Stylesheet] = if state.contains(State::ROOT) {
             &self.sheets
@@ -210,7 +222,9 @@ impl Ui {
         }
         for (order, sheet) in sheets.iter().enumerate() {
             let rules = sheet.root().rules;
-            self.match_filed(id, state, sheet, rules, order, matched);
+            self.match_filed(
+                id, target, sheet, rules, order, matched,
+            );
         }
         for class in classes {
             let rules = class.info().rules;
@@ -231,7 +245,9 @@ impl Ui {
                     first.map(|at| sheets.len() + at)
                 });
             let order = order.unwrap_or_default();
-            self.match_filed(id, state, sheet, rules, order, matched);
+            self.match_filed(
+                id, target, sheet, rules, order, matched,
+            );
         }
         matched.sort_unstable_by_key(|&(place, _)| place);
     }
@@ -240,7 +256,7 @@ impl Ui {
     fn match_filed(
         &self,
         id: NodeId,
-        state: State,
+        target: (State, Option<(PseudoElement, PartState)>),
         sheet: &'static Stylesheet,
         rules: &[u16],
         order: usize,
@@ -248,7 +264,15 @@ impl Ui {
     ) {
         for &index in rules {
             let rule = &sheet.rules()[usize::from(index)];
-            if self.is(id, state, sheet, &rule.subject)
+            let applies = match (rule.pseudo, target.1) {
+                (None, None) => true,
+                (Some((part, needs)), Some((wanted, actual))) => {
+                    part == wanted && needs.matches(actual)
+                }
+                _ => false,
+            };
+            if applies
+                && self.is(id, target.0, sheet, &rule.subject)
                 && rule.media.matches(self.viewing(id, rule))
                 && self.is_in(id, sheet, rule.around)
             {
@@ -305,7 +329,7 @@ impl Ui {
 
     /// How the window `id` is in is seen, if `rule` asks about it.
     #[inline]
-    fn viewing(&self, id: NodeId, rule: &Rule) -> Viewing {
+    pub(super) fn viewing(&self, id: NodeId, rule: &Rule) -> Viewing {
         let width = if rule.media == Media::ALL {
             0.0
         } else {
@@ -411,6 +435,7 @@ impl Ui {
         if before == reduced {
             return;
         }
+        self.bars.refresh_all();
         // The `:root` rules.
         if self.sheets.iter().any(|sheet| sheet.root().media) {
             for root in self.roots() {

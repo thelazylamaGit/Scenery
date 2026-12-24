@@ -161,6 +161,10 @@ impl Ui {
         if self.is_dirty() {
             self.run_passes(&mut work);
         }
+        if !self.bars.is_empty() || self.bars.pending() {
+            self.update_bars(&mut work.matched);
+            self.sample_parts(self.clock.motion());
+        }
         self.skips_transitions = false;
         self.finish_removed();
         if self.access_changes.wanted {
@@ -195,7 +199,11 @@ impl Ui {
         if self.has_work() {
             return Some(self.clock.now());
         }
-        let moves = self.next_motion();
+        let moves = self
+            .next_motion()
+            .into_iter()
+            .chain(self.next_bar_change())
+            .min();
         #[cfg(feature = "text-input")]
         let moves = moves.into_iter().chain(self.next_typing()).min();
         moves
@@ -212,6 +220,7 @@ impl Ui {
             return true;
         }
         self.is_dirty()
+            || self.bars.pending()
             || self.fonts.revision() != self.font_revision
             || self.windows.iter().any(|w| !w.pending.is_empty())
             || self.access_waiting()
@@ -364,6 +373,7 @@ impl Ui {
                 self.access_changes.marked.push(id);
             }
             // Its thumbs show how much of its content is in view.
+            self.bars.refresh(id);
             self.damage_scrollbars(id);
             if self.places[id.slot()].scrolls
                 && self.places[id.slot()].composed != self.pass
@@ -671,6 +681,9 @@ impl Ui {
             .extend(self.nodes.removed().map(|(key, _)| NodeId(key)));
         for id in &removed {
             let slot = id.slot();
+            if !self.bars.is_empty() {
+                self.bars.remove(*id);
+            }
             self.handlers[slot] = None;
             let place = &self.places[slot];
             if place.draws && place.composed != 0 {

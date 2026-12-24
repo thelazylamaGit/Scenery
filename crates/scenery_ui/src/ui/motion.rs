@@ -68,6 +68,15 @@ pub enum Moves {
     StretchY,
     /// A property of its style.
     Property(Property),
+    /// A property of a separately painted part of this node.
+    Pseudo {
+        /// Which part of the node.
+        part: scenery_ui_style::PseudoElement,
+        /// Which instance of the part (0 across, 1 down for scrollbars).
+        instance: u8,
+        /// The property in the part's style.
+        property: Property,
+    },
 }
 
 /// How a motion moves what it does.
@@ -547,7 +556,7 @@ impl Ui {
             Moves::StretchX => (true, false),
             Moves::StretchY => (false, false),
             // In what the node shows, by `show`.
-            Moves::Property(_) => return,
+            Moves::Property(_) | Moves::Pseudo { .. } => return,
         };
         let mut to = if scroll {
             self.scroll_offset(node).unwrap_or_default()

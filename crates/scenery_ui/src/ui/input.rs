@@ -50,6 +50,7 @@ pub(super) struct Pointer {
     /// The deepest node it hovers: [`HOVER`](Flags::HOVER) is set on it
     /// and its ancestors.
     hover: Option<NodeId>,
+    pub(super) over_bar: Option<(NodeId, Axis, bool)>,
     /// The node its primary button went down on:
     /// [`ACTIVE`](Flags::ACTIVE) is set on it and its ancestors.
     pressed: Option<NodeId>,
@@ -60,14 +61,14 @@ pub(super) struct Pointer {
     implicit: bool,
 }
 
-/// A scrollbar's thumb being dragged.
+/// A press on a scrollbar, kept until release or cancellation.
 #[derive(Clone, Copy)]
-pub(super) struct BarDrag {
+pub(super) struct BarPress {
     key: PointerKey,
     container: NodeId,
     axis: Axis,
-    /// How far along the thumb it was grabbed.
-    grab: f64,
+    /// Distance along the thumb, or None for a track press.
+    grab: Option<f64>,
 }
 
 /// What is being dragged over a node.
@@ -87,8 +88,8 @@ pub(super) struct InputState {
     /// The focused node Space is held on, to be clicked on release.
     pub(super) armed: Option<NodeId>,
     dragged: Option<Dragged>,
-    /// The scrollbar thumb a pointer drags, if one does.
-    bar: Option<BarDrag>,
+    /// The scrollbar part being pressed, if any.
+    bar: Option<BarPress>,
     /// The touchpad's gesture, if one is under way.
     pub(super) gesture: Gesture,
     /// An event's path, target first; kept for its allocation.
@@ -596,6 +597,7 @@ impl Ui {
                 under: None,
                 tested: 0,
                 hover: None,
+                over_bar: None,
                 pressed: None,
                 captured: None,
                 implicit: false,
@@ -723,7 +725,8 @@ impl Ui {
                     && drag.key == key
                 {
                     self.input.bar = None;
-                    self.damage_scrollbars(drag.container);
+                    self.bars.refresh(drag.container);
+                    self.hover_again(key);
                     if last
                         && let Some(pointer) = self.pointer_mut(key)
                     {
@@ -745,16 +748,14 @@ impl Ui {
         let point = self.pointer(key)?.point;
         let under = self.under(key);
         let (id, bar, part) = self.bar_at(under, point)?;
-        if let Some(grab) = self.press_bar(id, &bar, part) {
-            self.input.bar = Some(BarDrag {
-                key,
-                container: id,
-                axis: bar.axis,
-                grab,
-            });
-            // Drawn thicker while dragged.
-            self.damage_scrollbars(id);
-        }
+        let grab = self.press_bar(id, &bar, part);
+        self.input.bar = Some(BarPress {
+            key,
+            container: id,
+            axis: bar.axis,
+            grab,
+        });
+        self.bars.refresh(id);
         if let Some(pointer) = self.pointer_mut(key) {
             pointer.down = true;
         }
@@ -766,6 +767,9 @@ impl Ui {
     fn drag_bar(&mut self, key: PointerKey) -> bool {
         let Some(drag) = self.input.bar.filter(|d| d.key == key)
         else {
+            return false;
+        };
+        let Some(grab) = drag.grab else {
             return false;
         };
         let Some(point) = self.pointer(key).map(|p| p.point) else {
@@ -780,7 +784,7 @@ impl Ui {
         };
         let space = self.places[id.slot()].space;
         let inside = point - self.spaces.to_window(space);
-        let along = bar.offset_at(bar.start_for(inside, drag.grab));
+        let along = bar.offset_at(bar.start_for(inside, grab));
         let mut to = self.scroll_offset(id).unwrap_or_default();
         match drag.axis {
             Axis::Across => to.x = along,
@@ -790,15 +794,22 @@ impl Ui {
         true
     }
 
-    /// Whether `id`'s bar along `axis` is being dragged.
-    pub(super) fn dragging_bar(
+    /// The part held by the pointer on this axis.
+    pub(super) fn pressed_part(
         &self,
         id: NodeId,
         axis: Axis,
-    ) -> bool {
-        self.input
+    ) -> Option<scenery_ui_style::PseudoElement> {
+        use scenery_ui_style::PseudoElement;
+        let press = self
+            .input
             .bar
-            .is_some_and(|d| d.container == id && d.axis == axis)
+            .filter(|p| p.container == id && p.axis == axis)?;
+        Some(if press.grab.is_some() {
+            PseudoElement::ScrollbarThumb
+        } else {
+            PseudoElement::ScrollbarTrack
+        })
     }
 
     /// Sends a scroll, `event` and its `scroll`, to what is under the
@@ -933,6 +944,10 @@ impl Ui {
     /// Takes the pointer from what has it or is pressed by it, telling it
     /// with a [`Cancel`](PointerEvent::Cancel).
     pub(super) fn cancel_pointer(&mut self, key: PointerKey) {
+        if let Some(press) = self.input.bar.take_if(|p| p.key == key)
+        {
+            self.bars.refresh(press.container);
+        }
         let Some(pointer) = self.pointer_mut(key) else {
             return;
         };
@@ -1004,6 +1019,32 @@ impl Ui {
     /// Makes `over` the deepest node pointer `key` hovers, and tells each
     /// node it left and entered.
     fn set_hover(&mut self, key: PointerKey, over: Option<NodeId>) {
+        let Some(pointer) = self.pointer(key) else {
+            return;
+        };
+        let previous = pointer.over_bar;
+        if !self.bars.is_empty() || previous.is_some() {
+            let next = self.bar_at(over, pointer.point).map(
+                |(id, bar, part)| {
+                    (
+                        id,
+                        bar.axis,
+                        matches!(
+                            part,
+                            super::scrollbar::Part::Thumb(_)
+                        ),
+                    )
+                },
+            );
+            if previous != next {
+                for (id, _, _) in previous.into_iter().chain(next) {
+                    self.bars.refresh(id);
+                }
+                self.pointer_mut(key)
+                    .expect("the pointer is still present")
+                    .over_bar = next;
+            }
+        }
         let Some(pointer) = self.pointer_mut(key) else {
             return;
         };

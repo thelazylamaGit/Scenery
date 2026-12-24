@@ -1415,6 +1415,8 @@ is measured (below) before the next.
       messages; which nodes a frame restyled, laid out or recorded
       again; and frames drawn to pixels by `vello_cpu` at chosen times,
       so a test or an agent can check motion without a window.
+  - [x] **Painted pseudo-elements** after 7a. Overlay scrollbars use
+    [the shared CSS and motion machinery](#painted-pseudo-elements).
   - [ ] 7b. **Appearing and leaving in CSS** (300–500): `@starting-style`,
     `allow-discrete` for `display`, and `overlay`. Before the top layer,
     as a closing animation decides when a popover leaves it.
@@ -1666,15 +1668,84 @@ that scrolls 0.08% more, as only a node that can scroll calls the bars'
 painter, kept apart from the rest (drawn inline, building their shapes
 for every node cost painting 4–8%). Styles reaching many nodes take
 1.2–1.7% more and building 0.4%, as the inherited text style carries the
-bars' colours; hit testing is unchanged. Left:
+bars' colours; hit testing is unchanged.
 
-- *Paging while the track is held*, and the bar widening on hover and
-  fading when idle, need timers and animation: transitions (step 7). The
-  paint settings (`Look`) have the opacity they will animate.
-- *Where bars go* is one function (`Ui::scrollbars`); a bar that takes
-  room would change it and keep a gutter in layout, as zgui's do.
-- *Pseudo-elements* (`::scrollbar-thumb` and the rest) fill `Look` from
-  rules rather than properties.
+**Remaining work**
+
+- A press on the track still pages once. Repetition can use frame deadlines.
+- Inline bars would need layout to account for their space. The overlay
+  stays inside the padding edge. No space is reserved when a bar fades.
+
+#### Painted pseudo-elements
+
+The first consumers are `::scrollbar`, `::scrollbar-thumb` and
+`::scrollbar-track`. See [the CSS example](../crates/scenery_ui/README.md#styling-overlay-scrollbars).
+They are parts of a scroll container. They add no children, layout
+boxes, tab stops, recordings or textures. A pseudo-element selects a
+style target. Its owner determines what draws, where it draws and how
+the pointer reaches it.
+
+**Selectors and defaults.** `scenery_ui_style` parses a terminal
+pseudo-element separately from the classes and states of its owner.
+A class or `:root` still identifies the owner. The same rule data drives
+compiled sheets and hot reload. The rule stays indexed under the owner's
+class, including its ancestor and media dependencies. During matching
+the node and each part accept only their own rules. States on the part
+contribute to specificity just like states on the owner. The part name
+is the same for all competing rules. Variables, font-relative lengths
+and `currentcolor` resolve in the owner's inherited context. Parts are
+peers, so a variable shared by several parts goes on the owner.
+
+[The user-agent sheet](../crates/scenery_ui/src/user_agent.css) holds
+framework rules. It is compiled by the same CSS macro as application
+sheets. The painter supplies private classes for the overlay and the
+thin preset. The defaults are applied in that order before the sorted
+application rules, so even a plain application rule can override a
+stateful default. CSS property initial values remain in
+`scenery_ui_style`. The grab area and the fallback colours for
+`scrollbar-color: auto` stay with the painter. A new part can supply
+its own default classes without adding them to the application tree.
+
+**Motion.** A target in `ui/pseudo.rs` identifies the owner by its
+generational ID, the part by name and the instance by a small index
+(0 across, 1 down). Its transitions share the node transition code for
+easing, delays, interruption and reversal. `Moves::Pseudo` exposes the
+part, instance and property to devtools. Thumb thickness uses the width
+interpolator on both axes. Only its painted width changes. The hit
+strip and the mapping between a drag and a scroll offset stay fixed.
+Position, length and compression past an edge follow the existing
+scroll geometry directly.
+
+Part state settles after layout and pointer reconciliation. A press
+activates the bar and the part pressed. Content movement keeps that
+axis in `:scrolling` through a 100 ms pause between input samples.
+The stylesheet adds the idle delay after that state ends. When a bar
+first appears, a delayed fade to zero starts at full opacity. Later
+reveals and fades start from what is showing. The shared clock schedules
+the next deadline, so a delay alone needs no intervening frames.
+The reduced-motion query changes the built-in transitions. Application
+rules that replace them can supply their own reduced-motion styles.
+
+**Storage and damage.** Only axes with a bar retain an entry in
+`ui/scrollbar/animation.rs`. On 64-bit Windows its target and displayed
+paint values together take 288 bytes, excluding the map key and table
+overhead. A full box style alone would take 504 bytes. The node arena
+has no new column. A pointer remembers the bar part it hovers.
+Only moving axes carry activity deadlines. Idle frames need no walk
+of all scroll containers. Style changes, input and changes in overflow
+queue owners. A tween writes only the animated field and damages the
+bar strips. The painter emits rounded rectangles over the content,
+inside the existing clip. A fade does not invalidate content layout
+or recordings. The CPU test compares partial redraws against a fresh
+render over 160 frames, including interrupted transitions.
+
+**Extending this.** A slider thumb or a dialog's `::backdrop` can use
+the same selector, cascade, target and transition code. Add a part
+name, define the states and fields it uses, supply its geometry and
+route sampled values to the owner's damage handling. Highlights such
+as `::selection` would also need ranges from the text engine.
+Generated content that participates in layout would need boxes.
+Tooltips and popovers remain ordinary nodes in the [top layer](#the-top-layer).
 
 **Part 3, planned (2026-12-22)**, on the
 [animation foundation](#the-foundation-agreed-2026-12-22), each committed
@@ -1833,13 +1904,9 @@ and measured on its own:
   scrolls, the thumb slimmer than where it can be grabbed, the track
   clear. Drawn and hit from one struct of paint settings, which later
   styling fills. `scrollbar-width: auto | thin | none` (`none` scrolls
-  with no bar) and `scrollbar-color` first; `::scrollbar`,
-  `::scrollbar-thumb`, `::scrollbar-track` and `::scrollbar-corner`
-  pseudo-elements later. The bar's width on hover and its fading when
-  idle wait for transitions (step 7), which draw them: the paint
-  settings keep a hover width and an opacity from the start. Where the
-  bar is placed is an enum with `Overlay` alone, so a bar that takes room
-  (`Inline`) can come.
+  with no bar) and `scrollbar-color` are the container settings.
+  [Painted pseudo-elements](#painted-pseudo-elements) style the parts
+  and animate their appearance. Inline placement remains future work.
 - *Momentum and smooth scrolling*: tracks in the
   [animation store](#the-foundation-agreed-2026-12-22), which keep frames
   coming while they move as transitions (step 7) will, so there is one

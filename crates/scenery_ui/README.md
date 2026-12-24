@@ -97,6 +97,61 @@ Step 7a, transitions:
   (`Ui::motions`) and what a frame did (`Ui::frame_cost`), and slows or
   pauses the UI's motion (`Ui::set_motion_rate`).
 
+### Styling overlay scrollbars
+
+A scrollable box shows a bar when there is content to scroll. It fades
+after a pause, reappears when the content moves or the pointer enters
+its strip, and widens when the pointer hovers over or drags the thumb.
+The [built-in stylesheet](src/user_agent.css) sets the timings, thickness
+and corners. It turns off these transitions for reduced motion.
+
+For a small change, set `scrollbar-width: thin` or
+`scrollbar-color: #888 transparent` on the container. For more control,
+style its parts. This example keeps the bar visible and animates the
+thumb without changing what the pointer can grab.
+
+```css
+.list {
+    overflow-y: auto;
+    --handle: #8090aa;
+}
+
+.list::scrollbar { opacity: 1; }
+
+.list::scrollbar-thumb {
+    background: var(--handle);
+    thickness: 5px;
+    transition: thickness 150ms ease-out, background 120ms ease;
+}
+
+.list::scrollbar-thumb:hover {
+    thickness: 8px;
+    background: #a8b8cc;
+}
+
+.list::scrollbar-thumb:active { background: #52bfac; }
+.list::scrollbar-track:vertical { background: #80808018; }
+
+@media (prefers-reduced-motion: reduce) {
+    .list::scrollbar-thumb { transition: none; }
+}
+```
+
+The three pseudo-elements are Scenery extensions. All accept `opacity`
+and transitions. The track and thumb also paint `background` and
+`border-radius`. The thumb's `thickness` is a length across either axis,
+limited to its strip (12 px for `auto`, 8 px for `thin`). `none` hides
+both bars. A part's background overrides the inherited scrollbar colour.
+Changing a part's opacity leaves the container content alone.
+
+Use `:horizontal`, `:vertical`, `:hover`, `:active` or `:scrolling` after
+the part name. For example, `.list:hover::scrollbar` follows the whole
+list, while `.list::scrollbar:hover` follows just the strip. The bar
+and the pressed part match `:active` until release. Scrolling includes
+momentum and the spring back from an edge. See the
+[design notes](../../docs/scenery-ui.md#painted-pseudo-elements) for
+timing, storage and rendering.
+
 This crate opens no window:
 [`scenery_ui_winit`](../scenery_ui_winit/README.md) does, and its `todo`
 example is a small application. Next: nodes

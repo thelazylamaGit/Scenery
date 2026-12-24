@@ -281,10 +281,47 @@ pub struct ClassInfo {
     pub inside_states: State,
 }
 
+/// A styleable part of an originating node.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PseudoElement {
+    /// The overlay and its interaction strip.
+    Scrollbar,
+    /// The draggable part.
+    ScrollbarThumb,
+    /// The surface behind the thumb.
+    ScrollbarTrack,
+}
+
+/// States of a pseudo-element, independent of its owner's states.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PartState(pub u8);
+
+impl PartState {
+    /// The pointer is over the part.
+    pub const HOVER: u8 = 1;
+    /// The thumb is being dragged.
+    pub const ACTIVE: u8 = 2;
+    /// The content is moving.
+    pub const SCROLLING: u8 = 4;
+    /// The bar runs across the view.
+    pub const HORIZONTAL: u8 = 8;
+    /// The bar runs down the view.
+    pub const VERTICAL: u8 = 16;
+
+    /// Whether all the selector's conditions hold.
+    pub fn matches(self, actual: Self) -> bool {
+        actual.0 & self.0 == self.0
+    }
+}
+
 /// One selector and what it sets.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct Rule {
+    /// Which part of the subject the declarations style, if any.
+    pub pseudo: Option<(PseudoElement, PartState)>,
     /// The selector's last part: what the node itself must be.
     pub subject: Compound,
     /// What the nodes it is in must be, the nearest first.

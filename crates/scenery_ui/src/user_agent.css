@@ -1,0 +1,40 @@
+/* Framework defaults, before application rules. The internal classes
+   select the overlay and its scrollbar-width preset. */
+.overlay::scrollbar {
+    opacity: 0;
+    transition: opacity 250ms ease 800ms;
+}
+
+.overlay::scrollbar:hover,
+.overlay::scrollbar:active,
+.overlay::scrollbar:scrolling {
+    opacity: 1;
+    transition: opacity 100ms ease-out;
+}
+
+.overlay::scrollbar-thumb {
+    thickness: 6px;
+    border-radius: 999px;
+    transition: thickness 150ms ease-out, background 150ms ease;
+}
+
+.overlay::scrollbar-thumb:hover,
+.overlay::scrollbar-thumb:active {
+    thickness: 8px;
+}
+
+.thin::scrollbar-thumb {
+    thickness: 4px;
+}
+
+.thin::scrollbar-thumb:hover,
+.thin::scrollbar-thumb:active {
+    thickness: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .overlay::scrollbar,
+    .overlay::scrollbar-thumb {
+        transition: none;
+    }
+}

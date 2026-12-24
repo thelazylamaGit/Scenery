@@ -30,6 +30,11 @@
 ///   `:disabled`, `:first-child`, `:last-child`, what is around a node
 ///   (`.row:hover .delete`, `.bar > .button`), and `:root` for the
 ///   sheets [added](crate::Ui::add_stylesheet) to a `Ui`.
+/// - **Scrollbar parts** on a class or root: `::scrollbar` (opacity),
+///   `::scrollbar-thumb` (thickness, background, border radius and
+///   opacity) and `::scrollbar-track` (background, border radius and
+///   opacity). Parts have their own transitions and take `:hover`,
+///   `:active`, `:scrolling`, `:vertical` and `:horizontal`.
 /// - **`@media`** with `min-width` and `max-width`, of the window, and
 ///   `prefers-reduced-motion`, which the host
 ///   [tells](crate::Ui::set_reduced_motion).

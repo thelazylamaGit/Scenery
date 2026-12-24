@@ -263,6 +263,7 @@ impl Ui {
             return;
         };
         if self.spaces.scrolled(space) != to {
+            self.bars.moved(id, to - self.spaces.scrolled(space));
             self.spaces.scroll(space, to);
             self.mark(id, Flags::SCROLL);
         }
@@ -272,6 +273,8 @@ impl Ui {
     /// what moves it.
     pub(super) fn set_stretch(&mut self, id: NodeId, stretch: Vec2) {
         let at = self.edges.iter().position(|edge| edge.node == id);
+        let previous =
+            at.map_or(Vec2::ZERO, |i| self.edges[i].stretch);
         match at {
             Some(i) if stretch == Vec2::ZERO => {
                 self.edges.swap_remove(i);
@@ -281,6 +284,7 @@ impl Ui {
             None if stretch == Vec2::ZERO => return,
             None => self.edges.push(Edge { node: id, stretch }),
         }
+        self.bars.moved(id, stretch - previous);
         if self.scroll_space(id, true).is_some() {
             self.mark(id, Flags::SCROLL);
         }
@@ -1435,7 +1439,18 @@ pub(super) mod tests {
         assert_eq!(h.rect(rows[0]).y0, 29.0, "at a new scale too");
     }
 
-    /// Ten 20 px rows in a 50 px box at (10, 30), scrolled by people.
+    // A scrollbar may still be waiting to fade after scrolling stops.
+    fn assert_scroll_stopped(h: &Harness) {
+        assert!(
+            h.ui().motions.running.iter().all(|track| matches!(
+                track.what,
+                Moves::Pseudo { .. }
+            )),
+            "scrolling must have stopped"
+        );
+    }
+
+    /// Ten 20 px rows in a 40 by 50 px box at (10, 30), scrolled by people.
     fn scrolling_list(h: &mut Harness) -> (NodeId, Vec<NodeId>) {
         let (list, rows) = list(h);
         h.ui_mut().set_style(list, |s| s.overflow(Overflow::Auto));
@@ -1541,7 +1556,7 @@ pub(super) mod tests {
         assert!(offset(&h, list).y > early);
         h.wait(super::super::motion::GLIDE);
         assert!((offset(&h, list).y - 2.0 * by).abs() < 1e-9);
-        assert_eq!(h.ui().next_frame(), None, "it has stopped");
+        assert_scroll_stopped(&h);
     }
 
     #[test]
@@ -1554,7 +1569,7 @@ pub(super) mod tests {
         h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
         h.frame();
         assert!((offset(&h, list).y - by).abs() < 1e-9);
-        assert_eq!(h.ui().next_frame(), None, "nothing moves on");
+        assert_scroll_stopped(&h);
         // Caught mid-glide, it goes on from what shows.
         h.ui_mut().set_wheel_glides(true);
         h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
@@ -1565,7 +1580,7 @@ pub(super) mod tests {
         h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
         h.frame();
         assert!((offset(&h, list).y - (shown + by)).abs() < 1e-9);
-        assert_eq!(h.ui().next_frame(), None);
+        assert_scroll_stopped(&h);
     }
 
     #[test]
@@ -1583,7 +1598,7 @@ pub(super) mod tests {
         h.frame();
         assert!((offset(&h, list).y - (shown + 5.0)).abs() < 1e-9);
         // The fingers took over: nothing glides on.
-        assert_eq!(h.ui().next_frame(), None);
+        assert_scroll_stopped(&h);
     }
 
     #[test]
@@ -1695,7 +1710,7 @@ pub(super) mod tests {
         h.scroll_in(pixels(5.0), ScrollPhase::Moved);
         h.wait(Duration::from_millis(300));
         h.scroll_in(pixels(0.0), ScrollPhase::Ended);
-        assert_eq!(h.ui().next_frame(), None);
+        assert_scroll_stopped(&h);
         assert_eq!(offset(&h, list).y, 5.0);
     }
 
@@ -1706,7 +1721,7 @@ pub(super) mod tests {
         h.ui_mut().set_coasting(false);
         h.move_to((20.0, 40.0));
         swipe(&mut h, 2.0, 3);
-        assert_eq!(h.ui().next_frame(), None);
+        assert_scroll_stopped(&h);
         // Its momentum is followed as it comes.
         let pixels =
             ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -4.0));
@@ -2091,7 +2106,7 @@ pub(super) mod tests {
         drag(&mut h, 10.0, ScrollPhase::Momentum);
         drag(&mut h, 0.0, ScrollPhase::Ended);
         assert_eq!(offset(&h, page).y, 0.0);
-        assert_eq!(h.ui().next_frame(), None);
+        assert_scroll_stopped(&h);
 
         // Where it overscrolls, the edge is thrown past and comes back.
         h.ui_mut().set_overscroll(true);
@@ -2223,7 +2238,7 @@ pub(super) mod tests {
         h.wait(Duration::from_secs(1));
         h.frame();
         assert_eq!(offset(&h, list).y, held, "held, it doesn't move");
-        assert!(h.ui().next_frame().is_none(), "nor asks for frames");
+        assert_scroll_stopped(&h);
         drag(&mut h, 0.0, ScrollPhase::Ended);
         h.settle();
         assert_eq!(offset(&h, list).y, 0.0);
