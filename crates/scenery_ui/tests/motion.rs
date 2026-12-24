@@ -237,6 +237,7 @@ mod css {
         .moves {
             transition: all 60ms ease-out;
         }
+        .moves-all { transition: all 60ms linear; }
         .moves-ink { transition: color 90ms, border-color 40ms 20ms; }
         .bordered { border: 1px solid; padding: 0.2em; }
         .follows { width: 2em; height: 10px; background: currentcolor; }
@@ -478,6 +479,37 @@ fn what_is_in_a_node_follows_what_it_shows() {
 }
 
 #[test]
+fn what_moves_itself_follows_what_it_is_in_to_the_end() {
+    let slow = Transition::new(Property::Opacity, style_ms(300.0));
+    let inner = div().transition([slow]).child("words");
+    let (mut h, id) =
+        at_corner(div().class(css::reddens).child(inner));
+    let inner = h.ui().children(id).next().expect("it has one");
+    let red = |h: &Harness| {
+        let text = h.ui().text_style(inner).expect("it's live");
+        text.color.components[0]
+    };
+    for stops_early in [false, true] {
+        h.move_to(ON);
+        h.ui_mut().set_style(inner, |s| s.opacity(0.0));
+        h.frame();
+        h.wait(ms(50));
+        assert!(0.1 < red(&h) && red(&h) < 0.9);
+        if stops_early {
+            h.ui_mut().set_style(id, |s| s.transition([]));
+        }
+        h.wait(ms(50));
+        assert_eq!(red(&h), 1.0);
+        assert_eq!(h.ui().motions().count(), 1);
+        h.settle();
+        assert_eq!(red(&h), 1.0);
+        h.move_to(OFF);
+        h.ui_mut().set_style(inner, |s| s.opacity(1.0));
+        h.settle();
+    }
+}
+
+#[test]
 fn the_middle_of_a_fade_is_half_as_strong() {
     let faded = div().class(css::fades).class(css::ringed);
     let (mut h, _) = at_corner(div().padding(px(10.0)).child(faded));
@@ -518,10 +550,10 @@ fn nested(
     if random.below(2) == 0 {
         node = node.class(css::bordered);
     }
-    let class = random.below(3);
-    if moves && class < 2 {
-        node =
-            node.class([css::moves, css::moves_ink][class as usize]);
+    let class = random.below(4);
+    if moves && class < 3 {
+        let classes = [css::moves, css::moves_ink, css::moves_all];
+        node = node.class(classes[class as usize]);
     }
     if deep == 0 {
         return node.child("words");

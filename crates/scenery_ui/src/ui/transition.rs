@@ -525,8 +525,12 @@ impl Ui {
         if self.motions.is_idle() && self.shown.nodes.is_empty() {
             return;
         }
-        let ended = self.move_tracks(!dirty.is_empty());
+        let changed = !dirty.is_empty();
+        let mut ended = self.move_tracks(changed);
         work.nodes.clear();
+        if changed {
+            ended |= self.list_stopped(work);
+        }
         self.write_tracks(dirty, work);
 
         // Those whose target changed, and what is in those that pass on
@@ -551,10 +555,14 @@ impl Ui {
                 if let Some(shown) = self.shown.get_mut(id.slot()) {
                     shown.walked = self.pass;
                 }
-                if !self.passes_on_shown(id) {
-                    continue;
-                }
-                let children: Vec<_> = self.children(id).collect();
+                // Once it shows its target, those moving by themselves
+                // still have what it passed on before.
+                let passes_on = self.passes_on_shown(id);
+                let follows = |child: &NodeId| {
+                    passes_on || self.shown.has(child.slot())
+                };
+                let children: Vec<_> =
+                    self.children(id).filter(follows).collect();
                 for child in children {
                     self.show_node(child, dirty, work, matched);
                     work.stack.push(child);
@@ -614,6 +622,21 @@ impl Ui {
             }
         }
         ended
+    }
+
+    /// Lists the nodes whose target changed and that nothing moves any
+    /// more, as what is in them may still follow what they showed.
+    /// Returns whether there are any.
+    fn list_stopped(&self, work: &mut Showing) -> bool {
+        let stopped = self.shown.nodes.iter().filter(|id| {
+            let shown = self.shown.get(id.slot());
+            shown.is_some_and(|shown| shown.outdated)
+                && self.motions.moving(**id).next().is_none()
+        });
+        let before = work.nodes.len();
+        work.nodes
+            .extend(stopped.map(|&id| (self.depth(id), id, true)));
+        work.nodes.len() > before
     }
 
     /// Writes each track's value into what its node shows, where that is
