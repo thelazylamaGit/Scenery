@@ -15,6 +15,7 @@ cargo run -p scenery_ui_winit --example messages --features devtools
 | F12, Ctrl+Shift+I | Opens and closes the panel |
 | Ctrl+Shift+C | Picks a node: the one under the pointer is highlighted, and a click selects it |
 | Escape | Stops picking |
+| Arrows, in the graph of frames | Look into the next frame, or with Shift into more |
 | Arrows, in the tree | Select the next node, open and close |
 
 - **Elements** has the tree of nodes and, for the selected one, its states,
@@ -23,8 +24,10 @@ cargo run -p scenery_ui_winit --example messages --features devtools
   rule applies to, or for the node alone if it is set in Rust. A new
   property goes in the field at the top, as `name: value`. The files aren't
   written.
-- **Rendering** has how long each frame took and which nodes it did again,
-  and flashes what is drawn again over the window.
+- **Rendering** has how long each frame took and which nodes it did again.
+  Click a frame or drag over several to look into them, and turn the wheel
+  to zoom, or with Shift to pan. Escape goes back to the last frames.
+  It can also flash what changes over the window.
 
 The panel is at the right or the bottom, and its edge can be dragged. The
 application is laid out in what is left.

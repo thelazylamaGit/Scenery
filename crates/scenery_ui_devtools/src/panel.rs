@@ -32,15 +32,16 @@ pub(crate) trait Section {
     /// shown in `tools`.
     fn read(&self, app: &mut Ui, window: WindowId, tools: &mut Ui);
 
-    /// Takes what a frame of `window`, for the moment `now`, did.
+    /// Takes what a frame of `app`'s `window`, for the moment `now`, did.
     /// Called for each while the panel is open, shown or not.
     fn hear(
         &self,
+        app: &Ui,
         report: &FrameReport,
         window: WindowId,
         now: Duration,
     ) {
-        let _ = (report, window, now);
+        let _ = (app, report, window, now);
     }
 }
 
@@ -92,7 +93,7 @@ impl Tabs {
     ) {
         if let Some(report) = app.frame_report() {
             for section in self.all.iter().flat_map(|t| &t.sections) {
-                section.hear(report, window, now);
+                section.hear(app, report, window, now);
             }
         }
         let tab = &self.all[self.open.get_untracked()];

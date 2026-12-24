@@ -1335,11 +1335,20 @@ has two to draw and send input to, which is `tools.rs`.
   file isn't written, and reading it again undoes it. So `devtools` now
   holds the CSS parser, but not `notify`; both features enable
   `scenery_ui_style`'s `replace`.
-- **Rendering** has a bar for each of the last 120 frames that did anything,
-  by pass, as tall as the slowest; the frame clicked, or the last, in full,
-  with the nodes it did again, to point at and select; and *Flash what is
-  drawn*, which fades out each damaged area. Painting isn't in the times, as
-  the `Ui` doesn't do it.
+- **Rendering** has a bar for each frame that did anything, by pass, as tall
+  as the slowest shown. It follows the last 120 and keeps 1,200. A click
+  looks into one frame and a drag into a range, told of together; the wheel
+  zooms at the pointer, and pans with Shift; *Zoom in* goes to the range.
+  Looking into any holds them, as they would move away, until *Hold* or
+  Escape lets go. The graph is one custom widget, not a node a bar.
+- **Several frames are summed by what nodes are** (`div.row × 40`), in order
+  of name. The last frame's own nodes came and went too fast to read. Names
+  are taken as a frame is heard, as its nodes may be gone when looked at.
+- ***Flash what changes*** fades out each damaged area. The tracking is the
+  `Ui`'s, so it is the same on every backend, but what it means differs:
+  `vello_cpu` draws those areas alone (and those an older buffer missed),
+  while `wgpu` and Vello draw the whole window each frame. Painting isn't in
+  the times on any, as the `Ui` doesn't do it.
 - `NodeReport` gained `recording` and `recorded`, for text to say it too.
 
 Reports are collected while the panel is open, and not once it is closed.
@@ -1904,7 +1913,7 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   path is [built](#the-panel-as-built) (2026-12-24): the reading API,
   picking, and the docked panel. The rest comes as what it needs is built,
   in [this order](#the-first-version-and-its-order). `zgui-devtools` is
-  4,800 lines; `scenery_ui_devtools` has 2,300.
+  4,800 lines; `scenery_ui_devtools` has 3,500.
 - [ ] E. **[Motion](#motion-planned-2026-12-23)** beyond transitions
   (7c to 7i, 4,600–7,400 with layers): transforms, the Rust motion API,
   springs in CSS, keyframes, leaving the tree, layout animations and view

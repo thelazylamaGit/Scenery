@@ -61,8 +61,9 @@ impl Shown {
 /// An area just drawn again.
 #[derive(Clone)]
 pub(crate) struct Flash {
-    /// Which it is of all there were: its frame, and which there.
-    number: (u64, usize),
+    /// Which it is of all there were: when its frame was, and which
+    /// there.
+    number: (u128, usize),
     area: Rect,
     start: Duration,
 }
@@ -72,7 +73,7 @@ impl Flash {
     const TIME: Duration = Duration::from_millis(400);
 
     pub(crate) fn new(
-        number: (u64, usize),
+        number: (u128, usize),
         area: Rect,
         start: Duration,
     ) -> Self {
@@ -85,6 +86,11 @@ impl Flash {
 
     pub(crate) fn is_over(&self, now: Duration) -> bool {
         now >= self.start + Self::TIME
+    }
+
+    /// Whether it is of `area`.
+    pub(crate) fn is_of(&self, area: Rect) -> bool {
+        self.area == area
     }
 
     fn view(self) -> Div {

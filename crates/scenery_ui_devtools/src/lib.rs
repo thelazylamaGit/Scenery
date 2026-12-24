@@ -13,6 +13,7 @@
 
 mod element;
 mod frames;
+mod graph;
 mod highlight;
 mod panel;
 mod shared;

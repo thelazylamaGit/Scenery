@@ -290,38 +290,19 @@
 /* Frames. */
 
 .graph {
-  display: flex;
-  align-items: stretch;
   height: 96px;
   margin-top: 4px;
   border-bottom: 1px solid var(--line);
 }
 
-.bar_of_frame {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  justify-content: flex-end;
-  min-width: 2px;
-  max-width: 10px;
-  padding: 0 1px 0 0;
+.graph:focus-visible {
+  outline: 1px solid var(--accent);
 }
 
-.bar_of_frame:hover,
-.bar_of_frame.selected {
-  background: #2f4a73;
-}
-
-/* The first pass at the bottom. */
-.stack {
-  display: flex;
-  flex-direction: column-reverse;
-  min-height: 1px;
-}
-
-.part {
-  flex-basis: 0;
-  min-height: 0;
+.times {
+  margin-left: 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .key {
@@ -333,32 +314,4 @@
 
 .told {
   margin-top: 8px;
-}
-
-.update {
-  background: #9aa1ad;
-}
-
-.restyle {
-  background: #c58af9;
-}
-
-.show {
-  background: #f28b82;
-}
-
-.layout {
-  background: #8ab4f8;
-}
-
-.compose {
-  background: #78d9ec;
-}
-
-.record {
-  background: #81c995;
-}
-
-.settle {
-  background: #fdd663;
 }

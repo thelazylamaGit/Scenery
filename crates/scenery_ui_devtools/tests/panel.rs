@@ -2,23 +2,26 @@
 
 use std::time::Duration;
 
-use kurbo::Size;
+use kurbo::{Point, Rect, Size};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Styled, px};
+use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{
     Key, KeyState, KeyboardEvent, NamedKey,
 };
 use scenery_ui::ui_events::pointer::{
     PointerButton, PointerButtonEvent, PointerEvent, PointerId,
-    PointerInfo, PointerState, PointerType,
+    PointerInfo, PointerScrollEvent, PointerState, PointerType,
+    PointerUpdate,
 };
-use scenery_ui::{Div, Input, NodeId, div, text};
+use scenery_ui::{Div, Input, NodeId, Ui, div, text};
 use scenery_ui_devtools::DevTools;
 
 mod css {
     scenery_ui::css!(
         ".card { width: 60px; height: 20px; }
-         .card.big { height: 40px; }"
+         .card.big { height: 40px; }
+         .red { background: red; }"
     );
 }
 
@@ -92,20 +95,69 @@ impl Bench {
 
     fn click_on(&mut self, id: NodeId) {
         let at = self.tools.ui().rect(id).expect("live").center();
+        self.drag(at, at);
+        self.settle();
+    }
+
+    /// Presses at `from` in the panel and lets go at `to`.
+    fn drag(&mut self, from: Point, to: Point) {
+        let pointer = PointerInfo {
+            pointer_id: Some(PointerId::PRIMARY),
+            persistent_device_id: None,
+            pointer_type: PointerType::Mouse,
+        };
+        let state = |at: Point| {
+            let mut state = PointerState::default();
+            (state.position.x, state.position.y) = (at.x, at.y);
+            state
+        };
+        let button = |at| PointerButtonEvent {
+            button: Some(PointerButton::Primary),
+            pointer,
+            state: state(at),
+        };
+        self.input(PointerEvent::Down(button(from)));
+        if from != to {
+            self.input(PointerEvent::Move(PointerUpdate {
+                pointer,
+                current: state(to),
+                coalesced: vec![],
+                predicted: vec![],
+            }));
+        }
+        self.input(PointerEvent::Up(button(to)));
+    }
+
+    /// Turns a wheel over `at` in the panel.
+    fn wheel(&mut self, at: Point, lines: f32) {
         let mut state = PointerState::default();
         (state.position.x, state.position.y) = (at.x, at.y);
-        let event = PointerButtonEvent {
-            button: Some(PointerButton::Primary),
+        self.input(PointerEvent::Scroll(PointerScrollEvent {
             pointer: PointerInfo {
                 pointer_id: Some(PointerId::PRIMARY),
                 persistent_device_id: None,
                 pointer_type: PointerType::Mouse,
             },
+            delta: ScrollDelta::LineDelta(0.0, lines),
             state,
-        };
-        self.input(PointerEvent::Down(event.clone()));
-        self.input(PointerEvent::Up(event));
+        }));
         self.settle();
+    }
+
+    /// The nodes of the panel that `f` holds for.
+    fn nodes(&self, f: impl Fn(&Ui, NodeId) -> bool) -> Vec<NodeId> {
+        let ui = self.tools.ui();
+        let root = ui.content(self.tools.panel());
+        ui.descendants(root).filter(|&id| f(ui, id)).collect()
+    }
+
+    /// What the panel says that starts with `start`.
+    fn says(&self, start: &str) -> String {
+        let mut texts = self.texts().into_iter();
+        let found = texts.find(|(_, text)| text.starts_with(start));
+        found.map(|(_, text)| text).unwrap_or_else(|| {
+            panic!("no {start}: {:?}", self.texts())
+        })
     }
 
     fn input(&mut self, input: impl Into<Input>) {
@@ -227,7 +279,7 @@ fn frames_say_what_they_did_and_flash_it() {
     );
     bench.click("Rendering");
     bench.click("Clear");
-    bench.click("Flash what is drawn");
+    bench.click("Flash what changes");
     bench.app.ui_mut().set_style(id, |s| s.width(px(90.0)));
     bench.frame();
     let over = bench.tools.ui().content(bench.tools.over());
@@ -248,6 +300,109 @@ fn frames_say_what_they_did_and_flash_it() {
     // A node it did again is selected from there.
     bench.click("div.card");
     assert_eq!(bench.tools.selected(), Some(id));
+}
+
+fn is_graph(ui: &Ui, id: NodeId) -> bool {
+    ui.widget_name(id) == Some("Graph")
+}
+
+/// A panel showing twenty frames, each of which made `id` a pixel wider,
+/// and the graph's place.
+fn twenty_frames() -> (Bench, NodeId, Rect) {
+    let (mut bench, id) = Bench::new(div().class(css::card));
+    bench.click("Rendering");
+    bench.click("Clear");
+    for width in 0..20 {
+        let width = px(100.0 + f64::from(width));
+        bench.app.ui_mut().set_style(id, |s| s.width(width));
+        bench.frame();
+    }
+    let graph = bench.nodes(is_graph);
+    let graph = bench.tools.ui().rect(graph[0]).expect("live");
+    (bench, id, graph)
+}
+
+#[test]
+fn a_range_of_frames_is_told_of_together() {
+    let (mut bench, id, graph) = twenty_frames();
+    bench.says("The last 20");
+    bench.says("Restyled 20");
+    // Each bar is 10 px: from the third to the seventh, backwards.
+    let bar = |n: f64| graph.origin() + (n * 10.0 - 5.0, 40.0);
+    bench.drag(bar(7.0), bar(3.0));
+    bench.settle();
+    let title = bench.says("Frames ");
+    assert!(title.ends_with(" over 0.064 s"), "{title}");
+    bench.says("Restyled 5");
+    // The same node in each is one row.
+    assert_eq!(bench.says("×"), "× 5");
+    bench.click("div.card");
+    assert_eq!(bench.tools.selected(), Some(id));
+
+    // Looking into some holds them, until they are let go.
+    bench.app.ui_mut().set_style(id, |s| s.width(px(10.0)));
+    bench.settle();
+    bench.says("Restyled 5");
+    bench.drag(bar(4.0), bar(4.0));
+    bench.settle();
+    bench.says("Restyled 1");
+    let one = bench.says("Frame ");
+    bench.key(NamedKey::ArrowRight);
+    assert_ne!(bench.says("Frame "), one);
+    bench.key(NamedKey::Escape);
+    bench.says("The last 20");
+}
+
+#[test]
+fn the_graph_zooms_in_on_a_range_and_out() {
+    let (mut bench, _, graph) = twenty_frames();
+    let bar = |n: f64| graph.origin() + (n * 10.0 - 5.0, 40.0);
+    bench.drag(bar(5.0), bar(14.0));
+    bench.settle();
+    let title = bench.says("Frames ");
+    bench.click("Zoom in");
+    // What was the fifth is now first, and what is told of the same.
+    assert_eq!(bench.says("Frames "), title);
+    bench.drag(bar(1.0), bar(10.0));
+    bench.settle();
+    assert_eq!(bench.says("Frames "), title);
+    bench.click("Zoom out");
+    bench.drag(bar(5.0), bar(14.0));
+    bench.settle();
+    assert_eq!(bench.says("Frames "), title);
+    // The wheel zooms too, and doesn't scroll the panel.
+    bench.wheel(bar(1.0), 4.0);
+    assert_eq!(bench.nodes(is_graph).len(), 1);
+    bench.drag(bar(19.0), bar(19.0));
+    bench.settle();
+    let zoomed = bench.says("Frame ");
+    bench.wheel(bar(1.0), -20.0);
+    bench.drag(bar(19.0), bar(19.0));
+    bench.settle();
+    assert_ne!(bench.says("Frame "), zoomed);
+    let now = bench.nodes(is_graph)[0];
+    assert_eq!(bench.tools.ui().rect(now), Some(graph));
+    bench.drag(bar(5.0), bar(14.0));
+    bench.settle();
+    assert_eq!(bench.says("Frames "), title);
+}
+
+#[test]
+fn rows_stay_while_frames_go_by() {
+    let (mut bench, id, _) = twenty_frames();
+    let rows = |bench: &Bench| {
+        ["div.card", "Restyle", "Layout"].map(|words| {
+            bench.find(words).unwrap_or_else(|| panic!("no {words}"))
+        })
+    };
+    let before = rows(&bench);
+    for width in 0..20 {
+        let width = px(20.0 + f64::from(width));
+        bench.app.ui_mut().set_style(id, |s| s.width(width));
+        bench.frame();
+        assert_eq!(rows(&bench), before);
+    }
+    bench.says("Restyled 40");
 }
 
 #[test]
