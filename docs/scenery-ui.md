@@ -1057,17 +1057,35 @@ window with tree, element, frame, timeline, memory and reactive panels,
 and a probe the framework reports each frame through. Nothing in the
 framework depends on it.
 
-Decided 2026-12-24: the start of 1 comes after step 7b, as the top layer
-and anchors are easier to get right with it: the tree, one node in full (with
-the rule each property came from, and those it overrode) and
-the last frame, read through `scenery_ui::devtools` and written as text.
-It only reads what the UI keeps, so the panel is built on it unchanged;
-its types are `#[non_exhaustive]`, to grow with what there is to show. The
-rest waits for editor parity (step 12) and virtualized lists (C). One tool for
-people and for agents: every question is answered by the inspector API, and
-the panel and a text form of the answers are two ways to ask it. Nothing is
-worked out in the panel that text can't show. Until then, agents have the
-harness, `Ui::motions`, `Ui::frame_cost` and frames drawn by `vello_cpu`.
+Decided 2026-12-24: a first path is built before the rest of editor
+parity, as the top layer, anchors, widgets and the editor are all easier
+to get right with it, and the panel tries `scenery_ui` before the editor
+rests on it. In order, after step 7b:
+
+1. the reading API (part 1): the tree, one node in full (with the rule
+   each property came from, and those it overrode) and the last frame, read
+   through `scenery_ui::devtools` and written as text;
+2. virtualized lists (C), debugged with it;
+3. picking and the box overlay (part 2);
+4. the docked panel: the tree, the element panel, and rendering and frames
+   (parts 3 to 5), with plain buttons and tabs until step 10's widgets.
+
+Then steps 8 to 13. Animations (6), device emulation (7) and a window of
+its own wait, each for [what it needs](#what-each-part-waits-for). So that
+they are added and nothing is redone:
+
+- the API's types are `#[non_exhaustive]`, and a new kind of motion is a
+  new variant;
+- the panel's sections are apart from each other, each asking the API for
+  what it shows, so another is only added;
+- the panel doesn't know where it is drawn; only the host does;
+- the animation clock stays the one place UI motion takes its time from;
+- the host's events reach `Ui::input` through one place, where emulation
+  can stand between them.
+
+One tool for people and for agents: every question is answered by the
+inspector API, and the panel and a text form of the answers are two ways to
+ask it. Nothing is worked out in the panel that text can't show.
 
 What it costs: without `devtools` none of it is compiled, and callgrind's
 counts are the same as without it. With the feature but nothing asking, a
@@ -1148,11 +1166,14 @@ panel, its frames aren't in the reports, the application's `:root` rules
 don't reach it, and docking or floating it changes only where the host draws
 it. The host then has two to draw in one window and to send input to.
 
-**What each waits for,** if one is wanted sooner. 1 and 2 need nothing more, and part of 1 is there already
-(`Ui::motions`, `Ui::frame_cost`). 3 waits for virtualized lists (C), as
-a tree opened out has thousands of rows, and is easier with step 10's
-widgets. 4 to 6 show in 3's panel; 7 needs only a few controls, but
-finished touch.
+##### What each part waits for
+
+1 and 2 need nothing more, and part of 1 is there already (`Ui::motions`,
+`Ui::frame_cost`). 3 waits for virtualized lists (C), as a tree opened out
+has thousands of rows; 4 to 6 show in 3's panel. 6 is better once springs
+and keyframes exist (E). 7 needs a few controls, and touch finished:
+scrolling by it, and the `hover` and `pointer` media queries. A window of
+its own needs a host that opens several.
 
 ### Ownership and borrowing
 
@@ -1540,6 +1561,9 @@ is measured (below) before the next.
     whose animations are [their own](#mounting-and-unmounting). Before the
     top layer, as a closing animation decides when a popover leaves it;
     `overlay` comes with that layer (step 8), which it needs to be tried.
+- [ ] After 7b: **the first developer tools**, with virtualized lists (C):
+  [the reading API, the lists, picking, then the docked
+  panel](#the-first-version-and-its-order).
 - [ ] 8. **The top layer** (800–1,200): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
   dismissal, focus given back and kept in; the overlay root goes.
@@ -1576,8 +1600,9 @@ the editor.
 
 Moved up from [after the MVP](#beyond-the-mvp) (2026-12-22). The editor
 doesn't need them, but every other application does, the to-do list
-included. None waits for steps 7 to 13 or holds them up, so they can be
-built between any of them; they are in the order they need each other.
+included. None waits for steps 7 to 13, so they can be built between any
+of them; they are in the order they need each other. C and the start of D
+are placed: after 7b and before 8.
 
 First, what makes scrolling cheap (decided 2026-12-22), in this order:
 
@@ -1658,17 +1683,16 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   enormous paragraph. Those need a rope and shaping only what is visible,
   as Zed's editor does, and would be a custom widget of their own.
 - [ ] C. **Virtualized lists:** `each` over more rows than are made, only
-  those near the view being nodes. After A. Before D (decided 2026-12-24),
-  as the inspector's tree is the first list that needs it: an
-  application's tree is thousands of nodes. Shown by an example of its
-  own beside the to-do list, which stays a small, plain app: a list of
+  those near the view being nodes. After A. Within D's first path, before
+  its panel (decided 2026-12-24), as the inspector's tree is the first
+  list that needs it: an application's tree is thousands of nodes. Shown
+  by an example of its own beside the to-do list, which stays a small, plain app: a list of
   many thousands of rows of differing heights to scroll, change and
   filter, with headless tests and callgrind cases on the same rows.
   Trees and tables follow later.
-- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): its
-  reading API after 7b, the rest after C and editor parity (step 12), in
-  the parts
-  [below](#the-first-version-and-its-order). `zgui-devtools` is 4,800
+- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): the first
+  path after 7b and before step 8, the rest as what it needs is built, in
+  [this order](#the-first-version-and-its-order). `zgui-devtools` is 4,800
   lines.
 - [ ] E. **[Motion](#motion-planned-2026-12-23)** beyond transitions
   (7c to 7i, 4,600–7,400 with layers): transforms, the Rust motion API,
