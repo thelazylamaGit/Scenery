@@ -361,6 +361,32 @@ was only a colour. By callgrind (`scripts/callgrind/ui`), building 0.2 to
 4.3%); `background_color` alone has none of that. Frames that change no
 colour, and painting, are the same.
 
+##### Tiled backgrounds (planned)
+
+`background-size`, `background-position` and `background-repeat`, each a list
+beside `background-image`'s, starting again if it is shorter, as CSS has them.
+What is built leaves room for them:
+
+- **Style:** three more properties, holding `List`s as transitions' do.
+  `background` sets them too, and reads `position / size repeat` in each
+  layer. A position is read as a gradient's `at` is. A `none` among other
+  layers paints nothing but has a place in the lists, so `Gradients` then
+  has to keep it: today `background` drops it, and `background-image`
+  refuses it.
+- **Placing:** a gradient has no size of its own, so `auto`, `cover` and
+  `contain` are the whole padding box. `BoxGradient::place` is given the tile
+  rather than the padding box, and is otherwise the same.
+- **Renderer:** a tile in `PlacedGradient` (its rectangle, how far apart they
+  are, and which ways they repeat), `None` for a gradient that covers all it
+  fills. The wgpu shader moves the point it samples into the tile and shows
+  nothing between tiles, for one more record. The Vello backends draw a tile
+  once and repeat it as an image where its edges fall on whole pixels, and
+  otherwise once for each tile. `lay_over` puts the colour under a tiled
+  gradient that leaves gaps as a gradient of its own.
+- **A gradient that isn't tiled must cost what it does now,** by callgrind.
+- **`repeat` is what CSS has unless set,** so a gradient under a translucent
+  border then starts again there.
+
 #### Stylesheets
 
 CSS text, so declarations can be copied from the web and design tools,
@@ -1985,6 +2011,10 @@ is measured (below) before the next.
     paths), label, separator and slider. It needs none of steps 8 and 9,
     so it can be built beside them.
   - [ ] 10b. Popover, tooltip and menu, on 8 and 9.
+  - [ ] Before 10c: **[tiled backgrounds](#tiled-backgrounds-planned)**
+    (500–900): `background-size`, `background-position` and
+    `background-repeat`. The picker's checkerboard is a tiled
+    `repeating-conic-gradient()`.
   - [ ] 10c. The colour picker, in the dev tools' popover. The editor
     doesn't wait for it.
 - [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
