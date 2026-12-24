@@ -465,7 +465,6 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
         self.cadence.park();
     }
 
-    #[cfg(any(feature = "hot-reload", feature = "a11y"))]
     fn user_event(
         &mut self,
         event_loop: &ActiveEventLoop,
