@@ -14,6 +14,7 @@ use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
 };
 use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
+use scenery_render::test_util::stacked_in_a_round_mask;
 use scenery_render::{
     ClipShape, DisplayList, Feather, Fill, Mask, Paint, RoundedBox,
     Shadow, Sink, StrokePaint,
@@ -1016,6 +1017,23 @@ fn clips_match_vello() {
 #[test]
 fn masks_match_vello() {
     check_within("masked", masked, MASK_MEAN, MASK_VISIBLE_PERCENT);
+}
+
+#[test]
+fn a_round_mask_cuts_what_it_holds_as_one_picture() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!("round mask: skipped, no GPU adapter");
+        return;
+    };
+    let mut list = DisplayList::new();
+    let area = Rect::new(20.0, 20.0, 220.0, 160.0);
+    stacked_in_a_round_mask(&mut list, area);
+    let (ours, vello) = both(&mut gpu, &list);
+    for (name, pixels) in [("wgpu", ours), ("vello", vello)] {
+        // The background's own green, and a step of rounding.
+        let green = pixels.chunks(4).map(|p| p[1]).max();
+        assert!(green <= Some(29), "{name}: green shows: {green:?}");
+    }
 }
 
 /// Vello's masks, made of layers it composes, and ours, against Vello

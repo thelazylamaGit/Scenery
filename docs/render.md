@@ -503,11 +503,22 @@ mask doesn't also erase what's under it. Since the mask comes after the
 content, each recorder keeps a stack of open masks and draws one when
 it's popped. The second layer reaches two pixels past the bounds
 (`Mask::layer_bounds`): its own antialiased edge would otherwise let a
-faint line of content through at a soft edge. A hard, opaque mask is a
-plain clip. Luminance-mask layers were not used: Vello's GPU one also
+faint line of content through at a soft edge. A hard, opaque mask with
+sharp corners is a plain clip. Luminance-mask layers were not used: Vello's GPU one also
 masks what was drawn before it in the current layer and only affects
 alpha, and Vello CPU's `Mask` is a full-canvas pixmap, too costly to
 rebuild every frame. `DestIn` works the same on both.
+
+**Only a sharp-cornered hard mask is a clip** (2026-12-25). A clip cuts
+each item on its own: where an edge half covers a pixel, the upper of two
+items covers half of what the lower left there, and some of the lower
+shows. Every backend but classic Vello draws clips so. Taking a hard round
+mask for a clip therefore broke what a mask promises, that its content is
+one picture, along its corners; CSS masks are groups too. A sharp mask is
+still a clip, for charts and wipes, which are many and mostly end on whole
+pixels; one that doesn't can show the same fringe on that one line of
+pixels. On wgpu a round mask costs a layer only if items overlap where it
+cuts them.
 
 Vello evaluates the blurred rectangle at each pixel's top-left corner,
 Vello CPU at its centre, so their soft edges are half a pixel apart (a
@@ -1326,6 +1337,30 @@ All four done (2026-12-22).
 - Layers with their own camera and projection, composed in order (one
   layer draws straight to the target); a future 3D layer is one more
   pipeline.
+
+## Several gradients in one fill (planned 2026-12-25)
+
+CSS gives a box any number of backgrounds, painted over each other and
+over its `background-color`, and rounds them together
+([CSS Backgrounds 3](https://www.w3.org/TR/css-backgrounds-3/)). A `Fill`
+is one colour or one gradient, so several take as many boxes, each with
+its own antialiased edge, and the lower ones show along round corners.
+Drawn as one fill they are blended first and cut by the shape once.
+
+Every backend draws each gradient on its own already. For several:
+
+- **A colour under a gradient is one gradient.** Stops interpolated
+  premultiplied over one colour are the same as each stop over that
+  colour, interpolated. So the colour goes into the lowest gradient's
+  stops and costs nothing, on every backend.
+- **wgpu:** the box stays one instance. A gradient's record names the one
+  under it (`Record::info` has a free word) and the shader blends down
+  that chain before it applies coverage. No layer, no larger instance.
+- **Vello, `vello_cpu`, `vello_gpu`:** sharp boxes draw a rectangle for
+  each. Round ones open one layer clipped to the shape and draw the
+  rectangles in it, so the edge is cut once.
+
+A fill with one gradient must cost what it does now, by callgrind.
 
 ## Verification
 

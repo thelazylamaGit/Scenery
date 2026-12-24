@@ -188,3 +188,21 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
         );
     }
 }
+
+/// Paints a blue box over a green one just like it, both reaching past a
+/// round mask over `area`. A mask cuts them as one picture, so none of the
+/// green shows, not even along the edge.
+pub fn stacked_in_a_round_mask(sink: &mut impl Sink, area: Rect) {
+    sink.push_mask(Affine::IDENTITY, Mask::rounded_rect(area, 20.0));
+    for color in
+        [Color::from_rgb8(0, 255, 0), Color::from_rgb8(0, 0, 255)]
+    {
+        let paint = Paint {
+            fill: Some(color.into()),
+            stroke: None,
+        };
+        let over = RoundedBox::sharp(area.inflate(4.0, 4.0));
+        sink.rect(Affine::IDENTITY, over, paint);
+    }
+    sink.pop_mask();
+}

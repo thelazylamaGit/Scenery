@@ -2605,6 +2605,11 @@ memory, so scrolling there stays moving pixels where it may, and a layer
 where it refuses. The frame's display list gains a layer item: a texture,
 its place and its opacity, which each backend draws its own way.
 
+A scroller's round corners are cut as its layer is composed: the content
+is one picture by then, so they are cut once. Until it has a layer,
+`overflow` with a `border-radius` is a clip, which cuts each thing drawn
+in it alone, and stacked contents can show faintly along the curve.
+
 **Left room for.** A thread presenting layers' transforms, opacity and
 scroll offsets from copies of their tracks (above); `position: fixed` and
 `sticky` as layers kept still or held at an edge as their container

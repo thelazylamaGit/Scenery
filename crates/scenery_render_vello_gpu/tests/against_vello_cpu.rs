@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use kurbo::{Affine, Circle, Rect, Stroke};
 use peniko::{Blob, Color, FontData, Gradient};
-use scenery_render::test_util::{Glyphs, frame};
+use scenery_render::test_util::{
+    Glyphs, frame, stacked_in_a_round_mask,
+};
 use scenery_render::{
     Feather, Fill, Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
 };
@@ -362,6 +364,18 @@ fn shapes_match_vello_cpu() {
 fn effects_match_vello_cpu() {
     let Some(gpu) = gpu() else { return };
     assert_matches(&gpu, Init::Clear, effects, effects);
+}
+
+#[test]
+fn a_round_mask_cuts_what_it_holds_as_one_picture() {
+    let Some(gpu) = gpu() else { return };
+    let area = Rect::new(20.0, 20.0, 120.0, 100.0);
+    let pixels = ours(&gpu, Init::Clear, |sink| {
+        stacked_in_a_round_mask(sink, area);
+    });
+    // The background's own green, and a step of rounding.
+    let green = pixels.chunks(4).map(|p| p[1]).max();
+    assert!(green <= Some(29), "green shows: {green:?}");
 }
 
 /// Drawn over what the target holds instead of clearing it, as the wgpu

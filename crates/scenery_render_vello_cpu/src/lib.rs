@@ -355,7 +355,9 @@ mod tests {
 
     use super::*;
     use scenery_render::GlyphMethod;
-    use scenery_render::test_util::{Glyphs, frame};
+    use scenery_render::test_util::{
+        Glyphs, frame, stacked_in_a_round_mask,
+    };
     use scenery_render::{Feather, Fill, GlyphStyle, GlyphTransform};
 
     const BACKGROUND: [u8; 4] = [10, 20, 30, 255];
@@ -613,6 +615,18 @@ mod tests {
         assert_eq!(at(50, 10), [128, 0, 127, 255]);
         // Inside the mask but outside the clip, only the blue.
         assert_eq!(at(50, 30), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_round_mask_cuts_what_it_holds_as_one_picture() {
+        let mut renderer = Renderer::new(64, 64);
+        let area = Rect::new(8.0, 8.0, 56.0, 56.0);
+        stacked_in_a_round_mask(&mut renderer, area);
+        let pixmap = renderer.render_to_pixmap(Color::BLACK);
+        let pixels = pixmap.data_as_u8_slice();
+        assert!(pixels.chunks(4).all(|p| p[1] == 0), "green shows");
+        assert_eq!(pixel(pixels, 64, 32, 32), [0, 0, 255, 255]);
+        assert_eq!(pixel(pixels, 64, 9, 9), [0, 0, 0, 255]);
     }
 
     #[test]

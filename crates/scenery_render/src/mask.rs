@@ -206,11 +206,15 @@ impl Mask {
         self.bounds().inflate(2.0 * pixel, 2.0 * pixel)
     }
 
-    /// Whether the mask is a plain clip to its [`edge`](Self::edge): hard
-    /// edges, fully opaque and not inverted.
+    /// Whether a plain clip to its [`edge`](Self::edge) stands for the
+    /// mask: hard edges, sharp corners, fully opaque and not inverted.
+    ///
+    /// A clip cuts each item on its own, so along a round corner, where
+    /// pixels are partly covered, the items below would show through.
     #[must_use]
     pub fn is_clip(&self) -> bool {
         self.feather.is_hard()
+            && self.edge().is_sharp()
             && self.opacity >= 1.0
             && !self.inverted
     }
@@ -394,6 +398,8 @@ mod tests {
         assert_eq!(mask.bounds(), mask.rect);
         assert!(!mask.opacity(0.5).is_clip());
         assert!(!mask.inverted().is_clip());
+        // Along a round corner a clip would show what is below.
+        assert!(!Mask::rounded_rect(mask.rect, 2.0).is_clip());
         // A negative feather counts as none.
         assert_eq!(mask.feather(-4.0).soft_edge(), None);
     }
