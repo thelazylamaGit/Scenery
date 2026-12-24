@@ -1,6 +1,7 @@
 //! Resolving a [`Style`] for a node: its computed box style, and what it
 //! passes on to the nodes in it.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use super::animate::AnimatedValue;
@@ -46,7 +47,7 @@ impl Inherited {
     pub fn variables(
         &self,
     ) -> impl Iterator<Item = (Var, VarValue)> + '_ {
-        self.vars.0.iter().copied()
+        self.vars.0.iter().cloned()
     }
 
     /// What differs in `after` for the nodes in this one.
@@ -98,8 +99,8 @@ impl Inherited {
 pub(crate) struct Vars(Vec<(Var, VarValue)>);
 
 impl Vars {
-    pub(super) fn get(&self, var: Var) -> Option<VarValue> {
-        self.0.iter().find(|(v, _)| *v == var).map(|&(_, v)| v)
+    pub(super) fn get(&self, var: Var) -> Option<&VarValue> {
+        self.0.iter().find(|(v, _)| *v == var).map(|(_, v)| v)
     }
 
     /// Each variable that differs in `after`, if any does.
@@ -117,38 +118,57 @@ impl Vars {
             return changes;
         }
         for (one, other) in [(self, after), (after, self)] {
-            for &(var, value) in &one.0 {
-                if other.get(var) != Some(value) {
-                    changes |= Uses::VARS | Uses::var(var);
+            for (var, value) in &one.0 {
+                if other.get(*var) != Some(value) {
+                    changes |= Uses::VARS | Uses::var(*var);
                 }
             }
         }
         changes
     }
 
-    /// Replaces each that stands for another with what that holds, and
+    /// Replaces each that stands for others with what those hold, and
     /// drops those that end at nothing or go round in a circle.
     fn follow(&mut self) {
-        let is_alias = |&(_, value): &(Var, VarValue)| {
-            matches!(value, VarValue::Var(_))
+        let follows = |(_, value): &(Var, VarValue)| match value {
+            VarValue::Var(_) => true,
+            VarValue::Calc(calc) => calc.has_vars(),
+            _ => false,
         };
-        if !self.0.iter().any(is_alias) {
+        if !self.0.iter().any(follows) {
             return;
         }
         let held = self.clone();
         self.0.retain_mut(|(_, value)| {
-            // A chain longer than there are variables is a circle.
-            for _ in 0..=held.0.len() {
-                let VarValue::Var(next) = *value else {
-                    return true;
-                };
-                match held.get(next) {
-                    Some(next) => *value = next,
-                    None => return false,
+            match held.settled(value, 0) {
+                Some(settled) => {
+                    *value = settled;
+                    true
                 }
+                None => false,
             }
-            false
         });
+    }
+
+    /// What `value` is without other variables, `depth` variables from
+    /// where it was asked; `None` if it is nothing.
+    fn settled(
+        &self,
+        value: &VarValue,
+        depth: usize,
+    ) -> Option<VarValue> {
+        // A chain longer than there are variables is a circle.
+        if depth > self.0.len() {
+            return None;
+        }
+        let held = |var| self.settled(self.get(var)?, depth + 1);
+        match value {
+            VarValue::Var(next) => held(*next),
+            VarValue::Calc(calc) if calc.has_vars() => {
+                Some(VarValue::from_calc(calc.with_vars(held)?))
+            }
+            value => Some(value.clone()),
+        }
     }
 
     fn set(&mut self, var: Var, value: VarValue) {
@@ -221,6 +241,7 @@ impl Cascade<'_> {
                 color: parent.text.color,
                 vars: &vars,
                 uses,
+                calculated: Cell::new(false),
             },
         };
         // The font size first, from the parent's, then the colour: what
@@ -314,6 +335,7 @@ impl Cascade<'_> {
                 color: inherited.text.color,
                 vars: &inherited.vars,
                 uses: Noted::new(),
+                calculated: Cell::new(false),
             },
         };
         let own = self.style.into_iter();
@@ -360,9 +382,9 @@ impl Cascade<'_> {
     ) -> Arc<Vars> {
         let mut own: Option<Vars> = None;
         for declaration in self.holding() {
-            if let &Declaration::Var(var, value) = declaration {
+            if let Declaration::Var(var, value) = declaration {
                 own.get_or_insert_with(|| Vars::clone(parent))
-                    .set(var, value);
+                    .set(*var, value.clone());
             }
         }
         if own.is_some() {
@@ -452,12 +474,27 @@ impl Resolving<'_> {
         }
     }
 
+    /// Keeps `property`'s value, which was calculated, to what the
+    /// property takes, as CSS does.
+    pub(super) fn keep_in_range(&mut self, property: Property) {
+        let text = self.text.as_ref().unwrap_or(self.text_before);
+        let Some(value) = property.get(&self.boxed, text) else {
+            return;
+        };
+        let value = property.limit(value);
+        if !property.is_text() {
+            property.set_box(value, &mut self.boxed);
+        } else if let Some(text) = &mut self.text {
+            property.set_text(value, text);
+        }
+    }
+
     /// Looks up variables, and what `unset` means for the property.
-    pub(super) fn pick<T: Specified + Clone>(
+    pub(super) fn pick<T: Specified>(
         &self,
         value: &Value<T>,
         inherits: Inherits,
-    ) -> Picked<T> {
+    ) -> Picked<T::Computed> {
         let keyword = match value {
             Value::Keyword(keyword) => *keyword,
             value => match self.cx.part(value) {

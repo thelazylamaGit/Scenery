@@ -8,11 +8,13 @@ use std::time::Duration;
 
 use motiongfx_interp::css::{CubicBezier, Jump, Steps, Stop, linear};
 
+use super::calc::{Amount, Calc, Kind, finite};
 use super::items::Items;
 use super::property::{Declaration, Properties, Property};
 use super::uses::Uses;
 use super::value::{
     Context, IntoValue, Keyword, Specified, Value, Var, VarValue,
+    calculated,
 };
 
 /// A time, as CSS's `<time>`; made with [`ms`].
@@ -119,9 +121,18 @@ impl Specified for Time {
         value / 1000.0
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
-        match value {
+    fn from_var(value: &VarValue) -> Option<Self> {
+        match *value {
             VarValue::Time(time) => Some(time),
+            _ => None,
+        }
+    }
+
+    fn from_amount(kind: Kind, amount: Amount) -> Option<f64> {
+        match amount {
+            Amount::Linear(linear) if kind == Kind::TIME => {
+                Some(finite(linear.ms) / 1000.0)
+            }
             _ => None,
         }
     }
@@ -134,8 +145,8 @@ impl Specified for Easing {
         *self
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
-        match value {
+    fn from_var(value: &VarValue) -> Option<Self> {
+        match *value {
             VarValue::Easing(easing) => Some(easing),
             _ => None,
         }
@@ -152,7 +163,7 @@ macro_rules! plain {
                 *self
             }
 
-            fn from_var(_: VarValue) -> Option<Self> {
+            fn from_var(_: &VarValue) -> Option<Self> {
                 None
             }
         }
@@ -235,6 +246,14 @@ lists! {
     Time: Time, Duration;
     Easing: Easing, CubicBezier, Steps;
     TransitionBehavior: TransitionBehavior;
+}
+
+calculated!(Time);
+
+impl IntoValue<List<Time>> for Calc {
+    fn into_value(self) -> Value<List<Time>> {
+        [self].into_value()
+    }
 }
 
 impl From<CubicBezier> for Easing {
@@ -489,7 +508,7 @@ enum Values<'a, T: 'static> {
 
 impl<'a, T, C> Column<'a, T, C>
 where
-    T: Specified<Computed = C> + Clone,
+    T: Specified<Computed = C>,
 {
     fn new(
         value: Option<&'a Value<List<T>>>,
@@ -531,8 +550,7 @@ where
     ) -> C {
         let set = match self.values {
             Values::Set(list) if !list.is_empty() => {
-                let value = cx.part(&list[at % list.len()]);
-                value.map(|value| value.compute(cx))
+                cx.part(&list[at % list.len()])
             }
             Values::Parents(parent) if !parent.is_empty() => {
                 Some((self.part)(&parent[at % parent.len()]))

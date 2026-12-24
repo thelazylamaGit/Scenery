@@ -347,8 +347,6 @@ Not supported, and reported where a stylesheet has them:
 - `in oklab` and the like: gradients are mixed in sRGB. A colour written in
   another space is converted to it first, where CSS Images 4 would mix
   in Oklab.
-- A position from the right or the bottom by a length (`right 10px top
-  5px`), which needs lengths mixed with percentages, as `calc()` does.
 - A variable that holds a whole gradient. One alone in a gradient's first
   place is a colour, not an angle: `linear_gradient(..).angle(var(..))`
   takes one.
@@ -386,6 +384,57 @@ What is built leaves room for them:
 - **A gradient that isn't tiled must cost what it does now,** by callgrind.
 - **`repeat` is what CSS has unless set,** so a gradient under a translucent
   border then starts again there.
+
+#### Calculations
+
+`calc()`, `min()`, `max()` and `clamp()` (built 2026-12-25) work out a
+length, percentage, angle, time or number from others, in stylesheets and
+in Rust:
+
+```css
+.panel { width: calc(100% - 2 * var(--gap)); }
+.text { max-width: min(100%, 600px); }
+```
+
+```rust
+div().width(pct(100.0) - 2.0 * var("gap"));
+div().max_width(min(pct(100.0), px(600.0)));
+```
+
+- **They are taken wherever a value is worked out:** each property that
+  takes a length, percentage, time or number, the parts of shadows,
+  gradients and transitions, and variables. Colours' own functions and
+  `cubic-bezier()` take plain numbers only.
+- **Kinds are checked as CSS's types are:** a stylesheet that adds a
+  length and a number is an error where it says so, and Rust panics where
+  it is written. What a variable holds is only known at a node; one of the
+  wrong kind unsets the property.
+- **A result out of a property's range becomes the nearest in it,** so
+  `calc(10px - 50px)` is a width of 0. The same written plainly (`-40px`)
+  is an error.
+- **Steps, not a tree:** a `Calc` is its steps in postfix order, so a
+  stylesheet's is one `static` and Rust's one allocation. What comes to
+  one value wherever it is used is read as that value.
+- **Three stages:** a style adds up all it knows (`em`, variables), which
+  leaves a plain length or percentage unless both are in it. Only those
+  reach layout, as `Dimension::Calc`, where cephal asks for their length
+  by a `CalcId` once it knows the whole: it names the interned layout, or
+  the node a transition moves, and which of its calculations it is.
+- **Pixels and percentages blend** in a transition through one: halfway
+  from `20px` to `100%` is `calc(50% + 10px)`, and follows the box it is
+  in on the way.
+- **A gradient's place from any side** is one: `right 10px top 5px` is
+  `calc(100% - 10px) 5px`.
+
+A `Dimension` is still two words, but no longer `Copy`, so copying and
+dropping a style checks each of its 15 lengths. By callgrind
+(`scripts/callgrind/ui`), with no `calc()` in the tree, restyling a node
+costs 370 to 680 more instructions (2.3 to 4.3% of a frame that changes
+one colour) and building 0.2 to 0.4% more. Frames that style nothing cost
+the same.
+
+Not built: `round()`, `abs()`, trigonometry and the rest of CSS's math;
+`infinity`, `pi` and the like; and more than 256 steps in one.
 
 #### Stylesheets
 
@@ -851,9 +900,9 @@ Step 7a, 2026-12-24, in `ui/transition.rs`, `ui/motion.rs` and
 - **What starts none:** a node that wasn't there in the last frame, as it
   is new or was `display: none`, unless
   [it has a starting style](#appearing-and-leaving-as-built); a duration and delay that come to
-  nothing; two values with nothing in between, such as `px` and `%` (there
-  is no `calc()`). `z-index` and the other properties of that kind
-  change at once.
+  nothing; two values with nothing in between, such as `auto` and a length
+  (`px` and `%` have [a calculation](#calculations) between them).
+  `z-index` and the other properties of that kind change at once.
 - **`visibility`** is CSS's exception among those: between the ends of a
   transition it is `visible`, without `allow-discrete`, so what fades out
   shows and is found until it is gone. The nodes in it inherit that, so
@@ -3667,7 +3716,7 @@ div().class(css::button).class(on.then_some(css::selected))
   one while they share a target folder; `rust-analyzer.cargo.targetDir`
   set to `true` gives the editor its own.
 - **Left out so far,** each an error: rules inside rules, `!important`,
-  `calc()`, and percentages outside sizes, margins and insets.
+  and percentages outside sizes, margins and insets.
 
 Instructions, on the benchmarks' 503 nodes (2026-12-20):
 

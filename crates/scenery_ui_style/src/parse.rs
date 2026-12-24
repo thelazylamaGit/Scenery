@@ -19,6 +19,7 @@ use crate::sheet::{
 };
 use crate::{Extent, Length, Value};
 
+mod calc;
 mod declaration;
 mod gradient;
 #[cfg(test)]
@@ -691,6 +692,7 @@ impl<'i> DeclarationParser<'i> for Body {
                     Value::Var(var, fallback) => {
                         Value::Var(var, fallback.map(Extent::Length))
                     }
+                    Value::Calc(calc) => Value::Calc(calc),
                     Value::Keyword(keyword) => {
                         Value::Keyword(keyword)
                     }

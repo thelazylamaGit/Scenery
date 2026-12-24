@@ -22,6 +22,7 @@ pub use motiongfx_interp::css::{CubicBezier, Jump, Steps, Stop};
 use peniko::Color;
 
 mod animate;
+mod calc;
 #[cfg(feature = "devtools")]
 mod describe;
 #[cfg(feature = "reactive")]
@@ -43,6 +44,9 @@ mod value;
 mod word;
 
 pub use animate::AnimatedValue;
+pub use calc::{Calc, clamp, max, min};
+#[doc(hidden)]
+pub use calc::{CalcOp, CalcUnit};
 #[cfg(feature = "reactive")]
 #[doc(hidden)]
 pub use follow::{Follow, Node};
@@ -88,9 +92,9 @@ pub use value::{
     rem, var,
 };
 
-/// A length that may be left to layout: CSS's `auto`, pixels or a
-/// percentage of the containing block.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// A length that may be left to layout: CSS's `auto`, pixels, a
+/// percentage of the containing block, or a sum of the two.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Dimension {
     /// Sized by its content or its container.
     #[default]
@@ -99,6 +103,9 @@ pub enum Dimension {
     Px(f64),
     /// A fraction of the containing block's size: `0.5` is 50%.
     Percent(f64),
+    /// Pixels and percentages together, as `calc(100% - 20px)`; shared,
+    /// as few styles have one. [`at`](Self::at) works it out.
+    Calc(Arc<Calc>),
 }
 
 impl Dimension {
@@ -123,6 +130,32 @@ pub struct Edges<T = f64> {
 impl Edges {
     /// Nothing on any side.
     pub const ZERO: Self = Self::all(0.0);
+}
+
+impl Edges<Dimension> {
+    /// Every side left to layout.
+    pub const AUTO: Self = Self {
+        top: Dimension::Auto,
+        right: Dimension::Auto,
+        bottom: Dimension::Auto,
+        left: Dimension::Auto,
+    };
+    /// No length on any side.
+    pub const NONE: Self = Self {
+        top: Dimension::ZERO,
+        right: Dimension::ZERO,
+        bottom: Dimension::ZERO,
+        left: Dimension::ZERO,
+    };
+}
+
+impl<T> Edges<T> {
+    /// The top, right, bottom and left, in that order.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn each_ref(&self) -> [&T; 4] {
+        [&self.top, &self.right, &self.bottom, &self.left]
+    }
 }
 
 impl<T: Copy> Edges<T> {
@@ -507,7 +540,7 @@ impl BoxStyle {
     pub const INITIAL: Self = Self {
         display: Display::Block,
         position: Position::Static,
-        inset: Edges::all(Dimension::Auto),
+        inset: Edges::AUTO,
         z_index: None,
         flex_direction: FlexDirection::Row,
         flex_wrap: FlexWrap::NoWrap,
@@ -523,7 +556,7 @@ impl BoxStyle {
         min_height: Dimension::Auto,
         max_width: Dimension::Auto,
         max_height: Dimension::Auto,
-        margin: Edges::all(Dimension::ZERO),
+        margin: Edges::NONE,
         padding: Edges::ZERO,
         border_width: Edges::ZERO,
         column_gap: 0.0,

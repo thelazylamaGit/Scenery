@@ -9,6 +9,7 @@ use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::{Color, Extend};
 
 use super::Dimension;
+use super::calc::{Amount, Calc, Kind};
 use super::items::Items;
 use super::value::{
     Angle, ColorValue, Context, Extent, IntoValue, Length, Specified,
@@ -114,6 +115,12 @@ impl IntoRadialSize for RadialExtent {
 }
 
 impl IntoRadialSize for Length {
+    fn resize(self, _: RadialShape) -> RadialShape {
+        RadialShape::Radius(self.into_value())
+    }
+}
+
+impl IntoRadialSize for Calc {
     fn resize(self, _: RadialShape) -> RadialShape {
         RadialShape::Radius(self.into_value())
     }
@@ -239,7 +246,7 @@ macro_rules! hints {
     )+};
 }
 
-hints!(Length, Extent, Angle);
+hints!(Length, Extent, Angle, Calc);
 
 /// The colours a gradient goes through. Made from an array or `Vec` of
 /// one [kind of stop](IntoStop), or a tuple of several.
@@ -648,7 +655,7 @@ impl Specified for Gradients {
         self.iter().map(|gradient| gradient.compute(cx)).collect()
     }
 
-    fn from_var(_: VarValue) -> Option<Self> {
+    fn from_var(_: &VarValue) -> Option<Self> {
         None
     }
 }
@@ -657,8 +664,7 @@ impl Gradient {
     /// This as a node has it, unless a variable in it isn't set to what
     /// it must be.
     fn compute(&self, cx: &Context<'_>) -> Option<BoxGradient> {
-        let extent =
-            |value: &_| Some(cx.part::<Extent>(value)?.compute(cx));
+        let extent = |value: &_| cx.part::<Extent>(value);
         let at = |[x, y]: &[Value<Extent>; 2]| {
             let or_middle = |at| match at {
                 Dimension::Auto => Dimension::Percent(0.5),
@@ -667,7 +673,7 @@ impl Gradient {
             Some([extent(x)?, extent(y)?].map(or_middle))
         };
         let radius =
-            |value| extent(value).filter(|&at| at != Dimension::Auto);
+            |value| extent(value).filter(|at| *at != Dimension::Auto);
         let (line, stops, repeating) = match self {
             Self::Linear(LinearGradient {
                 direction,
@@ -699,7 +705,7 @@ impl Gradient {
                         RadialShape::Circle(*extent)
                     }
                     RadialShape::Radius(radius) => {
-                        let radius = cx.part(radius)?.compute(cx);
+                        let radius = cx.part(radius)?;
                         RadialShape::Radius(Dimension::Px(radius))
                     }
                     RadialShape::Radii(x, y) => {
@@ -726,29 +732,26 @@ impl Gradient {
         let is_conic = matches!(line, Line::Conic { .. });
         let stops = stops.iter().map(|stop| {
             let color = match &stop.color {
-                Some(color) => Some(cx.part(color)?.compute(cx)),
+                Some(color) => Some(cx.part(color)?),
                 None => None,
             };
             let at = match cx.part(&stop.at)? {
-                StopPosition::Auto if color.is_some() => {
-                    Dimension::Auto
+                Along::Line(Dimension::Auto) if color.is_none() => {
+                    return None;
                 }
-                StopPosition::Percent(value) => {
-                    Dimension::Percent(value / 100.0)
-                }
-                StopPosition::Length(length) if !is_conic => {
-                    Dimension::Px(length.compute(cx))
-                }
-                StopPosition::Angle(Angle::Deg(value))
-                    if is_conic =>
-                {
-                    Dimension::Percent(value / 360.0)
-                }
-                // CSS's `0` is an angle too.
-                StopPosition::Length(Length::Px(0.0)) => {
+                // CSS's `0` is an angle too, and nothing else that is
+                // a length.
+                Along::Line(Dimension::Px(0.0)) if is_conic => {
                     Dimension::Percent(0.0)
                 }
-                _ => return None,
+                Along::Line(
+                    Dimension::Px(_) | Dimension::Calc(_),
+                ) if is_conic => return None,
+                Along::Line(at) => at,
+                Along::Turn(part) if is_conic => {
+                    Dimension::Percent(part)
+                }
+                Along::Turn(_) => return None,
             };
             Some(ColorStop { color, at })
         });
@@ -760,17 +763,47 @@ impl Gradient {
     }
 }
 
-impl Specified for StopPosition {
-    type Computed = Self;
+/// Where a stop is, worked out.
+#[derive(Debug)]
+pub(crate) enum Along {
+    /// Along a line, or a percentage of a turn.
+    Line(Dimension),
+    /// This part of a turn.
+    Turn(f64),
+}
 
-    fn compute(&self, _: &Context<'_>) -> Self {
-        *self
+impl Specified for StopPosition {
+    type Computed = Along;
+
+    fn compute(&self, cx: &Context<'_>) -> Along {
+        match self {
+            Self::Auto => Along::Line(Dimension::Auto),
+            Self::Length(length) => {
+                Along::Line(Dimension::Px(length.compute(cx)))
+            }
+            Self::Percent(value) => {
+                Along::Line(Dimension::Percent(value / 100.0))
+            }
+            Self::Angle(Angle::Deg(value)) => {
+                Along::Turn(value / 360.0)
+            }
+        }
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
+    fn from_var(value: &VarValue) -> Option<Self> {
         match value {
-            VarValue::Angle(angle) => Some(Self::Angle(angle)),
+            VarValue::Angle(angle) => Some(Self::Angle(*angle)),
             value => Length::from_var(value).map(Self::Length),
+        }
+    }
+
+    fn from_amount(kind: Kind, amount: Amount) -> Option<Along> {
+        if kind.is_extent() {
+            amount.into_dimension().map(Along::Line)
+        } else if kind.unit == Kind::ANGLE.unit {
+            Some(Along::Turn(amount.into_degrees() / 360.0))
+        } else {
+            None
         }
     }
 }
@@ -785,7 +818,7 @@ pub struct BoxGradient {
 }
 
 /// What the stops of a gradient are along.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Line {
     Linear(Direction<Angle>),
     Radial {
@@ -810,12 +843,12 @@ impl BoxGradient {
     #[must_use]
     pub fn place(&self, area: Rect) -> (peniko::Gradient, Affine) {
         let size = area.size();
-        let center = |at: [Dimension; 2]| {
-            let x = resolve(at[0], size.width);
-            let y = resolve(at[1], size.height);
+        let center = |[x, y]: &[Dimension; 2]| {
+            let x = resolve(x, size.width);
+            let y = resolve(y, size.height);
             (area.origin() + Vec2::new(x, y)).to_vec2()
         };
-        match self.line {
+        match &self.line {
             Line::Linear(direction) => {
                 let along = direction.vector(size);
                 let length = (size.width * along.x).abs()
@@ -922,10 +955,7 @@ impl BoxGradient {
         let mut places: Vec<_> = self
             .stops
             .iter()
-            .map(|stop| match stop.at {
-                Dimension::Auto => None,
-                at => Some(resolve(at, length)),
-            })
+            .map(|stop| stop.at.at(length))
             .collect();
         if let Some(first) = places.first_mut() {
             first.get_or_insert(0.0);
@@ -1036,12 +1066,8 @@ fn widen(stops: &mut Vec<(f64, Color)>, by: f64) {
 }
 
 /// `at` in logical pixels, where the whole is `whole` long.
-fn resolve(at: Dimension, whole: f64) -> f64 {
-    match at {
-        Dimension::Auto => 0.0,
-        Dimension::Px(value) => value,
-        Dimension::Percent(part) => part * whole,
-    }
+fn resolve(at: &Dimension, whole: f64) -> f64 {
+    at.at(whole).unwrap_or(0.0)
 }
 
 impl Direction<Angle> {
@@ -1076,7 +1102,7 @@ impl Direction<Angle> {
 
 impl RadialShape<Dimension, Dimension> {
     /// Its radii across and down, around `center` in a box of `size`.
-    fn radii(self, center: Vec2, size: Size) -> Vec2 {
+    fn radii(&self, center: Vec2, size: Size) -> Vec2 {
         use RadialExtent as E;
 
         // How far the sides are, across and down.
@@ -1231,6 +1257,7 @@ mod tests {
             color: Color::BLACK,
             vars: &vars,
             uses: crate::uses::Noted::new(),
+            calculated: false.into(),
         })
     }
 

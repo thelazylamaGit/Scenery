@@ -6,7 +6,10 @@ use cssparser::{Parser, Token};
 use peniko::Color;
 use peniko::color::{Srgb, parse_color};
 
+use super::calc::{is_calculated, math, math_var, starts_math};
+use super::gradient::write_static;
 use super::{Failure, fail};
+use crate::calc::CalcUnit;
 use crate::word::Word;
 use crate::{
     Angle, ColorValue, Cursor, Easing, Extent, FontFamily, Keyword,
@@ -26,6 +29,12 @@ pub(crate) trait Css: Sized {
     /// Writes the Rust that makes this, with every type by its own name.
     fn write(&self, out: &mut String);
 
+    /// `value` in `unit`; `None` if it takes no such unit, and so nothing
+    /// calculated in it.
+    fn of_unit(_value: f64, _unit: CalcUnit) -> Option<Self> {
+        None
+    }
+
     /// Whether it is below zero, which few properties take.
     fn is_negative(&self) -> bool {
         false
@@ -41,7 +50,7 @@ pub(super) fn widen(value: f32) -> f64 {
 
 /// A percentage, which is read as a part of one, in hundredths: moved two
 /// places in decimal, as multiplying would give 30% as 30.000002%.
-fn hundredths(part: f32) -> f64 {
+pub(super) fn hundredths(part: f32) -> f64 {
     let moved = format!("{part}e2").parse();
     moved.unwrap_or(f64::from(part) * 100.0)
 }
@@ -67,6 +76,10 @@ impl Css for f64 {
         }
     }
 
+    fn of_unit(value: f64, unit: CalcUnit) -> Option<Self> {
+        (unit == CalcUnit::Number).then_some(value)
+    }
+
     fn is_negative(&self) -> bool {
         *self < 0.0
     }
@@ -82,7 +95,7 @@ impl Css for Length {
             )),
             Token::Dimension { value, unit, .. } => {
                 let value = widen(value);
-                match_unit(&unit, value).ok_or_else(|| {
+                Self::in_unit(value, &unit).ok_or_else(|| {
                     at.new_custom_error(format!(
                         "the unit `{unit}` isn't supported; use `px`, \
                          `em` or `rem`"
@@ -97,6 +110,15 @@ impl Css for Length {
         put!(out, "Length::{self:?}");
     }
 
+    fn of_unit(value: f64, unit: CalcUnit) -> Option<Self> {
+        Some(match unit {
+            CalcUnit::Px => Self::Px(value),
+            CalcUnit::Em => Self::Em(value),
+            CalcUnit::Rem => Self::Rem(value),
+            _ => return None,
+        })
+    }
+
     fn is_negative(&self) -> bool {
         match *self {
             Self::Px(v) | Self::Em(v) | Self::Rem(v) => v < 0.0,
@@ -104,13 +126,16 @@ impl Css for Length {
     }
 }
 
-fn match_unit(unit: &str, value: f64) -> Option<Length> {
-    Some(match unit.to_ascii_lowercase().as_str() {
-        "px" => Length::Px(value),
-        "em" => Length::Em(value),
-        "rem" => Length::Rem(value),
-        _ => return None,
-    })
+impl Length {
+    /// `value` in what CSS calls `unit`, if that is one of lengths.
+    pub(super) fn in_unit(value: f64, unit: &str) -> Option<Self> {
+        Some(match unit.to_ascii_lowercase().as_str() {
+            "px" => Self::Px(value),
+            "em" => Self::Em(value),
+            "rem" => Self::Rem(value),
+            _ => return None,
+        })
+    }
 }
 
 impl Css for Extent {
@@ -142,6 +167,13 @@ impl Css for Extent {
         }
     }
 
+    fn of_unit(value: f64, unit: CalcUnit) -> Option<Self> {
+        if unit == CalcUnit::Percent {
+            return Some(Self::Percent(value));
+        }
+        Length::of_unit(value, unit).map(Self::Length)
+    }
+
     fn is_negative(&self) -> bool {
         match self {
             Self::Auto => false,
@@ -163,6 +195,11 @@ impl Css for ZIndex {
 
     fn write(&self, out: &mut String) {
         put!(out, "ZIndex::{self:?}");
+    }
+
+    fn of_unit(value: f64, unit: CalcUnit) -> Option<Self> {
+        (unit == CalcUnit::Number)
+            .then(|| Self::Level((value + 0.5).floor() as i32))
     }
 }
 
@@ -229,12 +266,8 @@ impl Css for Shadows {
     }
 
     fn write(&self, out: &mut String) {
-        out.push_str("Shadows::new(&[");
-        for shadow in &**self {
-            shadow.write(out);
-            out.push(',');
-        }
-        out.push_str("])");
+        write_static("Shadow", self, Css::write, out);
+        out.push_str("Shadows::new(&ITEMS) }");
     }
 }
 
@@ -431,9 +464,20 @@ pub(super) fn is_var(input: &mut Parser<'_, '_>) -> bool {
 pub(super) fn part<'i, T: Css>(
     input: &mut Parser<'i, '_>,
 ) -> Parsed<'i, Value<T>> {
+    if is_calculated::<T>() && starts_math(input) {
+        return math(input);
+    }
     if !T::HOLDS_VARS && is_var(input) {
-        let (var, or) = parse_var(input)?;
-        return Ok(Value::Var(var, or));
+        let start = input.state();
+        return match parse_var(input) {
+            Ok((var, or)) => Ok(Value::Var(var, or)),
+            // Its fallback may be a variable or a calculation too.
+            Err(error) if is_calculated::<T>() => {
+                input.reset(&start);
+                math(input).map_err(|_| error)
+            }
+            Err(error) => Err(error),
+        };
     }
     T::parse(input).map(Value::Is)
 }
@@ -450,14 +494,22 @@ fn is_last_var(input: &mut Parser<'_, '_>) -> bool {
 
 impl Css for VarValue {
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        if starts_math(input) {
+            return math_var(input);
+        }
         if is_var(input) {
             let at = input.current_source_location();
-            return match parse_var::<Self>(input)? {
-                (var, None) => Ok(Self::Var(var)),
-                (_, Some(_)) => Err(at.new_custom_error(
-                    "a variable set to another can't have a fallback",
-                )),
-            };
+            let start = input.state();
+            if let Ok((var, None)) = parse_var::<Self>(input) {
+                return Ok(Self::Var(var));
+            }
+            input.reset(&start);
+            return math_var(input).map_err(|_| {
+                at.new_custom_error(
+                    "a variable set to another can only fall back on a \
+                     length, an angle, a time or a number",
+                )
+            });
         }
         if let Ok(number) = input.try_parse(f64::parse) {
             return Ok(Self::Number(number));
@@ -488,6 +540,7 @@ impl Css for VarValue {
             Self::Number(v) => ("Number", &|out| v.write(out)),
             Self::Time(v) => ("Time", &|out| v.write(out)),
             Self::Easing(v) => ("Easing", &|out| v.write(out)),
+            Self::Calc(v) => ("Calc", &|out| v.write(out)),
             Self::Var(v) => ("Var", &|out| v.write(out)),
         };
         put!(out, "VarValue::{name}(");
@@ -535,6 +588,10 @@ impl<T: Css> Css for Value<T> {
                     }
                     None => out.push_str(", None"),
                 }
+            }
+            Self::Calc(calc) => {
+                out.push_str("Value::Calc(");
+                calc.write(out);
             }
             Self::Keyword(keyword) => {
                 put!(out, "Value::Keyword(Keyword::{keyword:?}");

@@ -108,7 +108,7 @@ pub mod style {
     #[doc(inline)]
     pub use scenery_ui_style::{
         Align, Angle, AnimatedValue, BoxGradient, BoxShadow,
-        BoxStyle, BoxTransition, Class, ColorStop, ColorStops,
+        BoxStyle, BoxTransition, Calc, Class, ColorStop, ColorStops,
         ColorValue, ConicGradient, Corner, CubicBezier, Cursor,
         CursorIcon, Dimension, Direction, Display, Easing, Edges,
         Extent, FlexDirection, FlexWrap, FontFamily, FontStyle,
@@ -121,8 +121,9 @@ pub mod style {
         Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
         TextStyle, Time, Transition, TransitionBehavior, UserSelect,
         Value, Var, VarValue, Visibility, WhiteSpace, ZIndex, auto,
-        conic_gradient, current_color, deg, em, linear_gradient, ms,
-        pct, px, radial_gradient, rem, stop, var,
+        clamp, conic_gradient, current_color, deg, em,
+        linear_gradient, max, min, ms, pct, px, radial_gradient, rem,
+        stop, var,
     };
 }
 mod space;

@@ -128,9 +128,9 @@ impl Parts<'_> {
             *paint = style.into();
         }
         if let (Some(width), Dimension::Px(px)) =
-            (self.width(key.part), style.width)
+            (self.width(key.part), &style.width)
         {
-            *width = px;
+            *width = *px;
         }
     }
 
@@ -203,13 +203,15 @@ impl Animated {
             }
             Part::ScrollbarThumb => {
                 let margin = match Instance::from(key.instance).axis {
-                    Axis::Down => style.margin.right,
-                    Axis::Across => style.margin.bottom,
+                    Axis::Down => &style.margin.right,
+                    Axis::Across => &style.margin.bottom,
                 };
                 self.target.gap = match margin {
                     Dimension::Auto => None,
                     Dimension::Px(px) => Some(px.max(0.0)),
-                    Dimension::Percent(_) => Some(0.0),
+                    Dimension::Percent(_) | Dimension::Calc(_) => {
+                        Some(0.0)
+                    }
                 };
                 self.shown.gap = self.target.gap;
             }

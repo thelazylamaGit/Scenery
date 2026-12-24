@@ -9,6 +9,8 @@
 //! changed answers reach; each layout that changed is reported, for
 //! compose to place and paint to redraw.
 
+use std::sync::Arc;
+
 use cephal::compute::leaf::{
     compute_empty_leaf_layout, compute_leaf_layout,
 };
@@ -17,6 +19,7 @@ use cephal::compute::{
     compute_child_layout, compute_root_layout_incremental,
 };
 use cephal::schedule::{Incremental, Scheduler};
+use cephal::style::CalcId;
 use cephal::style::{
     AlignContent, AlignItems, Dimension as CDimension,
     Display as CDisplay, FlexDirection as CFlexDirection,
@@ -39,7 +42,7 @@ use crate::arena::Arena;
 use crate::field::Field;
 use crate::node::{Kind, Node, NodeId, past_markers};
 use crate::style::{
-    Align, BoxStyle, Dimension, Display, Edges, FlexDirection,
+    Align, BoxStyle, Calc, Dimension, Display, Edges, FlexDirection,
     FlexWrap, Justify, Overflow, Position,
 };
 use crate::style_store::{Laid, LayoutId, StyleId, StyleStore};
@@ -196,7 +199,7 @@ impl LayoutState {
                 let fill = |style: &BoxStyle, size: Size| BoxStyle {
                     width: Dimension::Px(size.width),
                     height: Dimension::Px(size.height),
-                    margin: Edges::all(Dimension::ZERO),
+                    margin: Edges::NONE,
                     position: Position::Static,
                     ..style.clone()
                 };
@@ -211,11 +214,12 @@ impl LayoutState {
                     shown, tree.store, own, slot,
                 )
                 .map(|style| {
+                    let owner = CalcOwner::moving(slot);
                     Box::new(match root {
                         Some(&(_, size)) => {
-                            Laid::new(&fill(style, size))
+                            Laid::new(&fill(style, size), owner)
                         }
-                        None => Laid::new(style),
+                        None => Laid::new(style, owner),
                     })
                 });
                 let entry = &mut tree.entries[slot];
@@ -273,8 +277,118 @@ fn node_id(id: EngineId) -> NodeId {
     NodeId::from_bits(id.into())
 }
 
-/// cephal's style for a node styled `style`.
-pub(crate) fn engine_style(style: &BoxStyle) -> Style {
+/// Whose calculations cephal's names for them say they are: an interned
+/// layout's, or those of a node a transition moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CalcOwner(u32);
+
+impl CalcOwner {
+    /// Set for a node's own.
+    const MOVING: u32 = 1 << 27;
+    /// Enough to count a style's lengths, which are 15.
+    const COUNT_BITS: u32 = 4;
+
+    /// The interned layout `index`.
+    pub(crate) fn layout(index: u32) -> Self {
+        assert!(index < Self::MOVING, "fewer than 2^27 layouts");
+        Self(index)
+    }
+
+    /// The node in `slot`, while a transition moves it.
+    fn moving(slot: usize) -> Self {
+        let slot = u32::try_from(slot).unwrap_or(u32::MAX);
+        assert!(slot < Self::MOVING, "fewer than 2^27 nodes");
+        Self(slot | Self::MOVING)
+    }
+
+    /// cephal's name for the calculation at `at` among its owner's.
+    fn name(self, at: usize) -> CalcId {
+        debug_assert!(at < 1 << Self::COUNT_BITS);
+        CalcId(self.0 << Self::COUNT_BITS | at as u32)
+    }
+
+    /// Whose `name` is, and which of its.
+    fn of(name: CalcId) -> (Self, usize) {
+        let at = name.0 & ((1 << Self::COUNT_BITS) - 1);
+        (Self(name.0 >> Self::COUNT_BITS), at as usize)
+    }
+}
+
+/// A length that only layout can finish: it has a percentage in it.
+pub(crate) struct Calculated {
+    calc: Arc<Calc>,
+    /// The least it can be: a size is never negative.
+    least: f64,
+}
+
+/// A style's lengths as cephal takes them, keeping its calculations.
+struct Lengths {
+    owner: CalcOwner,
+    calcs: Vec<Calculated>,
+}
+
+impl Lengths {
+    fn calc(&mut self, calc: &Arc<Calc>, least: f64) -> CalcId {
+        let name = self.owner.name(self.calcs.len());
+        self.calcs.push(Calculated {
+            calc: calc.clone(),
+            least,
+        });
+        name
+    }
+
+    fn size(&mut self, value: &Dimension) -> CDimension {
+        match value {
+            Dimension::Auto => CDimension::AUTO,
+            Dimension::Px(px) => CDimension::length(*px as f32),
+            Dimension::Percent(fraction) => {
+                CDimension::percent(*fraction as f32)
+            }
+            Dimension::Calc(calc) => {
+                CDimension::calc(self.calc(calc, 0.0))
+            }
+        }
+    }
+
+    /// The least or most a size can be.
+    fn limit(&mut self, value: &Dimension) -> LengthPercentageAuto {
+        self.length(value, 0.0)
+    }
+
+    /// An offset or a margin, which may be negative.
+    fn offset(&mut self, value: &Dimension) -> LengthPercentageAuto {
+        self.length(value, f64::NEG_INFINITY)
+    }
+
+    fn length(
+        &mut self,
+        value: &Dimension,
+        least: f64,
+    ) -> LengthPercentageAuto {
+        type Length = LengthPercentageAuto;
+        match value {
+            Dimension::Auto => Length::AUTO,
+            Dimension::Px(px) => Length::length(*px as f32),
+            Dimension::Percent(fraction) => {
+                Length::percent(*fraction as f32)
+            }
+            Dimension::Calc(calc) => {
+                Length::calc(self.calc(calc, least))
+            }
+        }
+    }
+}
+
+/// cephal's style for a node styled `style`, and the calculations in it,
+/// which are `owner`'s.
+pub(crate) fn engine_style(
+    style: &BoxStyle,
+    owner: CalcOwner,
+) -> (Style, Vec<Calculated>) {
+    let mut lengths = Lengths {
+        owner,
+        calcs: Vec::new(),
+    };
     let mut out = Style::DEFAULT;
     out.display = match style.display {
         Display::Block => CDisplay::Block,
@@ -287,7 +401,7 @@ pub(crate) fn engine_style(style: &BoxStyle) -> Style {
         Position::Absolute => CPosition::Absolute,
         Position::Fixed => CPosition::Fixed,
     };
-    out.inset = edges(style.inset, auto_length);
+    out.inset = edges(&style.inset, |v| lengths.offset(v));
     out.flex_direction = match style.flex_direction {
         FlexDirection::Row => CFlexDirection::Row,
         FlexDirection::Column => CFlexDirection::Column,
@@ -303,24 +417,25 @@ pub(crate) fn engine_style(style: &BoxStyle) -> Style {
     out.justify_content = style.justify_content.map(justify);
     out.flex_grow = style.flex_grow as f32;
     out.flex_shrink = style.flex_shrink as f32;
-    out.flex_basis = dimension(style.flex_basis);
+    out.flex_basis = lengths.size(&style.flex_basis);
     out.size = CSize {
-        width: dimension(style.width),
-        height: dimension(style.height),
+        width: lengths.size(&style.width),
+        height: lengths.size(&style.height),
     };
     out.min_size = CSize {
-        width: auto_length(style.min_width),
-        height: auto_length(style.min_height),
+        width: lengths.limit(&style.min_width),
+        height: lengths.limit(&style.min_height),
     };
     out.max_size = CSize {
-        width: auto_length(style.max_width),
-        height: auto_length(style.max_height),
+        width: lengths.limit(&style.max_width),
+        height: lengths.limit(&style.max_height),
     };
-    out.margin = edges(style.margin, auto_length);
-    out.padding =
-        edges(style.padding, |v| LengthPercentage::length(v as f32));
-    out.border = edges(style.border_width, |v| {
-        LengthPercentage::length(v as f32)
+    out.margin = edges(&style.margin, |v| lengths.offset(v));
+    out.padding = edges(&style.padding, |v| {
+        LengthPercentage::length(*v as f32)
+    });
+    out.border = edges(&style.border_width, |v| {
+        LengthPercentage::length(*v as f32)
     });
     out.gap = CSize {
         width: LengthPercentage::length(style.column_gap as f32),
@@ -339,38 +454,18 @@ pub(crate) fn engine_style(style: &BoxStyle) -> Style {
         x: overflow(style.overflow_x),
         y: overflow(style.overflow_y),
     };
-    out
+    (out, lengths.calcs)
 }
 
-fn dimension(value: Dimension) -> CDimension {
-    match value {
-        Dimension::Auto => CDimension::AUTO,
-        Dimension::Px(px) => CDimension::length(px as f32),
-        Dimension::Percent(fraction) => {
-            CDimension::percent(fraction as f32)
-        }
-    }
-}
-
-fn auto_length(value: Dimension) -> LengthPercentageAuto {
-    match value {
-        Dimension::Auto => LengthPercentageAuto::AUTO,
-        Dimension::Px(px) => LengthPercentageAuto::length(px as f32),
-        Dimension::Percent(fraction) => {
-            LengthPercentageAuto::percent(fraction as f32)
-        }
-    }
-}
-
-fn edges<T, U>(
-    edges: Edges<T>,
-    f: impl Fn(T) -> U,
+fn edges<'a, T, U>(
+    edges: &'a Edges<T>,
+    mut f: impl FnMut(&'a T) -> U,
 ) -> cephal::Rect<U> {
     cephal::Rect {
-        left: f(edges.left),
-        right: f(edges.right),
-        top: f(edges.top),
-        bottom: f(edges.bottom),
+        left: f(&edges.left),
+        right: f(&edges.right),
+        top: f(&edges.top),
+        bottom: f(&edges.bottom),
     }
 }
 
@@ -517,6 +612,21 @@ impl LayoutTree for Tree<'_> {
     #[inline]
     fn style(&self, node: EngineId) -> &Style {
         &self.laid(node).engine
+    }
+
+    fn resolve_calc(&self, name: CalcId, basis: f32) -> f32 {
+        let (owner, at) = CalcOwner::of(name);
+        let laid = if owner.0 & CalcOwner::MOVING == 0 {
+            self.store.layout_at(owner.0)
+        } else {
+            let slot = owner.0 & !CalcOwner::MOVING;
+            self.entries[slot as usize]
+                .moving
+                .as_ref()
+                .expect("only what a transition moves is named so")
+        };
+        let Calculated { calc, least } = &laid.calcs[at];
+        calc.at(basis.into()).max(*least) as f32
     }
 
     #[inline]

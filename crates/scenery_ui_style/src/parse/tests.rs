@@ -7,8 +7,9 @@ use crate::{
     IntoValue, Jump, Keyword, Overflow, Position, Properties,
     Property, RadialExtent, ScrollbarWidth, Shadow, Style, Styled,
     Tailwind, Time, Transition, TransitionBehavior, UserSelect,
-    Value, Visibility, auto, conic_gradient, current_color, deg, em,
-    linear_gradient, ms, pct, px, radial_gradient, stop, var,
+    Value, Visibility, auto, clamp, conic_gradient, current_color,
+    deg, em, linear_gradient, max, min, ms, pct, px, radial_gradient,
+    stop, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -347,6 +348,135 @@ fn css_and_rust_say_the_same() {
 }
 
 #[test]
+fn calculations_read_as_they_are_written_in_rust() {
+    let all = pct(100.0);
+    for (css, rust) in [
+        ("width: calc(100% - 20px)", {
+            Style::new().width(all - px(20.0))
+        }),
+        // Products first, then from the left.
+        ("width: calc(100% - 2 * 1em + 3px)", {
+            Style::new().width(all - 2.0 * em(1.0) + px(3.0))
+        }),
+        ("width: calc((100% - 1em) / 3)", {
+            Style::new().width((all - em(1.0)) / 3.0)
+        }),
+        ("width: CALC(calc(100% - 1em) / 3)", {
+            Style::new().width((all - em(1.0)) / 3.0)
+        }),
+        ("padding: calc(var(--gap) * 2) 1px", {
+            Style::new().padding((var("gap") * 2.0, px(1.0)))
+        }),
+        ("max-width: min(100%, 600px)", {
+            Style::new().max_width(min(all, px(600.0)))
+        }),
+        ("max-width: max(1px, 2%, 3em)", {
+            Style::new()
+                .max_width(max(max(px(1.0), pct(2.0)), em(3.0)))
+        }),
+        ("width: clamp(1em, 50% + 2px, 20em)", {
+            Style::new().width(clamp(
+                em(1.0),
+                pct(50.0) + px(2.0),
+                em(20.0),
+            ))
+        }),
+        // What is one value wherever it is used is that.
+        ("width: calc(10px + 5px * 2)", Style::new().width(px(20.0))),
+        ("width: min(3px, 1rem)", Style::new().width(px(3.0))),
+        ("opacity: calc(1 / 4)", Style::new().opacity(0.25)),
+        ("z-index: calc(1 - 3)", Style::new().z_index(-2)),
+        ("z-index: calc(5 / 2)", Style::new().z_index(3)),
+        ("line-height: calc(3 / 2)", Style::new().line_height(1.5)),
+        ("transition-duration: calc(1s / 4)", {
+            Style::new().transition_duration(ms(250.0))
+        }),
+        ("flex: 1 1 calc(50% - 4px)", {
+            Style::new()
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .flex_basis(pct(50.0) - px(4.0))
+        }),
+        ("box-shadow: 0 calc(var(--y) / 2) 1px red", {
+            Style::new().box_shadow(
+                Shadow::new(px(0.0), var("y") / 2.0)
+                    .blur(px(1.0))
+                    .color(peniko::Color::from_rgb8(255, 0, 0)),
+            )
+        }),
+        ("--a: calc(100% - 1px); --b: calc(2 * 2px)", {
+            Style::new()
+                .set_var(var("a"), all - px(1.0))
+                .set_var(var("b"), px(4.0))
+        }),
+    ] {
+        assert_eq!(style(css), rust, "{css}");
+    }
+}
+
+#[test]
+fn positions_can_be_from_any_side() {
+    let red = peniko::Color::from_rgb8(255, 0, 0);
+    let at = |place: &str| {
+        style(&format!(
+            "background: radial-gradient(at {place}, red, red)"
+        ))
+    };
+    let all = pct(100.0);
+    let rust = |gradient: Gradient| Style::new().background(gradient);
+    let made = |x: Value<crate::Extent>, y: Value<crate::Extent>| {
+        rust(radial_gradient([red, red]).at(x, y).into())
+    };
+    for (place, x, y) in [
+        (
+            "right 10px top 5px",
+            { (all - px(10.0)).into_value() },
+            px(5.0).into_value(),
+        ),
+        (
+            "bottom 5px right 10px",
+            { (all - px(10.0)).into_value() },
+            (all - px(5.0)).into_value(),
+        ),
+        (
+            "right 10% bottom 20%",
+            { pct(90.0).into_value() },
+            pct(80.0).into_value(),
+        ),
+        (
+            "left 1px bottom calc(1px + 2%)",
+            { px(1.0).into_value() },
+            (all - (px(1.0) + pct(2.0))).into_value(),
+        ),
+        ("right 5px", pct(100.0).into_value(), px(5.0).into_value()),
+        ("top", pct(50.0).into_value(), pct(0.0).into_value()),
+        (
+            "bottom left",
+            { pct(0.0).into_value() },
+            pct(100.0).into_value(),
+        ),
+        (
+            "center top",
+            { pct(50.0).into_value() },
+            pct(0.0).into_value(),
+        ),
+        (
+            "calc(100% - 1px) 2px",
+            { (all - px(1.0)).into_value() },
+            px(2.0).into_value(),
+        ),
+    ] {
+        assert_eq!(at(place), made(x, y), "{place}");
+    }
+    for place in ["left 1px right 2px", "left 1px top", "1px left"] {
+        let css = format!(
+            ".a {{ background: radial-gradient(at {place}, red, red) }}"
+        );
+        assert!(errors(&css)[0].contains("across"), "{place}");
+    }
+}
+
+#[test]
 fn linear_easings_have_their_stops_placed() {
     let css = "transition-timing-function: \
                linear(0, 0.5 10% 30%, 90% 0.8, 1)";
@@ -474,6 +604,19 @@ fn what_isnt_supported_says_so() {
         (".a { position: sticky }", "`sticky` isn't supported"),
         (".a { color: #ggg }", "isn't a colour"),
         (".a { color: }", "missing before the end"),
+        (".a { width: calc(1px+2px) }", "a space on each side"),
+        (".a { width: calc(1px +2px) }", "a space on each side"),
+        (".a { width: calc(1px + 2) }", "only values of one kind"),
+        (".a { width: calc(1px * 2px) }", "must be a number"),
+        (".a { width: calc(1px / 2px) }", "only a number can divide"),
+        (".a { width: calc(1 / 2) }", "a number, which isn't taken"),
+        (".a { padding: calc(1% + 1px) }", "percentage, which isn't"),
+        (".a { width: calc(1vw + 1px) }", "`vw` isn't supported"),
+        (".a { width: clamp(1px, 2px) }", "takes three values"),
+        (
+            ".a { background: linear-gradient(red calc(9deg * 2), red) }",
+            "a stop is at a length",
+        ),
         (".a { transition: colr 1s }", "no property `colr`"),
         (".a { transition: all 0 }", "even `0ms`"),
         (".a { transition: all 1s 1s 1s }", "takes two times"),

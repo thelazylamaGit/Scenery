@@ -94,11 +94,11 @@ impl Shadow {
     /// it must be.
     fn compute(&self, cx: &Context<'_>) -> Option<BoxShadow> {
         Some(BoxShadow {
-            x: cx.part(&self.x)?.compute(cx),
-            y: cx.part(&self.y)?.compute(cx),
-            blur: cx.part(&self.blur)?.compute(cx).max(0.0),
-            spread: cx.part(&self.spread)?.compute(cx),
-            color: cx.part(&self.color)?.compute(cx),
+            x: cx.part(&self.x)?,
+            y: cx.part(&self.y)?,
+            blur: cx.part(&self.blur)?.max(0.0),
+            spread: cx.part(&self.spread)?,
+            color: cx.part(&self.color)?,
             inset: self.inset,
         })
     }
@@ -161,7 +161,7 @@ impl Specified for Shadows {
         self.iter().map(|shadow| shadow.compute(cx)).collect()
     }
 
-    fn from_var(_: VarValue) -> Option<Self> {
+    fn from_var(_: &VarValue) -> Option<Self> {
         None
     }
 }

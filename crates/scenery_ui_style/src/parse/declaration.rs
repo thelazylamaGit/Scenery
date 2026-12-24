@@ -419,21 +419,21 @@ fn flex<'i>(
     let mut word =
         |word| input.try_parse(|i| i.expect_ident_matching(word));
     let (grow, shrink, basis) = if word("none").is_ok() {
-        (0.0, 0.0, Extent::Auto)
+        (0.0, 0.0, Value::Is(Extent::Auto))
     } else if word("auto").is_ok() {
-        (1.0, 1.0, Extent::Auto)
+        (1.0, 1.0, Value::Is(Extent::Auto))
     } else {
         let grow = signed("flex", input)?;
         let shrink =
             input.try_parse(|i| signed("flex", i)).unwrap_or(1.0);
-        let none = Extent::Percent(0.0);
+        let none = Value::Is(Extent::Percent(0.0));
         let basis = or_next(input, |i| signed("flex", i), &none)?;
         (grow, shrink, basis)
     };
     out.extend([
         Declaration::FlexGrow(Value::Is(grow)),
         Declaration::FlexShrink(Value::Is(shrink)),
-        Declaration::FlexBasis(Value::Is(basis)),
+        Declaration::FlexBasis(basis),
     ]);
     Ok(())
 }

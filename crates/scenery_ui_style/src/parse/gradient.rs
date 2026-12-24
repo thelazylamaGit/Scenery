@@ -3,8 +3,10 @@
 
 use cssparser::{Parser, Token};
 
+use super::calc::{from_end, is_math};
 use super::value::{Css, Parsed, is_var, keyword, part, put};
 use super::{Failure, fail};
+use crate::calc::{CalcUnit, Kind};
 use crate::gradient::make_a_gradient;
 use crate::property::Declaration;
 use crate::{
@@ -36,7 +38,7 @@ impl Css for Gradients {
 /// Writes the start of a block that holds `items` in a static of their
 /// own, `ITEMS`: they have destructors, so that a borrow of them written
 /// in place wouldn't last.
-fn write_static<T>(
+pub(super) fn write_static<T>(
     ty: &str,
     items: &[T],
     write: impl Fn(&T, &mut String),
@@ -268,7 +270,8 @@ fn linear<'i>(
     let says = starts(input, |token| match token {
         Token::Ident(word) => word.eq_ignore_ascii_case("to"),
         Token::Dimension { .. } | Token::Number { .. } => true,
-        _ => false,
+        // A line starts with a colour, so it is an angle.
+        token => is_math(token),
     });
     let direction = if says {
         let direction = direction(input)?;
@@ -348,7 +351,7 @@ fn radial<'i>(
         Token::Dimension { .. }
         | Token::Number { .. }
         | Token::Percentage { .. } => true,
-        _ => false,
+        token => is_math(token),
     });
     if says {
         shape = radial_shape(input)?;
@@ -417,6 +420,13 @@ fn radial_shape<'i>(
             let radius = match radius {
                 Value::Is(Extent::Length(radius)) => {
                     Value::Is(radius)
+                }
+                Value::Calc(calc)
+                    if calc.kind().is_ok_and(|kind| {
+                        kind.is_none_or(|kind| kind == Kind::LENGTH)
+                    }) =>
+                {
+                    Value::Calc(calc)
                 }
                 Value::Var(var, None) => Value::Var(var, None),
                 Value::Var(var, Some(Extent::Length(or))) => {
@@ -489,71 +499,128 @@ fn conic<'i>(
 }
 
 /// `at` a position, or the middle if there is no `at`.
+///
+/// CSS's `<position>`: one or two of `left`, `10%` and the like, or each
+/// side with how far it is from that, as `right 10px top 5px`.
 fn center<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Parsed<'i, [Value<Extent>; 2]> {
     if input.try_parse(|i| i.expect_ident_matching("at")).is_err() {
         return Ok([MIDDLE; 2]);
     }
-    let first = place(input)?;
-    let second = if input.is_exhausted()
-        || starts(input, |token| *token == Token::Comma)
+    let mut parts = vec![place(input)?];
+    while !input.is_exhausted()
+        && !starts(input, |token| *token == Token::Comma)
     {
-        None
-    } else {
-        Some(place(input)?)
+        parts.push(place(input)?);
+    }
+    let count = parts.len();
+    let mut parts = parts.into_iter();
+    let mut next = || parts.next().unwrap_or(Place::Center);
+    let place = match (count, [next(), next(), next(), next()]) {
+        (1, [Place::Side(side), ..]) if !side.is_across() => {
+            Some([MIDDLE, side.start()])
+        }
+        (1, [x, ..]) => x.along(true).map(|x| [x, MIDDLE]),
+        // Across, then down; words alone may be the other way.
+        (2, [first, second, ..]) => {
+            let is_word =
+                |place: &Place| !matches!(place, Place::Offset(_));
+            let words = is_word(&first) && is_word(&second);
+            let turned = words
+                && (first.along(true).is_none()
+                    || second.along(false).is_none());
+            let (x, y) = if turned {
+                (second, first)
+            } else {
+                (first, second)
+            };
+            x.along(true).zip(y.along(false)).map(<[_; 2]>::from)
+        }
+        (
+            4,
+            [
+                Place::Side(a),
+                Place::Offset(from_a),
+                Place::Side(b),
+                Place::Offset(from_b),
+            ],
+        ) if a.is_across() != b.is_across() => {
+            let places = a.offset(from_a).zip(b.offset(from_b));
+            places.map(|(from_a, from_b)| {
+                if a.is_across() {
+                    [from_a, from_b]
+                } else {
+                    [from_b, from_a]
+                }
+            })
+        }
+        _ => None,
     };
-    let Some((second_axis, second)) = second else {
-        return Ok(match first {
-            (Axis::Down, y) => [MIDDLE, y],
-            (_, x) => [x, MIDDLE],
-        });
-    };
-    // Lengths are across, then down; words alone may be the other way.
-    let (first_axis, first) = first;
-    let is_word = |axis| axis != Axis::Any;
-    if first_axis != Axis::Down && second_axis != Axis::Across {
-        Ok([first, second])
-    } else if first_axis != Axis::Across
-        && second_axis != Axis::Down
-        && is_word(first_axis)
-        && is_word(second_axis)
-    {
-        Ok([second, first])
-    } else {
-        Err(fail(
+    place.ok_or_else(|| {
+        fail(
             input,
             "a position is across, then down, as `left 20px`; words \
-             alone may be the other way",
-        ))
-    }
-}
-
-/// Which way a part of a position is.
-#[derive(Clone, Copy, PartialEq)]
-enum Axis {
-    /// `left` or `right`.
-    Across,
-    /// `top` or `bottom`.
-    Down,
-    /// `center`.
-    Either,
-    /// A length or percentage, which goes by its place.
-    Any,
+             alone may be the other way, and each side may have how far \
+             it is from that, as `right 10px top 5px`",
+        )
+    })
 }
 
 /// One part of a position.
-fn place<'i>(
-    input: &mut Parser<'i, '_>,
-) -> Parsed<'i, (Axis, Value<Extent>)> {
-    let percent = |value| Value::Is(Extent::Percent(value));
+enum Place {
+    /// `left`, `right`, `top` or `bottom`.
+    Side(Side),
+    /// `center`.
+    Center,
+    /// A length or percentage.
+    Offset(Value<Extent>),
+}
+
+impl Place {
+    /// This as how far it is across a box, or down it; `None` if it is a
+    /// side of the other.
+    fn along(&self, across: bool) -> Option<Value<Extent>> {
+        match self {
+            Self::Side(side) => {
+                (side.is_across() == across).then(|| side.start())
+            }
+            Self::Center => Some(MIDDLE),
+            Self::Offset(value) => Some(value.clone()),
+        }
+    }
+}
+
+impl Side {
+    fn is_across(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+
+    /// How far it is from the left or the top.
+    fn start(self) -> Value<Extent> {
+        Value::Is(Extent::Percent(match self {
+            Self::Left | Self::Top => 0.0,
+            Self::Right | Self::Bottom => 100.0,
+        }))
+    }
+
+    /// How far what is `by` from it is from the left or the top.
+    fn offset(self, by: Value<Extent>) -> Option<Value<Extent>> {
+        match self {
+            Self::Left | Self::Top => Some(by),
+            Self::Right | Self::Bottom => from_end(by),
+        }
+    }
+}
+
+fn place<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Place> {
     if let Ok(word) = input.try_parse(Parser::expect_ident_cloned) {
         return match word.to_ascii_lowercase().as_str() {
-            "left" => Ok((Axis::Across, percent(0.0))),
-            "right" => Ok((Axis::Across, percent(100.0))),
-            "top" => Ok((Axis::Down, percent(0.0))),
-            "bottom" => Ok((Axis::Down, percent(100.0))),
-            "center" => Ok((Axis::Either, percent(50.0))),
+            "left" => Ok(Place::Side(Side::Left)),
+            "right" => Ok(Place::Side(Side::Right)),
+            "top" => Ok(Place::Side(Side::Top)),
+            "bottom" => Ok(Place::Side(Side::Bottom)),
+            "center" => Ok(Place::Center),
             _ => Err(fail(
                 input,
                 format!(
@@ -564,7 +631,7 @@ fn place<'i>(
             )),
         };
     }
-    Ok((Axis::Any, part(input)?))
+    part(input).map(Place::Offset)
 }
 
 /// What stops are along.
@@ -575,6 +642,15 @@ enum Along {
 }
 
 impl Along {
+    /// Whether a place in `unit` is along it, or a percentage if there is
+    /// none.
+    fn takes(self, unit: Option<CalcUnit>) -> bool {
+        match self {
+            Self::Line => unit != Some(CalcUnit::Deg),
+            Self::Turn => unit != Some(CalcUnit::Px),
+        }
+    }
+
     /// Whether `token` starts a place along it.
     fn is_place(self, token: &Token<'_>) -> bool {
         matches!(
@@ -582,7 +658,7 @@ impl Along {
             Token::Percentage { .. }
                 | Token::Dimension { .. }
                 | Token::Number { .. }
-        )
+        ) || is_math(token)
     }
 
     /// Reads a place along it.
@@ -590,8 +666,30 @@ impl Along {
         self,
         input: &mut Parser<'i, '_>,
     ) -> Parsed<'i, Value<StopPosition>> {
-        if is_var(input) {
-            return part(input);
+        if is_var(input) || starts(input, is_math) {
+            let place = part(input)?;
+            let fits = match &place {
+                Value::Calc(calc) => match calc.kind() {
+                    Ok(Some(kind)) => self.takes(kind.unit),
+                    _ => true,
+                },
+                Value::Is(StopPosition::Length(_)) => {
+                    self.takes(Some(CalcUnit::Px))
+                }
+                Value::Is(StopPosition::Angle(_)) => {
+                    self.takes(Some(CalcUnit::Deg))
+                }
+                _ => true,
+            };
+            return if fits {
+                Ok(place)
+            } else {
+                Err(fail(
+                    input,
+                    "a stop is at a length along a line, and at an \
+                     angle in a conic gradient",
+                ))
+            };
         }
         Ok(Value::Is(match self {
             Self::Line => Extent::parse(input)?.into(),
@@ -696,6 +794,25 @@ impl Css for StopPosition {
             }
         }
     }
+
+    fn of_unit(value: f64, unit: CalcUnit) -> Option<Self> {
+        Angle::of_unit(value, unit)
+            .map(Self::Angle)
+            .or_else(|| Extent::of_unit(value, unit).map(Into::into))
+    }
+}
+
+impl Angle {
+    /// `value` in what CSS calls `unit`, if that is one of angles.
+    pub(super) fn in_unit(value: f64, unit: &str) -> Option<Self> {
+        Some(Self::Deg(match unit.to_ascii_lowercase().as_str() {
+            "deg" => value,
+            "grad" => value * 0.9,
+            "rad" => value.to_degrees(),
+            "turn" => value * 360.0,
+            _ => return None,
+        }))
+    }
 }
 
 impl Css for Angle {
@@ -708,20 +825,12 @@ impl Css for Angle {
             )),
             Token::Dimension { value, unit, .. } => {
                 let value = super::value::widen(value);
-                Ok(Self::Deg(
-                    match unit.to_ascii_lowercase().as_str() {
-                        "deg" => value,
-                        "grad" => value * 0.9,
-                        "rad" => value.to_degrees(),
-                        "turn" => value * 360.0,
-                        _ => {
-                            return Err(at.new_custom_error(format!(
-                                "`{unit}` isn't a unit of angles; use \
-                                 `deg`, `grad`, `rad` or `turn`"
-                            )));
-                        }
-                    },
-                ))
+                Self::in_unit(value, &unit).ok_or_else(|| {
+                    at.new_custom_error(format!(
+                        "`{unit}` isn't a unit of angles; use `deg`, \
+                         `grad`, `rad` or `turn`"
+                    ))
+                })
             }
             token => Err(at.new_unexpected_token_error(token)),
         }
@@ -729,5 +838,9 @@ impl Css for Angle {
 
     fn write(&self, out: &mut String) {
         put!(out, "Angle::{self:?}");
+    }
+
+    fn of_unit(value: f64, unit: CalcUnit) -> Option<Self> {
+        (unit == CalcUnit::Deg).then_some(Self::Deg(value))
     }
 }

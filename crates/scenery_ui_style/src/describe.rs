@@ -7,6 +7,7 @@ use std::sync::Arc;
 use peniko::Color;
 
 use super::animate::AnimatedValue;
+use super::calc::{Calc, CalcOp, CalcUnit, Step, fold};
 use super::gradient::{
     BoxGradient, ColorStop, Corner, Direction, Gradient, Gradients,
     Line, RadialExtent, RadialShape, Side, StopPosition,
@@ -139,6 +140,89 @@ impl Describe for Dimension {
             Self::Percent(part) => {
                 Extent::Percent(part * 100.0).describe(out);
             }
+            Self::Calc(ref calc) => calc.describe(out),
+        }
+    }
+}
+
+impl Describe for Calc {
+    fn describe(&self, out: &mut String) {
+        /// How tightly what a step wrote holds together: a sum least.
+        #[derive(PartialEq, PartialOrd)]
+        enum Binds {
+            Sum,
+            Product,
+            Whole,
+        }
+        let within = |(text, binds): (String, Binds), least| {
+            if binds < least {
+                format!("({text})")
+            } else {
+                text
+            }
+        };
+        let (text, binds) =
+            fold(self.ops(), &mut |step| match step {
+                Step::Value(value, unit) => {
+                    let mut text = described(&value);
+                    text.push_str(match unit {
+                        CalcUnit::Number => "",
+                        CalcUnit::Px => "px",
+                        CalcUnit::Em => "em",
+                        CalcUnit::Rem => "rem",
+                        CalcUnit::Percent => "%",
+                        CalcUnit::Deg => "deg",
+                        CalcUnit::Ms => "ms",
+                    });
+                    (text, Binds::Whole)
+                }
+                Step::Var(var, None) => {
+                    (format!("var(--{})", var.name()), Binds::Whole)
+                }
+                Step::Var(var, Some((or, _))) => {
+                    let text = format!("var(--{}, {or})", var.name());
+                    (text, Binds::Whole)
+                }
+                Step::Two(op, a, b) => match op {
+                    CalcOp::Add => {
+                        (format!("{} + {}", a.0, b.0), Binds::Sum)
+                    }
+                    CalcOp::Subtract => {
+                        let b = within(b, Binds::Product);
+                        (format!("{} - {b}", a.0), Binds::Sum)
+                    }
+                    CalcOp::Multiply | CalcOp::Divide => {
+                        let sign = if op == CalcOp::Divide {
+                            '/'
+                        } else {
+                            '*'
+                        };
+                        let a = within(a, Binds::Product);
+                        let b = within(b, Binds::Whole);
+                        (format!("{a} {sign} {b}"), Binds::Product)
+                    }
+                    op => {
+                        let name = if op == CalcOp::Min {
+                            "min"
+                        } else {
+                            "max"
+                        };
+                        let text =
+                            format!("{name}({}, {})", a.0, b.0);
+                        (text, Binds::Whole)
+                    }
+                },
+                Step::Clamp([a, b, c]) => {
+                    let text =
+                        format!("clamp({}, {}, {})", a.0, b.0, c.0);
+                    (text, Binds::Whole)
+                }
+            });
+        // A function says itself that it is worked out.
+        if binds == Binds::Whole && text.ends_with(')') {
+            out.push_str(&text);
+        } else {
+            put(out, format_args!("calc({text})"));
         }
     }
 }
@@ -607,6 +691,7 @@ impl<T: Describe> Describe for Value<T> {
                 }
                 out.push(')');
             }
+            Self::Calc(calc) => calc.describe(out),
             Self::Keyword(keyword) => keyword.describe(out),
         }
     }
@@ -621,6 +706,7 @@ impl Describe for VarValue {
             Self::Number(number) => number.describe(out),
             Self::Time(time) => time.describe(out),
             Self::Easing(easing) => easing.describe(out),
+            Self::Calc(calc) => calc.describe(out),
             Self::Var(var) => {
                 put(out, format_args!("var(--{})", var.name()));
             }
@@ -649,5 +735,32 @@ impl VarValue {
     #[must_use]
     pub fn to_css(&self) -> String {
         described(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{clamp, em, min, pct, px, var};
+    use super::*;
+
+    #[test]
+    fn calculations_have_only_the_parentheses_they_need() {
+        let all = pct(100.0);
+        for (calc, expected) in [
+            (all - px(20.0), "calc(100% - 20px)"),
+            ((all - em(1.0)) / 3.0, "calc((100% - 1em) / 3)"),
+            (
+                all - (px(1.0) + var("a") * 2.0),
+                "calc(100% - (1px + var(--a) * 2))",
+            ),
+            (min(all, px(6.0)), "min(100%, 6px)"),
+            (
+                clamp(px(1.0), all - px(2.0), em(3.0)),
+                "clamp(1px, 100% - 2px, 3em)",
+            ),
+            (var("a") * 2.0, "calc(var(--a) * 2)"),
+        ] {
+            assert_eq!(described(&calc), expected);
+        }
     }
 }

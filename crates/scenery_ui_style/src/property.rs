@@ -23,7 +23,7 @@ use super::transition::{
 use super::uses::Uses;
 use super::value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
-    Length, Specified, Value, Var, VarValue, ZIndex,
+    Length, Value, Var, VarValue, ZIndex,
 };
 use super::{
     Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
@@ -41,7 +41,7 @@ macro_rules! assign {
     }};
     (boxed, $to:ident, $value:ident, $($path:ident).+) => {{
         let value = match $to.pick($value, Inherits::No) {
-            Picked::Is(value) => value.compute(&$to.cx).into(),
+            Picked::Is(value) => value.into(),
             Picked::Inherit => {
                 $to.cx.uses.add(Uses::BOX);
                 $to.parent_box.$($path).+.clone()
@@ -52,7 +52,7 @@ macro_rules! assign {
     }};
     (presence, $to:ident, $value:ident, $($path:ident).+) => {{
         let value = match $to.pick($value, Inherits::Yes) {
-            Picked::Is(value) => value.compute(&$to.cx).into(),
+            Picked::Is(value) => value.into(),
             Picked::Inherit => $to.parent_presence.$($path).+,
             Picked::Initial => Presence::default().$($path).+,
         };
@@ -61,7 +61,7 @@ macro_rules! assign {
     }};
     (text, $to:ident, $value:ident, $($path:ident).+) => {{
         let value = match $to.pick($value, Inherits::Yes) {
-            Picked::Is(value) => value.compute(&$to.cx).into(),
+            Picked::Is(value) => value.into(),
             Picked::Inherit => $to.parent_text.$($path).+.clone(),
             Picked::Initial => TextStyle::default().$($path).+,
         };
@@ -289,6 +289,12 @@ macro_rules! properties {
                         assign!($group, to, value, $($path).+);
                     })+
                     Self::Var(..) => {}
+                }
+                if to.cx.calculated.take()
+                    && let Some(set) = self.property()
+                    && let Some(property) = set.iter().next()
+                {
+                    to.keep_in_range(property);
                 }
             }
         }

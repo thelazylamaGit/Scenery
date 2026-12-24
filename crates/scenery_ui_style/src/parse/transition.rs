@@ -4,12 +4,25 @@ use cssparser::{Parser, Token};
 use motiongfx_interp::css::stops;
 
 use super::fail;
+use super::gradient::write_static;
 use super::value::{Css, Parsed, is_var, keyword, part, put, widen};
+use crate::calc::CalcUnit;
 use crate::property::{Declaration, property};
 use crate::{
     CubicBezier, Easing, Jump, Keyword, List, Properties, Property,
     Steps, Stop, Time, Transition, TransitionBehavior, Value, ms,
 };
+
+impl Time {
+    /// `value` in what CSS calls `unit`, if that is one of times.
+    pub(super) fn in_unit(value: f64, unit: &str) -> Option<Self> {
+        match unit.to_ascii_lowercase().as_str() {
+            "ms" => Some(ms(value)),
+            "s" => Some(ms(value * 1000.0)),
+            _ => None,
+        }
+    }
+}
 
 impl Css for Time {
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
@@ -17,14 +30,12 @@ impl Css for Time {
         match input.next()?.clone() {
             Token::Dimension { value, unit, .. } => {
                 let value = widen(value);
-                match unit.to_ascii_lowercase().as_str() {
-                    "ms" => Ok(ms(value)),
-                    "s" => Ok(ms(value * 1000.0)),
-                    unit => Err(at.new_custom_error(format!(
+                Self::in_unit(value, &unit).ok_or_else(|| {
+                    at.new_custom_error(format!(
                         "`{unit}` isn't a unit of time; `ms` and `s` \
                          are"
-                    ))),
-                }
+                    ))
+                })
             }
             // As in CSS, even nothing.
             Token::Number { value, .. } => Err(at.new_custom_error(
@@ -36,6 +47,10 @@ impl Css for Time {
 
     fn write(&self, out: &mut String) {
         put!(out, "Time::{self:?}");
+    }
+
+    fn of_unit(value: f64, unit: CalcUnit) -> Option<Self> {
+        (unit == CalcUnit::Ms).then_some(Self::Ms(value))
     }
 
     fn is_negative(&self) -> bool {
@@ -264,7 +279,23 @@ impl Css for Properties {
     }
 }
 
-impl<T: Css + 'static> Css for List<T> {
+/// What a [`List`] can be of.
+pub(crate) trait Listed: Css + 'static {
+    /// The type's own name.
+    const NAME: &str;
+}
+
+macro_rules! listed {
+    ($($ty:ident),+) => {$(
+        impl Listed for $ty {
+            const NAME: &str = stringify!($ty);
+        }
+    )+};
+}
+
+listed!(Time, Easing, Properties, TransitionBehavior);
+
+impl<T: Listed> Css for List<T> {
     const HOLDS_VARS: bool = true;
 
     fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
@@ -272,12 +303,9 @@ impl<T: Css + 'static> Css for List<T> {
     }
 
     fn write(&self, out: &mut String) {
-        out.push_str("List::new(&[");
-        for value in &**self {
-            value.write(out);
-            out.push(',');
-        }
-        out.push_str("])");
+        let ty = format!("Value<{}>", T::NAME);
+        write_static(&ty, self, Css::write, out);
+        out.push_str("List::new(&ITEMS) }");
     }
 
     fn is_negative(&self) -> bool {

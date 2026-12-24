@@ -120,7 +120,8 @@ fn classes_can_be_named_as_rust_keywords_are() {
     let other = h.mount(div().class(awkward::self_));
     let red = h.mount(div().class(awkward::None));
     h.frame();
-    let width = |id| h.ui().style(id).expect("a live node").width;
+    let width =
+        |id| h.ui().style(id).expect("a live node").width.clone();
     assert_eq!(width(node), Dimension::Px(1.0));
     assert_eq!(width(other), Dimension::Px(2.0));
     assert_eq!(background(&h, red), Some(RED));
@@ -239,8 +240,8 @@ fn the_more_specific_wins_then_the_later() {
         Some(BLUE),
         "later in the sheet"
     );
-    let width = h.ui().style(both).unwrap().width;
-    assert_eq!(width, scenery_ui::style::Dimension::Px(2.0));
+    let width = &h.ui().style(both).unwrap().width;
+    assert_eq!(*width, scenery_ui::style::Dimension::Px(2.0));
     h.move_to((5.0, 5.0));
     h.frame();
     assert_eq!(background(&h, both), Some(Color::WHITE));
@@ -314,8 +315,8 @@ fn moving_a_node_changes_what_it_is_in() {
     let delete = child(&h, selected, 0);
     h.ui_mut().append(moved, delete).unwrap();
     h.frame();
-    let width = h.ui().style(delete).unwrap().width;
-    assert_eq!(width, scenery_ui::style::Dimension::Auto);
+    let width = &h.ui().style(delete).unwrap().width;
+    assert_eq!(*width, scenery_ui::style::Dimension::Auto);
 }
 
 /// Hot reload must find it from wherever the program runs.

@@ -46,23 +46,7 @@ impl AnimatedValue {
                 Self::Number(number(*a, *b))
             }
             (Self::Dimension(a), Self::Dimension(b)) => {
-                Self::Dimension(match (*a, *b) {
-                    (Dimension::Px(a), Dimension::Px(b)) => {
-                        Dimension::Px(number(a, b))
-                    }
-                    (
-                        Dimension::Percent(a),
-                        Dimension::Percent(b),
-                    ) => Dimension::Percent(number(a, b)),
-                    // Nothing is nothing in either.
-                    (Dimension::Px(0.0), Dimension::Percent(b)) => {
-                        Dimension::Percent(number(0.0, b))
-                    }
-                    (Dimension::Percent(a), Dimension::Px(0.0)) => {
-                        Dimension::Percent(number(a, 0.0))
-                    }
-                    _ => return None,
-                })
+                Self::Dimension(a.blend(b, progress)?)
             }
             (Self::Color(a), Self::Color(b)) => {
                 Self::Color(blend_colors(*a, *b, progress))
@@ -296,7 +280,7 @@ impl Property {
 
     /// `value` kept to what the property takes, which an easing that
     /// overshoots goes past.
-    fn limit(self, value: AnimatedValue) -> AnimatedValue {
+    pub(super) fn limit(self, value: AnimatedValue) -> AnimatedValue {
         let (low, high) = self.limits();
         match value {
             AnimatedValue::Number(v) => {
@@ -304,7 +288,9 @@ impl Property {
             }
             AnimatedValue::Dimension(v) => {
                 AnimatedValue::Dimension(match v {
-                    Dimension::Auto => v,
+                    // Layout keeps a calculated size from being
+                    // negative, once it knows it.
+                    Dimension::Auto | Dimension::Calc(_) => v,
                     Dimension::Px(v) => {
                         Dimension::Px(v.clamp(low, high))
                     }
@@ -367,12 +353,28 @@ mod tests {
             (Percent(0.0), Percent(1.0), Some(Percent(0.25))),
             (Px(0.0), Percent(1.0), Some(Percent(0.25))),
             (Percent(1.0), Px(0.0), Some(Percent(0.75))),
-            (Px(1.0), Percent(1.0), None),
             (Auto, Px(1.0), None),
             (Auto, Auto, None),
         ] {
             assert_eq!(blend(D(a), D(b), 0.25), expected.map(D));
         }
+    }
+
+    #[test]
+    fn a_length_and_a_percentage_have_a_calculation_between() {
+        use AnimatedValue::Dimension as D;
+        use Dimension::{Percent, Px};
+        let between = |a, b, progress| {
+            let Some(D(value)) = blend(D(a), D(b), progress) else {
+                panic!("there is something between them");
+            };
+            value
+        };
+        let quarter = between(Px(20.0), Percent(1.0), 0.25);
+        assert_eq!(quarter.at(200.0), Some(65.0));
+        // From there on, as when one is turned round on its way.
+        let next = between(quarter, Px(5.0), 0.5);
+        assert_eq!(next.at(200.0), Some(35.0));
     }
 
     #[test]

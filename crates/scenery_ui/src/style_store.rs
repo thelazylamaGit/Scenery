@@ -17,9 +17,9 @@ use hashbrown::HashTable;
 use kurbo::RoundedRectRadii;
 use peniko::Color;
 
-use crate::layout::engine_style;
+use crate::layout::{CalcOwner, Calculated, engine_style};
 use crate::style::{
-    Align, BoxGradient, BoxShadow, BoxStyle, BoxTransition,
+    Align, BoxGradient, BoxShadow, BoxStyle, BoxTransition, Calc,
     Dimension, Display, Edges, FlexDirection, FlexWrap, Justify,
     Overflow, Position, ScrollbarWidth, TextOverflow,
 };
@@ -71,6 +71,14 @@ impl<K: PartialEq, V> Table<K, V> {
         Some(at)
     }
 
+    /// Where the next new entry goes.
+    fn next(&self) -> u32 {
+        self.free.last().copied().unwrap_or_else(|| {
+            u32::try_from(self.entries.len())
+                .expect("fewer than 2^32 distinct styles")
+        })
+    }
+
     /// A new entry, held once.
     fn insert(&mut self, key: K, hash: u64, value: V) -> u32 {
         let entry = Some(Entry {
@@ -79,17 +87,12 @@ impl<K: PartialEq, V> Table<K, V> {
             value,
             holders: 1,
         });
-        let at = match self.free.pop() {
-            Some(at) => {
-                self.entries[at as usize] = entry;
-                at
-            }
-            None => {
-                self.entries.push(entry);
-                u32::try_from(self.entries.len() - 1)
-                    .expect("fewer than 2^32 distinct styles")
-            }
-        };
+        let at = self.next();
+        if self.free.pop().is_some() {
+            self.entries[at as usize] = entry;
+        } else {
+            self.entries.push(entry);
+        }
         let entries = &self.entries;
         self.index.insert_unique(hash, at, |&at| {
             entries[at as usize].as_ref().map_or(0, |e| e.hash)
@@ -156,16 +159,20 @@ pub(crate) struct Laid {
     pub(crate) plan: Option<StylePlan>,
     /// The algorithm a container with this style runs.
     pub(crate) container: NodeKind,
+    /// The calculations `engine` names.
+    pub(crate) calcs: Vec<Calculated>,
 }
 
 impl Laid {
-    pub(crate) fn new(style: &BoxStyle) -> Self {
-        let engine = engine_style(style);
+    /// What layout reads of `style`, whose calculations are `owner`'s.
+    pub(crate) fn new(style: &BoxStyle, owner: CalcOwner) -> Self {
+        let (engine, calcs) = engine_style(style, owner);
         Self {
             dependency: engine.parent_size_dependency(),
             plan: StylePlan::from_style(&engine),
             container: NodeKind::of_container(&engine),
             engine,
+            calcs,
         }
     }
 }
@@ -228,11 +235,12 @@ impl StyleStore {
         key: LayoutKey,
         style: &BoxStyle,
     ) -> LayoutId {
-        let hash = fold(0, &key.0);
+        let hash = fold(0, &key.words);
         if let Some(at) = self.layouts.find(&key, hash) {
             return LayoutId(at);
         }
-        let laid = Laid::new(style);
+        let owner = CalcOwner::layout(self.layouts.next());
+        let laid = Laid::new(style, owner);
         LayoutId(self.layouts.insert(key, hash, laid))
     }
 
@@ -278,6 +286,11 @@ impl StyleStore {
         self.layouts.get(id.0)
     }
 
+    /// The layout whose ID's bits are `index`.
+    pub(crate) fn layout_at(&self, index: u32) -> &Laid {
+        self.layouts.get(index)
+    }
+
     /// How many distinct styles are held, and distinct layouts.
     #[cfg(test)]
     pub(crate) fn len(&self) -> (usize, usize) {
@@ -288,9 +301,13 @@ impl StyleStore {
 /// What layout reads of a style, as bits, with `-0.0` as `0.0`, so equal
 /// keys are equal styles and hash alike. Its enums are packed in one
 /// word, then 4 numbers, 7 dimensions of 2, 2 edges of 4 dimensions and
-/// 2 of 4 numbers.
-#[derive(PartialEq, Eq)]
-struct LayoutKey([u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4]);
+/// 2 of 4 numbers; and its calculations, which few have.
+#[derive(PartialEq)]
+struct LayoutKey {
+    words: [u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4],
+    /// In the order of the dimensions they are.
+    calcs: Vec<Arc<Calc>>,
+}
 
 /// The rest of a style, as bits: its enums packed in one word, then its
 /// `z-index`, 6 colours of 2, 4 radii and 4 numbers; and its gradients,
@@ -408,6 +425,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         border_radius,
         transition,
     } = style;
+    let mut calcs = Vec::new();
     let mut layout = Words::new();
     layout.push(pack(&[
         display_bits(*display),
@@ -427,11 +445,11 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         flex_basis, width, height, min_width, min_height, max_width,
         max_height,
     ] {
-        layout.dimension(*dimension);
+        layout.dimension(dimension, &mut calcs);
     }
     for edges in [inset, margin] {
-        for value in edges.sides() {
-            layout.dimension(value);
+        for value in edges.each_ref() {
+            layout.dimension(value, &mut calcs);
         }
     }
     for edges in [padding, border_width] {
@@ -485,7 +503,11 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         shadows: box_shadow.clone(),
         transitions: transition.clone(),
     };
-    (LayoutKey(layout.finish()), paint)
+    let layout = LayoutKey {
+        words: layout.finish(),
+        calcs,
+    };
+    (layout, paint)
 }
 
 /// Which sides have a colour, a bit each.
@@ -528,11 +550,21 @@ impl<const LEN: usize> Words<LEN> {
         self.push(if value == 0.0 { 0 } else { value.to_bits() });
     }
 
-    fn dimension(&mut self, value: Dimension) {
+    /// `value`, adding it to `calcs` if it is a calculation: its words
+    /// say only what it comes to of 100 pixels, for its hash.
+    fn dimension(
+        &mut self,
+        value: &Dimension,
+        calcs: &mut Vec<Arc<Calc>>,
+    ) {
         let (tag, value) = match value {
             Dimension::Auto => (0, 0.0),
-            Dimension::Px(px) => (1, px),
-            Dimension::Percent(fraction) => (2, fraction),
+            Dimension::Px(px) => (1, *px),
+            Dimension::Percent(fraction) => (2, *fraction),
+            Dimension::Calc(calc) => {
+                calcs.push(calc.clone());
+                (3, calc.at(100.0))
+            }
         };
         self.push(tag);
         self.number(value);
@@ -620,6 +652,11 @@ fn overflow_bits(value: Overflow) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::{pct, px};
+
+    fn calculated(calc: Calc) -> Dimension {
+        Dimension::Calc(Arc::new(calc))
+    }
 
     fn red() -> BoxStyle {
         BoxStyle {
@@ -676,11 +713,14 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 15] = [
+        let changes: [fn(&mut BoxStyle); 17] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
             |s| s.margin.left = Dimension::Auto,
+            |s| s.width = calculated(pct(50.0) + px(50.0)),
+            // As much of 100 pixels, so hashed alike.
+            |s| s.width = calculated(pct(40.0) + px(60.0)),
             |s| s.inset.left = Dimension::Px(2.0),
             |s| s.position = Position::Fixed,
             |s| s.z_index = Some(0),

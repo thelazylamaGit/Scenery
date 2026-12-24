@@ -1,6 +1,7 @@
 //! The values properties are given, before they are resolved for a node:
 //! lengths relative to a font, variables and CSS's keywords.
 
+use std::cell::Cell;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use cursor_icon::CursorIcon;
 use peniko::Color;
 
+use super::calc::{Amount, Calc, Kind, finite};
 use super::gradient::{
     ConicGradient, Gradient, Gradients, LinearGradient,
     RadialGradient, StopPosition,
@@ -24,7 +26,7 @@ use super::{
 
 /// The size `rem` counts in, in logical pixels: CSS's default, so
 /// Tailwind's scale means the same here.
-const ROOT_FONT_SIZE: f64 = 16.0;
+pub(crate) const ROOT_FONT_SIZE: f64 = 16.0;
 
 /// A length, as CSS's `<length>`; made with [`px`], [`em`] or [`rem`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -259,7 +261,7 @@ pub const fn var(name: &'static str) -> Var {
 }
 
 /// What a custom property holds.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum VarValue {
     /// A colour.
     Color(Color),
@@ -273,6 +275,9 @@ pub enum VarValue {
     Time(Time),
     /// How a transition goes with time.
     Easing(Easing),
+    /// Any of the above but a colour and an easing, worked out from
+    /// others.
+    Calc(Calc),
     /// Whatever another variable holds on the same node.
     Var(Var),
 }
@@ -304,6 +309,12 @@ impl From<Time> for VarValue {
 impl From<Easing> for VarValue {
     fn from(easing: Easing) -> Self {
         Self::Easing(easing)
+    }
+}
+
+impl From<Calc> for VarValue {
+    fn from(calc: Calc) -> Self {
+        Self::Calc(calc)
     }
 }
 
@@ -342,6 +353,9 @@ pub enum Value<T> {
     /// neither, or if it holds another type, the property is unset, as
     /// in CSS.
     Var(Var, Option<T>),
+    /// What this comes to: CSS's `calc()` and the like. For a property
+    /// that takes none of its kind, unset.
+    Calc(Calc),
     /// A keyword.
     Keyword(Keyword),
 }
@@ -429,11 +443,14 @@ pub(crate) struct Context<'a> {
     pub(crate) vars: &'a Vars,
     /// Which of these were used, and what else of the parent's.
     pub(crate) uses: Noted,
+    /// Whether any of it was calculated, and so may be out of the range
+    /// its property takes.
+    pub(crate) calculated: Cell<bool>,
 }
 
 impl Context<'_> {
     /// The node's font size, which is then one of the things it uses.
-    fn font_size(&self) -> f64 {
+    pub(crate) fn font_size(&self) -> f64 {
         self.uses.add(Uses::FONT_SIZE);
         self.font_size
     }
@@ -444,24 +461,34 @@ impl Context<'_> {
         self.color
     }
 
-    /// What `value`, part of a property's value, is here: `None` if it
-    /// is a variable that doesn't hold a `T`, or a keyword, which only
-    /// whole values can be.
-    pub(crate) fn part<T: Specified + Clone>(
+    /// What `var` holds, which is then one of the things the node uses.
+    pub(crate) fn held(&self, var: Var) -> Option<&VarValue> {
+        self.uses.add(Uses::var(var));
+        self.vars.get(var)
+    }
+
+    /// What `value`, part of a property's value, comes to here: `None` if
+    /// it is a variable or a calculation that isn't a `T`, or a keyword,
+    /// which only whole values can be.
+    pub(crate) fn part<T: Specified>(
         &self,
         value: &Value<T>,
-    ) -> Option<T> {
+    ) -> Option<T::Computed> {
         match value {
-            Value::Is(value) => Some(value.clone()),
-            Value::Var(var, or) => {
-                self.uses.add(Uses::var(*var));
-                match self.vars.get(*var) {
-                    Some(held) => T::from_var(held),
-                    None => or.clone(),
-                }
-            }
+            Value::Is(value) => Some(value.compute(self)),
+            Value::Var(var, or) => match self.held(*var) {
+                Some(VarValue::Calc(calc)) => self.calc::<T>(calc),
+                Some(held) => Some(T::from_var(held)?.compute(self)),
+                None => Some(or.as_ref()?.compute(self)),
+            },
+            Value::Calc(calc) => self.calc::<T>(calc),
             Value::Keyword(_) => None,
         }
+    }
+
+    fn calc<T: Specified>(&self, calc: &Calc) -> Option<T::Computed> {
+        let (kind, amount) = calc.amount(self)?;
+        T::from_amount(kind, amount)
     }
 }
 
@@ -473,7 +500,16 @@ pub(crate) trait Specified: Sized {
 
     /// What a variable holding `value` means here; `None` if it is of
     /// another type.
-    fn from_var(value: VarValue) -> Option<Self>;
+    fn from_var(value: &VarValue) -> Option<Self>;
+
+    /// What a calculation that came to `amount`, of `kind`, means here;
+    /// `None` if this takes none of that kind.
+    fn from_amount(
+        _kind: Kind,
+        _amount: Amount,
+    ) -> Option<Self::Computed> {
+        None
+    }
 }
 
 impl Specified for Length {
@@ -487,11 +523,20 @@ impl Specified for Length {
         }
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
-        match value {
+    fn from_var(value: &VarValue) -> Option<Self> {
+        match *value {
             VarValue::Length(length) => Some(length),
             // CSS's `0` is a length too.
             VarValue::Number(0.0) => Some(Self::Px(0.0)),
+            _ => None,
+        }
+    }
+
+    fn from_amount(kind: Kind, amount: Amount) -> Option<f64> {
+        match amount {
+            Amount::Linear(linear) if kind == Kind::LENGTH => {
+                Some(finite(linear.px))
+            }
             _ => None,
         }
     }
@@ -504,11 +549,16 @@ impl Specified for Angle {
         *self
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
-        match value {
+    fn from_var(value: &VarValue) -> Option<Self> {
+        match *value {
             VarValue::Angle(angle) => Some(angle),
             _ => None,
         }
+    }
+
+    fn from_amount(kind: Kind, amount: Amount) -> Option<Self> {
+        (kind == Kind::ANGLE)
+            .then(|| Self::Deg(amount.into_degrees()))
     }
 }
 
@@ -523,8 +573,12 @@ impl Specified for Extent {
         }
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
+    fn from_var(value: &VarValue) -> Option<Self> {
         Length::from_var(value).map(Self::Length)
+    }
+
+    fn from_amount(kind: Kind, amount: Amount) -> Option<Dimension> {
+        kind.is_extent().then(|| amount.into_dimension())?
     }
 }
 
@@ -538,8 +592,8 @@ impl Specified for ColorValue {
         }
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
-        match value {
+    fn from_var(value: &VarValue) -> Option<Self> {
+        match *value {
             VarValue::Color(color) => Some(Self::Color(color)),
             _ => None,
         }
@@ -553,9 +607,18 @@ impl Specified for f64 {
         *self
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
-        match value {
+    fn from_var(value: &VarValue) -> Option<Self> {
+        match *value {
             VarValue::Number(number) => Some(number),
+            _ => None,
+        }
+    }
+
+    fn from_amount(kind: Kind, amount: Amount) -> Option<Self> {
+        match amount {
+            Amount::Linear(linear) if kind == Kind::NUMBER => {
+                Some(finite(linear.number))
+            }
             _ => None,
         }
     }
@@ -571,8 +634,8 @@ impl Specified for ZIndex {
         }
     }
 
-    fn from_var(value: VarValue) -> Option<Self> {
-        match value {
+    fn from_var(value: &VarValue) -> Option<Self> {
+        match *value {
             // Whole numbers only, as CSS's; every `i32` is an `f64`.
             VarValue::Number(number)
                 if f64::from(number as i32) == number =>
@@ -581,6 +644,15 @@ impl Specified for ZIndex {
             }
             _ => None,
         }
+    }
+
+    /// To the nearest whole number, as in CSS.
+    fn from_amount(
+        kind: Kind,
+        amount: Amount,
+    ) -> Option<Option<i32>> {
+        let number = f64::from_amount(kind, amount)?;
+        Some(Some((number + 0.5).floor() as i32))
     }
 }
 
@@ -591,7 +663,7 @@ impl Specified for FontFamily {
         Self::clone(self)
     }
 
-    fn from_var(_: VarValue) -> Option<Self> {
+    fn from_var(_: &VarValue) -> Option<Self> {
         None
     }
 }
@@ -647,6 +719,20 @@ accepts! {
     FontFamily: FontFamily, Arc<str>, &str;
 }
 
+/// Lets a property of each type be calculated.
+macro_rules! calculated {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl IntoValue<$ty> for Calc {
+            fn into_value(self) -> Value<$ty> {
+                Value::Calc(self)
+            }
+        }
+    )+};
+}
+pub(crate) use calculated;
+
+calculated!(Length, Extent, Angle, StopPosition, f64, ZIndex);
+
 /// Properties that take one of a few keywords of their own.
 macro_rules! keywords {
     ($($ty:ty $(: $from:ty)?),+ $(,)?) => {$(
@@ -657,7 +743,7 @@ macro_rules! keywords {
                 *self
             }
 
-            fn from_var(_: VarValue) -> Option<Self> {
+            fn from_var(_: &VarValue) -> Option<Self> {
                 None
             }
         }
