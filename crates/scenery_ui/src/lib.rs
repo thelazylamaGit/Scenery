@@ -57,6 +57,8 @@
 
 mod access;
 pub mod arena;
+#[cfg(feature = "text-input")]
+mod bindable;
 mod css;
 /// Looking into a [`Ui`] as it runs, for tests and developer tools.
 ///
@@ -137,6 +139,10 @@ pub use access::{Access, AccessCx, AccessEvent};
 /// [`Access`] and [`AccessCx`] use.
 pub use accesskit;
 pub use accesskit::Role;
+#[cfg(feature = "text-input")]
+pub use bindable::{Bindable, IntoBindable};
+#[cfg(all(feature = "text-input", feature = "reactive"))]
+pub use bindable::{Binding, bind, bind_with};
 pub use element::{
     Child, Condition, Content, Custom, Div, Element, IntoChild,
     IntoNode, Surface, Text, canvas, custom, div, surface, text,

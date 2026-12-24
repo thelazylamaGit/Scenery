@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 use std::fmt;
+#[cfg(all(feature = "text-input", feature = "reactive"))]
+use std::rc::Rc;
 use std::sync::Arc;
 
 use accesskit::Role;
@@ -14,6 +16,8 @@ use ui_events::pointer::PointerEvent;
 
 use crate::access::Access;
 #[cfg(feature = "text-input")]
+use crate::bindable::{Bindable, IntoBindable, Source};
+#[cfg(feature = "text-input")]
 use crate::edit::Lines;
 use crate::event::{
     DragEvent, EventCx, FocusEvent, Handlers, ScrollEvent, TextEvent,
@@ -25,6 +29,8 @@ use crate::flags::Flags;
 use crate::reactive::{NodeRef, binding::Bound, region::Contents};
 use crate::style::{Class, Style, Styled};
 use crate::widget::{PaintCx, Widget};
+#[cfg(all(feature = "text-input", feature = "reactive"))]
+use crate::{bindable::Binding, reactive::untrack};
 
 /// A node not yet in a [`Ui`](crate::Ui), with its children: what the
 /// builders make, and what [`Ui::mount`](crate::Ui::mount) puts in.
@@ -738,7 +744,7 @@ impl IntoNode for Surface {
 #[derive(Debug)]
 #[must_use]
 pub struct TextInput {
-    value: Content,
+    value: Bindable<String>,
     placeholder: Arc<str>,
     lines: Lines,
     base: Base,
@@ -749,12 +755,15 @@ common!(TextInput);
 
 #[cfg(feature = "text-input")]
 impl TextInput {
-    /// This field, holding `value`: a string to start with, or a closure
-    /// that returns one, called again when a signal it read changes. To
-    /// keep a signal and the field the same, also set the signal in
-    /// [`on_change`](Self::on_change).
-    pub fn value(mut self, value: impl Into<Content>) -> Self {
-        self.value = value.into();
+    /// This field, holding `value`: a string to start with, a closure
+    /// that returns one, called again when a signal it read changes, or a
+    /// binding, which also hears what is typed: `value(bind(name))`. See
+    /// [`IntoBindable`].
+    pub fn value<M>(
+        mut self,
+        value: impl IntoBindable<String, M>,
+    ) -> Self {
+        self.value = value.into_bindable();
         self
     }
 
@@ -778,7 +787,8 @@ impl TextInput {
     }
 
     /// Calls `f` with the text each time a person changes it, by typing,
-    /// deleting, pasting or undoing. What a program sets isn't told.
+    /// deleting, pasting or undoing. What a program sets isn't told. A
+    /// binding of its [`value`](Self::value) has been set by then.
     pub fn on_change(
         self,
         f: impl FnMut(&mut EventCx<'_>, &str) + 'static,
@@ -801,17 +811,21 @@ impl TextInput {
 impl IntoNode for TextInput {
     fn into_element(self) -> Element {
         let Self {
-            value,
+            value: Bindable(value),
             placeholder,
             lines,
             base,
         } = self;
         let mut field = Box::new(Field::new(lines, &placeholder));
-        field.editor.set_text(&value.fixed);
-        #[cfg(feature = "reactive")]
-        let base = match value.follows {
-            Some(follows) => base.bound(Bound::Value(follows)),
-            None => base,
+        let base = match value {
+            Source::Fixed(value) => {
+                field.editor.set_text(&value);
+                base
+            }
+            #[cfg(feature = "reactive")]
+            Source::Follows(value) => base.bound(Bound::Value(value)),
+            #[cfg(feature = "reactive")]
+            Source::Bound(binding) => bind_value(base, binding),
         };
         Element {
             kind: ElementKind::Field(field),
@@ -819,6 +833,33 @@ impl IntoNode for TextInput {
             children: Vec::new(),
         }
     }
+}
+
+/// `base`, of a field whose text and `binding` stay the same.
+#[cfg(all(feature = "text-input", feature = "reactive"))]
+fn bind_value(mut base: Base, binding: Binding<String>) -> Base {
+    let Binding { get, set } = binding;
+    let (kept, left) = (Rc::clone(&get), Rc::clone(&get));
+    let hears = Handlers::new()
+        .on_change(move |cx, typed| {
+            set(typed.to_owned());
+            let kept = untrack(|| kept());
+            if kept != typed {
+                let field = cx.node();
+                cx.defer(move |ui| ui.correct_value(field, &kept));
+            }
+        })
+        // What was being composed is typed by leaving it.
+        .on_focus(move |cx, event| {
+            if *event == FocusEvent::Lost {
+                let (field, kept) = (cx.node(), untrack(|| left()));
+                cx.defer(move |ui| ui.correct_value(field, &kept));
+            }
+        });
+    // First, so that other handlers find it set.
+    let others = std::mem::replace(&mut base.handlers, hears);
+    base.handlers.append(others);
+    base.bound(Bound::Typed(get))
 }
 
 /// An empty box to put other nodes in.
@@ -863,6 +904,8 @@ pub fn text(content: impl Into<Content>) -> Text {
 ///     });
 /// # let _ = name;
 /// ```
+///
+/// Or keep it in a signal with `value(bind(signal))`.
 #[cfg(feature = "text-input")]
 pub fn text_input() -> TextInput {
     let base = Base {
@@ -870,7 +913,7 @@ pub fn text_input() -> TextInput {
         ..Base::default()
     };
     TextInput {
-        value: "".into(),
+        value: Bindable(Source::Fixed(String::new())),
         placeholder: Arc::default(),
         lines: Lines::One,
         base,

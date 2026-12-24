@@ -8,6 +8,8 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::mem;
+#[cfg(feature = "text-input")]
+use std::rc::Rc;
 use std::sync::Arc;
 
 use reactive_graph::owner::Owner;
@@ -37,7 +39,10 @@ pub(crate) enum Bound {
     Style(Follow),
     Text(Box<dyn Fn() -> Arc<str>>),
     #[cfg(feature = "text-input")]
-    Value(Box<dyn Fn() -> Arc<str>>),
+    Value(Box<dyn Fn() -> String>),
+    /// A value that what is typed also sets.
+    #[cfg(feature = "text-input")]
+    Typed(Rc<dyn Fn() -> String>),
     Class(Class, Box<dyn Fn() -> bool>),
     Disabled(Box<dyn Fn() -> bool>),
     Label(Box<dyn Fn() -> Arc<str>>),
@@ -75,6 +80,8 @@ impl fmt::Debug for Bound {
             Self::Text(_) => "Text",
             #[cfg(feature = "text-input")]
             Self::Value(_) => "Value",
+            #[cfg(feature = "text-input")]
+            Self::Typed(_) => "Typed",
             Self::Class(..) => "Class",
             Self::Disabled(_) => "Disabled",
             Self::Label(_) => "Label",
@@ -148,8 +155,9 @@ impl Bindings {
         true
     }
 
-    /// Drops the bindings of `id`, which was removed. Returns the owner of
-    /// what was made for it, to let go once nothing can read it.
+    /// Drops the bindings of `id`, which was removed, and has what names
+    /// it name nothing. Returns the owner of what was made for it, to let
+    /// go once nothing can read it.
     pub(crate) fn remove(&mut self, id: NodeId) -> Option<Owner> {
         let reactive = self.nodes.get_mut(id.slot())?.take()?;
         for node_ref in reactive.refs {
@@ -274,6 +282,12 @@ impl Ui {
             Bound::Value(value) => {
                 if let Some(value) = binding.tracked.run(value) {
                     self.set_value(id, &value);
+                }
+            }
+            #[cfg(feature = "text-input")]
+            Bound::Typed(value) => {
+                if let Some(value) = binding.tracked.run(&**value) {
+                    self.correct_value(id, &value);
                 }
             }
             Bound::Class(class, holds) => {

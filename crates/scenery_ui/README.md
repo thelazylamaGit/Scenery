@@ -63,7 +63,8 @@ Step 5, signals, behind the `reactive` feature (on by default):
 
 - `RwSignal`, `Memo`, `Effect` and `Selector`; text, properties, classes
   and `set_disabled` take closures that follow them, and `show` and `each`
-  have nodes come and go. `Ui::mount_view` mounts a component.
+  have nodes come and go. `NodeRef` names a node for the rest of its
+  component. `Ui::mount_view` mounts a component.
 - The `hot-reload` feature reads CSS files again as they change.
 
 Step 6, accessibility:
@@ -79,8 +80,8 @@ Step 6, accessibility:
 Text input, behind the `text-input` feature (on by default):
 
 - `text_input()` is a field to type into, of one line or, with
-  `.multiline()`, several; `.on_change(..)` and `.on_submit(..)` hear what is
-  typed. Text in other nodes can be selected and copied, unless
+  `.multiline()`, several. `.value(bind(signal))` keeps its text and a signal
+  the same; `.on_change(..)` and `.on_submit(..)` hear what is typed. Text in other nodes can be selected and copied, unless
   `user-select` says otherwise.
 - A host passes on `Ui::take_clipboard_request` after each input, and places
   an input method's window by `Ui::caret`.

@@ -709,6 +709,43 @@ one queue, run at the flush with the `Ui` in hand, so no executor is needed
 until something is asynchronous. zgui's `Selector` comes too: selecting
 another row of a long list runs two closures, not all of them.
 
+#### Bindings and node references
+
+Agreed and built 2026-12-25, for what a person changes as well as the
+program: a field's text now, whether a popover or dialog is open next.
+
+**One method for each property, and what it is given decides who may change
+it,** as in Svelte 5:
+
+```rust
+text_input().value("start")                // a value: what it starts as
+text_input().value(move || name.get())     // a closure: one way
+text_input().value(bind(name))             // a binding: both ways
+text_input().value(bind_with(              // both, with a say in it
+    move || code.get(),
+    move |typed: String| code.set(typed.to_uppercase()),
+))
+```
+
+- **`bind_with(get, set)` is a function of two closures,** not a tuple of
+  them as Svelte's `bind:value={get, set}` might suggest: Rust can't work
+  out the type of a closure's argument inside a tuple.
+- **A component takes the same** as `impl IntoBindable<T, M>` and hands it
+  on. `M` tells the kinds apart, as `IntoProp`'s does.
+- **The property shows what `get` returns,** so a setter that changes or
+  refuses a value has the last word, at once and not a frame later. A
+  field's caret stays where it was, as Svelte has it. Text an input method
+  is composing isn't corrected until it is done, or it could not be typed.
+- **`on_change` stays,** for reacting rather than keeping the same. It runs
+  after the binding's setter wherever it is written.
+
+**`NodeRef` is how one node refers to another:** made first, given to a
+node with `.node_ref(field)`, and read with `field.get()`. It is `None`
+until the node is made and after it is removed, and a signal, so a closure
+follows it. It copies as other signals do. There are no names in strings to
+look up, as HTML's `id` and `for` need. Without the `reactive` feature, a
+`NodeId` from `mount` does the same.
+
 #### Only what changed is worked out
 
 When `progress` changes in the example above:
@@ -1101,6 +1138,41 @@ sees under the web's names.
   focus is on their anchor (the web's interest invokers, `interestfor`),
   after a delay set in CSS. They show for disabled controls too, as those
   are still hovered.
+
+The API (agreed 2026-12-25, not built):
+
+```rust
+let menu = NodeRef::new();
+div()
+    // Opens and closes it, with no handler.
+    .child(button("File").popover_target(menu))
+    .child(
+        div()
+            .node_ref(menu)
+            .popover(Popover::Auto) // or Manual, or Hint
+            .on_toggle(|cx, now| ..)
+            .child(..),
+    );
+
+dialog()
+    .open(bind(asking))
+    .closed_by(ClosedBy::Any) // a press outside too, not only Escape
+    .on_cancel(|cx| cx.prevent_default())
+    .child(..);
+```
+
+- **`.open(..)`** is on both, and takes [what any property that a person
+  changes too does](#bindings-and-node-references). `Ui::show_popover` and
+  `hide_popover` do the same by hand.
+- **`dialog()` is always modal.** What HTML's `show()` opens, a panel that
+  leaves the rest usable, is a `Popover::Manual`.
+- **Other nodes are named by `NodeRef`:** `popover_target`, `labelled_by`,
+  `controls`, and step 9's anchors.
+- **Looks are the standard's names only:** `:popover-open`, `:open`,
+  `:modal`, `::backdrop`, `overlay`, `@starting-style` and
+  `allow-discrete`. A closed one is `display: none`, and an open one
+  `position: fixed` and in the middle, as browsers have it, without
+  browsers' border and colours.
 
 What a stylesheet says (nothing here reads it yet):
 

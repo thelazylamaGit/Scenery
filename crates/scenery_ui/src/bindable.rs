@@ -1,0 +1,176 @@
+//! What a property that its node changes too can be set to: a value, a
+//! closure, or a [`Binding`].
+
+use std::fmt;
+#[cfg(feature = "reactive")]
+use std::rc::Rc;
+
+#[cfg(feature = "reactive")]
+use crate::reactive::RwSignal;
+
+/// A property that a person can change as well as the program, as the text
+/// of a field: what one was set to, by anything that is
+/// [`IntoBindable`].
+#[derive(Debug)]
+pub struct Bindable<T>(pub(crate) Source<T>);
+
+pub(crate) enum Source<T> {
+    Fixed(T),
+    #[cfg(feature = "reactive")]
+    Follows(Box<dyn Fn() -> T>),
+    #[cfg(feature = "reactive")]
+    Bound(Binding<T>),
+}
+
+impl<T: fmt::Debug> fmt::Debug for Source<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fixed(value) => value.fmt(f),
+            #[cfg(feature = "reactive")]
+            Self::Follows(_) => f.write_str("a closure"),
+            #[cfg(feature = "reactive")]
+            Self::Bound(binding) => binding.fmt(f),
+        }
+    }
+}
+
+/// Anything a [`Bindable`] property can be set to. What it is decides who
+/// may change the property:
+///
+/// - **a value** is what it starts as;
+/// - **a closure** that returns one is called again when a signal it read
+///   changes: the property goes one way, from the program to the node;
+/// - **a [`Binding`]**, from [`bind`] or [`bind_with`], goes both ways.
+///
+/// The last two need the `reactive` feature. A component can take the same
+/// for a property of its own and hand it on:
+///
+/// ```
+/// use scenery_ui::{IntoBindable, IntoNode, text_input};
+///
+/// fn search<M>(value: impl IntoBindable<String, M>) -> impl IntoNode {
+///     text_input().placeholder("Search").value(value)
+/// }
+/// ```
+///
+/// `M` tells the kinds apart, so callers never name it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be what a `{T}` property is set to",
+    note = "it takes a value, a closure that returns one, or a binding: \
+            `bind(signal)` or `bind_with(get, set)`"
+)]
+pub trait IntoBindable<T, M> {
+    /// What the property is set to.
+    fn into_bindable(self) -> Bindable<T>;
+}
+
+/// [`IntoBindable`]'s marker for values.
+#[derive(Debug)]
+pub struct Fixed(());
+
+impl<T, V: Into<T>> IntoBindable<T, Fixed> for V {
+    fn into_bindable(self) -> Bindable<T> {
+        Bindable(Source::Fixed(self.into()))
+    }
+}
+
+/// [`IntoBindable`]'s marker for closures.
+#[cfg(feature = "reactive")]
+#[derive(Debug)]
+pub struct Follows(());
+
+#[cfg(feature = "reactive")]
+impl<T, V, F> IntoBindable<T, Follows> for F
+where
+    V: Into<T>,
+    F: Fn() -> V + 'static,
+{
+    fn into_bindable(self) -> Bindable<T> {
+        Bindable(Source::Follows(Box::new(move || self().into())))
+    }
+}
+
+/// [`IntoBindable`]'s marker for bindings.
+#[cfg(feature = "reactive")]
+#[derive(Debug)]
+pub struct Bound(());
+
+#[cfg(feature = "reactive")]
+impl<T> IntoBindable<T, Bound> for Binding<T> {
+    fn into_bindable(self) -> Bindable<T> {
+        Bindable(Source::Bound(self))
+    }
+}
+
+/// How a property and the program's state stay the same, whichever of them
+/// changes: made with [`bind`] or [`bind_with`].
+#[cfg(feature = "reactive")]
+pub struct Binding<T> {
+    pub(crate) get: Rc<dyn Fn() -> T>,
+    pub(crate) set: Rc<dyn Fn(T)>,
+}
+
+#[cfg(feature = "reactive")]
+impl<T> Clone for Binding<T> {
+    fn clone(&self) -> Self {
+        Self {
+            get: Rc::clone(&self.get),
+            set: Rc::clone(&self.set),
+        }
+    }
+}
+
+#[cfg(feature = "reactive")]
+impl<T> fmt::Debug for Binding<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a binding")
+    }
+}
+
+/// Keeps a property and `signal` the same: each is set when the other
+/// changes.
+///
+/// ```
+/// use scenery_ui::{IntoNode, RwSignal, bind, div, text_input};
+///
+/// fn greeting() -> impl IntoNode {
+///     let name = RwSignal::new(String::new());
+///     div()
+///         .child(text_input().placeholder("Name").value(bind(name)))
+///         .child(move || format!("Hello, {}", name.get()))
+/// }
+/// ```
+#[cfg(feature = "reactive")]
+#[must_use]
+pub fn bind<T: Clone + 'static>(signal: RwSignal<T>) -> Binding<T> {
+    bind_with(move || signal.get(), move |value| signal.set(value))
+}
+
+/// Keeps a property and what `get` returns the same, by calling `set` with
+/// what the property changes to.
+///
+/// `get` is called again when a signal it read changes. `set` may keep
+/// something else than it was given, or nothing: the property then shows
+/// what `get` returns.
+///
+/// ```
+/// use scenery_ui::{RwSignal, bind_with, text_input};
+///
+/// let code = RwSignal::new(String::new());
+/// let field = text_input().value(bind_with(
+///     move || code.get(),
+///     move |typed: String| code.set(typed.to_uppercase()),
+/// ));
+/// # let _ = field;
+/// ```
+#[cfg(feature = "reactive")]
+#[must_use]
+pub fn bind_with<T>(
+    get: impl Fn() -> T + 'static,
+    set: impl Fn(T) + 'static,
+) -> Binding<T> {
+    Binding {
+        get: Rc::new(get),
+        set: Rc::new(set),
+    }
+}

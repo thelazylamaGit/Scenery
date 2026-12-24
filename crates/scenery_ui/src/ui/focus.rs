@@ -200,14 +200,16 @@ impl Ui {
     }
 
     fn send_focus(&mut self, target: NodeId, event: FocusEvent) {
+        // First, so that what hears of a loss finds what was being
+        // composed done, as browsers have it.
+        #[cfg(feature = "text-input")]
+        self.field_focus(target, event);
         self.dispatch_alone(&Delivery {
             target,
             payload: Payload::Focus(event),
             pointer: None,
             point: None,
         });
-        #[cfg(feature = "text-input")]
-        self.field_focus(target, event);
     }
 
     /// Moves focus to the next focusable node in the tree's order, or the

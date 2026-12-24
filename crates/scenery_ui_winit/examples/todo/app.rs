@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use scenery_ui::style::Class;
 use scenery_ui::{
-    ArcRwSignal, Content, Div, IntoNode, Memo, Role, RwSignal, div,
-    each, show, text, text_input,
+    ArcRwSignal, Content, Div, IntoNode, Memo, Role, RwSignal, bind,
+    div, each, show, text, text_input,
 };
 
 mod css {
@@ -125,10 +125,7 @@ pub fn todo_app() -> impl IntoNode {
                     text_input()
                         .class(css::field)
                         .placeholder("What needs doing?")
-                        .value(move || draft.get())
-                        .on_change(move |_, text| {
-                            draft.set(text.to_owned());
-                        })
+                        .value(bind(draft))
                         .on_submit(move |_, _| add()),
                 )
                 .child(

@@ -123,6 +123,29 @@ impl Ui {
         true
     }
 
+    /// Puts `value` in field `id` in place of what was typed there, which
+    /// what it is bound to changed. The caret stays where it was, or at
+    /// the end if it was there, as in browsers' frameworks. What an input
+    /// method composes is left to it: the field changes again when that
+    /// is done, and is corrected then.
+    #[cfg(feature = "reactive")]
+    pub(crate) fn correct_value(&mut self, id: NodeId, value: &str) {
+        let Some(field) = self.field(id) else {
+            return;
+        };
+        let before = field.editor.text();
+        if before == value || field.editor.composing().is_some() {
+            return;
+        }
+        let selected = field.editor.selection();
+        let at_end = selected.is_caret()
+            && selected.focus.offset == before.len();
+        self.set_value(id, value);
+        if !at_end {
+            self.select_in_field(id, selected);
+        }
+    }
+
     /// What was last asked of the system's clipboard, if anything since
     /// this was last called: a person copied, cut or pasted. The host asks
     /// after each [`input`](Self::input), and answers a
@@ -899,6 +922,95 @@ mod tests {
         let window = h.window();
         h.ui_mut().blur(window);
         assert_eq!(value(&h, id), "a\u{4f60}hao");
+    }
+
+    #[cfg(feature = "reactive")]
+    fn bound(
+        keep: impl Fn(String) -> Option<String> + 'static,
+    ) -> (Harness, NodeId, crate::RwSignal<String>) {
+        let kept = crate::RwSignal::new(String::from("ab"));
+        let (h, id) = focused(text_input().value(crate::bind_with(
+            move || kept.get(),
+            move |typed| {
+                if let Some(typed) = keep(typed) {
+                    kept.set(typed);
+                }
+            },
+        )));
+        (h, id, kept)
+    }
+
+    #[cfg(feature = "reactive")]
+    #[test]
+    fn a_binding_goes_both_ways() {
+        let kept = crate::RwSignal::new(String::new());
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let hears = Rc::clone(&heard);
+        let field = text_input()
+            .on_change(move |_, typed| {
+                let pair = (typed.to_owned(), kept.get_untracked());
+                hears.borrow_mut().push(pair);
+            })
+            .value(crate::bind(kept));
+        let (mut h, id) = focused(field);
+        h.type_text("hi");
+        assert_eq!(kept.get_untracked(), "hi");
+        // The signal was set by the time the other handler ran.
+        let last = heard.borrow().last().cloned();
+        assert_eq!(last, Some(("hi".into(), "hi".into())));
+        h.frame();
+        shortcut(&mut h, "z");
+        assert_eq!(kept.get_untracked(), "", "undoing is kept");
+
+        kept.set("yes".into());
+        h.frame();
+        assert_eq!(value(&h, id), "yes");
+    }
+
+    #[cfg(feature = "reactive")]
+    #[test]
+    fn a_field_shows_what_its_binding_keeps() {
+        let (mut h, id, kept) =
+            bound(|typed| Some(typed.to_uppercase()));
+        h.key(named(NamedKey::ArrowLeft));
+        h.type_text("cd");
+        // At once, not in the next frame, and with the caret in place.
+        assert_eq!(value(&h, id), "ACDB");
+        h.frame();
+        h.type_text("e");
+        assert_eq!(value(&h, id), "ACDEB");
+        assert_eq!(kept.get_untracked(), "ACDEB");
+
+        let (mut h, id, kept) =
+            bound(|typed| (typed.len() < 4).then_some(typed));
+        h.type_text("cdef");
+        assert_eq!(value(&h, id), "abc");
+        assert_eq!(kept.get_untracked(), "abc");
+    }
+
+    #[cfg(feature = "reactive")]
+    #[test]
+    fn what_is_composed_is_corrected_once_it_is_done() {
+        let compose = |text: &str| TextEvent::CompositionUpdate {
+            text: text.into(),
+            selection: None,
+        };
+        let upper = |typed: String| Some(typed.to_uppercase());
+        let (mut h, id, _) = bound(upper);
+        h.input(compose("ni"));
+        h.frame();
+        assert_eq!(value(&h, id), "abni", "still being composed");
+        h.input(TextEvent::CompositionEnd);
+        h.input(TextEvent::Insert("ni".into()));
+        assert_eq!(value(&h, id), "ABNI");
+
+        let (mut h, id, _) = bound(upper);
+        h.input(compose("ni"));
+        h.frame();
+        let window = h.window();
+        h.ui_mut().blur(window);
+        h.frame();
+        assert_eq!(value(&h, id), "ABNI", "left as it was");
     }
 
     #[test]
