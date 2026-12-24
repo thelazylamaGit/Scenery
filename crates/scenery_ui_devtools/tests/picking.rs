@@ -40,8 +40,8 @@ impl Bench {
 
     fn frame(&mut self) {
         self.app.frame();
-        let (ui, window) = (self.app.ui(), self.app.window());
-        self.tools.frame(ui, window, self.app.now());
+        let (now, window) = (self.app.now(), self.app.window());
+        self.tools.frame(self.app.ui_mut(), window, now);
     }
 
     fn send(&mut self, event: PointerEvent) {

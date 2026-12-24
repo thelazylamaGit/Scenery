@@ -10,9 +10,24 @@ them with its `devtools` feature:
 cargo run -p scenery_ui_winit --example messages --features devtools
 ```
 
-Ctrl+Shift+C (or Cmd+Shift+C) starts picking a node: the one under the
-pointer is highlighted, with its content, padding, border and margin, and a
-click selects it. Escape stops.
+| Keys, with Cmd as with Ctrl | |
+| --- | --- |
+| F12, Ctrl+Shift+I | Opens and closes the panel |
+| Ctrl+Shift+C | Picks a node: the one under the pointer is highlighted, and a click selects it |
+| Escape | Stops picking |
+| Arrows, in the tree | Select the next node, open and close |
+
+- **Elements** has the tree of nodes and, for the selected one, its states,
+  handlers, boxes, what it draws, and its properties with what sets each.
+  Type another value and press Enter to change it there: for every node its
+  rule applies to, or for the node alone if it is set in Rust. A new
+  property goes in the field at the top, as `name: value`. The files aren't
+  written.
+- **Rendering** has how long each frame took and which nodes it did again,
+  and flashes what is drawn again over the window.
+
+The panel is at the right or the bottom, and its edge can be dragged. The
+application is laid out in what is left.
 
 Another host draws and feeds a `DevTools` itself: see its documentation, and
 `tools.rs` in `scenery_ui_winit`. What the tools show they ask of

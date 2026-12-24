@@ -2,12 +2,11 @@
 //! its keys.
 
 use kurbo::Rect;
-use scenery_ui::{NodeId, TextEvent, Ui, WindowId};
+use scenery_ui::{NodeId, TextEvent};
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::Ime;
 use winit::window::Window;
 
-#[cfg(feature = "clipboard")]
 use crate::screen::Screen;
 
 /// What input methods are told: that there is text to compose in, and
@@ -19,14 +18,15 @@ pub(crate) struct InputMethod {
 }
 
 impl InputMethod {
-    /// Follows the caret `ui` last drew in `id`, the window `window` shows.
+    /// Follows the caret last drawn in what `window` shows, `screen`.
     pub(crate) fn follow(
         &mut self,
         window: &Window,
-        ui: &Ui,
-        id: WindowId,
+        screen: &Screen,
     ) {
+        let (ui, id, offset) = screen.typing();
         let at = ui.focused(id).zip(ui.caret(id));
+        let at = at.map(|(node, caret)| (node, caret + offset));
         if at == self.at {
             return;
         }
@@ -84,7 +84,7 @@ impl Clipboard {
     pub(crate) fn serve(&mut self, screen: &mut Screen) {
         use scenery_ui::{ClipboardRequest, Input};
 
-        let Some(request) = screen.ui.take_clipboard_request() else {
+        let Some(request) = screen.take_clipboard_request() else {
             return;
         };
         let done = self.open().and_then(|clipboard| match request {

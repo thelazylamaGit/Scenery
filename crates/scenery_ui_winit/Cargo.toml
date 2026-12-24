@@ -28,7 +28,8 @@ clipboard = ["text-input", "dep:arboard"]
 system-fonts = ["scenery_ui/system-fonts"]
 # For development: a window's CSS files are read again as they change.
 hot-reload = ["scenery_ui/hot-reload"]
-# For development: Ctrl+Shift+C (or with Cmd) picks a node to look into.
+# For development: F12 opens a panel beside the window's nodes to look into
+# them, and Ctrl+Shift+C (or with Cmd) picks one.
 devtools = ["dep:scenery_ui_devtools"]
 
 [dependencies]

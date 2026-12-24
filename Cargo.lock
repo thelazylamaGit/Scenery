@@ -4500,6 +4500,7 @@ version = "0.1.0"
 dependencies = [
  "kurbo",
  "peniko",
+ "scenery_render",
  "scenery_render_vello_cpu",
  "scenery_ui",
 ]

@@ -3,8 +3,12 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "text-input")]
+use kurbo::Vec2;
 use kurbo::{Affine, Rect, Size};
 use scenery_render::{DisplayList, Transformed};
+#[cfg(feature = "clipboard")]
+use scenery_ui::ClipboardRequest;
 use scenery_ui::style::CursorIcon;
 use scenery_ui::{Input, SurfaceSlot, Ui, WindowId};
 
@@ -49,32 +53,68 @@ impl Screen {
         (width, height): (u32, u32),
         scale: f64,
     ) {
-        let size = Size::new(width.into(), height.into()) / scale;
-        self.ui.set_viewport(self.window, size, scale);
+        let size = Size::new(width.into(), height.into());
+        #[cfg(feature = "devtools")]
+        {
+            self.tools.resize(size, scale);
+            self.tools.lay_out(&mut self.ui, self.window);
+        }
+        #[cfg(not(feature = "devtools"))]
+        self.ui.set_viewport(self.window, size / scale, scale);
     }
 
     /// Sends `input` to the window: the one way anything from outside
     /// reaches it.
     pub(crate) fn input(&mut self, input: &Input) {
         #[cfg(feature = "devtools")]
-        if self.tools.take(&self.ui, self.window, input) {
-            return;
-        }
+        self.tools.input(&mut self.ui, self.window, input);
+        #[cfg(not(feature = "devtools"))]
         self.ui.input(self.window, input);
     }
 
     /// The pointer to show, or none.
     pub(crate) fn cursor(&mut self) -> Option<CursorIcon> {
         #[cfg(feature = "devtools")]
-        if self.tools.is_picking() {
-            return Some(CursorIcon::Default);
+        if let Some(cursor) = self.tools.cursor() {
+            return cursor;
         }
         self.ui.cursor(self.window)
+    }
+
+    /// The nodes what is typed goes to, their window, and how far that is
+    /// from this one's top left, in logical pixels.
+    #[cfg(feature = "text-input")]
+    pub(crate) fn typing(&self) -> (&Ui, WindowId, Vec2) {
+        #[cfg(feature = "devtools")]
+        if let Some(typing) = self.tools.typing() {
+            return typing;
+        }
+        (&self.ui, self.window, Vec2::ZERO)
+    }
+
+    /// What nodes asked of the clipboard, if anything.
+    #[cfg(feature = "clipboard")]
+    pub(crate) fn take_clipboard_request(
+        &mut self,
+    ) -> Option<ClipboardRequest> {
+        let request = self.ui.take_clipboard_request();
+        #[cfg(feature = "devtools")]
+        let request = request
+            .or_else(|| self.tools.ui_mut().take_clipboard_request());
+        request
+    }
+
+    /// The developer tools' own nodes.
+    #[cfg(feature = "devtools")]
+    pub(crate) fn tools_ui(&mut self) -> &mut Ui {
+        self.tools.ui_mut()
     }
 
     /// Readies `app`'s frame for `now`, whose changes are
     /// [`damage`](Self::damage).
     pub(crate) fn frame(&mut self, app: &mut impl App, now: Instant) {
+        #[cfg(feature = "devtools")]
+        self.tools.lay_out(&mut self.ui, self.window);
         let elapsed = self.moving.map_or(Duration::ZERO, |last| {
             now.saturating_duration_since(last)
         });
@@ -84,7 +124,7 @@ impl Screen {
         let now = now.saturating_duration_since(self.origin);
         self.ui.frame(now);
         #[cfg(feature = "devtools")]
-        self.tools.frame(&self.ui, self.window, now);
+        self.tools.frame(&mut self.ui, self.window, now);
         let (_, scale) = self.ui.viewport(self.window);
         let scale = Affine::scale(scale);
         let changed = self.ui.damage(self.window).rects();
@@ -93,7 +133,7 @@ impl Screen {
             changed.iter().map(|&r| scale.transform_rect_bbox(r)),
         );
         #[cfg(feature = "devtools")]
-        self.damage.extend(self.tools.damage());
+        self.tools.add_damage(&mut self.damage);
     }
 
     /// Paints the frame into `list`: what is in `areas` of it, or all.

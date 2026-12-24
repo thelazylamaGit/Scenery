@@ -46,10 +46,11 @@
 //! With the `hot-reload` feature, for development, the CSS files of the
 //! window's stylesheets are read again as they change.
 //!
-//! With the `devtools` feature, also for development, Ctrl+Shift+C (or
-//! Cmd+Shift+C) starts picking a node, as in browsers: the one under the
-//! pointer is highlighted, and a click writes all there is to say of it to
-//! stderr. Escape stops.
+//! With the `devtools` feature, also for development, F12 (or
+//! Ctrl+Shift+I) opens developer tools at the window's right or bottom, as
+//! browsers have them: the tree of nodes, each one's boxes and properties,
+//! which can be changed there, and what each frame did. Ctrl+Shift+C picks
+//! the node under the pointer. Cmd does as Ctrl.
 #![warn(missing_docs)]
 
 #[cfg(feature = "a11y")]

@@ -1,13 +1,17 @@
 //! What is drawn over the node pointed at: its boxes, in the colours
 //! browsers give them, and what it is.
 
+use std::time::Duration;
+
 use kurbo::{Insets, Rect, Size};
 use scenery_ui::devtools::BoxModel;
 use scenery_ui::style::{Class, Extent, Styled, auto, px};
 use scenery_ui::{
-    Div, IntoNode, NodeId, NodeKind, RwSignal, Ui, WindowId, div,
-    show, text,
+    Div, IntoNode, NodeId, RwSignal, Ui, WindowId, div, each, show,
+    text,
 };
+
+use crate::shared::{Shared, dotted, name, round};
 
 mod css {
     scenery_ui::include_css!("highlight.css");
@@ -38,15 +42,11 @@ impl Shown {
             ui.inspect_node(id).filter(|node| node.is_there)?;
         let boxes = ui.box_model(id)?;
         let size = boxes.border.size();
-        let round = |v: f64| (v * 100.0).round() / 100.0;
         Some(Self {
             boxes,
             words: [
                 name(node.kind, node.name).to_owned(),
-                node.classes
-                    .iter()
-                    .map(|c| format!(".{c}"))
-                    .collect(),
+                dotted(&node.classes),
                 format!(
                     "{} × {}",
                     round(size.width),
@@ -58,23 +58,59 @@ impl Shown {
     }
 }
 
-/// What a node of `kind` is called, whose widget is `widget`.
-pub(crate) fn name(
-    kind: NodeKind,
-    widget: Option<&'static str>,
-) -> &'static str {
-    match kind {
-        NodeKind::Div => "div",
-        NodeKind::Text => "text",
-        NodeKind::Custom => widget.unwrap_or("custom"),
-        NodeKind::Surface => "surface",
-        NodeKind::Field => "field",
+/// An area just drawn again.
+#[derive(Clone)]
+pub(crate) struct Flash {
+    /// Which it is of all there were: its frame, and which there.
+    number: (u64, usize),
+    area: Rect,
+    start: Duration,
+}
+
+impl Flash {
+    /// How long one shows: as its transition in `highlight.css`.
+    const TIME: Duration = Duration::from_millis(400);
+
+    pub(crate) fn new(
+        number: (u64, usize),
+        area: Rect,
+        start: Duration,
+    ) -> Self {
+        Self {
+            number,
+            area,
+            start,
+        }
+    }
+
+    pub(crate) fn is_over(&self, now: Duration) -> bool {
+        now >= self.start + Self::TIME
+    }
+
+    fn view(self) -> Div {
+        div()
+            .class(css::flash)
+            .left(px(self.area.x0))
+            .top(px(self.area.y0))
+            .width(px(self.area.width()))
+            .height(px(self.area.height()))
     }
 }
 
-/// All that is drawn over the inspected window: `shown`, if there is one.
-pub(crate) fn view(shown: RwSignal<Option<Shown>>) -> impl IntoNode {
-    div().class(css::all).child(show(
+/// All that is drawn over the inspected window: areas drawn again, and
+/// the node pointed at, if there is one.
+pub(crate) fn view(shared: Shared) -> impl IntoNode {
+    let Shared {
+        highlight: shown,
+        flashes,
+        ..
+    } = shared;
+    let flashes = each(
+        move || flashes.get(),
+        |flash| flash.number,
+        Flash::view,
+    );
+    div().class(css::all).child(flashes).child(show(
         move || shown.with(Option::is_some),
         move || {
             div()

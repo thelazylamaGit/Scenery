@@ -4,6 +4,20 @@
   overflow: hidden;
 }
 
+.flash {
+  position: absolute;
+  border: 1px solid #34a853;
+  background: #34a85340;
+  opacity: 0;
+  transition: opacity 400ms ease-in;
+}
+
+@starting-style {
+  .flash {
+    opacity: 1;
+  }
+}
+
 /* The colours browsers use. */
 .margin {
   position: absolute;

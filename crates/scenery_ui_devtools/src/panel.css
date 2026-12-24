@@ -1,0 +1,366 @@
+.all {
+  width: 100%;
+  height: 100%;
+}
+
+.panel {
+  --background: #1e2024;
+  --raised: #2a2d33;
+  --line: #3a3e46;
+  --ink: #dfe2e7;
+  --muted: #9aa1ad;
+  --accent: #6ea8fe;
+
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--background);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border-width: 0 0 1px;
+  border-color: var(--line);
+}
+
+.space {
+  flex: 1;
+}
+
+.button {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--raised);
+}
+
+.button.on {
+  background: var(--raised);
+  color: var(--accent);
+}
+
+.button:focus-visible,
+.tree:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.tab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The tree. */
+
+.tree {
+  flex: 2 1 0;
+  min-height: 0;
+  padding: 4px 0;
+  border-width: 0 0 1px;
+  border-color: var(--line);
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  height: 20px;
+  padding-right: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+}
+
+.row:hover {
+  background: var(--raised);
+}
+
+.row.selected {
+  background: #2f4a73;
+}
+
+.row.away {
+  opacity: 0.5;
+}
+
+.arrow {
+  flex-shrink: 0;
+  width: 14px;
+  height: 100%;
+}
+
+.name {
+  flex-shrink: 0;
+  color: #f28b82;
+}
+
+.classes {
+  flex-shrink: 0;
+  color: #8ab4f8;
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  margin-left: 6px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The selected node, and frames. */
+
+.element {
+  flex: 3 1 0;
+  min-height: 0;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+/* Beside each other where there is room, as in a panel at the bottom. */
+@media (min-width: 720px) {
+  .tab {
+    flex-direction: row;
+  }
+
+  .tree {
+    border-width: 0 1px 0 0;
+  }
+}
+
+.heading {
+  display: flex;
+  margin-bottom: 6px;
+}
+
+.heading > .source {
+  margin-left: 8px;
+}
+
+.fact {
+  display: flex;
+  gap: 6px;
+}
+
+.label {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.value {
+  min-width: 0;
+}
+
+.source {
+  color: var(--muted);
+}
+
+.wrong {
+  margin: 4px 0;
+  color: #f28b82;
+}
+
+/* The boxes: dark letters on the colours of the highlight. */
+
+.ring {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  border: 1px solid #00000066;
+  color: #202124;
+  font-size: 11px;
+}
+
+.across {
+  display: flex;
+  align-items: center;
+}
+
+.side {
+  padding: 1px 6px;
+}
+
+.ring_name {
+  position: absolute;
+  top: 1px;
+  left: 4px;
+}
+
+.boxes {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+
+.margin {
+  background: #f6b26b;
+}
+
+.border {
+  background: #ffe599;
+}
+
+.padding {
+  background: #93c47d;
+}
+
+.content {
+  padding: 4px 16px;
+  background: #6fa8dc;
+  color: #202124;
+  white-space: nowrap;
+}
+
+.styles {
+  margin-top: 8px;
+}
+
+.add {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.property {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.property > .label {
+  width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.setting > .source {
+  width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* What another setting goes over. */
+.setting.over {
+  margin-top: 2px;
+  opacity: 0.5;
+}
+
+.field {
+  flex: 1;
+  min-width: 60px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--raised);
+}
+
+.field:focus-visible {
+  border-color: var(--accent);
+}
+
+/* Frames. */
+
+.graph {
+  display: flex;
+  align-items: stretch;
+  height: 96px;
+  margin-top: 4px;
+  border-width: 0 0 1px;
+  border-color: var(--line);
+}
+
+.bar_of_frame {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 2px;
+  max-width: 10px;
+  padding: 0 1px 0 0;
+}
+
+.bar_of_frame:hover,
+.bar_of_frame.selected {
+  background: #2f4a73;
+}
+
+/* The first pass at the bottom. */
+.stack {
+  display: flex;
+  flex-direction: column-reverse;
+  min-height: 1px;
+}
+
+.part {
+  flex-basis: 0;
+  min-height: 0;
+}
+
+.key {
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.told {
+  margin-top: 8px;
+}
+
+.update {
+  background: #9aa1ad;
+}
+
+.restyle {
+  background: #c58af9;
+}
+
+.show {
+  background: #f28b82;
+}
+
+.layout {
+  background: #8ab4f8;
+}
+
+.compose {
+  background: #78d9ec;
+}
+
+.record {
+  background: #81c995;
+}
+
+.settle {
+  background: #fdd663;
+}

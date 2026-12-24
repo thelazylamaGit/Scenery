@@ -1123,7 +1123,7 @@ rests on it. In order, after step 7b:
 4. the docked panel: the tree, the element panel, and rendering and frames
    (parts 3 to 5), with plain buttons and tabs until step 10's widgets.
 
-Then steps 8 to 13. Animations (6), device emulation (7) and a window of
+All four are built. Then steps 8 to 13. Animations (6), device emulation (7) and a window of
 its own wait, each for [what it needs](#what-each-part-waits-for). So that
 they are added and nothing is redone:
 
@@ -1247,7 +1247,8 @@ matching rules or listing what is in it, and `pick(window, point)`.
 
 Not in it yet: the parts of a scrollbar, whose rules are matched with the
 state of each; the rules in `@starting-style`; the component that made a node.
-Setting a property from outside comes with the element panel.
+Setting a property from outside [came with the element
+panel](#the-panel-as-built).
 
 By callgrind, without `devtools` every count is the same as before it. With it
 and nobody asking, against collecting every frame: a variable changed at the
@@ -1261,7 +1262,8 @@ Part 2, 2026-12-24. The tools are a crate, `scenery_ui_devtools`, on
 `scenery_ui` with `devtools` and `reactive`; nothing in the framework depends
 on it, and it knows no platform. `scenery_ui_winit`'s `devtools` feature
 puts them in every window it opens. As in browsers, Ctrl+Shift+C (or
-Cmd+Shift+C) starts and stops picking, Escape stops it, and a press selects.
+Cmd+Shift+C) starts and stops picking, Escape stops it, and a press selects
+and opens the panel.
 
 - **A `Ui` of its own** (`DevTools`), as [planned](#where-the-panel-is). It has
   a window that the host draws over all of the inspected one, sees through,
@@ -1286,7 +1288,74 @@ Cmd+Shift+C) starts and stops picking, Escape stops it, and a press selects.
   that picked. Scrolls still reach the application, to pick what is out of
   view.
 
+##### The panel, as built
+
+Parts 3 to 5, 2026-12-24, in `scenery_ui_devtools` and `scenery_ui_winit`'s
+`tools.rs`. F12 or Ctrl+Shift+I (or Cmd) opens it, and so does a pick.
+
+**Its own `Ui` was the right choice**, and stays. Nothing had to be marked or
+left out: the panel isn't in the tree or the frames it shows, a flash or a
+highlight isn't taken for the application's drawing, `:root` rules don't
+cross, and an idle application stays idle with the panel open. What it costs
+is a second `FontSystem` (a clone, which shares the fonts) and that the host
+has two to draw and send input to, which is `tools.rs`.
+
+- **`DevTools` has two windows,** `over` and `panel`, sized and drawn by the
+  host. The panel doesn't know where it is: its buttons say where it is
+  wanted (`dock()`), and the host reads that. In a window of its own later,
+  `panel` is drawn elsewhere and `over` stays.
+- **The host** gives the application the top left of the window and the panel
+  the rest, at the right or the bottom, so none of the application's drawing
+  or input is moved. The application's viewport is what is left. The edge
+  between them is the host's, and is dragged. A pointer goes to what is
+  under it, or to what it pressed; keys and text to the side pressed last,
+  and the other is told that it lost the keyboard, as a window is.
+- **Sections** (`Section` in `panel.rs`) are apart. Each has its nodes
+  (`view`), asks the inspected `Ui` for what they show after each of its
+  frames while its tab is open (`read`), and may take every frame's report
+  (`hear`). Another is one more entry in `Tabs::new`. What more than one
+  needs, such as the selected node, is in `Shared`.
+- **A section sets signals only to what changed,** so the panel's own frame
+  does nothing if the answers are the same. Handlers can't reach the
+  application's `Ui`: they set signals too, which the next `read` acts on.
+- **The tree** lists the nodes in those that are open: three levels to begin
+  with, and down to what is selected. Rows are virtualized (C), each keyed
+  by all it shows. Arrow keys go through it, and pointing at a row
+  highlights its node.
+- **The element panel** has the node's states, handlers, motions, recording
+  and how often it was recorded, its boxes, and its properties: each
+  setting in a field, the winner first, with where it is. Enter changes it
+  there. The value the last frame showed is written where it isn't what is
+  set, as for a variable. *All* lists properties nothing sets.
+- **`Ui::set_property(id, source, name, value)`** does the changing. In a rule it
+  takes hot reload's path: the sheet is replaced by one with that rule
+  changed, for every node it applies to. In Rust it is set on the node. The
+  file isn't written, and reading it again undoes it. So `devtools` now
+  holds the CSS parser, but not `notify`; both features enable
+  `scenery_ui_style`'s `replace`.
+- **Rendering** has a bar for each of the last 120 frames that did anything,
+  by pass, as tall as the slowest; the frame clicked, or the last, in full,
+  with the nodes it did again, to point at and select; and *Flash what is
+  drawn*, which fades out each damaged area. Painting isn't in the times, as
+  the `Ui` doesn't do it.
+- `NodeReport` gained `recording` and `recorded`, for text to say it too.
+
+Reports are collected while the panel is open, and not once it is closed.
+Without `devtools`, callgrind's counts are the same as before picking and the panel.
+With the panel open on the 50,000 messages, asking for all it shows took
+35–50 µs in a frame that changed nothing it shows, 0.1–0.5 ms while the list
+scrolled and rows came and went, and 1.3 ms when another node was selected
+(a development build, `Instant`: an idea of the size, not a benchmark).
+
+Not in it: the component that made a node, which nothing records yet; adding
+and removing classes; the parts of a scrollbar; and the panel's own
+accessibility, as the host tells of one tree a window. What using
+`scenery_ui` for it missed: `border-bottom` and the other one-sided border
+shorthands, `text-decoration` (settings gone over are faded, not struck
+through), and tooltips, menus and split panes, which steps 8 to 10 bring.
+
 ##### Where the panel is
+
 
 
 Wanted 2026-12-24: both, as Chrome has them, switched while it is open.
@@ -1299,7 +1368,7 @@ Wanted 2026-12-24: both, as Chrome has them, switched while it is open.
   opens one window today, so this waits for it to open several. Docked
   comes first.
 
-To try first: the panel as a `Ui` of its own, rather than marked roots in
+Tried and [kept](#the-panel-as-built): the panel as a `Ui` of its own, rather than marked roots in
 the application's. Pausing the application's motion then doesn't pause the
 panel, its frames aren't in the reports, the application's `:root` rules
 don't reach it, and docking or floating it changes only where the host draws
@@ -1307,8 +1376,8 @@ it. The host then has two to draw in one window and to send input to.
 
 ##### What each part waits for
 
-1 and 2 are built, and so are the virtualized lists (C) that 3 needs, as a tree opened out
-has thousands of rows; 4 to 6 show in 3's panel. 6 is better once springs
+1 to 5 are built, on the virtualized lists (C), as a tree opened out has
+thousands of rows. 6 is a section in 3's panel, and better once springs
 and keyframes exist (E). 7 needs a few controls, and touch finished:
 scrolling by it, and the `hover` and `pointer` media queries. A window of
 its own needs a host that opens several.
@@ -1830,9 +1899,10 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   filter, with headless tests and callgrind cases on the same rows.
   Trees and tables follow later.
 - [ ] D. **[Developer tools](#developer-tools)** (`devtools`): the first
-  path after 7b and before step 8, the rest as what it needs is built, in
-  [this order](#the-first-version-and-its-order). `zgui-devtools` is 4,800
-  lines.
+  path is [built](#the-panel-as-built) (2026-12-24): the reading API,
+  picking, and the docked panel. The rest comes as what it needs is built,
+  in [this order](#the-first-version-and-its-order). `zgui-devtools` is
+  4,800 lines; `scenery_ui_devtools` has 2,300.
 - [ ] E. **[Motion](#motion-planned-2026-12-23)** beyond transitions
   (7c to 7i, 4,600–7,400 with layers): transforms, the Rust motion API,
   springs in CSS, keyframes, leaving the tree, layout animations and view

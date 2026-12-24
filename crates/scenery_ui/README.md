@@ -104,6 +104,8 @@ The inspector's reading API, with `devtools`: `Ui::inspect_tree` lists the
 nodes, `Ui::inspect` says all of one, with the rule each property is from and
 those it overrode, and `Ui::frame_report` what the last frame did, once
 `Ui::report_frames` asks. `println!("{}", ..)` writes each as text.
+`Ui::set_property` changes a property where it is set. The panel that shows
+all this is [`scenery_ui_devtools`](../scenery_ui_devtools/README.md).
 
 ### Styling overlay scrollbars
 

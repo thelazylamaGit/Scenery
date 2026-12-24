@@ -7,10 +7,11 @@ license.workspace = true
 
 [dependencies]
 kurbo = "0.13"
-scenery_ui = { workspace = true, features = ["devtools", "reactive"] }
+peniko = { workspace = true, features = ["std"] }
+scenery_render = { workspace = true }
+scenery_ui = { workspace = true, features = ["devtools", "reactive", "text-input"] }
 
 [dev-dependencies]
-peniko = { workspace = true, features = ["std"] }
 scenery_render_vello_cpu = { workspace = true }
 
 [lints]

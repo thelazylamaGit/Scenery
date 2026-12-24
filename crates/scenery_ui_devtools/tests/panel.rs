@@ -1,0 +1,265 @@
+//! The panel: what it shows of a window, and what is done in it.
+
+use std::time::Duration;
+
+use kurbo::Size;
+use scenery_ui::harness::Harness;
+use scenery_ui::style::{Styled, px};
+use scenery_ui::ui_events::keyboard::{
+    Key, KeyState, KeyboardEvent, NamedKey,
+};
+use scenery_ui::ui_events::pointer::{
+    PointerButton, PointerButtonEvent, PointerEvent, PointerId,
+    PointerInfo, PointerState, PointerType,
+};
+use scenery_ui::{Div, Input, NodeId, div, text};
+use scenery_ui_devtools::DevTools;
+
+mod css {
+    scenery_ui::css!(
+        ".card { width: 60px; height: 20px; }
+         .card.big { height: 40px; }"
+    );
+}
+
+struct Bench {
+    app: Harness,
+    tools: DevTools,
+}
+
+impl Bench {
+    /// With the panel open on `view`.
+    fn new(view: Div) -> (Self, NodeId) {
+        let mut app = Harness::new();
+        app.resize(Size::new(200.0, 160.0));
+        let id = app.mount(view);
+        let fonts = app.ui_mut().fonts_mut().clone();
+        let mut tools = DevTools::new(fonts);
+        let panel = tools.panel();
+        let size = Size::new(400.0, 2000.0);
+        tools.ui_mut().set_viewport(panel, size, 1.0);
+        tools.set_open(true);
+        let mut bench = Self { app, tools };
+        bench.settle();
+        (bench, id)
+    }
+
+    fn frame(&mut self) {
+        self.app.wait(Duration::from_millis(16));
+        let (now, window) = (self.app.now(), self.app.window());
+        self.tools.frame(self.app.ui_mut(), window, now);
+    }
+
+    /// Runs frames as a host does, until neither side wants another.
+    fn settle(&mut self) {
+        self.frame();
+        for _ in 0..200 {
+            let due = [self.app.ui(), self.tools.ui()]
+                .into_iter()
+                .filter_map(|ui| ui.next_frame())
+                .min();
+            // A caret goes on blinking.
+            if due.is_none_or(|due| due > self.app.now()) {
+                return;
+            }
+            self.frame();
+        }
+        panic!("the panel never settles");
+    }
+
+    /// The nodes of the panel that say something, and what.
+    fn texts(&self) -> Vec<(NodeId, String)> {
+        let ui = self.tools.ui();
+        let root = ui.content(self.tools.panel());
+        let nodes = ui.descendants(root);
+        nodes
+            .filter_map(|id| Some((id, ui.text(id)?.to_owned())))
+            .collect()
+    }
+
+    fn find(&self, words: &str) -> Option<NodeId> {
+        let mut texts = self.texts().into_iter();
+        texts.find(|(_, text)| text == words).map(|(id, _)| id)
+    }
+
+    /// Clicks what says `words` in the panel.
+    fn click(&mut self, words: &str) {
+        let id = self.find(words).unwrap_or_else(|| {
+            panic!("no {words}: {:?}", self.texts())
+        });
+        self.click_on(id);
+    }
+
+    fn click_on(&mut self, id: NodeId) {
+        let at = self.tools.ui().rect(id).expect("live").center();
+        let mut state = PointerState::default();
+        (state.position.x, state.position.y) = (at.x, at.y);
+        let event = PointerButtonEvent {
+            button: Some(PointerButton::Primary),
+            pointer: PointerInfo {
+                pointer_id: Some(PointerId::PRIMARY),
+                persistent_device_id: None,
+                pointer_type: PointerType::Mouse,
+            },
+            state,
+        };
+        self.input(PointerEvent::Down(event.clone()));
+        self.input(PointerEvent::Up(event));
+        self.settle();
+    }
+
+    fn input(&mut self, input: impl Into<Input>) {
+        let panel = self.tools.panel();
+        self.tools.ui_mut().input(panel, &input.into());
+    }
+
+    fn key(&mut self, key: NamedKey) {
+        self.input(KeyboardEvent {
+            state: KeyState::Down,
+            key: Key::Named(key),
+            ..KeyboardEvent::default()
+        });
+        self.settle();
+    }
+
+    /// Puts `value` in the field that holds `before`, and presses Enter.
+    fn enter(&mut self, before: &str, value: &str) {
+        let ui = self.tools.ui();
+        let root = ui.content(self.tools.panel());
+        let field = ui
+            .descendants(root)
+            .find(|&id| ui.value(id).as_deref() == Some(before))
+            .expect("a field that holds it");
+        let ui = self.tools.ui_mut();
+        assert!(ui.set_value(field, value) && ui.focus(field));
+        self.key(NamedKey::Enter);
+    }
+}
+
+fn nested(depth: usize) -> Div {
+    let inner = div().child(text("deep"));
+    (0..depth).fold(inner, |inside, _| div().child(inside))
+}
+
+#[test]
+fn the_tree_opens_to_what_is_selected() {
+    let (mut bench, top) = Bench::new(nested(6));
+    assert_eq!(bench.find("“deep”"), None);
+    let ui = bench.app.ui();
+    let deep = ui.descendants(top).last().expect("the text");
+    bench.tools.select(Some(deep));
+    bench.settle();
+    assert!(bench.find("“deep”").is_some());
+
+    // The keys of any tree: to its parent, which closes, and opens.
+    let list = bench.find("“deep”").expect("its row");
+    bench.click_on(list);
+    bench.key(NamedKey::ArrowLeft);
+    let parent = bench.app.ui().parent(deep);
+    assert_eq!(bench.tools.selected(), parent);
+    bench.key(NamedKey::ArrowLeft);
+    assert_eq!(bench.find("“deep”"), None);
+    bench.key(NamedKey::ArrowRight);
+    bench.key(NamedKey::ArrowRight);
+    assert_eq!(bench.tools.selected(), Some(deep));
+}
+
+#[test]
+fn the_tree_follows_the_window() {
+    let (mut bench, top) = Bench::new(div());
+    assert_eq!(bench.find("“new”"), None);
+    let ui = bench.app.ui_mut();
+    let new = ui.mount(top, text("new")).expect("it holds children");
+    bench.settle();
+    assert!(bench.find("“new”").is_some());
+    bench.tools.select(Some(new));
+    bench.settle();
+    assert!(bench.app.ui_mut().remove(new).is_ok());
+    bench.settle();
+    assert_eq!(bench.find("“new”"), None);
+}
+
+#[test]
+fn a_property_is_changed_where_it_is_set() {
+    let (mut bench, top) = Bench::new(
+        div()
+            .child(div().class([css::card, css::big]))
+            .child(div().class(css::card)),
+    );
+    let cards: Vec<_> = bench.app.ui().children(top).collect();
+    bench.tools.select(Some(cards[0]));
+    bench.settle();
+    // What the winner goes over is there too.
+    for selector in [" .card.big", " .card"] {
+        let texts = bench.texts();
+        assert!(
+            texts.iter().any(|(_, t)| t.starts_with("panel.rs:")
+                && t.ends_with(selector)),
+            "{texts:?}"
+        );
+    }
+    bench.enter("40px", "50px");
+    assert_eq!(bench.app.rect(cards[0]).height(), 50.0);
+    assert_eq!(bench.app.rect(cards[1]).height(), 20.0);
+    bench.enter("20px", "30px");
+    assert_eq!(bench.app.rect(cards[1]).height(), 30.0);
+
+    // One that isn't set yet, on this node alone.
+    bench.enter("", "margin-left: 8px;");
+    assert_eq!(bench.app.rect(cards[0]).x0, 8.0);
+    assert_eq!(bench.app.rect(cards[1]).x0, 0.0);
+    bench.enter("", "margin-left: red");
+    let wrong = |bench: &Bench| {
+        let texts = bench.texts();
+        texts.iter().any(|(_, t)| t.contains("didn't expect"))
+            || texts.iter().any(|(_, t)| t.contains("`red`"))
+    };
+    assert!(wrong(&bench), "{:?}", bench.texts());
+    bench.tools.select(Some(cards[1]));
+    bench.settle();
+    assert!(!wrong(&bench));
+}
+
+#[test]
+fn frames_say_what_they_did_and_flash_it() {
+    let (mut bench, id) = Bench::new(
+        div().class(css::card).background(peniko::Color::WHITE),
+    );
+    bench.click("Rendering");
+    bench.click("Clear");
+    bench.click("Flash what is drawn");
+    bench.app.ui_mut().set_style(id, |s| s.width(px(90.0)));
+    bench.frame();
+    let over = bench.tools.ui().content(bench.tools.over());
+    let flashed = |bench: &Bench| {
+        let ui = bench.tools.ui();
+        let all = ui.descendants(over).filter_map(|id| ui.rect(id));
+        all.filter(|r| r.size() == Size::new(90.0, 20.0)).count()
+    };
+    assert_eq!(flashed(&bench), 1);
+    // It fades, and nothing it does is taken for the application's.
+    bench.settle();
+    for words in ["Restyled 1", "Laid out 2", "Recorded 1"] {
+        assert!(bench.find(words).is_some(), "{:?}", bench.texts());
+    }
+    bench.frame();
+    assert_eq!(flashed(&bench), 0);
+
+    // A node it did again is selected from there.
+    bench.click("div.card");
+    assert_eq!(bench.tools.selected(), Some(id));
+}
+
+#[test]
+fn a_closed_panel_asks_nothing() {
+    let (mut bench, id) = Bench::new(div().class(css::card));
+    assert!(bench.app.ui().frame_report().is_some());
+    bench.click("Close");
+    assert!(!bench.tools.is_open());
+    assert!(bench.app.ui().frame_report().is_none());
+    assert!(bench.texts().is_empty());
+    // A change there does nothing here.
+    bench.app.ui_mut().set_style(id, |s| s.width(px(90.0)));
+    bench.app.frame();
+    assert_eq!(bench.tools.ui().next_frame(), None);
+}

@@ -109,17 +109,30 @@ impl<A: App> Host<A> {
             );
         }
         let mut ui = Ui::with_fonts(fonts);
-        // The system moves the content on after a touchpad's fingers
-        // lift, sending it as scrolls, which the gesture follows.
-        ui.set_coasting(!cfg!(target_os = "macos"));
-        // And there, scrolling past an end stretches it.
-        ui.set_overscroll(cfg!(target_os = "macos"));
-        ui.set_reduced_motion(crate::reduced_motion::now());
+
         for sheet in &options.sheets {
             ui.add_stylesheet(sheet);
         }
+        let reduced = crate::reduced_motion::now();
+        let settle_in = |ui: &mut Ui| {
+            // The system moves the content on after a touchpad's fingers
+            // lift, sending it as scrolls, which the gesture follows.
+            ui.set_coasting(!cfg!(target_os = "macos"));
+            // And there, scrolling past an end stretches it.
+            ui.set_overscroll(cfg!(target_os = "macos"));
+            ui.set_reduced_motion(reduced);
+        };
+        // Before the application's nodes, which may set them otherwise.
+        settle_in(&mut ui);
+        #[cfg_attr(
+            not(feature = "devtools"),
+            expect(unused_mut, reason = "only the tools change it")
+        )]
+        let mut screen = Screen::new(ui, &mut app);
+        #[cfg(feature = "devtools")]
+        settle_in(screen.tools_ui());
         Self {
-            screen: Screen::new(ui, &mut app),
+            screen,
             app,
             options,
             wake,
@@ -270,11 +283,7 @@ impl<A: App> Host<A> {
         #[cfg(feature = "a11y")]
         self.access.tell(&mut self.screen.ui, self.screen.window);
         #[cfg(feature = "text-input")]
-        self.input_method.follow(
-            window,
-            &self.screen.ui,
-            self.screen.window,
-        );
+        self.input_method.follow(window, &self.screen);
         let (app, screen) = (&mut self.app, &self.screen);
         let frame = Frame {
             width,
@@ -465,6 +474,8 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
         match wake {
             Wake::ReducedMotion(reduced) => {
                 self.screen.ui.set_reduced_motion(reduced);
+                #[cfg(feature = "devtools")]
+                self.screen.tools_ui().set_reduced_motion(reduced);
             }
             // The frame reads it.
             #[cfg(feature = "hot-reload")]

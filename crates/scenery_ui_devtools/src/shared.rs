@@ -1,0 +1,74 @@
+//! What the panel's sections and the highlight have in common.
+
+use scenery_ui::{NodeId, NodeKind, RwSignal};
+
+use crate::Dock;
+use crate::highlight::{Flash, Shown};
+
+/// What more than one part of the tools sets or follows.
+#[derive(Clone, Copy)]
+pub(crate) struct Shared {
+    pub(crate) open: RwSignal<bool>,
+    pub(crate) dock: RwSignal<Dock>,
+    pub(crate) picking: RwSignal<bool>,
+    pub(crate) selected: RwSignal<Option<NodeId>>,
+    /// The node pointed at in the panel.
+    pub(crate) hovered: RwSignal<Option<NodeId>>,
+    pub(crate) highlight: RwSignal<Option<Shown>>,
+    pub(crate) flashes: RwSignal<Vec<Flash>>,
+}
+
+impl Shared {
+    pub(crate) fn new() -> Self {
+        Self {
+            open: RwSignal::new(false),
+            dock: RwSignal::new(Dock::default()),
+            picking: RwSignal::new(false),
+            selected: RwSignal::new(None),
+            hovered: RwSignal::new(None),
+            highlight: RwSignal::new(None),
+            flashes: RwSignal::new(Vec::new()),
+        }
+    }
+
+    pub(crate) fn select(self, node: Option<NodeId>) {
+        self.set(self.selected, node);
+    }
+
+    /// Sets `signal` if that changes it: what the inspected window is
+    /// asked in every frame rarely does, and then nothing is done again.
+    pub(crate) fn set<T: PartialEq>(
+        self,
+        signal: RwSignal<T>,
+        value: T,
+    ) {
+        if signal.with_untracked(|before| *before != value) {
+            signal.set(value);
+        }
+    }
+}
+
+/// What a node of `kind` is called, whose widget is `widget`.
+pub(crate) fn name(
+    kind: NodeKind,
+    widget: Option<&'static str>,
+) -> &'static str {
+    match kind {
+        NodeKind::Div => "div",
+        NodeKind::Text => "text",
+        NodeKind::Custom => widget.unwrap_or("custom"),
+        NodeKind::Surface => "surface",
+        NodeKind::Field => "field",
+    }
+}
+
+/// `classes` as a selector has them.
+pub(crate) fn dotted(classes: &[&str]) -> String {
+    classes.iter().map(|class| format!(".{class}")).collect()
+}
+
+/// `value` with no more decimals than are read.
+pub(crate) fn round(value: f64) -> f64 {
+    // Not -0.
+    (value * 100.0).round() / 100.0 + 0.0
+}
