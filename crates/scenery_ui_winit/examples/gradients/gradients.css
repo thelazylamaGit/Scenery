@@ -1,0 +1,247 @@
+.app {
+  --panel: #1a1d26;
+  --accent: #48dec2;
+  --violet: #7a5cff;
+  --pink: #ff5c9d;
+  --gold: #ffc45c;
+
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  overflow-y: auto;
+  /* A gradient behind the whole window, over a colour. */
+  background:
+    radial-gradient(ellipse at top, #7a5cff30, transparent 70%),
+    #101218;
+  color: #e8ecf4;
+  font-size: 13px;
+}
+
+.title {
+  flex-shrink: 0;
+  font-size: 26px;
+}
+
+.section {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 14px;
+}
+
+.heading {
+  width: 100%;
+  font-size: 15px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 172px;
+}
+
+.caption {
+  color: #8a93a8;
+}
+
+.swatch {
+  height: 104px;
+  border-radius: 12px;
+}
+
+/* Linear */
+
+.fade {
+  background: linear-gradient(to right, var(--violet), var(--accent));
+}
+
+/* The colour halfway between the two is at 20%, not at 50%. */
+.hint {
+  background: linear-gradient(to right, var(--violet), 20%, var(--accent));
+}
+
+/* A colour from one place to another, starting where the last one ended. */
+.bands {
+  background: linear-gradient(
+    to bottom right,
+    var(--violet) 25%,
+    var(--pink) 25% 50%,
+    var(--gold) 50% 75%,
+    var(--accent) 75%
+  );
+}
+
+.stripes {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--gold) 0 12px,
+    #20242f 12px 24px
+  );
+}
+
+/* Radial */
+
+.ellipse {
+  background: radial-gradient(var(--pink), var(--violet) 60%, #20242f);
+}
+
+.sunrise {
+  background: radial-gradient(
+    circle at bottom left,
+    var(--gold),
+    var(--pink) 40%,
+    var(--violet) 80%,
+    #20242f
+  );
+}
+
+/* Lit from above its middle. It ends at the nearest side, its last pixel
+   smoothing its edge. */
+.ball {
+  background:
+    radial-gradient(circle 36px at 45% 32%, #ffffffb0, transparent),
+    radial-gradient(
+      circle closest-side,
+      var(--accent),
+      #14695a calc(100% - 1px),
+      transparent
+    ),
+    var(--panel);
+}
+
+.rings {
+  background: repeating-radial-gradient(
+    circle at 30% 50%,
+    var(--violet) 0 5px,
+    var(--panel) 6px 13px,
+    var(--violet) 14px
+  );
+}
+
+/* Conic */
+
+.wheel {
+  background: conic-gradient(
+    red,
+    yellow,
+    lime,
+    cyan,
+    blue,
+    magenta,
+    red
+  );
+}
+
+.pie {
+  width: 104px;
+  border-radius: 52px;
+  background: conic-gradient(
+    var(--accent) 45%,
+    var(--violet) 45% 75%,
+    var(--pink) 75% 90%,
+    var(--gold) 90%
+  );
+}
+
+.cone {
+  background: conic-gradient(
+    from 0.375turn at 50% 0,
+    transparent,
+    var(--gold) 90deg,
+    transparent 90deg
+  ), var(--panel);
+}
+
+.rays {
+  background: repeating-conic-gradient(
+    var(--pink) 0 15deg,
+    var(--panel) 15deg 30deg
+  );
+}
+
+/* Layers: the first is on top, and all are drawn as one fill. */
+
+.mesh {
+  background:
+    radial-gradient(circle at 15% 20%, var(--pink), transparent 60%),
+    radial-gradient(circle at 85% 15%, var(--gold), transparent 55%),
+    radial-gradient(circle at 70% 95%, var(--accent), transparent 65%),
+    var(--violet);
+}
+
+.sheen {
+  background:
+    linear-gradient(#ffffff50, #ffffff10 50%, transparent 50%),
+    var(--violet);
+}
+
+.framed {
+  border: 3px solid var(--gold);
+  background: linear-gradient(to top, var(--violet), var(--panel));
+}
+
+/* The gradient stays, and the colour under it moves to another. */
+.shiny {
+  background:
+    linear-gradient(
+      110deg,
+      transparent 30%,
+      #ffffff60 50%,
+      transparent 70%
+    ),
+    var(--violet);
+  transition: background-color 250ms;
+}
+
+.shiny:hover {
+  background-color: var(--pink);
+}
+
+/* Set from Rust as the strip is dragged. */
+
+.hues {
+  --hue: red;
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shades {
+  height: 80px;
+  border-radius: 12px;
+  background:
+    linear-gradient(to top, black, transparent),
+    linear-gradient(to right, white, var(--hue));
+}
+
+.strip {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(
+    to right,
+    red,
+    yellow,
+    lime,
+    cyan,
+    blue,
+    magenta,
+    red
+  );
+}
+
+.thumb {
+  position: absolute;
+  top: -2px;
+  width: 6px;
+  height: 18px;
+  margin-left: -3px;
+  border: 1px solid #101218;
+  border-radius: 3px;
+  background: white;
+}

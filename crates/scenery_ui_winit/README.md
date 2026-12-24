@@ -29,6 +29,14 @@ The [`todo`](examples/todo/app.rs) example is a small application:
 cargo run -p scenery_ui_winit --example todo --features hot-reload
 ```
 
+[`gradients`](examples/gradients/app.rs) is a gallery of CSS's gradients,
+in [a stylesheet](examples/gradients/gradients.css) and in Rust, where
+they follow the pointer:
+
+```sh
+cargo run -p scenery_ui_winit --example gradients --features hot-reload
+```
+
 [`messages`](examples/messages/app.rs) is a list of 50,000 rows of
 differing heights, of which only those near the view are nodes:
 

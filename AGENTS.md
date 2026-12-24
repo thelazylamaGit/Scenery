@@ -114,7 +114,8 @@ cargo doc --workspace --all-features --no-deps
 ```
 
 A change that needs a MotionGfx core change is verified in both
-repositories (the fork's AGENTS.md). Every example has a headless
+repositories (the fork's AGENTS.md). A large feature gets an example app that shows it
+and what its code looks like. Every example has a headless
 build-and-sample test; avoid assertions that merely repeat an example's
 authored sequence. Report whether windows were visually checked and
 whether audio was actually heard: compilation and offline renders are
