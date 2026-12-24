@@ -37,6 +37,14 @@ they follow the pointer:
 cargo run -p scenery_ui_winit --example gradients --features hot-reload
 ```
 
+[`popovers`](examples/popovers/app.rs) has what opens over a window: a menu
+and one in it, a tooltip, a toast, and dialogs, all faded in and out in
+[a stylesheet](examples/popovers/popovers.css):
+
+```sh
+cargo run -p scenery_ui_winit --example popovers --features hot-reload
+```
+
 [`messages`](examples/messages/app.rs) is a list of 50,000 rows of
 differing heights, of which only those near the view are nodes:
 

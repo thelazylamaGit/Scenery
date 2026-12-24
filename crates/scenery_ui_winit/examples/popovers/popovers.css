@@ -1,0 +1,188 @@
+.app {
+  --panel: #1d212c;
+  --line: #343b4d;
+  --accent: #48dec2;
+  --danger: #ff5c7a;
+
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  background: #101218;
+  color: #e8ecf4;
+  font-size: 13px;
+}
+
+.title {
+  font-size: 26px;
+}
+
+.bar {
+  display: flex;
+  gap: 8px;
+  height: 48px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.said {
+  color: #8a93a8;
+}
+
+.button {
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: #2a3040;
+  transition: background 120ms;
+}
+
+.button:hover {
+  background: #384056;
+}
+
+.button:focus-visible,
+.item:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* Everything that opens is a panel that fades in and out.
+
+   `allow-discrete` has it stay until the fade out ends: `display` as
+   something other than `none`, and `overlay` over the rest of the window.
+   `@starting-style` is what it fades in from. */
+.popup {
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px #00000080;
+  opacity: 0;
+  transition:
+    opacity 160ms,
+    display 160ms allow-discrete,
+    overlay 160ms allow-discrete;
+}
+
+.popup:popover-open,
+.popup:open {
+  opacity: 1;
+}
+
+@starting-style {
+  .popup:popover-open,
+  .popup:open {
+    opacity: 0;
+  }
+}
+
+/* `inset: auto` and no margin put a popover where its insets say, rather
+   than in the middle of the window. */
+.menu {
+  inset: auto;
+  margin: 0;
+  width: 170px;
+}
+
+.file {
+  left: 33px;
+  top: 130px;
+}
+
+.recent {
+  left: 206px;
+  top: 190px;
+}
+
+.item {
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.item:hover {
+  background: #323a4e;
+}
+
+.toast {
+  inset: auto 20px 20px auto;
+  margin: 0;
+  padding: 10px 10px 10px 16px;
+  border-color: var(--accent);
+}
+
+/* Shown only while it is open, whatever its `display` is then. */
+.toast:popover-open {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.hint {
+  inset: auto;
+  left: 210px;
+  top: 132px;
+  margin: 0;
+  padding: 5px 10px;
+  pointer-events: none;
+}
+
+.dialog {
+  width: 320px;
+  padding: 20px;
+}
+
+/* Over the window and under the dialog, and only there with it. */
+.dialog::backdrop {
+  background: transparent;
+  transition:
+    background-color 160ms,
+    display 160ms allow-discrete,
+    overlay 160ms allow-discrete;
+}
+
+.dialog:open::backdrop {
+  background: #05060ab0;
+}
+
+@starting-style {
+  .dialog:open::backdrop {
+    background: transparent;
+  }
+}
+
+.heading {
+  font-size: 17px;
+}
+
+.about {
+  margin-top: 8px;
+  color: #a5aec2;
+}
+
+.warning {
+  margin-top: 8px;
+  color: var(--danger);
+  visibility: hidden;
+}
+
+.warned {
+  visibility: visible;
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.danger {
+  background: #8c2f43;
+}
+
+.danger:hover {
+  background: #a83a52;
+}
