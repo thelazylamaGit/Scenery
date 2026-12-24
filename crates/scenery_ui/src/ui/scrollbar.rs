@@ -748,14 +748,14 @@ mod tests {
         let mut h = Harness::new();
         let root = h.root();
         let id = list(&mut h);
-        h.ui_mut().set_class(root, vars::PANEL, true);
-        h.ui_mut().set_class(id, vars::LIST, true);
+        h.ui_mut().set_class(root, vars::panel, true);
+        h.ui_mut().set_class(id, vars::list, true);
         let width = |h: &Harness| {
             drawn(h, id).thumbs[1].unwrap().shape.rect().width()
         };
         h.settle();
         assert_eq!(width(&h), 3.0);
-        h.ui_mut().set_class(root, vars::LARGE, true);
+        h.ui_mut().set_class(root, vars::large, true);
         h.settle();
         assert_eq!(width(&h), 7.0);
         h.move_to((44.0, 35.0));
@@ -794,13 +794,13 @@ mod tests {
                     h.move_to((20.0, 35.0));
                 }
                 16 | 34 => {
-                    h.ui_mut().set_class(id, css::LARGE, frame == 16);
+                    h.ui_mut().set_class(id, css::large, frame == 16);
                 }
                 65 => {
-                    h.ui_mut().set_class(id, css::CUSTOM, true);
+                    h.ui_mut().set_class(id, css::custom, true);
                 }
                 75 => {
-                    h.ui_mut().set_class(id, css::CUSTOM, false);
+                    h.ui_mut().set_class(id, css::custom, false);
                 }
                 _ => {}
             }
@@ -841,7 +841,7 @@ mod tests {
         }
         let mut h = Harness::new();
         let id = list(&mut h);
-        h.ui_mut().set_class(id, rules::SLOW, true);
+        h.ui_mut().set_class(id, rules::slow, true);
         h.settle();
         let ms = Duration::from_millis;
         let thumb = |h: &Harness| {
@@ -855,7 +855,7 @@ mod tests {
         h.move_to((20.0, 35.0));
         h.frame();
         h.wait(ms(200));
-        h.ui_mut().set_class(id, css::LARGE, true);
+        h.ui_mut().set_class(id, css::large, true);
         h.frame();
         h.wait(ms(250));
         assert_eq!(
@@ -912,12 +912,12 @@ mod tests {
         h.ui_mut()
             .mount(id, div().width(px(100.0)).height(px(20.0)))
             .unwrap();
-        h.ui_mut().set_class(id, wide::VISIBLE, true);
+        h.ui_mut().set_class(id, wide::visible, true);
         h.frame();
         let before = drawn(&h, id);
         let bottom = before.thumbs[0].unwrap().shape.rect().y1;
         let right = before.thumbs[1].unwrap().shape.rect().x1;
-        h.ui_mut().set_class(id, wide::WIDE, true);
+        h.ui_mut().set_class(id, wide::wide, true);
         h.settle();
         let shapes = drawn(&h, id);
         let horizontal = shapes.thumbs[0].unwrap().shape.rect();
@@ -954,7 +954,7 @@ mod tests {
         h.ui_mut()
             .mount(id, div().width(px(100.0)).height(px(20.0)))
             .unwrap();
-        h.ui_mut().set_class(id, rules::MID, true);
+        h.ui_mut().set_class(id, rules::mid, true);
         h.settle();
         let check = |h: &Harness, wide: f64| {
             let shapes = drawn(h, id);
@@ -1026,7 +1026,7 @@ mod tests {
         mod rules {
             crate::css!(".brief { scrollbar-idle: 200ms; }");
         }
-        h.ui_mut().set_class(id, rules::BRIEF, true);
+        h.ui_mut().set_class(id, rules::brief, true);
         h.ui_mut().scroll_to(id, Vec2::new(0.0, 20.0));
         h.frame();
         h.wait(ms(100));
@@ -1096,7 +1096,7 @@ mod tests {
     fn a_hidden_box_has_no_bar() {
         let mut h = Harness::new();
         let id = list(&mut h);
-        h.ui_mut().set_class(id, css::SHOWN, true);
+        h.ui_mut().set_class(id, css::shown, true);
         h.settle();
         assert_eq!(alpha(&h, id), 1.0);
         h.ui_mut().set_style(id, |s| {
@@ -1142,7 +1142,7 @@ mod tests {
     fn panel(h: &mut Harness) -> NodeId {
         let id = list(h);
         h.ui_mut().set_style(id, |s| s.height(px(100.0)));
-        h.ui_mut().set_class(id, chrome::PANEL, true);
+        h.ui_mut().set_class(id, chrome::panel, true);
         h.settle();
         id
     }
@@ -1266,7 +1266,7 @@ mod tests {
         h.wait(Duration::from_millis(300));
         let at = h.ui().scroll_offset(id);
         assert_ne!(at, Some(Vec2::ZERO), "the press scrolled");
-        h.ui_mut().set_class(id, rules::PLAIN, true);
+        h.ui_mut().set_class(id, rules::plain, true);
         h.settle();
         h.wait(Duration::from_secs(1));
         assert_eq!(h.ui().scroll_offset(id), at);
@@ -1327,7 +1327,7 @@ mod tests {
         h.ui_mut()
             .mount(id, div().width(px(100.0)).height(px(20.0)))
             .unwrap();
-        h.ui_mut().set_class(id, css::CUSTOM, true);
+        h.ui_mut().set_class(id, css::custom, true);
         h.settle();
         let shapes = drawn(&h, id);
         assert_eq!(
@@ -1404,7 +1404,7 @@ mod tests {
         h.move_to((20.0, 35.0));
         h.settle();
         assert!(drawn(&h, id).thumbs[1].is_none());
-        h.ui_mut().set_class(id, css::CUSTOM, true);
+        h.ui_mut().set_class(id, css::custom, true);
         h.settle();
         assert!(drawn(&h, id).thumbs[1].is_some());
     }
@@ -1484,7 +1484,7 @@ mod tests {
     fn a_thumb_dragged_scrolls_as_far_as_it_moves() {
         let mut h = Harness::new();
         let id = list(&mut h);
-        h.ui_mut().set_class(id, css::SHOWN, true);
+        h.ui_mut().set_class(id, css::shown, true);
         h.settle();
         h.move_to((44.0, 35.0));
         h.press();
@@ -1514,7 +1514,7 @@ mod tests {
     fn pressing_the_track_activates_only_the_track_and_bar() {
         let mut h = Harness::new();
         let id = list(&mut h);
-        h.ui_mut().set_class(id, css::CUSTOM, true);
+        h.ui_mut().set_class(id, css::custom, true);
         h.settle();
         h.move_to((44.0, 75.0));
         h.press();
@@ -1540,7 +1540,7 @@ mod tests {
     fn a_press_on_the_track_pages_toward_it() {
         let mut h = Harness::new();
         let id = list(&mut h);
-        h.ui_mut().set_class(id, css::SHOWN, true);
+        h.ui_mut().set_class(id, css::shown, true);
         h.settle();
         let text = h.ui().text_style(id).unwrap();
         let page = 50.0 - text.font_size * text.line_height;

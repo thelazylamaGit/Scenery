@@ -531,13 +531,13 @@ fn todo_row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
     // Kept in the todo as an `ArcRwSignal`, as it outlives its row.
     let done = RwSignal::from(todo.done);
     div()
-        .class(styles::ROW)
-        .class_if(move || done.get(), styles::DONE)
+        .class(css::row)
+        .class_if(move || done.get(), css::done)
         .child(
             button(move || if done.get() { "Undo" } else { "Done" })
                 .on_click(move |_| done.update(|done| *done = !*done)),
         )
-        .child(text(todo.title).class(styles::TITLE))
+        .child(text(todo.title).class(css::title))
         .child(button("Delete").on_click(move |_| {
             todos.update(|all| all.retain(|t| t.id != todo.id));
         }))
@@ -2892,11 +2892,11 @@ two images are the same to the byte.
 #### Stylesheets as built
 
 ```rust
-mod styles {
+mod css {
     scenery_ui::include_css!("controls.css");
 }
 
-div().class(styles::BUTTON).class(on.then_some(styles::SELECTED))
+div().class(css::button).class(on.then_some(css::selected))
 ```
 
 - **Three crates,** so that a macro and the UI share one table of
@@ -2911,6 +2911,11 @@ div().class(styles::BUTTON).class(on.then_some(styles::SELECTED))
   classes each is asked for around, so nothing is set up when a program
   starts. `cssparser` finds tokens, blocks and declarations; the rest of
   the reading is ours.
+- **Constants are named as in CSS,** in its case, with `_` for `-`, so
+  Rust reads like the stylesheet. `STYLESHEET` stays upper case, which
+  sets it apart from the classes. Import the module, not its classes: a
+  lower-case constant in scope makes `let row = ..` a pattern that
+  matches it.
 - **Every mistake is an error at compile time,** all at once, each with
   its file, line and column. Two classes that would be one constant
   (`.a-b` and `.a_b`) are one too. Rust's unused warnings don't reach

@@ -19,7 +19,7 @@ use scenery_ui::{
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);
 
-mod styles {
+mod css {
     scenery_ui::css!(".done { opacity: 0.5; }");
 }
 
@@ -200,25 +200,23 @@ fn classes_and_disabling_follow_signals() {
     let done = RwSignal::new(false);
     let id = h.mount(
         div()
-            .class_if(move || done.get(), styles::DONE)
+            .class_if(move || done.get(), css::done)
             .set_disabled(move || done.get()),
     );
     let fixed = h.mount(
-        div()
-            .class_if(true, styles::DONE)
-            .class_if(false, styles::DONE),
+        div().class_if(true, css::done).class_if(false, css::done),
     );
     h.frame();
-    assert!(!h.ui().has_class(id, styles::DONE));
-    assert!(!h.ui().has_class(fixed, styles::DONE));
+    assert!(!h.ui().has_class(id, css::done));
+    assert!(!h.ui().has_class(fixed, css::done));
     done.set(true);
     h.frame();
-    assert!(h.ui().has_class(id, styles::DONE));
+    assert!(h.ui().has_class(id, css::done));
     assert_eq!(h.ui().style(id).unwrap().opacity, 0.5);
     assert!(h.ui().flags(id).unwrap().contains(Flags::DISABLED));
     done.set(false);
     h.frame();
-    assert!(!h.ui().has_class(id, styles::DONE));
+    assert!(!h.ui().has_class(id, css::done));
     assert!(!h.ui().flags(id).unwrap().contains(Flags::DISABLED));
 }
 

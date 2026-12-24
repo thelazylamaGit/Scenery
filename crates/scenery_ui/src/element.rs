@@ -404,7 +404,7 @@ macro_rules! common {
             /// [`include_css!`](crate::include_css).
             ///
             /// ```
-            /// mod styles {
+            /// mod css {
             ///     scenery_ui::css!(
             ///         ".row { height: 28px; }
             ///          .selected { background: #272b34; }"
@@ -413,11 +413,11 @@ macro_rules! common {
             ///
             /// # let selected = true;
             /// let row = scenery_ui::div()
-            ///     .class(styles::ROW)
-            ///     .class(selected.then_some(styles::SELECTED));
+            ///     .class(css::row)
+            ///     .class(selected.then_some(css::selected));
             /// # let _ = row;
             /// let both = scenery_ui::div()
-            ///     .class([styles::ROW, styles::SELECTED]);
+            ///     .class([css::row, css::selected]);
             /// ```
             pub fn class(
                 mut self,

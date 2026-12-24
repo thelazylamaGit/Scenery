@@ -4,7 +4,7 @@
 use kurbo::Size;
 use peniko::Color;
 use scenery_ui::harness::Harness;
-use scenery_ui::style::{Class, Display, Styled, px};
+use scenery_ui::style::{Class, Dimension, Display, Styled, px};
 use scenery_ui::{Div, Flags, NodeId, div};
 
 mod list {
@@ -66,6 +66,17 @@ mod other {
     scenery_ui::css!(".a { background: black; }");
 }
 
+/// Classes whose names mean something else in Rust.
+mod awkward {
+    scenery_ui::css!(
+        "
+        .type { width: 1px; }
+        .self { width: 2px; }
+        .None, .Some { background: var(--a, red); }
+        "
+    );
+}
+
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);
 
@@ -90,22 +101,35 @@ fn restyles(h: &Harness, id: NodeId) -> bool {
 }
 
 fn item() -> Div {
-    div().class(list::ITEM).child(div().class(list::DELETE))
+    div().class(list::item).child(div().class(list::delete))
 }
 
 /// A list of `count` items, after its first frame.
 fn items(count: usize) -> (Harness, NodeId) {
     let mut h = Harness::new();
     let items = (0..count).map(|_| item());
-    let list = h.mount(div().class(list::LIST).children(items));
+    let list = h.mount(div().class(list::list).children(items));
     h.frame();
     (h, list)
 }
 
 #[test]
+fn classes_can_be_named_as_rust_keywords_are() {
+    let mut h = Harness::new();
+    let node = h.mount(div().class(awkward::r#type));
+    let other = h.mount(div().class(awkward::self_));
+    let red = h.mount(div().class(awkward::None));
+    h.frame();
+    let width = |id| h.ui().style(id).expect("a live node").width;
+    assert_eq!(width(node), Dimension::Px(1.0));
+    assert_eq!(width(other), Dimension::Px(2.0));
+    assert_eq!(background(&h, red), Some(RED));
+}
+
+#[test]
 fn values_of_every_type_can_be_compiled() {
     let mut h = Harness::new();
-    let node = h.mount(div().class(every::KIND));
+    let node = h.mount(div().class(every::kind));
     h.frame();
     let style = h.ui().style(node).expect("a live node");
     let shadows = style.box_shadow.as_deref().expect("it has some");
@@ -122,18 +146,18 @@ fn a_class_is_its_rules() {
     assert_eq!(h.ui().style(list).unwrap().display, Display::Flex);
     assert_eq!(h.rect(child(&h, list, 1)).y0, 11.0);
     assert_eq!(background(&h, child(&h, list, 0)), Some(RED));
-    assert_eq!(format!("{:?}", list::DELETE), ".delete");
+    assert_eq!(format!("{:?}", list::delete), ".delete");
 }
 
 #[test]
 fn a_class_given_later_restyles_only_its_node() {
     let (mut h, list) = items(3);
     let (a, b) = (child(&h, list, 0), child(&h, list, 1));
-    assert!(h.ui_mut().set_class(b, list::SELECTED, true));
+    assert!(h.ui_mut().set_class(b, list::selected, true));
     assert!(restyles(&h, b) && !restyles(&h, a));
     h.frame();
     assert_eq!(background(&h, b), Some(BLUE));
-    h.ui_mut().set_class(b, list::SELECTED, false);
+    h.ui_mut().set_class(b, list::selected, false);
     h.frame();
     assert_eq!(background(&h, b), Some(RED));
 }
@@ -141,10 +165,10 @@ fn a_class_given_later_restyles_only_its_node() {
 #[test]
 fn a_child_selector_looks_no_further() {
     let mut h = Harness::new();
-    let selected = || item().class(list::SELECTED);
+    let selected = || item().class(list::selected);
     let list = h.mount(
         div()
-            .class(list::LIST)
+            .class(list::list)
             .child(selected())
             .child(div().child(selected())),
     );
@@ -205,7 +229,7 @@ fn the_more_specific_wins_then_the_later() {
     let mut h = Harness::new();
     let both = h.mount(
         div()
-            .class([order::B, order::A])
+            .class([order::b, order::a])
             .height(px(10.0))
             .min_width(px(10.0)),
     );
@@ -233,10 +257,10 @@ fn the_more_specific_wins_then_the_later() {
 fn between_sheets_the_class_given_later_wins() {
     let mut h = Harness::new();
     let of = |classes: [Class; 2]| div().class(classes);
-    let ab = h.mount(of([order::A, other::A]));
-    let ba = h.mount(of([other::A, order::A]));
+    let ab = h.mount(of([order::a, other::a]));
+    let ba = h.mount(of([other::a, order::a]));
     h.frame();
-    assert_ne!(order::A, other::A);
+    assert_ne!(order::a, other::a);
     assert_eq!(background(&h, ab), Some(Color::BLACK));
     assert_eq!(background(&h, ba), Some(RED));
 }
@@ -244,7 +268,7 @@ fn between_sheets_the_class_given_later_wins() {
 #[test]
 fn a_theme_is_the_roots_rules_and_a_class() {
     let mut h = Harness::new();
-    let card = h.mount(div().class(theme::CARD));
+    let card = h.mount(div().class(theme::card));
     h.frame();
     assert_eq!(background(&h, card), None, "not added yet");
     h.ui_mut().add_stylesheet(&theme::STYLESHEET);
@@ -252,7 +276,7 @@ fn a_theme_is_the_roots_rules_and_a_class() {
     assert_eq!(background(&h, card), Some(RED));
     assert_eq!(h.ui().text_style(card).unwrap().color, RED);
     let root = h.root();
-    h.ui_mut().set_class(root, theme::LIGHT, true);
+    h.ui_mut().set_class(root, theme::light, true);
     h.frame();
     assert_eq!(background(&h, card), Some(Color::WHITE));
 }
@@ -278,7 +302,7 @@ fn media_follows_the_windows_width() {
 fn moving_a_node_changes_what_it_is_in() {
     let (mut h, list) = items(1);
     let outside = h.mount(
-        div().child(div().child(item().class(list::SELECTED))),
+        div().child(div().child(item().class(list::selected))),
     );
     h.frame();
     let moved = child(&h, outside, 0);

@@ -437,9 +437,11 @@ fn names_that_meet_in_rust_are_refused() {
         ParsedSheet::parse(css).expect("it is right").write(None)
     };
     let rust = write(".play-button {}").expect("one name");
-    assert!(rust.contains("pub const PLAY_BUTTON"), "{rust}");
+    assert!(rust.contains("pub const r#play_button"), "{rust}");
     assert!(write(".a-b {} .a_b {}").is_err());
-    assert!(write(".stylesheet {}").is_err());
+    assert!(write(".self {} .self_ {}").is_err());
+    assert!(write(".STYLESHEET {}").is_err());
+    assert!(write(".row {} .Row {} .stylesheet {}").is_ok());
 }
 
 #[test]

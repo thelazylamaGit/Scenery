@@ -22,37 +22,37 @@ use scenery_ui::ui_events::pointer::{
 };
 use scenery_ui::{Div, Input, NodeId, Text, Ui, WindowId, div, text};
 
-mod styles {
+mod css {
     scenery_ui::include_css!("transport.css");
 }
 
 fn button(label: &str) -> Div {
-    div().class(styles::BUTTON).focusable(true).child(label)
+    div().class(css::button).focusable(true).child(label)
 }
 
 fn detail(content: &str) -> Text {
-    text(content).class(styles::DETAIL)
+    text(content).class(css::detail)
 }
 
 fn transport(theme: Class) -> Div {
     div()
-        .class([theme, styles::BAR])
+        .class([theme, css::bar])
         .child(
             div()
-                .class(styles::STEPS)
+                .class(css::steps)
                 .child(button("Start"))
                 .child(button("Prev"))
-                .child(button("Play").class(styles::PLAY))
+                .child(button("Play").class(css::play))
                 .child(button("Next"))
                 .child(button("End").set_disabled(true)),
         )
-        .child(text("00:01:24").class(styles::TIMECODE))
+        .child(text("00:01:24").class(css::timecode))
         .child(detail("/ 00:06:00"))
         // Pushes what is after it to the end; one line says more here
         // than a class would.
         .child(div().flex_1())
         .child(detail("frame 84"))
-        .child(button("1.5×").class(styles::SPEED))
+        .child(button("1.5×").class(css::speed))
 }
 
 /// Moves the mouse over the middle of `id`.
@@ -85,8 +85,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let window = ui.add_window();
     ui.set_viewport(window, size, SCALE);
     let root = ui.content(window);
-    let bar = ui.mount(root, transport(styles::DARK))?;
-    ui.mount(root, transport(styles::LIGHT))?;
+    let bar = ui.mount(root, transport(css::dark))?;
+    ui.mount(root, transport(css::light))?;
     ui.frame(Duration::ZERO);
     let buttons = ui.children(bar).next().expect("the buttons");
     let next = ui.children(buttons).nth(3).expect("the next button");

@@ -198,7 +198,7 @@ impl fmt::Debug for Stylesheet {
 }
 
 /// A class of a [`Stylesheet`], to give to nodes: the macros write a
-/// constant for each, `.play-button`'s being `PLAY_BUTTON`.
+/// constant for each, `.play-button`'s being `play_button`.
 ///
 /// A class belongs to its sheet. Two sheets' `.row` are different
 /// classes, so one can't restyle the other's nodes by accident.

@@ -544,9 +544,9 @@ impl Ui {
         let thin = self.shown_box(id.slot()).scrollbar_width
             == ScrollbarWidth::Thin;
         let defaults = if thin {
-            &[user_agent::OVERLAY, user_agent::THIN][..]
+            &[user_agent::overlay, user_agent::thin][..]
         } else {
-            &[user_agent::OVERLAY][..]
+            &[user_agent::overlay][..]
         };
         for (part, after) in [
             (Part::Scrollbar, false),

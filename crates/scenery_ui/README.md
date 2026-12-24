@@ -54,7 +54,7 @@ Step 4, styles:
   (`Tailwind`). `examples/transport.rs` shows it.
 
 - Stylesheets: `include_css!("file.css")` and `css!("..")` make a
-  constant of each class, for `.class(styles::BUTTON)`, with selectors,
+  constant of each class, for `.class(css::button)`, with selectors,
   `:root` variables and `@media`; a mistake in the CSS doesn't compile.
   The properties and the CSS reader are in `scenery_ui_style`, the macros
   in `scenery_ui_macros`.

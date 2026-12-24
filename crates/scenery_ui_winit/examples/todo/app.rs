@@ -9,7 +9,7 @@ use scenery_ui::{
     each, show, text, text_input,
 };
 
-mod styles {
+mod css {
     scenery_ui::include_css!("todo.css");
 }
 
@@ -87,21 +87,21 @@ pub fn todo_app() -> impl IntoNode {
         draft.set(String::new());
     };
     let tab = move |label: &'static str, to| {
-        button(label, styles::TAB)
-            .class_if(move || filter.get() == to, styles::SELECTED)
+        button(label, css::tab)
+            .class_if(move || filter.get() == to, css::selected)
             .toggled(move || filter.get() == to)
             .on_click(move |_| filter.set(to))
     };
 
     div()
-        .class(styles::APP)
-        .class_if(move || light.get(), styles::LIGHT)
+        .class(css::app)
+        .class_if(move || light.get(), css::light)
         .child(
             div()
-                .class(styles::BAR)
+                .class(css::bar)
                 .child(
                     text("To do")
-                        .class(styles::HEADING)
+                        .class(css::heading)
                         .role(Role::Heading),
                 )
                 .child(
@@ -109,7 +109,7 @@ pub fn todo_app() -> impl IntoNode {
                         move || {
                             if light.get() { "Dark" } else { "Light" }
                         },
-                        styles::QUIET,
+                        css::quiet,
                     )
                     .on_click(move |cx| {
                         light.update(|on| *on = !*on);
@@ -120,10 +120,10 @@ pub fn todo_app() -> impl IntoNode {
         )
         .child(
             div()
-                .class(styles::BAR)
+                .class(css::bar)
                 .child(
                     text_input()
-                        .class(styles::FIELD)
+                        .class(css::field)
                         .placeholder("What needs doing?")
                         .value(move || draft.get())
                         .on_change(move |_, text| {
@@ -132,13 +132,13 @@ pub fn todo_app() -> impl IntoNode {
                         .on_submit(move |_, _| add()),
                 )
                 .child(
-                    button("Add", styles::PRIMARY)
+                    button("Add", css::primary)
                         .on_click(move |_| add()),
                 ),
         )
         .child(
             div()
-                .class(styles::LIST)
+                .class(css::list)
                 .role(Role::List)
                 .label("To do")
                 .child(each(
@@ -148,18 +148,18 @@ pub fn todo_app() -> impl IntoNode {
                 ))
                 .child(show(
                     move || shown().is_empty(),
-                    || text("Nothing here").class(styles::EMPTY),
+                    || text("Nothing here").class(css::empty),
                 )),
         )
         .child(
             div()
-                .class(styles::BAR)
+                .class(css::bar)
                 .child(
                     text(move || match left.get() {
                         1 => "1 item left".to_owned(),
                         left => format!("{left} items left"),
                     })
-                    .class(styles::COUNT)
+                    .class(css::count)
                     // Read out as it changes.
                     .role(Role::Status),
                 )
@@ -169,7 +169,7 @@ pub fn todo_app() -> impl IntoNode {
                 .child(show(
                     move || any_done.get(),
                     move || {
-                        button("Clear done", styles::QUIET).on_click(
+                        button("Clear done", css::quiet).on_click(
                             move |_| {
                                 todos.update(|all| {
                                     all.retain(|t| !t.done.get());
@@ -185,24 +185,24 @@ fn row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
     let Todo { id, title, done } = todo;
     let done = RwSignal::from(done);
     div()
-        .class(styles::ROW)
+        .class(css::row)
         .role(Role::ListItem)
-        .class_if(move || done.get(), styles::DONE)
+        .class_if(move || done.get(), css::done)
         .child(
             div()
-                .class(styles::TICK)
+                .class(css::tick)
                 .focusable(true)
                 .role(Role::CheckBox)
                 .label(title.clone())
                 .toggled(move || done.get())
-                .child(div().class(styles::MARK))
+                .child(div().class(css::mark))
                 .on_click(move |_| {
                     done.update(|done| *done = !*done)
                 }),
         )
-        .child(text(title.clone()).class(styles::TITLE))
+        .child(text(title.clone()).class(css::title))
         .child(
-            button("Delete", styles::DELETE)
+            button("Delete", css::delete)
                 .label(format!("Delete {title}"))
                 .on_click(move |_| {
                     todos.update(|all| all.retain(|t| t.id != id));
@@ -212,7 +212,7 @@ fn row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
 
 fn button(label: impl Into<Content>, look: Class) -> Div {
     div()
-        .class([styles::BUTTON, look])
+        .class([css::button, look])
         .focusable(true)
         .child(text(label))
 }

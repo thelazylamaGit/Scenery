@@ -47,7 +47,7 @@ struct Editor {
 }
 
 /// The same rows, styled by a stylesheet.
-mod styles {
+mod css {
     scenery_ui::css!(
         "
         .row { display: flex; padding: 2px 8px; column-gap: 6px; }
@@ -69,11 +69,11 @@ mod styles {
 
 fn classed_row(index: usize) -> Div {
     div()
-        .class(styles::ROW)
+        .class(css::row)
         .child(format!("Property {index}"))
-        .child(div().class(styles::SWATCH))
-        .child(text(format!("{index}.00")).class(styles::VALUE))
-        .child(div().class(styles::SPACER))
+        .child(div().class(css::swatch))
+        .child(text(format!("{index}.00")).class(css::value))
+        .child(div().class(css::spacer))
 }
 
 fn row(index: usize) -> Div {
@@ -232,7 +232,7 @@ fn transition_frame(mut editor: Editor) -> Editor {
 fn framed_chip() -> Editor {
     let mut editor = framed();
     let swatch = editor.swatch;
-    editor.ui.set_class(swatch, styles::CHIP, true);
+    editor.ui.set_class(swatch, css::chip, true);
     editor.ui.set_style(swatch, |s| {
         s.min_width(px(10.0)).max_width(px(80.0)).flex_shrink(0.0)
     });
@@ -328,7 +328,7 @@ fn framed_list() -> List {
             div()
                 .class_if(
                     move || selector.is_selected(&item),
-                    styles::CHIP,
+                    css::chip,
                 )
                 .child(format!("Item {item}"))
         },

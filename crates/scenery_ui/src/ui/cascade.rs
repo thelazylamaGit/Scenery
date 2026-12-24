@@ -87,7 +87,7 @@ impl Ui {
     /// ui.add_stylesheet(&theme::STYLESHEET);
     /// let window = ui.add_window();
     /// // To switch themes, give the root a class.
-    /// ui.set_class(ui.content(window), theme::LIGHT, true);
+    /// ui.set_class(ui.content(window), theme::light, true);
     /// ```
     ///
     /// Where two sheets' `:root` rules are as specific as each other, the
@@ -418,7 +418,7 @@ impl Ui {
     /// ```
     /// use scenery_ui::Ui;
     ///
-    /// mod styles {
+    /// mod css {
     ///     scenery_ui::css!(
     ///         ".card { transition: opacity 150ms; }
     ///          @media (prefers-reduced-motion: reduce) {

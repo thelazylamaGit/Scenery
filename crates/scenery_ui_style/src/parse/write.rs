@@ -91,6 +91,7 @@ impl ParsedSheet {
         let mut out = String::new();
         let mut names = HashMap::from([(String::from(SHEET), None)]);
         for (index, class) in self.classes.iter().enumerate() {
+            // Written raw, as a class may be a keyword, such as `.type`.
             let name = constant(&class.name);
             let css_name = class.name.as_str();
             let before = names.insert(name.clone(), Some(css_name));
@@ -109,7 +110,7 @@ impl ParsedSheet {
             let docs = format!("```css\n{}```", class.css);
             put!(
                 out,
-                "#[doc = {docs:?}] pub const {name}: \
+                "#[doc = {docs:?}] pub const r#{name}: \
                  __scenery_ui::Class = \
                  __scenery_ui::Class::new(&{SHEET}, {index}); "
             );
@@ -150,7 +151,8 @@ impl ParsedSheet {
             "#[doc = \"The stylesheet these classes are from.\"] \
              pub static {SHEET}: \
              __scenery_ui::Stylesheet = {{ \
-             use __scenery_ui::*; "
+             use __scenery_ui::*; \
+             use ::core::option::Option::{{None, Some}}; "
         );
         // Each rule's in a static of its own. Some hold what has a
         // destructor, which a borrow of them inside another can't.
@@ -297,15 +299,19 @@ impl ParsedCompound {
     }
 }
 
-/// The constant for the class `name`: `PLAY_BUTTON` for `play-button`.
+/// The constant for the class `name`: `play_button` for `play-button`.
 fn constant(name: &str) -> String {
     let mut constant: String = name
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
-    constant.make_ascii_uppercase();
     if constant.starts_with(char::is_numeric) {
         constant.insert(0, '_');
+    }
+    // The only names that can't be written raw.
+    if matches!(&*constant, "_" | "crate" | "self" | "super" | "Self")
+    {
+        constant.push('_');
     }
     constant
 }

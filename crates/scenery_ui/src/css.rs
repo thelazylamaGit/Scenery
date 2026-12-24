@@ -6,16 +6,21 @@
 ///
 /// The path is relative to the file this is written in. Put it in a
 /// module of its own, which gets a [`Class`](crate::style::Class)
-/// constant for each class, `.play-button`'s being `PLAY_BUTTON`, and the
+/// constant for each class, `.play-button`'s being `play_button`, and the
 /// [`Stylesheet`](crate::style::Stylesheet) itself as `STYLESHEET`:
 ///
 /// ```ignore
-/// mod styles {
+/// mod css {
 ///     scenery_ui::include_css!("controls.css");
 /// }
 ///
-/// div().class(styles::PLAY_BUTTON)
+/// div().class(css::play_button)
 /// ```
+///
+/// Names keep the case they have in CSS. A class that is a Rust keyword,
+/// such as `.type`, is `css::r#type`, and `.self`, `.super`, `.crate`
+/// and `.Self` get an underscore after them, as Rust has no raw form of
+/// those.
 ///
 /// [`css!`](crate::css) does the same for CSS written in the Rust file.
 ///
@@ -62,7 +67,7 @@ macro_rules! include_css {
 /// ```
 /// use scenery_ui::{Ui, div};
 ///
-/// mod styles {
+/// mod css {
 ///     scenery_ui::css!(
 ///         r"
 ///         .button {
@@ -78,7 +83,7 @@ macro_rules! include_css {
 ///
 /// let mut ui = Ui::new();
 /// let window = ui.add_window();
-/// let button = div().class(styles::BUTTON).child("Play");
+/// let button = div().class(css::button).child("Play");
 /// ui.mount(ui.content(window), button)?;
 /// # Ok::<_, scenery_ui::TreeError>(())
 /// ```

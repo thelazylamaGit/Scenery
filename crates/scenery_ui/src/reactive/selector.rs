@@ -23,7 +23,7 @@ use super::{Effect, Memo, on_cleanup};
 /// what it was made for, and stays on its thread.
 ///
 /// ```
-/// # mod styles {
+/// # mod css {
 /// #     scenery_ui::css!(".selected { background: #272b34; }");
 /// # }
 /// use scenery_ui::{RwSignal, Selector, div, each};
@@ -37,7 +37,7 @@ use super::{Effect, Memo, on_cleanup};
 ///         div()
 ///             .class_if(
 ///                 move || selector.is_selected(&row),
-///                 styles::SELECTED,
+///                 css::selected,
 ///             )
 ///             .on_click(move |_| selected.set(row))
 ///     },

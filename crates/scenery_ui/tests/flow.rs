@@ -11,7 +11,7 @@ use scenery_ui::{
     div, each, on_cleanup, show, text,
 };
 
-mod styles {
+mod css {
     scenery_ui::css!(
         ".row { opacity: 1; }
          .row:first-child { opacity: 0.25; }
@@ -239,7 +239,7 @@ fn markers_are_not_children() {
     let mut h = Harness::new();
     let (open, items) =
         (RwSignal::new(false), RwSignal::new(vec![1, 2, 3]));
-    let row = || div().class(styles::ROW).size(5);
+    let row = || div().class(css::row).size(5);
     let list = h.mount(
         div()
             .child(show(move || open.get(), row))
@@ -353,7 +353,7 @@ fn rows_and_branches_may_themselves_come_and_go() {
 fn mixed(items: RwSignal<Vec<usize>>, odd: RwSignal<bool>) -> Div {
     let block = |n: usize| {
         div()
-            .class(styles::ROW)
+            .class(css::row)
             .width(px(20.0))
             .height(px(5.0 + n as f64))
             .child(n.to_string())

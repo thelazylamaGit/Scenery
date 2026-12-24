@@ -185,7 +185,7 @@ fn a_strip_shows_a_motion_going_on() {
     assert_eq!(left[3], 100 - offset.y.round() as usize);
 }
 
-mod styles {
+mod css {
     scenery_ui::css!(
         "
         .fades {
@@ -273,7 +273,7 @@ fn at_corner(node: scenery_ui::Div) -> (Harness, NodeId) {
 
 #[test]
 fn a_hover_moves_a_property_to_its_end_and_then_rests() {
-    let (mut h, id) = at_corner(div().class(styles::FADES));
+    let (mut h, id) = at_corner(div().class(css::fades));
     assert_eq!(h.ui().next_frame(), None);
     h.move_to(ON);
     h.frame();
@@ -297,8 +297,8 @@ fn a_hover_moves_a_property_to_its_end_and_then_rests() {
 #[test]
 fn a_fade_draws_nothing_again() {
     let faded = div()
-        .class(styles::FADES)
-        .class(styles::RINGED)
+        .class(css::fades)
+        .class(css::ringed)
         .child(div().width(px(10.0)).height(px(10.0)));
     let (mut h, id) = at_corner(faded);
     h.move_to(ON);
@@ -314,7 +314,7 @@ fn a_fade_draws_nothing_again() {
 
 #[test]
 fn going_back_takes_as_long_as_it_had_gone() {
-    let (mut h, id) = at_corner(div().class(styles::FADES));
+    let (mut h, id) = at_corner(div().class(css::fades));
     h.move_to(ON);
     h.frame();
     h.wait(ms(40));
@@ -342,7 +342,7 @@ fn going_back_takes_as_long_as_it_had_gone() {
 
 #[test]
 fn another_end_starts_from_what_shows() {
-    let (mut h, id) = at_corner(div().class(styles::BUTTON));
+    let (mut h, id) = at_corner(div().class(css::button));
     h.move_to(ON);
     h.frame();
     h.wait(ms(50));
@@ -364,7 +364,7 @@ fn another_end_starts_from_what_shows() {
 
 #[test]
 fn a_delay_waits_without_frames() {
-    let late = div().class(styles::FADES).class(styles::LATE);
+    let late = div().class(css::fades).class(css::late);
     let (mut h, id) = at_corner(late);
     h.move_to(ON);
     h.frame();
@@ -381,7 +381,7 @@ fn a_delay_waits_without_frames() {
 
 #[test]
 fn a_duration_of_none_starts_nothing() {
-    let at_once = div().class(styles::FADES).class(styles::AT_ONCE);
+    let at_once = div().class(css::fades).class(css::at_once);
     let (mut h, id) = at_corner(at_once);
     h.move_to(ON);
     h.frame();
@@ -411,7 +411,7 @@ fn a_transition_set_from_code_goes_by_the_new_style() {
 
 #[test]
 fn what_was_not_there_has_nothing_to_move_from() {
-    let hidden = div().class(styles::FADES).display(Display::None);
+    let hidden = div().class(css::fades).display(Display::None);
     let (mut h, id) = at_corner(hidden);
     let show = |h: &mut Harness, display, opacity| {
         h.ui_mut()
@@ -433,7 +433,7 @@ fn what_was_not_there_has_nothing_to_move_from() {
 
 #[test]
 fn a_width_lays_out_on_its_way() {
-    let (mut h, id) = at_corner(div().class(styles::GROWS));
+    let (mut h, id) = at_corner(div().class(css::grows));
     h.move_to(ON);
     h.frame();
     assert_eq!(h.rect(id).width(), 50.0);
@@ -449,8 +449,8 @@ fn a_width_lays_out_on_its_way() {
 #[test]
 fn what_is_in_a_node_follows_what_it_shows() {
     let parent = div()
-        .class(styles::REDDENS)
-        .child(div().class(styles::FOLLOWS))
+        .class(css::reddens)
+        .child(div().class(css::follows))
         .child("words");
     let (mut h, id) = at_corner(parent);
     let follows = h.ui().children(id).next().expect("it has one");
@@ -472,7 +472,7 @@ fn what_is_in_a_node_follows_what_it_shows() {
 
 #[test]
 fn the_middle_of_a_fade_is_half_as_strong() {
-    let faded = div().class(styles::FADES).class(styles::RINGED);
+    let faded = div().class(css::fades).class(css::ringed);
     let (mut h, _) = at_corner(div().padding(px(10.0)).child(faded));
     h.move_to((30.0, 30.0));
     h.frame();
@@ -509,13 +509,12 @@ fn nested(
 ) -> scenery_ui::Div {
     let mut node = div();
     if random.below(2) == 0 {
-        node = node.class(styles::BORDERED);
+        node = node.class(css::bordered);
     }
     let class = random.below(3);
     if moves && class < 2 {
-        node = node.class(
-            [styles::MOVES, styles::MOVES_INK][class as usize],
-        );
+        node =
+            node.class([css::moves, css::moves_ink][class as usize]);
     }
     if deep == 0 {
         return node.child("words");
@@ -613,13 +612,13 @@ fn whatever_moved_comes_to_rest_as_if_it_had_not() {
 #[test]
 fn a_stylesheet_answers_a_wish_for_less_motion() {
     let mut h = Harness::new();
-    h.ui_mut().add_stylesheet(&styles::STYLESHEET);
+    h.ui_mut().add_stylesheet(&css::STYLESHEET);
     let calm = div()
-        .class(styles::CALM)
+        .class(css::calm)
         .height(px(50.0))
-        .child(div().class(styles::INSIDE).height(px(5.0)));
+        .child(div().class(css::inside).height(px(5.0)));
     let calm = h.mount(calm);
-    let button = h.mount(div().class(styles::BUTTON));
+    let button = h.mount(div().class(css::button));
     h.frame();
     let inside = h.ui().children(calm).next().expect("it has one");
     let motions = |h: &Harness| h.ui().motions().count();
@@ -653,7 +652,7 @@ fn a_stylesheet_answers_a_wish_for_less_motion() {
 
 #[test]
 fn changes_can_skip_their_transitions_for_a_frame() {
-    let (mut h, id) = at_corner(div().class(styles::BUTTON));
+    let (mut h, id) = at_corner(div().class(css::button));
     h.move_to(ON);
     h.frame();
     h.wait(ms(50));
