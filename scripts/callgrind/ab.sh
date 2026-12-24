@@ -126,7 +126,7 @@ if [ "$before" = - ]; then
     exit
 fi
 prepare before
-echo "== before ($before)"
+echo "== before ($before); compared with whatever ran last, so ignore that"
 run before --save-baseline=before
 echo "== after (working tree)"
 run after --baseline=before

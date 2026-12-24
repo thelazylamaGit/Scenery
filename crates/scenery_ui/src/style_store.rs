@@ -550,8 +550,8 @@ impl<const LEN: usize> Words<LEN> {
         self.push(if value == 0.0 { 0 } else { value.to_bits() });
     }
 
-    /// `value`, adding it to `calcs` if it is a calculation: its words
-    /// say only what it comes to of 100 pixels, for its hash.
+    /// `value`, adding it to `calcs` if it is a calculation.
+    #[inline]
     fn dimension(
         &mut self,
         value: &Dimension,
@@ -561,10 +561,7 @@ impl<const LEN: usize> Words<LEN> {
             Dimension::Auto => (0, 0.0),
             Dimension::Px(px) => (1, *px),
             Dimension::Percent(fraction) => (2, *fraction),
-            Dimension::Calc(calc) => {
-                calcs.push(calc.clone());
-                (3, calc.at(100.0))
-            }
+            Dimension::Calc(calc) => (3, calculated(calc, calcs)),
         };
         self.push(tag);
         self.number(value);
@@ -577,6 +574,15 @@ impl<const LEN: usize> Words<LEN> {
         self.push(r | g << 32);
         self.push(b | a << 32);
     }
+}
+
+/// Adds `calc` to `calcs`, which tell it apart. Returns what it comes to of
+/// 100 pixels, for the hash. Out of line, as few styles have one and every
+/// style asks about each of its lengths.
+#[cold]
+fn calculated(calc: &Arc<Calc>, calcs: &mut Vec<Arc<Calc>>) -> f64 {
+    calcs.push(calc.clone());
+    calc.at(100.0)
 }
 
 fn display_bits(value: Display) -> u64 {

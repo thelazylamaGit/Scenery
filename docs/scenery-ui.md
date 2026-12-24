@@ -429,9 +429,9 @@ div().max_width(min(pct(100.0), px(600.0)));
 A `Dimension` is still two words, but no longer `Copy`, so copying and
 dropping a style checks each of its 15 lengths. By callgrind
 (`scripts/callgrind/ui`), with no `calc()` in the tree, restyling a node
-costs 370 to 680 more instructions (2.3 to 4.3% of a frame that changes
-one colour) and building 0.2 to 0.4% more. Frames that style nothing cost
-the same.
+costs 560 to 940 more instructions (3.4 to 5.6% of a frame that changes
+one colour), building 1.3 to 1.5% and a resize 1%. Frames that style
+nothing cost the same.
 
 Not built: `round()`, `abs()`, trigonometry and the rest of CSS's math;
 `infinity`, `pi` and the like; and more than 256 steps in one.
