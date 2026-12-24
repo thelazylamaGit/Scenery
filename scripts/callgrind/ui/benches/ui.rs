@@ -509,6 +509,39 @@ fn glide_frame(
     black_box((editor, painted))
 }
 
+// Frame work only. The other scroll benchmarks include a full paint.
+fn over_thumb() -> (Editor, Input) {
+    let (mut editor, _, _) = scrolling();
+    editor.ui.scroll_to(editor.screen, Vec2::ZERO);
+    editor.ui.frame(Duration::ZERO);
+    editor.ui.frame(Duration::from_millis(100));
+    editor.ui.frame(Duration::from_secs(2));
+    let input = pointer_at(Point::new(1274.0, 8.0));
+    (editor, input)
+}
+
+#[library_benchmark]
+#[bench::enter(setup=over_thumb)]
+fn scrollbar_hover((mut editor, input): (Editor, Input)) -> Editor {
+    editor.ui.input(editor.window, &input);
+    editor.ui.frame(Duration::from_secs(2));
+    black_box(editor)
+}
+
+fn fading_bar() -> Editor {
+    let (mut editor, _, _) = scrolling();
+    editor.ui.frame(Duration::from_millis(100));
+    editor.ui.frame(Duration::from_millis(900));
+    editor
+}
+
+#[library_benchmark]
+#[bench::middle(setup=fading_bar)]
+fn scrollbar_fade(mut editor: Editor) -> Editor {
+    editor.ui.frame(Duration::from_millis(1000));
+    black_box(editor)
+}
+
 /// The middle of `id`.
 fn middle(editor: &Editor, id: NodeId) -> Point {
     editor.ui.rect(id).unwrap().center()
@@ -763,7 +796,7 @@ library_benchmark_group!(
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame,
         signal_frame, transition_frame, list_frame, resize_frame, paint, paint_long,
-        scroll_frame, glide_frame,
+        scroll_frame, glide_frame, scrollbar_hover, scrollbar_fade,
         hit_editor, hit_wide, pointer_move,
         type_frame, blink_frame, select_frame, set_value_frame
 );

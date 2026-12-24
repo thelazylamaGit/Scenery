@@ -1747,6 +1747,48 @@ as `::selection` would also need ranges from the text engine.
 Generated content that participates in layout would need boxes.
 Tooltips and popovers remain ordinary nodes in the [top layer](#the-top-layer).
 
+#### Scrollbar instruction counts
+
+Callgrind in WSL, `23f16c3` against `3700ab3`, using the same UI harness
+on both sides. The 38 cases count CPU instructions, not time or GPU work.
+Reproduce from the repository root in WSL with
+
+```sh
+bash scripts/callgrind/ab.sh ui-scrollbars 23f16c3 scripts/callgrind/ui \
+    scenery_ui scenery_ui_style scenery_ui_macros scenery_text \
+    scenery_render scenery_render_vello_cpu scenery_render_vello_common
+```
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Build the editor with classes | 17,264,441 | 17,270,890 | +0.04% |
+| Idle editor frame | 1,128 | 1,119 | ?0.80% |
+| Change a variable used throughout the tree | 204,948 | 201,448 | ?1.71% |
+| Paint the window | 97,886 | 97,886 | unchanged |
+| Ordinary opacity transition | 2,137 | 2,137 | unchanged |
+| Wheel notch and paint over 1,000 rows | 247,641 | 248,619 | +0.39% |
+| Mid-glide frame and paint | 246,877 | 248,498 | +0.66% |
+| Move onto a thumb and frame | 67,615 | 82,937 | +22.66% |
+| Frame during a fade | 1,128 | 2,604 | +1,476 instructions |
+| Caret blink in 1,000 paragraphs | 25,189 | 26,498 | +5.20% |
+| Select in 1,000 paragraphs | 36,061 | 38,085 | +5.61% |
+
+The two new cases exercise the same pointer or clock input before and
+after. Neither includes paint. The earlier UI has no response to thumb
+hover beyond ordinary pointer handling, and its fade frame is idle.
+The largest hit-testing entries in the hover profile are unchanged.
+The new path resolves the parts and starts their transitions on entry.
+The fade profile includes writing the sampled value and marking damage.
+The extra work matters for text fields with scrollbars too. On a short
+field the blink takes 6,539 instructions against 6,541.
+
+An earlier version checked whether each node getting inherited values
+needed scrollbar styles. The variable case rose to 217,075 instructions.
+After inspecting the style pass in the profile, the check moved to
+nodes resolving their own box. Part dependencies on inherited values
+are recorded on the owner. Only axes with recent movement need checking
+for the end of scrolling.
+
 **Part 3, planned (2026-12-22)**, on the
 [animation foundation](#the-foundation-agreed-2026-12-22), each committed
 and measured on its own:
