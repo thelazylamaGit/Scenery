@@ -86,6 +86,14 @@ impl<T: 'static> RwSignal<T> {
         self.0.get_untracked()
     }
 
+    /// Its value, without following it; `None` if it was dropped.
+    pub(super) fn try_get_untracked(&self) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.0.try_get_untracked()
+    }
+
     /// Calls `f` with its value, without cloning or following it.
     ///
     /// # Panics

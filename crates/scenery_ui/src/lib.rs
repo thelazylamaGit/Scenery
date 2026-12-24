@@ -152,8 +152,8 @@ pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
 #[cfg(feature = "reactive")]
 pub use reactive::{
-    ArcRwSignal, Each, Effect, Memo, RwSignal, Selector, Show, each,
-    on_cleanup, show, untrack,
+    ArcRwSignal, Each, Effect, Memo, NodeRef, RwSignal, Selector,
+    Show, each, on_cleanup, show, untrack,
 };
 /// The crate of the [`FontSystem`](scenery_text::FontSystem) text is set
 /// with.

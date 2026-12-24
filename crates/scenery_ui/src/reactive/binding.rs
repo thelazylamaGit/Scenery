@@ -13,6 +13,7 @@ use std::sync::Arc;
 use reactive_graph::owner::Owner;
 use scenery_ui_style::{Declaration, Follow};
 
+use super::NodeRef;
 use super::region::{Region, RegionName};
 use super::tracked::{Queue, Tracked};
 use super::{effects_waiting, report_loop, run_effects};
@@ -95,6 +96,8 @@ struct Binding {
 #[derive(Default)]
 pub(super) struct Reactive {
     bindings: Vec<Binding>,
+    /// What names it.
+    refs: Vec<NodeRef>,
     /// Holds the signals and effects made for it, if it was made by a
     /// [`mount_view`](Ui::mount_view), or for a region.
     pub(super) owner: Option<Owner>,
@@ -148,7 +151,11 @@ impl Bindings {
     /// Drops the bindings of `id`, which was removed. Returns the owner of
     /// what was made for it, to let go once nothing can read it.
     pub(crate) fn remove(&mut self, id: NodeId) -> Option<Owner> {
-        self.nodes.get_mut(id.slot())?.take()?.owner
+        let reactive = self.nodes.get_mut(id.slot())?.take()?;
+        for node_ref in reactive.refs {
+            node_ref.clear(id);
+        }
+        reactive.owner
     }
 }
 
@@ -213,6 +220,17 @@ impl Ui {
             at = self.parent(id);
         }
         self.bindings.owner.clone()
+    }
+
+    /// Has `refs` name `id`, until it is removed.
+    pub(crate) fn name(&mut self, id: NodeId, refs: Vec<NodeRef>) {
+        if refs.is_empty() {
+            return;
+        }
+        for node_ref in &refs {
+            node_ref.fill(id);
+        }
+        self.bindings.of(id).refs = refs;
     }
 
     /// Has `id` follow `bound`, and sets it to what that is now.

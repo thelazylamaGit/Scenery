@@ -12,8 +12,8 @@ use scenery_ui::style::{
     Style, Styled, Tailwind, current_color, pct, px, var,
 };
 use scenery_ui::{
-    ArcRwSignal, Effect, Flags, Memo, NodeId, RwSignal, Ui, div,
-    on_cleanup, text, untrack,
+    ArcRwSignal, Effect, Flags, Memo, NodeId, NodeRef, RwSignal, Ui,
+    div, on_cleanup, show, text, untrack,
 };
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
@@ -556,4 +556,75 @@ fn a_shared_signal_outlives_where_it_was_made() {
     assert_eq!(Rc::strong_count(&held), 2, "the view holds it");
     h.ui_mut().remove(label).unwrap();
     assert_eq!(Rc::strong_count(&held), 1);
+}
+
+#[test]
+fn a_node_ref_names_its_node_while_it_is_there() {
+    let mut h = Harness::new();
+    let root = h.root();
+    let (there, panel) = (RwSignal::new(true), NodeRef::new());
+    assert_eq!(panel.get(), None);
+    let app = h
+        .ui_mut()
+        .mount_view(root, || {
+            div()
+                .child(show(
+                    move || there.get(),
+                    move || div().node_ref(panel),
+                ))
+                .child(move || match panel.get() {
+                    Some(_) => "open",
+                    None => "closed",
+                })
+        })
+        .unwrap();
+    h.frame();
+    let says = |h: &Harness| {
+        let last = h.ui().children(app).last().unwrap();
+        h.ui().text(last).map(str::to_owned)
+    };
+    let first = panel.get().expect("it was made");
+    assert_eq!(h.ui().parent(first), Some(app));
+    assert_eq!(says(&h).as_deref(), Some("open"));
+
+    there.set(false);
+    h.frame();
+    assert_eq!(panel.get(), None);
+    assert_eq!(says(&h).as_deref(), Some("closed"));
+
+    there.set(true);
+    h.frame();
+    assert!(panel.get().is_some_and(|id| id != first));
+    assert_eq!(says(&h).as_deref(), Some("open"));
+}
+
+#[test]
+fn a_node_ref_can_be_one_of_several_and_move_on() {
+    let mut h = Harness::new();
+    let (inner, outer) = (NodeRef::new(), NodeRef::new());
+    let a = h.mount(div().node_ref(inner).node_ref(outer));
+    assert_eq!((inner.get(), outer.get()), (Some(a), Some(a)));
+    let b = h.mount(div().node_ref(outer));
+    h.ui_mut().remove(a).unwrap();
+    assert_eq!((inner.get(), outer.get()), (None, Some(b)));
+}
+
+#[test]
+fn a_node_ref_goes_with_its_component() {
+    let mut h = Harness::new();
+    let root = h.root();
+    let made = Rc::new(Cell::new(None));
+    let keep = Rc::clone(&made);
+    let id = h
+        .ui_mut()
+        .mount_view(root, move || {
+            let node = NodeRef::new();
+            keep.set(Some(node));
+            div().node_ref(node)
+        })
+        .unwrap();
+    h.ui_mut().remove(id).unwrap();
+    h.frame();
+    let gone = made.take().unwrap();
+    assert_eq!(format!("{gone:?}"), "NodeRef(None)");
 }

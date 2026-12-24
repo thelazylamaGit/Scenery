@@ -852,6 +852,8 @@ impl Ui {
                     access,
                     #[cfg(feature = "reactive")]
                     bindings,
+                    #[cfg(feature = "reactive")]
+                    refs,
                 },
             children,
         } = element;
@@ -890,7 +892,10 @@ impl Ui {
             self.access[id.slot()] = Some(Box::new(access));
         }
         #[cfg(feature = "reactive")]
-        self.bind(id, bindings);
+        {
+            self.name(id, refs);
+            self.bind(id, bindings);
+        }
         for child in children {
             self.build_child(id, child, None);
         }

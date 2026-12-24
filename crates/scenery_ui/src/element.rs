@@ -22,7 +22,7 @@ use crate::event::{
 use crate::field::Field;
 use crate::flags::Flags;
 #[cfg(feature = "reactive")]
-use crate::reactive::{binding::Bound, region::Contents};
+use crate::reactive::{NodeRef, binding::Bound, region::Contents};
 use crate::style::{Class, Style, Styled};
 use crate::widget::{PaintCx, Widget};
 
@@ -46,6 +46,9 @@ pub(crate) struct Base {
     /// What of it follows signals.
     #[cfg(feature = "reactive")]
     pub(crate) bindings: Vec<Bound>,
+    /// What names it.
+    #[cfg(feature = "reactive")]
+    pub(crate) refs: Vec<NodeRef>,
 }
 
 impl Base {
@@ -506,6 +509,14 @@ macro_rules! common {
                 selected: impl Into<Condition>,
             ) -> Self {
                 self.base.set_selected(selected.into());
+                self
+            }
+
+            /// This node, named by `node_ref` for as long as it is there,
+            /// besides any others that name it.
+            #[cfg(feature = "reactive")]
+            pub fn node_ref(mut self, node_ref: NodeRef) -> Self {
+                self.base.refs.push(node_ref);
                 self
             }
 
