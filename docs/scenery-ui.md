@@ -1711,8 +1711,10 @@ generational ID, the part by name and the instance by a small index
 (0 across, 1 down). Its transitions share the node transition code for
 easing, delays, interruption and reversal. `Moves::Pseudo` exposes the
 part, instance and property to devtools. Thumb thickness uses the width
-interpolator on both axes. Only its painted width changes. The hit
-strip and the mapping between a drag and a scroll offset stay fixed.
+interpolator on both axes. The thumb grows inward from
+its outer margin. The grab strip grows only when the thumb and margin
+exceed the preset width. A wider vertical strip also shortens the
+horizontal track at their shared corner.
 Position, length and compression past an edge follow the existing
 scroll geometry directly.
 
@@ -1721,14 +1723,18 @@ activates the bar and the part pressed. Content movement keeps that
 axis in `:scrolling` through a 100 ms pause between input samples.
 The stylesheet adds the idle delay after that state ends. When a bar
 first appears, a delayed fade to zero starts at full opacity. Later
-reveals and fades start from what is showing. The shared clock schedules
+reveals and fades start from what is showing. Hover waits 50 ms so a
+quick crossing of the window edge leaves a hidden bar alone. A press
+or scroll skips that wait. If hover ends mid-reveal, the private
+`.interrupted` rule skips the idle delay on the way back to zero.
+The shared clock schedules
 the next deadline, so a delay alone needs no intervening frames.
 The reduced-motion query changes the built-in transitions. Application
 rules that replace them can supply their own reduced-motion styles.
 
 **Storage and damage.** Only axes with a bar retain an entry in
 `ui/scrollbar/animation.rs`. On 64-bit Windows its target and displayed
-paint values together take 288 bytes, excluding the map key and table
+paint values together take 304 bytes, excluding the map key and table
 overhead. A full box style alone would take 504 bytes. The node arena
 has no new column. A pointer remembers the bar part it hovers.
 Only moving axes carry activity deadlines. Idle frames need no walk
@@ -1788,6 +1794,32 @@ After inspecting the style pass in the profile, the check moved to
 nodes resolving their own box. Part dependencies on inherited values
 are recorded on the owner. Only axes with recent movement need checking
 for the end of scrolling.
+
+**Inward growth and interrupted reveals.** The same 38 cases with
+`ad7acf1` as the baseline measure the edge margin and hover delay
+together with the changes to sampling, damage and hit testing.
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Idle editor frame | 1,119 | 1,120 | +1 instruction |
+| Mid-glide frame and paint | 248,498 | 248,706 | +0.08% |
+| Move onto a thumb and frame | 82,937 | 83,821 | +1.07% |
+| Frame during a fade | 2,604 | 2,378 | -8.68% |
+| Caret blink in 1,000 paragraphs | 26,498 | 26,078 | -1.59% |
+| Select in 1,000 paragraphs | 38,085 | 37,416 | -1.76% |
+
+The long selection case moves the pointer and paints while the bar is
+waiting to fade. A pointer well inside the field skips thumb geometry.
+A waiting transition keeps its displayed value unless the part styles
+were refreshed. The profile still includes 430 instructions in
+`bar_at` and 1,624 in `paint_scrollbars`. These are inclusive totals,
+including work the field already did before animated bars.
+
+Entering a thumb changes the matched rules and starts transitions.
+The entry profile includes 63,082 instructions in ordinary hit testing
+and 2,457 in `Target::transition`. A subsequent fade frame can write
+opacity directly and damage the known strip without looking up its
+width again.
 
 **Part 3, planned (2026-12-22)**, on the
 [animation foundation](#the-foundation-agreed-2026-12-22), each committed

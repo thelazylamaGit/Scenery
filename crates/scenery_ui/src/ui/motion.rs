@@ -350,7 +350,7 @@ impl Track {
     }
 
     /// When it first moves, if it waits for that at `now`.
-    fn waits(&self, now: Duration) -> Option<Duration> {
+    pub(super) fn waits(&self, now: Duration) -> Option<Duration> {
         match self.segment {
             Segment::Tween { delay, .. } if delay > 0.0 => {
                 let begins =

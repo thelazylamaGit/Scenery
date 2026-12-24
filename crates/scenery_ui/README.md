@@ -102,8 +102,8 @@ Step 7a, transitions:
 A scrollable box shows a bar when there is content to scroll. It fades
 after a pause, reappears when the content moves or the pointer enters
 its strip, and widens when the pointer hovers over or drags the thumb.
-The [built-in stylesheet](src/user_agent.css) sets the timings, thickness
-and corners. It turns off these transitions for reduced motion.
+The [built-in stylesheet](src/user_agent.css) sets the timings, thickness,
+outer gap and corners. It turns off these transitions for reduced motion.
 
 For a small change, set `scrollbar-width: thin` or
 `scrollbar-color: #888 transparent` on the container. For more control,
@@ -140,8 +140,13 @@ thumb without changing what the pointer can grab.
 The three pseudo-elements are Scenery extensions. All accept `opacity`
 and transitions. The track and thumb also paint `background` and
 `border-radius`. The thumb's `thickness` is a length across either axis,
-limited to its strip (12 px for `auto`, 8 px for `thin`). `none` hides
-both bars. A part's background overrides the inherited scrollbar colour.
+growing inward from the right or bottom edge. Set the gap with
+`margin-right` for a vertical thumb and `margin-bottom` for a horizontal
+one, or use `margin: 4px` for both. Only nonnegative lengths on these
+edges apply. The default gap is 3 px for `auto` and 2 px for `thin`.
+The grab strip starts at 12 px or 8 px respectively and expands to fit
+a wider thumb and its gap. `none` hides both bars. A part's background
+overrides the inherited scrollbar colour.
 Changing a part's opacity leaves the container content alone.
 
 Use `:horizontal`, `:vertical`, `:hover`, `:active` or `:scrolling` after

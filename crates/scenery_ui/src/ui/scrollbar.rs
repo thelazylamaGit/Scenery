@@ -3,14 +3,14 @@
 //! `emit/scrollbar.rs`) but taking no room.
 //!
 //! What can be grabbed is wider than what is drawn: the thumb is a slim
-//! capsule in the middle of its strip, and the track is clear unless
+//! capsule anchored at the outer edge, and the track is clear unless
 //! styled. Neither is recorded: they are drawn over what is in the
 //! container as it is painted, so scrolling records nothing again.
 
 mod animation;
 pub(super) use animation::Bars;
 
-use kurbo::{Point, Rect, RoundedRect, RoundedRectRadii, Vec2};
+use kurbo::{Point, Rect, RoundedRect, Vec2};
 use peniko::Color;
 
 use super::Ui;
@@ -22,7 +22,7 @@ use crate::style::ScrollbarWidth;
 /// zgui's.
 const MIN_THUMB: f64 = 20.0;
 
-/// The widest a bar's strip is, of any width.
+/// The wider of the two built-in grab strips.
 const WIDEST: f64 = 12.0;
 
 /// An axis a bar scrolls along.
@@ -138,27 +138,23 @@ impl Bar {
         self.along(point) - grab
     }
 
-    /// The thumb as drawn, centred and limited to its hit strip.
+    /// Keep the outside edge fixed while the thumb grows into the view.
     fn drawn_thumb(
         &self,
-        thickness: f64,
-        radii: RoundedRectRadii,
+        style: &animation::Appearance,
     ) -> RoundedRect {
-        let slim = |from: f64, to: f64| {
-            let inset = ((to - from) - thickness).max(0.0) / 2.0;
-            (from + inset, to - inset)
-        };
-        let rect = match self.axis {
+        let mut rect = self.thumb;
+        match self.axis {
             Axis::Across => {
-                let (y0, y1) = slim(self.thumb.y0, self.thumb.y1);
-                Rect::new(self.thumb.x0, y0, self.thumb.x1, y1)
+                rect.y1 -= style.gap;
+                rect.y0 = rect.y1 - style.thickness;
             }
             Axis::Down => {
-                let (x0, x1) = slim(self.thumb.x0, self.thumb.x1);
-                Rect::new(x0, self.thumb.y0, x1, self.thumb.y1)
+                rect.x1 -= style.gap;
+                rect.x0 = rect.x1 - style.thickness;
             }
-        };
-        RoundedRect::from_rect(rect, radii)
+        }
+        RoundedRect::from_rect(rect, style.thumb.radius)
     }
 }
 
@@ -184,8 +180,18 @@ impl Ui {
         let port = self.scrollport(id);
         let offset = self.scroll_offset(id).unwrap_or_default();
         let stretch = self.drawn_stretch(id);
-        // Where both are, the one across stops short of the corner.
-        let corner = |both: bool| if both { look.grab } else { 0.0 };
+        // Keep the usual grab area even for a slim thumb. A wider
+        // custom thumb must also be grabbable across its full width.
+        let breadth = |axis| {
+            self.bars
+                .shown(id, axis)
+                .map_or(look.grab, |s| look.grab.max(s.reach()))
+        };
+        let right = if down {
+            breadth(Axis::Down).min(port.width().max(0.0))
+        } else {
+            0.0
+        };
         let bar = |axis,
                    track: Rect,
                    shown: f64,
@@ -231,8 +237,8 @@ impl Ui {
             across.then(|| {
                 let track = Rect::new(
                     port.x0,
-                    port.y1 - look.grab,
-                    port.x1 - corner(down),
+                    (port.y1 - breadth(Axis::Across)).max(port.y0),
+                    port.x1 - right,
                     port.y1,
                 );
                 bar(
@@ -246,7 +252,7 @@ impl Ui {
             }),
             down.then(|| {
                 let track = Rect::new(
-                    port.x1 - look.grab,
+                    port.x1 - right,
                     port.y0,
                     port.x1,
                     port.y1,
@@ -309,14 +315,8 @@ impl Ui {
             }
             let thumb = style.thumb.color(look.thumb, style.opacity);
             if thumb.components[3] > 0.0 {
-                shapes[2 + at] = Some((
-                    bar.track,
-                    bar.drawn_thumb(
-                        style.thickness,
-                        style.thumb.radius,
-                    ),
-                    thumb,
-                ));
+                shapes[2 + at] =
+                    Some((bar.track, bar.drawn_thumb(style), thumb));
             }
         }
         shapes
@@ -334,17 +334,68 @@ impl Ui {
         if axes == (false, false) {
             return;
         }
+        let breadth = |axis| {
+            self.bars
+                .shown(id, axis)
+                .map_or(WIDEST, |s| WIDEST.max(s.reach()))
+        };
+        self.damage_strips(
+            id,
+            axes.0.then(|| breadth(Axis::Across)),
+            axes.1.then(|| breadth(Axis::Down)),
+        );
+    }
+
+    fn damage_bar_change(
+        &mut self,
+        id: NodeId,
+        axis: Axis,
+        old: Option<f64>,
+        new: Option<f64>,
+    ) {
+        let width = WIDEST
+            .max(old.unwrap_or_default())
+            .max(new.unwrap_or_default());
+        match axis {
+            Axis::Across => self.damage_strips(id, Some(width), None),
+            Axis::Down => {
+                // Only a change to the corner can move the other thumb.
+                let bottom = if old != new {
+                    self.bars
+                        .shown(id, Axis::Across)
+                        .map(|s| WIDEST.max(s.reach()))
+                } else {
+                    None
+                };
+                self.damage_strips(id, bottom, Some(width));
+            }
+        }
+    }
+
+    fn damage_strips(
+        &mut self,
+        id: NodeId,
+        bottom: Option<f64>,
+        right: Option<f64>,
+    ) {
         let port = self.scrollport(id);
-        let grab = WIDEST;
         let space = self.places[id.slot()].space;
-        if axes.0 {
-            let strip =
-                Rect::new(port.x0, port.y1 - grab, port.x1, port.y1);
+        if let Some(width) = bottom {
+            let strip = Rect::new(
+                port.x0,
+                (port.y1 - width).max(port.y0),
+                port.x1,
+                port.y1,
+            );
             self.damage_in(space, strip);
         }
-        if axes.1 {
-            let strip =
-                Rect::new(port.x1 - grab, port.y0, port.x1, port.y1);
+        if let Some(width) = right {
+            let strip = Rect::new(
+                (port.x1 - width).max(port.x0),
+                port.y0,
+                port.x1,
+                port.y1,
+            );
             self.damage_in(space, strip);
         }
     }
@@ -359,13 +410,33 @@ impl Ui {
         let mut at = under;
         while let Some(id) = at {
             at = self.parent(id);
-            let bars = self.scrollbars(id);
-            if bars == [None, None] {
+            let style = self.store.get(self.styles[id.slot()]);
+            if !style.overflow_x.user_scrolls()
+                && !style.overflow_y.user_scrolls()
+            {
                 continue;
             }
             let place = &self.places[id.slot()];
             let inside = point - self.spaces.to_window(place.space);
-            for bar in bars.into_iter().flatten() {
+            let port = self.scrollport(id);
+            // Most moves are over content. Only build the thumb geometry
+            // when the pointer is close enough to reach a grab strip.
+            let near = |axis, distance: f64| {
+                distance <= WIDEST
+                    || self
+                        .bars
+                        .shown(id, axis)
+                        .is_some_and(|s| distance <= s.reach())
+            };
+            if !port.contains(inside)
+                || !(style.overflow_y.user_scrolls()
+                    && near(Axis::Down, port.x1 - inside.x)
+                    || style.overflow_x.user_scrolls()
+                        && near(Axis::Across, port.y1 - inside.y))
+            {
+                continue;
+            }
+            for bar in self.scrollbars(id).into_iter().flatten() {
                 if let Some(part) = bar.part(inside) {
                     return Some((id, bar, part));
                 }
@@ -428,6 +499,7 @@ mod tests {
     mod css {
         crate::css!(
             r#"
+            .large::scrollbar-thumb { thickness: 16px; margin-right: 5px; }
             .custom { --ink: #ff0000; }
             .custom::scrollbar { opacity: 1; transition: none; }
             .custom::scrollbar-thumb {
@@ -492,6 +564,9 @@ mod tests {
                 62 | 122 => {
                     h.move_to((20.0, 35.0));
                 }
+                16 | 34 => {
+                    h.ui_mut().set_class(id, css::LARGE, frame == 16);
+                }
                 65 => {
                     h.ui_mut().set_class(id, css::CUSTOM, true);
                 }
@@ -508,6 +583,83 @@ mod tests {
                 "partial redraw differs at frame {frame}"
             );
         }
+    }
+
+    #[test]
+    fn crossing_a_hidden_strip_at_the_window_edge_does_not_flash() {
+        use ui_events::pointer::PointerEvent;
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.move_to((20.0, 35.0));
+        h.settle();
+        let mouse = h.ui().input.pointers[0].info;
+        let ms = Duration::from_millis;
+        h.move_to((48.0, 35.0));
+        h.frame();
+        h.wait(ms(16));
+        h.input(PointerEvent::Leave(mouse));
+        h.frame();
+        h.wait(ms(100));
+        h.input(PointerEvent::Enter(mouse));
+        h.move_to((49.0, 35.0));
+        h.frame();
+        h.wait(ms(16));
+        h.move_to((20.0, 35.0));
+        h.frame();
+        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
+        h.wait(ms(400));
+        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
+
+        // Leaving during the reveal must not hold the intermediate
+        // alpha for the idle delay.
+        h.move_to((44.0, 35.0));
+        h.frame();
+        h.wait(ms(85));
+        assert!(h.ui().scrollbar_shapes(id)[3].is_some());
+        h.input(PointerEvent::Leave(mouse));
+        h.frame();
+        h.wait(ms(300));
+        h.input(PointerEvent::Enter(mouse));
+        h.move_to((20.0, 35.0));
+        h.frame();
+        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
+        h.move_to((44.0, 35.0));
+        h.settle();
+        assert!(h.ui().scrollbar_shapes(id)[3].is_some());
+    }
+
+    #[test]
+    fn thumbs_grow_inward_past_the_normal_hit_strip() {
+        mod wide {
+            crate::css!(
+                ".wide::scrollbar { opacity: 1; }
+                .wide::scrollbar-thumb { thickness: 16px; }"
+            );
+        }
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut()
+            .mount(id, div().width(px(100.0)).height(px(20.0)))
+            .unwrap();
+        h.frame();
+        let before = h.ui().scrollbar_shapes(id);
+        let bottom = before[2].unwrap().1.rect().y1;
+        let right = before[3].unwrap().1.rect().x1;
+        h.ui_mut().set_class(id, wide::WIDE, true);
+        h.settle();
+        let shapes = h.ui().scrollbar_shapes(id);
+        let horizontal = shapes[2].unwrap().1.rect();
+        let vertical = shapes[3].unwrap().1.rect();
+        assert_eq!(
+            (horizontal.y1, horizontal.height()),
+            (bottom, 16.0)
+        );
+        assert_eq!((vertical.x1, vertical.width()), (right, 16.0));
+        assert!(
+            h.ui()
+                .bar_at(Some(id), Point::new(vertical.x0 + 1.0, 35.0))
+                .is_some()
+        );
     }
 
     #[test]

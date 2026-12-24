@@ -114,7 +114,11 @@ impl Target {
 impl Ui {
     /// Sample painted parts after layout, when their interaction states
     /// are known. Each owner writes the value and marks its own damage.
-    pub(super) fn sample_parts(&mut self, now: Duration) {
+    pub(super) fn sample_parts(
+        &mut self,
+        now: Duration,
+        refreshed: bool,
+    ) {
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &self.motions.running[i];
@@ -127,6 +131,15 @@ impl Ui {
                 i += 1;
                 continue;
             };
+            // A refreshed part starts from its target. Otherwise the
+            // previous frame already holds the start value during a delay.
+            if !refreshed
+                && self.contains(track.node)
+                && track.waits(now).is_some()
+            {
+                i += 1;
+                continue;
+            }
             let node = track.node;
             if !self.contains(node) || !self.showed(node) {
                 self.motions.running.swap_remove(i);

@@ -162,8 +162,8 @@ impl Ui {
             self.run_passes(&mut work);
         }
         if !self.bars.is_empty() || self.bars.pending() {
-            self.update_bars(&mut work.matched);
-            self.sample_parts(self.clock.motion());
+            let refreshed = self.update_bars(&mut work.matched);
+            self.sample_parts(self.clock.motion(), refreshed);
         }
         self.skips_transitions = false;
         self.finish_removed();

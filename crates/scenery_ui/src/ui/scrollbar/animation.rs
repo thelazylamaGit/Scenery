@@ -49,11 +49,16 @@ impl From<&BoxStyle> for Paint {
 pub(super) struct Appearance {
     pub opacity: f64,
     pub thickness: f64,
+    pub gap: f64,
     pub thumb: Paint,
     pub track: Paint,
 }
 
 impl Appearance {
+    pub(super) fn reach(&self) -> f64 {
+        self.gap + self.thickness
+    }
+
     fn read(&mut self, part: Part, style: &BoxStyle) {
         match part {
             Part::Scrollbar => self.opacity = style.opacity,
@@ -166,7 +171,7 @@ impl Ui {
     pub(in crate::ui) fn update_bars(
         &mut self,
         matched: &mut Vec<Matched>,
-    ) {
+    ) -> bool {
         let now = self.clock.motion();
         let bars = &mut self.bars;
         for key in bars.moved.drain(..) {
@@ -185,6 +190,7 @@ impl Ui {
             }
             until > now
         });
+        let refreshed = !bars.dirty.is_empty();
         while let Some(id) = self.bars.dirty.pop() {
             if !self.contains(id) {
                 continue;
@@ -195,7 +201,8 @@ impl Ui {
                     && self.showed(id)
                 {
                     self.resolve_bar(id, axis, matched);
-                } else if self.bars.live.remove(&(id, axis)).is_some()
+                } else if let Some(old) =
+                    self.bars.live.remove(&(id, axis))
                 {
                     self.bars
                         .active
@@ -216,10 +223,16 @@ impl Ui {
                             || !bar
                             || instance != axis as u8
                     });
-                    self.damage_scrollbars(id);
+                    self.damage_bar_change(
+                        id,
+                        axis,
+                        Some(old.shown.reach()),
+                        None,
+                    );
                 }
             }
         }
+        refreshed
     }
 
     pub(in crate::ui) fn write_bar(
@@ -242,6 +255,26 @@ impl Ui {
         let Some(bar) = self.bars.live.get_mut(&(node, axis)) else {
             return;
         };
+        // A fade only changes one scalar. Avoid rebuilding a box style
+        // and comparing both paints for each opacity sample.
+        if let (
+            P::Opacity,
+            crate::style::AnimatedValue::Number(alpha),
+        ) = (property, &value)
+        {
+            let opacity = match part {
+                Part::Scrollbar => &mut bar.shown.opacity,
+                Part::ScrollbarThumb => &mut bar.shown.thumb.opacity,
+                Part::ScrollbarTrack => &mut bar.shown.track.opacity,
+            };
+            let alpha = alpha.clamp(0.0, 1.0);
+            if *opacity != alpha {
+                *opacity = alpha;
+                let reach = Some(bar.shown.reach());
+                self.damage_bar_change(node, axis, reach, reach);
+            }
+            return;
+        }
         let before = bar.shown;
         let mut style = before.style(part);
         property.write_box(value, &mut style, Color::BLACK);
@@ -251,7 +284,13 @@ impl Ui {
         }
         bar.shown.read(part, &style);
         if before != bar.shown {
-            self.damage_scrollbars(node);
+            let reach = bar.shown.reach();
+            self.damage_bar_change(
+                node,
+                axis,
+                Some(before.reach()),
+                Some(reach),
+            );
         }
     }
 
@@ -268,6 +307,7 @@ impl Ui {
         let mut target = Appearance {
             opacity: 1.0,
             thickness: 0.0,
+            gap: 0.0,
             thumb: base,
             track: base,
         };
@@ -286,6 +326,11 @@ impl Ui {
             .iter()
             .filter_map(|p| p.over_bar)
             .find(|&(node, a, _)| node == id && a == axis);
+        let interrupted = previous.is_some_and(|bar| {
+            bar.shown.opacity < bar.target.opacity
+        }) && hovered.is_none()
+            && pressed.is_none()
+            && state & S::SCROLLING == 0;
         let defaults = if self.shown_box(id.slot()).scrollbar_width
             == ScrollbarWidth::Thin
         {
@@ -316,9 +361,22 @@ impl Ui {
                 part,
                 instance: axis as u8,
             };
-            let style =
-                key.resolve(self, S(flags), defaults, matched);
+            let classes = if part == Part::Scrollbar && interrupted {
+                &[user_agent::OVERLAY, user_agent::INTERRUPTED][..]
+            } else {
+                defaults
+            };
+            let style = key.resolve(self, S(flags), classes, matched);
             target.read(part, &style);
+            if part == Part::ScrollbarThumb {
+                let margin = match axis {
+                    Axis::Down => style.margin.right,
+                    Axis::Across => style.margin.bottom,
+                };
+                if let Dimension::Px(px) = margin {
+                    target.gap = px.max(0.0);
+                }
+            }
             if let Some(was) = old {
                 let mut from = was.style(part);
                 let mut to = style;
@@ -372,7 +430,12 @@ impl Ui {
             },
         );
         if shown != Some(target) {
-            self.damage_scrollbars(id);
+            self.damage_bar_change(
+                id,
+                axis,
+                shown.map(|s| s.reach()),
+                Some(target.reach()),
+            );
         }
     }
 }

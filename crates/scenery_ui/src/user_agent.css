@@ -5,7 +5,18 @@
     transition: opacity 250ms ease 800ms;
 }
 
-.overlay::scrollbar:hover,
+/* If a reveal reverses, fade back from the current opacity immediately. */
+.interrupted::scrollbar {
+    transition-delay: 0ms;
+}
+
+/* Passing through the strip on the way into or out of the window
+   should not start a reveal. Scrolling and pressing respond at once. */
+.overlay::scrollbar:hover {
+    opacity: 1;
+    transition: opacity 100ms ease-out 50ms;
+}
+
 .overlay::scrollbar:active,
 .overlay::scrollbar:scrolling {
     opacity: 1;
@@ -14,6 +25,7 @@
 
 .overlay::scrollbar-thumb {
     thickness: 6px;
+    margin: 3px;
     border-radius: 999px;
     transition: thickness 150ms ease-out, background 150ms ease;
 }
@@ -25,6 +37,7 @@
 
 .thin::scrollbar-thumb {
     thickness: 4px;
+    margin: 2px;
 }
 
 .thin::scrollbar-thumb:hover,
