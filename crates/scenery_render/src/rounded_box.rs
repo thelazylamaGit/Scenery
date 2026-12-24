@@ -4,7 +4,8 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use kurbo::{
-    PathEl, Point, Rect, RoundedRect, RoundedRectRadii, Shape, Vec2,
+    Affine, PathEl, Point, Rect, RoundedRect, RoundedRectRadii,
+    Shape, Vec2,
 };
 
 /// A rectangle with circular corners, each of its own radius, as CSS's
@@ -161,6 +162,23 @@ impl RoundedBox {
     #[must_use]
     pub fn is_sharp(&self) -> bool {
         self.single_radius() == Some(0.0)
+    }
+
+    /// Whether every edge, drawn through `transform` into the target's
+    /// pixels, is sharp and between two of them, so that it covers no
+    /// pixel in part.
+    #[must_use]
+    pub fn fits_pixels(&self, transform: Affine) -> bool {
+        // So little of a pixel that no 8-bit colour shows it.
+        const NEAR: f64 = 1.0 / 1024.0;
+        let [a, b, c, d, ..] = transform.as_coeffs();
+        let upright = b == 0.0 && c == 0.0 || a == 0.0 && d == 0.0;
+        let whole = |v: f64| (v - v.round()).abs() <= NEAR;
+        self.is_sharp() && upright && {
+            let Rect { x0, y0, x1, y1 } =
+                transform.transform_rect_bbox(self.rect);
+            [x0, y0, x1, y1].into_iter().all(whole)
+        }
     }
 
     /// The radii limited to half the shorter side, as kurbo limits them:
@@ -422,6 +440,19 @@ mod tests {
             Rect::new(0.0, 0.0, 100.0, 30.0),
             (1e4, 1e4, 0.0, 0.0),
         )
+    }
+
+    #[test]
+    fn a_box_fits_pixels_only_sharp_upright_and_on_them() {
+        let at = |x: f64| Affine::translate((x, 3.0));
+        let sharp =
+            RoundedBox::sharp(Rect::new(0.0, 0.0, 100.0, 30.0));
+        assert!(sharp.fits_pixels(at(2.0)));
+        assert!(sharp.fits_pixels(at(2.0) * Affine::scale(1.5)));
+        assert!(!sharp.fits_pixels(at(2.5)));
+        assert!(!sharp.fits_pixels(Affine::scale(1.01)));
+        assert!(!sharp.fits_pixels(Affine::rotate(0.1)));
+        assert!(!tab().fits_pixels(at(2.0)));
     }
 
     #[test]

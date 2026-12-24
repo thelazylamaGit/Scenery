@@ -36,6 +36,7 @@
 #![warn(missing_docs)]
 
 mod display_list;
+mod gradients;
 mod mask;
 mod movie;
 mod rounded_box;
@@ -46,6 +47,7 @@ pub mod test_util;
 mod transformed;
 
 pub use display_list::{DisplayList, Item};
+pub use gradients::{PlacedGradient, layer_area};
 pub use mask::{Feather, Mask, SoftEdge, SoftPiece};
 pub use movie::{Movie, View};
 pub use rounded_box::{RoundedBox, RoundedBoxPath};

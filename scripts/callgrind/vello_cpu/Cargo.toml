@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 scenery_render = { workspace = true, features = ["test-util"] }
 scenery_render_vello_cpu = { workspace = true }

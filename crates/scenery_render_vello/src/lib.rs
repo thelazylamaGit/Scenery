@@ -12,7 +12,8 @@ use peniko::{
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
+    Mask, Paint, PlacedGradient, RoundedBox, Shadow, Sink,
+    StrokePaint, layer_area,
 };
 
 /// A [`Sink`] that records each item into a `vello::Scene` as it arrives,
@@ -65,20 +66,7 @@ impl<'scene> Recorder<'scene> {
         shape: &impl Shape,
     ) {
         if let Some(fill) = paint.fill {
-            let (brush, brush_transform) = match fill {
-                Fill::Solid(color) => (BrushRef::Solid(color), None),
-                Fill::Gradient {
-                    gradient,
-                    transform: to_shape,
-                } => (BrushRef::Gradient(gradient), Some(to_shape)),
-            };
-            self.scene.fill(
-                FillRule::NonZero,
-                transform,
-                brush,
-                brush_transform,
-                shape,
-            );
+            self.fill(transform, fill, shape);
         }
         if let Some(stroke) = paint.stroke {
             self.scene.stroke(
@@ -86,6 +74,70 @@ impl<'scene> Recorder<'scene> {
                 transform,
                 stroke.color,
                 None,
+                shape,
+            );
+        }
+    }
+}
+
+impl Recorder<'_> {
+    fn fill(
+        &mut self,
+        transform: Affine,
+        fill: Fill<'_>,
+        shape: &impl Shape,
+    ) {
+        let (brush, brush_transform) = match fill {
+            Fill::Solid(color) => (BrushRef::Solid(color), None),
+            Fill::Gradient {
+                gradient,
+                transform: to_shape,
+            } => (BrushRef::Gradient(gradient), Some(to_shape)),
+            Fill::Gradients(gradients) => {
+                let fits_pixels = shape.as_rect().is_some_and(|r| {
+                    RoundedBox::sharp(r).fits_pixels(transform)
+                });
+                if gradients.len() < 2 || fits_pixels {
+                    self.fill_each(transform, gradients, shape);
+                    return;
+                }
+                // Blended in a layer that the shape cuts once.
+                self.scene.push_layer(
+                    FillRule::NonZero,
+                    Mix::Normal,
+                    1.0,
+                    transform,
+                    shape,
+                );
+                let area =
+                    layer_area(shape.bounding_box(), transform);
+                self.fill_each(transform, gradients, &area);
+                self.scene.pop_layer();
+                return;
+            }
+        };
+        self.scene.fill(
+            FillRule::NonZero,
+            transform,
+            brush,
+            brush_transform,
+            shape,
+        );
+    }
+
+    /// Fills `shape` with each of `gradients`, the first last.
+    fn fill_each(
+        &mut self,
+        transform: Affine,
+        gradients: &[PlacedGradient],
+        shape: &impl Shape,
+    ) {
+        for placed in gradients.iter().rev() {
+            self.scene.fill(
+                FillRule::NonZero,
+                transform,
+                &placed.gradient,
+                Some(placed.transform),
                 shape,
             );
         }

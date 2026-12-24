@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
+# What peniko keeps gradients' stops in.
+smallvec = "1"
 
 [features]
 # A frame with one of every kind of item, for backend crates' tests.

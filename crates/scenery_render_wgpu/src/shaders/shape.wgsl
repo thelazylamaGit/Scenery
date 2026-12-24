@@ -54,7 +54,8 @@ struct Gradient {
     // centre, start angle, end angle.
     geometry: vec4<f32>,
     // The kind, extend mode and straight-alpha flag, one byte each; the
-    // first stop; how many stops.
+    // first stop; how many stops; one more than the record under this one,
+    // or zero.
     info: vec4<u32>,
 }
 
@@ -242,8 +243,9 @@ struct Varyings {
     @location(3) @interpolate(flat) fill: u32,
     @location(4) @interpolate(flat) stroke: u32,
     @location(5) @interpolate(flat) shape: u32,
-    // The point in the gradient's space, for a gradient fill: an affine
-    // map of `local`, so interpolating it is exact.
+    // The point in the gradient's space, for a gradient fill (the top
+    // one's, of several): an affine map of `local`, so interpolating it is
+    // exact.
     @location(6) gradient: vec2<f32>,
     @location(7) @interpolate(flat) stroke_width: f32,
 }
@@ -255,6 +257,13 @@ fn unpack_shape(half: vec2<f32>, radii: vec4<f32>, stroke_width: f32, shape: u32
 fn direction(edge: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
     let length = length(edge);
     return select(fallback, edge / length, length > 0.0);
+}
+
+// `local`, a point in the shape's space, in that of gradient record
+// `index`.
+fn to_gradient(index: u32, local: vec2<f32>) -> vec2<f32> {
+    let g = gradients[index];
+    return g.linear.xy * local.x + g.linear.zw * local.y + g.translation.xy;
 }
 
 @vertex
@@ -297,8 +306,7 @@ fn vs_main(instance: Instance) -> Varyings {
     out.shape = instance.shape;
     out.gradient = vec2(0.0);
     if (instance.shape & GRADIENT_FILL) != 0u {
-        let g = gradients[instance.fill];
-        out.gradient = g.linear.xy * local.x + g.linear.zw * local.y + g.translation.xy;
+        out.gradient = to_gradient(instance.fill, local);
     }
     return out;
 }
@@ -366,6 +374,20 @@ fn gradient_color(index: u32, point: vec2<f32>) -> vec4<f32> {
     return stop_color(g.info.y, g.info.z, extended(t, extend), straight);
 }
 
+// The premultiplied colour of gradient record `top`, at `point` in its
+// space, over those under it, at `local` in the shape's. Blended before the
+// shape's coverage is applied, so its edge cuts them as one.
+fn gradients_color(top: u32, point: vec2<f32>, local: vec2<f32>) -> vec4<f32> {
+    var color = gradient_color(top, point);
+    var under = gradients[top].info.w;
+    while under != 0u && color.a < 1.0 {
+        let index = under - 1u;
+        color += gradient_color(index, to_gradient(index, local)) * (1.0 - color.a);
+        under = gradients[index].info.w;
+    }
+    return color;
+}
+
 // Vello's approximation of the error function (`fine.wgsl`).
 fn erf7(x: f32) -> f32 {
     let y = clamp(x * 1.1283791671, -100.0, 100.0);
@@ -430,7 +452,7 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     // Colours are premultiplied, so coverage scales all four channels.
     var fill = unpack4x8unorm(in.fill);
     if (in.shape & GRADIENT_FILL) != 0u {
-        fill = gradient_color(in.fill, in.gradient);
+        fill = gradients_color(in.fill, in.gradient, in.local);
     }
     fill *= covered.fill;
     let stroke = unpack4x8unorm(in.stroke) * stroke_coverage;

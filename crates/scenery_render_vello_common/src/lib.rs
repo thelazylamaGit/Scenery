@@ -12,12 +12,13 @@ use std::sync::Arc;
 use kurbo::{
     Affine, BezPath, Circle, Line, PathEl, Rect, Shape, Stroke,
 };
-use peniko::{BlendMode, Color, Compose, FontData, Mix};
+use peniko::{BlendMode, Color, Compose, FontData, Gradient, Mix};
 use vello_common::paint::PaintType;
 
 use scenery_render::{
     ClipShape, Fill, Glyph, GlyphRun, GlyphStyle, GlyphTransform,
-    Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
+    Mask, Paint, PlacedGradient, RoundedBox, Shadow, Sink,
+    StrokePaint, layer_area,
 };
 
 /// Vello's tolerance for flattening curved shapes into path segments, used
@@ -135,9 +136,7 @@ impl<C: Context> Canvas<C> {
     fn paint_path(&mut self, transform: Affine, paint: Paint<'_>) {
         self.context.set_transform(transform);
         if let Some(fill) = paint.fill {
-            fill_with(&mut self.context, fill, |context| {
-                context.fill_path(&self.path);
-            });
+            fill_path(&mut self.context, transform, fill, &self.path);
         }
         if let Some(stroke) = paint.stroke {
             self.set_stroke(stroke);
@@ -165,28 +164,89 @@ impl<C: Context> Canvas<C> {
     }
 }
 
-/// Runs `draw` with `fill` as the paint, leaving no paint transform
-/// behind for later items.
-fn fill_with<C: Context>(
+/// Fills `path`, drawn through `transform`, which `context` has already.
+fn fill_path<C: Context>(
     context: &mut C,
+    transform: Affine,
     fill: Fill<'_>,
-    draw: impl FnOnce(&mut C),
+    path: &BezPath,
 ) {
     match fill {
         Fill::Solid(color) => {
             context.set_paint(color.into());
-            draw(context);
+            context.fill_path(path);
         }
         Fill::Gradient {
             gradient,
             transform: to_shape,
-        } => {
-            context.set_paint(gradient.clone().into());
-            context.set_paint_transform(to_shape);
-            draw(context);
-            context.reset_paint_transform();
+        } => with_gradient(context, gradient, to_shape, |context| {
+            context.fill_path(path);
+        }),
+        Fill::Gradients(gradients) => {
+            fill_path_with_each(context, transform, gradients, path);
         }
     }
+}
+
+/// Fills `path` with `gradients`, the first on top. Several are blended in
+/// a layer, which the path cuts once.
+#[inline(never)]
+fn fill_path_with_each<C: Context>(
+    context: &mut C,
+    transform: Affine,
+    gradients: &[PlacedGradient],
+    path: &BezPath,
+) {
+    if let [placed] = gradients {
+        let to_shape = placed.transform;
+        with_gradient(
+            context,
+            &placed.gradient,
+            to_shape,
+            |context| {
+                context.fill_path(path);
+            },
+        );
+        return;
+    }
+    let area = layer_area(path.control_box(), transform);
+    context.push_layer(Some(path), None, None);
+    fill_rect_with_each(context, gradients, &area);
+    context.pop_layer();
+}
+
+/// Fills `rect` with each of `gradients`, the first last.
+fn fill_rect_with_each<C: Context>(
+    context: &mut C,
+    gradients: &[PlacedGradient],
+    rect: &Rect,
+) {
+    for placed in gradients.iter().rev() {
+        let to_shape = placed.transform;
+        with_gradient(
+            context,
+            &placed.gradient,
+            to_shape,
+            |context| {
+                context.fill_rect(rect);
+            },
+        );
+    }
+}
+
+/// Runs `draw` with `gradient` as the paint, leaving no paint transform
+/// behind for later items.
+#[inline]
+fn with_gradient<C: Context>(
+    context: &mut C,
+    gradient: &Gradient,
+    to_shape: Affine,
+    draw: impl FnOnce(&mut C),
+) {
+    context.set_paint(gradient.clone().into());
+    context.set_paint_transform(to_shape);
+    draw(context);
+    context.reset_paint_transform();
 }
 
 impl<C: Context> Sink for Canvas<C> {
@@ -200,10 +260,39 @@ impl<C: Context> Sink for Canvas<C> {
             // The rectangle fast path, without building a path.
             let rect = shape.rect();
             self.context.set_transform(transform);
-            if let Some(fill) = paint.fill {
-                fill_with(&mut self.context, fill, |context| {
+            let context = &mut self.context;
+            match paint.fill {
+                None => {}
+                Some(Fill::Solid(color)) => {
+                    context.set_paint(color.into());
                     context.fill_rect(&rect);
-                });
+                }
+                Some(Fill::Gradient {
+                    gradient,
+                    transform: to_shape,
+                }) => with_gradient(
+                    context,
+                    gradient,
+                    to_shape,
+                    |context| context.fill_rect(&rect),
+                ),
+                // Between pixels its edges are antialiased, so they must
+                // cut the gradients as one.
+                Some(Fill::Gradients([_, _, ..]))
+                    if !shape.fits_pixels(transform) =>
+                {
+                    self.build_rect(rect);
+                    self.paint_path(
+                        transform,
+                        Paint {
+                            stroke: None,
+                            ..paint
+                        },
+                    );
+                }
+                Some(Fill::Gradients(gradients)) => {
+                    fill_rect_with_each(context, gradients, &rect);
+                }
             }
             if let Some(stroke) = paint.stroke {
                 self.set_stroke(stroke);
@@ -259,9 +348,7 @@ impl<C: Context> Sink for Canvas<C> {
     ) {
         self.context.set_transform(transform);
         if let Some(fill) = paint.fill {
-            fill_with(&mut self.context, fill, |context| {
-                context.fill_path(geometry);
-            });
+            fill_path(&mut self.context, transform, fill, geometry);
         }
         if let Some(stroke) = paint.stroke {
             self.set_stroke(stroke);

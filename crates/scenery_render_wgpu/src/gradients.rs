@@ -5,14 +5,17 @@
 //! space into the gradient's, the gradient's geometry, and its stops in a
 //! second table. The shader finds each pixel's place along the gradient and
 //! interpolates the stops, as zgui does, so there is no ramp texture to
-//! bake or cache. Stops interpolate in sRGB, as Vello 0.11 interpolates
+//! bake or cache. A record of several filling one shape names the one under
+//! it, and the shader blends down them before the shape cuts them. Stops interpolate in sRGB, as Vello 0.11 interpolates
 //! them whatever the gradient's colour space.
 
 use bytemuck::{Pod, Zeroable};
 use kurbo::Affine;
+use peniko::color::{ColorSpaceTag, Srgb};
 use peniko::{
     Extend, Gradient, GradientKind, InterpolationAlphaSpace,
 };
+use scenery_render::PlacedGradient;
 
 /// One gradient fill, as the shader reads it.
 #[repr(C)]
@@ -25,8 +28,9 @@ pub(crate) struct Record {
     /// radii. Sweep: centre, then the start and end angles in radians.
     pub geometry: [f32; 4],
     /// The kind in the low byte, the extend mode in the next and 1 in the
-    /// third for interpolating straight colours; then the first stop and
-    /// how many there are.
+    /// third for interpolating straight colours; the first stop; how many
+    /// there are; and one more than the index of the record under this
+    /// one, or zero.
     pub info: [u32; 4],
 }
 
@@ -88,11 +92,15 @@ impl Gradients {
         };
         let start = index(self.stops.len());
         self.stops.extend(gradient.stops.iter().map(|stop| {
+            let color = stop.color;
+            // As nearly every one is: the conversion does work even then.
+            let color = if color.cs == ColorSpaceTag::Srgb {
+                color.components
+            } else {
+                color.to_alpha_color::<Srgb>().components
+            };
             Stop {
-                color: stop
-                    .color
-                    .to_alpha_color::<peniko::color::Srgb>()
-                    .components,
+                color,
                 offset: [stop.offset, 0.0, 0.0, 0.0],
             }
         }));
@@ -107,6 +115,34 @@ impl Gradients {
             ],
         });
         Some(index(self.records.len() - 1))
+    }
+
+    /// Adds `gradients`, the first on top, filling a shape whose space
+    /// `to_box` maps into its box's. Returns the first one's record, or
+    /// `None`, adding nothing, if there are none or the shader can't draw
+    /// one of them.
+    #[inline(never)]
+    pub fn push_all(
+        &mut self,
+        gradients: &[PlacedGradient],
+        to_box: Affine,
+    ) -> Option<u32> {
+        let (records, stops) = (self.records.len(), self.stops.len());
+        let mut top = None;
+        for placed in gradients.iter().rev() {
+            let to_box = to_box * placed.transform;
+            let Some(record) = self.push(&placed.gradient, to_box)
+            else {
+                self.records.truncate(records);
+                self.stops.truncate(stops);
+                return None;
+            };
+            // Over the one just added.
+            self.records[record as usize].info[3] =
+                top.map_or(0, |under: u32| under + 1);
+            top = Some(record);
+        }
+        top
     }
 
     pub fn records(&self) -> &[Record] {

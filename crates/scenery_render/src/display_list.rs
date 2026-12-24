@@ -4,11 +4,12 @@
 use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Circle, Line, PathEl, Stroke};
-use peniko::{Color, FontData, Gradient};
+use peniko::{Color, ColorStops, FontData, Gradient};
+use smallvec::SmallVec;
 
 use crate::{
     ClipShape, Fill, Glyph, GlyphMethod, GlyphRun, GlyphStyle, Mask,
-    Paint, RoundedBox, Shadow, Sink, StrokePaint,
+    Paint, PlacedGradient, RoundedBox, Shadow, Sink, StrokePaint,
 };
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
@@ -51,7 +52,7 @@ pub struct DisplayList {
     glyph_runs: Vec<GlyphsItem>,
     shadows: Vec<ShadowItem>,
     strokes: Vec<(Stroke, Color)>,
-    gradients: Vec<(Gradient, Affine)>,
+    gradients: Vec<PlacedGradient>,
     clips: Vec<(Affine, StoredClip)>,
     masks: Vec<(Affine, Mask)>,
     glyph_strokes: Vec<Stroke>,
@@ -244,11 +245,13 @@ struct StoredPaint {
     stroke: Option<u32>,
 }
 
-/// A [`Fill`], a gradient by its index in the list's gradient table.
+/// A [`Fill`], its gradients by where they are in the list's gradient
+/// table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum StoredFill {
     Solid(Color),
     Gradient(u32),
+    Gradients(Span),
 }
 
 /// A range of one of the list's tables.
@@ -317,6 +320,7 @@ struct GlyphsItem {
 const FILLED: u32 = u32::MAX;
 
 const _: () = assert!(size_of::<GlyphsItem>() == 80);
+const _: () = assert!(size_of::<StoredPaint>() == 28);
 
 /// The index the next entry of a table gets.
 fn next_index<T>(table: &[T]) -> u32 {
@@ -336,6 +340,16 @@ fn extend<T: Copy>(table: &mut Vec<T>, items: &[T]) -> Span {
 
 fn slice<T>(table: &[T], span: Span) -> &[T] {
     &table[span.start as usize..span.end as usize]
+}
+
+/// `gradient`, its stops copied as memory, where cloning them goes through
+/// each: a frame copies every gradient it draws.
+#[inline]
+fn copied(gradient: &Gradient) -> Gradient {
+    Gradient {
+        stops: ColorStops(SmallVec::from_slice(&gradient.stops)),
+        ..*gradient
+    }
 }
 
 impl DisplayList {
@@ -549,10 +563,35 @@ impl DisplayList {
                 transform,
             } => {
                 let index = next_index(&self.gradients);
-                self.gradients.push((gradient.clone(), transform));
+                self.gradients.push(PlacedGradient {
+                    gradient: copied(gradient),
+                    transform,
+                });
                 StoredFill::Gradient(index)
             }
+            Fill::Gradients(gradients) => {
+                self.store_gradients(gradients)
+            }
         }
+    }
+
+    // Apart, as it would keep storing the common fills from being inlined.
+    #[inline(never)]
+    fn store_gradients(
+        &mut self,
+        gradients: &[PlacedGradient],
+    ) -> StoredFill {
+        let start = next_index(&self.gradients);
+        self.gradients.extend(gradients.iter().map(|placed| {
+            PlacedGradient {
+                gradient: copied(&placed.gradient),
+                transform: placed.transform,
+            }
+        }));
+        StoredFill::Gradients(Span {
+            start,
+            end: next_index(&self.gradients),
+        })
     }
 
     fn store_stroke(&mut self, stroke: StrokePaint<'_>) -> u32 {
@@ -566,12 +605,14 @@ impl DisplayList {
             fill: paint.fill.map(|fill| match fill {
                 StoredFill::Solid(color) => Fill::Solid(color),
                 StoredFill::Gradient(index) => {
-                    let (gradient, transform) =
-                        &self.gradients[index as usize];
+                    let placed = &self.gradients[index as usize];
                     Fill::Gradient {
-                        gradient,
-                        transform: *transform,
+                        gradient: &placed.gradient,
+                        transform: placed.transform,
                     }
+                }
+                StoredFill::Gradients(span) => {
+                    Fill::Gradients(slice(&self.gradients, span))
                 }
             }),
             stroke: paint
@@ -758,7 +799,7 @@ mod tests {
     use peniko::Blob;
 
     use super::*;
-    use crate::test_util::{Glyphs, frame};
+    use crate::test_util::{Glyphs, frame, several_gradients};
 
     /// Writes down every call it receives, so two ways of painting a frame
     /// can be compared call by call.
@@ -836,6 +877,20 @@ mod tests {
         let mut replayed = Log::default();
         list.replay(&mut replayed);
         assert_eq!(replayed.0, direct.0);
+    }
+
+    #[test]
+    fn several_gradients_are_read_back_as_they_were() {
+        let mut direct = Log::default();
+        several_gradients(&mut direct);
+        let mut list = DisplayList::new();
+        several_gradients(&mut list);
+        let mut replayed = Log::default();
+        list.replay(&mut replayed);
+        assert_eq!(replayed.0, direct.0);
+        let several =
+            |item: &String| item.contains("fill: Some(Gradients([");
+        assert!(replayed.0.iter().all(several));
     }
 
     #[test]

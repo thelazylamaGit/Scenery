@@ -356,9 +356,11 @@ mod tests {
     use super::*;
     use scenery_render::GlyphMethod;
     use scenery_render::test_util::{
-        Glyphs, frame, stacked_in_a_round_mask,
+        Glyphs, frame, stacked_gradients, stacked_in_a_round_mask,
     };
-    use scenery_render::{Feather, Fill, GlyphStyle, GlyphTransform};
+    use scenery_render::{
+        Feather, Fill, GlyphStyle, GlyphTransform, PlacedGradient,
+    };
 
     const BACKGROUND: [u8; 4] = [10, 20, 30, 255];
 
@@ -413,6 +415,61 @@ mod tests {
         assert!(red(11) < 16, "top: {}", red(11));
         assert!(red(49) > 239, "bottom: {}", red(49));
         assert!((100..156).contains(&red(30)), "middle: {}", red(30));
+    }
+
+    /// The first is on top, and what is under it shows as far as it lets
+    /// it, in a box that is cut as a layer and in one that isn't.
+    #[test]
+    fn several_gradients_are_blended_the_first_on_top() {
+        let placed = |a: Color, b: Color| {
+            let gradient =
+                peniko::Gradient::new_linear((0.0, 0.0), (0.0, 40.0))
+                    .with_stops([a, b]);
+            PlacedGradient::new(gradient, Affine::IDENTITY)
+        };
+        let red = Color::from_rgb8(255, 0, 0);
+        let gradients = [
+            placed(Color::BLACK.with_alpha(0.0), Color::BLACK),
+            placed(red, red),
+        ];
+        for radius in [0.0, 6.0] {
+            let mut renderer = Renderer::new(40, 40);
+            renderer.rect(
+                Affine::IDENTITY,
+                RoundedBox::new(
+                    Rect::new(0.0, 0.0, 40.0, 40.0),
+                    radius,
+                ),
+                Paint {
+                    fill: Some(Fill::Gradients(&gradients)),
+                    stroke: None,
+                },
+            );
+            let pixmap = renderer.render_to_pixmap(Color::WHITE);
+            for y in [1, 10, 20, 30, 38] {
+                let [r, g, b, a] =
+                    pixel(pixmap.data_as_u8_slice(), 40, 20, y);
+                let expected =
+                    255.0 * (1.0 - (f64::from(y) + 0.5) / 40.0);
+                assert!(
+                    (f64::from(r) - expected).abs() <= 2.0,
+                    "radius {radius}, row {y}: {r} not {expected}"
+                );
+                assert_eq!((g, b, a), (0, 0, 255));
+            }
+        }
+    }
+
+    #[test]
+    fn a_shape_cuts_several_gradients_as_one() {
+        let mut renderer = Renderer::new(160, 120);
+        let area = Rect::new(20.0, 20.0, 140.0, 100.0);
+        stacked_gradients(&mut renderer, area);
+        let pixmap = renderer.render_to_pixmap(Color::BLACK);
+        let pixels = pixmap.data_as_u8_slice();
+        let green = pixels.chunks(4).map(|p| p[1]).max();
+        assert!(green <= Some(1), "green shows: {green:?}");
+        assert_eq!(pixel(pixels, 160, 80, 24), [0, 0, 255, 255]);
     }
 
     #[test]

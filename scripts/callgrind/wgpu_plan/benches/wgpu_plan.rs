@@ -11,9 +11,9 @@ use std::hint::black_box;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use kurbo::{Affine, Cap, Circle, Line, Point, Rect, Stroke};
-use peniko::{Blob, Color, FontData};
+use peniko::{Blob, Color, FontData, Gradient};
 use scenery_render::{
-    DisplayList, Glyph, GlyphMethod, GlyphRun, GlyphStyle, Paint, Sink,
+    DisplayList, Fill, Glyph, GlyphMethod, GlyphRun, GlyphStyle, Paint, Sink,
     StrokePaint,
 };
 use scenery_render_wgpu::BenchPlan;
@@ -91,6 +91,33 @@ fn clipped_shapes(count: usize) -> DisplayList {
     list
 }
 
+/// Round boxes in a grid, each filled with one gradient.
+fn gradient_boxes(count: usize) -> DisplayList {
+    let fades: Vec<Gradient> = (0..8)
+        .map(|index| {
+            Gradient::new_linear((0.0, 0.0), (12.0, 0.0))
+                .with_stops([hue(index * 12), Color::WHITE])
+        })
+        .collect();
+    let mut list = DisplayList::new();
+    for index in 0..count {
+        let x = 10.0 + (index % 100) as f64 * 19.0;
+        let y = 10.0 + (index / 100) as f64 * 10.0;
+        list.rect(
+            Affine::translate((x, y)),
+            Rect::new(0.0, 0.0, 12.0, 8.0).to_rounded_rect(2.0).into(),
+            Paint {
+                fill: Some(Fill::Gradient {
+                    gradient: &fades[index % fades.len()],
+                    transform: Affine::IDENTITY,
+                }),
+                stroke: None,
+            },
+        );
+    }
+    list
+}
+
 /// Fira Sans, from `crates/scenery_text`, which `ab.sh` copies beside the
 /// harness (pass `scenery_text` among the crates; it isn't built). Loaded
 /// once, as a host keeps a font: the atlas knows fonts by their blob.
@@ -159,6 +186,10 @@ fn clipped_10k() -> (BenchPlan, DisplayList) {
     warm(clipped_shapes(10_000))
 }
 
+fn gradients_10k() -> (BenchPlan, DisplayList) {
+    warm(gradient_boxes(10_000))
+}
+
 fn text_vector_10k() -> (BenchPlan, DisplayList) {
     warm(text(GlyphMethod::Vector, 0.0))
 }
@@ -183,6 +214,7 @@ fn text_atlas_10k_cold() -> (BenchPlan, DisplayList) {
 #[library_benchmark]
 #[bench::shapes_10k(setup = shapes_10k)]
 #[bench::clipped_10k(setup = clipped_10k)]
+#[bench::gradients_10k(setup = gradients_10k)]
 #[bench::text_vector_10k(setup = text_vector_10k)]
 #[bench::text_atlas_10k(setup = text_atlas_10k)]
 #[bench::text_atlas_10k_scrolled(setup = text_atlas_10k_scrolled)]
@@ -191,5 +223,16 @@ fn plan((mut plan, list): (BenchPlan, DisplayList)) -> usize {
     black_box(plan.rebuild(black_box(&list), WIDTH, HEIGHT))
 }
 
-library_benchmark_group!(name = wgpu; benchmarks = plan);
+// A frame recorded again into a list that held one like it.
+#[library_benchmark]
+#[bench::gradients_10k(gradient_boxes(10_000))]
+#[bench::shapes_10k(shapes(10_000))]
+fn record(from: DisplayList) -> DisplayList {
+    let mut list = from.clone();
+    list.clear();
+    black_box(&from).replay(&mut list);
+    black_box(list)
+}
+
+library_benchmark_group!(name = wgpu; benchmarks = plan, record);
 main!(library_benchmark_groups = wgpu);

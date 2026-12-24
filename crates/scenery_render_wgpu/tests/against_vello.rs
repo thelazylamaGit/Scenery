@@ -14,7 +14,9 @@ use kurbo::{
     Affine, BezPath, Cap, Circle, Join, Line, Point, Rect, Stroke,
 };
 use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
-use scenery_render::test_util::stacked_in_a_round_mask;
+use scenery_render::test_util::{
+    several_gradients, stacked_gradients, stacked_in_a_round_mask,
+};
 use scenery_render::{
     ClipShape, DisplayList, Feather, Fill, Mask, Paint, RoundedBox,
     Shadow, Sink, StrokePaint,
@@ -1112,6 +1114,55 @@ fn shadows_match_vello_cpu() {
 #[test]
 fn gradients_match_vello() {
     check("gradients", gradients, GRADIENT_MEAN);
+}
+
+#[test]
+fn several_gradients_match_vello() {
+    check("several gradients", several_gradients, GRADIENT_MEAN);
+}
+
+/// Vello CPU evaluates gradients at pixel centres, as we do, so ours are
+/// held closer to it than to Vello.
+#[test]
+fn several_gradients_match_vello_cpu() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!(
+            "several gradients against vello cpu: skipped, no GPU \
+             adapter"
+        );
+        return;
+    };
+    let mut list = DisplayList::new();
+    several_gradients(&mut list);
+    let (ours, _) = both(&mut gpu, &list);
+    let mut cpu = scenery_render_vello_cpu::Renderer::new(
+        WIDTH as u16,
+        HEIGHT as u16,
+    );
+    list.replay(&mut cpu);
+    let reference =
+        cpu.render_to_pixmap(BACKGROUND).data_as_u8_slice().to_vec();
+    capture("several-gradients-cpu", &ours, &reference);
+    let difference = compare(&ours, &reference);
+    eprintln!("several gradients: {difference:?}");
+    assert_eq!(difference.wrong, 0, "{difference:?}");
+    assert!(difference.mean < MEAN, "{difference:?}");
+}
+
+#[test]
+fn a_shape_cuts_several_gradients_as_one() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!("stacked gradients: skipped, no GPU adapter");
+        return;
+    };
+    let mut list = DisplayList::new();
+    stacked_gradients(&mut list, Rect::new(20.0, 20.0, 220.0, 160.0));
+    let (ours, vello) = both(&mut gpu, &list);
+    for (name, pixels) in [("wgpu", ours), ("vello", vello)] {
+        // The background's own green, and a step of rounding.
+        let green = pixels.chunks(4).map(|p| p[1]).max();
+        assert!(green <= Some(29), "{name}: green shows: {green:?}");
+    }
 }
 
 /// Under a non-uniform scale a linear gradient's bands tilt with the

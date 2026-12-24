@@ -325,7 +325,7 @@ impl Instance {
         };
         let (transform, half, centre) = centred(transform, rect);
         let (fill, flag) = match paint.fill {
-            None => (0, 0),
+            None | Some(Fill::Gradients([])) => (0, 0),
             Some(Fill::Solid(color)) => (packed(color), 0),
             // The gradient's transform maps its space into the shape's;
             // the box's is the shape's moved to its centre.
@@ -337,6 +337,11 @@ impl Instance {
                     gradient,
                     Affine::translate(-centre) * to_shape,
                 )?,
+                GRADIENT_FILL,
+            ),
+            Some(Fill::Gradients(several)) => (
+                gradients
+                    .push_all(several, Affine::translate(-centre))?,
                 GRADIENT_FILL,
             ),
         };
@@ -401,6 +406,7 @@ fn packed(color: Color) -> u32 {
 #[cfg(test)]
 mod tests {
     use kurbo::Point;
+    use scenery_render::PlacedGradient;
 
     use super::*;
 
@@ -641,5 +647,58 @@ mod tests {
             .is_none()
         );
         assert_eq!(gradients.records().len(), 1);
+    }
+
+    #[test]
+    fn several_gradients_are_a_chain_of_records_or_none() {
+        let linear =
+            peniko::Gradient::new_linear((0.0, 0.0), (10.0, 0.0))
+                .with_stops([Color::BLACK, Color::WHITE]);
+        let radial = peniko::Gradient::new_radial((0.0, 0.0), 8.0)
+            .with_stops([Color::BLACK, Color::WHITE]);
+        let two_centres = peniko::Gradient::new_two_point_radial(
+            (0.0, 0.0),
+            1.0,
+            (4.0, 0.0),
+            8.0,
+        )
+        .with_stops([Color::BLACK, Color::WHITE]);
+        let placed = |gradient: &peniko::Gradient| {
+            PlacedGradient::new(gradient.clone(), Affine::IDENTITY)
+        };
+        let mut gradients = Gradients::default();
+        let mut fill = |several: &[PlacedGradient]| {
+            let paint = Paint {
+                fill: Some(Fill::Gradients(several)),
+                stroke: None,
+            };
+            Instance::rect(
+                Affine::IDENTITY,
+                &rect(0.0),
+                paint,
+                &mut gradients,
+            )
+        };
+        let filled = fill(&[placed(&linear), placed(&radial)])
+            .expect("both are drawn here");
+        // One of them can't be: whichever it is, nothing of the others
+        // stays.
+        for at in 0..3 {
+            let mut several =
+                [placed(&linear), placed(&linear), placed(&radial)];
+            several[at] = placed(&two_centres);
+            assert!(fill(&several).is_none());
+        }
+        assert_eq!(filled.shape & GRADIENT_FILL, GRADIENT_FILL);
+        let empty = fill(&[]).expect("nothing is drawn anywhere");
+        assert_eq!((empty.fill, empty.shape & GRADIENT_FILL), (0, 0));
+
+        // The lowest first, each over the one before.
+        assert_eq!(filled.fill, 1);
+        let records = gradients.records();
+        assert_eq!(records.len(), 2);
+        assert_eq!(gradients.stops().len(), 4);
+        assert_eq!([records[0].info[3], records[1].info[3]], [0, 1]);
+        assert_eq!([records[0].info[1], records[1].info[1]], [0, 2]);
     }
 }

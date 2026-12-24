@@ -3,7 +3,7 @@
 
 use kurbo::{Affine, Rect, RoundedRectRadii};
 
-use crate::RoundedBox;
+use crate::{RoundedBox, layer_area};
 
 /// The width an edge softens over, per axis: the full width of the soft
 /// band, centred on the edge, as After Effects measures a mask's feather.
@@ -196,14 +196,7 @@ impl Mask {
         if self.inverted {
             return self.bounds();
         }
-        let [a, b, c, d, ..] = transform.as_coeffs();
-        let pixels_per_unit = a.hypot(b).min(c.hypot(d));
-        let pixel = if pixels_per_unit > 0.0 {
-            1.0 / pixels_per_unit
-        } else {
-            0.0
-        };
-        self.bounds().inflate(2.0 * pixel, 2.0 * pixel)
+        layer_area(self.bounds(), transform)
     }
 
     /// Whether a plain clip to its [`edge`](Self::edge) stands for the

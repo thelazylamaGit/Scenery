@@ -7,7 +7,7 @@ use kurbo::{
 };
 use peniko::{Color, FontData, Gradient};
 
-use crate::{Mask, RoundedBox, Shadow};
+use crate::{Mask, PlacedGradient, RoundedBox, Shadow};
 
 /// Receives a frame's items in paint order. Each backend implements it in
 /// its own form: [`DisplayList`](crate::DisplayList) records the frame,
@@ -158,6 +158,12 @@ pub enum Fill<'a> {
         /// From the gradient's space to the shape's.
         transform: Affine,
     },
+    /// Several gradients, the first on top. They are blended with each
+    /// other first and the shape cuts them once, so none shows past
+    /// another along its edge, as separate shapes over each other would.
+    ///
+    /// For a colour under them, see [`PlacedGradient::lay_over`].
+    Gradients(&'a [PlacedGradient]),
 }
 
 impl From<Color> for Fill<'_> {

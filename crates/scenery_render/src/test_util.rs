@@ -4,14 +4,15 @@
 use std::sync::Arc;
 
 use kurbo::{
-    Affine, BezPath, Circle, Line, PathEl, Point, Rect, Stroke,
+    Affine, BezPath, Circle, Ellipse, Line, PathEl, Point, Rect,
+    Shape, Stroke, Vec2,
 };
 use peniko::{Color, FontData, Gradient};
 
 use crate::{
     Feather, Fill, Glyph, GlyphMethod, GlyphRun, GlyphStyle,
-    GlyphTransform, Mask, Paint, RoundedBox, Shadow, Sink,
-    StrokePaint,
+    GlyphTransform, Mask, Paint, PlacedGradient, RoundedBox, Shadow,
+    Sink, StrokePaint,
 };
 
 /// Whether [`frame`] paints a glyph run. Some backends parse the font
@@ -205,4 +206,111 @@ pub fn stacked_in_a_round_mask(sink: &mut impl Sink, area: Rect) {
         sink.rect(Affine::IDENTITY, over, paint);
     }
     sink.pop_mask();
+}
+
+/// Several gradients filling each of: a sharp box on whole pixels, one
+/// between them, turned and round ones, a circle and a path. They are of
+/// each kind, some seen through others, and the last box's lowest is
+/// between two circles, which not every backend can draw its own way. All
+/// within 160 by 120 pixels.
+pub fn several_gradients(sink: &mut impl Sink) {
+    let orange = Color::from_rgb8(255, 134, 47);
+    let blue = Color::from_rgb8(80, 160, 255);
+    let green = Color::from_rgb8(120, 220, 160);
+    let place = PlacedGradient::new;
+    let down = Gradient::new_linear((0.0, -16.0), (0.0, 16.0))
+        .with_stops([Color::BLACK.with_alpha(0.0), Color::BLACK]);
+    let across = Gradient::new_linear((-20.0, 0.0), (20.0, 0.0))
+        .with_stops([Color::WHITE, orange]);
+    let spot = Gradient::new_radial((0.0, 0.0), 14.0)
+        .with_stops([blue, blue.with_alpha(0.0)]);
+    let turn =
+        Gradient::new_sweep((0.0, 0.0), 0.0, std::f32::consts::TAU)
+            .with_stops([orange, blue, green, orange]);
+    let cone = Gradient::new_two_point_radial(
+        (0.0, 0.0),
+        4.0,
+        (8.0, 0.0),
+        30.0,
+    )
+    .with_stops([Color::WHITE, green]);
+    let id = Affine::IDENTITY;
+    let square = [place(down.clone(), id), place(across, id)];
+    let mut spots = vec![
+        place(spot.clone(), Affine::translate((-8.0, 0.0))),
+        place(spot, Affine::scale_non_uniform(1.4, 0.8)),
+        place(down.clone(), Affine::rotate(0.6)),
+    ];
+    PlacedGradient::lay_over(&mut spots, green);
+    let turned = [place(down.clone(), id), place(turn, id)];
+    let coned = [place(down, id), place(cone, id)];
+    let outline = Stroke::new(2.0);
+    let filled = |gradients| Paint {
+        fill: Some(Fill::Gradients(gradients)),
+        stroke: None,
+    };
+    let outlined = |gradients| Paint {
+        stroke: Some(StrokePaint {
+            style: &outline,
+            color: Color::WHITE,
+        }),
+        ..filled(gradients)
+    };
+    let at = |x: f64, y: f64| Affine::translate((x, y));
+    let rect = Rect::new(-20.0, -16.0, 20.0, 16.0);
+    let sharp = RoundedBox::sharp(rect);
+    let round = RoundedBox::new(rect, (12.0, 4.0, 0.0, 8.0));
+    sink.rect(at(26.0, 22.0), sharp, filled(&square));
+    sink.rect(at(76.4, 22.3), sharp, filled(&spots));
+    sink.rect(at(130.0, 24.0), round, outlined(&spots));
+    sink.rect(
+        at(28.0, 84.0) * Affine::rotate(0.4),
+        round,
+        filled(&turned),
+    );
+    sink.circle(
+        at(78.0, 62.0),
+        Circle::new(Point::ZERO, 15.0),
+        outlined(&turned),
+    );
+    let mut leaf = BezPath::new();
+    leaf.move_to((-20.0, 0.0));
+    leaf.quad_to((0.0, -24.0), (20.0, 0.0));
+    leaf.quad_to((0.0, 24.0), (-20.0, 0.0));
+    sink.path(at(78.0, 98.0), &Arc::new(leaf), filled(&square));
+    sink.rect(at(130.0, 84.0), round, filled(&coned));
+}
+
+/// Fills shapes with an opaque blue gradient over a green one, their edges
+/// covering pixels in part: a round box over `area`, and in it a turned
+/// box, a circle and a path, on blue. Each shape cuts both as one, so none
+/// of the green shows, not even along the edges.
+pub fn stacked_gradients(sink: &mut impl Sink, area: Rect) {
+    let flat = |color: Color| {
+        let gradient = Gradient::new_linear((0.0, 0.0), (1.0, 0.0))
+            .with_stops([color, color]);
+        PlacedGradient::new(gradient, Affine::IDENTITY)
+    };
+    let green = flat(Color::from_rgb8(0, 255, 0));
+    let blue = flat(Color::from_rgb8(0, 0, 255));
+    let gradients = [blue, green];
+    let paint = Paint {
+        fill: Some(Fill::Gradients(&gradients)),
+        stroke: None,
+    };
+    let id = Affine::IDENTITY;
+    sink.rect(id, RoundedBox::new(area, 20.0), paint);
+    let centre = area.center().to_vec2();
+    let small = Rect::new(-10.0, -8.0, 10.0, 8.0);
+    let left = Affine::translate(centre - Vec2::new(24.0, 0.0));
+    sink.rect(
+        left * Affine::rotate(0.4),
+        RoundedBox::sharp(small),
+        paint,
+    );
+    let above = Affine::translate(centre - Vec2::new(0.0, 16.0));
+    sink.circle(above, Circle::new(Point::ZERO, 9.3), paint);
+    let right = Affine::translate(centre + Vec2::new(24.0, 0.0));
+    let ellipse = Ellipse::new(Point::ZERO, (10.0, 7.0), 0.3);
+    sink.path(right, &Arc::new(ellipse.to_path(0.1)), paint);
 }

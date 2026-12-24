@@ -45,8 +45,9 @@ moved to the winit host, its only user.
 ## The sink and the display list
 
 A painter calls the sink once per item, in paint order. Each item comes
-as the kurbo shape it is, with an optional fill (a colour, or a borrowed
-gradient with the map from its space to the shape's) and an optional
+as the kurbo shape it is, with an optional fill (a colour, or one or
+several borrowed gradients with the map from each one's space to the
+shape's) and an optional
 borrowed stroke:
 
 | Sink call | Geometry | Vello draws it as |
@@ -1340,27 +1341,60 @@ All four done (2026-12-22).
 
 ## Several gradients in one fill (planned 2026-12-25)
 
-CSS gives a box any number of backgrounds, painted over each other and
-over its `background-color`, and rounds them together
-([CSS Backgrounds 3](https://www.w3.org/TR/css-backgrounds-3/)). A `Fill`
-is one colour or one gradient, so several take as many boxes, each with
-its own antialiased edge, and the lower ones show along round corners.
-Drawn as one fill they are blended first and cut by the shape once.
+Built 2026-12-25. CSS gives a box any number of backgrounds, painted over
+each other and over its `background-color`, and rounds them together
+([CSS Backgrounds 3](https://www.w3.org/TR/css-backgrounds-3/)). Drawn as
+as many boxes, each has its own antialiased edge, and the lower ones show
+along round corners. `Fill::Gradients` takes a slice of `PlacedGradient`s,
+the first on top, which are blended first and cut by the shape once.
+`Fill::Gradient` stays for one, borrowed, with nothing to put in a slice.
 
-Every backend draws each gradient on its own already. For several:
+- **A colour under gradients is in the lowest one's stops**
+  (`PlacedGradient::lay_over`), where it costs nothing on any backend.
+  Stops interpolated premultiplied over one colour are the same as each
+  stop over that colour, interpolated. That holds only for premultiplied
+  stops mixed in the space they are blended in, sRGB: `vello_common`
+  honours a gradient's own colour space. Under any other gradient the
+  colour becomes a gradient of its own, the same at both ends.
+- **The display list** keeps them in a row in its gradient table, whose
+  entries are `PlacedGradient`s, so a list is read back as a slice of it.
+- **wgpu:** the box stays one instance. `Record::info`'s last word is one
+  more than the record under it, and the shader blends down that chain
+  before it applies coverage, stopping at an opaque pixel. The vertex shader
+  gives the point in the top gradient's space; those of the others are
+  worked out per pixel. If the shader can't draw one of them, all their
+  records and stops are taken out again and the shape goes to Vello.
+- **Vello, `vello_cpu`, `vello_gpu`:** a sharp box whose edges are on whole
+  pixels (`RoundedBox::fits_pixels`) is a rectangle for each. Any other
+  shape, a sharp box between pixels too, opens one layer clipped to it and
+  draws in it rectangles reaching two pixels past it (`layer_area`), so only
+  the clip has an edge there.
 
-- **A colour under a gradient is one gradient.** Stops interpolated
-  premultiplied over one colour are the same as each stop over that
-  colour, interpolated. So the colour goes into the lowest gradient's
-  stops and costs nothing, on every backend.
-- **wgpu:** the box stays one instance. A gradient's record names the one
-  under it (`Record::info` has a free word) and the shader blends down
-  that chain before it applies coverage. No layer, no larger instance.
-- **Vello, `vello_cpu`, `vello_gpu`:** sharp boxes draw a rectangle for
-  each. Round ones open one layer clipped to the shape and draw the
-  rectangles in it, so the edge is cut once.
+**Tiling** (`background-repeat`, [a step of its
+own](scenery-ui.md#steps)) is a tile added to `PlacedGradient`, which is
+`#[non_exhaustive]` for that: each gradient has its own, as in CSS.
+`lay_over` then gives a tiled gradient that leaves gaps a colour under it
+rather than in it.
 
-A fill with one gradient must cost what it does now, by callgrind.
+**Tests.** `test_util::several_gradients` is held to the usual bounds on
+wgpu against Vello and Vello CPU (a mean of 0.60 and 0.22 of 255, differing
+visibly only where curves are antialiased) and on `vello_gpu` against Vello
+CPU. `stacked_gradients` puts opaque blue over green in a round box, a
+turned one, a circle and a path; no backend shows any green.
+
+**Cost of one gradient**, by callgrind (`scripts/callgrind/wgpu_plan` and
+`vello_cpu`), 10,000 round boxes or 1,000 on the CPU, before and after:
+
+| | Before | After |
+| --- | --- | --- |
+| recorded in a display list | 5,660,525 | 5,400,526 (−4.6%) |
+| planned for wgpu | 13,804,696 | 13,554,696 (−1.8%) |
+| painted into `vello_cpu`, sharp | 2,867,110 | 2,873,104 (+0.2%) |
+| painted into `vello_cpu`, round | 13,988,982 | 13,999,978 (+0.1%) |
+
+Handling several puts a second call beside the common one, which stops LLVM
+inlining it: 30 to 50 instructions a box. Copying stops as memory, and not
+converting those that are sRGB already, more than pays for that.
 
 ## Verification
 
