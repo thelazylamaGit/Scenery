@@ -95,6 +95,9 @@ pub struct Ui {
     reduced_motion: bool,
     /// Whether any node has had a class with rules in an `@media`.
     uses_media: bool,
+    /// Whether any node has had a class, or a sheet added a `:root`, with
+    /// rules in `@starting-style`.
+    uses_starting: bool,
     /// The thread that reads sheets again, if there is one.
     #[cfg(feature = "hot-reload")]
     reloader: Option<reload::Reloader>,
@@ -252,6 +255,7 @@ impl Ui {
             sheets: Vec::new(),
             reduced_motion: false,
             uses_media: false,
+            uses_starting: false,
             #[cfg(feature = "hot-reload")]
             reloader: None,
             inherited: Vec::new(),

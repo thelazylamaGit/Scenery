@@ -237,9 +237,31 @@ mod css {
         .moves {
             transition: all 60ms ease-out;
         }
-        .moves-all { transition: all 60ms linear; }
+        .moves-off { transition: all 60ms linear allow-discrete; }
+        @starting-style { .moves-off { opacity: 0; width: 5px; } }
         .moves-ink { transition: color 90ms, border-color 40ms 20ms; }
         .bordered { border: 1px solid; padding: 0.2em; }
+
+        .card {
+            width: 50px; height: 50px;
+            background: black;
+            transition:
+                opacity 100ms linear,
+                display 100ms allow-discrete;
+        }
+        .card.away { display: none; opacity: 0; }
+        .panel.away { display: none; }
+        .appears { transition: opacity 100ms linear; }
+        @starting-style {
+            .appears { opacity: 0; }
+            .appears.dark { opacity: 0.2; }
+        }
+        .slides {
+            height: 50px;
+            transition: width 100ms linear, visibility 100ms linear;
+            @starting-style { width: 0; visibility: hidden; }
+            width: 100px;
+        }
         .follows { width: 2em; height: 10px; background: currentcolor; }
         "
     );
@@ -552,7 +574,7 @@ fn nested(
     }
     let class = random.below(4);
     if moves && class < 3 {
-        let classes = [css::moves, css::moves_ink, css::moves_all];
+        let classes = [css::moves, css::moves_ink, css::moves_off];
         node = node.class(classes[class as usize]);
     }
     if deep == 0 {
@@ -814,6 +836,195 @@ fn hiding_is_at_once_without_a_transition_or_once_gone() {
     h.ui_mut().set_style(outer, |s| s.display(Display::Block));
     h.settle();
     assert!(!shows(&mut h, inner));
+}
+
+/// Whether `id` takes any room.
+fn is_there(h: &Harness, id: NodeId) -> bool {
+    h.rect(id).height() > 0.0
+}
+
+fn set_away(h: &mut Harness, id: NodeId, away: bool) {
+    h.ui_mut().set_class(id, css::away, away);
+    h.frame();
+}
+
+#[test]
+fn what_goes_away_stays_until_its_transition_ends() {
+    let (mut h, id) = at_corner(div().class(css::card));
+    set_away(&mut h, id, true);
+    let display = Moves::Property(Property::Display);
+    let motion = h.ui().motion(id, display).expect("it's held");
+    assert_eq!(motion.from, AnimatedValue::Display(Display::Block));
+    assert_eq!(motion.to, AnimatedValue::Display(Display::None));
+    assert_eq!(motion.value, motion.from);
+    h.wait(ms(50));
+    assert_near(opacity(&h, id), 0.5);
+    assert!(is_there(&h, id));
+    // A change of something else on the way leaves it be.
+    h.ui_mut().set_style(id, |s| s.color(Color::WHITE));
+    h.ui_mut().set_style(id, |s| s.padding(px(1.0)));
+    h.wait(ms(40));
+    assert!(is_there(&h, id));
+    assert_eq!(h.move_to(ON).target, Some(id));
+    h.wait(ms(10));
+    assert!(!is_there(&h, id));
+    assert_ne!(h.move_to(ON).target, Some(id));
+    assert_eq!(h.ui().motions().count(), 0);
+    assert_eq!(h.ui().next_frame(), None);
+
+    // With no starting style, it is back at once.
+    set_away(&mut h, id, false);
+    assert!(is_there(&h, id));
+    assert_eq!(h.ui().motions().count(), 0);
+    assert_eq!(opacity(&h, id), 1.0);
+}
+
+#[test]
+fn coming_back_on_the_way_turns_round() {
+    let card = div().class(css::card).class(css::appears);
+    let (mut h, id) = at_corner(card);
+    h.settle();
+    h.ui_mut().set_style(id, |s| {
+        s.transition([
+            Transition::new(Property::Opacity, style_ms(100.0))
+                .easing(Easing::LINEAR),
+            Transition::new(Property::Display, style_ms(100.0))
+                .allow_discrete(),
+        ])
+    });
+    set_away(&mut h, id, true);
+    h.wait(ms(40));
+    // From what shows, not from its starting style.
+    set_away(&mut h, id, false);
+    assert_near(opacity(&h, id), 0.6);
+    assert_eq!(h.ui().motions().count(), 1);
+    h.wait(ms(40));
+    assert_near(opacity(&h, id), 1.0);
+    assert!(is_there(&h, id));
+    assert_eq!(h.ui().next_frame(), None);
+}
+
+#[test]
+fn going_away_is_at_once_unless_it_is_allowed_to_wait() {
+    // `all` lists it, but not as one that may.
+    let (mut h, id) = at_corner(div().class(css::card).transition([
+        Transition::new(
+            scenery_ui::style::Properties::ALL,
+            style_ms(100.0),
+        ),
+    ]));
+    set_away(&mut h, id, true);
+    assert!(!is_there(&h, id));
+    assert_eq!(h.ui().motions().count(), 0);
+
+    let (mut h, id) = at_corner(div().class(css::card));
+    h.ui_mut().skip_transitions();
+    set_away(&mut h, id, true);
+    assert!(!is_there(&h, id));
+    assert_eq!(h.ui().next_frame(), None);
+
+    // Taken away on the way, as with other transitions.
+    let (mut h, id) = at_corner(div().class(css::card));
+    set_away(&mut h, id, true);
+    h.wait(ms(50));
+    assert!(is_there(&h, id));
+    h.ui_mut().set_style(id, |s| s.transition([]));
+    h.frame();
+    assert!(!is_there(&h, id));
+    assert_eq!(h.ui().motions().count(), 0);
+}
+
+#[test]
+fn a_node_appears_from_its_starting_style() {
+    let mut h = Harness::new();
+    let id = h.mount(div().class(css::card).class(css::appears));
+    h.frame();
+    assert_eq!(moving(&h, id, Property::Opacity), (1.0, 0.0));
+    assert_eq!(opacity(&h, id), 0.0);
+    h.wait(ms(50));
+    assert_near(opacity(&h, id), 0.5);
+    h.settle();
+    // Once there, no other change starts from it.
+    h.ui_mut().set_class(id, css::dark, true);
+    h.frame();
+    assert_eq!(h.ui().motions().count(), 0);
+
+    // The more specific rule wins, and what is set in Rust over both.
+    set_away(&mut h, id, true);
+    h.settle();
+    set_away(&mut h, id, false);
+    assert_near(opacity(&h, id), 0.2);
+    let set = div().class(css::appears).opacity(0.7);
+    let set = h.mount(set);
+    h.frame();
+    assert_eq!(opacity(&h, set), 0.7);
+
+    // Nor when they are skipped.
+    let id = h.mount(div().class(css::appears));
+    h.ui_mut().skip_transitions();
+    h.frame();
+    assert_eq!(opacity(&h, id), 1.0);
+}
+
+#[test]
+fn a_starting_style_moves_lengths_and_visibility() {
+    let mut h = Harness::new();
+    let id = h.mount(div().class(css::slides));
+    h.frame();
+    assert_eq!(h.rect(id).width(), 0.0);
+    let motion =
+        h.ui().motion(id, Moves::Property(Property::Visibility));
+    let motion = motion.expect("it shows from hidden");
+    assert_eq!(
+        motion.value,
+        AnimatedValue::Visibility(Visibility::Hidden)
+    );
+    h.wait(ms(50));
+    assert_near(h.rect(id).width(), 50.0);
+    assert_eq!(h.move_to(ON).target, Some(id));
+    h.settle();
+    assert_eq!(h.rect(id).width(), 100.0);
+}
+
+#[test]
+fn what_is_in_a_node_that_opens_appears_with_it() {
+    let mut h = Harness::new();
+    let inner = div().class(css::appears).height(px(5.0));
+    let closed = div()
+        .class(css::panel)
+        .class(css::away)
+        .child(div().class(css::appears).height(px(5.0)));
+    let panel = h.mount(
+        div()
+            .class(css::panel)
+            .class(css::away)
+            .child(div().child(inner))
+            .child(closed),
+    );
+    h.frame();
+    assert_eq!(h.ui().motions().count(), 0);
+    let nodes = all_in(&h, panel);
+    let (inner, closed) = (nodes[3], nodes[2]);
+
+    set_away(&mut h, panel, false);
+    assert_eq!(opacity(&h, inner), 0.0);
+    // Not what is still away in it.
+    assert_eq!(h.ui().motions().count(), 1);
+    h.wait(ms(50));
+    assert_near(opacity(&h, inner), 0.5);
+    h.settle();
+    set_away(&mut h, closed, false);
+    assert_eq!(h.ui().motions().count(), 1);
+    assert_eq!(opacity(&h, inner), 1.0);
+    h.settle();
+
+    // Closed from its own style, too, which changes nothing else.
+    for display in [Display::None, Display::Block] {
+        h.ui_mut().set_style(panel, |s| s.display(display));
+        h.frame();
+    }
+    assert_eq!(h.ui().motions().count(), 2);
+    assert_eq!(opacity(&h, inner), 0.0);
 }
 
 #[test]

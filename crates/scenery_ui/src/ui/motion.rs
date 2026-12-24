@@ -97,6 +97,17 @@ pub enum MotionKind {
 }
 
 impl Moves {
+    /// Whether it is a property that keeps a value until its transition
+    /// ends, rather than having others in between. The style pass puts
+    /// that value in place of the target, so most of what moves the
+    /// others leaves these alone.
+    pub(super) const fn is_held(self) -> bool {
+        matches!(
+            self,
+            Self::Property(Property::Visibility | Property::Display)
+        )
+    }
+
     /// The scroll offset's axis that moves, along `x` or not.
     pub(super) const fn scroll(x: bool) -> Self {
         if x { Self::ScrollX } else { Self::ScrollY }
@@ -502,7 +513,7 @@ impl Motions {
     }
 
     /// The value each transition of `node`'s own style is at in this
-    /// frame: all but visibility, which it passes on.
+    /// frame, but for those [held](Moves::is_held).
     pub(super) fn moving(
         &self,
         node: NodeId,
@@ -512,7 +523,7 @@ impl Motions {
                 return None;
             };
             let blend = track.blend.as_ref()?;
-            (track.node == node && property != Property::Visibility)
+            (track.node == node && !track.what.is_held())
                 .then(|| (property, blend.now.clone()))
         })
     }

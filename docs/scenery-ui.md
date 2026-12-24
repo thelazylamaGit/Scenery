@@ -718,7 +718,9 @@ What keeps them cheap:
 #### Transitions in CSS
 
 As CSS declares them (agreed 2026-12-20; `transition` is
-[built](#transitions-as-built), the rest is step 7b):
+[built](#transitions-as-built), as are `@starting-style` and
+[`allow-discrete`](#appearing-and-leaving-as-built); `overlay` is
+step 8's):
 
 - **`transition`** lists properties with a duration, an easing and a
   delay. Which properties can blend, and how, comes from the property
@@ -762,7 +764,8 @@ Step 7a, 2026-12-24, in `ui/transition.rs`, `ui/motion.rs` and
   shortening factor. A node whose own `transition` changes goes by the new
   one, and a property no longer listed jumps to its end.
 - **What starts none:** a node that wasn't there in the last frame, as it
-  is new or was `display: none`; a duration and delay that come to
+  is new or was `display: none`, unless
+  [it has a starting style](#appearing-and-leaving-as-built); a duration and delay that come to
   nothing; two values with nothing in between, such as `px` and `%` (there
   is no `calc()`). `z-index` and the other properties of that kind
   change at once.
@@ -835,6 +838,56 @@ rows fell. Reading `transition` itself had added about 2% to a colour set
 (13,848 before it). A variable changing at the root of 504 nodes costs 7.9%
 more (190,021 to 204,948), about 30 instructions a node; resizing the
 window 1.0% more, and building the tree 0.7%.
+
+#### Appearing and leaving as built
+
+Step 7b, 2026-12-24. For nodes that stay in the tree, shown and hidden by
+`display`:
+
+```css
+.card {
+  transition: opacity 150ms, display 150ms allow-discrete;
+}
+.card.away { display: none; opacity: 0; }
+@starting-style { .card { opacity: 0; } }
+```
+
+- **Leaving.** `display` is held, as `visibility` is: until its
+  transition ends, `turn_display` puts the value on the way in place of the
+  target in the shared store. Everything that asks whether a node is there
+  (layout, painting, hit testing, focus, accessibility) reads that, and
+  finds it there until the end. It needs `allow-discrete`; listing `all`
+  isn't enough. Between two displays other than `none` it changes half of
+  the way, as CSS says.
+- **Appearing.** `display` changes at once: CSS has a node that wasn't
+  there move from its starting style, which has it there already. That
+  style is resolved in `starting_style`, once more than the usual one, and
+  only for a node that wasn't in the last frame, has a transition and
+  matches an `@starting-style` rule. The transitions then start from it.
+- **Coming back** while it leaves is no appearance: it turns round from
+  what shows, by 7a's rules, and its starting style isn't used.
+- **What is in it** appears with it. When a node's `display` stops being
+  `none`, those in it with starting rules are resolved again. One that is
+  still away inside it waits until it shows itself.
+- **The rules** are in the ordinary cascade, by specificity and order, and
+  what is set in Rust is over them. They are filed apart from a class's
+  others (`ClassInfo::starting`), so matching a node doesn't look at them.
+  `@starting-style` can be around rules, in or around `@media`, or in a
+  rule for what that is for.
+- **Limits.** Of the properties with nothing between their values, only
+  `display` takes `allow-discrete` (`visibility` needs none). Scrollbar
+  parts have no starting style, which is a compile error. In Rust,
+  `Transition::allow_discrete` says the same as the CSS; there is no
+  method for a starting style.
+
+By callgrind, frames without transitions cost the same or less: idle 1,169
+to 1,162, a colour set 13,894 to 13,871, a variable changing at the root of
+504 nodes 210,166 to 207,102, as nodes without a transition are asked one
+question less. Frames in the middle of one are within 0.4%.
+
+The random test of nested nodes now has both, and found a fault of 7a's: a
+node with a transition of its own kept what it had followed of an
+ancestor's, if that ended first. `list_stopped` has it follow to the end.
 
 #### Mounting and unmounting
 
@@ -1555,7 +1608,8 @@ is measured (below) before the next.
       so a test or an agent can check motion without a window.
   - [x] **Painted pseudo-elements** after 7a. Overlay scrollbars use
     [the shared CSS and motion machinery](#painted-pseudo-elements).
-  - [ ] 7b. **Appearing and leaving in CSS** (300–500): `@starting-style`
+  - [x] 7b. **Appearing and leaving in CSS** (done 2026-12-24,
+    [as built](#appearing-and-leaving-as-built)): `@starting-style`
     and `allow-discrete` for `display`, as the specification has them, for
     nodes that stay in the tree. They know nothing of `show` and `each`,
     whose animations are [their own](#mounting-and-unmounting). Before the

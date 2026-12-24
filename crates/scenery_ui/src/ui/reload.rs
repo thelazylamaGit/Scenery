@@ -183,6 +183,10 @@ impl Ui {
             sheet.replace(contents);
             self.uses_media |=
                 contents.classes.iter().any(|c| c.media);
+            let mut classes =
+                contents.classes.iter().chain([contents.root]);
+            self.uses_starting |=
+                classes.any(|c| !c.starting.is_empty());
             for root in self.roots() {
                 if self.sheets.contains(&sheet) {
                     self.mark(root, Flags::STYLE);
@@ -331,6 +335,7 @@ mod tests {
                 media: false,
                 inside: &[],
                 inside_states: State::NONE,
+                starting: &[],
             },
         };
         let contents = Stylesheet::new(NOTHING, None)

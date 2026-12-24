@@ -4,6 +4,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::mem;
 
 use cssparser::{
     AtRuleParser, BasicParseErrorKind, CowRcStr, DeclarationParser,
@@ -113,17 +114,19 @@ struct ParsedClass {
 struct ParsedRule {
     selector: Selector,
     media: Media,
+    /// Whether it is in `@starting-style`.
+    starting: bool,
     declarations: Vec<Declaration>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Selector {
     subject: ParsedCompound,
     /// The nearest first.
     around: Vec<(Relation, ParsedCompound)>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct ParsedCompound {
     pseudo: Option<(PseudoElement, PartState)>,
     classes: Vec<u16>,
@@ -161,6 +164,7 @@ impl ParsedSheet {
         let mut reader = Reader {
             sheet: self,
             media: (Media::ALL, String::new()),
+            starting: false,
             errors: Vec::new(),
         };
         reader.read_rules(&mut input);
@@ -193,6 +197,8 @@ struct Reader {
     sheet: ParsedSheet,
     /// The `@media` being read, and how it was written.
     media: (Media, String),
+    /// Whether an `@starting-style` is.
+    starting: bool,
     errors: Vec<ParseError>,
 }
 
@@ -242,7 +248,7 @@ impl Reader {
                 ));
             }
             let next = self.compound(input)?;
-            let outer = std::mem::replace(&mut subject, next);
+            let outer = mem::replace(&mut subject, next);
             around.insert(0, (relation, outer));
         }
     }
@@ -429,20 +435,33 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
                     ))
                 )
             }),
+            in_starting: self.starting,
             declarations: Vec::new(),
+            starting: Vec::new(),
         };
         for item in RuleBodyParser::new(input, &mut body) {
             if let Err((error, _)) = item {
                 self.errors.push(ParseError::new(&error));
             }
         }
+        let starts = self.starting || !body.starting.is_empty();
+        let on_part =
+            selectors.iter().any(|s| s.subject.pseudo.is_some());
+        if starts && on_part {
+            return Err(fail(
+                input,
+                "a scrollbar's parts have no `@starting-style`",
+            ));
+        }
         let css = input.slice_from(start.position());
+        let mut css = format!("{css}}}\n");
+        if self.starting {
+            css = format!("@starting-style {{\n{css}}}\n");
+        }
         let (media, condition) = &self.media;
-        let css = if *media == Media::ALL {
-            format!("{css}}}\n")
-        } else {
-            format!("@media {condition} {{\n{css}}}\n}}\n")
-        };
+        if *media != Media::ALL {
+            css = format!("@media {condition} {{\n{css}}}\n");
+        }
         for selector in selectors {
             let around = selector.around.iter().map(|(_, part)| part);
             for part in around.chain([&selector.subject]) {
@@ -454,18 +473,35 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
                     }
                 }
             }
+            let nested =
+                (!body.starting.is_empty()).then(|| ParsedRule {
+                    selector: selector.clone(),
+                    media: *media,
+                    starting: true,
+                    declarations: body.starting.clone(),
+                });
             self.sheet.rules.push(ParsedRule {
                 selector,
                 media: *media,
+                starting: self.starting,
                 declarations: body.declarations.clone(),
             });
+            self.sheet.rules.extend(nested);
         }
         Ok(())
     }
 }
 
+/// An at-rule around other rules, as read up to its block.
+enum Around {
+    /// `@media`, and what it asks as it was written.
+    Media(Media, String),
+    /// `@starting-style`.
+    Starting,
+}
+
 impl<'i> AtRuleParser<'i> for Reader {
-    type Prelude = (Media, String);
+    type Prelude = Around;
     type AtRule = ();
     type Error = String;
 
@@ -474,6 +510,9 @@ impl<'i> AtRuleParser<'i> for Reader {
         name: CowRcStr<'i>,
         input: &mut Parser<'i, 't>,
     ) -> Result<Self::Prelude, Failure<'i>> {
+        if name.eq_ignore_ascii_case(STARTING) {
+            return Ok(Around::Starting);
+        }
         if !name.eq_ignore_ascii_case("media") {
             return Err(input.new_error(
                 BasicParseErrorKind::AtRuleInvalid(name),
@@ -482,15 +521,25 @@ impl<'i> AtRuleParser<'i> for Reader {
         input.skip_whitespace();
         let start = input.position();
         let media = parse_media(input)?;
-        Ok((media, input.slice_from(start).trim().into()))
+        let written = input.slice_from(start).trim().into();
+        Ok(Around::Media(media, written))
     }
 
     fn parse_block<'t>(
         &mut self,
-        media: Self::Prelude,
+        around: Around,
         _: &ParserState,
         input: &mut Parser<'i, 't>,
     ) -> Result<(), Failure<'i>> {
+        let (media, written) = match around {
+            Around::Media(media, written) => (media, written),
+            Around::Starting => {
+                let outer = mem::replace(&mut self.starting, true);
+                self.read_rules(input);
+                self.starting = outer;
+                return Ok(());
+            }
+        };
         if self.media.0 != Media::ALL {
             return Err(fail(
                 input,
@@ -498,7 +547,7 @@ impl<'i> AtRuleParser<'i> for Reader {
                  with `and`",
             ));
         }
-        self.media = media;
+        self.media = (media, written);
         self.read_rules(input);
         self.media = (Media::ALL, String::new());
         Ok(())
@@ -575,7 +624,11 @@ fn parse_reduced_motion<'i>(
 struct Body {
     /// Whether all it styles has a `thickness`.
     thick: bool,
+    /// Whether it is in `@starting-style`, which then can't be in it.
+    in_starting: bool,
     declarations: Vec<Declaration>,
+    /// What an `@starting-style` in it sets.
+    starting: Vec<Declaration>,
 }
 
 impl<'i> DeclarationParser<'i> for Body {
@@ -637,10 +690,47 @@ impl<'i> QualifiedRuleParser<'i> for Body {
     }
 }
 
-impl AtRuleParser<'_> for Body {
+/// `@starting-style`'s name.
+const STARTING: &str = "starting-style";
+
+/// `@starting-style` in a rule, for what the rule is for.
+impl<'i> AtRuleParser<'i> for Body {
     type Prelude = ();
     type AtRule = ();
     type Error = String;
+
+    fn parse_prelude<'t>(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i, 't>,
+    ) -> Result<(), Failure<'i>> {
+        if name.eq_ignore_ascii_case(STARTING) && !self.in_starting {
+            Ok(())
+        } else {
+            Err(input
+                .new_error(BasicParseErrorKind::AtRuleInvalid(name)))
+        }
+    }
+
+    fn parse_block<'t>(
+        &mut self,
+        (): (),
+        _: &ParserState,
+        input: &mut Parser<'i, 't>,
+    ) -> Result<(), Failure<'i>> {
+        let mut body = Self {
+            thick: self.thick,
+            in_starting: true,
+            declarations: Vec::new(),
+            starting: Vec::new(),
+        };
+        // As in CSS, one mistake leaves out what it is in.
+        for item in RuleBodyParser::new(input, &mut body) {
+            item.map_err(|(error, _)| error)?;
+        }
+        self.starting.append(&mut body.declarations);
+        Ok(())
+    }
 }
 
 impl RuleBodyItemParser<'_, (), String> for Body {

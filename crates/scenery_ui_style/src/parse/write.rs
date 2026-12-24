@@ -14,18 +14,23 @@ const SHEET: &str = "STYLESHEET";
 
 /// What is filed under one class while writing.
 #[derive(Default)]
-struct Filed {
-    rules: Vec<u16>,
-    states: State,
-    nested: bool,
-    media: bool,
-    inside: Vec<u16>,
-    inside_states: State,
+pub(super) struct Filed {
+    pub(super) rules: Vec<u16>,
+    pub(super) states: State,
+    pub(super) nested: bool,
+    pub(super) media: bool,
+    pub(super) inside: Vec<u16>,
+    pub(super) inside_states: State,
+    pub(super) starting: Vec<u16>,
 }
 
 impl Filed {
     /// Files rule `index` here.
     fn add(&mut self, index: u16, rule: &ParsedRule) {
+        if rule.starting {
+            self.starting.push(index);
+            return;
+        }
         self.rules.push(index);
         self.states |= rule.selector.subject.state;
         self.nested |= !rule.selector.around.is_empty();
@@ -41,6 +46,7 @@ impl Filed {
             media,
             inside,
             inside_states,
+            starting,
         } = self;
         ClassInfo {
             name: name.leak(),
@@ -50,6 +56,7 @@ impl Filed {
             media,
             inside: inside.leak(),
             inside_states,
+            starting: starting.leak(),
         }
     }
 
@@ -61,13 +68,15 @@ impl Filed {
             media,
             inside,
             inside_states,
+            starting,
         } = self;
         put!(
             out,
             "ClassInfo {{ name: {name:?}, rules: &{rules:?}, \
              states: State::from_bits({}), nested: {nested}, \
              media: {media}, inside: &{inside:?}, \
-             inside_states: State::from_bits({}) }}",
+             inside_states: State::from_bits({}), \
+             starting: &{starting:?} }}",
             states.bits(),
             inside_states.bits(),
         );
@@ -120,7 +129,7 @@ impl ParsedSheet {
     }
 
     /// What is filed under each class, and under `:root`.
-    fn filed(&self) -> (Vec<Filed>, Filed) {
+    pub(super) fn filed(&self) -> (Vec<Filed>, Filed) {
         let mut root = Filed::default();
         let mut filed: Vec<Filed> =
             self.classes.iter().map(|_| Filed::default()).collect();
@@ -131,6 +140,10 @@ impl ParsedSheet {
                 continue;
             };
             filed[usize::from(under)].add(index, rule);
+            if rule.starting {
+                // What is around a node changing doesn't have it appear.
+                continue;
+            }
             for (_, part) in &selector.around {
                 for &class in &part.classes {
                     let around = &mut filed[usize::from(class)];
@@ -228,6 +241,7 @@ impl ParsedRule {
             selector,
             media,
             declarations,
+            ..
         } = self;
         let around: Vec<_> = selector
             .around

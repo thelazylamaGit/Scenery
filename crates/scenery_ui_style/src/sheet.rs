@@ -279,6 +279,9 @@ pub struct ClassInfo {
     pub inside: &'static [u16],
     /// The states they ask for along with it.
     pub inside_states: State,
+    /// As `rules`, those in `@starting-style`: apart, as they are looked
+    /// at only when a node appears. Nothing else here is of them.
+    pub starting: &'static [u16],
 }
 
 /// A styleable part of an originating node.

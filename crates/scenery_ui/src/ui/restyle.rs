@@ -14,7 +14,7 @@ use super::transition::set_field;
 use super::transition::{box_needs, recolours_scrollbars, set_text};
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
-use crate::style::{BoxStyle, Display, Position, Property};
+use crate::style::{BoxStyle, Display, Position};
 
 /// Whether a line of text in a node styled `style` ends with an ellipsis
 /// where it doesn't fit. A flex container's text is an item of its own,
@@ -84,7 +84,8 @@ impl Ui {
                         boxed.transition.is_some()
                     })
                 {
-                    self.transition_to(id, None, &inherited.text);
+                    let text = &inherited.text;
+                    self.transition_to(id, None, text, None);
                 }
                 needs |= self.pass_on(id, inherited);
                 // It sets none of it, or it would use it. Its own box is
@@ -99,7 +100,7 @@ impl Ui {
                 stack.extend(
                     self.children(id).map(|child| (child, passes_on)),
                 );
-            } else if flags.contains(Flags::DIRTY_BELOW) {
+            } else if (flags | needs).contains(Flags::DIRTY_BELOW) {
                 // Only those with something to do, as one row of a long
                 // list changes far more often than all of them.
                 let mut at =
@@ -166,10 +167,6 @@ impl Ui {
         };
 
         let Resolved {
-            #[cfg_attr(
-                not(feature = "text-input"),
-                expect(unused_mut, reason = "only fields change it")
-            )]
             mut boxed,
             mut inherited,
             uses,
@@ -180,8 +177,13 @@ impl Ui {
         }
         let ends_text =
             boxed.has_ellipsis() || ends_text_in_it(parent_box);
-        if only.is_none_or(|p| p.contains(Property::Visibility)) {
-            self.turn_visibility(id, Some(&boxed), &mut inherited);
+        // Without a transition, only one that ran has anything to stop.
+        if boxed.transition.is_some()
+            || !self.motions.is_idle()
+            || self.shown.has(slot)
+        {
+            let styles = (&mut boxed, &mut inherited);
+            self.start_transitions(id, only, styles, matched);
         }
         let before = &self.inherited[slot];
         let mut passes_on = before.changes(&inherited);
@@ -198,9 +200,6 @@ impl Ui {
         }
 
         let mut needs = Flags::NONE;
-        if boxed.transition.is_some() || self.shown.has(slot) {
-            self.transition_to(id, Some(&boxed), &inherited.text);
-        }
         let old = self.styles[slot];
         let was = self.store.get(old);
         if boxed.overflow_x.user_scrolls()
@@ -220,6 +219,12 @@ impl Ui {
                 passes_on |= Uses::BOX;
             }
             needs |= box_needs(was, &boxed);
+            if was.display == Display::None
+                && self.uses_starting
+                && self.restyle_appearing(id)
+            {
+                needs |= Flags::DIRTY_BELOW;
+            }
             self.styles[slot] = self.store.intern(&boxed);
             self.store.release(old);
         }

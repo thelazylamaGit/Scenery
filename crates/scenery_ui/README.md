@@ -91,6 +91,9 @@ Step 7a, transitions:
   colours, lengths, opacity, shadows and the like to their new values, and
   turn as CSS says when interrupted. `Ui::next_frame` gives when the next
   frame is wanted, a delay's end included.
+- `@starting-style` gives what a node fades or grows from when it appears,
+  and `display` in a `transition` with `allow-discrete` keeps one that is
+  going away until its transition ends (step 7b).
 - `@media (prefers-reduced-motion: reduce)` applies once a host says so by
   `Ui::set_reduced_motion`.
 - The `devtools` feature, for development, says what is moving
@@ -182,5 +185,5 @@ timing, storage and rendering.
 
 This crate opens no window:
 [`scenery_ui_winit`](../scenery_ui_winit/README.md) does, and its `todo`
-example is a small application. Next: nodes
-appearing and leaving (`@starting-style`).
+example is a small application. Next: the first
+[developer tools](../../docs/scenery-ui.md#the-first-version-and-its-order).

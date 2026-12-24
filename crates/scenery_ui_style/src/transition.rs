@@ -103,8 +103,9 @@ pub enum TransitionBehavior {
     /// It changes at once.
     #[default]
     Normal,
-    /// It changes part of the way through. Not yet: until then it changes
-    /// at once.
+    /// It changes part of the way through, or for `display` to or from
+    /// `none`, at the end that has it there the longest. Only `display`
+    /// does so yet.
     AllowDiscrete,
 }
 
@@ -335,6 +336,15 @@ impl Transition {
     pub fn delay(self, delay: impl IntoValue<Time>) -> Self {
         Self {
             delay: delay.into_value(),
+            ..self
+        }
+    }
+
+    /// This, with `display` taking part too, as CSS's `allow-discrete`
+    /// has it: a node going away stays until this ends.
+    pub fn allow_discrete(self) -> Self {
+        Self {
+            behavior: TransitionBehavior::AllowDiscrete,
             ..self
         }
     }

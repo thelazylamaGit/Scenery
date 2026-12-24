@@ -7,10 +7,11 @@ use peniko::Color;
 
 use super::property::{Properties, Property};
 use super::shadow::BoxShadow;
-use super::{BoxStyle, Dimension, TextStyle, Visibility};
+use super::{BoxStyle, Dimension, Display, TextStyle, Visibility};
 
 /// A property's computed value, of the types with others between them.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum AnimatedValue {
     /// A number, or a length in logical pixels.
     Number(f64),
@@ -23,6 +24,8 @@ pub enum AnimatedValue {
     Shadows(Option<Arc<[BoxShadow]>>),
     /// Whether it shows.
     Visibility(Visibility),
+    /// How it lays out its children, or that it isn't there.
+    Display(Display),
 }
 
 impl AnimatedValue {
@@ -32,7 +35,9 @@ impl AnimatedValue {
     ///
     /// Colours blend as in CSS, with their opacity multiplied in, in
     /// sRGB. Visibility is [`Visible`](Visibility::Visible) all the way
-    /// between the two, so what fades out shows until it is gone.
+    /// between the two, so what fades out shows until it is gone, and
+    /// so is a display between [`None`](Display::None) and another. Two
+    /// others change half of the way.
     #[must_use]
     pub fn blend(&self, to: &Self, progress: f64) -> Option<Self> {
         let number = |a: f64, b: f64| a + (b - a) * progress;
@@ -74,6 +79,16 @@ impl AnimatedValue {
                     *b
                 } else {
                     Visibility::Visible
+                })
+            }
+            (Self::Display(a), Self::Display(b)) => {
+                Self::Display(match (*a, *b) {
+                    (a, _) if progress <= 0.0 => a,
+                    (_, b) if progress >= 1.0 => b,
+                    (Display::None, shown)
+                    | (shown, Display::None) => shown,
+                    (a, _) if progress < 0.5 => a,
+                    (_, b) => b,
                 })
             }
             _ => return None,
@@ -403,6 +418,27 @@ mod tests {
             assert_eq!(
                 blend(V(a), V(b), progress),
                 Some(V(expected)),
+                "{progress} from {a:?} to {b:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_display_is_there_until_its_end() {
+        use AnimatedValue::Display as D;
+        use Display::{Block, Flex, None};
+        for (a, b, progress, expected) in [
+            (Block, None, 0.0, Block),
+            (Block, None, 0.9, Block),
+            (Block, None, 1.0, None),
+            (None, Flex, 0.0, None),
+            (None, Flex, 0.1, Flex),
+            (Block, Flex, 0.4, Block),
+            (Block, Flex, 0.5, Flex),
+        ] {
+            assert_eq!(
+                blend(D(a), D(b), progress),
+                Some(D(expected)),
                 "{progress} from {a:?} to {b:?}"
             );
         }

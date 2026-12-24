@@ -8,8 +8,8 @@
 use std::mem;
 
 use scenery_ui_style::{
-    Compound, Media, PartState, Properties, PseudoElement, Relation,
-    Rule, State, Viewing,
+    ClassInfo, Compound, Media, PartState, Properties, PseudoElement,
+    Relation, Rule, State, Viewing,
 };
 
 use super::{NodeId, Ui, WindowId};
@@ -97,6 +97,7 @@ impl Ui {
             return;
         }
         self.sheets.push(sheet);
+        self.uses_starting |= !sheet.root().starting.is_empty();
         #[cfg(feature = "hot-reload")]
         if let Some(reloader) = &mut self.reloader {
             reloader.watch(sheet);
@@ -139,6 +140,7 @@ impl Ui {
     /// Notes what giving a node `class` means for the rest of the UI.
     pub(super) fn use_class(&mut self, class: Class) {
         self.uses_media |= class.info().media;
+        self.uses_starting |= !class.info().starting.is_empty();
         #[cfg(feature = "hot-reload")]
         if let Some(reloader) = &mut self.reloader {
             reloader.watch(class.sheet());
@@ -210,6 +212,40 @@ impl Ui {
         matched: &mut Vec<Matched>,
     ) {
         matched.clear();
+        self.gather(id, target, |filed| filed.rules, matched);
+        matched.sort_unstable_by_key(|&(place, _)| place);
+    }
+
+    /// Lists the rules `id` matches in `state` with those in
+    /// `@starting-style`, each over those before. Returns whether there
+    /// are any of the latter; if not, `matched` isn't to be used.
+    pub(super) fn match_starting(
+        &self,
+        id: NodeId,
+        state: State,
+        matched: &mut Vec<Matched>,
+    ) -> bool {
+        matched.clear();
+        let target = (state, None);
+        self.gather(id, target, |filed| filed.starting, matched);
+        if matched.is_empty() {
+            return false;
+        }
+        self.gather(id, target, |filed| filed.rules, matched);
+        matched.sort_unstable_by_key(|&(place, _)| place);
+        true
+    }
+
+    /// Adds the rules `id` matches, of those `filed` picks from what is
+    /// under each of its classes, in no order.
+    #[inline]
+    fn gather(
+        &self,
+        id: NodeId,
+        target: (State, Option<(PseudoElement, PartState)>),
+        filed: impl Fn(&'static ClassInfo) -> &'static [u16],
+        matched: &mut Vec<Matched>,
+    ) {
         let state = target.0;
         let classes = self.classes_at(id.slot());
         let sheets: &[&Stylesheet] = if state.contains(State::ROOT) {
@@ -221,13 +257,13 @@ impl Ui {
             return;
         }
         for (order, sheet) in sheets.iter().enumerate() {
-            let rules = sheet.root().rules;
+            let rules = filed(sheet.root());
             self.match_filed(
                 id, target, sheet, rules, order, matched,
             );
         }
         for class in classes {
-            let rules = class.info().rules;
+            let rules = filed(class.info());
             if rules.is_empty() {
                 continue;
             }
@@ -249,7 +285,6 @@ impl Ui {
                 id, target, sheet, rules, order, matched,
             );
         }
-        matched.sort_unstable_by_key(|&(place, _)| place);
     }
 
     /// Adds those of `rules`, of `sheet`, that `id` matches.
@@ -390,7 +425,7 @@ impl Ui {
     pub(super) fn restyle_classed(
         &self,
         id: NodeId,
-        affected: impl Fn(Class) -> bool,
+        mut affected: impl FnMut(Class) -> bool,
     ) {
         for node in self.descendants(id) {
             let classes = self.classes_at(node.slot());
@@ -400,11 +435,32 @@ impl Ui {
         }
     }
 
+    /// Marks the nodes in `id`, which is there again, with rules for how
+    /// they appear. For the style pass, which has yet to come to them:
+    /// what `id` is in isn't told. Returns whether there are any.
+    pub(super) fn restyle_appearing(&self, id: NodeId) -> bool {
+        let Some(node) = self.nodes.get(id.0) else {
+            return false;
+        };
+        // Stops marks from going on up.
+        node.insert_flags(Flags::DIRTY_BELOW);
+        let mut any = false;
+        for child in self.children(id) {
+            self.restyle_classed(child, |class| {
+                let starts = !class.info().starting.is_empty();
+                any |= starts;
+                starts
+            });
+        }
+        node.remove_flags(Flags::DIRTY_BELOW);
+        any
+    }
+
     /// Marks what `id` being in another node or window may restyle.
     pub(super) fn surroundings_changed(&self, id: NodeId) {
         self.restyle_classed(id, |class| {
             let info = class.info();
-            info.nested || info.media
+            info.nested || info.media || !info.starting.is_empty()
         });
     }
 

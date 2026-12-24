@@ -14,7 +14,7 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use scenery_ui_style::{Cascade, Inherited, Uses};
+use scenery_ui_style::{Cascade, Inherited, Resolved, Uses};
 
 use super::Ui;
 use super::cascade::Matched;
@@ -24,8 +24,8 @@ use crate::field::Field;
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
 use crate::style::{
-    AnimatedValue, BoxStyle, BoxTransition, Display, Property,
-    TextStyle,
+    AnimatedValue, BoxStyle, BoxTransition, Display, Properties,
+    Property, TextStyle, TransitionBehavior, Visibility,
 };
 use crate::style_store::StyleStore;
 use crate::text::TextData;
@@ -92,16 +92,14 @@ fn retarget(
     showing: Styles<'_>,
     showed: impl Fn() -> bool,
 ) {
-    // Those it no longer lists stop where they are, and jump. What a
-    // node passes on turns with that, in `turn_visibility`.
+    // Those it no longer lists stop where they are, and jump. Those held
+    // are stopped where they are turned.
     tracks.retain(|track| {
         let Moves::Property(property) = track.what else {
             return true;
         };
-        if property == Property::Visibility {
-            return true;
-        }
         track.node != node
+            || track.what.is_held()
             || transitions
                 .iter()
                 .any(|t| t.properties.contains(property))
@@ -369,14 +367,102 @@ impl Ui {
         self.motions.skip();
     }
 
+    /// Starts, turns and stops the transitions of `id`, whose target is
+    /// about to be `boxed` and `inherited`, or `only` some properties of
+    /// it are. Where one [holds](Moves::is_held) what shows until it ends,
+    /// puts that in them.
+    #[inline(never)]
+    pub(super) fn start_transitions(
+        &mut self,
+        id: NodeId,
+        only: Option<Properties>,
+        (boxed, inherited): (&mut BoxStyle, &mut Inherited),
+        matched: &mut Vec<Matched>,
+    ) {
+        // The others are as they were, which may be held.
+        let sets = |p| only.is_none_or(|only| only.contains(p));
+        if sets(Property::Display) {
+            self.turn_display(id, boxed);
+        }
+        let starting = self.starting_style(id, boxed, matched);
+        let starting = starting.as_ref();
+        if let Some(starting) = starting {
+            let from = starting.inherited.presence.visibility;
+            self.start_turning(
+                id,
+                Some(boxed),
+                inherited,
+                Some(from),
+            );
+        } else if sets(Property::Visibility) {
+            self.turn_visibility(id, Some(boxed), inherited);
+        }
+        if boxed.transition.is_some() || self.shown.has(id.slot()) {
+            let text = &inherited.text;
+            self.transition_to(id, Some(boxed), text, starting);
+        }
+    }
+
+    /// The style `id`, which is about to be `boxed`, appears from: what
+    /// its rules make of it with those in `@starting-style`. `None` if it
+    /// was there before, still isn't, or matches none of those.
+    fn starting_style(
+        &self,
+        id: NodeId,
+        boxed: &BoxStyle,
+        matched: &mut Vec<Matched>,
+    ) -> Option<Resolved> {
+        if !self.uses_starting
+            || boxed.transition.is_none()
+            || boxed.display == Display::None
+            || self.showed(id)
+        {
+            return None;
+        }
+        // What it is in is at its target already.
+        let (parent, parent_box) = match self.parent(id) {
+            Some(parent) if self.is_gone(parent) => return None,
+            Some(parent) => {
+                let slot = parent.slot();
+                let boxed = self.store.get(self.styles[slot]);
+                (&self.inherited[slot], boxed)
+            }
+            None => (&self.initial, &BoxStyle::INITIAL),
+        };
+        let state = self.state(id, parent.disabled);
+        if !self.match_starting(id, state, matched) {
+            return None;
+        }
+        let cascade = Cascade {
+            rules: matched,
+            style: self.declared[id.slot()]
+                .as_deref()
+                .map(|d| &d.style),
+            state,
+            moving: &[],
+        };
+        #[cfg_attr(
+            not(feature = "text-input"),
+            expect(unused_mut, reason = "only fields change it")
+        )]
+        let mut starting = cascade.resolve(parent, parent_box);
+        #[cfg(feature = "text-input")]
+        if let Some(field) = self.field(id) {
+            field.keep_inside(&mut starting.boxed);
+        }
+        Some(starting)
+    }
+
     /// Starts, turns and stops the transitions of `id` as its target is
-    /// about to be `boxed`, or its box what it was, with `text`.
+    /// about to be `boxed`, or its box what it was, with `text`. If it
+    /// appears, they are from `starting`, or there are none.
     #[inline(never)]
     pub(super) fn transition_to(
         &mut self,
         id: NodeId,
         boxed: Option<&BoxStyle>,
         text: &TextStyle,
+        starting: Option<&Resolved>,
     ) {
         let slot = id.slot();
         let was = self.store.get(self.styles[slot]);
@@ -385,14 +471,30 @@ impl Ui {
             .motions
             .allowed(boxed.transition.as_deref().unwrap_or_default());
         let mut tracks = mem::take(&mut self.motions.running);
+        let (was, showing) = match starting {
+            Some(Resolved {
+                boxed, inherited, ..
+            }) => {
+                let starting: Styles<'_> = (boxed, &inherited.text);
+                (starting, starting)
+            }
+            None => (
+                (was, &*self.inherited[slot].text),
+                (self.shown_box(slot), &**self.shown_text(slot)),
+            ),
+        };
         retarget(
             &mut tracks,
             id,
             self.clock.motion(),
             transitions,
-            ((was, &self.inherited[slot].text), (boxed, text)),
-            (self.shown_box(slot), self.shown_text(slot)),
-            || boxed.display != Display::None && self.showed(id),
+            (was, (boxed, text)),
+            showing,
+            || {
+                starting.is_some()
+                    || (boxed.display != Display::None
+                        && self.showed(id))
+            },
         );
         self.motions.running = tracks;
         self.shown.outdate(slot);
@@ -419,27 +521,28 @@ impl Ui {
         if shown != inherited.presence.visibility
             || !self.motions.is_idle()
         {
-            self.start_turning(id, boxed, inherited);
+            self.start_turning(id, boxed, inherited, None);
         }
     }
 
+    /// As [`turn_visibility`](Self::turn_visibility). If `id` appears, it
+    /// is from `starting`, or at once.
     #[inline(never)]
     fn start_turning(
         &mut self,
         id: NodeId,
         boxed: Option<&BoxStyle>,
         inherited: &mut Inherited,
+        starting: Option<Visibility>,
     ) {
         let slot = id.slot();
         let shown = self.inherited[slot].presence.visibility;
+        let shown = starting.unwrap_or(shown);
         let target = inherited.presence.visibility;
         let what = Moves::Property(Property::Visibility);
-        let at = self.motions.find(id, what);
-        if at.is_none() && shown == target {
+        if shown == target && self.motions.find(id, what).is_none() {
             return;
         }
-        let now = self.clock.motion();
-        let to = AnimatedValue::Visibility(target);
         let boxed = boxed
             .unwrap_or_else(|| self.store.get(self.styles[slot]));
         let timing = timing_for(
@@ -447,50 +550,95 @@ impl Ui {
                 boxed.transition.as_deref().unwrap_or_default(),
             ),
             Property::Visibility,
+        )
+        .filter(|_| boxed.display != Display::None)
+        .copied();
+        let there = starting.is_some() || self.showed(id);
+        let held = self.hold(
+            (id, what),
+            timing,
+            there.then_some(AnimatedValue::Visibility(shown)),
+            AnimatedValue::Visibility(target),
         );
+        if let Some(AnimatedValue::Visibility(shows)) = held {
+            inherited.presence.visibility = shows;
+        }
+    }
+
+    /// Starts, turns and stops the transition of `id`'s display, as its
+    /// target is about to be what `boxed` has, and puts there what it is
+    /// until then: a node going away stays until its transition ends. So
+    /// all that reads whether it is there finds it.
+    ///
+    /// One that appears does at once, as CSS has it move from its
+    /// starting style, which has it there.
+    fn turn_display(&mut self, id: NodeId, boxed: &mut BoxStyle) {
+        let shown = self.store.get(self.styles[id.slot()]).display;
+        let target = boxed.display;
+        let what = Moves::Property(Property::Display);
+        if shown == target && self.motions.find(id, what).is_none() {
+            return;
+        }
+        let transitions = self
+            .motions
+            .allowed(boxed.transition.as_deref().unwrap_or_default());
+        let timing = timing_for(transitions, Property::Display)
+            .filter(|t| {
+                t.behavior == TransitionBehavior::AllowDiscrete
+            })
+            .copied();
+        let held = self.hold(
+            (id, what),
+            timing,
+            self.showed(id).then_some(AnimatedValue::Display(shown)),
+            AnimatedValue::Display(target),
+        );
+        if let Some(AnimatedValue::Display(display)) = held {
+            boxed.display = display;
+        }
+    }
+
+    /// Starts, turns or stops the track of a [held](Moves::is_held)
+    /// property that was `from`, if its node was there, and is to be
+    /// `to`. Returns what it is in this frame, if it moves.
+    fn hold(
+        &mut self,
+        (id, what): (NodeId, Moves),
+        timing: Option<BoxTransition>,
+        from: Option<AnimatedValue>,
+        to: AnimatedValue,
+    ) -> Option<AnimatedValue> {
+        let now = self.clock.motion();
+        let at = self.motions.find(id, what);
+        let tracks = &mut self.motions.running;
         let arrived = at.is_some_and(|at| {
-            let track = &self.motions.running[at];
+            let track = &tracks[at];
             track.is_over(now)
                 && track.blend.as_ref().is_some_and(|b| b.to == to)
         });
-        let Some(timing) = timing
-            .filter(|_| !arrived && boxed.display != Display::None)
-        else {
+        let Some(timing) = timing.filter(|_| !arrived) else {
             if let Some(at) = at {
-                self.motions.running.swap_remove(at);
+                tracks.swap_remove(at);
             }
-            return;
+            return None;
         };
-        let mut tracks = mem::take(&mut self.motions.running);
-        let at = tween(
-            &mut tracks,
-            (id, what),
-            now,
-            at,
-            timing,
-            Some(to),
-            || {
-                self.showed(id)
-                    .then_some(AnimatedValue::Visibility(shown))
-            },
-        );
-        if let Some(AnimatedValue::Visibility(shows)) =
-            at.and_then(|at| tracks[at].value(now))
-        {
-            inherited.presence.visibility = shows;
-        }
-        self.motions.running = tracks;
+        let track = (id, what);
+        let at =
+            tween(tracks, track, now, at, &timing, Some(to), || {
+                from
+            })?;
+        tracks[at].value(now)
     }
 
-    /// Has the nodes whose transitions change whether they show by the
-    /// frame's time resolved again.
+    /// Has the nodes whose transitions change whether they show, or are
+    /// there, by the frame's time resolved again.
     pub(super) fn find_turned(&mut self) {
         let now = self.clock.motion();
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &self.motions.running[i];
             let id = track.node;
-            if track.what != Moves::Property(Property::Visibility) {
+            if !track.what.is_held() {
                 i += 1;
                 continue;
             }
@@ -498,9 +646,18 @@ impl Ui {
                 self.motions.running.swap_remove(i);
                 continue;
             }
-            let shown = self.inherited[id.slot()].presence.visibility;
-            let turned = track.value(now)
-                != Some(AnimatedValue::Visibility(shown));
+            let slot = id.slot();
+            let turned = match track.value(now) {
+                Some(AnimatedValue::Display(display)) => {
+                    display
+                        != self.store.get(self.styles[slot]).display
+                }
+                Some(AnimatedValue::Visibility(visibility)) => {
+                    visibility
+                        != self.inherited[slot].presence.visibility
+                }
+                _ => false,
+            };
             let gone = self.is_gone(id);
             if gone || (track.is_over(now) && !turned) {
                 self.motions.running.swap_remove(i);
@@ -588,11 +745,9 @@ impl Ui {
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &self.motions.running[i];
-            if matches!(
-                track.what,
-                Moves::Pseudo { .. }
-                    | Moves::Property(Property::Visibility)
-            ) {
+            if matches!(track.what, Moves::Pseudo { .. })
+                || track.what.is_held()
+            {
                 i += 1;
                 continue;
             }
@@ -654,7 +809,7 @@ impl Ui {
             else {
                 continue;
             };
-            if property == Property::Visibility {
+            if what.is_held() {
                 continue;
             }
             let slot = node.slot();
@@ -837,11 +992,10 @@ impl Ui {
             moving,
         };
         let resolved = cascade.resolve(&parent, parent_box);
-        #[cfg_attr(
-            not(feature = "text-input"),
-            expect(unused_mut, reason = "only fields change it")
-        )]
         let mut boxed = resolved.boxed;
+        // Which may be held.
+        let target = self.store.get(self.styles[id.slot()]);
+        boxed.display = target.display;
         #[cfg(feature = "text-input")]
         if let Some(field) = self.field(id) {
             field.keep_inside(&mut boxed);

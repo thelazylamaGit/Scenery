@@ -406,6 +406,47 @@ fn media_holds_for_the_rules_in_it() {
 }
 
 #[test]
+fn starting_styles_are_filed_apart() {
+    let sheet = ParsedSheet::parse(
+        "@starting-style {
+             .a:hover { opacity: 0; }
+             @media (min-width: 9px) { .b .a { opacity: 0; } }
+         }
+         @media (max-width: 5px) { @starting-style { .a {} } }
+         .a, .b { opacity: 1; @starting-style { opacity: 0.5 } }",
+    )
+    .expect("it is right");
+    let starting: Vec<_> =
+        sheet.rules.iter().map(|rule| rule.starting).collect();
+    assert_eq!(
+        starting,
+        [true, true, true, false, true, false, true]
+    );
+    assert_eq!(sheet.rules[1].media.min_width, 9.0);
+    assert_eq!(sheet.rules[2].media.max_width, 5.0);
+    let (filed, _) = sheet.filed();
+    let [a, b] = &filed[..] else {
+        panic!("two classes");
+    };
+    assert_eq!((&a.rules[..], &b.rules[..]), (&[3][..], &[5][..]));
+    assert_eq!(a.starting, [0, 1, 2, 4]);
+    assert_eq!(b.starting, [6]);
+    // None of them asks for a restyle.
+    assert_eq!((a.states, a.nested, a.media), Default::default());
+    assert!(b.inside.is_empty());
+
+    for wrong in [
+        "@starting-style .a { .a {} }",
+        "@starting-style { .a { @starting-style {} } }",
+        "@starting-style { .a::scrollbar-thumb { opacity: 0 } }",
+        ".a { @starting-style { colour: red } }",
+        ".a { @media (min-width: 1px) { color: red } }",
+    ] {
+        assert_eq!(errors(wrong).len(), 1, "{wrong}");
+    }
+}
+
+#[test]
 fn media_asks_whether_the_user_wants_less_motion() {
     let holds = |query: &str| {
         let sheet = ParsedSheet::parse(&format!(

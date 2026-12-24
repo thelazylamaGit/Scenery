@@ -45,6 +45,10 @@
 /// - **`@media`** with `min-width` and `max-width`, of the window, and
 ///   `prefers-reduced-motion`, which the host
 ///   [tells](crate::Ui::set_reduced_motion).
+/// - **`@starting-style`**, around rules or in one: what a node's
+///   transitions start from when it appears, new or no longer
+///   `display: none`. To fade out as well, list `display` in its
+///   `transition` with `allow-discrete`, which keeps it there until then.
 ///
 /// As in CSS, the more specific selector wins, then the later rule, and
 /// what is set on a node in Rust beats every rule. Between sheets, that
