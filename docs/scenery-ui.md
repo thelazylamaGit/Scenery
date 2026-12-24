@@ -1041,9 +1041,33 @@ framework depends on it.
      curve shown.
    Needs 7a, and grows with E: springs, keyframes, leaving and layout
    animations each show here.
-7. **Later:** the accessibility tree as AccessKit gives it; the reactive
+7. **Device emulation** (300–500), as Chrome's device toolbar has it:
+   - the inspected window laid out at a chosen size and scale factor (a
+     phone, a tablet, any size typed in, turned on its side), drawn in
+     the window with room around it;
+   - the mouse sent as a touch: a finger where it is pressed, none when it
+     isn't, so nothing hovers, and drawn as a circle. A modifier held adds
+     a second finger, for pinches;
+   - the answers to media queries set by hand: `prefers-reduced-motion`,
+     and `prefers-color-scheme` once there is one.
+
+   The core takes pointers of any type, sizes and scale factors from the
+   host, so it is a layer between the host's events and `Ui::input`. It
+   shows how touch behaves here, not how fast a phone is or what its
+   system does. Worth little before touch itself is finished: a finger
+   dragged over a container doesn't scroll it yet, and the `hover` and
+   `pointer` media queries aren't read. Those come first, as work on the
+   framework, not the tools.
+8. **Later:** the accessibility tree as AccessKit gives it; the reactive
    graph (signals, memos and what they drive), as zgui shows it;
    memory; inspecting from outside the process over the same messages.
+
+**What each waits for.** None of it waits for the numbered steps, or holds
+them up. 1 and 2 need nothing more, and part of 1 is there already
+(`Ui::motions`, `Ui::frame_cost`). 3 waits for virtualized lists (C) and
+for the winit host to open a second window, or for the panel to be docked
+in the first. 4 to 6 show in 3's panel; 7 needs only a few controls, but
+finished touch.
 
 ### Ownership and borrowing
 
