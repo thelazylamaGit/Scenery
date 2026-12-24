@@ -299,6 +299,19 @@
   outline: 1px solid var(--accent);
 }
 
+/* What each part of a frame took. */
+.part {
+  flex-shrink: 0;
+  width: 88px;
+}
+
+.took {
+  flex-shrink: 0;
+  width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The nodes, in columns. */
 .what {
   flex: 1;

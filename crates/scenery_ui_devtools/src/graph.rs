@@ -15,7 +15,7 @@ use scenery_ui::ui_events::keyboard::{Key, KeyboardEvent, NamedKey};
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{EventCx, PaintCx, Widget};
 
-use crate::frames::{Frame, FramesSection};
+use crate::frames::{Frame, FramesSection, Part};
 
 /// The least the graph's height stands for, so that frames that hardly do
 /// anything look it.
@@ -135,11 +135,11 @@ impl Widget for Graph {
                 let first = place(frame) * shared;
                 let (x0, x1) = (x(first), x(first + shared) - gap);
                 let mut y1 = size.height;
-                for &(pass, took) in &frame.passes {
+                for &(kind, took) in &frame.passes {
                     let part = took.as_secs_f64() / top;
                     let y0 = y1 - part * size.height;
                     let rect = Rect::new(x0, y0, x1.max(x0), y1);
-                    fill(rect, color(pass));
+                    fill(rect, color(kind));
                     y1 = y0;
                 }
             }
@@ -232,15 +232,18 @@ impl Widget for Graph {
     }
 }
 
-/// The colour a pass has in the graph, and beside its name.
-pub(crate) fn color(pass: Pass) -> Color {
+/// The colour a part has in the graph, and beside its name.
+pub(crate) fn color(part: Part) -> Color {
+    let Part::Pass(pass) = part else {
+        return Color::from_rgb8(0xff, 0x8a, 0x65);
+    };
     match pass {
         Pass::Update => Color::from_rgb8(0x9a, 0xa1, 0xad),
-        Pass::Restyle => Color::from_rgb8(0xc5, 0x8a, 0xf9),
-        Pass::Show => Color::from_rgb8(0xf2, 0x8b, 0x82),
+        Pass::Style => Color::from_rgb8(0xc5, 0x8a, 0xf9),
+        Pass::Animate => Color::from_rgb8(0xf2, 0x8b, 0x82),
         Pass::Layout => Color::from_rgb8(0x8a, 0xb4, 0xf8),
-        Pass::Compose => Color::from_rgb8(0x78, 0xd9, 0xec),
-        Pass::Record => Color::from_rgb8(0x81, 0xc9, 0x95),
+        Pass::Position => Color::from_rgb8(0x78, 0xd9, 0xec),
+        Pass::DrawList => Color::from_rgb8(0x81, 0xc9, 0x95),
         _ => Color::from_rgb8(0xfd, 0xd6, 0x63),
     }
 }

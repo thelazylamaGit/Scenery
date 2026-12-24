@@ -295,6 +295,10 @@ impl<A: App> Host<A> {
                 screen.paint(app, areas, list);
                 app.background()
             })?;
+        #[cfg(feature = "devtools")]
+        if presented {
+            self.screen.drew(self.presenter.draw_time());
+        }
         // One that didn't reach the window leaves its changes to the next.
         self.show_all = !presented;
         self.show_cursor();

@@ -274,6 +274,19 @@ impl DevTools {
         self.ui.frame(now);
     }
 
+    /// Takes how long drawing and submitting the last
+    /// [`frame`](Self::frame) took the CPU, for a host that measures it.
+    /// Waiting for the display shouldn't be in it. The panel may then want
+    /// [another frame](Ui::next_frame), to show it.
+    ///
+    /// Once told of one, it shows each frame when it has been told of it,
+    /// or of the next.
+    pub fn drew(&mut self, took: Duration) {
+        if self.is_open() {
+            self.tabs.drew(took);
+        }
+    }
+
     fn point_at(&self, shown: Option<Shown>) {
         self.shared.set(self.shared.highlight, shown);
     }

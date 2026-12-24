@@ -27,6 +27,9 @@ cargo run -p scenery_ui_winit --example messages --features devtools
 - **Rendering** has how long each frame took and which nodes it did again.
   Click a frame or drag over several to look into them, and turn the wheel
   to zoom, or with Shift to pan. Escape goes back to the last frames.
+  The times are the CPU's, without event handlers. *Render (CPU)* is drawing
+  the window: all of it with `vello_cpu`, but only readying and submitting
+  the work with a GPU, whose own time isn't told yet.
   A table tells how many nodes were done again and how often. Point at a
   row to see them, and click it to select one after another. It can also
   flash what changes over the window.

@@ -43,6 +43,11 @@ pub(crate) trait Section {
     ) {
         let _ = (app, report, window, now);
     }
+
+    /// Takes how long drawing what was heard of last took the CPU.
+    fn drew(&self, took: Duration) {
+        let _ = took;
+    }
 }
 
 struct Tab {
@@ -99,6 +104,12 @@ impl Tabs {
         let tab = &self.all[self.open.get_untracked()];
         for section in &tab.sections {
             section.read(app, window, tools);
+        }
+    }
+
+    pub(crate) fn drew(&self, took: Duration) {
+        for section in self.all.iter().flat_map(|t| &t.sections) {
+            section.drew(took);
         }
     }
 }

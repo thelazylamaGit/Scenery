@@ -1355,8 +1355,30 @@ has two to draw and send input to, which is `tools.rs`.
 - ***Flash what changes*** fades out each damaged area. The tracking is the
   `Ui`'s, so it is the same on every backend, but what it means differs:
   `vello_cpu` draws those areas alone (and those an older buffer missed),
-  while `wgpu` and Vello draw the whole window each frame. Painting isn't in
-  the times on any, as the `Ui` doesn't do it.
+  while `wgpu` and Vello draw the whole window each frame.
+- **The parts of a frame** are named for what they do, each with a few words
+  beside it (2026-12-25). `Pass` has the same names:
+
+  | Part | What it is | In [the design](#passes) |
+  | --- | --- | --- |
+  | Update | scrolling, typing, what follows signals | Reactive flush |
+  | Style | which rules apply, and what they come to | Style |
+  | Animate | what nodes on their way to another style show | |
+  | Layout | sizes and places | Layout |
+  | Position | where that is in the window, and what clips it | Compose |
+  | Draw list | what changed nodes draw, written down but not drawn | Paint |
+  | Other | what is under pointers, scrollbars, accessibility, clean-up | Accessibility |
+  | Render (CPU) | drawing it | |
+
+- **Render (CPU)** is the host's to measure (`Presenter::draw_time`, handed to
+  `DevTools::drew`), as the `Ui` doesn't draw. On `vello_cpu` it is all of
+  making the pixels; on `wgpu` and Vello only readying and submitting the
+  work. It is of the whole window, the panel included. Waiting for the
+  display isn't in it. It is known only after the panel's own frame, so a
+  frame is shown one later, whole, rather than growing once shown.
+- **A frame's time isn't all that it costs:** it is what the `Ui` took and
+  Render (CPU). Event handlers, the GPU's own work, presenting and waiting
+  are left out, so it can't be read as frames a second. The graph says so.
 - `NodeReport` gained `recording` and `recorded`, for text to say it too.
 
 Reports are collected while the panel is open, and not once it is closed.
@@ -1365,6 +1387,17 @@ With the panel open on the 50,000 messages, asking for all it shows took
 35–50 µs in a frame that changed nothing it shows, 0.1–0.5 ms while the list
 scrolled and rows came and went, and 1.3 ms when another node was selected
 (a development build, `Instant`: an idea of the size, not a benchmark).
+
+To add to Rendering later:
+
+- **GPU render time:** how long the GPU itself took. It needs timer queries
+  in the `wgpu` and Vello backends, which are answered some frames later, so
+  it is added to a frame already shown, as a part of its own: the GPU works
+  while the CPU goes on, and the two can't be summed.
+- **Event handler time:** handlers run as input arrives, before the frame,
+  so `Ui::input` has to measure them, for the next frame to tell.
+- **Tooltips on the parts,** once there are tooltips (step 8), that say more
+  than the few words beside them.
 
 Not in it: why a node was done again (a state, a class, a variable, its
 parent's size), which would say most and which nothing records yet; the

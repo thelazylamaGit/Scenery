@@ -480,10 +480,41 @@ fn zoomed_in_it_tells_of_what_is_in_view() {
 }
 
 #[test]
+fn a_frame_is_shown_with_what_drawing_it_took() {
+    let (mut bench, id, _) = twenty_frames();
+    bench.tools.drew(Duration::ZERO);
+    bench.settle();
+    bench.app.ui_mut().set_style(id, |s| s.width(px(9.0)));
+    bench.settle();
+    // Not before it is known, or it would change once shown.
+    bench.says("The last 20");
+    bench.tools.drew(Duration::from_millis(42));
+    // The application is idle, so the panel has to ask for the frame.
+    let due = bench.tools.ui().next_frame();
+    assert!(due.is_some_and(|due| due <= bench.app.now()));
+    bench.settle();
+    bench.says("The last 21");
+    bench.says("Render (CPU)");
+    bench.says("2.000 ms");
+    // Drawing the panel alone isn't the application's.
+    bench.tools.drew(Duration::from_millis(42));
+    let due = bench.tools.ui().next_frame();
+    assert!(due.is_none_or(|due| due > bench.app.now()), "{due:?}");
+    bench.settle();
+    bench.says("The last 21");
+    // One that never reached the window is still told of.
+    for width in [8.0, 7.0] {
+        bench.app.ui_mut().set_style(id, |s| s.width(px(width)));
+        bench.settle();
+    }
+    bench.says("The last 22");
+}
+
+#[test]
 fn rows_stay_while_frames_go_by() {
     let (mut bench, id, _) = twenty_frames();
     let rows = |bench: &Bench| {
-        ["div.card", "Restyle", "Layout"].map(|words| {
+        ["div.card", "Style", "Layout"].map(|words| {
             bench.find(words).unwrap_or_else(|| panic!("no {words}"))
         })
     };

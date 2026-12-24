@@ -32,6 +32,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kurbo::Rect;
 use peniko::Color;
@@ -237,6 +238,20 @@ impl Presenter {
             Kind::Gpu(_) => true,
             #[cfg(feature = "vello_cpu")]
             Kind::Cpu(_) => false,
+        }
+    }
+
+    /// How long drawing the last frame that was presented kept the CPU, from
+    /// painting it into the list on. On the CPU that is all of drawing it;
+    /// on the GPU it is readying and submitting it, not what the GPU then
+    /// does. Waiting for the display and presenting aren't in it.
+    #[must_use]
+    pub fn draw_time(&self) -> Duration {
+        match &self.kind {
+            #[cfg(gpu)]
+            Kind::Gpu(presenter) => presenter.draw_time,
+            #[cfg(feature = "vello_cpu")]
+            Kind::Cpu(presenter) => presenter.draw_time,
         }
     }
 

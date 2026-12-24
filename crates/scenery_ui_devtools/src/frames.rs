@@ -33,7 +33,53 @@ const CLOSEST: f64 = 8.0;
 const LISTED: usize = 30;
 
 /// The kinds of work a node is listed for.
-const WORK: [&str; 3] = ["Restyled", "Laid out", "Recorded"];
+const WORK: [&str; 3] = [
+    Pass::Style.name(),
+    Pass::Layout.name(),
+    Pass::DrawList.name(),
+];
+
+/// A part of what a frame takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Part {
+    /// One of the `Ui`'s.
+    Pass(Pass),
+    /// The host's: drawing what the `Ui` had it draw.
+    Render,
+}
+
+impl Part {
+    /// Its place among them, as they run.
+    fn place(self) -> u8 {
+        match self {
+            Self::Pass(pass) => pass as u8,
+            Self::Render => u8::MAX,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Pass(pass) => pass.name(),
+            Self::Render => "Render (CPU)",
+        }
+    }
+
+    /// What is done in it.
+    fn says(self) -> &'static str {
+        match self {
+            Self::Pass(pass) => match pass {
+                Pass::Update => "scrolling, typing, signals",
+                Pass::Style => "which CSS applies",
+                Pass::Animate => "values on their way",
+                Pass::Layout => "sizes and places",
+                Pass::Position => "where that is in the window",
+                Pass::DrawList => "what to draw, not yet drawn",
+                _ => "pointers, scrollbars, clean-up",
+            },
+            Self::Render => "drawing it, or readying the GPU",
+        }
+    }
+}
 
 /// Frames by their numbers, the first and the last.
 type Range = (u64, u64);
@@ -65,9 +111,9 @@ pub(crate) struct Frame {
     /// Which it was since the panel opened.
     pub(crate) number: u64,
     at: Duration,
-    /// How long all of it took, and each pass.
+    /// How long all of it took, and each part.
     pub(crate) took: Duration,
-    pub(crate) passes: Vec<(Pass, Duration)>,
+    pub(crate) passes: Vec<(Part, Duration)>,
     /// The nodes of each of [`WORK`], by what they are: named then, as
     /// they may be gone by the time they are looked at.
     work: [BTreeMap<Rc<str>, Vec<NodeId>>; 3],
@@ -77,7 +123,7 @@ impl Frame {
     fn new(number: u64, report: &FrameReport, app: &Ui) -> Self {
         let mut passes = Vec::new();
         for &(pass, took) in &report.passes {
-            add_pass(&mut passes, pass, took);
+            add_part(&mut passes, Part::Pass(pass), took);
         }
         let ids =
             [&report.restyled, &report.laid_out, &report.recorded];
@@ -105,15 +151,15 @@ impl Frame {
     }
 }
 
-/// Adds to what `pass` took, keeping them in the order they run.
-fn add_pass(
-    all: &mut Vec<(Pass, Duration)>,
-    pass: Pass,
+/// Adds to what `part` took, keeping them in the order they run.
+fn add_part(
+    all: &mut Vec<(Part, Duration)>,
+    part: Part,
     took: Duration,
 ) {
-    match all.binary_search_by_key(&(pass as u8), |p| p.0 as u8) {
+    match all.binary_search_by_key(&part.place(), |p| p.0.place()) {
         Ok(at) => all[at].1 += took,
-        Err(at) => all.insert(at, (pass, took)),
+        Err(at) => all.insert(at, (part, took)),
     }
 }
 
@@ -122,8 +168,8 @@ fn add_pass(
 struct Detail {
     title: String,
     note: String,
-    /// What each pass took in a frame, those that took anything.
-    passes: Vec<(Pass, Duration)>,
+    /// What each part took in a frame, those that took anything.
+    passes: Vec<(Part, Duration)>,
     rows: Vec<Row>,
     /// How many rows there would be besides.
     more: usize,
@@ -145,8 +191,8 @@ impl Detail {
         let (first, last) = (frames.first()?, frames.last()?);
         let count = u32::try_from(frames.len()).unwrap_or(u32::MAX);
         let mut passes = Vec::new();
-        for &(pass, took) in frames.iter().flat_map(|f| &f.passes) {
-            add_pass(&mut passes, pass, took);
+        for &(part, took) in frames.iter().flat_map(|f| &f.passes) {
+            add_part(&mut passes, part, took);
         }
         passes.retain_mut(|(_, took)| {
             *took /= count;
@@ -232,6 +278,10 @@ pub(crate) struct FramesSection {
     frames: RwSignal<VecDeque<Rc<Frame>>>,
     /// How many there were.
     count: RwSignal<u64>,
+    /// One whose drawing is yet to be told of, if the host tells of it: it
+    /// would first be shown without.
+    undrawn: RwSignal<Option<Frame>>,
+    is_told: RwSignal<bool>,
     /// Whether no more are taken in. Looking into some holds them, or
     /// they would move away.
     held: RwSignal<bool>,
@@ -259,6 +309,8 @@ impl FramesSection {
             shared,
             frames: RwSignal::new(VecDeque::new()),
             count: RwSignal::new(0),
+            undrawn: RwSignal::new(None),
+            is_told: RwSignal::new(false),
             held: RwSignal::new(false),
             range: RwSignal::new(None),
             view: RwSignal::new(None),
@@ -269,6 +321,35 @@ impl FramesSection {
             drawn: RwSignal::new(None),
             flash: RwSignal::new(false),
         }
+    }
+
+    fn keep(self, frame: Frame) {
+        self.count.set(frame.number);
+        self.frames.update(|frames| {
+            if frames.len() == KEPT {
+                frames.pop_front();
+            }
+            frames.push_back(Rc::new(frame));
+        });
+    }
+
+    /// Keeps the frame that waits to be drawn, which took `took` if it was.
+    fn keep_undrawn(self, took: Option<Duration>) {
+        if self.undrawn.with_untracked(Option::is_none) {
+            return;
+        }
+        let mut frame = None;
+        self.undrawn.update(|undrawn| frame = undrawn.take());
+        // Held since, they are to stay as they are.
+        let Some(mut frame) = frame.filter(|_| !self.is_held())
+        else {
+            return;
+        };
+        if let Some(took) = took {
+            frame.took += took;
+            add_part(&mut frame.passes, Part::Render, took);
+        }
+        self.keep(frame);
     }
 
     /// The first and last frame kept.
@@ -427,6 +508,7 @@ impl FramesSection {
             ))
             .child(button("Clear").on_click(move |_| {
                 self.frames.set(VecDeque::new());
+                self.undrawn.set(None);
                 self.follow();
             }))
             .child(button("Zoom in").on_click(move |_| zoom_in()))
@@ -452,7 +534,13 @@ impl FramesSection {
             )
             .child(
                 text(move || {
-                    format!("{} at the top", ms(self.top.get()))
+                    // Another frame, which may come between the panel's,
+                    // is for it to show.
+                    self.count.get();
+                    format!(
+                        "{} at the top. CPU time, without event handlers",
+                        ms(self.top.get())
+                    )
                 })
                 .class(css::source),
             )
@@ -472,13 +560,13 @@ impl FramesSection {
         let passes = Memo::new(move |_| {
             self.detail.with(|detail| {
                 let all = detail.iter().flat_map(|d| &d.passes);
-                all.map(|(pass, _)| *pass).collect::<Vec<_>>()
+                all.map(|(part, _)| *part).collect::<Vec<_>>()
             })
         });
-        let took = move |pass: Pass| {
+        let took = move |part: Part| {
             self.detail.with(|detail| {
                 let mut all = detail.iter().flat_map(|d| &d.passes);
-                let found = all.find(|(p, _)| *p == pass);
+                let found = all.find(|(p, _)| *p == part);
                 found.map(|(_, took)| ms(*took)).unwrap_or_default()
             })
         };
@@ -488,20 +576,20 @@ impl FramesSection {
             .child(text(move || note.get()).class(css::source))
             .child(each(
                 move || passes.get(),
-                |&pass| pass as u8,
-                move |pass| {
+                |part| part.place(),
+                move |part| {
                     div()
                         .class(css::fact)
                         .child(
                             div()
                                 .class(css::key)
-                                .background(color(pass)),
+                                .background(color(part)),
                         )
+                        .child(text(part.name()).class(css::part))
                         .child(
-                            text(format!("{pass:?}"))
-                                .class(css::label),
+                            text(move || took(part)).class(css::took),
                         )
-                        .child(text(move || took(pass)))
+                        .child(text(part.says()).class(css::source))
                 },
             ))
             .child(self.nodes())
@@ -730,15 +818,20 @@ impl Section for FramesSection {
         if idle || self.held.get_untracked() {
             return;
         }
+        // The one before, if it never reached the window.
+        self.keep_undrawn(None);
         let number = self.count.get_untracked() + 1;
-        self.count.set(number);
-        let frame = Rc::new(Frame::new(number, report, app));
-        self.frames.update(|frames| {
-            if frames.len() == KEPT {
-                frames.pop_front();
-            }
-            frames.push_back(frame);
-        });
+        let frame = Frame::new(number, report, app);
+        if self.is_told.get_untracked() {
+            self.undrawn.set(Some(frame));
+        } else {
+            self.keep(frame);
+        }
+    }
+
+    fn drew(&self, took: Duration) {
+        self.shared.set(self.is_told, true);
+        self.keep_undrawn(Some(took));
     }
 }
 

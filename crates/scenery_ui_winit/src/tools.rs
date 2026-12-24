@@ -414,6 +414,11 @@ impl Tools {
         self.tools.frame(ui, window, now);
     }
 
+    /// Drawing the last frame took the CPU `took`.
+    pub(crate) fn drew(&mut self, took: Duration) {
+        self.tools.drew(took);
+    }
+
     /// Adds what the last frame changed to `damage`, in physical pixels.
     pub(crate) fn add_damage(&self, damage: &mut Vec<Rect>) {
         if self.moved {

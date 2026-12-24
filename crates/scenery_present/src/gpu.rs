@@ -2,6 +2,7 @@
 //! renderer.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use scenery_render::DisplayList;
 
@@ -35,6 +36,8 @@ pub(crate) struct GpuPresenter {
     pipeline_cache: Option<PipelineCache>,
     /// Whether pipelines were built since the cache was last stored.
     unstored: bool,
+    /// See `Presenter::draw_time`.
+    pub(crate) draw_time: Duration,
     /// Classic Vello, and the scene it replays each frame into.
     #[cfg(feature = "vello")]
     vello: Option<vello::Renderer>,
@@ -113,6 +116,7 @@ impl GpuPresenter {
             target: None,
             pipeline_cache: None,
             unstored: false,
+            draw_time: Duration::ZERO,
             #[cfg(feature = "vello")]
             vello: None,
             #[cfg(feature = "vello")]
@@ -232,6 +236,7 @@ impl GpuPresenter {
         let Some(texture) = surface.next_texture(&gpu.device) else {
             return Ok(false);
         };
+        let started = Instant::now();
         list.clear();
         let background = paint(None, list);
 
@@ -358,6 +363,7 @@ impl GpuPresenter {
                 .create_view(&wgpu::TextureViewDescriptor::default()),
         );
         gpu.queue.submit([encoder.finish()]);
+        self.draw_time = started.elapsed();
         gpu.queue.present(texture);
         // Release what finished frames held. Without a poll, the bind
         // groups and texture views Vello makes each frame are never freed

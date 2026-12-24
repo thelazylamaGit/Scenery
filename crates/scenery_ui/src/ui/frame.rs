@@ -196,7 +196,7 @@ impl Ui {
         if self.is_dirty() {
             #[cfg(feature = "devtools")]
             if REPORT {
-                self.passed(Pass::Settle);
+                self.passed(Pass::Other);
             }
             self.run_passes::<REPORT>(&mut work);
             #[cfg(feature = "reactive")]
@@ -303,22 +303,22 @@ impl Ui {
             &mut work.dirty,
             &mut work.matched,
         );
-        passed!(Restyle);
+        passed!(Style);
         self.show(
             &mut work.dirty,
             &mut work.showing,
             &mut work.matched,
         );
-        passed!(Show);
+        passed!(Animate);
         self.run_layout(work);
         passed!(Layout);
         self.compose(work);
-        passed!(Compose);
+        passed!(Position);
         if self.access_changes.wanted {
             self.list_access(&work.dirty);
         }
         self.record(work);
-        passed!(Record);
+        passed!(DrawList);
     }
 
     /// Marks every node that shows text of its own to be measured and drawn again, as after

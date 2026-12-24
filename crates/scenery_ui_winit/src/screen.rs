@@ -164,6 +164,12 @@ impl Screen {
         self.tools.paint(areas, list);
     }
 
+    /// Tells the developer tools how long drawing the frame took.
+    #[cfg(feature = "devtools")]
+    pub(crate) fn drew(&mut self, took: Duration) {
+        self.tools.drew(took);
+    }
+
     /// When the next frame is due, if anything waits for one: no later
     /// than the last frame for as soon as the display can show it.
     pub(crate) fn next_frame(&self) -> Option<Instant> {

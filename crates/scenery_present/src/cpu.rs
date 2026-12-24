@@ -3,6 +3,7 @@
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use kurbo::Rect;
 use peniko::Color;
@@ -25,6 +26,8 @@ pub(crate) struct CpuPresenter {
     /// the first frame.
     size: (u32, u32),
     drawing: Drawing,
+    /// See `Presenter::draw_time`.
+    pub(crate) draw_time: Duration,
 }
 
 impl CpuPresenter {
@@ -34,6 +37,7 @@ impl CpuPresenter {
             surface: None,
             size: (0, 0),
             drawing: Drawing::default(),
+            draw_time: Duration::ZERO,
         }
     }
 
@@ -89,6 +93,7 @@ impl CpuPresenter {
         }
 
         let mut buffer = surface.next_buffer()?;
+        let started = Instant::now();
         let age = buffer.age();
         let stride = buffer.byte_stride().get() / 4;
         // Rows are 4-aligned whole pixels, so as `u32`s.
@@ -106,6 +111,7 @@ impl CpuPresenter {
             list,
             paint,
         );
+        self.draw_time = started.elapsed();
         // Only what changed needs copying to the window, whatever was
         // drawn into the buffer.
         match changed {

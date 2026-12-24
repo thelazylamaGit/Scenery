@@ -240,7 +240,7 @@ fn frames_are_reported_only_while_asked_for() {
     assert_eq!(did.restyled, [id]);
     let passes: Vec<_> = did.passes.iter().map(|p| p.0).collect();
     assert_eq!(passes.first(), Some(&Pass::Update));
-    assert_eq!(passes.last(), Some(&Pass::Settle));
+    assert_eq!(passes.last(), Some(&Pass::Other));
     assert!(passes.contains(&Pass::Layout));
     let written = did.to_string();
     assert!(written.contains("\n  restyled 1: #"), "{written}");

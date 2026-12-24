@@ -12,27 +12,44 @@ use super::{Ui, WindowId};
 use crate::node::NodeId;
 
 /// A part of a [`Ui::frame`], in the order they run. Those from
-/// [`Restyle`](Self::Restyle) to [`Record`](Self::Record) run again in
-/// the same frame if what settles changes something.
+/// [`Style`](Self::Style) to [`DrawList`](Self::DrawList) run again in the
+/// same frame if the rest changes something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Pass {
     /// Moving what scrolls and types on, reading stylesheets again, and
     /// running what follows signals.
     Update,
-    /// Working out the styles that changed.
-    Restyle,
+    /// Working out the styles that changed: which rules apply, and what
+    /// they come to.
+    Style,
     /// Working out what nodes on their way to another style show.
-    Show,
+    Animate,
     /// Laying out what changed size or content.
     Layout,
     /// Placing in their windows the nodes that moved.
-    Compose,
-    /// Recording what changed nodes draw.
-    Record,
-    /// Finding what is under pointers now, scrollbars, and dropping what
-    /// was removed.
-    Settle,
+    Position,
+    /// Writing down what changed nodes draw. Nothing is drawn yet.
+    DrawList,
+    /// The rest: finding what is under pointers now, scrollbars,
+    /// accessibility, and dropping what was removed.
+    Other,
+}
+
+impl Pass {
+    /// What it is called, in words.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Update => "Update",
+            Self::Style => "Style",
+            Self::Animate => "Animate",
+            Self::Layout => "Layout",
+            Self::Position => "Position",
+            Self::DrawList => "Draw list",
+            Self::Other => "Other",
+        }
+    }
 }
 
 /// What a frame did, from [`Ui::frame_report`]. Each node is listed once
@@ -80,8 +97,8 @@ impl fmt::Display for FrameReport {
         let (took, at) = (ms(self.took()), ms(self.at));
         writeln!(f, "frame at {at:.1} ms took {took:.3} ms")?;
         for (pass, took) in &self.passes {
-            let name = format!("{pass:?}").to_lowercase();
-            writeln!(f, "  {name:<8} {:.3} ms", ms(*took))?;
+            let name = pass.name().to_lowercase();
+            writeln!(f, "  {name:<9} {:.3} ms", ms(*took))?;
         }
         for (name, nodes) in [
             ("restyled", &self.restyled),
@@ -194,7 +211,7 @@ impl Ui {
         let Some(reporter) = &mut self.reporter else {
             return;
         };
-        reporter.passed(Pass::Settle);
+        reporter.passed(Pass::Other);
         for window in &self.windows {
             if !window.damage.is_empty() {
                 let areas = window.damage.rects().to_vec();
