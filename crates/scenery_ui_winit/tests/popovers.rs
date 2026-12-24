@@ -143,3 +143,20 @@ fn what_closes_is_there_until_it_has_faded() {
     app.h.wait(Duration::from_millis(80));
     assert_eq!(app.open(), []);
 }
+
+#[test]
+fn what_closes_keeps_its_layout_as_it_fades() {
+    let mut app = App::new();
+    app.click("Show toast");
+    let places = |app: &App| {
+        ["Exported titles.mp4", "Dismiss"]
+            .map(|label| app.h.rect(app.text(label)))
+    };
+    let shown = places(&app);
+    let dismiss = app.text("Dismiss");
+    app.h.click(dismiss);
+    app.h.frame();
+    app.h.wait(Duration::from_millis(80));
+    assert_eq!(app.open().len(), 1, "still fading");
+    assert_eq!(places(&app), shown);
+}

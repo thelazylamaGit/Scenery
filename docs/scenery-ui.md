@@ -1224,6 +1224,8 @@ Done 2026-12-25 (`ui/top.rs`, `ui/backdrop.rs`, `popup.rs`).
   them without the border, padding and colours. They come before any rule of
   a program's, so an author's `display: flex` on a popover shows it closed
   too, as in browsers. Say it for `:popover-open`.
+  Say only `display` there: what else is, such as `gap`, stops applying
+  as it closes, and so changes before a fade out, as in browsers.
 - **`width`, `height` and `flex-basis` take `min-content`, `max-content`
   and `fit-content`,** which the default styles need. cephal has no such
   limits, so `min-width` and the like don't take them.

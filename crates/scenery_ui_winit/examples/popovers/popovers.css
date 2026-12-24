@@ -109,15 +109,17 @@
 .toast {
   inset: auto 20px 20px auto;
   margin: 0;
+  align-items: center;
+  gap: 16px;
   padding: 10px 10px 10px 16px;
   border-color: var(--accent);
 }
 
-/* Shown only while it is open, whatever its `display` is then. */
+/* Only `display` goes here, or it would show while closed. The rest stops
+   applying as soon as it closes, so what is set here and isn't in the
+   transition would change before the fade out. */
 .toast:popover-open {
   display: flex;
-  align-items: center;
-  gap: 16px;
 }
 
 .hint {
