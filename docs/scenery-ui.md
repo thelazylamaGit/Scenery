@@ -1688,8 +1688,8 @@ custom(Track::new(clock)).w_full()
 Paint records into a `DisplayList` rather than `impl Sink`, so the trait
 stays object-safe; the list is the node's cached recording, kept until
 the widget asks to repaint (`cx.request_paint()` from an event or
-effect). A custom widget reads its style (`cx.style()`) and tokens like
-any node.
+effect). A custom widget is to read its style (`cx.style()`) and tokens like
+any node, which `PaintCx` [doesn't give it yet](#steps).
 
 #### Nodes or a custom widget
 
@@ -1901,6 +1901,13 @@ is measured (below) before the next.
   delivers redraws inside those loops, and build one only if it doesn't.
   A held caption button may still pause drawing, as it does in the
   editor.
+- [ ] Before 12: **styles in custom widgets** (150–300). The `Widget` trait
+  is built: painting, pointer, keys, focus, damage of a part and
+  accessibility items, used by `canvas`, the player's controls and the
+  dev tools' graph. But `PaintCx` gives only a size and the fonts, so
+  the graph has its colours in Rust. The track's have to come from the
+  theme: the node's resolved style and its variables while painting, and
+  its recording made again when one it read changes.
 - [ ] 12. **Editor parity** (2,000–3,000): the list above, behind the
   player's `editor` feature; the editor's timeline logic (viewport,
   ruler spacing, timecode) moved over; its interaction tests ported.
