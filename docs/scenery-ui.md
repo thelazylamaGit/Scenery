@@ -1053,11 +1053,24 @@ window with tree, element, frame, timeline, memory and reactive panels,
 and a probe the framework reports each frame through. Nothing in the
 framework depends on it.
 
+Decided 2026-12-24: built in one go once editor parity (step 12) and
+virtualized lists (C) are done, not piece by piece before. One tool for
+people and for agents: every question is answered by the inspector API, and
+the panel and a text form of the answers are two ways to ask it. Nothing is
+worked out in the panel that text can't show. Until then, agents have the
+harness, `Ui::motions`, `Ui::frame_cost` and frames drawn by `vello_cpu`.
+
+What it costs: without `devtools` none of it is compiled, and callgrind's
+counts are the same as without it. With the feature but nothing asking, a
+frame makes one check and collects nothing (`Ui::frame_cost` collects on
+every frame today, which is to change).
+
 1. **The probe and the messages** (300–500 lines): with `devtools`, each
    frame reports what it did: the passes run and their times, the nodes
    restyled, laid out and recorded again, the damage. The inspector API
    above (query the tree, read a node, subscribe to frame reports) is
-   answered from it. Without the feature, none of it is compiled.
+   answered from it, and written as text: the tree with each node's
+   classes, state, box and motions, one node in full, or a frame.
 2. **Picking and the box overlay** (300–500): hovering the inspected
    window highlights the node under the pointer, with its content,
    padding, border and margin drawn over it, as browsers do; clicking
@@ -1127,8 +1140,7 @@ panel, its frames aren't in the reports, the application's `:root` rules
 don't reach it, and docking or floating it changes only where the host draws
 it. The host then has two to draw in one window and to send input to.
 
-**What each waits for.** None of it waits for the numbered steps, or holds
-them up. 1 and 2 need nothing more, and part of 1 is there already
+**What each waits for,** if one is wanted sooner. 1 and 2 need nothing more, and part of 1 is there already
 (`Ui::motions`, `Ui::frame_cost`). 3 waits for virtualized lists (C), as
 a tree opened out has thousands of rows, and is easier with step 10's
 widgets. 4 to 6 show in 3's panel; 7 needs only a few controls, but
@@ -1645,9 +1657,10 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   many thousands of rows of differing heights to scroll, change and
   filter, with headless tests and callgrind cases on the same rows.
   Trees and tables follow later.
-- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): after C,
-  in the parts [below](#the-first-version-and-its-order). The earlier it
-  comes, the more it helps with the rest. `zgui-devtools` is 4,800 lines.
+- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): after C
+  and editor parity (step 12), in the parts
+  [below](#the-first-version-and-its-order). `zgui-devtools` is 4,800
+  lines.
 - [ ] E. **[Motion](#motion-planned-2026-12-23)** beyond transitions
   (7c to 7i, 4,600–7,400 with layers): transforms, the Rust motion API,
   springs in CSS, keyframes, leaving the tree, layout animations and view
