@@ -278,15 +278,29 @@ impl Reader {
                         })
                         .is_ok()
                     {
-                        if compound.pseudo.is_some() {
-                            return Err(fail(
-                                input,
-                                "a selector can name only one pseudo-element",
-                            ));
-                        }
                         let part = pseudo_element(input)?;
-                        compound.pseudo =
-                            Some((part, PartState::default()));
+                        let states = match compound.pseudo {
+                            None => PartState::default(),
+                            // `::scrollbar:hover::scrollbar-thumb`: a
+                            // part, by the state of the bar it is in.
+                            Some((
+                                PseudoElement::Scrollbar,
+                                states,
+                            )) if part
+                                != PseudoElement::Scrollbar =>
+                            {
+                                states.of_bar()
+                            }
+                            Some(_) => {
+                                return Err(fail(
+                                    input,
+                                    "only a scrollbar's parts can \
+                                     follow a pseudo-element, and only \
+                                     `::scrollbar`",
+                                ));
+                            }
+                        };
+                        compound.pseudo = Some((part, states));
                         continue;
                     }
                     let name = next_name(input)?;
@@ -352,6 +366,7 @@ fn pseudo_element<'i>(
         "scrollbar" => PseudoElement::Scrollbar,
         "scrollbar-thumb" => PseudoElement::ScrollbarThumb,
         "scrollbar-track" => PseudoElement::ScrollbarTrack,
+        "scrollbar-button" => PseudoElement::ScrollbarButton,
         _ => {
             return Err(fail(
                 input,
@@ -404,10 +419,14 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         input: &mut Parser<'i, 't>,
     ) -> Result<(), Failure<'i>> {
         let mut body = Body {
-            thumb: selectors.iter().all(|s| {
+            thick: selectors.iter().all(|s| {
                 matches!(
                     s.subject.pseudo,
-                    Some((PseudoElement::ScrollbarThumb, _))
+                    Some((
+                        PseudoElement::Scrollbar
+                            | PseudoElement::ScrollbarThumb,
+                        _
+                    ))
                 )
             }),
             declarations: Vec::new(),
@@ -554,7 +573,8 @@ fn parse_reduced_motion<'i>(
 
 /// What is between a rule's braces.
 struct Body {
-    thumb: bool,
+    /// Whether all it styles has a `thickness`.
+    thick: bool,
     declarations: Vec<Declaration>,
 }
 
@@ -568,7 +588,7 @@ impl<'i> DeclarationParser<'i> for Body {
         input: &mut Parser<'i, 't>,
         start: &ParserState,
     ) -> Result<(), Failure<'i>> {
-        if self.thumb && name.eq_ignore_ascii_case("thickness") {
+        if self.thick && name.eq_ignore_ascii_case("thickness") {
             // Reuse width's interpolation without accepting percentages
             // or auto. A painted part has no containing layout box.
             let length = signed::<Value<Length>>(&name, input)?;

@@ -14,7 +14,7 @@ use super::transition::set_field;
 use super::transition::{box_needs, recolours_scrollbars, set_text};
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
-use crate::style::{BoxStyle, Display, Position};
+use crate::style::{BoxStyle, Display, Position, Property};
 
 /// Whether a line of text in a node styled `style` ends with an ellipsis
 /// where it doesn't fit. A flex container's text is an item of its own,
@@ -72,8 +72,12 @@ impl Ui {
                     Some(parent) => &self.inherited[parent.slot()],
                     None => &self.initial,
                 };
-                let inherited = self.inherited[slot]
+                let mut inherited = self.inherited[slot]
                     .kept_in(self.uses[slot], parent);
+                // What it sets itself is as it was.
+                if !self.uses[slot].intersects(Uses::PRESENCE) {
+                    self.turn_visibility(id, None, &mut inherited);
+                }
                 if passed.intersects(Uses::TEXT)
                     && (self.shown.has(slot) || {
                         let boxed = self.store.get(self.styles[slot]);
@@ -174,6 +178,12 @@ impl Ui {
         if let Some(field) = self.field(id) {
             field.keep_inside(&mut boxed);
         }
+        let ends_text =
+            boxed.has_ellipsis() || ends_text_in_it(parent_box);
+        if only.is_none_or(|p| p.contains(Property::Visibility)) {
+            self.turn_visibility(id, Some(&boxed), &mut inherited);
+        }
+        let before = &self.inherited[slot];
         let mut passes_on = before.changes(&inherited);
         if passes_on == Uses::NONE {
             // Kept, so what it already shares with the nodes in it
@@ -188,8 +198,6 @@ impl Ui {
         }
 
         let mut needs = Flags::NONE;
-        let ends_text =
-            boxed.has_ellipsis() || ends_text_in_it(parent_box);
         if boxed.transition.is_some() || self.shown.has(slot) {
             self.transition_to(id, Some(&boxed), &inherited.text);
         }
@@ -276,6 +284,9 @@ impl Ui {
         }
         if had.visibility != has.visibility {
             needs |= Flags::PAINT | Flags::ACCESSIBILITY;
+            if !self.bars.is_empty() {
+                self.bars.refresh(id);
+            }
         }
         if had.is_found() != has.is_found() {
             self.find_again();

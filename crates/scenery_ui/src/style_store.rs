@@ -293,11 +293,11 @@ impl StyleStore {
 struct LayoutKey([u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4]);
 
 /// The rest of a style, as bits: its enums packed in one word, then its
-/// `z-index`, 3 colours of 2, 4 radii and 3 numbers; and its shadows and
+/// `z-index`, 3 colours of 2, 4 radii and 4 numbers; and its shadows and
 /// transitions, which few have.
 #[derive(PartialEq)]
 struct PaintKey {
-    words: [u64; 1 + 1 + 3 * 2 + 4 + 3],
+    words: [u64; 1 + 1 + 3 * 2 + 4 + 4],
     shadows: Option<Arc<[BoxShadow]>>,
     transitions: Option<Arc<[BoxTransition]>>,
 }
@@ -387,6 +387,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         overflow_y,
         text_overflow,
         scrollbar_width,
+        scrollbar_idle,
         opacity,
         box_shadow,
         outline_width,
@@ -455,7 +456,9 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     for radius in [top_left, top_right, bottom_right, bottom_left] {
         paint.number(radius);
     }
-    for value in [*opacity, *outline_width, *outline_offset] {
+    for value in
+        [*opacity, *outline_width, *outline_offset, *scrollbar_idle]
+    {
         paint.number(value);
     }
     let paint = PaintKey {

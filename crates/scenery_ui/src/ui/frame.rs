@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use cephal::Layout;
 use kurbo::{Affine, Point, Rect, Size, Vec2};
+use peniko::Color;
 use scenery_render::{DisplayList, Mask, Paint, Sink};
 use scenery_ui_style::Uses;
 
@@ -134,6 +135,7 @@ impl Ui {
         self.cost.clear();
         if !self.motions.is_idle() {
             self.animate();
+            self.find_turned();
         }
         let mut work = self.work.take().unwrap_or_default();
         for window in &mut self.windows {
@@ -146,6 +148,8 @@ impl Ui {
             self.font_revision = self.fonts.revision();
             self.mark_texts();
         }
+
+        self.repeat_bar_press();
 
         #[cfg(feature = "hot-reload")]
         self.reload();
@@ -165,6 +169,12 @@ impl Ui {
             self.update_bars(&mut work.matched);
         }
         if !self.motions.is_idle() {
+            self.sample_parts(self.clock.motion());
+        }
+        if self.hover_turned_bars() {
+            // Once, so a style that hides what is hovered can't keep the
+            // frame from ending.
+            self.update_bars(&mut work.matched);
             self.sample_parts(self.clock.motion());
         }
         self.skips_transitions = false;
@@ -205,6 +215,7 @@ impl Ui {
             .next_motion()
             .into_iter()
             .chain(self.next_bar_change())
+            .chain(self.next_bar_press())
             .min();
         #[cfg(feature = "text-input")]
         let moves = moves.into_iter().chain(self.next_typing()).min();
@@ -953,6 +964,25 @@ impl Ui {
                 to.sink.rect(transform, shape.into(), paint);
             }
         }
+        self.scrollbar_buttons(
+            id,
+            |area, shape, back, arrow, color| {
+                if to.wants(area + to.shift) {
+                    let paint = |color: Color| Paint {
+                        fill: Some(color.into()),
+                        stroke: None,
+                    };
+                    if back.components[3] > 0.0 {
+                        to.sink.rect(
+                            transform,
+                            shape.into(),
+                            paint(back),
+                        );
+                    }
+                    to.sink.outline(transform, &arrow, paint(color));
+                }
+            },
+        );
     }
 
     /// Paints siblings, then their outlines, so that no sibling covers a

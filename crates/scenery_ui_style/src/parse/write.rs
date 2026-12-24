@@ -203,7 +203,7 @@ impl ParsedSheet {
 
 impl ParsedRule {
     /// How many classes and states its selector names.
-    fn specificity(&self) -> u8 {
+    pub(super) fn specificity(&self) -> u8 {
         let around =
             self.selector.around.iter().map(|(_, part)| part);
         let count: usize = around

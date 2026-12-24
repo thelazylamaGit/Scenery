@@ -764,8 +764,16 @@ Step 7a, 2026-12-24, in `ui/transition.rs`, `ui/motion.rs` and
 - **What starts none:** a node that wasn't there in the last frame, as it
   is new or was `display: none`; a duration and delay that come to
   nothing; two values with nothing in between, such as `px` and `%` (there
-  is no `calc()`). `visibility`, `z-index` and the other properties of
-  that kind change at once.
+  is no `calc()`). `z-index` and the other properties of that kind
+  change at once.
+- **`visibility`** is CSS's exception among those: between the ends of a
+  transition it is `visible`, without `allow-discrete`, so what fades out
+  shows and is found until it is gone. The nodes in it inherit that, so
+  the value on the way is kept in `Presence` with the rest of what a node
+  passes on, not in `ShownStyles`. `Ui::find_turned` marks a node to be
+  resolved again in the frame it changes, and `turn_visibility` puts it
+  in place of the target. A node resolved only in part keeps what it has,
+  as that may not be its target.
 - **A change of theme** goes through every colour in one frame, and only
   some have transitions, so for as long as those take the window is in two
   themes, as in a browser. `cx.skip_transitions()` in a handler, or the
@@ -1672,14 +1680,15 @@ bars' colours; hit testing is unchanged.
 
 **Remaining work**
 
-- A press on the track still pages once. Repetition can use frame deadlines.
+- A press on the track still pages once. It could repeat as a held arrow
+  does.
 - Inline bars would need layout to account for their space. The overlay
   stays inside the padding edge. No space is reserved when a bar fades.
 
 #### Painted pseudo-elements
 
-The first consumers are `::scrollbar`, `::scrollbar-thumb` and
-`::scrollbar-track`. See [the CSS example](../crates/scenery_ui/README.md#styling-overlay-scrollbars).
+The first consumers are `::scrollbar`, `::scrollbar-thumb`,
+`::scrollbar-track` and `::scrollbar-button`. See [the CSS example](../crates/scenery_ui/README.md#styling-overlay-scrollbars).
 They are parts of a scroll container. They add no children, layout
 boxes, tab stops, recordings or textures. A pseudo-element selects a
 style target. Its owner determines what draws, where it draws and how
@@ -1695,6 +1704,10 @@ contribute to specificity just like states on the owner. The part name
 is the same for all competing rules. Variables, font-relative lengths
 and `currentcolor` resolve in the owner's inherited context. Parts are
 peers, so a variable shared by several parts goes on the owner.
+A part's `:hover` and `:active` are its own. The bar's are any part's.
+`::scrollbar:hover::scrollbar-button` asks for the bar's from a part: the
+parser turns the states of the first into `BAR_HOVER` and `BAR_ACTIVE`
+on the last, so matching still compares one set of bits.
 
 [The user-agent sheet](../crates/scenery_ui/src/user_agent.css) holds
 framework rules. It is compiled by the same CSS macro as application
@@ -1702,51 +1715,53 @@ sheets. The painter supplies private classes for the overlay and the
 thin preset. The defaults are applied in that order before the sorted
 application rules, so even a plain application rule can override a
 stateful default. CSS property initial values remain in
-`scenery_ui_style`. The grab area and the fallback colours for
-`scrollbar-color: auto` stay with the painter. A new part can supply
+`scenery_ui_style`. The fallback colours for `scrollbar-color: auto`
+stay with the painter. A new part can supply
 its own default classes without adding them to the application tree.
 
 **Motion.** A target in `ui/pseudo.rs` identifies the owner by its
 generational ID, the part by name and the instance by a small index
-(0 across, 1 down). Its transitions share the node transition code for
+(0 across, 1 down, plus 2 for the arrow at the end). Its transitions share the node transition code for
 easing, delays, interruption and reversal. `Moves::Pseudo` exposes the
 part, instance and property to devtools. Thumb thickness uses the width
 interpolator on both axes. The thumb grows inward from
-its outer margin. The grab strip grows only when the thumb and margin
-exceed the preset width. A wider vertical strip also shortens the
+its outer margin. The strip is as wide as the thickness of
+`::scrollbar`, or the thumb and its margin if they are wider. `margin: auto` centres
+the thumb in it, for a strip with a background. A wider vertical strip also shortens the
 horizontal track at their shared corner.
 Position, length and compression past an edge follow the existing
 scroll geometry directly.
 
-Part state settles after layout and pointer reconciliation. A press
-activates the bar and the part pressed. Content movement keeps that
-axis in `:scrolling` through a 100 ms pause between input samples.
-The default reveal takes 100 ms. Hover eases in and scrolling or
-pressing eases out. All three start without a delay. If the destination
-is unchanged, the current transition continues.
+Part state settles after layout and pointer reconciliation. Content
+movement keeps that axis in `:scrolling` until `scrollbar-idle` (800 ms,
+at least 100 ms) after the last of it.
 
-Once the reveal has completed, becoming idle starts an 800 ms wait
-followed by a 250 ms fade. On first overflow a bar with a delayed
-transition to zero starts visible. The last matching transition wins,
-including `all`, just as it does for ordinary nodes.
+Rust reports states and the stylesheet decides what they look like. No
+code reveals or fades a bar, nor picks a transition by which way one runs:
 
-When a pointer leaves during a reveal, waiting at the current opacity
-would leave a translucent bar on screen. Before changing targets,
-`bar_defaults` checks the direction of the live opacity transition and
-its end time on the motion clock. A frame can arrive late, so the last
-painted opacity alone cannot answer this question. On interruption
-the private `.interrupted` rule gives the return trip zero delay.
-The shared transition engine shortens the return duration according
-to the progress already made. An explicit application delay still wins.
+- **Hidden is `visibility: hidden`,** not just clear, so the hit test
+  passes through it as through a hidden node, and hovering its area does
+  nothing. It becomes visible as a reveal starts and hidden as a fade
+  ends, so all through a fade the pointer can catch it.
+- **The wait before a fade is in the state,** not in `transition-delay`.
+  A delay also holds an interrupted reveal, half clear, and a rule for
+  that case took code that watched the direction of the fade. With no
+  delay, each change of state turns the fade from where it is.
+- **What appears under a still pointer is hovered in the same frame.** A
+  bar that turns has the pointers looked at again, once a frame, so a
+  style that hides what is hovered can't keep a frame from ending.
+
+A held arrow repeats by a frame deadline, 400 ms after the press and every
+100 ms from then on, while the pointer is over it.
+
 The reduced-motion query turns off built-in transitions. Applications
 that replace them can supply their own reduced-motion styles.
 
 **How a part moves.** A hit and a transition use the same `Target`.
 Pointer capture keeps the drag offset separately. The owner resolves
 the target style and saves the fields it paints. For each animatable
-field, `Target::transition` starts, continues or cancels its track.
-If the track is waiting, it returns the start value for that field.
-The owner stores that value in the displayed style and preserves
+field, `Target::transition` starts, continues or cancels its track,
+and returns the value at the frame's time if it moves. The owner stores that value in the displayed style and preserves
 the destination separately. Refreshing a different part has no effect
 on the waiting field.
 
@@ -1759,8 +1774,9 @@ drops its tracks. Removing a node invalidates its generational ID.
 
 **Storage and damage.** Only axes with a bar retain an entry in
 `ui/scrollbar/animation.rs`. On 64-bit Windows its target and displayed
-paint values together take 304 bytes, excluding the map key and table
-overhead. A full box style alone would take 504 bytes. The node arena
+paint values together take 456 bytes, excluding the map key and table
+overhead. A bar with arrows has one more allocation for them. A full box
+style alone would take 512 bytes. The node arena
 has no new column. A pointer remembers the bar part it hovers.
 Only moving axes carry activity deadlines. Idle frames need no walk
 of all scroll containers. Style changes, input and changes in overflow
@@ -1877,6 +1893,27 @@ The part pass checks the shared list whenever motions run, even for
 an ordinary opacity transition. This keeps the lifecycle independent
 of the presence of scrollbars and avoids a second list of tracks.
 The long selection profile has no part write during the delay.
+
+**Visibility, arrows and states alone.** The same 38 cases against
+`ad8f080`. Bars now start hidden and take a visibility track beside the
+opacity's, so the hover and fade cases do other work than before.
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Idle editor frame | 1,123 | 1,145 | +22 instructions |
+| Change a variable used throughout the tree | 201,454 | 207,126 | +2.82% |
+| Paint the window | 97,886 | 97,886 | unchanged |
+| Ordinary opacity transition | 2,169 | 2,255 | +86 instructions |
+| Wheel notch and paint over 1,000 rows | 248,822 | 254,997 | +2.48% |
+| Mid-glide frame and paint | 248,698 | 251,967 | +1.31% |
+| Move onto a thumb and frame | 84,902 | 92,787 | +9.29% |
+| Frame during a fade | 2,360 | 3,527 | +1,167 instructions |
+| Caret blink in 1,000 paragraphs | 26,160 | 26,532 | +1.42% |
+| Select in 1,000 paragraphs | 37,498 | 37,667 | +0.45% |
+
+The variable case first rose by 9.30%: every node resolved asks whether
+its visibility turns. That check is now inlined, and the rest is called
+only where it does or something moves.
 
 **Part 3, planned (2026-12-22)**, on the
 [animation foundation](#the-foundation-agreed-2026-12-22), each committed

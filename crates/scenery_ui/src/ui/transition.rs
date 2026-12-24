@@ -14,7 +14,7 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use scenery_ui_style::{Cascade, Uses};
+use scenery_ui_style::{Cascade, Inherited, Uses};
 
 use super::Ui;
 use super::cascade::Matched;
@@ -92,11 +92,15 @@ fn retarget(
     showing: Styles<'_>,
     showed: impl Fn() -> bool,
 ) {
-    // Those it no longer lists stop where they are, and jump.
+    // Those it no longer lists stop where they are, and jump. What a
+    // node passes on turns with that, in `turn_visibility`.
     tracks.retain(|track| {
         let Moves::Property(property) = track.what else {
             return true;
         };
+        if property == Property::Visibility {
+            return true;
+        }
         track.node != node
             || transitions
                 .iter()
@@ -397,6 +401,121 @@ impl Ui {
         self.shown.outdate(slot);
     }
 
+    /// Starts, turns and stops the transition of whether `id` shows, as
+    /// its target is about to be what `inherited` has, and puts there
+    /// what it shows until then. Its box is about to be `boxed`, or what
+    /// it was.
+    ///
+    /// The nodes in it inherit that, so it is kept where they, the
+    /// pointer and the painter look, rather than in [`ShownStyles`]:
+    /// [`find_turned`](Self::find_turned) has it resolved again when it
+    /// changes.
+    #[inline]
+    pub(super) fn turn_visibility(
+        &mut self,
+        id: NodeId,
+        boxed: Option<&BoxStyle>,
+        inherited: &mut Inherited,
+    ) {
+        // Asked of every node resolved, and so of all for a theme.
+        let shown = self.inherited[id.slot()].presence.visibility;
+        if shown != inherited.presence.visibility
+            || !self.motions.is_idle()
+        {
+            self.start_turning(id, boxed, inherited);
+        }
+    }
+
+    #[inline(never)]
+    fn start_turning(
+        &mut self,
+        id: NodeId,
+        boxed: Option<&BoxStyle>,
+        inherited: &mut Inherited,
+    ) {
+        let slot = id.slot();
+        let shown = self.inherited[slot].presence.visibility;
+        let target = inherited.presence.visibility;
+        let what = Moves::Property(Property::Visibility);
+        let at = self.motions.find(id, what);
+        if at.is_none() && shown == target {
+            return;
+        }
+        let now = self.clock.motion();
+        let to = AnimatedValue::Visibility(target);
+        let boxed = boxed
+            .unwrap_or_else(|| self.store.get(self.styles[slot]));
+        let timing = timing_for(
+            boxed.transition.as_deref().unwrap_or_default(),
+            Property::Visibility,
+        );
+        let arrived = at.is_some_and(|at| {
+            let track = &self.motions.running[at];
+            track.is_over(now)
+                && track.blend.as_ref().is_some_and(|b| b.to == to)
+        });
+        let Some(timing) = timing.filter(|_| {
+            !arrived
+                && !self.skips_transitions
+                && boxed.display != Display::None
+        }) else {
+            if let Some(at) = at {
+                self.motions.running.swap_remove(at);
+            }
+            return;
+        };
+        let mut tracks = mem::take(&mut self.motions.running);
+        let at = tween(
+            &mut tracks,
+            (id, what),
+            now,
+            at,
+            timing,
+            Some(to),
+            || {
+                self.showed(id)
+                    .then_some(AnimatedValue::Visibility(shown))
+            },
+        );
+        if let Some(AnimatedValue::Visibility(shows)) =
+            at.and_then(|at| tracks[at].value(now))
+        {
+            inherited.presence.visibility = shows;
+        }
+        self.motions.running = tracks;
+    }
+
+    /// Has the nodes whose transitions change whether they show by the
+    /// frame's time resolved again.
+    pub(super) fn find_turned(&mut self) {
+        let now = self.clock.motion();
+        let mut i = 0;
+        while i < self.motions.running.len() {
+            let track = &self.motions.running[i];
+            let id = track.node;
+            if track.what != Moves::Property(Property::Visibility) {
+                i += 1;
+                continue;
+            }
+            if !self.contains(id) {
+                self.motions.running.swap_remove(i);
+                continue;
+            }
+            let shown = self.inherited[id.slot()].presence.visibility;
+            let turned = track.value(now)
+                != Some(AnimatedValue::Visibility(shown));
+            let gone = self.is_gone(id);
+            if gone || (track.is_over(now) && !turned) {
+                self.motions.running.swap_remove(i);
+            } else {
+                i += 1;
+            }
+            if gone || turned {
+                self.mark(id, Flags::STYLE);
+            }
+        }
+    }
+
     /// Moves what transitions move to the frame's time, and adds what
     /// that needs redone to `dirty`, which holds what the style pass
     /// changed.
@@ -464,7 +583,11 @@ impl Ui {
         let mut i = 0;
         while i < self.motions.running.len() {
             let track = &self.motions.running[i];
-            if matches!(track.what, Moves::Pseudo { .. }) {
+            if matches!(
+                track.what,
+                Moves::Pseudo { .. }
+                    | Moves::Property(Property::Visibility)
+            ) {
                 i += 1;
                 continue;
             }
@@ -511,6 +634,9 @@ impl Ui {
             else {
                 continue;
             };
+            if property == Property::Visibility {
+                continue;
+            }
             let slot = node.slot();
             // What it uses itself of what it passes on.
             let own = match property {

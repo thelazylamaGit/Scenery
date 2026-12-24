@@ -291,6 +291,8 @@ pub enum PseudoElement {
     ScrollbarThumb,
     /// The surface behind the thumb.
     ScrollbarTrack,
+    /// The arrow at either end.
+    ScrollbarButton,
 }
 
 /// States of a pseudo-element, independent of its owner's states.
@@ -301,7 +303,7 @@ pub struct PartState(pub u8);
 impl PartState {
     /// The pointer is over the part.
     pub const HOVER: u8 = 1;
-    /// The thumb is being dragged.
+    /// The part is pressed.
     pub const ACTIVE: u8 = 2;
     /// The content is moving.
     pub const SCROLLING: u8 = 4;
@@ -309,6 +311,24 @@ impl PartState {
     pub const HORIZONTAL: u8 = 8;
     /// The bar runs down the view.
     pub const VERTICAL: u8 = 16;
+    /// The pointer is over any of the bar the part is in.
+    pub const BAR_HOVER: u8 = 32;
+    /// Any of the bar the part is in is pressed.
+    pub const BAR_ACTIVE: u8 = 64;
+
+    /// These states of a bar, as asked by a part in it.
+    #[cfg(feature = "parse")]
+    pub(crate) fn of_bar(self) -> Self {
+        let mut states = self.0
+            & (Self::SCROLLING | Self::HORIZONTAL | Self::VERTICAL);
+        if self.0 & Self::HOVER != 0 {
+            states |= Self::BAR_HOVER;
+        }
+        if self.0 & Self::ACTIVE != 0 {
+            states |= Self::BAR_ACTIVE;
+        }
+        Self(states)
+    }
 
     /// Whether all the selector's conditions hold.
     pub fn matches(self, actual: Self) -> bool {

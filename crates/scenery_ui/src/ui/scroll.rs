@@ -15,7 +15,7 @@ use crate::node::NodeId;
 use crate::paint::snap;
 
 /// How many lines a wheel's notch, or an arrow key, scrolls.
-const LINES_PER_STEP: f64 = 3.0;
+pub(super) const LINES_PER_STEP: f64 = 3.0;
 
 /// A gap between a gesture's scrolls longer than this says nothing of
 /// its speed, and a gesture that long without one is over (zgui's).
@@ -1322,9 +1322,9 @@ pub(super) mod tests {
         h.frame();
         drag(&mut h, 0.0, ScrollPhase::Started);
         drag(&mut h, 60.0, ScrollPhase::Moved);
+        drag(&mut h, 0.0, ScrollPhase::Ended);
         let mut renderer = Renderer::new(SIZE.0, SIZE.1);
         let mut kept = drawn(h.ui(), window, &mut renderer);
-        drag(&mut h, 0.0, ScrollPhase::Ended);
         let mut frames = 0;
         while h.ui().next_frame().is_some() {
             redraw(h.ui(), window, &mut renderer, &mut kept);

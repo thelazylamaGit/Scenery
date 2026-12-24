@@ -4,13 +4,18 @@
 
 use super::cascade::Matched;
 use super::motion::Moves;
-use super::transition::{Blend, timing_for, tween};
+use super::transition::{timing_for, tween};
 use super::{NodeId, Ui};
-use crate::style::{AnimatedValue, BoxStyle, Class, Property};
-use scenery_ui_style::{Cascade, PartState, PseudoElement, State};
+use crate::style::{
+    AnimatedValue, BoxStyle, BoxTransition, Class, Property,
+};
+use scenery_ui_style::{
+    Cascade, Inherited, PartState, PseudoElement, State,
+};
 use std::time::Duration;
 
-/// One painted part on an owner. Instances distinguish peers such as the two axes.
+/// One painted part on an owner. Instances distinguish peers, such as
+/// the two axes' thumbs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Target {
     pub node: NodeId,
@@ -25,7 +30,7 @@ impl Target {
         state: PartState,
         defaults: &[Class],
         matched: &mut Vec<Matched>,
-    ) -> BoxStyle {
+    ) -> (BoxStyle, Inherited) {
         let slot = self.node.slot();
         let inherited = &ui.inherited[slot];
         let owner = ui.state(self.node, inherited.disabled);
@@ -49,7 +54,7 @@ impl Target {
             }
         }
         if matched.is_empty() {
-            return BoxStyle::INITIAL;
+            return (BoxStyle::INITIAL, inherited.clone());
         }
         matched.rotate_left(authors);
         let resolved = Cascade {
@@ -60,7 +65,7 @@ impl Target {
         }
         .resolve(inherited, ui.shown_box(slot));
         ui.uses[slot] |= resolved.uses;
-        resolved.boxed
+        (resolved.boxed, resolved.inherited)
     }
 
     fn movement(self, property: Property) -> Moves {
@@ -71,62 +76,34 @@ impl Target {
         }
     }
 
-    /// Inspect the running transition at this frame's time, before retargeting.
-    pub(super) fn active(
-        self,
-        ui: &Ui,
-        property: Property,
-    ) -> Option<&Blend> {
-        let at =
-            ui.motions.find(self.node, self.movement(property))?;
-        let track = &ui.motions.running[at];
-        if track.is_over(ui.clock.motion()) {
-            return None;
-        }
-        track.blend.as_deref()
-    }
-
-    /// Return the start value to display while a delayed transition waits.
-    /// Only the refreshed property needs this write. Frames during the delay
-    /// can then skip it even when another part changes.
+    /// Starts, turns or stops the transition of `property`, whose value
+    /// was `from` and is now `to`, as `transitions` say. Returns what it
+    /// shows at the frame's time, if it moves.
     pub(super) fn transition(
         self,
         ui: &mut Ui,
-        was: &BoxStyle,
-        to: &BoxStyle,
         property: Property,
+        (from, to): (Option<AnimatedValue>, Option<AnimatedValue>),
+        transitions: &[BoxTransition],
     ) -> Option<AnimatedValue> {
         let what = self.movement(property);
         let at = ui.motions.find(self.node, what);
-        let text = &ui.inherited[self.node.slot()].text;
-        if at.is_none() && !property.differs((was, text), (to, text))
-        {
+        if at.is_none() && from == to {
             return None;
         }
         let tracks = &mut ui.motions.running;
-        let Some(timing) = timing_for(
-            to.transition.as_deref().unwrap_or_default(),
-            property,
-        )
-        .filter(|_| !ui.skips_transitions) else {
+        let Some(timing) = timing_for(transitions, property)
+            .filter(|_| !ui.skips_transitions)
+        else {
             if let Some(at) = at {
                 tracks.swap_remove(at);
             }
             return None;
         };
         let now = ui.clock.motion();
-        let index = tween(
-            tracks,
-            (self.node, what),
-            now,
-            at,
-            timing,
-            property.value(to, text),
-            || property.value(was, text),
-        )?;
-        let track = &tracks[index];
-        track.waits(now)?;
-        Some(track.blend.as_ref()?.from.clone())
+        let what = (self.node, what);
+        let at = tween(tracks, what, now, at, timing, to, || from)?;
+        tracks[at].value(now)
     }
 }
 
@@ -194,7 +171,8 @@ impl Ui {
         match target.part {
             PseudoElement::Scrollbar
             | PseudoElement::ScrollbarThumb
-            | PseudoElement::ScrollbarTrack => {
+            | PseudoElement::ScrollbarTrack
+            | PseudoElement::ScrollbarButton => {
                 self.write_bar(target, property, value);
             }
         }

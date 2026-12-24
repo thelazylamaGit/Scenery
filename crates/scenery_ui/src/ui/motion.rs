@@ -72,7 +72,9 @@ pub enum Moves {
     Pseudo {
         /// Which part of the node.
         part: scenery_ui_style::PseudoElement,
-        /// Which instance of the part (0 across, 1 down for scrollbars).
+        /// Which instance of the part. For scrollbars, 0 is of the one
+        /// across and 1 of the one down; the button at a bar's end adds
+        /// 2.
         instance: u8,
         /// The property in the part's style.
         property: Property,
@@ -344,6 +346,15 @@ impl Track {
         self.segment.at(self.time(now)).0
     }
 
+    /// The value a transition is at, at `now`; `None` for the others.
+    pub(super) fn value(
+        &self,
+        now: Duration,
+    ) -> Option<AnimatedValue> {
+        let blend = self.blend.as_ref()?;
+        Some(blend.at(self.progress(now)))
+    }
+
     /// Whether it has ended at `now`.
     pub(super) fn is_over(&self, now: Duration) -> bool {
         self.time(now) >= self.segment.seconds()
@@ -464,7 +475,8 @@ impl Motions {
         })
     }
 
-    /// The value each transition of `node` is at in this frame.
+    /// The value each transition of `node`'s own style is at in this
+    /// frame: all but visibility, which it passes on.
     pub(super) fn moving(
         &self,
         node: NodeId,
@@ -474,7 +486,7 @@ impl Motions {
                 return None;
             };
             let blend = track.blend.as_ref()?;
-            (track.node == node)
+            (track.node == node && property != Property::Visibility)
                 .then(|| (property, blend.now.clone()))
         })
     }

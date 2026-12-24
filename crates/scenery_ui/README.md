@@ -99,68 +99,84 @@ Step 7a, transitions:
 
 ### Styling overlay scrollbars
 
-A scrollable box shows a bar when there is content to scroll. It fades
-after a pause, reappears when the content moves or the pointer enters
-its strip, and widens when the pointer hovers over or drags the thumb.
-The [built-in stylesheet](src/user_agent.css) sets the timings, thickness,
-outer gap and corners. It turns off these transitions for reduced motion.
+A scrollable box's bars are hidden until its content moves. They fade
+800 ms after it stops. While a bar shows, hovering or dragging it keeps
+it there, and brings it back if it was fading. Hidden, it lets the
+pointer through to the content. The thumb widens under the pointer.
+All of that is in the [built-in stylesheet](src/user_agent.css), which
+the application's rules go over.
 
-Hover, scrolling and pressing start revealing the bar immediately.
-By default a full reveal takes 100 ms. On becoming idle the bar waits
-800 ms and fades over 250 ms. Leaving during a reveal reverses it
-immediately. Set `transition` on `::scrollbar` to override the fade,
-including its delay on reversal. Set it on `::scrollbar:hover` to
-customize the reveal. The last matching transition wins.
+For a small change, set these on the container:
 
-For a small change, set `scrollbar-width: thin` or
-`scrollbar-color: #888 transparent` on the container. For more control,
-style its parts. This example keeps the bar visible and animates the
-thumb without changing what the pointer can grab.
+- `scrollbar-width: thin` for the smaller preset, or `none` for no bars.
+  It picks defaults, so any size a style gives a part wins over it.
+- `scrollbar-color: #888 transparent` for the thumb and the track.
+- `scrollbar-idle: 2s` for how long after the content stops its bars still
+  match `:scrolling`. It is at least 100 ms.
+
+For more, style the parts:
+
+| Part | What it is | Takes, besides `opacity` and `transition` |
+| --- | --- | --- |
+| `::scrollbar` | the whole strip | `background`, `border-radius`, `thickness`, `visibility` |
+| `::scrollbar-track` | what the thumb moves over | `background`, `border-radius` |
+| `::scrollbar-thumb` | what is dragged | `background`, `border-radius`, `thickness`, `margin` |
+| `::scrollbar-button` | the arrows at the ends | `background`, `border-radius`, `color`, `display` |
+
+A part takes `:hover` and `:active` of its own, and `:scrolling`,
+`:horizontal` and `:vertical` of its bar. The states of `::scrollbar`
+are those of any part. To style a part by the state of the whole bar, put
+that first: `::scrollbar:hover::scrollbar-button`.
+
+This shows the thumb on scrolling. Hovering the bar then fades in a
+background and arrows:
 
 ```css
-.list {
-    overflow-y: auto;
-    --handle: #8090aa;
-}
+.panel::scrollbar { thickness: 14px; }
+.panel::scrollbar:hover { background: #80808030; }
+.panel::scrollbar-thumb { margin: auto; }
 
-.list::scrollbar { opacity: 1; }
-
-.list::scrollbar-thumb {
-    background: var(--handle);
-    thickness: 5px;
-    transition: thickness 150ms ease-out, background 120ms ease;
-}
-
-.list::scrollbar-thumb:hover {
-    thickness: 8px;
-    background: #a8b8cc;
-}
-
-.list::scrollbar-thumb:active { background: #52bfac; }
-.list::scrollbar-track:vertical { background: #80808018; }
-
-@media (prefers-reduced-motion: reduce) {
-    .list::scrollbar-thumb { transition: none; }
-}
+.panel::scrollbar-button { display: block; opacity: 0; }
+.panel::scrollbar:hover::scrollbar-button { opacity: 1; }
 ```
 
-The three pseudo-elements are Scenery extensions. All accept `opacity`
-and transitions. The track and thumb also paint `background` and
-`border-radius`. The thumb's `thickness` is a length across either axis,
-growing inward from the right or bottom edge. Set the gap with
-`margin-right` for a vertical thumb and `margin-bottom` for a horizontal
-one, or use `margin: 4px` for both. Only nonnegative lengths on these
-edges apply. The default gap is 3 px for `auto` and 2 px for `thin`.
-The grab strip starts at 12 px or 8 px respectively and expands to fit
-a wider thumb and its gap. `none` hides both bars. A part's background
-overrides the inherited scrollbar colour.
-Changing a part's opacity leaves the container content alone.
+For a bar that is always there, with its background and arrows:
 
-Use `:horizontal`, `:vertical`, `:hover`, `:active` or `:scrolling` after
-the part name. For example, `.list:hover::scrollbar` follows the whole
-list, while `.list::scrollbar:hover` follows just the strip. The bar
-and the pressed part match `:active` until release. Scrolling includes
-momentum and the spring back from an edge. See the
+```css
+.panel::scrollbar {
+    opacity: 1;
+    visibility: visible;
+    background: #80808030;
+}
+.panel::scrollbar-thumb { margin: auto; }
+.panel::scrollbar-button { display: block; }
+```
+
+For one that hovering its area reveals too, leave it `visible` while it
+is clear, so the pointer finds it:
+
+```css
+.panel::scrollbar { visibility: visible; }
+```
+
+An application's rule goes over every built-in one, whatever their
+states. So one that sets `opacity` on `::scrollbar` also sets it for
+`:scrolling` and `:hover`.
+
+- **`thickness`** is a length across either axis. The thumb grows inward
+  from its margin at the right or bottom edge, and widens the strip if it
+  is wider. `margin: auto` centres it instead, whatever its size.
+- **The arrows** are as long as the strip is wide, and always have their
+  room, so the thumb doesn't move as they fade in. A bar too short for
+  both and a thumb has none. A press scrolls as an arrow key does, and
+  again while held.
+- **`opacity`** on `::scrollbar` is over that of its parts. None of it
+  changes the content.
+- **Fades** reverse from where they are. `visibility` stays `visible`
+  until its transition ends, so give it the fade's duration.
+
+Scrolling includes momentum and the spring back from an edge. The
+built-in transitions are off for reduced motion. See the
 [design notes](../../docs/scenery-ui.md#painted-pseudo-elements) for
 timing, storage and rendering.
 

@@ -1,25 +1,25 @@
 /* Framework defaults, before application rules. The internal classes
-   select the overlay and its scrollbar-width preset. */
+   select the overlay and its scrollbar-width preset. Later rules win
+   here, whatever their selectors. */
+
+/* Hidden, a bar lets the pointer through to what is under it, so only
+   scrolling reveals it. Its visibility lasts as long as its fade, so
+   until that ends the pointer can catch it and bring it back. */
 .overlay::scrollbar {
+    thickness: 12px;
     opacity: 0;
-    transition: opacity 250ms ease 800ms;
+    visibility: hidden;
+    transition: opacity 250ms ease, visibility 250ms,
+        background 150ms ease;
 }
 
-/* If a reveal reverses, fade back from the current opacity immediately. */
-.interrupted::scrollbar {
-    transition-delay: 0ms;
-}
-
-/* A brief crossing starts gently. Presses and scrolling start faster. */
-.overlay::scrollbar:hover {
+.overlay::scrollbar:scrolling,
+.overlay::scrollbar:hover,
+.overlay::scrollbar:active {
     opacity: 1;
-    transition: opacity 100ms ease-in;
-}
-
-.overlay::scrollbar:active,
-.overlay::scrollbar:scrolling {
-    opacity: 1;
-    transition: opacity 100ms ease-out;
+    visibility: visible;
+    transition: opacity 100ms ease-out, visibility 100ms,
+        background 150ms ease;
 }
 
 .overlay::scrollbar-thumb {
@@ -31,6 +31,25 @@
 
 .overlay::scrollbar-thumb:hover,
 .overlay::scrollbar-thumb:active {
+    thickness: 8px;
+}
+
+/* `display: block` adds the arrows. */
+.overlay::scrollbar-button {
+    display: none;
+    color: #808080;
+    transition: opacity 150ms ease, background 150ms ease;
+}
+
+.overlay::scrollbar-button:hover {
+    background: #80808040;
+}
+
+.overlay::scrollbar-button:active {
+    background: #80808070;
+}
+
+.thin::scrollbar {
     thickness: 8px;
 }
 
@@ -46,7 +65,8 @@
 
 @media (prefers-reduced-motion: reduce) {
     .overlay::scrollbar,
-    .overlay::scrollbar-thumb {
+    .overlay::scrollbar-thumb,
+    .overlay::scrollbar-button {
         transition: none;
     }
 }

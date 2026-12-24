@@ -3,18 +3,18 @@
 //! `emit/scrollbar.rs`) but taking no room.
 //!
 //! What can be grabbed is wider than what is drawn: the thumb is a slim
-//! capsule anchored at the outer edge, and the track is clear unless
-//! styled. Neither is recorded: they are drawn over what is in the
+//! capsule anchored at the outer edge, and what is behind it is clear
+//! unless styled. A style can also give it an arrow at each end. None is recorded: all are drawn over what is in the
 //! container as it is painted, so scrolling records nothing again.
 
 mod animation;
 pub(super) use animation::Bars;
 
-use kurbo::{Point, Rect, RoundedRect, Vec2};
+use kurbo::{PathEl, Point, Rect, RoundedRect, Vec2};
 use peniko::Color;
 
 use super::Ui;
-use super::scroll::Step;
+use super::scroll::{LINES_PER_STEP, Step};
 use crate::node::NodeId;
 use crate::style::ScrollbarWidth;
 
@@ -22,8 +22,14 @@ use crate::style::ScrollbarWidth;
 /// zgui's.
 const MIN_THUMB: f64 = 20.0;
 
-/// The wider of the two built-in grab strips.
+/// The wider of the two built-in strips, for a bar not styled yet.
 const WIDEST: f64 = 12.0;
+
+/// How far from each corner an arrow starts to round, of half its width.
+const ARROW_ROUNDING: f64 = 0.4;
+
+/// The outline of an arrow: two for each corner, then its end.
+type Arrow = [PathEl; 7];
 
 /// An axis a bar scrolls along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -38,6 +44,8 @@ pub(super) struct Bar {
     pub(super) axis: Axis,
     /// The strip it is in, in the container's space; it catches presses.
     track: Rect,
+    /// How much of each end of that an arrow takes; zero for none.
+    arrows: f64,
     /// Where the thumb can be grabbed: the track's breadth.
     thumb: Rect,
     /// How far the thumb's start travels, end to end.
@@ -53,13 +61,39 @@ pub(super) enum Part {
     Thumb(f64),
     /// The track before the thumb, or after it.
     Track { after: bool },
+    /// The arrow at the start, or at the end.
+    Button { after: bool },
 }
 
-/// The hit strip and inherited colours shared by both axes.
+impl Part {
+    /// What of `node`'s bar along `axis` it is, to be styled.
+    pub(super) fn target(
+        self,
+        node: NodeId,
+        axis: Axis,
+    ) -> super::pseudo::Target {
+        use scenery_ui_style::PseudoElement;
+        // The track is one on both sides of the thumb.
+        let (part, end) = match self {
+            Self::Thumb(_) => (PseudoElement::ScrollbarThumb, false),
+            Self::Track { .. } => {
+                (PseudoElement::ScrollbarTrack, false)
+            }
+            Self::Button { after } => {
+                (PseudoElement::ScrollbarButton, after)
+            }
+        };
+        super::pseudo::Target {
+            node,
+            part,
+            instance: axis as u8 | u8::from(end) << 1,
+        }
+    }
+}
+
+/// The inherited colours shared by both axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
-    /// How wide the strip that can be grabbed is.
-    grab: f64,
     thumb: Color,
     track: Color,
 }
@@ -72,13 +106,10 @@ impl Look {
         thumb: Option<Color>,
         track: Option<Color>,
     ) -> Option<Self> {
-        let grab = match width {
-            ScrollbarWidth::Auto => WIDEST,
-            ScrollbarWidth::Thin => 8.0,
-            ScrollbarWidth::None => return None,
-        };
+        if width == ScrollbarWidth::None {
+            return None;
+        }
         Some(Self {
-            grab,
             // Grey, half seen, shows on a light background and a dark.
             thumb: thumb
                 .unwrap_or(Color::from_rgba8(128, 128, 128, 150)),
@@ -88,24 +119,6 @@ impl Look {
 }
 
 impl Bar {
-    /// Only the painted part matters for hover. A drag also needs the
-    /// position within the thumb, retained separately by input capture.
-    pub(super) fn target(
-        &self,
-        node: NodeId,
-        hit: Part,
-    ) -> super::pseudo::Target {
-        use scenery_ui_style::PseudoElement;
-        super::pseudo::Target {
-            node,
-            instance: self.axis as u8,
-            part: match hit {
-                Part::Thumb(_) => PseudoElement::ScrollbarThumb,
-                Part::Track { .. } => PseudoElement::ScrollbarTrack,
-            },
-        }
-    }
-
     /// The part of the bar at `point`, in the container's space.
     pub(super) fn part(&self, point: Point) -> Option<Part> {
         if !self.track.contains(point) {
@@ -113,7 +126,12 @@ impl Bar {
         }
         let along = self.along(point);
         let (start, end) = self.thumb_span();
-        Some(if along < start {
+        let (first, last) = self.span();
+        Some(if along < first + self.arrows {
+            Part::Button { after: false }
+        } else if along >= last - self.arrows && self.arrows > 0.0 {
+            Part::Button { after: true }
+        } else if along < start {
             Part::Track { after: false }
         } else if along >= end {
             Part::Track { after: true }
@@ -130,6 +148,60 @@ impl Bar {
         }
     }
 
+    /// Where the strip starts and ends along the axis.
+    fn span(&self) -> (f64, f64) {
+        match self.axis {
+            Axis::Across => (self.track.x0, self.track.x1),
+            Axis::Down => (self.track.y0, self.track.y1),
+        }
+    }
+
+    /// Where the arrow at the start is, or at the end.
+    fn button(&self, after: bool) -> Rect {
+        let mut rect = self.track;
+        match (self.axis, after) {
+            (Axis::Across, false) => rect.x1 = rect.x0 + self.arrows,
+            (Axis::Across, true) => rect.x0 = rect.x1 - self.arrows,
+            (Axis::Down, false) => rect.y1 = rect.y0 + self.arrows,
+            (Axis::Down, true) => rect.y0 = rect.y1 - self.arrows,
+        }
+        rect
+    }
+
+    /// The arrow drawn there: a triangle that points out of the bar, its
+    /// corners rounded in its own outline, as a round stroke over it
+    /// would show through where it is clear.
+    fn arrow(&self, after: bool) -> Arrow {
+        let center = self.button(after).center();
+        let half = self.arrows * 0.28;
+        let out = if after { half } else { -half };
+        let (out, side) = match self.axis {
+            Axis::Across => {
+                (Vec2::new(out, 0.0), Vec2::new(0.0, half))
+            }
+            Axis::Down => (Vec2::new(0.0, out), Vec2::new(half, 0.0)),
+        };
+        // Half as deep as it is wide, about the middle.
+        let base = center - out * 0.5;
+        let corners = [base - side, center + out * 0.5, base + side];
+        let mut path = [PathEl::ClosePath; 7];
+        for (at, &corner) in corners.iter().enumerate() {
+            let toward = |other: Point| {
+                let way = other - corner;
+                corner + way * (half * ARROW_ROUNDING / way.hypot())
+            };
+            let from = toward(corners[(at + 2) % 3]);
+            let to = toward(corners[(at + 1) % 3]);
+            path[2 * at] = if at == 0 {
+                PathEl::MoveTo(from)
+            } else {
+                PathEl::LineTo(from)
+            };
+            path[2 * at + 1] = PathEl::QuadTo(corner, to);
+        }
+        path
+    }
+
     /// How far along the axis `point` is.
     fn along(&self, point: Point) -> f64 {
         match self.axis {
@@ -141,10 +213,7 @@ impl Bar {
     /// How far the container scrolls with the thumb's start at `start`
     /// along the axis.
     pub(super) fn offset_at(&self, start: f64) -> f64 {
-        let from = match self.axis {
-            Axis::Across => self.track.x0,
-            Axis::Down => self.track.y0,
-        };
+        let from = self.span().0 + self.arrows;
         if self.travel <= 0.0 {
             return 0.0;
         }
@@ -156,19 +225,25 @@ impl Bar {
         self.along(point) - grab
     }
 
-    /// Keep the outside edge fixed while the thumb grows into the view.
+    /// The outside edge stays where the margin puts it while the thumb
+    /// grows into the view, unless that is `auto`, which centres it.
     fn drawn_thumb(
         &self,
         style: &animation::Appearance,
     ) -> RoundedRect {
         let mut rect = self.thumb;
+        let wide = match self.axis {
+            Axis::Across => rect.height(),
+            Axis::Down => rect.width(),
+        };
+        let gap = style.gap.unwrap_or((wide - style.thickness) / 2.0);
         match self.axis {
             Axis::Across => {
-                rect.y1 -= style.gap;
+                rect.y1 -= gap;
                 rect.y0 = rect.y1 - style.thickness;
             }
             Axis::Down => {
-                rect.x1 -= style.gap;
+                rect.x1 -= gap;
                 rect.x0 = rect.x1 - style.thickness;
             }
         }
@@ -189,21 +264,19 @@ impl Ui {
         if axes == (false, false) {
             return [None, None];
         }
-        let Some(look) = self.look(id) else {
+        if self.look(id).is_none() {
             return [None, None];
-        };
+        }
         let range = self.scroll_range(id);
         let across = axes.0 && range.x > 0.0;
         let down = axes.1 && range.y > 0.0;
         let port = self.scrollport(id);
         let offset = self.scroll_offset(id).unwrap_or_default();
         let stretch = self.drawn_stretch(id);
-        // Keep the usual grab area even for a slim thumb. A wider
-        // custom thumb must also be grabbable across its full width.
+        // The whole strip even for a slim thumb. A thumb that is wider
+        // must also be grabbable across its full width.
         let breadth = |axis| {
-            self.bars
-                .shown(id, axis)
-                .map_or(look.grab, |s| look.grab.max(s.reach()))
+            self.bars.shown(id, axis).map_or(WIDEST, |s| s.reach())
         };
         let right = if down {
             breadth(Axis::Down).min(port.width().max(0.0))
@@ -216,19 +289,29 @@ impl Ui {
                    range: f64,
                    at: f64,
                    past: f64| {
-            let length = match axis {
-                Axis::Across => track.width(),
-                Axis::Down => track.height(),
+            let (whole, wide) = match axis {
+                Axis::Across => (track.width(), track.height()),
+                Axis::Down => (track.height(), track.width()),
             };
+            // Square, where they leave the thumb room.
+            let arrows = if self.bars.buttons(id, axis).is_some()
+                && whole >= 2.0 * wide + MIN_THUMB
+            {
+                wide
+            } else {
+                0.0
+            };
+            let length = whole - 2.0 * arrows;
             let thumb = (length * shown / (shown + range))
                 .clamp(MIN_THUMB.min(length), length);
             // Pulled past an end, it is squeezed against that end by
             // the share of the view with no content in it, as
             // macOS's are, down to about as long as it is wide.
             let left = 1.0 - past.abs() / shown.max(1.0);
-            let thumb = (thumb * left).max(look.grab.min(thumb));
+            let thumb = (thumb * left).max(wide.min(thumb));
             let travel = length - thumb;
-            let start = travel * (at / range).clamp(0.0, 1.0);
+            let start =
+                arrows + travel * (at / range).clamp(0.0, 1.0);
             let thumb = match axis {
                 Axis::Across => Rect::new(
                     track.x0 + start,
@@ -246,6 +329,7 @@ impl Ui {
             Bar {
                 axis,
                 track,
+                arrows,
                 thumb,
                 travel,
                 range,
@@ -299,13 +383,13 @@ impl Ui {
     }
 
     /// What `id`'s bars draw over what is in it, in its space: for each,
-    /// the area it may reach, the shape and its colour. Tracks come
-    /// before thumbs, which go over them.
+    /// the area it may reach, the shape and its colour. What is behind
+    /// both bars comes first, then their tracks, then their thumbs.
     pub(super) fn scrollbar_shapes(
         &self,
         id: NodeId,
-    ) -> [Option<(Rect, RoundedRect, Color)>; 4] {
-        let mut shapes = [None; 4];
+    ) -> [Option<(Rect, RoundedRect, Color)>; 6] {
+        let mut shapes = [None; 6];
         let bars = self.scrollbars(id);
         if bars == [None, None] {
             return shapes;
@@ -317,27 +401,74 @@ impl Ui {
             let Some(bar) = bar else {
                 continue;
             };
-            let Some(style) = self.bars.shown(id, bar.axis) else {
+            let Some(style) =
+                self.bars.shown(id, bar.axis).filter(|s| s.visible)
+            else {
                 continue;
             };
-            let track = style.track.color(look.track, style.opacity);
-            if track.components[3] > 0.0 {
-                shapes[at] = Some((
-                    bar.track,
-                    RoundedRect::from_rect(
-                        bar.track,
-                        style.track.radius,
-                    ),
-                    track,
-                ));
+            let strip = |paint: &animation::Paint, color| {
+                let shape =
+                    RoundedRect::from_rect(bar.track, paint.radius);
+                (bar.track, shape, color)
+            };
+            let back = style.bar.color(Color::TRANSPARENT, 1.0);
+            if back.components[3] > 0.0 {
+                shapes[at] = Some(strip(&style.bar, back));
             }
-            let thumb = style.thumb.color(look.thumb, style.opacity);
+            let track =
+                style.track.color(look.track, style.bar.opacity);
+            if track.components[3] > 0.0 {
+                shapes[2 + at] = Some(strip(&style.track, track));
+            }
+            let thumb =
+                style.thumb.color(look.thumb, style.bar.opacity);
             if thumb.components[3] > 0.0 {
-                shapes[2 + at] =
+                shapes[4 + at] =
                     Some((bar.track, bar.drawn_thumb(style), thumb));
             }
         }
         shapes
+    }
+
+    /// Hands `draw` each arrow of `id`'s bars, in its space: the area it
+    /// may reach, the shape behind it and that's colour, then its outline
+    /// and its own.
+    pub(super) fn scrollbar_buttons(
+        &self,
+        id: NodeId,
+        mut draw: impl FnMut(Rect, RoundedRect, Color, Arrow, Color),
+    ) {
+        let axes = [Axis::Across, Axis::Down];
+        if axes.iter().all(|&a| self.bars.buttons(id, a).is_none()) {
+            return;
+        }
+        for bar in self.scrollbars(id).into_iter().flatten() {
+            if bar.arrows == 0.0 {
+                continue;
+            }
+            let (Some(style), Some(buttons)) = (
+                self.bars.shown(id, bar.axis).filter(|s| s.visible),
+                self.bars.buttons(id, bar.axis),
+            ) else {
+                continue;
+            };
+            for (button, after) in buttons.iter().zip([false, true]) {
+                let shows = style.bar.opacity;
+                if shows * button.paint.opacity <= 0.0 {
+                    continue;
+                }
+                let area = bar.button(after);
+                draw(
+                    area,
+                    RoundedRect::from_rect(area, button.paint.radius),
+                    button.paint.color(Color::TRANSPARENT, shows),
+                    bar.arrow(after),
+                    button.color.multiply_alpha(
+                        (shows * button.paint.opacity) as f32,
+                    ),
+                );
+            }
+        }
     }
 
     /// Damages where `id`'s bars are or may have been: the strips at
@@ -439,12 +570,11 @@ impl Ui {
             let port = self.scrollport(id);
             // Most moves are over content. Only build the thumb geometry
             // when the pointer is close enough to reach a grab strip.
+            // What is hidden is passed through, as a hidden node is.
             let near = |axis, distance: f64| {
-                distance <= WIDEST
-                    || self
-                        .bars
-                        .shown(id, axis)
-                        .is_some_and(|s| distance <= s.reach())
+                self.bars.shown(id, axis).is_some_and(|s| {
+                    s.visible && distance <= s.reach()
+                })
             };
             if !port.contains(inside)
                 || !(style.overflow_y.user_scrolls()
@@ -455,7 +585,10 @@ impl Ui {
                 continue;
             }
             for bar in self.scrollbars(id).into_iter().flatten() {
-                if let Some(part) = bar.part(inside) {
+                let shows = self.bars.shown(id, bar.axis);
+                if shows.is_some_and(|s| s.visible)
+                    && let Some(part) = bar.part(inside)
+                {
                     return Some((id, bar, part));
                 }
             }
@@ -463,27 +596,30 @@ impl Ui {
         None
     }
 
-    /// A press on `part` of `bar`, of `id`: a page toward the press on
-    /// the track. Returns how far along the thumb it was grabbed, if it
-    /// was.
+    /// A press on `part` of `id`'s bar along `axis`: a page toward the
+    /// press on the track, and an arrow key's step on an arrow. The thumb waits to be
+    /// dragged.
     pub(super) fn press_bar(
         &mut self,
         id: NodeId,
-        bar: &Bar,
+        axis: Axis,
         part: Part,
-    ) -> Option<f64> {
-        match part {
-            Part::Thumb(grab) => Some(grab),
-            Part::Track { after } => {
-                let pages = if after { 1.0 } else { -1.0 };
-                let pages = match bar.axis {
-                    Axis::Across => Vec2::new(pages, 0.0),
-                    Axis::Down => Vec2::new(0.0, pages),
-                };
-                self.scroll_alone(id, Step::Pages(pages));
-                None
+    ) {
+        let along = |after: bool| {
+            let by = if after { 1.0 } else { -1.0 };
+            match axis {
+                Axis::Across => Vec2::new(by, 0.0),
+                Axis::Down => Vec2::new(0.0, by),
             }
-        }
+        };
+        let step = match part {
+            Part::Thumb(_) => return,
+            Part::Track { after } => Step::Pages(along(after)),
+            Part::Button { after } => {
+                Step::Lines(along(after) * LINES_PER_STEP)
+            }
+        };
+        self.scroll_alone(id, step);
     }
 }
 
@@ -519,7 +655,8 @@ mod tests {
             r#"
             .large::scrollbar-thumb { thickness: 16px; margin-right: 5px; }
             .custom { --ink: #ff0000; }
-            .custom::scrollbar { opacity: 1; transition: none; }
+            .shown::scrollbar { opacity: 1; visibility: visible; }
+            .custom::scrollbar { opacity: 1; visibility: visible; transition: none; }
             .custom::scrollbar-thumb {
                 thickness: 3px;
                 background: var(--ink);
@@ -539,7 +676,7 @@ mod tests {
     fn variables_follow_the_owner_and_hover_ends_on_leave() {
         mod vars {
             crate::css!(".panel { --handle: 3px; } .large { --handle: 7px; }
-                .list::scrollbar { opacity: 1; }
+                .list::scrollbar { opacity: 1; visibility: visible; }
                 .panel .list::scrollbar-thumb { thickness: var(--handle); }
                 .list::scrollbar-thumb:hover { thickness: 10px; }");
         }
@@ -549,7 +686,7 @@ mod tests {
         h.ui_mut().set_class(root, vars::PANEL, true);
         h.ui_mut().set_class(id, vars::LIST, true);
         let width = |h: &Harness| {
-            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width()
+            h.ui().scrollbar_shapes(id)[5].unwrap().1.rect().width()
         };
         h.settle();
         assert_eq!(width(&h), 3.0);
@@ -576,6 +713,15 @@ mod tests {
         let mut kept = drawn(h.ui(), window, &mut renderer);
         for frame in 0..160 {
             match frame {
+                0 | 60 | 100 => {
+                    h.ui_mut().scroll_to(
+                        id,
+                        Vec2::new(
+                            0.0,
+                            if frame == 60 { 0.0 } else { 10.0 },
+                        ),
+                    );
+                }
                 56 | 110 => {
                     h.move_to((44.0, 35.0));
                 }
@@ -614,50 +760,8 @@ mod tests {
         h.frame();
         h.wait(Duration::from_millis(16));
         assert!(
-            h.ui().scrollbar_shapes(id)[3].is_some(),
+            h.ui().scrollbar_shapes(id)[5].is_some(),
             "scroll was delayed"
-        );
-    }
-
-    #[test]
-    fn completed_reveal_keeps_idle_delay_even_if_a_frame_was_skipped()
-    {
-        let mut h = Harness::new();
-        let id = list(&mut h);
-        h.settle();
-        h.move_to((44.0, 35.0));
-        h.frame();
-        h.move_to((20.0, 35.0));
-        // The next frame is also the first to see the pointer leave.
-        h.wait(Duration::from_millis(200));
-        h.wait(Duration::from_millis(400));
-        assert!(
-            h.ui().scrollbar_shapes(id)[3].is_some(),
-            "completed reveal lost its idle delay"
-        );
-    }
-
-    #[test]
-    fn only_the_last_matching_delay_can_show_a_new_bar() {
-        mod rules {
-            crate::css!(
-                ".hidden::scrollbar { opacity: 0; transition: all 100ms linear 1s, opacity 100ms linear; }"
-            );
-        }
-        let mut h = Harness::new();
-        let id = list(&mut h);
-        h.ui_mut().set_style(id, |s| {
-            s.scrollbar_width(ScrollbarWidth::None)
-        });
-        h.frame();
-        h.ui_mut().set_class(id, rules::HIDDEN, true);
-        h.ui_mut().set_style(id, |s| {
-            s.scrollbar_width(ScrollbarWidth::Auto)
-        });
-        h.frame();
-        assert!(
-            h.ui().scrollbar_shapes(id)[3].is_none(),
-            "overridden delay caused an initial flash"
         );
     }
 
@@ -665,8 +769,8 @@ mod tests {
     fn author_delay_survives_reversal_and_style_refresh() {
         mod rules {
             crate::css!("
-                .slow::scrollbar { transition: opacity 200ms linear 500ms; }
-                .slow::scrollbar:hover { transition: opacity 100ms linear; }
+                .slow::scrollbar { visibility: visible; transition: opacity 200ms linear 500ms; }
+                .slow::scrollbar:hover { opacity: 1; transition: opacity 100ms linear; }
                 .slow::scrollbar-thumb { transition: thickness 100ms linear 200ms; }
             ");
         }
@@ -676,7 +780,7 @@ mod tests {
         h.settle();
         let ms = Duration::from_millis;
         let thumb = |h: &Harness| {
-            h.ui().scrollbar_shapes(id)[3]
+            h.ui().scrollbar_shapes(id)[5]
                 .expect("partially revealed thumb")
         };
         h.move_to((44.0, 35.0));
@@ -697,63 +801,45 @@ mod tests {
         );
         assert_eq!(thumb(&h).1.rect().width(), 11.0);
         h.wait(ms(200));
-        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
+        assert!(h.ui().scrollbar_shapes(id)[5].is_none());
     }
 
     #[test]
-    fn crossing_a_hidden_strip_at_the_window_edge_does_not_flash() {
+    fn hovering_the_window_edge_never_reveals_a_hidden_bar() {
         use ui_events::pointer::PointerEvent;
         let mut h = Harness::new();
         let id = list(&mut h);
-        h.move_to((20.0, 35.0));
-        h.settle();
-        let mouse = h.ui().input.pointers[0].info;
         let ms = Duration::from_millis;
-        h.move_to((48.0, 35.0));
-        h.frame();
-        h.wait(ms(16));
-        h.input(PointerEvent::Leave(mouse));
+        h.move_to((20.0, 35.0));
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
         h.frame();
         h.wait(ms(100));
-        h.input(PointerEvent::Enter(mouse));
-        h.move_to((49.0, 35.0));
-        h.frame();
-        h.wait(ms(16));
-        h.move_to((20.0, 35.0));
-        h.frame();
-        // No debounce. A one-frame crossing can start a reveal, but
-        // must stay faint and reverse within the following frame.
-        let opacity =
-            h.ui().bars.shown(id, Axis::Down).unwrap().opacity;
-        assert!(opacity < 0.05, "quick crossing revealed {opacity}");
-        h.wait(ms(16));
-        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
-        h.wait(ms(400));
-        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
-
-        // Leaving during the reveal must not hold the intermediate
-        // alpha for the idle delay.
-        h.move_to((44.0, 35.0));
-        h.frame();
-        h.wait(ms(85));
-        assert!(h.ui().scrollbar_shapes(id)[3].is_some());
-        h.input(PointerEvent::Leave(mouse));
-        h.frame();
-        h.wait(ms(300));
-        h.input(PointerEvent::Enter(mouse));
-        h.move_to((20.0, 35.0));
-        h.frame();
-        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
-        h.move_to((44.0, 35.0));
+        assert!(h.ui().scrollbar_shapes(id)[5].is_some());
         h.settle();
-        assert!(h.ui().scrollbar_shapes(id)[3].is_some());
+        let mouse = h.ui().input.pointers[0].info;
+        for point in [(48.0, 35.0), (49.0, 75.0)] {
+            h.move_to(point);
+            h.frame();
+            h.wait(ms(16));
+            assert!(h.ui().scrollbar_shapes(id)[5].is_none());
+            h.input(PointerEvent::Leave(mouse));
+            h.frame();
+            h.wait(ms(100));
+            h.input(PointerEvent::Enter(mouse));
+            h.move_to(point);
+            h.frame();
+            h.wait(ms(85));
+            assert!(h.ui().scrollbar_shapes(id)[5].is_none());
+            h.settle();
+            assert!(h.ui().scrollbar_shapes(id)[5].is_none());
+        }
     }
 
     #[test]
     fn thumbs_grow_inward_past_the_normal_hit_strip() {
         mod wide {
             crate::css!(
-                ".wide::scrollbar { opacity: 1; }
+                ".visible::scrollbar { opacity: 1; visibility: visible; transition: none; }
                 .wide::scrollbar-thumb { thickness: 16px; }"
             );
         }
@@ -762,15 +848,16 @@ mod tests {
         h.ui_mut()
             .mount(id, div().width(px(100.0)).height(px(20.0)))
             .unwrap();
+        h.ui_mut().set_class(id, wide::VISIBLE, true);
         h.frame();
         let before = h.ui().scrollbar_shapes(id);
-        let bottom = before[2].unwrap().1.rect().y1;
-        let right = before[3].unwrap().1.rect().x1;
+        let bottom = before[4].unwrap().1.rect().y1;
+        let right = before[5].unwrap().1.rect().x1;
         h.ui_mut().set_class(id, wide::WIDE, true);
         h.settle();
         let shapes = h.ui().scrollbar_shapes(id);
-        let horizontal = shapes[2].unwrap().1.rect();
-        let vertical = shapes[3].unwrap().1.rect();
+        let horizontal = shapes[4].unwrap().1.rect();
+        let vertical = shapes[5].unwrap().1.rect();
         assert_eq!(
             (horizontal.y1, horizontal.height()),
             (bottom, 16.0)
@@ -783,42 +870,301 @@ mod tests {
         );
     }
 
+    /// How much of `id`'s vertical thumb shows, of what shows of it at
+    /// most.
+    fn alpha(h: &Harness, id: NodeId) -> f32 {
+        let thumb = h.ui().scrollbar_shapes(id)[5];
+        thumb.map_or(0.0, |s| s.2.components[3]) * 255.0 / 150.0
+    }
+
     #[test]
-    fn a_bar_sleeps_during_its_delay_and_wakes_on_hover() {
+    fn an_auto_margin_centres_the_thumb_as_it_grows() {
+        mod rules {
+            crate::css!(
+                ".mid::scrollbar { opacity: 1; visibility: visible; thickness: 15px; }
+                .mid::scrollbar-thumb { margin: auto; }"
+            );
+        }
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut()
+            .mount(id, div().width(px(100.0)).height(px(20.0)))
+            .unwrap();
+        h.ui_mut().set_class(id, rules::MID, true);
+        h.settle();
+        let check = |h: &Harness, wide: f64| {
+            let shapes = h.ui().scrollbar_shapes(id);
+            let (strip, thumb, _) = shapes[5].unwrap();
+            assert_eq!(thumb.rect().width(), wide);
+            assert_eq!(thumb.rect().center().x, strip.center().x);
+            let (strip, thumb, _) = shapes[4].unwrap();
+            assert_eq!(thumb.rect().center().y, strip.center().y);
+        };
+        check(&h, 6.0);
+        h.move_to((44.0, 35.0));
+        h.frame();
+        h.wait(Duration::from_millis(150));
+        check(&h, 8.0);
+    }
+
+    #[test]
+    fn a_hidden_bar_lets_the_pointer_through() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        assert_eq!(h.ui().next_frame(), None);
+        for point in [(44.0, 35.0), (44.0, 75.0)] {
+            h.move_to(point);
+            h.settle();
+            assert_eq!(alpha(&h, id), 0.0);
+            h.press();
+            h.release();
+            h.settle();
+            assert_eq!(h.ui().scroll_offset(id), Some(Vec2::ZERO));
+            assert_eq!(alpha(&h, id), 0.0);
+        }
+        assert_eq!(h.ui().next_frame(), None);
+    }
+
+    #[test]
+    fn scrolling_reveals_the_bar_until_it_is_idle() {
         let mut h = Harness::new();
         let id = list(&mut h);
         let ms = Duration::from_millis;
-        let alpha = |h: &Harness| {
-            h.ui().scrollbar_shapes(id)[3]
-                .map_or(0.0, |s| s.2.components[3])
-        };
-        let full = alpha(&h);
-        assert!(full > 0.0);
-        assert_eq!(h.ui().next_frame(), Some(h.now() + ms(800)));
-        h.wait(ms(900));
-        let fading = alpha(&h);
-        assert!(fading > 0.0 && fading < full);
-        h.move_to((44.0, 35.0));
-        assert!(h.ui().next_frame().is_some_and(|t| t <= h.now()));
-        h.frame();
-        assert_eq!(alpha(&h), fading);
-        h.wait(ms(150));
-        assert_eq!(alpha(&h), full);
-        assert_eq!(
-            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width(),
-            8.0
-        );
         h.move_to((20.0, 35.0));
-        h.frame();
-        h.wait(ms(1100));
-        assert_eq!(alpha(&h), 0.0);
-        assert_eq!(h.ui().next_frame(), None);
-        h.ui_mut().scroll_to(id, Vec2::new(0.0, 30.0));
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
         h.frame();
         h.wait(ms(50));
-        assert!(alpha(&h) > 0.0 && alpha(&h) < full);
+        let rising = alpha(&h, id);
+        assert!(rising > 0.0 && rising < 1.0, "{rising}");
+        h.wait(ms(50));
+        assert_eq!(alpha(&h, id), 1.0);
+        // It sleeps until it starts to fade.
+        assert_eq!(h.ui().next_frame(), Some(h.now() + ms(700)));
+        h.wait(ms(699));
+        assert_eq!(alpha(&h, id), 1.0);
+        h.wait(ms(1));
+        h.wait(ms(100));
+        let fading = alpha(&h, id);
+        assert!(fading > 0.0 && fading < 1.0, "{fading}");
+        h.wait(ms(150));
+        assert_eq!(alpha(&h, id), 0.0);
+        assert_eq!(h.ui().next_frame(), None);
+
+        // As long as the container says.
+        mod rules {
+            crate::css!(".brief { scrollbar-idle: 200ms; }");
+        }
+        h.ui_mut().set_class(id, rules::BRIEF, true);
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 20.0));
+        h.frame();
+        h.wait(ms(100));
+        assert_eq!(h.ui().next_frame(), Some(h.now() + ms(100)));
+    }
+
+    #[test]
+    fn hover_turns_a_fade_from_where_it_is() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        let ms = Duration::from_millis;
+        h.move_to((20.0, 35.0));
+        // Caught at any point of the fade, and left at any point of the
+        // way back, it neither jumps nor stops.
+        for caught in [16, 60, 125, 200, 240] {
+            for left in [16, 50, 90, 200] {
+                h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
+                h.frame();
+                h.wait(ms(100));
+                h.ui_mut().scroll_to(id, Vec2::ZERO);
+                h.frame();
+                h.wait(ms(800));
+                h.wait(ms(caught));
+                let before = alpha(&h, id);
+                assert!(before > 0.0 && before < 1.0, "{caught}");
+                h.move_to((44.0, 35.0));
+                h.frame();
+                assert_eq!(alpha(&h, id), before);
+                h.wait(ms(left));
+                let back = alpha(&h, id);
+                assert!(back > before, "{caught}, {left}");
+                h.move_to((20.0, 35.0));
+                h.frame();
+                assert_eq!(alpha(&h, id), back);
+                h.wait(ms(16));
+                assert!(alpha(&h, id) < back, "stuck");
+                h.settle();
+                assert_eq!(alpha(&h, id), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_bar_stays_while_it_is_hovered_or_held() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        let ms = Duration::from_millis;
+        // It appears under a still pointer, which then hovers it.
+        h.move_to((44.0, 35.0));
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 5.0));
+        h.frame();
         h.settle();
-        assert_eq!(alpha(&h), 0.0);
+        h.wait(ms(3000));
+        assert_eq!(alpha(&h, id), 1.0);
+        // Held off it, without moving.
+        h.press();
+        h.move_to((0.0, 35.0));
+        h.settle();
+        h.wait(ms(3000));
+        assert_eq!(alpha(&h, id), 1.0);
+        h.release();
+        h.settle();
+        assert_eq!(alpha(&h, id), 0.0);
+    }
+
+    #[test]
+    fn a_hidden_box_has_no_bar() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut().set_class(id, css::SHOWN, true);
+        h.settle();
+        assert_eq!(alpha(&h, id), 1.0);
+        h.ui_mut().set_style(id, |s| {
+            s.visibility(crate::style::Visibility::Hidden)
+        });
+        h.settle();
+        assert_eq!(alpha(&h, id), 0.0);
+    }
+
+    mod chrome {
+        crate::css!(
+            ".panel::scrollbar { opacity: 1; visibility: visible; }
+            .panel::scrollbar-thumb { margin: 0px; }
+            .panel::scrollbar-button { display: block; opacity: 0; }
+            .panel::scrollbar:hover { background: #ffffff; }
+            .panel::scrollbar:hover::scrollbar-button { opacity: 1; }
+            .panel::scrollbar-button:hover { background: #ff0000; color: #00ff00; }
+            .panel::scrollbar-button:active { background: #0000ff; }"
+        );
+    }
+
+    /// Each arrow's background and colour.
+    fn arrows(h: &Harness, id: NodeId) -> Vec<(Rect, Color, Color)> {
+        let mut all = Vec::new();
+        h.ui().scrollbar_buttons(id, |area, _, back, _, color| {
+            all.push((area, back, color));
+        });
+        all
+    }
+
+    /// The list, 100 tall, with arrows.
+    fn panel(h: &mut Harness) -> NodeId {
+        let id = list(h);
+        h.ui_mut().set_style(id, |s| s.height(px(100.0)));
+        h.ui_mut().set_class(id, chrome::PANEL, true);
+        h.settle();
+        id
+    }
+
+    #[test]
+    fn hovering_the_bar_shows_what_is_behind_it_and_its_arrows() {
+        let mut h = Harness::new();
+        let id = panel(&mut h);
+        let back = |h: &Harness| h.ui().scrollbar_shapes(id)[1];
+        assert_eq!((arrows(&h, id).len(), back(&h)), (0, None));
+        // On the thumb, which is none of them.
+        h.move_to((44.0, 50.0));
+        h.frame();
+        h.wait(Duration::from_millis(75));
+        let [(top, ..), (bottom, ..)] = arrows(&h, id)[..] else {
+            panic!("two arrows");
+        };
+        assert_eq!(top, Rect::new(38.0, 30.0, 50.0, 42.0));
+        assert_eq!(bottom, Rect::new(38.0, 118.0, 50.0, 130.0));
+        let part = arrows(&h, id)[0].2.components[3];
+        assert!(part > 0.0 && part < 1.0, "it fades: {part}");
+        h.settle();
+        let (area, _, color) = back(&h).unwrap();
+        assert_eq!(area, Rect::new(38.0, 30.0, 50.0, 130.0));
+        assert_eq!(color, Color::WHITE);
+
+        // Only the arrow under the pointer has its own state.
+        h.move_to((44.0, 125.0));
+        h.settle();
+        let [start, end] = arrows(&h, id)[..] else {
+            panic!("two arrows");
+        };
+        assert_eq!(start.1.components[3], 0.0);
+        assert_eq!(start.2, Color::from_rgb8(128, 128, 128));
+        assert_eq!(end.1, Color::from_rgb8(255, 0, 0));
+        assert_eq!(end.2, Color::from_rgb8(0, 255, 0));
+        h.press();
+        h.frame();
+        h.wait(Duration::from_millis(150));
+        assert_eq!(arrows(&h, id)[1].1, Color::from_rgb8(0, 0, 255));
+        h.release();
+        h.move_to((20.0, 35.0));
+        h.settle();
+        assert_eq!((arrows(&h, id).len(), back(&h)), (0, None));
+    }
+
+    #[test]
+    fn a_thumb_moves_between_the_arrows() {
+        let mut h = Harness::new();
+        let id = panel(&mut h);
+        // Half of the 76 between them.
+        let span = |h: &Harness| bars(h, id)[1].unwrap().thumb_span();
+        assert_eq!(span(&h), (42.0, 80.0));
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 100.0));
+        h.frame();
+        assert_eq!(span(&h), (80.0, 118.0));
+        h.move_to((44.0, 90.0));
+        h.press();
+        h.move_to((44.0, 71.0));
+        h.frame();
+        assert_eq!(
+            h.ui().scroll_offset(id),
+            Some(Vec2::new(0.0, 50.0))
+        );
+        h.release();
+        // Too short for them, it does without.
+        h.ui_mut().set_style(id, |s| s.height(px(40.0)));
+        h.frame();
+        assert_eq!(bars(&h, id)[1].unwrap().arrows, 0.0);
+    }
+
+    #[test]
+    fn an_arrow_scrolls_a_step_and_again_while_held() {
+        let mut h = Harness::new();
+        let id = panel(&mut h);
+        h.ui_mut().set_style(id, |s| {
+            s.font_size(px(4.0)).height(px(100.0))
+        });
+        h.frame();
+        let text = h.ui().text_style(id).unwrap();
+        let step = text.font_size * text.line_height * LINES_PER_STEP;
+        let at = |h: &Harness| h.ui().scroll_offset(id).unwrap().y;
+        let ms = Duration::from_millis;
+        h.move_to((44.0, 125.0));
+        h.settle();
+        h.press();
+        h.frame();
+        h.wait(ms(390));
+        assert!((at(&h) - step).abs() < 1e-9, "{}", at(&h));
+        assert_eq!(h.ui().next_frame(), Some(h.now() + ms(10)));
+        h.wait(ms(10));
+        h.wait(ms(100));
+        // Off the arrow it waits.
+        h.move_to((20.0, 35.0));
+        h.settle();
+        assert!((at(&h) - 3.0 * step).abs() < 1e-9, "{}", at(&h));
+        h.release();
+        h.settle();
+        h.move_to((44.0, 32.0));
+        h.settle();
+        h.press();
+        h.release();
+        h.settle();
+        assert!((at(&h) - 2.0 * step).abs() < 1e-9, "{}", at(&h));
+        assert_eq!(h.ui().next_frame(), None);
     }
 
     #[test]
@@ -831,18 +1177,18 @@ mod tests {
         h.ui_mut().set_class(id, css::CUSTOM, true);
         h.settle();
         let shapes = h.ui().scrollbar_shapes(id);
-        assert_eq!(shapes[2].unwrap().2, Color::from_rgb8(0, 255, 0));
-        assert_eq!(shapes[3].unwrap().2, Color::from_rgb8(255, 0, 0));
+        assert_eq!(shapes[4].unwrap().2, Color::from_rgb8(0, 255, 0));
+        assert_eq!(shapes[5].unwrap().2, Color::from_rgb8(255, 0, 0));
         assert_eq!(
-            shapes[1].unwrap().2,
+            shapes[3].unwrap().2,
             Color::BLACK.multiply_alpha(0.5)
         );
         h.move_to((44.0, 35.0));
         h.frame();
         h.wait(Duration::from_millis(100));
         let shapes = h.ui().scrollbar_shapes(id);
-        assert_eq!(shapes[3].unwrap().1.rect().width(), 6.0);
-        assert_eq!(shapes[2].unwrap().1.rect().height(), 3.0);
+        assert_eq!(shapes[5].unwrap().1.rect().width(), 6.0);
+        assert_eq!(shapes[4].unwrap().1.rect().height(), 3.0);
         assert_eq!(bars(&h, id)[1].unwrap().track.width(), 12.0);
         assert_eq!(h.ui().style(id).unwrap().opacity, 1.0);
         #[cfg(feature = "devtools")]
@@ -857,14 +1203,14 @@ mod tests {
         h.press();
         h.settle();
         assert_eq!(
-            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width(),
+            h.ui().scrollbar_shapes(id)[5].unwrap().1.rect().width(),
             10.0
         );
         h.release();
         h.ui_mut().scroll_to(id, Vec2::new(0.0, 20.0));
         h.frame();
         assert_eq!(
-            h.ui().scrollbar_shapes(id)[1].unwrap().2,
+            h.ui().scrollbar_shapes(id)[3].unwrap().2,
             Color::WHITE.multiply_alpha(0.5)
         );
         h.ui_mut().remove(id).unwrap();
@@ -883,16 +1229,19 @@ mod tests {
         h.move_to((44.0, 35.0));
         h.frame();
         assert_eq!(h.ui().next_frame(), None);
+        assert!(h.ui().scrollbar_shapes(id)[5].is_none());
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
+        h.frame();
         assert_eq!(
-            h.ui().scrollbar_shapes(id)[3].unwrap().1.rect().width(),
+            h.ui().scrollbar_shapes(id)[5].unwrap().1.rect().width(),
             8.0
         );
         h.move_to((20.0, 35.0));
-        h.frame();
-        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
+        h.settle();
+        assert!(h.ui().scrollbar_shapes(id)[5].is_none());
         h.ui_mut().set_class(id, css::CUSTOM, true);
         h.settle();
-        assert!(h.ui().scrollbar_shapes(id)[3].is_some());
+        assert!(h.ui().scrollbar_shapes(id)[5].is_some());
     }
 
     fn bars(h: &Harness, id: NodeId) -> [Option<Bar>; 2] {
@@ -970,6 +1319,8 @@ mod tests {
     fn a_thumb_dragged_scrolls_as_far_as_it_moves() {
         let mut h = Harness::new();
         let id = list(&mut h);
+        h.ui_mut().set_class(id, css::SHOWN, true);
+        h.settle();
         h.move_to((44.0, 35.0));
         h.press();
         // 30 px of travel for 150 of content.
@@ -1004,12 +1355,12 @@ mod tests {
         h.press();
         h.frame();
         let shapes = h.ui().scrollbar_shapes(id);
-        assert_eq!(shapes[1].unwrap().2.components[3], 1.0);
-        assert_eq!(shapes[3].unwrap().1.rect().width(), 3.0);
+        assert_eq!(shapes[3].unwrap().2.components[3], 1.0);
+        assert_eq!(shapes[5].unwrap().1.rect().width(), 3.0);
         h.release();
         h.frame();
         assert_eq!(
-            h.ui().scrollbar_shapes(id)[1].unwrap().2.components[3],
+            h.ui().scrollbar_shapes(id)[3].unwrap().2.components[3],
             0.5
         );
     }
@@ -1018,6 +1369,8 @@ mod tests {
     fn a_press_on_the_track_pages_toward_it() {
         let mut h = Harness::new();
         let id = list(&mut h);
+        h.ui_mut().set_class(id, css::SHOWN, true);
+        h.settle();
         let text = h.ui().text_style(id).unwrap();
         let page = 50.0 - text.font_size * text.line_height;
         h.move_to((44.0, 75.0));
@@ -1055,6 +1408,9 @@ mod tests {
             s.scrollbar_width(ScrollbarWidth::Thin)
         });
         h.frame();
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
+        h.frame();
+        h.wait(Duration::from_millis(100));
         let shapes = h.ui().scrollbar_shapes(id);
         let colors: Vec<_> = shapes
             .iter()

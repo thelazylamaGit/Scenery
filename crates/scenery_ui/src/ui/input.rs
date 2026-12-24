@@ -7,6 +7,8 @@
 //! here that names one is let go of as it leaves the tree
 //! ([`Ui::let_go`]).
 
+use std::time::Duration;
+
 use kurbo::{Point, Rect};
 use ui_events::keyboard::Modifiers;
 use ui_events::pointer::{
@@ -16,7 +18,7 @@ use ui_events::pointer::{
 
 use super::pseudo::Target;
 use super::scroll::{Gesture, Step};
-use super::scrollbar::Axis;
+use super::scrollbar::{Axis, Part as BarPart};
 use super::{Ui, WindowId};
 use crate::event::{
     CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
@@ -68,9 +70,18 @@ pub(super) struct BarPress {
     key: PointerKey,
     container: NodeId,
     axis: Axis,
-    /// Distance along the thumb, or None for a track press.
-    grab: Option<f64>,
+    /// What of the bar was pressed, and how far along the thumb.
+    part: BarPart,
+    /// When an arrow held down scrolls again.
+    repeats: Option<Duration>,
 }
+
+/// How long an arrow is held before it scrolls again: long enough that a
+/// click is one step.
+const REPEATS_AFTER: Duration = Duration::from_millis(400);
+
+/// How often it does from then on.
+const REPEATS_EVERY: Duration = Duration::from_millis(100);
 
 /// What is being dragged over a node.
 struct Dragged {
@@ -749,12 +760,14 @@ impl Ui {
         let point = self.pointer(key)?.point;
         let under = self.under(key);
         let (id, bar, part) = self.bar_at(under, point)?;
-        let grab = self.press_bar(id, &bar, part);
+        self.press_bar(id, bar.axis, part);
         self.input.bar = Some(BarPress {
             key,
             container: id,
             axis: bar.axis,
-            grab,
+            part,
+            repeats: matches!(part, BarPart::Button { .. })
+                .then(|| self.clock.now() + REPEATS_AFTER),
         });
         self.bars.refresh(id);
         if let Some(pointer) = self.pointer_mut(key) {
@@ -770,7 +783,7 @@ impl Ui {
         else {
             return false;
         };
-        let Some(grab) = drag.grab else {
+        let BarPart::Thumb(grab) = drag.part else {
             return false;
         };
         let Some(point) = self.pointer(key).map(|p| p.point) else {
@@ -800,17 +813,89 @@ impl Ui {
         &self,
         id: NodeId,
         axis: Axis,
-    ) -> Option<scenery_ui_style::PseudoElement> {
-        use scenery_ui_style::PseudoElement;
-        let press = self
-            .input
+    ) -> Option<Target> {
+        self.input
             .bar
-            .filter(|p| p.container == id && p.axis == axis)?;
-        Some(if press.grab.is_some() {
-            PseudoElement::ScrollbarThumb
-        } else {
-            PseudoElement::ScrollbarTrack
-        })
+            .filter(|p| p.container == id && p.axis == axis)
+            .map(|p| p.part.target(id, axis))
+    }
+
+    /// The scrollbar arrow held down, while the pointer is over it, and
+    /// when it scrolls again.
+    fn held_arrow(&self) -> Option<(BarPress, Duration)> {
+        let press = self.input.bar?;
+        let at = press.repeats?;
+        let arrow = press.part.target(press.container, press.axis);
+        let over = self.pointer(press.key)?.over_bar;
+        (over == Some(arrow)
+            // A touch hovers nothing.
+            || press.key.1 == PointerType::Touch)
+            .then_some((press, at))
+    }
+
+    /// When a scrollbar's arrow held down scrolls again.
+    pub(super) fn next_bar_press(&self) -> Option<Duration> {
+        self.held_arrow().map(|(_, at)| at)
+    }
+
+    /// Scrolls by a scrollbar's arrow held down, if it is time to.
+    pub(super) fn repeat_bar_press(&mut self) {
+        let now = self.clock.now();
+        let Some((press, _)) =
+            self.held_arrow().filter(|&(_, at)| at <= now)
+        else {
+            return;
+        };
+        self.press_bar(press.container, press.axis, press.part);
+        if let Some(bar) = &mut self.input.bar {
+            bar.repeats = Some(now + REPEATS_EVERY);
+        }
+    }
+
+    /// Has the pointers hover the bars that started or stopped showing
+    /// under them, or none. Returns whether any does.
+    pub(super) fn hover_turned_bars(&mut self) -> bool {
+        if !self.bars.take_turned() {
+            return false;
+        }
+        let mut changed = false;
+        for at in 0..self.input.pointers.len() {
+            let pointer = &self.input.pointers[at];
+            let (key, over) = (key_of(&pointer.info), pointer.hover);
+            if key.1 != PointerType::Touch {
+                changed |= self.hover_bar(key, over);
+            }
+        }
+        changed
+    }
+
+    /// Makes the bar pointer `key` hovers the one it is over, if any, of
+    /// `over` or what that is in. Returns whether that changed.
+    fn hover_bar(
+        &mut self,
+        key: PointerKey,
+        over: Option<NodeId>,
+    ) -> bool {
+        let Some(pointer) = self.pointer(key) else {
+            return false;
+        };
+        let previous = pointer.over_bar;
+        if self.bars.is_empty() && previous.is_none() {
+            return false;
+        }
+        let next = self
+            .bar_at(over, pointer.point)
+            .map(|(id, bar, part)| part.target(id, bar.axis));
+        if previous == next {
+            return false;
+        }
+        for target in previous.into_iter().chain(next) {
+            self.bars.refresh(target.node);
+        }
+        if let Some(pointer) = self.pointer_mut(key) {
+            pointer.over_bar = next;
+        }
+        true
     }
 
     /// Sends a scroll, `event` and its `scroll`, to what is under the
@@ -1020,23 +1105,7 @@ impl Ui {
     /// Makes `over` the deepest node pointer `key` hovers, and tells each
     /// node it left and entered.
     fn set_hover(&mut self, key: PointerKey, over: Option<NodeId>) {
-        let Some(pointer) = self.pointer(key) else {
-            return;
-        };
-        let previous = pointer.over_bar;
-        if !self.bars.is_empty() || previous.is_some() {
-            let next = self
-                .bar_at(over, pointer.point)
-                .map(|(id, bar, part)| bar.target(id, part));
-            if previous != next {
-                for target in previous.into_iter().chain(next) {
-                    self.bars.refresh(target.node);
-                }
-                self.pointer_mut(key)
-                    .expect("the pointer is still present")
-                    .over_bar = next;
-            }
-        }
+        self.hover_bar(key, over);
         let Some(pointer) = self.pointer_mut(key) else {
             return;
         };

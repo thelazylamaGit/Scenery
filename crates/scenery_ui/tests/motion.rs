@@ -4,7 +4,6 @@
 #[path = "support/pixels.rs"]
 mod pixels;
 
-use std::slice;
 use std::time::Duration;
 
 use kurbo::Size;
@@ -13,7 +12,8 @@ use scenery_ui::devtools::{FrameCost, MotionKind, Moves};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
     AnimatedValue, Display, Easing, Overflow, Property,
-    ScrollbarWidth, Styled, Transition, ms as style_ms, px,
+    ScrollbarWidth, Styled, Transition, Visibility, ms as style_ms,
+    px,
 };
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::{NodeId, div};
@@ -80,16 +80,7 @@ fn motions_slow_down_and_hold_where_they_are() {
 fn a_running_motion_says_what_it_moves_and_where_it_is() {
     let mut h = Harness::new();
     let list = list(&mut h);
-    let initial =
-        h.ui().motions().next().expect("the initial scrollbar fade");
-    assert!(matches!(
-        initial.moves,
-        Moves::Pseudo {
-            property: Property::Opacity,
-            ..
-        }
-    ));
-    assert_eq!(initial.node, list);
+    assert_eq!(h.ui().motions().count(), 0);
     h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
     let of = |h: &Harness| h.ui().motion(list, Moves::ScrollY);
 
@@ -108,10 +99,17 @@ fn a_running_motion_says_what_it_moves_and_where_it_is() {
     assert!(0.0 < value && value < to);
     let offset = h.ui().scroll_offset(list).expect("it scrolls");
     assert_eq!(offset.y, value);
-    assert_eq!(
-        h.ui().motions().collect::<Vec<_>>(),
-        slice::from_ref(&glide)
-    );
+    let motions = h.ui().motions().collect::<Vec<_>>();
+    assert_eq!(motions.len(), 3);
+    assert!(motions.contains(&glide));
+    assert!(motions.iter().any(|motion| motion.node == list
+        && matches!(
+            motion.moves,
+            Moves::Pseudo {
+                property: Property::Opacity,
+                ..
+            }
+        )));
 
     let end = glide.end.expect("it has started");
     h.wait(end - h.now());
@@ -670,4 +668,112 @@ fn changes_can_skip_their_transitions_for_a_frame() {
     h.release();
     h.frame();
     assert_eq!(h.ui().motions().count(), 1);
+}
+
+/// A box that takes 100 ms to show or hide, after `delay`, and one in it
+/// that says nothing of it.
+fn hiding(h: &mut Harness, delay: f64) -> (NodeId, NodeId) {
+    let inner = div()
+        .width(px(20.0))
+        .height(px(20.0))
+        .background(Color::BLACK);
+    let outer = h.mount(
+        div()
+            .width(px(20.0))
+            .height(px(20.0))
+            .transition([Transition::new(
+                Property::Visibility,
+                style_ms(100.0),
+            )
+            .delay(style_ms(delay))])
+            .child(inner),
+    );
+    h.frame();
+    let inner = h.ui().children(outer).next().expect("its child");
+    (outer, inner)
+}
+
+fn show(h: &mut Harness, id: NodeId, visibility: Visibility) {
+    h.ui_mut().set_style(id, |s| s.visibility(visibility));
+    h.frame();
+}
+
+/// Whether the box inside draws, checking that the pointer agrees.
+fn shows(h: &mut Harness, inner: NodeId) -> bool {
+    let hovered = h.move_to((10.0, 10.0)).target == Some(inner);
+    let draws = !h.paint().is_empty();
+    assert_eq!(hovered, draws, "what is drawn is what is found");
+    draws
+}
+
+#[test]
+fn what_hides_shows_until_its_transition_ends() {
+    use Visibility::{Hidden, Visible};
+    let mut h = Harness::new();
+    let (outer, inner) = hiding(&mut h, 0.0);
+    show(&mut h, outer, Hidden);
+    h.wait(ms(90));
+    assert!(shows(&mut h, inner));
+    // Another change of its style on the way changes nothing of it.
+    h.ui_mut().set_style(outer, |s| s.opacity(0.5));
+    h.ui_mut().set_style(outer, |s| s.color(Color::WHITE));
+    h.frame();
+    assert!(shows(&mut h, inner));
+    h.wait(ms(10));
+    assert!(!shows(&mut h, inner));
+    assert_eq!(h.ui().next_frame(), None);
+
+    // It shows from the start of the way back.
+    show(&mut h, outer, Visible);
+    h.wait(ms(1));
+    assert!(shows(&mut h, inner));
+    h.settle();
+    assert!(shows(&mut h, inner));
+
+    // Turned on the way, it never stops showing.
+    show(&mut h, outer, Hidden);
+    h.wait(ms(50));
+    show(&mut h, outer, Visible);
+    for _ in 0..30 {
+        h.wait(ms(10));
+        assert!(shows(&mut h, inner));
+    }
+    assert_eq!(h.ui().next_frame(), None);
+}
+
+#[test]
+fn showing_waits_for_its_delay() {
+    use Visibility::{Hidden, Visible};
+    let mut h = Harness::new();
+    let (outer, inner) = hiding(&mut h, 200.0);
+    show(&mut h, outer, Hidden);
+    h.wait(ms(290));
+    assert!(shows(&mut h, inner));
+    h.wait(ms(10));
+    assert!(!shows(&mut h, inner));
+    show(&mut h, outer, Visible);
+    h.wait(ms(190));
+    assert!(!shows(&mut h, inner));
+    h.wait(ms(20));
+    assert!(shows(&mut h, inner));
+}
+
+#[test]
+fn hiding_is_at_once_without_a_transition_or_once_gone() {
+    use Visibility::{Hidden, Visible};
+    let mut h = Harness::new();
+    let (outer, inner) = hiding(&mut h, 0.0);
+    h.ui_mut().skip_transitions();
+    show(&mut h, outer, Hidden);
+    assert!(!shows(&mut h, inner));
+    assert_eq!(h.ui().next_frame(), None);
+
+    show(&mut h, outer, Visible);
+    h.settle();
+    show(&mut h, outer, Hidden);
+    h.ui_mut().set_style(outer, |s| s.display(Display::None));
+    h.settle();
+    h.ui_mut().set_style(outer, |s| s.display(Display::Block));
+    h.settle();
+    assert!(!shows(&mut h, inner));
 }

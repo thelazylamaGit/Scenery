@@ -579,6 +579,9 @@ properties! {
     /// and it scrolls all the same.
     scrollbar_width ScrollbarWidth: ScrollbarWidth
         => boxed scrollbar_width;
+    /// How long after its content stops moving its scrollbars still
+    /// match `:scrolling`: 800 ms, unless set. Not in CSS.
+    scrollbar_idle ScrollbarIdle: Time => boxed scrollbar_idle;
     /// The colour of its scrollbars' thumbs, and those of all in it. Set
     /// both colours at once with
     /// [`scrollbar_color`](Styled::scrollbar_color).

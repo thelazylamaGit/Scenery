@@ -7,7 +7,7 @@ use peniko::Color;
 
 use super::property::{Properties, Property};
 use super::shadow::BoxShadow;
-use super::{BoxStyle, Dimension, TextStyle};
+use super::{BoxStyle, Dimension, TextStyle, Visibility};
 
 /// A property's computed value, of the types with others between them.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,6 +21,8 @@ pub enum AnimatedValue {
     Color(Color),
     /// Shadows; `None` for none.
     Shadows(Option<Arc<[BoxShadow]>>),
+    /// Whether it shows.
+    Visibility(Visibility),
 }
 
 impl AnimatedValue {
@@ -29,7 +31,8 @@ impl AnimatedValue {
     /// between them, as between `auto` and a length.
     ///
     /// Colours blend as in CSS, with their opacity multiplied in, in
-    /// sRGB.
+    /// sRGB. Visibility is [`Visible`](Visibility::Visible) all the way
+    /// between the two, so what fades out shows until it is gone.
     #[must_use]
     pub fn blend(&self, to: &Self, progress: f64) -> Option<Self> {
         let number = |a: f64, b: f64| a + (b - a) * progress;
@@ -63,6 +66,15 @@ impl AnimatedValue {
                 let a = a.as_deref().unwrap_or_default();
                 let b = b.as_deref().unwrap_or_default();
                 Self::Shadows(blend_shadows(a, b, progress)?)
+            }
+            (Self::Visibility(a), Self::Visibility(b)) => {
+                Self::Visibility(if progress <= 0.0 {
+                    *a
+                } else if progress >= 1.0 || a == b {
+                    *b
+                } else {
+                    Visibility::Visible
+                })
             }
             _ => return None,
         })
@@ -371,6 +383,29 @@ mod tests {
             [255, 0, 0, 128]
         );
         assert_eq!(color(red, blue, 1.5), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn visibility_shows_until_a_fade_ends() {
+        use AnimatedValue::Visibility as V;
+        use Visibility::{Hidden, Visible};
+        for (a, b, progress, expected) in [
+            (Visible, Hidden, 0.0, Visible),
+            (Visible, Hidden, 0.9, Visible),
+            (Visible, Hidden, 1.0, Hidden),
+            (Hidden, Visible, 0.0, Hidden),
+            (Hidden, Visible, 0.1, Visible),
+            // An easing that overshoots is at the nearer end.
+            (Hidden, Visible, -0.1, Hidden),
+            (Visible, Hidden, 1.1, Hidden),
+            (Hidden, Hidden, 0.5, Hidden),
+        ] {
+            assert_eq!(
+                blend(V(a), V(b), progress),
+                Some(V(expected)),
+                "{progress} from {a:?} to {b:?}"
+            );
+        }
     }
 
     #[test]

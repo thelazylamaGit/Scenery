@@ -307,7 +307,9 @@ fn what_isnt_supported_says_so() {
     for (css, part) in [
         (".a::missing {}", "unknown pseudo-element"),
         (".a::scrollbar .child {}", "must end"),
-        (".a::scrollbar::scrollbar-thumb {}", "only one"),
+        (".a::scrollbar-thumb::scrollbar {}", "only a scrollbar's"),
+        (".a::scrollbar::scrollbar {}", "only a scrollbar's"),
+        (".a::scrollbar-track { thickness: 1px }", "isn't supported"),
         (".a::scrollbar:focus {}", "unknown scrollbar state"),
         (".a { thickness: 10px }", "isn't supported"),
         (".a:has(.b) {}", "didn't expect"),
@@ -438,4 +440,29 @@ fn names_that_meet_in_rust_are_refused() {
     assert!(rust.contains("pub const PLAY_BUTTON"), "{rust}");
     assert!(write(".a-b {} .a_b {}").is_err());
     assert!(write(".stylesheet {}").is_err());
+}
+
+#[test]
+fn a_part_can_follow_the_state_of_its_bar() {
+    use crate::{PartState as S, PseudoElement};
+    let rule = |css: &str| {
+        let sheet =
+            super::ParsedSheet::parse(css).expect("it parses");
+        let rule = &sheet.rules[0];
+        (rule.selector.subject.pseudo, rule.specificity())
+    };
+    let button = PseudoElement::ScrollbarButton;
+    assert_eq!(
+        rule(
+            ".a::scrollbar:hover:vertical::scrollbar-button:active {}"
+        ),
+        (
+            Some((button, S(S::BAR_HOVER | S::VERTICAL | S::ACTIVE))),
+            4
+        )
+    );
+    assert_eq!(
+        rule(".a::scrollbar::scrollbar-button:hover {}"),
+        (Some((button, S(S::HOVER))), 2)
+    );
 }
