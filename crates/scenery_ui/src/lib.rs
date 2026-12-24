@@ -62,7 +62,7 @@ mod css;
 ///
 /// [`Ui::inspect_tree`] lists the nodes in one, and [`Ui::inspect`] says
 /// all there is to say of one, with the rule each of its properties is
-/// from. [`Ui::motions`] lists what is moving. [`Ui::report_frames`] has
+/// from. [`Ui::pick`] finds the one drawn at a point. [`Ui::motions`] lists what is moving. [`Ui::report_frames`] has
 /// frames collect what they do, which [`Ui::frame_report`] then says.
 /// Each answer can be written as text, with `{}`.
 ///

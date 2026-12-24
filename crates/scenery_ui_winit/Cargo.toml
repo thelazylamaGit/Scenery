@@ -28,11 +28,14 @@ clipboard = ["text-input", "dep:arboard"]
 system-fonts = ["scenery_ui/system-fonts"]
 # For development: a window's CSS files are read again as they change.
 hot-reload = ["scenery_ui/hot-reload"]
+# For development: Ctrl+Shift+C (or with Cmd) picks a node to look into.
+devtools = ["dep:scenery_ui_devtools"]
 
 [dependencies]
 scenery_present = { workspace = true }
 scenery_render = { workspace = true }
 scenery_ui = { workspace = true, features = ["reactive"] }
+scenery_ui_devtools = { workspace = true, optional = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 winit = { workspace = true }

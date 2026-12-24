@@ -13,6 +13,9 @@ use super::Ui;
 use super::frame::Work;
 use crate::node::{Kind, NodeId};
 use crate::paint::{Place, Reach, clip_box};
+use crate::style::Presence;
+#[cfg(feature = "devtools")]
+use crate::style::Visibility;
 
 /// Bounds holding nothing: the identity of [`merge`].
 pub(crate) const EMPTY: Rect = Rect::new(
@@ -21,6 +24,26 @@ pub(crate) const EMPTY: Rect = Rect::new(
     f64::NEG_INFINITY,
     f64::NEG_INFINITY,
 );
+
+/// Which nodes a point finds.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Find {
+    /// Those pointers' events can go to.
+    Target,
+    /// All that are drawn, for developer tools.
+    #[cfg(feature = "devtools")]
+    Drawn,
+}
+
+impl Find {
+    fn finds(self, presence: Presence) -> bool {
+        match self {
+            Self::Target => presence.is_found(),
+            #[cfg(feature = "devtools")]
+            Self::Drawn => presence.visibility == Visibility::Visible,
+        }
+    }
+}
 
 /// The bounds of `a` and `b`. Unlike [`Rect::union`] it leaves the other
 /// as it is when one is [`EMPTY`].
@@ -60,11 +83,33 @@ impl Ui {
         window: super::WindowId,
         point: Point,
     ) -> Option<NodeId> {
-        self.hit_window(self.window_index(window), point)
+        self.hit_window(
+            Find::Target,
+            self.window_index(window),
+            point,
+        )
+    }
+
+    /// The node drawn at `point` in `window`, in logical pixels, for
+    /// developer tools to point at: what [`hit_test`](Self::hit_test)
+    /// finds, but whether or not it lets pointers through.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    #[cfg(feature = "devtools")]
+    #[must_use]
+    pub fn pick(
+        &self,
+        window: super::WindowId,
+        point: Point,
+    ) -> Option<NodeId> {
+        self.hit_window(Find::Drawn, self.window_index(window), point)
     }
 
     pub(super) fn hit_window(
         &self,
+        find: Find,
         window: usize,
         point: Point,
     ) -> Option<NodeId> {
@@ -76,22 +121,27 @@ impl Ui {
         }
         // The overlay's root is only a place to put things: where
         // nothing in it is hit, the content is.
-        self.hit_children(state.overlay, point)
-            .or_else(|| self.hit_node(state.content, point))
+        self.hit_children(find, state.overlay, point)
+            .or_else(|| self.hit_node(find, state.content, point))
     }
 
     /// The topmost node at `point`, in the space `id` is in, of `id` and
     /// what is in it.
-    fn hit_node(&self, id: NodeId, point: Point) -> Option<NodeId> {
+    fn hit_node(
+        &self,
+        find: Find,
+        id: NodeId,
+        point: Point,
+    ) -> Option<NodeId> {
         let slot = id.slot();
         let place = &self.places[slot];
         if !place.hit.contains(point) {
             return None;
         }
-        if let Some(hit) = self.hit_children(id, point) {
+        if let Some(hit) = self.hit_children(find, id, point) {
             return Some(hit);
         }
-        if !self.inherited[slot].presence.is_found()
+        if !find.finds(self.inherited[slot].presence)
             || !place.rect.contains(point)
         {
             return None;
@@ -108,7 +158,9 @@ impl Ui {
         }
         let node =
             self.nodes.get(id.0).expect("linked nodes are live");
-        if let Kind::Custom(key) = node.kind {
+        if let Kind::Custom(key) = node.kind
+            && find == Find::Target
+        {
             let widget = self
                 .widgets
                 .get(key)
@@ -124,6 +176,7 @@ impl Ui {
     /// `id`: its children, last painted first, where `id` lets them show.
     fn hit_children(
         &self,
+        find: Find,
         id: NodeId,
         point: Point,
     ) -> Option<NodeId> {
@@ -146,7 +199,7 @@ impl Ui {
             return children
                 .into_iter()
                 .rev()
-                .find_map(|child| self.hit_node(child, point));
+                .find_map(|child| self.hit_node(find, child, point));
         }
         let mut next = Some(last);
         while let Some(child) = next {
@@ -155,7 +208,7 @@ impl Ui {
                 .get(child.0)
                 .expect("linked nodes are live");
             if !node.is_marker()
-                && let Some(hit) = self.hit_node(child, point)
+                && let Some(hit) = self.hit_node(find, child, point)
             {
                 return Some(hit);
             }

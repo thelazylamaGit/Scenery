@@ -67,6 +67,7 @@ animations and playback controls.
 | [`scenery_player`](crates/scenery_player/README.md) | Windowed playback and scrubbing |
 | [`scenery_ui`](crates/scenery_ui/README.md) | A retained UI framework with CSS styles and signals |
 | [`scenery_ui_winit`](crates/scenery_ui_winit/README.md), [`scenery_present`](crates/scenery_present/README.md) | Windows for it, and showing frames in any window |
+| [`scenery_ui_devtools`](crates/scenery_ui_devtools/README.md) | Developer tools for it, as browsers have |
 | [`zgui_editor`](crates/zgui_editor/README.md) | Timeline editor with a live preview |
 | [`scenery_motiongfx`](crates/scenery_motiongfx/README.md) | Scene authoring with MotionGfx, including signals, animation sequences and audio cues |
 

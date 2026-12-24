@@ -16,6 +16,7 @@ use ui_events::pointer::{
     PointerScrollEvent, PointerState, PointerType,
 };
 
+use super::hit::Find;
 use super::pseudo::Target;
 use super::scroll::{Gesture, Step};
 use super::scrollbar::{Axis, Part as BarPart};
@@ -638,11 +639,13 @@ impl Ui {
         }
         let (window, point) = (pointer.window, pointer.point);
         let state = &self.windows[window];
-        let under = self.hit_window(window, point).or_else(|| {
-            Rect::from_origin_size(Point::ZERO, state.size)
-                .contains(point)
-                .then_some(state.content)
-        });
+        let under = self
+            .hit_window(Find::Target, window, point)
+            .or_else(|| {
+                Rect::from_origin_size(Point::ZERO, state.size)
+                    .contains(point)
+                    .then_some(state.content)
+            });
         let pointer = self.pointer_mut(key)?;
         pointer.under = under;
         pointer.tested = changed;
@@ -1232,7 +1235,7 @@ impl Ui {
         let over = match event.kind {
             DragKind::Leave => None,
             DragKind::Enter | DragKind::Over | DragKind::Drop => self
-                .hit_window(window, event.position)
+                .hit_window(Find::Target, window, event.position)
                 .and_then(|id| self.enabled(id)),
         };
         let before = self

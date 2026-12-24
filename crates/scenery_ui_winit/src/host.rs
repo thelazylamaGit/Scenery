@@ -363,8 +363,7 @@ impl<A: App> Host<A> {
         #[cfg(feature = "text-input")]
         if let WindowEvent::Ime(event) = event {
             if let Some(text) = crate::typing::text_event(event) {
-                let Screen { ui, window, .. } = &mut self.screen;
-                ui.input(*window, &Input::Text(text));
+                self.screen.input(&Input::Text(text));
             }
             return;
         }
@@ -397,17 +396,16 @@ impl<A: App> Host<A> {
                 }
                 None => return,
             };
-        self.screen.ui.input(self.screen.window, &input);
+        self.screen.input(&input);
         #[cfg(feature = "clipboard")]
-        self.clipboard.serve(&mut self.screen.ui);
+        self.clipboard.serve(&mut self.screen);
         self.show_cursor();
     }
 
     /// The window gained or lost the keyboard.
     fn focus(&mut self, focused: bool) {
-        let Screen { ui, window, .. } = &mut self.screen;
-        ui.input(*window, &Input::WindowFocus(focused));
-        self.app.window_focus(ui, focused);
+        self.screen.input(&Input::WindowFocus(focused));
+        self.app.window_focus(&mut self.screen.ui, focused);
     }
 
     /// Gives the pointer the look the node under it asks for.
@@ -415,7 +413,7 @@ impl<A: App> Host<A> {
         let WindowState::Active(window) = &self.window else {
             return;
         };
-        let cursor = self.screen.ui.cursor(self.screen.window);
+        let cursor = self.screen.cursor();
         if cursor == self.cursor {
             return;
         }
@@ -473,8 +471,8 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
             Wake::Reloaded => {}
             #[cfg(feature = "a11y")]
             Wake::Access(event) => {
-                let Screen { ui, window, .. } = &mut self.screen;
-                self.access.hear(ui, *window, event.window_event);
+                self.access
+                    .hear(&mut self.screen, event.window_event);
                 self.show_cursor();
             }
         }

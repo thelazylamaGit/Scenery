@@ -1,0 +1,64 @@
+.all {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* The colours browsers use. */
+.margin {
+  position: absolute;
+  border-color: #f6b26ba8;
+}
+
+.border {
+  border-color: #ffe599a8;
+}
+
+.padding {
+  border-color: #93c47d8c;
+}
+
+.inside {
+  position: absolute;
+  inset: 0;
+}
+
+.content {
+  position: absolute;
+  inset: 0;
+  background: #6fa8dca8;
+}
+
+.label {
+  position: absolute;
+  display: flex;
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #5f6368;
+  box-shadow: 0 1px 4px #00000066;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.name {
+  color: #881280;
+}
+
+.classes {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #1a4fa3;
+}
+
+/* Its classes, if it has any, go on from its name. */
+.size {
+  margin-left: 8px;
+  flex-shrink: 0;
+}

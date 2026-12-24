@@ -8,6 +8,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::Window;
 
 use crate::host::Wake;
+use crate::screen::Screen;
 
 impl From<Event> for Wake {
     fn from(event: Event) -> Self {
@@ -60,23 +61,19 @@ impl Access {
         }
     }
 
-    /// Does what was asked for. The caller draws a frame if `ui` then
+    /// Does what was asked for. The caller draws a frame if `screen` then
     /// needs one.
-    pub(crate) fn hear(
-        &mut self,
-        ui: &mut Ui,
-        window: WindowId,
-        asked: Asked,
-    ) {
+    pub(crate) fn hear(&mut self, screen: &mut Screen, asked: Asked) {
+        let Screen { ui, window, .. } = screen;
         match asked {
             Asked::InitialTreeRequested => {
-                ui.set_accessible(window, true);
+                ui.set_accessible(*window, true);
             }
             Asked::ActionRequested(request) => {
-                ui.input(window, &Input::Access(request));
+                screen.input(&Input::Access(request));
             }
             Asked::AccessibilityDeactivated => {
-                ui.set_accessible(window, false);
+                ui.set_accessible(*window, false);
             }
         }
     }

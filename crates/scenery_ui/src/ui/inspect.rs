@@ -241,6 +241,17 @@ impl Ui {
         Some(Tree { nodes })
     }
 
+    /// `id` as a [`Tree`] of it alone would list it; `None` if it was
+    /// removed. For one that isn't drawn whole, such as a panel's.
+    #[must_use]
+    pub fn inspect_node(&self, id: NodeId) -> Option<TreeNode> {
+        let mut node = self.list_node(id, 0)?;
+        node.is_there = self.showed(id);
+        let moving = self.motions.running.iter();
+        node.motions = moving.filter(|m| m.node == id).count();
+        Some(node)
+    }
+
     /// `id` as a tree lists it, `depth` down, by itself: whether what it
     /// is in is there isn't looked at, and its motions aren't counted.
     fn list_node(
@@ -274,11 +285,9 @@ impl Ui {
     /// rules again as they are now.
     #[must_use]
     pub fn inspect(&self, id: NodeId) -> Option<NodeReport> {
-        let mut node = self.list_node(id, 0)?;
+        let node = self.inspect_node(id)?;
         let motions: Vec<_> =
             self.motions().filter(|m| m.node == id).collect();
-        node.is_there = self.showed(id);
-        node.motions = motions.len();
         let slot = id.slot();
         let handlers = self.handlers[slot].as_deref();
         Some(NodeReport {

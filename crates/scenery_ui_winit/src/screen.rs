@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Rect, Size};
 use scenery_render::{DisplayList, Transformed};
-use scenery_ui::{SurfaceSlot, Ui, WindowId};
+use scenery_ui::style::CursorIcon;
+use scenery_ui::{Input, SurfaceSlot, Ui, WindowId};
 
 use crate::{App, Next};
 
@@ -19,12 +20,16 @@ pub(crate) struct Screen {
     moving: Option<Instant>,
     /// What the UI's clock counts from.
     origin: Instant,
+    #[cfg(feature = "devtools")]
+    tools: crate::tools::Tools,
 }
 
 impl Screen {
     /// What `app` builds in `ui`.
     pub(crate) fn new(mut ui: Ui, app: &mut impl App) -> Self {
         let window = ui.add_window();
+        #[cfg(feature = "devtools")]
+        let tools = crate::tools::Tools::new(&mut ui);
         app.build(&mut ui, window);
         Self {
             ui,
@@ -32,6 +37,8 @@ impl Screen {
             damage: Vec::new(),
             moving: None,
             origin: Instant::now(),
+            #[cfg(feature = "devtools")]
+            tools,
         }
     }
 
@@ -46,6 +53,25 @@ impl Screen {
         self.ui.set_viewport(self.window, size, scale);
     }
 
+    /// Sends `input` to the window: the one way anything from outside
+    /// reaches it.
+    pub(crate) fn input(&mut self, input: &Input) {
+        #[cfg(feature = "devtools")]
+        if self.tools.take(&self.ui, self.window, input) {
+            return;
+        }
+        self.ui.input(self.window, input);
+    }
+
+    /// The pointer to show, or none.
+    pub(crate) fn cursor(&mut self) -> Option<CursorIcon> {
+        #[cfg(feature = "devtools")]
+        if self.tools.is_picking() {
+            return Some(CursorIcon::Default);
+        }
+        self.ui.cursor(self.window)
+    }
+
     /// Readies `app`'s frame for `now`, whose changes are
     /// [`damage`](Self::damage).
     pub(crate) fn frame(&mut self, app: &mut impl App, now: Instant) {
@@ -55,7 +81,10 @@ impl Screen {
         let next = app.frame(&mut self.ui, elapsed);
         self.moving = (next == Next::Frame).then_some(now);
 
-        self.ui.frame(now.saturating_duration_since(self.origin));
+        let now = now.saturating_duration_since(self.origin);
+        self.ui.frame(now);
+        #[cfg(feature = "devtools")]
+        self.tools.frame(&self.ui, self.window, now);
         let (_, scale) = self.ui.viewport(self.window);
         let scale = Affine::scale(scale);
         let changed = self.ui.damage(self.window).rects();
@@ -63,6 +92,8 @@ impl Screen {
         self.damage.extend(
             changed.iter().map(|&r| scale.transform_rect_bbox(r)),
         );
+        #[cfg(feature = "devtools")]
+        self.damage.extend(self.tools.damage());
     }
 
     /// Paints the frame into `list`: what is in `areas` of it, or all.
@@ -89,12 +120,17 @@ impl Screen {
             }
             None => self.ui.paint(self.window, list, surface),
         }
+        #[cfg(feature = "devtools")]
+        self.tools.paint(areas, list);
     }
 
     /// When the next frame is due, if anything waits for one: no later
     /// than the last frame for as soon as the display can show it.
     pub(crate) fn next_frame(&self) -> Option<Instant> {
-        let ui = self.ui.next_frame().map(|at| self.origin + at);
+        let ui = self.ui.next_frame();
+        #[cfg(feature = "devtools")]
+        let ui = ui.into_iter().chain(self.tools.next_frame()).min();
+        let ui = ui.map(|at| self.origin + at);
         match (self.moving, ui) {
             (Some(app), Some(ui)) => Some(app.min(ui)),
             (app, ui) => app.or(ui),

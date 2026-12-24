@@ -1242,6 +1242,9 @@ Part 1, 2026-12-24, in `scenery_ui::devtools` (`ui/inspect.rs`,
   the passes aren't doubled. `frame_cost`, which collected on every
   frame, is gone.
 
+Added for picking: `inspect_node(id)`, a `TreeNode` alone, without
+matching rules or listing what is in it, and `pick(window, point)`.
+
 Not in it yet: the parts of a scrollbar, whose rules are matched with the
 state of each; the rules in `@starting-style`; the component that made a node.
 Setting a property from outside comes with the element panel.
@@ -1252,7 +1255,39 @@ root −53%, a list's changes −11 to −13%, a resize −9%, and an idle frame
 1,391 instructions for 1,220, as the passes, called from both versions, are
 no longer compiled into the one frame.
 
+##### Picking, as built
+
+Part 2, 2026-12-24. The tools are a crate, `scenery_ui_devtools`, on
+`scenery_ui` with `devtools` and `reactive`; nothing in the framework depends
+on it, and it knows no platform. `scenery_ui_winit`'s `devtools` feature
+puts them in every window it opens. As in browsers, Ctrl+Shift+C (or
+Cmd+Shift+C) starts and stops picking, Escape stops it, and a press selects.
+
+- **A `Ui` of its own** (`DevTools`), as [planned](#where-the-panel-is). It has
+  a window that the host draws over all of the inspected one, sees through,
+  and sends no input. The highlight is nodes in it, so what to draw again
+  when it moves, and drawing only that, come for nothing, and the
+  application's tree, reports and counts don't change by it.
+- **What is found is what is drawn:** `Ui::pick` is `hit_test`, but goes by
+  `visibility` alone. A node with `pointer-events: none`, or a widget that
+  lets a point through, is found, as Chrome's picker does. Both are one
+  walk, told which it is by an enum with one variant without `devtools`,
+  so `hit_test` then costs what it did.
+- **Followed each frame:** the node is looked for again after each of the
+  application's frames, so the highlight keeps to what scrolls or grows
+  under a still pointer. With no frame it costs nothing.
+- **The colours** are Chrome's. Each box is a border as wide as its sides
+  are. The label is below the node, or above it, or in it, whichever has
+  room, and is kept in the window by fixing the side nearer the middle.
+- **Input goes through one place,** `Screen::input` in the host, where
+  `Tools` stands between the window and its nodes. A pointer's events
+  go where its press went until it is let go of, so an application's press
+  is released though picking began, and never sees the release of a press
+  that picked. Scrolls still reach the application, to pick what is out of
+  view.
+
 ##### Where the panel is
+
 
 Wanted 2026-12-24: both, as Chrome has them, switched while it is open.
 

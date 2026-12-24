@@ -4495,6 +4495,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_ui_devtools"
+version = "0.1.0"
+dependencies = [
+ "kurbo",
+ "peniko",
+ "scenery_render_vello_cpu",
+ "scenery_ui",
+]
+
+[[package]]
 name = "scenery_ui_macros"
 version = "0.1.0"
 dependencies = [
@@ -4529,6 +4539,7 @@ dependencies = [
  "scenery_present",
  "scenery_render",
  "scenery_ui",
+ "scenery_ui_devtools",
  "ui-events-winit",
  "windows-sys 0.61.2",
  "winit",

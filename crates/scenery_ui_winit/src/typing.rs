@@ -7,6 +7,9 @@ use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::Ime;
 use winit::window::Window;
 
+#[cfg(feature = "clipboard")]
+use crate::screen::Screen;
+
 /// What input methods are told: that there is text to compose in, and
 /// where, for them to place their candidates beside.
 #[derive(Default)]
@@ -76,19 +79,19 @@ pub(crate) struct Clipboard(Option<arboard::Clipboard>);
 
 #[cfg(feature = "clipboard")]
 impl Clipboard {
-    /// Does what `ui` asked of it, if anything. Says on stderr if it
+    /// Does what `screen`'s nodes asked of it, if anything. Says on stderr if it
     /// can't.
-    pub(crate) fn serve(&mut self, ui: &mut Ui) {
+    pub(crate) fn serve(&mut self, screen: &mut Screen) {
         use scenery_ui::{ClipboardRequest, Input};
 
-        let Some(request) = ui.take_clipboard_request() else {
+        let Some(request) = screen.ui.take_clipboard_request() else {
             return;
         };
         let done = self.open().and_then(|clipboard| match request {
             ClipboardRequest::Write(text) => clipboard.set_text(text),
-            ClipboardRequest::Read(window) => {
+            ClipboardRequest::Read(_) => {
                 let text = TextEvent::Paste(clipboard.get_text()?);
-                ui.input(window, &Input::Text(text));
+                screen.input(&Input::Text(text));
                 Ok(())
             }
         });

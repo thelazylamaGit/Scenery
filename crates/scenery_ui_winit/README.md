@@ -43,7 +43,9 @@ between frames or paints surfaces, as
 A frame is drawn when something changed, or while the app asks for one
 after another; otherwise the event loop sleeps. With the `hot-reload`
 feature, for development, the window's CSS files are read again as they
-change, and what is wrong in one is printed to stderr.
+change, and what is wrong in one is printed to stderr. With the `devtools`
+feature, also for development, Ctrl+Shift+C picks a node to look into, as
+[`scenery_ui_devtools`](../scenery_ui_devtools/README.md) says.
 
 Stylesheets' `@media (prefers-reduced-motion: reduce)` follows the system's
 setting as it changes: on Windows and macOS, and on Linux through the

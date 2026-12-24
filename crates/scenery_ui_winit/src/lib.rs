@@ -45,6 +45,11 @@
 //!
 //! With the `hot-reload` feature, for development, the CSS files of the
 //! window's stylesheets are read again as they change.
+//!
+//! With the `devtools` feature, also for development, Ctrl+Shift+C (or
+//! Cmd+Shift+C) starts picking a node, as in browsers: the one under the
+//! pointer is highlighted, and a click writes all there is to say of it to
+//! stderr. Escape stops.
 #![warn(missing_docs)]
 
 #[cfg(feature = "a11y")]
@@ -57,6 +62,8 @@ mod host;
 mod macos;
 mod reduced_motion;
 mod screen;
+#[cfg(feature = "devtools")]
+mod tools;
 #[cfg(feature = "text-input")]
 mod typing;
 

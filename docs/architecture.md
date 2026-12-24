@@ -25,6 +25,7 @@ independence test keeps every other crate free of MotionGfx, except for
 | [`scenery_present`](../crates/scenery_present/README.md) | Shows display lists in any window with `raw-window-handle`'s handles, with any backend: surfaces, the GPU device and pipeline cache, or a CPU pixel buffer. |
 | [`scenery_ui`](../crates/scenery_ui/README.md) | A retained UI framework: nodes, CSS styles, layout, input and signals, painted into any sink. Opens no window. See [scenery-ui.md](scenery-ui.md). |
 | [`scenery_ui_winit`](../crates/scenery_ui_winit/README.md) | Opens a winit window on a `scenery_ui` interface: event loop, resize/DPI handling, pacing, cursors, input. |
+| [`scenery_ui_devtools`](../crates/scenery_ui_devtools/README.md) | Developer tools for `scenery_ui`, built with it, for a host to draw over a window. In `scenery_ui_winit` with its `devtools` feature. |
 | [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on the zgui fork by path, from the checkout next to this one. The MotionGfx examples use it with their `zgui` feature. |
 
 The two hosts have different jobs. `scenery_player` is the
