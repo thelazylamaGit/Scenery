@@ -1568,6 +1568,90 @@ the player, `Movie`, became `Surface`, a box its host paints into.
   ([Animation](#animation)), costing a node nothing unless it declares
   one, and measured like the rest.
 
+### Reusable components
+
+Decided 2026-12-24, in two levels since 2026-12-25; nothing is built yet.
+Controls any application could use have crates of their own, on
+`scenery_ui`'s public API alone. What a component can't do with it, an
+application couldn't either, so `scenery_ui` is what to change.
+
+| Level | Crate | As | Has |
+| --- | --- | --- | --- |
+| Primitives | `scenery_ui_primitives` | Bits UI, Radix, `gpui-base`, `zgui-ui-primitives` | Roles, labels, focus, keys, dragging, opening and closing. No look. |
+| Components | `scenery_ui_components` | shadcn-svelte, `gpui-component`, `zgui-ui` | Those with a default look, themed by variables, with variants. |
+
+They are two crates as an application with its own look, such as the
+timeline, should need only the first.
+
+- **Each part is a node** to style as any other: `.class(..)`, `.width(..)`
+  and handlers work on it. A control with several has a function for each,
+  so a slider is a track, a range and a thumb, and nobody has to take the
+  look of one to have another.
+- **The program holds the value.** A control is given it as a closure and
+  says what it would be changed to, as Radix's controlled components do.
+- **States are CSS's** where it has them (`:hover`, `:disabled`,
+  `:popover-open`), so a stylesheet needs nothing of the control's own.
+- **A component doesn't say where it is.** A colour picker is only its body,
+  put in line or in a popover by who uses it.
+- **Copying isn't needed.** shadcn's components are copied into an
+  application to be changed. A class, a variable or the primitives do here.
+
+#### Themes and variants
+
+A theme is variables, under shadcn's names (`--background`, `--primary`,
+`--muted`, `--border`, `--ring`, `--radius`), set on `:root` or any node.
+The editor's two palettes already are that list.
+
+**A variant is a class that sets the component's own variables**, and the
+component's rules go by those. States then follow without a rule for each
+variant (a proposal):
+
+```css
+.button {
+  --button: var(--primary);
+  --button-hover: var(--primary-hover);
+  background: var(--button);
+}
+.button:hover { background: var(--button-hover); }
+.ghost { --button: transparent; --button-hover: var(--accent); }
+.small { height: 28px; padding: 0 8px; }
+.ghost.small { padding: 0 6px; }
+```
+
+```rust
+button("Save").class([button::ghost, button::small])
+// An application's own variant is a class like any other.
+button("Record").class(css::record)
+```
+
+This is what tailwind-variants does with what CSS has: a base, axes
+(`ghost`, `small`), defaults (the base's own variables) and compound
+variants (`.ghost.small`). It needs no macro, and an application adds to it
+the way the library does. zgui has a `variants!` macro making an enum for
+each axis, which stops two of one axis being given but can't be added to
+from outside. Here two of one axis go by CSS: the later in the component's
+sheet wins. Between sheets, the class a node was given later wins, so an
+application's class goes over a component's, which in zgui needs a more
+specific selector.
+
+#### Which, and in what order
+
+What the editor uses comes first. Those in the first row wait for nothing,
+so they can be built beside the steps.
+
+| When | Primitives | For |
+| --- | --- | --- |
+| Any time | the theme, button, toggle, icon, label, separator, slider | The transport and the volume |
+| After steps 8 and 9 | popover, tooltip, menu with radio items | The volume, why it is disabled, the speeds |
+| After those and [gradients](render.md#several-gradients-in-one-fill-planned-2026-12-25) | colour area, channel slider, field and swatch | The dev tools' colours |
+| As an inspector needs them | checkbox, switch, tabs, select, number field, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
+
+A slider needs nodes to give a number to a screen reader, which they can't
+yet. The colour parts share a model that keeps what a colour doesn't say,
+such as the hue of a grey, and hold it in the space being edited. A first
+picker, on stacked draws, is unfinished on the local branch `color-picker`;
+its model, keys and tests are to be taken from there, its drawing isn't.
+
 ### Custom widgets
 
 For what boxes and text can't express (the timeline's track), one trait,
@@ -1783,13 +1867,24 @@ is measured (below) before the next.
 - [ ] After 7b: **the first developer tools**, with virtualized lists (C):
   [the reading API, the lists, picking, then the docked
   panel](#the-first-version-and-its-order).
+- [ ] Before 8: **gradient backgrounds** (900–1,500):
+  [several gradients in one fill](render.md#several-gradients-in-one-fill-planned-2026-12-25)
+  on every backend, then `linear-gradient()`, `radial-gradient()`,
+  `conic-gradient()` and their repeating forms in CSS and Rust, as a list
+  over `background-color`. The editor doesn't need them; the colour picker
+  does.
 - [ ] 8. **The top layer** (800–1,200): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
   dismissal, focus given back and kept in; the overlay root goes.
 - [ ] 9. **Anchors** (500–800): `position-area`, fallbacks, `anchor-size()`.
-- [ ] 10. **Widgets** (1,000–1,500): label, button and icon button
-  (the editor's icon paths), slider, menu and tooltip (the editor says why
-  its volume is disabled with one), on steps 8 and 9.
+- [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
+  two crates, primitives and what has a look:
+  - [ ] 10a. The theme, variants, button, toggle, icon (the editor's
+    paths), label, separator and slider. It needs none of steps 8 and 9,
+    so it can be built beside them.
+  - [ ] 10b. Popover, tooltip and menu, on 8 and 9.
+  - [ ] 10c. The colour picker, in the dev tools' popover. The editor
+    doesn't wait for it.
 - [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
   controls rebuilt; the editor's clock (direction, speed, shuttle, tempo)
   moved into the player.
@@ -1812,7 +1907,7 @@ is measured (below) before the next.
 - [ ] 13. **Remove `zgui_editor`** and the zgui fork; the facade's
   `editor` feature selects the player's; docs updated.
 
-About 11,000–17,000 lines in all, most of it the framework rather than
+About 13,000–20,000 lines in all, most of it the framework rather than
 the editor.
 
 #### Alongside the steps
@@ -3765,8 +3860,8 @@ and are now [alongside the steps](#alongside-the-steps).
 
 1. **Resizable panels:** a splitter widget, capturing the pointer and
    setting its panes' flex basis; small on the MVP core.
-2. **Inspector widgets:** checkbox, toggle, dropdown, tabs, number fields
-   dragged to change, colour picker, curve editor.
+2. **Inspector widgets,** as [components](#reusable-components): checkbox,
+   switch, select, tabs, number fields dragged to change, curve editor.
 3. **Context menus,** on the popover.
 4. **Trees and tables,** virtualized.
 5. **Multiple windows,** then **docking:** a layout of splits and tabs,
