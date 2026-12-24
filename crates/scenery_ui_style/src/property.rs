@@ -8,9 +8,12 @@ use std::ops::{BitAnd, BitOr};
 use super::animate::{AnimatedValue, Field};
 #[cfg(feature = "devtools")]
 use super::describe::{Describe, described};
+use super::gradient::Gradients;
 #[cfg(feature = "parse")]
 use super::parse::{Css, Failure, signed};
-use super::prop::{CustomProperty, IntoProp, One, Sides};
+use super::prop::{
+    BackgroundParts, CustomProperty, IntoProp, One, Sides,
+};
 use super::resolve::{Inherits, Picked, Resolving};
 use super::shadow::Shadows;
 use super::sheet::State;
@@ -508,6 +511,20 @@ macro_rules! properties {
                 self
             }
 
+            /// Sets what is behind its content: a colour, a gradient,
+            /// several with the first on top, or `(gradients, colour)`.
+            /// As CSS's `background`, it sets both
+            /// [`background_color`](Self::background_color) and
+            /// [`background_image`](Self::background_image), so a colour
+            /// alone takes any gradients away.
+            fn background<M>(
+                mut self,
+                value: impl IntoProp<Self, BackgroundParts, M>,
+            ) -> Self {
+                value.set(&mut self, BackgroundParts);
+                self
+            }
+
             /// Sets the space between both rows and columns.
             fn gap<M>(
                 mut self,
@@ -713,7 +730,11 @@ properties! {
     /// How far outside its border its outline is.
     outline_offset OutlineOffset: Length => boxed outline_offset;
     /// The colour behind its content.
-    background Background: ColorValue => boxed background;
+    background_color BackgroundColor: ColorValue
+        => boxed background_color;
+    /// The gradients over that colour, the first on top.
+    background_image BackgroundImage: Gradients
+        => boxed background_image;
     /// The colour of text in it.
     color Color: ColorValue => text color;
     /// The font families of text in it, best first.

@@ -1339,7 +1339,7 @@ All four done (2026-12-22).
   layer draws straight to the target); a future 3D layer is one more
   pipeline.
 
-## Several gradients in one fill (planned 2026-12-25)
+## Several gradients in one fill
 
 Built 2026-12-25. CSS gives a box any number of backgrounds, painted over
 each other and over its `background-color`, and rounds them together
@@ -1379,7 +1379,10 @@ rather than in it.
 **Tests.** `test_util::several_gradients` is held to the usual bounds on
 wgpu against Vello and Vello CPU (a mean of 0.60 and 0.22 of 255, differing
 visibly only where curves are antialiased) and on `vello_gpu` against Vello
-CPU. `stacked_gradients` puts opaque blue over green in a round box, a
+CPU. `css_gradients` holds the kinds only CSS makes (circles that start
+away from their centre, part of a turn, two colours in one place) to Vello
+CPU on both GPU backends; Vello itself, sampling at pixels' corners, has a
+sharp change up to a pixel away. `stacked_gradients` puts opaque blue over green in a round box, a
 turned one, a circle and a path; no backend shows any green.
 
 **Cost of one gradient**, by callgrind (`scripts/callgrind/wgpu_plan` and

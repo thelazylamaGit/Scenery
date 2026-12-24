@@ -15,7 +15,8 @@ use kurbo::{
 };
 use peniko::{Color, Extend, Gradient, InterpolationAlphaSpace};
 use scenery_render::test_util::{
-    several_gradients, stacked_gradients, stacked_in_a_round_mask,
+    css_gradients, several_gradients, stacked_gradients,
+    stacked_in_a_round_mask,
 };
 use scenery_render::{
     ClipShape, DisplayList, Feather, Fill, Mask, Paint, RoundedBox,
@@ -1125,16 +1126,24 @@ fn several_gradients_match_vello() {
 /// held closer to it than to Vello.
 #[test]
 fn several_gradients_match_vello_cpu() {
+    check_cpu("several gradients cpu", several_gradients);
+}
+
+/// Not held to Vello, which has a sharp change of colour up to a pixel
+/// away, sampling at pixels' corners.
+#[test]
+fn css_gradients_match_vello_cpu() {
+    check_cpu("css gradients cpu", css_gradients);
+}
+
+fn check_cpu(name: &str, paint: fn(&mut DisplayList)) {
     let Some(mut gpu) = gpu() else {
-        eprintln!(
-            "several gradients against vello cpu: skipped, no GPU \
-             adapter"
-        );
+        eprintln!("{name}: skipped, no GPU adapter");
         return;
     };
     let mut list = DisplayList::new();
-    several_gradients(&mut list);
-    let (ours, _) = both(&mut gpu, &list);
+    paint(&mut list);
+    let (ours, vello) = both(&mut gpu, &list);
     let mut cpu = scenery_render_vello_cpu::Renderer::new(
         WIDTH as u16,
         HEIGHT as u16,
@@ -1142,11 +1151,12 @@ fn several_gradients_match_vello_cpu() {
     list.replay(&mut cpu);
     let reference =
         cpu.render_to_pixmap(BACKGROUND).data_as_u8_slice().to_vec();
-    capture("several-gradients-cpu", &ours, &reference);
+    capture(name, &ours, &reference);
+    let beside = compare(&ours, &vello);
     let difference = compare(&ours, &reference);
-    eprintln!("several gradients: {difference:?}");
-    assert_eq!(difference.wrong, 0, "{difference:?}");
-    assert!(difference.mean < MEAN, "{difference:?}");
+    eprintln!("{name}: {difference:?}; vello: {beside:?}");
+    assert_eq!(difference.wrong, 0, "{name}: {difference:?}");
+    assert!(difference.mean < MEAN, "{name}: {difference:?}");
 }
 
 #[test]

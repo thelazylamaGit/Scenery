@@ -3,16 +3,16 @@
 use cssparser::Parser;
 
 use super::value::{Css, put, variable, widen};
-use super::{Failure, fail, transition};
+use super::{Failure, fail, gradient, transition};
 use crate::property::{Declaration, parse_property, property};
 use crate::{
     ColorValue, Extent, Keyword, Length, Overflow, Value, VarValue,
 };
 
 /// The names CSS has that the table of properties doesn't: shorthands
-/// for several, and `background-color`, all `background` takes here.
+/// for several.
 const SHORTHANDS: [&str; 24] = [
-    "background-color",
+    "background",
     "border",
     "border-bottom",
     "border-color",
@@ -67,6 +67,7 @@ pub(super) fn parse<'i>(
         signed::<Value<Extent>>(&name, input)
     };
     match name.as_str() {
+        "background" => gradient::background(input, out)?,
         "inset" => {
             let [top, right, bottom, left] = four(input, extent)?;
             out.extend([
@@ -220,7 +221,6 @@ pub(super) fn parse<'i>(
         }
         "flex" => flex(input, out)?,
         "transition" => transition::shorthand(input, out)?,
-        "background-color" => out.push(single("background", input)?),
         _ => out.push(single(&name, input)?),
     }
     Ok(())

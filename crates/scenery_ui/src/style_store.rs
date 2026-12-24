@@ -19,9 +19,9 @@ use peniko::Color;
 
 use crate::layout::engine_style;
 use crate::style::{
-    Align, BoxShadow, BoxStyle, BoxTransition, Dimension, Display,
-    Edges, FlexDirection, FlexWrap, Justify, Overflow, Position,
-    ScrollbarWidth, TextOverflow,
+    Align, BoxGradient, BoxShadow, BoxStyle, BoxTransition,
+    Dimension, Display, Edges, FlexDirection, FlexWrap, Justify,
+    Overflow, Position, ScrollbarWidth, TextOverflow,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -293,11 +293,12 @@ impl StyleStore {
 struct LayoutKey([u64; 1 + 4 + 7 * 2 + 2 * 4 * 2 + 2 * 4]);
 
 /// The rest of a style, as bits: its enums packed in one word, then its
-/// `z-index`, 6 colours of 2, 4 radii and 4 numbers; and its shadows and
-/// transitions, which few have.
+/// `z-index`, 6 colours of 2, 4 radii and 4 numbers; and its gradients,
+/// shadows and transitions, which few have.
 #[derive(PartialEq)]
 struct PaintKey {
     words: [u64; 1 + 1 + 6 * 2 + 4 + 4],
+    gradients: Option<Arc<[BoxGradient]>>,
     shadows: Option<Arc<[BoxShadow]>>,
     transitions: Option<Arc<[BoxTransition]>>,
 }
@@ -306,6 +307,7 @@ impl PaintKey {
     fn hash(&self, start: u64) -> u64 {
         let Self {
             words,
+            gradients,
             shadows,
             transitions,
         } = self;
@@ -315,6 +317,13 @@ impl PaintKey {
         for transition in transitions.iter().flat_map(|all| &**all) {
             let times = [transition.duration, transition.delay];
             hash = fold(hash, &times.map(f64::to_bits));
+        }
+        // Nor of these: those alike in their colours differ in where they
+        // go, as a few in a program do.
+        for gradient in gradients.iter().flat_map(|all| &**all) {
+            for word in gradient.words() {
+                hash = fold(hash, &[word]);
+            }
         }
         let shadows = shadows.as_deref().unwrap_or_default();
         shadows.iter().fold(hash, |hash, shadow| {
@@ -393,7 +402,8 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         outline_width,
         outline_color,
         outline_offset,
-        background,
+        background_color,
+        background_image,
         border_color,
         border_radius,
         transition,
@@ -433,7 +443,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     let border_bits = border_bits(border_color);
     let mut paint = Words::new();
     paint.push(pack(&[
-        background.is_some().into(),
+        background_color.is_some().into(),
         border_bits,
         z_index.is_some().into(),
         outline_color.is_some().into(),
@@ -445,7 +455,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         },
     ]));
     paint.push(z_index.unwrap_or(0).cast_unsigned().into());
-    paint.color(background.unwrap_or(Color::TRANSPARENT));
+    paint.color(background_color.unwrap_or(Color::TRANSPARENT));
     if border_bits == 0 {
         // As most are, and their words are already zero.
         paint.at += 4 * 2;
@@ -471,6 +481,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     }
     let paint = PaintKey {
         words: paint.finish(),
+        gradients: background_image.clone(),
         shadows: box_shadow.clone(),
         transitions: transition.clone(),
     };
@@ -612,7 +623,7 @@ mod tests {
 
     fn red() -> BoxStyle {
         BoxStyle {
-            background: Some(Color::from_rgb8(255, 0, 0)),
+            background_color: Some(Color::from_rgb8(255, 0, 0)),
             ..BoxStyle::INITIAL
         }
     }

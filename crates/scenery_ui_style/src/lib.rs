@@ -26,6 +26,8 @@ mod animate;
 mod describe;
 #[cfg(feature = "reactive")]
 mod follow;
+mod gradient;
+mod items;
 #[cfg(feature = "parse")]
 mod parse;
 mod prop;
@@ -44,11 +46,18 @@ pub use animate::AnimatedValue;
 #[cfg(feature = "reactive")]
 #[doc(hidden)]
 pub use follow::{Follow, Node};
+pub use gradient::{
+    BoxGradient, ColorStop, ColorStops, ConicGradient, Corner,
+    Direction, Gradient, Gradients, IntoRadialSize, IntoStop,
+    LinearGradient, RadialExtent, RadialGradient, RadialShape, Side,
+    StopPosition, conic_gradient, linear_gradient, radial_gradient,
+    stop,
+};
 #[cfg(feature = "parse")]
 #[doc(hidden)]
 pub use parse::{ParseError, ParsedSheet};
 #[doc(hidden)]
-pub use prop::{CustomProperty, One, Sides};
+pub use prop::{BackgroundParts, CustomProperty, One, Sides};
 pub use prop::{Fixed, Follows, IntoProp};
 #[doc(hidden)]
 pub use property::{Declaration, Difference};
@@ -73,9 +82,10 @@ pub use transition::{
 #[doc(hidden)]
 pub use uses::Uses;
 pub use value::{
-    ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
-    IntoSides, IntoValue, Keyword, Length, Value, Var, VarValue,
-    ZIndex, auto, current_color, em, pct, px, rem, var,
+    Angle, ColorValue, Extent, FontFamily, FontStyle,
+    FontVariantNumeric, IntoSides, IntoValue, Keyword, Length, Value,
+    Var, VarValue, ZIndex, auto, current_color, deg, em, pct, px,
+    rem, var,
 };
 
 /// A length that may be left to layout: CSS's `auto`, pixels or a
@@ -479,7 +489,9 @@ pub struct BoxStyle {
     /// How far outside its border its outline is.
     pub outline_offset: f64,
     /// The colour behind its content, if any.
-    pub background: Option<Color>,
+    pub background_color: Option<Color>,
+    /// The gradients over that colour, the first on top, if any.
+    pub background_image: Option<Arc<[BoxGradient]>>,
     /// Its border's colours; `None` for a side with no border to
     /// colour.
     pub border_color: Edges<Option<Color>>,
@@ -526,7 +538,8 @@ impl BoxStyle {
         outline_width: 0.0,
         outline_color: None,
         outline_offset: 0.0,
-        background: None,
+        background_color: None,
+        background_image: None,
         border_color: Edges::all(None),
         border_radius: RoundedRectRadii {
             top_left: 0.0,

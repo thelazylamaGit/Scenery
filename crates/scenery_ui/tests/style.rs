@@ -18,7 +18,7 @@ fn child(h: &Harness, of: NodeId, at: usize) -> NodeId {
 }
 
 fn background(h: &Harness, id: NodeId) -> Option<Color> {
-    h.ui().style(id).expect("a live node").background
+    h.ui().style(id).expect("a live node").background_color
 }
 
 fn text_color(h: &Harness, id: NodeId) -> Color {
@@ -317,5 +317,9 @@ fn a_shared_style_is_set_over_and_added_to() {
     assert_eq!(style(plain).padding.left, 8.0);
     assert_eq!(style(plain).padding.top, 2.0);
     assert_eq!(style(wide).padding.left, 16.0);
-    assert_eq!(style(wide).background, Some(RED), "the later wins");
+    assert_eq!(
+        style(wide).background_color,
+        Some(RED),
+        "the later wins"
+    );
 }

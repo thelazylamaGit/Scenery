@@ -558,7 +558,9 @@ mod tests {
             .hover(|s| s.background(RED))
             .background(Color::WHITE);
         let background = |state| {
-            resolve(&style, state, &Inherited::default()).0.background
+            resolve(&style, state, &Inherited::default())
+                .0
+                .background_color
         };
         assert_eq!(background(State::NONE), Some(Color::WHITE));
         assert_eq!(background(State::ACTIVE), Some(BLUE));
@@ -577,7 +579,7 @@ mod tests {
             State::ACTIVE | State::HOVER,
             &Inherited::default(),
         );
-        assert_eq!(both.background, Some(Color::BLACK));
+        assert_eq!(both.background_color, Some(Color::BLACK));
     }
 
     #[test]
@@ -621,10 +623,14 @@ mod tests {
         );
         let style = Style::new().background(surface);
         let (own, _) = resolve(&style, State::NONE, &outer);
-        assert_eq!(own.background, Some(RED));
+        assert_eq!(own.background_color, Some(RED));
         let style = style.set_var(surface, BLUE);
         let (own, _) = resolve(&style, State::NONE, &outer);
-        assert_eq!(own.background, Some(BLUE), "its own counts");
+        assert_eq!(
+            own.background_color,
+            Some(BLUE),
+            "its own counts"
+        );
     }
 
     #[test]
@@ -641,7 +647,7 @@ mod tests {
             .z_index(var("gap"));
         let (own, inherited) = resolve(&style, State::NONE, &parent);
         assert_eq!(inherited.text.color, RED, "colour inherits");
-        assert_eq!(own.background, None, "background doesn't");
+        assert_eq!(own.background_color, None, "background doesn't");
         assert_eq!(own.width, Dimension::Px(4.0));
         assert_eq!(own.z_index, None, "a length isn't a level");
     }
@@ -670,7 +676,7 @@ mod tests {
             .border_width(px(1.0))
             .border_color(var("round"));
         let own = plain(&style);
-        assert_eq!(own.background, Some(RED));
+        assert_eq!(own.background_color, Some(RED));
         assert_eq!(own.border_color, Edges::all(Some(Color::BLACK)));
     }
 
@@ -858,7 +864,7 @@ mod tests {
         assert_eq!((color.top, color.left), (Some(RED), None));
         let filled =
             Style::new().background(current_color()).color(RED);
-        assert_eq!(plain(&filled).background, Some(RED));
+        assert_eq!(plain(&filled).background_color, Some(RED));
     }
 
     fn transitions(

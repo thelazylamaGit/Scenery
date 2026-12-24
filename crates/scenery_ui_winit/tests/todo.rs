@@ -192,8 +192,9 @@ fn hovering_fades_unless_less_motion_is_asked_for() {
     let on = todo.harness.rect(row).center();
     let opacity =
         |todo: &Todo| todo.ui().style(delete).unwrap().opacity;
-    let background =
-        |todo: &Todo, id| todo.ui().style(id).unwrap().background;
+    let background = |todo: &Todo, id| {
+        todo.ui().style(id).unwrap().background_color
+    };
     let rest = background(&todo, row);
 
     todo.harness.move_to(on);
@@ -261,7 +262,7 @@ fn the_theme_changes_all_at_once() {
     let mut todo = Todo::new();
     let row = todo.rows().next().unwrap();
     let background = |todo: &Todo, id| {
-        todo.ui().style(id).unwrap().background.unwrap()
+        todo.ui().style(id).unwrap().background_color.unwrap()
     };
     let dark = [todo.app, row].map(|id| background(&todo, id));
     let switch = todo.labelled("Light")[0];

@@ -9,8 +9,8 @@ use peniko::color::{Srgb, parse_color};
 use super::{Failure, fail};
 use crate::word::Word;
 use crate::{
-    ColorValue, Cursor, Easing, Extent, FontFamily, Keyword, Length,
-    Shadow, Shadows, Time, Value, Var, VarValue, ZIndex,
+    Angle, ColorValue, Cursor, Easing, Extent, FontFamily, Keyword,
+    Length, Shadow, Shadows, Time, Value, Var, VarValue, ZIndex,
 };
 
 pub(super) type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -37,6 +37,13 @@ pub(crate) trait Css: Sized {
 /// 4.199999809.
 pub(super) fn widen(value: f32) -> f64 {
     value.to_string().parse().unwrap_or(f64::from(value))
+}
+
+/// A percentage, which is read as a part of one, in hundredths: moved two
+/// places in decimal, as multiplying would give 30% as 30.000002%.
+fn hundredths(part: f32) -> f64 {
+    let moved = format!("{part}e2").parse();
+    moved.unwrap_or(f64::from(part) * 100.0)
 }
 
 /// Adds formatted text to a `String`.
@@ -116,7 +123,7 @@ impl Css for Extent {
         }
         if let Ok(value) = input.try_parse(Parser::expect_percentage)
         {
-            return Ok(Self::Percent(widen(value * 100.0)));
+            return Ok(Self::Percent(hundredths(value)));
         }
         Length::parse(input).map(Self::Length)
     }
@@ -458,6 +465,9 @@ impl Css for VarValue {
         if let Ok(time) = input.try_parse(Time::parse) {
             return Ok(Self::Time(time));
         }
+        if let Ok(angle) = input.try_parse(Angle::parse) {
+            return Ok(Self::Angle(angle));
+        }
         if let Ok(easing) = input.try_parse(Easing::parse) {
             return Ok(Self::Easing(easing));
         }
@@ -474,6 +484,7 @@ impl Css for VarValue {
         let (name, value): (_, &dyn Fn(&mut String)) = match self {
             Self::Color(v) => ("Color", &|out| v.write(out)),
             Self::Length(v) => ("Length", &|out| v.write(out)),
+            Self::Angle(v) => ("Angle", &|out| v.write(out)),
             Self::Number(v) => ("Number", &|out| v.write(out)),
             Self::Time(v) => ("Time", &|out| v.write(out)),
             Self::Easing(v) => ("Easing", &|out| v.write(out)),

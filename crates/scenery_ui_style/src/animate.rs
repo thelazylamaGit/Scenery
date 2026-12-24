@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use peniko::Color;
 
+use super::gradient::BoxGradient;
 use super::property::{Properties, Property};
 use super::shadow::BoxShadow;
 use super::{BoxStyle, Dimension, Display, TextStyle, Visibility};
@@ -177,6 +178,7 @@ discrete!(
     super::FontFamily,
     Option<super::Align>,
     Option<super::Justify>,
+    Option<Arc<[BoxGradient]>>,
     Option<i32>,
     bool,
 );
@@ -232,7 +234,7 @@ impl Property {
     ) -> Option<AnimatedValue> {
         self.get(boxed, text).or_else(|| {
             match self {
-                Self::Background => Some(Color::TRANSPARENT),
+                Self::BackgroundColor => Some(Color::TRANSPARENT),
                 // What it would have, were there a line to draw.
                 Self::BorderTopColor
                 | Self::BorderRightColor
@@ -484,7 +486,7 @@ mod tests {
     fn only_some_properties_blend() {
         let all: Vec<_> = Properties::ALL.blending().collect();
         for property in [
-            Property::Background,
+            Property::BackgroundColor,
             Property::Color,
             Property::Opacity,
             Property::BoxShadow,
@@ -497,6 +499,7 @@ mod tests {
             assert!(all.contains(&property), "{property:?}");
         }
         for property in [
+            Property::BackgroundImage,
             Property::Display,
             Property::ZIndex,
             Property::Visibility,

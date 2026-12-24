@@ -301,7 +301,7 @@ pub(super) struct Showing {
 fn needs(property: Property) -> Flags {
     use Property as P;
     match property {
-        P::Background
+        P::BackgroundColor
         | P::BorderTopColor
         | P::BorderRightColor
         | P::BorderBottomColor

@@ -3,7 +3,8 @@
 use std::fmt;
 
 use super::prop::{
-    CustomProperty, Declares, Follows, IntoProp, One, Sides,
+    BackgroundParts, CustomProperty, Declares, Follows, IntoProp,
+    One, Sides,
 };
 use super::property::{Declaration, Properties, Styled};
 use super::value::{Keyword, Value, Var, VarValue};
@@ -28,6 +29,13 @@ impl<T> Kind for Sides<T> {
         for declare in self.0 {
             each(&declare(Value::Keyword(Keyword::Unset)));
         }
+    }
+}
+
+impl Kind for BackgroundParts {
+    fn each(&self, mut each: impl FnMut(&Declaration)) {
+        Keyword::Unset
+            .declare(self, |declaration| each(&declaration));
     }
 }
 

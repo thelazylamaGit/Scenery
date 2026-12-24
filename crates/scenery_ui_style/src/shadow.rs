@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use peniko::Color;
 
+use super::items::Items;
 use super::value::{
     ColorValue, Context, IntoValue, Length, Specified, Value,
     VarValue,
@@ -106,21 +107,14 @@ impl Shadow {
 /// The shadows a box casts, the first on top: what
 /// [`box_shadow`](super::Styled::box_shadow) takes. Made from a
 /// [`Shadow`], or an array or `Vec` of them; empty for CSS's `none`.
-#[derive(Clone, Debug)]
-pub struct Shadows(List);
-
-#[derive(Clone, Debug)]
-enum List {
-    /// Known while compiling, so a stylesheet needs no setting up.
-    Static(&'static [Shadow]),
-    Shared(Arc<[Shadow]>),
-}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shadows(Items<Shadow>);
 
 impl Shadows {
     /// These shadows.
     #[must_use]
     pub const fn new(shadows: &'static [Shadow]) -> Self {
-        Self(List::Static(shadows))
+        Self(Items::Static(shadows))
     }
 }
 
@@ -128,34 +122,25 @@ impl Deref for Shadows {
     type Target = [Shadow];
 
     fn deref(&self) -> &[Shadow] {
-        match &self.0 {
-            List::Static(shadows) => shadows,
-            List::Shared(shadows) => shadows,
-        }
-    }
-}
-
-impl PartialEq for Shadows {
-    fn eq(&self, other: &Self) -> bool {
-        **self == **other
+        &self.0
     }
 }
 
 impl From<Shadow> for Shadows {
     fn from(shadow: Shadow) -> Self {
-        Self(List::Shared([shadow].into()))
+        Self(Items::Shared([shadow].into()))
     }
 }
 
 impl From<Vec<Shadow>> for Shadows {
     fn from(shadows: Vec<Shadow>) -> Self {
-        Self(List::Shared(shadows.into()))
+        Self(Items::Shared(shadows.into()))
     }
 }
 
 impl<const N: usize> From<[Shadow; N]> for Shadows {
     fn from(shadows: [Shadow; N]) -> Self {
-        Self(List::Shared(shadows.into()))
+        Self(Items::Shared(shadows.into()))
     }
 }
 

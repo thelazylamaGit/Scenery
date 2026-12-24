@@ -3,10 +3,12 @@
 
 use kurbo::{PathEl, Point, Rect, Size};
 use peniko::Color;
-use scenery_render::{ClipShape, DisplayList, Item};
+use scenery_render::{ClipShape, DisplayList, Fill, Item};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
-    Align, Overflow, Shadow, Styled, Tailwind, px,
+    Align, Gradient, Overflow, Shadow, Side, Styled, Tailwind,
+    conic_gradient, linear_gradient, pct, px, radial_gradient, stop,
+    var,
 };
 use scenery_ui::{Div, div, text};
 
@@ -17,6 +19,11 @@ mod css {
     scenery_ui::css!(
         "
         .under { border-bottom: 1px solid red; }
+        .shaded {
+            background: linear-gradient(to top, red, var(--end) 75%),
+                repeating-radial-gradient(5px at left, blue, red 10px),
+                conic-gradient(blue, 30%, red);
+        }
         .sides { border: 2px solid red; border-bottom: 4px solid blue; }
         "
     );
@@ -326,4 +333,139 @@ fn labels_stay_on_one_line_wherever_their_pixels_fall() {
         .filter(|item| matches!(item, Item::Glyphs { .. }))
         .count();
     assert_eq!(lines, 40, "one run of glyphs for each label");
+}
+
+/// How many gradients fill each box, or its colour.
+fn fills(list: &DisplayList) -> Vec<String> {
+    list.items()
+        .filter_map(|item| match item {
+            Item::Rect { paint, .. } => paint.fill,
+            _ => None,
+        })
+        .map(|fill| match fill {
+            Fill::Solid(color) => {
+                format!("{:?}", color.to_rgba8().to_u8_array())
+            }
+            Fill::Gradient { .. } => "gradient".into(),
+            Fill::Gradients(several) => {
+                format!("{} gradients", several.len())
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn gradients_are_over_the_colour_as_one_fill() {
+    let mut h = harness();
+    let fade = || linear_gradient([RED, Color::TRANSPARENT]);
+    h.mount(sized(10.0, 10.0).background(BLUE));
+    h.mount(sized(10.0, 10.0).background(fade()));
+    h.mount(sized(10.0, 10.0).background((fade(), BLUE)));
+    h.mount(sized(10.0, 10.0).background([fade(), fade()]));
+    // One without its variable is none at all.
+    let broken = linear_gradient((RED, var("nowhere")));
+    h.mount(sized(10.0, 10.0).background((broken, BLUE)));
+    h.frame();
+    let list = h.paint();
+    let blue = "[0, 0, 255, 255]";
+    assert_eq!(
+        fills(&list),
+        [blue, "gradient", "gradient", "2 gradients", blue]
+    );
+    // The colour is in the stops, which nothing shows through.
+    let opaque =
+        list.items()
+            .filter_map(|item| match item {
+                Item::Rect { paint, .. } => match paint.fill {
+                    Some(Fill::Gradient { gradient, .. }) => {
+                        Some(gradient.stops.iter().all(|stop| {
+                            stop.color.components[3] == 1.0
+                        }))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+    assert_eq!(opaque, [false, true]);
+}
+
+#[test]
+fn a_gradient_is_placed_inside_the_border_and_drawn_under_it() {
+    let mut h = harness();
+    h.mount(
+        sized(40.0, 40.0)
+            .border_width((px(4.0), px(0.0), px(6.0)))
+            .border_color(RED)
+            .background(linear_gradient([RED, BLUE])),
+    );
+    h.frame();
+    let list = h.paint();
+    let line = list.items().find_map(|item| match item {
+        Item::Rect {
+            transform,
+            shape,
+            paint,
+        } => match paint.fill {
+            Some(Fill::Gradient { gradient, .. }) => {
+                let peniko::GradientKind::Linear(line) =
+                    gradient.kind
+                else {
+                    panic!("a linear one");
+                };
+                let area =
+                    transform.transform_rect_bbox(shape.rect());
+                Some((area.y0, area.y1, line.start.y, line.end.y))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+    assert_eq!(line, Some((0.0, 40.0, 4.0, 34.0)));
+}
+
+#[test]
+fn a_stylesheets_gradients_are_those_set_in_rust() {
+    let mut h = harness();
+    let sheet = h.mount(div().class(css::shaded));
+    let rust: [Gradient; 3] = [
+        linear_gradient((RED, stop(var("end")).at(pct(75.0))))
+            .to(Side::Top)
+            .into(),
+        radial_gradient((BLUE, stop(RED).at(px(10.0))))
+            .size(px(5.0))
+            .at(pct(0.0), pct(50.0))
+            .repeating()
+            .into(),
+        conic_gradient((BLUE, pct(30.0), RED)).into(),
+    ];
+    let node = h.mount(div().background(rust));
+    let root = h.root();
+    h.ui_mut().set_style(root, |s| s.set_var(var("end"), BLUE));
+    h.frame();
+    let image = |id| {
+        let style = h.ui().style(id).expect("a live node");
+        style.background_image.clone().expect("it has some")
+    };
+    assert_eq!(image(sheet).len(), 3);
+    assert_eq!(image(sheet), image(node));
+}
+
+#[test]
+fn a_colour_alone_takes_gradients_away_and_one_property_doesnt() {
+    let mut h = harness();
+    let fade = || linear_gradient([RED, BLUE]);
+    let whole = sized(9.0, 9.0).background(fade());
+    let whole = h.mount(whole.hover(|s| s.background(RED)));
+    let part = sized(9.0, 9.0).background(fade());
+    let part = h.mount(part.hover(|s| s.background_color(RED)));
+    let has = |h: &mut Harness, id, y: f64| {
+        h.move_to((5.0, y));
+        h.frame();
+        let style = h.ui().style(id).expect("a live node");
+        (style.background_color, style.background_image.is_some())
+    };
+    assert_eq!(has(&mut h, whole, 5.0), (Some(RED), false));
+    assert_eq!(has(&mut h, whole, 14.0), (None, true));
+    assert_eq!(has(&mut h, part, 14.0), (Some(RED), true));
 }

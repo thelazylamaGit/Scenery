@@ -7,12 +7,16 @@ use std::sync::Arc;
 use peniko::Color;
 
 use super::animate::AnimatedValue;
+use super::gradient::{
+    BoxGradient, ColorStop, Corner, Direction, Gradient, Gradients,
+    Line, RadialExtent, RadialShape, Side, StopPosition,
+};
 use super::property::{Properties, Property};
 use super::shadow::{BoxShadow, Shadow, Shadows};
 use super::transition::{Easing, List, Time};
 use super::value::{
-    ColorValue, Extent, FontFamily, Keyword, Length, Value, VarValue,
-    ZIndex,
+    Angle, ColorValue, Extent, FontFamily, Keyword, Length, Value,
+    VarValue, ZIndex,
 };
 use super::word::Word;
 use super::{BoxTransition, Cursor, Dimension, Stop};
@@ -183,7 +187,7 @@ impl Describe for Option<Color> {
         out: &mut String,
     ) {
         match (property, self) {
-            (Property::Background, None) => {
+            (Property::BackgroundColor, None) => {
                 out.push_str("transparent");
             }
             (
@@ -299,6 +303,193 @@ impl Describe for Shadows {
 }
 
 impl Describe for Option<Arc<[BoxShadow]>> {
+    fn describe(&self, out: &mut String) {
+        list(self.as_deref().unwrap_or_default(), out);
+    }
+}
+
+impl Describe for Angle {
+    fn describe(&self, out: &mut String) {
+        let Self::Deg(value) = self;
+        value.describe(out);
+        out.push_str("deg");
+    }
+}
+
+impl<A: Describe> Describe for Direction<A> {
+    fn describe(&self, out: &mut String) {
+        out.push_str(match self {
+            Self::Angle(angle) => return angle.describe(out),
+            Self::Side(Side::Top) => "to top",
+            Self::Side(Side::Right) => "to right",
+            Self::Side(Side::Bottom) => "to bottom",
+            Self::Side(Side::Left) => "to left",
+            Self::Corner(Corner::TopLeft) => "to top left",
+            Self::Corner(Corner::TopRight) => "to top right",
+            Self::Corner(Corner::BottomRight) => "to bottom right",
+            Self::Corner(Corner::BottomLeft) => "to bottom left",
+        });
+    }
+}
+
+impl<R: Describe, E: Describe> Describe for RadialShape<R, E> {
+    fn describe(&self, out: &mut String) {
+        let (name, extent) = match self {
+            Self::Ellipse(extent) => ("ellipse ", extent),
+            Self::Circle(extent) => ("circle ", extent),
+            Self::Radius(radius) => {
+                out.push_str("circle ");
+                return radius.describe(out);
+            }
+            Self::Radii(x, y) => return pair(x, y, out),
+        };
+        out.push_str(name);
+        out.push_str(match extent {
+            RadialExtent::ClosestSide => "closest-side",
+            RadialExtent::FarthestSide => "farthest-side",
+            RadialExtent::ClosestCorner => "closest-corner",
+            RadialExtent::FarthestCorner => "farthest-corner",
+        });
+    }
+}
+
+fn pair(a: &impl Describe, b: &impl Describe, out: &mut String) {
+    a.describe(out);
+    out.push(' ');
+    b.describe(out);
+}
+
+impl Describe for StopPosition {
+    fn describe(&self, out: &mut String) {
+        match self {
+            Self::Auto => {}
+            Self::Length(length) => length.describe(out),
+            Self::Percent(value) => {
+                Extent::Percent(*value).describe(out);
+            }
+            Self::Angle(angle) => angle.describe(out),
+        }
+    }
+}
+
+impl<C: Describe, P: Describe> Describe for ColorStop<C, P> {
+    fn describe(&self, out: &mut String) {
+        if let Some(color) = &self.color {
+            color.describe(out);
+        }
+        // One left to those beside it says nothing.
+        let at = described(&self.at);
+        if at.is_empty() || at == "auto" {
+            return;
+        }
+        if self.color.is_some() {
+            out.push(' ');
+        }
+        out.push_str(&at);
+    }
+}
+
+/// Writes a gradient of `kind`, whose stops are after what `line` writes.
+fn gradient<C: Describe, P: Describe>(
+    kind: &str,
+    line: impl FnOnce(&mut String),
+    stops: &[ColorStop<C, P>],
+    repeating: bool,
+    out: &mut String,
+) {
+    if repeating {
+        out.push_str("repeating-");
+    }
+    put(out, format_args!("{kind}-gradient("));
+    line(out);
+    out.push_str(", ");
+    list(stops, out);
+    out.push(')');
+}
+
+fn radial(
+    shape: &impl Describe,
+    at: &[impl Describe; 2],
+    out: &mut String,
+) {
+    shape.describe(out);
+    out.push_str(" at ");
+    pair(&at[0], &at[1], out);
+}
+
+fn conic(
+    from: &impl Describe,
+    at: &[impl Describe; 2],
+    out: &mut String,
+) {
+    out.push_str("from ");
+    from.describe(out);
+    out.push_str(" at ");
+    pair(&at[0], &at[1], out);
+}
+
+impl Describe for Gradient {
+    fn describe(&self, out: &mut String) {
+        match self {
+            Self::Linear(g) => gradient(
+                "linear",
+                |out| g.direction.describe(out),
+                &g.stops,
+                g.repeating,
+                out,
+            ),
+            Self::Radial(g) => gradient(
+                "radial",
+                |out| radial(&g.shape, &g.at, out),
+                &g.stops,
+                g.repeating,
+                out,
+            ),
+            Self::Conic(g) => gradient(
+                "conic",
+                |out| conic(&g.from, &g.at, out),
+                &g.stops,
+                g.repeating,
+                out,
+            ),
+        }
+    }
+}
+
+impl Describe for BoxGradient {
+    fn describe(&self, out: &mut String) {
+        let (kind, line) = match &self.line {
+            Line::Linear(direction) => {
+                ("linear", described(direction))
+            }
+            Line::Radial { shape, at } => {
+                let mut line = String::new();
+                radial(shape, at, &mut line);
+                ("radial", line)
+            }
+            Line::Conic { from, at } => {
+                let mut line = String::new();
+                conic(from, at, &mut line);
+                ("conic", line)
+            }
+        };
+        gradient(
+            kind,
+            |out| out.push_str(&line),
+            &self.stops,
+            self.repeating,
+            out,
+        );
+    }
+}
+
+impl Describe for Gradients {
+    fn describe(&self, out: &mut String) {
+        list(self, out);
+    }
+}
+
+impl Describe for Option<Arc<[BoxGradient]>> {
     fn describe(&self, out: &mut String) {
         list(self.as_deref().unwrap_or_default(), out);
     }
@@ -426,6 +617,7 @@ impl Describe for VarValue {
         match self {
             Self::Color(color) => color.describe(out),
             Self::Length(length) => length.describe(out),
+            Self::Angle(angle) => angle.describe(out),
             Self::Number(number) => number.describe(out),
             Self::Time(time) => time.describe(out),
             Self::Easing(easing) => easing.describe(out),

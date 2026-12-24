@@ -264,7 +264,9 @@ fn values_are_written_as_css() {
                 margin: auto;
                 z-index: 3;
                 flex-grow: 2;
-                background: rgb(1 2 3 / 50%);
+                background: linear-gradient(red, 20%, var(--x, blue) 5px),
+                    repeating-radial-gradient(2px at top, red, blue 9%),
+                    rgb(1 2 3 / 50%);
                 border-color: currentcolor;
                 box-shadow: inset 1px 2px 3px red, 0 0 1px var(--x);
                 cursor: pointer;
@@ -290,7 +292,17 @@ fn values_are_written_as_css() {
         ("margin-top", "auto", "auto"),
         ("z-index", "3", "3"),
         ("flex-grow", "2", "2"),
-        ("background", "#01020380", "#01020380"),
+        ("background-color", "#01020380", "#01020380"),
+        (
+            "background-image",
+            "linear-gradient(to bottom, #ff0000, 20%, \
+             var(--x, #0000ff) 5px), \
+             repeating-radial-gradient(circle 2px at 50% 0%, #ff0000, \
+             #0000ff 9%)",
+            "linear-gradient(to bottom, #ff0000, 20%, #0000ff 5px), \
+             repeating-radial-gradient(circle 2px at 50% 0%, #ff0000, \
+             #0000ff 9%)",
+        ),
         ("border-left-color", "currentcolor", "#000000"),
         (
             "box-shadow",

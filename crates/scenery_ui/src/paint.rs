@@ -16,12 +16,14 @@ use kurbo::{
 };
 use peniko::Color;
 use scenery_render::{
-    ClipShape, DisplayList, Paint, RoundedBox, Shadow, Sink,
-    StrokePaint, Transformed,
+    ClipShape, DisplayList, Fill, Paint, PlacedGradient, RoundedBox,
+    Shadow, Sink, StrokePaint, Transformed,
 };
 
 use crate::node::NodeId;
-use crate::style::{BoxShadow, BoxStyle, Display, Edges};
+use crate::style::{
+    BoxGradient, BoxShadow, BoxStyle, Display, Edges,
+};
 use crate::ui::EMPTY;
 
 /// What a node's style says about finding it, and what is in it, under
@@ -288,7 +290,10 @@ pub(crate) fn record_box(
         ink = union(ink, shadow.cast(outer).bounds());
         list.box_shadow(Affine::IDENTITY, outer, shadow);
     }
-    if let Some(color) = visible(style.background) {
+    let color = visible(style.background_color);
+    if let Some(gradients) = &style.background_image {
+        fill_with_gradients(style, outer, gradients, color, list);
+    } else if let Some(color) = color {
         fill(outer, color, list);
     }
     for shadow in shadows.iter().rev().filter(|s| s.inset) {
@@ -337,6 +342,49 @@ fn fill(shape: RoundedBox, color: Color, list: &mut DisplayList) {
         stroke: None,
     };
     list.rect(Affine::IDENTITY, shape, paint);
+}
+
+/// Fills `outer`, a box of `style`, with `gradients` over `color`, the
+/// first on top.
+///
+/// As in CSS, they are placed in its padding box and drawn under its
+/// border too. There, CSS starts each again, as its backgrounds repeat;
+/// here its ends go on.
+#[cold]
+fn fill_with_gradients(
+    style: &BoxStyle,
+    outer: RoundedBox,
+    gradients: &[BoxGradient],
+    color: Option<Color>,
+    list: &mut DisplayList,
+) {
+    let area = clip_box(style, outer.rect().size()).rect();
+    let placed = gradients.iter().map(|gradient| {
+        let (gradient, transform) = gradient.place(area);
+        PlacedGradient::new(gradient, transform)
+    });
+    let mut placed: Vec<_> = placed.collect();
+    if let Some(color) = color {
+        PlacedGradient::lay_over(&mut placed, color);
+    }
+    let fill = match &*placed {
+        [
+            PlacedGradient {
+                gradient,
+                transform,
+                ..
+            },
+        ] => Fill::Gradient {
+            gradient,
+            transform: *transform,
+        },
+        several => Fill::Gradients(several),
+    };
+    let paint = Paint {
+        fill: Some(fill),
+        stroke: None,
+    };
+    list.rect(Affine::IDENTITY, outer, paint);
 }
 
 /// Strokes `shape`'s edge, `width` wide, half on each side of it.

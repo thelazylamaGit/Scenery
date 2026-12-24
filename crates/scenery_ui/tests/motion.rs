@@ -291,7 +291,7 @@ fn opacity(h: &Harness, id: NodeId) -> f64 {
 /// The channels of `id`'s background.
 fn background(h: &Harness, id: NodeId) -> [f32; 4] {
     let style = h.ui().style(id).expect("it's live");
-    style.background.expect("it has one").components
+    style.background_color.expect("it has one").components
 }
 
 fn assert_near(is: f64, should: f64) {
@@ -407,8 +407,9 @@ fn another_end_starts_from_what_shows() {
     h.press();
     h.frame();
     assert_eq!(background(&h, id), half);
-    let motion =
-        h.ui().motion(id, Moves::Property(Property::Background));
+    let motion = h
+        .ui()
+        .motion(id, Moves::Property(Property::BackgroundColor));
     let end = motion.expect("it moves").end;
     assert_eq!(end, Some(h.now() + ms(100)));
     h.wait(ms(50));
@@ -682,7 +683,9 @@ fn whatever_moved_comes_to_rest_as_if_it_had_not() {
                 "{seed}"
             );
             let background = |h: &Harness, id| {
-                h.ui().style(id).map(|s| (s.background, s.opacity))
+                h.ui()
+                    .style(id)
+                    .map(|s| (s.background_color, s.opacity))
             };
             assert_eq!(
                 background(&moving.0, a),
@@ -1067,7 +1070,7 @@ fn a_skip_holds_for_a_scrollbars_thumb() {
             matches!(
                 motion.moves,
                 Moves::Pseudo {
-                    property: Property::Background,
+                    property: Property::BackgroundColor,
                     ..
                 }
             )

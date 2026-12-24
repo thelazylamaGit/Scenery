@@ -10,8 +10,8 @@ use std::time::Duration;
 use kurbo::{Affine, Circle, Rect, Stroke};
 use peniko::{Blob, Color, FontData, Gradient};
 use scenery_render::test_util::{
-    Glyphs, frame, several_gradients, stacked_gradients,
-    stacked_in_a_round_mask,
+    Glyphs, css_gradients, frame, several_gradients,
+    stacked_gradients, stacked_in_a_round_mask,
 };
 use scenery_render::{
     Feather, Fill, Mask, Paint, RoundedBox, Shadow, Sink, StrokePaint,
@@ -388,6 +388,12 @@ fn several_gradients_match_vello_cpu() {
         several_gradients,
         several_gradients,
     );
+}
+
+#[test]
+fn css_gradients_match_vello_cpu() {
+    let Some(gpu) = gpu() else { return };
+    assert_matches(&gpu, Init::Clear, css_gradients, css_gradients);
 }
 
 #[test]

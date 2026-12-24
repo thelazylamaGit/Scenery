@@ -39,7 +39,7 @@ impl Calls {
 }
 
 fn background(h: &Harness, id: NodeId) -> Option<Color> {
-    h.ui().style(id).expect("a live node").background
+    h.ui().style(id).expect("a live node").background_color
 }
 
 #[test]

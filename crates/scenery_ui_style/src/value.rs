@@ -8,6 +8,10 @@ use std::sync::Arc;
 use cursor_icon::CursorIcon;
 use peniko::Color;
 
+use super::gradient::{
+    ConicGradient, Gradient, Gradients, LinearGradient,
+    RadialGradient, StopPosition,
+};
 use super::resolve::Vars;
 use super::shadow::{Shadow, Shadows};
 use super::transition::{Easing, Time};
@@ -88,6 +92,19 @@ pub const fn pct(value: f64) -> Extent {
 #[must_use]
 pub const fn auto() -> Extent {
     Extent::Auto
+}
+
+/// An angle, as CSS's `<angle>`; made with [`deg`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Angle {
+    /// Degrees, of which a turn has 360.
+    Deg(f64),
+}
+
+/// `value` degrees.
+#[must_use]
+pub const fn deg(value: f64) -> Angle {
+    Angle::Deg(value)
 }
 
 /// A colour, or the node's text colour.
@@ -248,6 +265,8 @@ pub enum VarValue {
     Color(Color),
     /// A length.
     Length(Length),
+    /// An angle.
+    Angle(Angle),
     /// A plain number.
     Number(f64),
     /// A time.
@@ -267,6 +286,12 @@ impl From<Color> for VarValue {
 impl From<Length> for VarValue {
     fn from(length: Length) -> Self {
         Self::Length(length)
+    }
+}
+
+impl From<Angle> for VarValue {
+    fn from(angle: Angle) -> Self {
+        Self::Angle(angle)
     }
 }
 
@@ -472,6 +497,21 @@ impl Specified for Length {
     }
 }
 
+impl Specified for Angle {
+    type Computed = Self;
+
+    fn compute(&self, _: &Context<'_>) -> Self {
+        *self
+    }
+
+    fn from_var(value: VarValue) -> Option<Self> {
+        match value {
+            VarValue::Angle(angle) => Some(angle),
+            _ => None,
+        }
+    }
+}
+
 impl Specified for Extent {
     type Computed = Dimension;
 
@@ -596,10 +636,14 @@ macro_rules! accepts {
 accepts! {
     Length: Length;
     Extent: Extent, Length;
+    Angle: Angle;
+    StopPosition: StopPosition, Extent, Length, Angle;
     ColorValue: ColorValue, Color;
     f64: f64;
     ZIndex: ZIndex, i32;
     Shadows: Shadows, Shadow, Vec<Shadow>;
+    Gradients: Gradients, Gradient, LinearGradient, RadialGradient,
+        ConicGradient;
     FontFamily: FontFamily, Arc<str>, &str;
 }
 

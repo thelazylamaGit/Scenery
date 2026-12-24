@@ -51,7 +51,7 @@ impl From<&BoxStyle> for Paint {
     fn from(style: &BoxStyle) -> Self {
         Self {
             radius: style.border_radius,
-            background: style.background,
+            background: style.background_color,
             opacity: style.opacity,
         }
     }
@@ -139,7 +139,7 @@ impl Parts<'_> {
         let mut style = BoxStyle::INITIAL;
         if let Some(paint) = self.paint(key) {
             style.opacity = paint.opacity;
-            style.background = paint.background;
+            style.background_color = paint.background;
             style.border_radius = paint.radius;
         }
         if let Some(width) = self.width(key.part) {
@@ -354,7 +354,7 @@ impl BarState {
 
 const PAINT: &[P] = &[
     P::Opacity,
-    P::Background,
+    P::BackgroundColor,
     P::BorderTopLeftRadius,
     P::BorderTopRightRadius,
     P::BorderBottomLeftRadius,
@@ -463,7 +463,7 @@ impl Ui {
         let Some(bar) = self.bars.live.get_mut(&(node, axis)) else {
             return;
         };
-        let restore_background = property == P::Background
+        let restore_background = property == P::BackgroundColor
             && matches!(sample, Sample::Finished(_));
         let value = match sample {
             Sample::Moving(value) | Sample::Finished(value) => value,
@@ -501,8 +501,8 @@ impl Ui {
                 if restore_background {
                     // When the override ends, follow the inherited
                     // colour again.
-                    style.background =
-                        bar.target().style(key).background;
+                    style.background_color =
+                        bar.target().style(key).background_color;
                     bar.shown().read(key, &style);
                 }
                 was != style
@@ -720,8 +720,8 @@ impl Ui {
         let mut from = before.style(key);
         // Interpolate from/to the inherited colour without making it a
         // permanent override when the transition ends.
-        let background = style.background;
-        if from.background.is_some() || background.is_some() {
+        let background = style.background_color;
+        if from.background_color.is_some() || background.is_some() {
             let look = self
                 .look(key.node)
                 .expect("a visible bar has a look");
@@ -732,8 +732,8 @@ impl Ui {
                     Color::TRANSPARENT
                 }
             };
-            from.background.get_or_insert(fallback);
-            style.background.get_or_insert(fallback);
+            from.background_color.get_or_insert(fallback);
+            style.background_color.get_or_insert(fallback);
         }
         let wide = before.width(key.part).is_some();
         for property in
@@ -749,8 +749,8 @@ impl Ui {
                 key.transition(self, property, values, transitions)
             {
                 property.write_box(value, style, Color::BLACK);
-            } else if property == P::Background {
-                style.background = background;
+            } else if property == P::BackgroundColor {
+                style.background_color = background;
             }
         }
     }

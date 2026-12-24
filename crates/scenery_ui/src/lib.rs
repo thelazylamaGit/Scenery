@@ -107,18 +107,22 @@ mod reactive;
 pub mod style {
     #[doc(inline)]
     pub use scenery_ui_style::{
-        Align, AnimatedValue, BoxShadow, BoxStyle, BoxTransition,
-        Class, ColorValue, CubicBezier, Cursor, CursorIcon,
-        Dimension, Display, Easing, Edges, Extent, FlexDirection,
-        FlexWrap, FontFamily, FontStyle, FontVariantNumeric,
-        IntoProp, IntoSides, IntoValue, Jump, Justify, Keyword,
-        Length, List, Overflow, PointerEvents, Position, Presence,
-        Properties, Property, ScrollbarWidth, Shadow, Shadows, Steps,
-        Stop, Style, Styled, Stylesheet, Tailwind, TextAlign,
-        TextOverflow, TextStyle, Time, Transition,
-        TransitionBehavior, UserSelect, Value, Var, VarValue,
-        Visibility, WhiteSpace, ZIndex, auto, current_color, em, ms,
-        pct, px, rem, var,
+        Align, Angle, AnimatedValue, BoxGradient, BoxShadow,
+        BoxStyle, BoxTransition, Class, ColorStop, ColorStops,
+        ColorValue, ConicGradient, Corner, CubicBezier, Cursor,
+        CursorIcon, Dimension, Direction, Display, Easing, Edges,
+        Extent, FlexDirection, FlexWrap, FontFamily, FontStyle,
+        FontVariantNumeric, Gradient, Gradients, IntoProp,
+        IntoRadialSize, IntoSides, IntoStop, IntoValue, Jump,
+        Justify, Keyword, Length, LinearGradient, List, Overflow,
+        PointerEvents, Position, Presence, Properties, Property,
+        RadialExtent, RadialGradient, RadialShape, ScrollbarWidth,
+        Shadow, Shadows, Side, Steps, Stop, StopPosition, Style,
+        Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
+        TextStyle, Time, Transition, TransitionBehavior, UserSelect,
+        Value, Var, VarValue, Visibility, WhiteSpace, ZIndex, auto,
+        conic_gradient, current_color, deg, em, linear_gradient, ms,
+        pct, px, radial_gradient, rem, stop, var,
     };
 }
 mod space;

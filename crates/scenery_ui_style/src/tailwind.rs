@@ -126,12 +126,12 @@ pub trait Tailwind: Styled {
         self.height(pct(100.0))
     }
 
-    /// `background`.
+    /// `background-color`.
     fn bg<M>(
         self,
         color: impl IntoProp<Self, One<ColorValue>, M>,
     ) -> Self {
-        self.background(color)
+        self.background_color(color)
     }
 
     /// `border-radius` large enough for round ends.

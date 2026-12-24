@@ -1,13 +1,14 @@
 //! A frame with one of every kind of item, for backend crates' tests
 //! (feature `test-util`).
 
+use std::f64::consts::FRAC_PI_2;
 use std::sync::Arc;
 
 use kurbo::{
     Affine, BezPath, Circle, Ellipse, Line, PathEl, Point, Rect,
     Shape, Stroke, Vec2,
 };
-use peniko::{Color, FontData, Gradient};
+use peniko::{Color, Extend, FontData, Gradient};
 
 use crate::{
     Feather, Fill, Glyph, GlyphMethod, GlyphRun, GlyphStyle,
@@ -279,6 +280,80 @@ pub fn several_gradients(sink: &mut impl Sink) {
     leaf.quad_to((0.0, 24.0), (-20.0, 0.0));
     sink.path(at(78.0, 98.0), &Arc::new(leaf), filled(&square));
     sink.rect(at(130.0, 84.0), round, filled(&coned));
+}
+
+/// The gradients CSS makes that stops from 0 to 1 don't cover, a box of
+/// each: circles that start away from their centre, repeating and not;
+/// turns of part of a circle and past a whole one; two colours in one
+/// place, no pixel's centre just between them; and an ellipse too tall for
+/// its height to matter. All within 160
+/// by 120 pixels.
+pub fn css_gradients(sink: &mut impl Sink) {
+    use std::f32::consts::TAU;
+
+    let orange = Color::from_rgb8(255, 134, 47);
+    let blue = Color::from_rgb8(80, 160, 255);
+    let two = [orange, blue];
+    let edge =
+        [(0.0, orange), (0.5, orange), (0.5, blue), (1.0, blue)];
+    let centre = (0.0, 0.0);
+    let ring = |from, to| {
+        Gradient::new_two_point_radial(centre, from, centre, to)
+    };
+    let turn = |from, to| Gradient::new_sweep(centre, from, to);
+    let repeat = Extend::Repeat;
+    let id = Affine::IDENTITY;
+    let up = Affine::rotate(-FRAC_PI_2);
+    let tall = Affine::scale_non_uniform(1.0, 1e6);
+    let gradients = [
+        (ring(6.0, 15.0).with_stops(two), id),
+        (ring(6.0, 13.0).with_stops(two).with_extend(repeat), id),
+        (ring(4.0, 16.0).with_stops(edge), id),
+        (ring(0.0, 14.0).with_stops(two), tall),
+        (turn(0.0, TAU).with_stops(two), up),
+        (turn(TAU * 0.2, TAU * 0.7).with_stops(two), up),
+        (turn(-TAU * 0.2, TAU * 1.3).with_stops(two), up),
+        (
+            turn(0.0, TAU / 2.0).with_stops(edge).with_extend(repeat),
+            up,
+        ),
+        (
+            turn(TAU * 0.4, TAU * 0.6)
+                .with_stops(two)
+                .with_extend(repeat),
+            up,
+        ),
+        (
+            Gradient::new_linear((-3.1, 0.0), (4.4, 0.0))
+                .with_stops(edge)
+                .with_extend(repeat),
+            id,
+        ),
+        (
+            Gradient::new_linear((-3.1, 0.0), (4.4, 0.0))
+                .with_stops(edge),
+            Affine::rotate(0.5),
+        ),
+    ];
+    let shape =
+        RoundedBox::sharp(Rect::new(-17.0, -17.0, 17.0, 17.0));
+    for (index, (gradient, transform)) in gradients.iter().enumerate()
+    {
+        let (row, column) = ((index / 4) as f64, (index % 4) as f64);
+        let at = Affine::translate((
+            20.0 + 38.0 * column,
+            20.0 + 38.0 * row,
+        ));
+        let fill = Fill::Gradient {
+            gradient,
+            transform: *transform,
+        };
+        let paint = Paint {
+            fill: Some(fill),
+            stroke: None,
+        };
+        sink.rect(at, shape, paint);
+    }
 }
 
 /// Fills shapes with an opaque blue gradient over a green one, their edges

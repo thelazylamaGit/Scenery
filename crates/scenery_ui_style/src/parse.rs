@@ -20,6 +20,7 @@ use crate::sheet::{
 use crate::{Extent, Length, Value};
 
 mod declaration;
+mod gradient;
 #[cfg(test)]
 mod tests;
 mod transition;

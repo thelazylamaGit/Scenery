@@ -3,11 +3,12 @@
 use super::*;
 use crate::sheet::Viewing;
 use crate::{
-    Cursor, CursorIcon, Easing, IntoValue, Jump, Keyword, Overflow,
-    Position, Properties, Property, ScrollbarWidth, Shadow, Style,
-    Styled, Tailwind, Time, Transition, TransitionBehavior,
-    UserSelect, Value, Visibility, auto, current_color, em, ms, pct,
-    px, var,
+    Corner, Cursor, CursorIcon, Easing, Gradient, Gradients,
+    IntoValue, Jump, Keyword, Overflow, Position, Properties,
+    Property, RadialExtent, ScrollbarWidth, Shadow, Style, Styled,
+    Tailwind, Time, Transition, TransitionBehavior, UserSelect,
+    Value, Visibility, auto, conic_gradient, current_color, deg, em,
+    linear_gradient, ms, pct, px, radial_gradient, stop, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -37,6 +38,7 @@ fn css_and_rust_say_the_same() {
     let red = peniko::Color::from_rgb8(255, 0, 0);
     for (css, rust) in [
         ("width: 4.2px", Style::new().width(px(4.2))),
+        ("width: 30%", Style::new().width(pct(30.0))),
         ("padding: 2px 0.5em", {
             Style::new().padding((px(2.0), em(0.5)))
         }),
@@ -70,7 +72,7 @@ fn css_and_rust_say_the_same() {
         ("flex: 1", Style::new().flex_1()),
         ("background: #f00", Style::new().background(red)),
         ("background-color: rgb(255 0 0)", {
-            Style::new().background(red)
+            Style::new().background_color(red)
         }),
         ("background: currentColor", {
             Style::new().background(current_color())
@@ -112,6 +114,92 @@ fn css_and_rust_say_the_same() {
                 .outline_offset(px(-1.0))
         }),
         ("opacity: 50%", Style::new().opacity(0.5)),
+        ("background: red", Style::new().background(red)),
+        ("background: none", {
+            Style::new().background(Keyword::Initial)
+        }),
+        ("background: inherit", {
+            Style::new().background(Keyword::Inherit)
+        }),
+        ("background: var(--a, red)", {
+            let a = Value::Var(var("a"), Some(red.into()));
+            Style::new().background(a)
+        }),
+        ("background-image: none", {
+            Style::new().background_image(Gradients::new(&[]))
+        }),
+        ("background: linear-gradient(red, currentcolor)", {
+            let stops = (red, current_color());
+            Style::new().background(linear_gradient(stops))
+        }),
+        (
+            "background: linear-gradient(0.5turn, red, 30%, var(--a) \
+             1em 2em), radial-gradient(red, red) var(--b)",
+            Style::new().background((
+                [
+                    Gradient::from(
+                        linear_gradient((
+                            red,
+                            pct(30.0),
+                            stop(var("a")).at(em(1.0)),
+                            stop(var("a")).at(em(2.0)),
+                        ))
+                        .angle(deg(180.0)),
+                    ),
+                    radial_gradient([red, red]).into(),
+                ],
+                var("b"),
+            )),
+        ),
+        (
+            "background-image: repeating-linear-gradient(to left top, \
+             red, red 0), linear-gradient(0, red, red)",
+            Style::new().background_image([
+                linear_gradient((red, stop(red).at(px(0.0))))
+                    .to(Corner::TopLeft)
+                    .repeating(),
+                linear_gradient([red, red]).angle(deg(0.0)),
+            ]),
+        ),
+        (
+            "background-image: \
+             radial-gradient(closest-side circle at top, red, red), \
+             radial-gradient(5px at right 2px, red, red), \
+             radial-gradient(10% 2em at bottom left, red, red), \
+             repeating-radial-gradient(circle var(--r), red, red)",
+            Style::new().background_image([
+                radial_gradient([red, red])
+                    .circle()
+                    .size(RadialExtent::ClosestSide)
+                    .at(pct(50.0), pct(0.0)),
+                radial_gradient([red, red])
+                    .size(px(5.0))
+                    .at(pct(100.0), px(2.0)),
+                radial_gradient([red, red])
+                    .size((pct(10.0), em(2.0)))
+                    .at(pct(0.0), pct(100.0)),
+                radial_gradient([red, red])
+                    .size(var("r"))
+                    .repeating(),
+            ]),
+        ),
+        (
+            "background-image: \
+             conic-gradient(from 100grad at 10px 20%, red, red 90deg), \
+             conic-gradient(at center, red 25%, red var(--a)), \
+             repeating-conic-gradient(from var(--a), red, red)",
+            Style::new().background_image([
+                conic_gradient((red, stop(red).at(deg(90.0))))
+                    .from(deg(90.0))
+                    .at(px(10.0), pct(20.0)),
+                conic_gradient([
+                    stop(red).at(pct(25.0)),
+                    stop(red).at(var("a")),
+                ]),
+                conic_gradient([red, red]).from(var("a")).repeating(),
+            ]),
+        ),
+        ("--a: 0.25turn", Style::new().set_var(var("a"), deg(90.0))),
         ("box-shadow: none", Style::new().box_shadow([])),
         (
             "box-shadow: 0 1px 2px var(--a), inset red 0 var(--b) 0 1px",
@@ -189,11 +277,12 @@ fn css_and_rust_say_the_same() {
                         .delay(ms(-1000.0));
                 last.behavior = TransitionBehavior::AllowDiscrete;
                 Style::new().transition([
-                    Transition::new(Property::Background, ms(150.0))
-                        .easing(Easing::cubic_bezier(
-                            0.4, 0.0, 0.2, 1.0,
-                        ))
-                        .delay(ms(50.0)),
+                    Transition::new(
+                        Property::BackgroundColor,
+                        ms(150.0),
+                    )
+                    .easing(Easing::cubic_bezier(0.4, 0.0, 0.2, 1.0))
+                    .delay(ms(50.0)),
                     Transition::new(
                         [
                             Property::PaddingLeft,
@@ -341,6 +430,44 @@ fn what_isnt_supported_says_so() {
         (".a { box-shadow: 0 0 -1px red }", "can't be negative"),
         (".a { box-shadow: 0 0 red blue }", "one colour"),
         (".a { box-shadow: 0 0 inherit }", "isn't a colour"),
+        (".a { background: red, blue }", "its colour last"),
+        (".a { background: red blue }", "one colour"),
+        (".a { background: url(a.png) }", "`url()` isn't supported"),
+        (".a { background-image: red }", "didn't expect"),
+        (".a { background: linear-gradient(red) }", "two colours"),
+        (
+            ".a { background: linear-gradient(red, 1px, 2px, red) }",
+            "each hint goes between",
+        ),
+        (
+            ".a { background: linear-gradient(to up, red, red) }",
+            "a side or a corner",
+        ),
+        (".a { background: linear-gradient(9, red, red) }", "`9deg`"),
+        (
+            ".a { background: linear-gradient(in oklab, red, red) }",
+            "mixed in sRGB",
+        ),
+        (
+            ".a { background: linear-gradient(red, red 9deg) }",
+            "`deg` isn't supported",
+        ),
+        (
+            ".a { background: conic-gradient(red, red 9px) }",
+            "isn't a unit of angles",
+        ),
+        (
+            ".a { background: radial-gradient(circle 1px 2px, red, red) }",
+            "one length for a circle",
+        ),
+        (
+            ".a { background: radial-gradient(-1px, red, red) }",
+            "can't be negative",
+        ),
+        (
+            ".a { background: radial-gradient(at 1px left, red, red) }",
+            "across, then down",
+        ),
         (".a { outline: 1px red }", "`outline` needs its style"),
         (".a { cursor: hand }", "isn't a cursor"),
         (".a { z-index: 1.5 }", "didn't expect"),

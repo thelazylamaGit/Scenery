@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use motiongfx_interp::css::{CubicBezier, Jump, Steps, Stop, linear};
 
+use super::items::Items;
 use super::property::{Declaration, Properties, Property};
 use super::uses::Uses;
 use super::value::{
@@ -165,15 +166,8 @@ plain!(Properties, TransitionBehavior);
 /// like take. Made from one value, or an array or `Vec` of them.
 ///
 /// As in CSS, a list shorter than that of the properties starts again.
-#[derive(Clone, Debug)]
-pub struct List<T: 'static>(Items<T>);
-
-#[derive(Clone, Debug)]
-enum Items<T: 'static> {
-    /// Known while compiling, so a stylesheet needs no setting up.
-    Static(&'static [Value<T>]),
-    Shared(Arc<[Value<T>]>),
-}
+#[derive(Clone, Debug, PartialEq)]
+pub struct List<T: 'static>(Items<Value<T>>);
 
 impl<T> List<T> {
     /// These values.
@@ -187,16 +181,7 @@ impl<T> Deref for List<T> {
     type Target = [Value<T>];
 
     fn deref(&self) -> &[Value<T>] {
-        match &self.0 {
-            Items::Static(items) => items,
-            Items::Shared(items) => items,
-        }
-    }
-}
-
-impl<T: PartialEq> PartialEq for List<T> {
-    fn eq(&self, other: &Self) -> bool {
-        **self == **other
+        &self.0
     }
 }
 
@@ -293,7 +278,7 @@ variables!(Time, Easing);
 ///
 /// // transition: background 150ms ease-out, opacity var(--fast)
 /// let fading = Style::new().transition([
-///     Transition::new(Property::Background, ms(150.0))
+///     Transition::new(Property::BackgroundColor, ms(150.0))
 ///         .easing(Easing::EASE_OUT),
 ///     Transition::new(Property::Opacity, var("fast")),
 /// ]);

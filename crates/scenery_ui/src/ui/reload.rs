@@ -383,8 +383,9 @@ mod tests {
         .expect("files can be watched");
         ui.frame(Duration::ZERO);
         assert!(!ui.next_frame().is_some());
-        let background =
-            |ui: &Ui, id: NodeId| ui.style(id).unwrap().background;
+        let background = |ui: &Ui, id: NodeId| {
+            ui.style(id).unwrap().background_color
+        };
 
         // The classes in another order, a new one, a state and a width.
         file.write(

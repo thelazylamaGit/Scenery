@@ -222,7 +222,7 @@ stylesheets, devtools and anything copied from the web.
   its CSS name, value type, initial value, whether it inherits and which
   [animation tier](#animation) it changes. The table generates the
   `Style` methods (snake case: `padding`, `border_top_left_radius`,
-  `background`), the stylesheet parser's property list, transitions'
+  `background_color`), the stylesheet parser's property list, transitions'
   interpolation and the devtools' property view, so Rust and CSS always
   support the same set.
 - **Values are CSS's types:** lengths (`px`, `rem`, `%`, `em`), colours,
@@ -301,6 +301,65 @@ Both produce the same `Style`:
 - **Units:** CSS's, in logical pixels (`px(6.0)`, `pct(50.0)`,
   `rem(1.0)`); the Tailwind helpers use Tailwind's spacing scale
   (`.p(4)` is 16 px).
+
+#### Backgrounds
+
+`background-color` and `background-image` are two properties, and
+`background` sets both, as in CSS: a colour alone takes gradients away, and
+`background-color` leaves them.
+
+```css
+.fade { background: linear-gradient(to top, black, transparent), var(--surface); }
+.fade:hover { background-color: var(--surface-hover); } /* keeps the gradient */
+```
+
+```rust
+div().background(var("surface"));
+div().background((
+    linear_gradient([Color::BLACK, Color::TRANSPARENT]).to(Side::Top),
+    var("surface"),
+));
+radial_gradient((Color::WHITE, stop(var("mid")).at(pct(30.0)), Color::BLACK))
+    .circle()
+    .at(pct(25.0), pct(50.0));
+```
+
+- **Gradients** are [CSS Images 3](https://www.w3.org/TR/css-images-3/#gradients)'s:
+  linear, radial and conic, repeating or not, with colour hints, stops of
+  two places, and stops past either end. Lengths, angles, positions and
+  colours can each be a variable. `Gradients`, `Gradient` and their parts
+  are the values as set; `BoxGradient` is one worked out, whose `place`
+  gives the renderer's gradient for the box it is in.
+- **A box is one fill,** however many gradients it has:
+  [several gradients in one fill](render.md#several-gradients-in-one-fill),
+  with the colour in the lowest one's stops.
+- **They are placed in the padding box and drawn under the border,** as
+  `background-origin` and `background-clip` are unless set. Under a
+  translucent border CSS shows the next tile there, where here the
+  gradient's ends go on, until backgrounds tile.
+- **They switch, not blend,** in a transition, as in browsers. The colour
+  under them blends.
+
+Not supported, and reported where a stylesheet has them:
+
+- `url()` and other images, and all of `background` but gradients and a
+  colour.
+- `in oklab` and the like: gradients are mixed in sRGB. A colour written in
+  another space is converted to it first, where CSS Images 4 would mix
+  in Oklab.
+- A position from the right or the bottom by a length (`right 10px top
+  5px`), which needs lengths mixed with percentages, as `calc()` does.
+- A variable that holds a whole gradient. One alone in a gradient's first
+  place is a colour, not an angle: `linear_gradient(..).angle(var(..))`
+  takes one.
+
+Scrollbars' parts show only a background's colour.
+
+Setting both properties costs `background` one more declaration than when it
+was only a colour. By callgrind (`scripts/callgrind/ui`), building 0.2 to
+0.4% more instructions, and changing one colour 340 to 680 more (2.3 to
+4.3%); `background_color` alone has none of that. Frames that change no
+colour, and painting, are the same.
 
 #### Stylesheets
 
@@ -1686,7 +1745,7 @@ so they can be built beside the steps.
 | --- | --- | --- |
 | Any time | the theme, button, toggle, icon, label, separator, slider | The transport and the volume |
 | After steps 8 and 9 | popover, tooltip, menu with radio items | The volume, why it is disabled, the speeds |
-| After those and [gradients](render.md#several-gradients-in-one-fill-planned-2026-12-25) | colour area, channel slider, field and swatch | The dev tools' colours |
+| After those and [gradients](render.md#several-gradients-in-one-fill) | colour area, channel slider, field and swatch | The dev tools' colours |
 | As an inspector needs them | checkbox, switch, tabs, select, number field, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
 
 A slider needs nodes to give a number to a screen reader, which they can't
@@ -1910,12 +1969,12 @@ is measured (below) before the next.
 - [ ] After 7b: **the first developer tools**, with virtualized lists (C):
   [the reading API, the lists, picking, then the docked
   panel](#the-first-version-and-its-order).
-- [ ] Before 8: **gradient backgrounds** (900–1,500):
-  [several gradients in one fill](render.md#several-gradients-in-one-fill-planned-2026-12-25)
+- [x] Before 8: **gradient backgrounds** (done 2026-12-25):
+  [several gradients in one fill](render.md#several-gradients-in-one-fill)
   on every backend, then `linear-gradient()`, `radial-gradient()`,
   `conic-gradient()` and their repeating forms in CSS and Rust, as a list
-  over `background-color`. The editor doesn't need them; the colour picker
-  does.
+  over `background-color` ([as built](#backgrounds)). The editor doesn't
+  need them; the colour picker does.
 - [ ] 8. **The top layer** (800–1,200): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
   dismissal, focus given back and kept in; the overlay root goes.

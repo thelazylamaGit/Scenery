@@ -85,7 +85,7 @@ fn child(h: &Harness, of: NodeId, at: usize) -> NodeId {
 }
 
 fn background(h: &Harness, id: NodeId) -> Option<Color> {
-    h.ui().style(id).expect("a live node").background
+    h.ui().style(id).expect("a live node").background_color
 }
 
 fn radius(h: &Harness, id: NodeId) -> f64 {

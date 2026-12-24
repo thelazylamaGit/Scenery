@@ -1,8 +1,14 @@
 //! What a style's methods take: values, and on nodes closures that return
 //! them.
 
+use super::gradient::{
+    ConicGradient, Gradient, Gradients, LinearGradient,
+    RadialGradient,
+};
 use super::property::{Declaration, Styled};
-use super::value::{IntoSides, IntoValue, Value, Var, VarValue};
+use super::value::{
+    ColorValue, IntoSides, IntoValue, Keyword, Value, Var, VarValue,
+};
 
 /// Anything a property can be set to: a value of one of its types, or on a
 /// node, a closure that returns one and is called again when a signal it
@@ -52,6 +58,22 @@ pub struct One<T: 'static>(
 #[derive(Debug)]
 pub struct Sides<T>(pub(super) [fn(Value<T>) -> Declaration; 4]);
 
+/// `background-color` and `background-image`, which `background` sets.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct BackgroundParts;
+
+impl BackgroundParts {
+    fn set(
+        color: Value<ColorValue>,
+        image: Value<Gradients>,
+        mut set: impl FnMut(Declaration),
+    ) {
+        set(Declaration::BackgroundColor(color));
+        set(Declaration::BackgroundImage(image));
+    }
+}
+
 /// A custom property.
 #[doc(hidden)]
 #[derive(Debug)]
@@ -90,6 +112,87 @@ impl<T, V: IntoSides<T>> Declares<Sides<T>> for V {
         for (declare, value) in kind.0.iter().zip(self.into_sides()) {
             set(declare(value));
         }
+    }
+}
+
+impl<V: IntoValue<ColorValue>> Declares<BackgroundParts> for V {
+    fn declare(
+        self,
+        _: &BackgroundParts,
+        set: impl FnMut(Declaration),
+    ) {
+        let color = self.into_value();
+        // A keyword is for all that a shorthand sets.
+        let image = Value::Keyword(match color {
+            Value::Keyword(keyword) => keyword,
+            _ => Keyword::Initial,
+        });
+        BackgroundParts::set(color, image, set);
+    }
+}
+
+/// Lets `background` be set to gradients alone.
+macro_rules! backgrounds {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl Declares<BackgroundParts> for $ty {
+            fn declare(
+                self,
+                _: &BackgroundParts,
+                set: impl FnMut(Declaration),
+            ) {
+                let color = Value::Keyword(Keyword::Initial);
+                BackgroundParts::set(color, self.into_value(), set);
+            }
+        }
+    )+};
+}
+
+backgrounds!(
+    LinearGradient,
+    RadialGradient,
+    ConicGradient,
+    Gradient,
+    Gradients,
+);
+
+impl<G: Into<Gradient>> Declares<BackgroundParts> for Vec<G> {
+    fn declare(
+        self,
+        kind: &BackgroundParts,
+        set: impl FnMut(Declaration),
+    ) {
+        Gradients::from(self).declare(kind, set);
+    }
+}
+
+impl<G: Into<Gradient>, const N: usize> Declares<BackgroundParts>
+    for [G; N]
+{
+    fn declare(
+        self,
+        kind: &BackgroundParts,
+        set: impl FnMut(Declaration),
+    ) {
+        Gradients::from(self).declare(kind, set);
+    }
+}
+
+impl<G, C> Declares<BackgroundParts> for (G, C)
+where
+    G: IntoValue<Gradients>,
+    C: IntoValue<ColorValue>,
+{
+    fn declare(
+        self,
+        _: &BackgroundParts,
+        set: impl FnMut(Declaration),
+    ) {
+        let (image, color) = self;
+        BackgroundParts::set(
+            color.into_value(),
+            image.into_value(),
+            set,
+        );
     }
 }
 
