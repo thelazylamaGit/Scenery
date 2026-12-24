@@ -1053,8 +1053,12 @@ window with tree, element, frame, timeline, memory and reactive panels,
 and a probe the framework reports each frame through. Nothing in the
 framework depends on it.
 
-Decided 2026-12-24: built in one go once editor parity (step 12) and
-virtualized lists (C) are done, not piece by piece before. One tool for
+Decided 2026-12-24: the start of 1 comes after step 7b, as the top layer
+and anchors are easier to get right with it: the tree, one node in full and
+the last frame, read through `scenery_ui::devtools` and written as text.
+It only reads what the UI keeps, so the panel is built on it unchanged;
+its types are `#[non_exhaustive]`, to grow with what there is to show. The
+rest waits for editor parity (step 12) and virtualized lists (C). One tool for
 people and for agents: every question is answered by the inspector API, and
 the panel and a text form of the answers are two ways to ask it. Nothing is
 worked out in the panel that text can't show. Until then, agents have the
@@ -1657,8 +1661,9 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   many thousands of rows of differing heights to scroll, change and
   filter, with headless tests and callgrind cases on the same rows.
   Trees and tables follow later.
-- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): after C
-  and editor parity (step 12), in the parts
+- [ ] D. **[Developer tools](#developer-tools)** (`devtools`): its
+  reading API after 7b, the rest after C and editor parity (step 12), in
+  the parts
   [below](#the-first-version-and-its-order). `zgui-devtools` is 4,800
   lines.
 - [ ] E. **[Motion](#motion-planned-2026-12-23)** beyond transitions
