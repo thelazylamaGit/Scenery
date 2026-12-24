@@ -2,10 +2,16 @@
 //! overflow changes enqueue owners. Tween frames touch just moving parts.
 
 use super::super::{
-    cascade::Matched, motion::Moves, pseudo::Target, user_agent,
+    cascade::Matched,
+    motion::Moves,
+    pseudo::{Sample, Target},
+    transition::timing_for,
+    user_agent,
 };
 use super::{Axis, NodeId, ScrollbarWidth, Ui};
-use crate::style::{BoxStyle, Dimension, Property as P};
+use crate::style::{
+    AnimatedValue, BoxStyle, Dimension, Property as P,
+};
 use kurbo::{RoundedRectRadii, Vec2};
 use peniko::Color;
 use scenery_ui_style::{PartState as S, PseudoElement as Part};
@@ -152,6 +158,27 @@ impl Bars {
     }
 }
 
+struct BarState {
+    flags: u8,
+    hovered: Option<Part>,
+    pressed: Option<Part>,
+}
+
+impl BarState {
+    fn for_part(&self, part: Part) -> S {
+        let matches =
+            |hit: Part| part == Part::Scrollbar || part == hit;
+        let mut flags = self.flags;
+        if self.hovered.is_some_and(matches) {
+            flags |= S::HOVER;
+        }
+        if self.pressed.is_some_and(matches) {
+            flags |= S::ACTIVE;
+        }
+        S(flags)
+    }
+}
+
 const PAINT: &[P] = &[
     P::Opacity,
     P::Background,
@@ -171,7 +198,7 @@ impl Ui {
     pub(in crate::ui) fn update_bars(
         &mut self,
         matched: &mut Vec<Matched>,
-    ) -> bool {
+    ) {
         let now = self.clock.motion();
         let bars = &mut self.bars;
         for key in bars.moved.drain(..) {
@@ -190,7 +217,6 @@ impl Ui {
             }
             until > now
         });
-        let refreshed = !bars.dirty.is_empty();
         while let Some(id) = self.bars.dirty.pop() {
             if !self.contains(id) {
                 continue;
@@ -232,15 +258,13 @@ impl Ui {
                 }
             }
         }
-        refreshed
     }
 
     pub(in crate::ui) fn write_bar(
         &mut self,
         target: Target,
         property: P,
-        value: crate::style::AnimatedValue,
-        over: bool,
+        sample: Sample,
     ) {
         let Target {
             node,
@@ -255,12 +279,15 @@ impl Ui {
         let Some(bar) = self.bars.live.get_mut(&(node, axis)) else {
             return;
         };
+        let restore_background = property == P::Background
+            && matches!(sample, Sample::Finished(_));
+        let value = match sample {
+            Sample::Moving(value) | Sample::Finished(value) => value,
+        };
         // A fade only changes one scalar. Avoid rebuilding a box style
         // and comparing both paints for each opacity sample.
-        if let (
-            P::Opacity,
-            crate::style::AnimatedValue::Number(alpha),
-        ) = (property, &value)
+        if let (P::Opacity, AnimatedValue::Number(alpha)) =
+            (property, &value)
         {
             let opacity = match part {
                 Part::Scrollbar => &mut bar.shown.opacity,
@@ -278,7 +305,7 @@ impl Ui {
         let before = bar.shown;
         let mut style = before.style(part);
         property.write_box(value, &mut style, Color::BLACK);
-        if over && property == P::Background {
+        if restore_background {
             // When the override ends, follow the inherited colour again.
             style.background = bar.target.style(part).background;
         }
@@ -291,6 +318,53 @@ impl Ui {
                 Some(before.reach()),
                 Some(reach),
             );
+        }
+    }
+
+    fn bar_state(&self, id: NodeId, axis: Axis) -> BarState {
+        let mut flags = match axis {
+            Axis::Across => S::HORIZONTAL,
+            Axis::Down => S::VERTICAL,
+        };
+        if self.bars.active.iter().any(|&(key, _)| key == (id, axis))
+        {
+            flags |= S::SCROLLING;
+        }
+        let hovered = self
+            .input
+            .pointers
+            .iter()
+            .filter_map(|p| p.over_bar)
+            .find(|hit| hit.node == id && hit.instance == axis as u8)
+            .map(|hit| hit.part);
+        BarState {
+            flags,
+            hovered,
+            pressed: self.pressed_part(id, axis),
+        }
+    }
+
+    /// The idle delay only applies after a completed reveal. Author
+    /// transitions still take precedence over this default rule.
+    fn bar_defaults(
+        &self,
+        key: Target,
+        state: S,
+    ) -> &'static [crate::style::Class] {
+        if key.part == Part::Scrollbar
+            && state.0 & (S::HOVER | S::ACTIVE | S::SCROLLING) == 0
+            && let Some(blend) = key.active(self, P::Opacity)
+            && matches!((&blend.from, &blend.to),
+                (AnimatedValue::Number(from), AnimatedValue::Number(to)) if from < to)
+        {
+            return &[user_agent::OVERLAY, user_agent::INTERRUPTED];
+        }
+        if self.shown_box(key.node.slot()).scrollbar_width
+            == ScrollbarWidth::Thin
+        {
+            &[user_agent::OVERLAY, user_agent::THIN]
+        } else {
+            &[user_agent::OVERLAY]
         }
     }
 
@@ -311,62 +385,22 @@ impl Ui {
             thumb: base,
             track: base,
         };
-        let mut state = match axis {
-            Axis::Across => S::HORIZONTAL,
-            Axis::Down => S::VERTICAL,
-        };
-        if self.bars.active.iter().any(|&(key, _)| key == (id, axis))
-        {
-            state |= S::SCROLLING;
-        }
-        let pressed = self.pressed_part(id, axis);
-        let hovered = self
-            .input
-            .pointers
-            .iter()
-            .filter_map(|p| p.over_bar)
-            .find(|&(node, a, _)| node == id && a == axis);
-        let interrupted = previous.is_some_and(|bar| {
-            bar.shown.opacity < bar.target.opacity
-        }) && hovered.is_none()
-            && pressed.is_none()
-            && state & S::SCROLLING == 0;
-        let defaults = if self.shown_box(id.slot()).scrollbar_width
-            == ScrollbarWidth::Thin
-        {
-            &[user_agent::OVERLAY, user_agent::THIN][..]
-        } else {
-            &[user_agent::OVERLAY][..]
-        };
+        let mut display = target;
+        let state = self.bar_state(id, axis);
         for part in [
             Part::Scrollbar,
             Part::ScrollbarThumb,
             Part::ScrollbarTrack,
         ] {
-            let mut flags = state;
-            if pressed.is_some_and(|held| {
-                part == Part::Scrollbar || held == part
-            }) {
-                flags |= S::ACTIVE;
-            }
-            if hovered.is_some_and(|(_, _, thumb)| match part {
-                Part::Scrollbar => true,
-                Part::ScrollbarThumb => thumb,
-                Part::ScrollbarTrack => !thumb,
-            }) {
-                flags |= S::HOVER;
-            }
             let key = Target {
                 node: id,
                 part,
                 instance: axis as u8,
             };
-            let classes = if part == Part::Scrollbar && interrupted {
-                &[user_agent::OVERLAY, user_agent::INTERRUPTED][..]
-            } else {
-                defaults
-            };
-            let style = key.resolve(self, S(flags), classes, matched);
+            let flags = state.for_part(part);
+            let defaults = self.bar_defaults(key, flags);
+            let mut style =
+                key.resolve(self, flags, defaults, matched);
             target.read(part, &style);
             if part == Part::ScrollbarThumb {
                 let margin = match axis {
@@ -376,66 +410,85 @@ impl Ui {
                 if let Dimension::Px(px) = margin {
                     target.gap = px.max(0.0);
                 }
+                display.gap = target.gap;
             }
-            if let Some(was) = old {
-                let mut from = was.style(part);
-                let mut to = style;
-                // The inherited colour is live until a rule overrides it.
-                if part != Part::Scrollbar
-                    && (from.background.is_some()
-                        || to.background.is_some())
-                {
-                    let look = self
-                        .look(id)
-                        .expect("a visible bar has a look");
-                    let fallback = if part == Part::ScrollbarThumb {
-                        look.thumb
-                    } else {
-                        look.track
-                    };
-                    from.background.get_or_insert(fallback);
-                    to.background.get_or_insert(fallback);
-                }
-                let props = match part {
-                    Part::Scrollbar => &[P::Opacity][..],
-                    _ => PAINT,
-                };
-                key.transition(self, &from, &to, props);
-                if part == Part::ScrollbarThumb {
-                    key.transition(self, &from, &to, &[P::Width]);
-                }
-            } else if part == Part::Scrollbar
-                && style.opacity == 0.0
-                && style.transition.as_ref().is_some_and(|ts| {
-                    ts.iter().any(|t| {
-                        t.delay > 0.0
-                            && t.properties.contains(P::Opacity)
-                    })
-                })
-            {
-                // On first overflow, give the user a glimpse before the delayed fade.
-                key.transition(
-                    self,
-                    &BoxStyle::INITIAL,
-                    &style,
-                    &[P::Opacity],
-                );
-            }
+            self.transition_bar(key, old.as_ref(), &mut style);
+            display.read(part, &style);
         }
         self.bars.live.insert(
             (id, axis),
             Animated {
                 target,
-                shown: target,
+                shown: display,
             },
         );
-        if shown != Some(target) {
+        if shown != Some(display) {
             self.damage_bar_change(
                 id,
                 axis,
                 shown.map(|s| s.reach()),
-                Some(target.reach()),
+                Some(display.reach()),
             );
+        }
+    }
+
+    /// Resolve the destination before replacing any delayed fields with
+    /// their start values. The sampled fields are independent properties.
+    fn transition_bar(
+        &mut self,
+        key: Target,
+        old: Option<&Appearance>,
+        style: &mut BoxStyle,
+    ) {
+        let mut from = match old {
+            Some(old) => old.style(key.part),
+            // A new bar gets a glimpse only if its winning opacity
+            // transition actually has a positive idle delay.
+            None if key.part == Part::Scrollbar
+                && style.opacity == 0.0
+                && timing_for(
+                    style.transition.as_deref().unwrap_or_default(),
+                    P::Opacity,
+                )
+                .is_some_and(|t| t.delay > 0.0) =>
+            {
+                BoxStyle::INITIAL
+            }
+            None => return,
+        };
+        if key.part == Part::Scrollbar {
+            if let Some(value) =
+                key.transition(self, &from, style, P::Opacity)
+            {
+                P::Opacity.write_box(value, style, Color::BLACK);
+            }
+            return;
+        }
+        // Interpolate from/to the inherited colour without making it a
+        // permanent override when the transition ends.
+        let background = style.background;
+        if from.background.is_some() || background.is_some() {
+            let look = self
+                .look(key.node)
+                .expect("a visible bar has a look");
+            let fallback = if key.part == Part::ScrollbarThumb {
+                look.thumb
+            } else {
+                look.track
+            };
+            from.background.get_or_insert(fallback);
+            style.background.get_or_insert(fallback);
+        }
+        for property in PAINT.iter().copied().chain(
+            (key.part == Part::ScrollbarThumb).then_some(P::Width),
+        ) {
+            if let Some(value) =
+                key.transition(self, &from, style, property)
+            {
+                property.write_box(value, style, Color::BLACK);
+            } else if property == P::Background {
+                style.background = background;
+            }
         }
     }
 }

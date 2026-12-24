@@ -14,6 +14,7 @@ use ui_events::pointer::{
     PointerScrollEvent, PointerState, PointerType,
 };
 
+use super::pseudo::Target;
 use super::scroll::{Gesture, Step};
 use super::scrollbar::Axis;
 use super::{Ui, WindowId};
@@ -50,7 +51,7 @@ pub(super) struct Pointer {
     /// The deepest node it hovers: [`HOVER`](Flags::HOVER) is set on it
     /// and its ancestors.
     hover: Option<NodeId>,
-    pub(super) over_bar: Option<(NodeId, Axis, bool)>,
+    pub(super) over_bar: Option<Target>,
     /// The node its primary button went down on:
     /// [`ACTIVE`](Flags::ACTIVE) is set on it and its ancestors.
     pressed: Option<NodeId>,
@@ -1024,21 +1025,12 @@ impl Ui {
         };
         let previous = pointer.over_bar;
         if !self.bars.is_empty() || previous.is_some() {
-            let next = self.bar_at(over, pointer.point).map(
-                |(id, bar, part)| {
-                    (
-                        id,
-                        bar.axis,
-                        matches!(
-                            part,
-                            super::scrollbar::Part::Thumb(_)
-                        ),
-                    )
-                },
-            );
+            let next = self
+                .bar_at(over, pointer.point)
+                .map(|(id, bar, part)| bar.target(id, part));
             if previous != next {
-                for (id, _, _) in previous.into_iter().chain(next) {
-                    self.bars.refresh(id);
+                for target in previous.into_iter().chain(next) {
+                    self.bars.refresh(target.node);
                 }
                 self.pointer_mut(key)
                     .expect("the pointer is still present")

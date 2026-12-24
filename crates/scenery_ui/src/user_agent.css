@@ -10,11 +10,10 @@
     transition-delay: 0ms;
 }
 
-/* Passing through the strip on the way into or out of the window
-   should not start a reveal. Scrolling and pressing respond at once. */
+/* A brief crossing starts gently. Presses and scrolling start faster. */
 .overlay::scrollbar:hover {
     opacity: 1;
-    transition: opacity 100ms ease-out 50ms;
+    transition: opacity 100ms ease-in;
 }
 
 .overlay::scrollbar:active,

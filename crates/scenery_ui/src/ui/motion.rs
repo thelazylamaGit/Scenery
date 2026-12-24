@@ -375,7 +375,11 @@ impl Motions {
     }
 
     /// The track moving `what` of `node`, if one runs.
-    fn find(&self, node: NodeId, what: Moves) -> Option<usize> {
+    pub(super) fn find(
+        &self,
+        node: NodeId,
+        what: Moves,
+    ) -> Option<usize> {
         self.running
             .iter()
             .position(|t| t.node == node && t.what == what)

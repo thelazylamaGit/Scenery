@@ -1721,16 +1721,41 @@ scroll geometry directly.
 Part state settles after layout and pointer reconciliation. A press
 activates the bar and the part pressed. Content movement keeps that
 axis in `:scrolling` through a 100 ms pause between input samples.
-The stylesheet adds the idle delay after that state ends. When a bar
-first appears, a delayed fade to zero starts at full opacity. Later
-reveals and fades start from what is showing. Hover waits 50 ms so a
-quick crossing of the window edge leaves a hidden bar alone. A press
-or scroll skips that wait. If hover ends mid-reveal, the private
-`.interrupted` rule skips the idle delay on the way back to zero.
-The shared clock schedules
-the next deadline, so a delay alone needs no intervening frames.
-The reduced-motion query changes the built-in transitions. Application
-rules that replace them can supply their own reduced-motion styles.
+The default reveal takes 100 ms. Hover eases in and scrolling or
+pressing eases out. All three start without a delay. If the destination
+is unchanged, the current transition continues.
+
+Once the reveal has completed, becoming idle starts an 800 ms wait
+followed by a 250 ms fade. On first overflow a bar with a delayed
+transition to zero starts visible. The last matching transition wins,
+including `all`, just as it does for ordinary nodes.
+
+When a pointer leaves during a reveal, waiting at the current opacity
+would leave a translucent bar on screen. Before changing targets,
+`bar_defaults` checks the direction of the live opacity transition and
+its end time on the motion clock. A frame can arrive late, so the last
+painted opacity alone cannot answer this question. On interruption
+the private `.interrupted` rule gives the return trip zero delay.
+The shared transition engine shortens the return duration according
+to the progress already made. An explicit application delay still wins.
+The reduced-motion query turns off built-in transitions. Applications
+that replace them can supply their own reduced-motion styles.
+
+**How a part moves.** A hit and a transition use the same `Target`.
+Pointer capture keeps the drag offset separately. The owner resolves
+the target style and saves the fields it paints. For each animatable
+field, `Target::transition` starts, continues or cancels its track.
+If the track is waiting, it returns the start value for that field.
+The owner stores that value in the displayed style and preserves
+the destination separately. Refreshing a different part has no effect
+on the waiting field.
+
+After owners have resolved their parts, `Ui::sample_parts` visits
+the shared motion list. It skips waiting tracks and routes moving
+and final samples to the owner. A final sample lets the owner drop a
+temporary colour override and follow the inherited colour again.
+A delay alone schedules only its next deadline. Removing an axis
+drops its tracks. Removing a node invalidates its generational ID.
 
 **Storage and damage.** Only axes with a bar retain an entry in
 `ui/scrollbar/animation.rs`. On 64-bit Windows its target and displayed
@@ -1745,12 +1770,23 @@ inside the existing clip. A fade does not invalidate content layout
 or recordings. The CPU test compares partial redraws against a fresh
 render over 160 frames, including interrupted transitions.
 
-**Extending this.** A slider thumb or a dialog's `::backdrop` can use
-the same selector, cascade, target and transition code. Add a part
-name, define the states and fields it uses, supply its geometry and
-route sampled values to the owner's damage handling. Highlights such
-as `::selection` would also need ranges from the text engine.
-Generated content that participates in layout would need boxes.
+**Adding another painted part.** A slider thumb or a dialog's
+`::backdrop` can use the same path.
+
+1. Add the name to `PseudoElement` and the selector parser in
+   `scenery_ui_style`. Cover compiled sheets and hot reload.
+2. Give the owner a stable instance number, geometry and hit testing.
+   Define the part's states independently of the owner's states.
+   Put any default rules in the user-agent sheet.
+3. Queue the owner when those states, its style or geometry change.
+   Resolve its `Target` after layout. Retain only painted fields,
+   with a destination and a displayed value for each animated field.
+4. Dispatch samples in `Ui::write_part`. Damage the old and new
+   painted bounds, and remove the instance's tracks when it disappears.
+   Test reversal, delayed refresh, removal and partial redraws.
+
+Highlights such as `::selection` would also need ranges from the text
+engine. Generated content that participates in layout would need boxes.
 Tooltips and popovers remain ordinary nodes in the [top layer](#the-top-layer).
 
 #### Scrollbar instruction counts
@@ -1820,6 +1856,27 @@ The entry profile includes 63,082 instructions in ordinary hit testing
 and 2,457 in `Target::transition`. A subsequent fade frame can write
 opacity directly and damage the known strip without looking up its
 width again.
+
+**Clock-based reversal and per-property delays.** The same 38 cases
+against `8abc207` include the shared timing lookup, immediate hover
+reveal and sampling independent of scrollbar refreshes.
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Idle editor frame | 1,120 | 1,123 | +3 instructions |
+| Ordinary opacity transition | 2,138 | 2,169 | +31 instructions |
+| Mid-glide frame and paint | 248,706 | 248,698 | -8 instructions |
+| Move onto a thumb and frame | 83,821 | 84,902 | +1.29% |
+| Frame during a fade | 2,378 | 2,360 | -0.76% |
+| Caret blink in 1,000 paragraphs | 26,078 | 26,160 | +0.31% |
+| Select in 1,000 paragraphs | 37,416 | 37,498 | +0.22% |
+
+The entry profile still includes 63,082 instructions in ordinary hit
+testing. `Target::transition` now accounts for 3,389 instructions.
+The part pass checks the shared list whenever motions run, even for
+an ordinary opacity transition. This keeps the lifecycle independent
+of the presence of scrollbars and avoids a second list of tracks.
+The long selection profile has no part write during the delay.
 
 **Part 3, planned (2026-12-22)**, on the
 [animation foundation](#the-foundation-agreed-2026-12-22), each committed

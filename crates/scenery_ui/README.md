@@ -105,6 +105,13 @@ its strip, and widens when the pointer hovers over or drags the thumb.
 The [built-in stylesheet](src/user_agent.css) sets the timings, thickness,
 outer gap and corners. It turns off these transitions for reduced motion.
 
+Hover, scrolling and pressing start revealing the bar immediately.
+By default a full reveal takes 100 ms. On becoming idle the bar waits
+800 ms and fades over 250 ms. Leaving during a reveal reverses it
+immediately. Set `transition` on `::scrollbar` to override the fade,
+including its delay on reversal. Set it on `::scrollbar:hover` to
+customize the reveal. The last matching transition wins.
+
 For a small change, set `scrollbar-width: thin` or
 `scrollbar-color: #888 transparent` on the container. For more control,
 style its parts. This example keeps the bar visible and animates the

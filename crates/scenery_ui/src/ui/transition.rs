@@ -66,6 +66,16 @@ impl Blend {
     }
 }
 
+/// CSS uses the last entry that names the property, including `all`.
+pub(super) fn timing_for(
+    transitions: &[BoxTransition],
+    property: Property,
+) -> Option<&BoxTransition> {
+    transitions
+        .iter()
+        .rfind(|t| t.properties.contains(property))
+}
+
 /// A node's box and text styles.
 type Styles<'a> = (&'a BoxStyle, &'a TextStyle);
 
@@ -105,10 +115,7 @@ fn retarget(
         if at.is_none() && !property.differs(was, is) {
             continue;
         }
-        let Some(timing) = transitions
-            .iter()
-            .rfind(|t| t.properties.contains(property))
-        else {
+        let Some(timing) = timing_for(transitions, property) else {
             continue;
         };
         let to = property.value(is.0, is.1);
@@ -120,7 +127,7 @@ fn retarget(
     }
 }
 
-/// Start or reverse a CSS transition, including a part painted by its owner.
+/// Start or reverse a CSS transition, returning the surviving track index.
 pub(super) fn tween(
     tracks: &mut Vec<Track>,
     (node, what): (NodeId, Moves),
@@ -129,16 +136,14 @@ pub(super) fn tween(
     timing: &BoxTransition,
     to: Option<AnimatedValue>,
     from: impl FnOnce() -> Option<AnimatedValue>,
-) {
+) -> Option<usize> {
     // What it moves from, and what of a turned one stays.
     let (from, turned) = match at {
         Some(at) => {
             let track = &tracks[at];
-            let Some(blend) = &track.blend else {
-                return;
-            };
+            let blend = track.blend.as_ref()?;
             if Some(&blend.to) == to.as_ref() {
-                return;
+                return Some(at);
             }
             let progress = track.progress(now);
             let turned = (Some(&blend.reverses_to) == to.as_ref())
@@ -185,11 +190,19 @@ pub(super) fn tween(
         _ => None,
     };
     match (at, new) {
-        (Some(at), Some(new)) => tracks[at] = new,
-        (None, Some(new)) => tracks.push(new),
-        // Nothing is on the way there: it jumps.
-        (Some(at), None) => drop(tracks.swap_remove(at)),
-        (None, None) => {}
+        (Some(at), Some(new)) => {
+            tracks[at] = new;
+            Some(at)
+        }
+        (None, Some(new)) => {
+            tracks.push(new);
+            Some(tracks.len() - 1)
+        }
+        (Some(at), None) => {
+            tracks.swap_remove(at);
+            None
+        }
+        (None, None) => None,
     }
 }
 

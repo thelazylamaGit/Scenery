@@ -88,6 +88,24 @@ impl Look {
 }
 
 impl Bar {
+    /// Only the painted part matters for hover. A drag also needs the
+    /// position within the thumb, retained separately by input capture.
+    pub(super) fn target(
+        &self,
+        node: NodeId,
+        hit: Part,
+    ) -> super::pseudo::Target {
+        use scenery_ui_style::PseudoElement;
+        super::pseudo::Target {
+            node,
+            instance: self.axis as u8,
+            part: match hit {
+                Part::Thumb(_) => PseudoElement::ScrollbarThumb,
+                Part::Track { .. } => PseudoElement::ScrollbarTrack,
+            },
+        }
+    }
+
     /// The part of the bar at `point`, in the container's space.
     pub(super) fn part(&self, point: Point) -> Option<Part> {
         if !self.track.contains(point) {
@@ -586,6 +604,103 @@ mod tests {
     }
 
     #[test]
+    fn scroll_during_hover_reveals_without_waiting() {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.settle();
+        h.move_to((44.0, 35.0));
+        h.frame();
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 30.0));
+        h.frame();
+        h.wait(Duration::from_millis(16));
+        assert!(
+            h.ui().scrollbar_shapes(id)[3].is_some(),
+            "scroll was delayed"
+        );
+    }
+
+    #[test]
+    fn completed_reveal_keeps_idle_delay_even_if_a_frame_was_skipped()
+    {
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.settle();
+        h.move_to((44.0, 35.0));
+        h.frame();
+        h.move_to((20.0, 35.0));
+        // The next frame is also the first to see the pointer leave.
+        h.wait(Duration::from_millis(200));
+        h.wait(Duration::from_millis(400));
+        assert!(
+            h.ui().scrollbar_shapes(id)[3].is_some(),
+            "completed reveal lost its idle delay"
+        );
+    }
+
+    #[test]
+    fn only_the_last_matching_delay_can_show_a_new_bar() {
+        mod rules {
+            crate::css!(
+                ".hidden::scrollbar { opacity: 0; transition: all 100ms linear 1s, opacity 100ms linear; }"
+            );
+        }
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut().set_style(id, |s| {
+            s.scrollbar_width(ScrollbarWidth::None)
+        });
+        h.frame();
+        h.ui_mut().set_class(id, rules::HIDDEN, true);
+        h.ui_mut().set_style(id, |s| {
+            s.scrollbar_width(ScrollbarWidth::Auto)
+        });
+        h.frame();
+        assert!(
+            h.ui().scrollbar_shapes(id)[3].is_none(),
+            "overridden delay caused an initial flash"
+        );
+    }
+
+    #[test]
+    fn author_delay_survives_reversal_and_style_refresh() {
+        mod rules {
+            crate::css!("
+                .slow::scrollbar { transition: opacity 200ms linear 500ms; }
+                .slow::scrollbar:hover { transition: opacity 100ms linear; }
+                .slow::scrollbar-thumb { transition: thickness 100ms linear 200ms; }
+            ");
+        }
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut().set_class(id, rules::SLOW, true);
+        h.settle();
+        let ms = Duration::from_millis;
+        let thumb = |h: &Harness| {
+            h.ui().scrollbar_shapes(id)[3]
+                .expect("partially revealed thumb")
+        };
+        h.move_to((44.0, 35.0));
+        h.frame();
+        h.wait(ms(50));
+        let partial = thumb(&h).2;
+        assert_eq!(thumb(&h).1.rect().width(), 6.0);
+        h.move_to((20.0, 35.0));
+        h.frame();
+        h.wait(ms(200));
+        h.ui_mut().set_class(id, css::LARGE, true);
+        h.frame();
+        h.wait(ms(250));
+        assert_eq!(
+            thumb(&h).2,
+            partial,
+            "author delay lost on refresh"
+        );
+        assert_eq!(thumb(&h).1.rect().width(), 11.0);
+        h.wait(ms(200));
+        assert!(h.ui().scrollbar_shapes(id)[3].is_none());
+    }
+
+    #[test]
     fn crossing_a_hidden_strip_at_the_window_edge_does_not_flash() {
         use ui_events::pointer::PointerEvent;
         let mut h = Harness::new();
@@ -606,6 +721,12 @@ mod tests {
         h.wait(ms(16));
         h.move_to((20.0, 35.0));
         h.frame();
+        // No debounce. A one-frame crossing can start a reveal, but
+        // must stay faint and reverse within the following frame.
+        let opacity =
+            h.ui().bars.shown(id, Axis::Down).unwrap().opacity;
+        assert!(opacity < 0.05, "quick crossing revealed {opacity}");
+        h.wait(ms(16));
         assert!(h.ui().scrollbar_shapes(id)[3].is_none());
         h.wait(ms(400));
         assert!(h.ui().scrollbar_shapes(id)[3].is_none());
