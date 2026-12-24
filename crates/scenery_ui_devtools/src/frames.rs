@@ -23,10 +23,10 @@ use crate::shared::{Shared, dotted, name};
 const KEPT: usize = 1200;
 
 /// How many of the last are shown while none are looked into.
-const LIVE: u64 = 120;
+const LIVE: f64 = 120.0;
 
 /// The fewest zoomed in to.
-const CLOSEST: u64 = 8;
+const CLOSEST: f64 = 8.0;
 
 /// The most rows listed for a kind of work.
 const LISTED: usize = 30;
@@ -37,10 +37,32 @@ const WORK: [&str; 3] = ["Restyled", "Laid out", "Recorded"];
 /// Frames by their numbers, the first and the last.
 type Range = (u64, u64);
 
+/// What was last shown: the frames kept, those in view and those looked
+/// into.
+type Drawn = (Option<Range>, Option<View>, Option<Range>);
+
+/// The part of the frames the graph shows. Not in whole frames, or each
+/// step of a zoom would round, and what is under the pointer would move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct View {
+    /// The place of the left edge: a frame is from its number to the next.
+    pub(crate) start: f64,
+    /// How many fit across.
+    pub(crate) count: f64,
+}
+
+impl View {
+    /// The frames any of which is in it.
+    pub(crate) fn frames(self) -> Range {
+        let end = (self.start + self.count).ceil() as u64;
+        (self.start.floor() as u64, end.saturating_sub(1))
+    }
+}
+
 /// A frame that did something.
 pub(crate) struct Frame {
     /// Which it was since the panel opened.
-    number: u64,
+    pub(crate) number: u64,
     at: Duration,
     /// How long all of it took, and each pass.
     pub(crate) took: Duration,
@@ -240,13 +262,15 @@ pub(crate) struct FramesSection {
     held: RwSignal<bool>,
     /// Those looked into.
     range: RwSignal<Option<Range>>,
-    /// Those the graph shows, if not the last.
-    view: RwSignal<Option<Range>>,
+    /// What the graph shows, if not the last.
+    view: RwSignal<Option<View>>,
+    /// How many bars fit in the graph at their widest.
+    room: RwSignal<f64>,
     detail: RwSignal<Option<Detail>>,
     /// What the graph's height stands for.
     top: RwSignal<Duration>,
     /// What the graph shows, as last asked to.
-    drawn: RwSignal<Option<(Option<Range>, Option<Range>)>>,
+    drawn: RwSignal<Option<Drawn>>,
     /// Whether what changes is flashed.
     flash: RwSignal<bool>,
 }
@@ -260,6 +284,7 @@ impl FramesSection {
             held: RwSignal::new(false),
             range: RwSignal::new(None),
             view: RwSignal::new(None),
+            room: RwSignal::new(CLOSEST),
             detail: RwSignal::new(None),
             top: RwSignal::new(Duration::ZERO),
             drawn: RwSignal::new(None),
@@ -268,17 +293,28 @@ impl FramesSection {
     }
 
     /// The first and last frame kept.
-    fn kept(self) -> Option<Range> {
+    pub(crate) fn kept(self) -> Option<Range> {
         self.frames.with_untracked(|frames| {
             Some((frames.front()?.number, frames.back()?.number))
         })
     }
 
-    /// Those the graph shows.
-    pub(crate) fn viewed(self) -> Option<Range> {
+    /// What the graph shows.
+    pub(crate) fn viewed(self) -> Option<View> {
         let (first, last) = self.kept()?;
-        let live = (last.saturating_sub(LIVE - 1).max(first), last);
-        Some(self.view.get_untracked().unwrap_or(live))
+        let live = || {
+            let count = ((last - first + 1) as f64).min(LIVE);
+            View {
+                start: (last + 1) as f64 - count,
+                count: count.max(self.room.get_untracked()),
+            }
+        };
+        Some(self.view.get_untracked().unwrap_or_else(live))
+    }
+
+    /// Notes how many bars fit in the graph at their widest.
+    pub(crate) fn fits(self, room: f64) {
+        self.shared.set(self.room, room.max(CLOSEST));
     }
 
     /// Those looked into.
@@ -308,52 +344,62 @@ impl FramesSection {
         let (a, b) = (a.clamp(first, last), b.clamp(first, last));
         self.shared.set(self.range, Some((a.min(b), a.max(b))));
         // Moving on with the keys, past what is in view.
-        if let Some((from, to)) = self.viewed() {
-            if b < from {
-                self.look_at(b, to - from + 1);
-            } else if b > to {
-                self.look_at(b - (to - from), to - from + 1);
+        if let Some(view) = self.viewed() {
+            if (b as f64) < view.start {
+                self.look_at(b as f64, view.count);
+            } else if (b + 1) as f64 > view.start + view.count {
+                self.look_at((b + 1) as f64 - view.count, view.count);
             }
         }
     }
 
-    /// Shows `count` frames from `first`, or as many as there are.
-    fn look_at(self, first: u64, count: u64) {
-        let Some((start, end)) = self.kept() else {
+    /// Shows `count` frames from `start`, or as near as there are.
+    fn look_at(self, start: f64, count: f64) {
+        let Some((first, last)) = self.kept() else {
             return;
         };
         self.shared.set(self.held, true);
-        let count = count.max(CLOSEST).min(end - start + 1);
-        let first = first.clamp(start, end + 1 - count);
-        self.shared.set(self.view, Some((first, first + count - 1)));
+        let (first, end) = (first as f64, (last + 1) as f64);
+        let most = (end - first).max(self.room.get_untracked());
+        let count = count.clamp(CLOSEST, most);
+        let start = start.min(end - count).max(first);
+        self.shared.set(self.view, Some(View { start, count }));
     }
 
-    /// Shows `times` as many frames, with the one `part` of the way
+    /// Shows `times` as many frames, with what is `part` of the way
     /// across staying there.
     pub(crate) fn zoom(self, times: f64, part: f64) {
-        let Some((from, to)) = self.viewed() else {
+        let (Some(view), Some((_, last))) =
+            (self.viewed(), self.kept())
+        else {
             return;
         };
-        let count = (to - from + 1) as f64;
-        // One more or less at least, or a small step would do nothing.
-        let shown = if times < 1.0 {
-            (count * times).floor()
+        // No closer than it goes, or it would move instead.
+        let count = (view.count * times).max(CLOSEST);
+        // Not into the room after the last.
+        let filled = ((last + 1) as f64 - view.start) / view.count;
+        let start =
+            view.start + (view.count - count) * part.min(filled);
+        if count > view.count {
+            self.look_at(start, count);
         } else {
-            (count * times).ceil()
+            // All of it was in view, so there is nothing to keep to, and
+            // that would move it.
+            self.shared.set(self.held, true);
+            self.shared.set(self.view, Some(View { start, count }));
         }
-        .max(CLOSEST as f64);
-        let first = from as f64 + (count - shown) * part;
-        self.look_at(first.round().max(0.0) as u64, shown as u64);
     }
 
     /// Shows the frames `by` views further on.
     pub(crate) fn pan(self, by: f64) {
-        let Some((from, to)) = self.viewed() else {
-            return;
-        };
-        let count = to - from + 1;
-        let by = (count as f64 * by).round();
-        self.look_at((from as f64 + by).max(0.0) as u64, count);
+        if let Some(view) = self.viewed() {
+            self.look_at(view.start + view.count * by, view.count);
+        }
+    }
+
+    /// Whether it shows other than the last frames as they come.
+    pub(crate) fn is_held(self) -> bool {
+        self.held.get_untracked()
     }
 
     /// Goes back to taking frames in, and to the last of them.
@@ -365,7 +411,12 @@ impl FramesSection {
 
     fn controls(self) -> Div {
         let zoom_in = move || match self.chosen() {
-            Some((a, b)) if a != b => self.look_at(a, b - a + 1),
+            Some((a, b)) if a != b => {
+                let count = (b - a + 1) as f64;
+                // A short one goes in the middle.
+                let around = (CLOSEST - count).max(0.0) / 2.0;
+                self.look_at(a as f64 - around, count);
+            }
             _ => self.zoom(0.5, 0.5),
         };
         div()
@@ -628,11 +679,12 @@ impl Section for FramesSection {
 
     fn read(&self, _: &mut Ui, _: WindowId, tools: &mut Ui) {
         let (viewed, chosen) = (self.viewed(), self.chosen());
-        let shows = Some((viewed, chosen));
+        let shows = Some((self.kept(), viewed, chosen));
         if self.drawn.get_untracked() == shows {
             return;
         }
         self.drawn.set(shows);
+        let viewed = viewed.map(View::frames);
         let top =
             viewed.map(|viewed| self.with_frames(viewed, Graph::top));
         self.shared.set(self.top, top.unwrap_or_default());

@@ -21,7 +21,8 @@ use crate::frames::{Frame, FramesSection};
 /// anything look it.
 const LEAST: Duration = Duration::from_micros(100);
 
-/// The narrowest and the widest a bar is, with the gap after it.
+/// The narrowest a bar is, with the gap after it, and the widest unless
+/// zoomed in.
 const NARROWEST: f64 = 2.0;
 const WIDEST: f64 = 10.0;
 
@@ -55,17 +56,17 @@ impl Graph {
 
     /// The frame at `x` of `width`, past either end too.
     fn at(&self, x: f64, width: f64) -> Option<u64> {
-        let (first, last) = self.section.viewed()?;
-        let bar = bar_width(width, last - first + 1);
-        let along = (x / bar).floor().max(0.0) as u64;
-        Some((first + along).min(last))
+        let view = self.section.viewed()?;
+        let part = (x / width).clamp(0.0, 1.0);
+        let at = (view.start + part * view.count).floor() as u64;
+        Some(at.min(view.frames().1))
     }
 
     /// Moves the end of what is chosen `by` frames, or all of it to
     /// there unless `extend`.
     fn step(&mut self, by: i64, extend: bool) {
         let section = self.section;
-        let Some((_, last)) = section.viewed() else {
+        let Some((_, last)) = section.kept() else {
             return;
         };
         let (a, b) = section.chosen().unwrap_or((last + 1, last + 1));
@@ -79,11 +80,6 @@ impl Graph {
     }
 }
 
-/// How wide a bar is when `count` share `width`.
-fn bar_width(width: f64, count: u64) -> f64 {
-    (width / count.max(1) as f64).min(WIDEST)
-}
-
 impl Widget for Graph {
     fn paint(
         &mut self,
@@ -91,11 +87,18 @@ impl Widget for Graph {
         list: &mut DisplayList,
     ) {
         let section = self.section;
-        let Some(viewed) = section.viewed() else {
+        let size = cx.size();
+        section.fits(size.width / WIDEST);
+        let Some(view) = section.viewed() else {
             return;
         };
-        let size = cx.size();
-        let bar = bar_width(size.width, viewed.1 - viewed.0 + 1);
+        let viewed = view.frames();
+        let bar = size.width / view.count;
+        // One at an edge may be only partly in view.
+        let x = |frame: u64| {
+            let x = (frame as f64 - view.start) * bar;
+            x.clamp(0.0, size.width)
+        };
         let mut fill = |rect: Rect, color: Color| {
             let paint = Paint {
                 fill: Some(color.into()),
@@ -111,30 +114,31 @@ impl Widget for Graph {
             && a <= viewed.1
             && b >= viewed.0
         {
-            let from = a.max(viewed.0) - viewed.0;
-            let to = b.min(viewed.1) - viewed.0 + 1;
             // One of many must still be seen.
-            let x0 = from as f64 * bar;
-            let x1 = (to as f64 * bar).max(x0 + NARROWEST);
+            let x0 = x(a);
+            let x1 = x(b + 1).max(x0 + NARROWEST);
             fill(Rect::new(x0, 0.0, x1, size.height), CHOSEN);
         }
         section.with_frames(viewed, |frames| {
             let top = Self::top(frames).as_secs_f64();
             // Where there are more than fit, the slowest of those that
             // share a place, as that is what is looked for.
-            let shared = (NARROWEST / bar).ceil().max(1.0) as usize;
-            let width = bar * shared as f64;
-            let gap = if width >= 3.0 { 1.0 } else { 0.0 };
-            for (at, frames) in frames.chunks(shared).enumerate() {
+            let shared = (NARROWEST / bar).ceil().max(1.0) as u64;
+            let gap = if bar >= 3.0 { 1.0 } else { 0.0 };
+            // By number, so that they share with the same ones wherever
+            // the view is.
+            let place = |f: &Rc<Frame>| f.number / shared;
+            for frames in frames.chunk_by(|a, b| place(a) == place(b))
+            {
                 let slowest = frames.iter().max_by_key(|f| f.took);
                 let Some(frame) = slowest else { continue };
-                let x0 = at as f64 * width;
+                let first = place(frame) * shared;
+                let (x0, x1) = (x(first), x(first + shared) - gap);
                 let mut y1 = size.height;
                 for &(pass, took) in &frame.passes {
                     let part = took.as_secs_f64() / top;
                     let y0 = y1 - part * size.height;
-                    let rect =
-                        Rect::new(x0, y0, x0 + width - gap, y1);
+                    let rect = Rect::new(x0, y0, x1.max(x0), y1);
                     fill(rect, color(pass));
                     y1 = y0;
                 }
@@ -209,7 +213,7 @@ impl Widget for Graph {
             }
             Key::Named(NamedKey::ArrowRight) => self.step(1, extend),
             Key::Named(NamedKey::Escape)
-                if self.section.chosen().is_some() =>
+                if self.section.is_held() =>
             {
                 self.from = None;
                 self.section.follow();

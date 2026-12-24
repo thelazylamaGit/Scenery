@@ -363,10 +363,18 @@ fn the_graph_zooms_in_on_a_range_and_out() {
     bench.click("Zoom in");
     // What was the fifth is now first, and what is told of the same.
     assert_eq!(bench.says("Frames "), title);
-    bench.drag(bar(1.0), bar(10.0));
+    // They fill the graph.
+    let part = |n: f64| {
+        let x = graph.width() * (n - 0.5) / 10.0;
+        graph.origin() + (x, 40.0)
+    };
+    bench.drag(part(1.0), part(10.0));
     bench.settle();
     assert_eq!(bench.says("Frames "), title);
-    bench.click("Zoom out");
+    // Out as far as it goes, where they are as they were.
+    for _ in 0..4 {
+        bench.click("Zoom out");
+    }
     bench.drag(bar(5.0), bar(14.0));
     bench.settle();
     assert_eq!(bench.says("Frames "), title);
@@ -385,6 +393,34 @@ fn the_graph_zooms_in_on_a_range_and_out() {
     bench.drag(bar(5.0), bar(14.0));
     bench.settle();
     assert_eq!(bench.says("Frames "), title);
+}
+
+#[test]
+fn zooming_leaves_what_is_under_the_pointer_there() {
+    let (mut bench, _, graph) = twenty_frames();
+    // Near the end of a bar and not the last, for rounding to show.
+    let at = graph.origin() + (108.0, 40.0);
+    bench.drag(at, at);
+    bench.settle();
+    let frame = bench.says("Frame ");
+    // In as far as it goes, and further.
+    for _ in 0..40 {
+        bench.wheel(at, 1.0);
+        bench.drag(at, at);
+        bench.settle();
+        assert_eq!(bench.says("Frame "), frame);
+    }
+    // Eight fill it, so an eighth on is the next.
+    let next = at + (graph.width() / 8.0, 0.0);
+    bench.drag(at, next);
+    bench.settle();
+    bench.says("Restyled 2");
+    for _ in 0..40 {
+        bench.wheel(at, -1.0);
+    }
+    bench.drag(at, at);
+    bench.settle();
+    assert_eq!(bench.says("Frame "), frame);
 }
 
 #[test]
