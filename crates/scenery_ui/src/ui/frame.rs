@@ -183,8 +183,13 @@ impl Ui {
             self.passed(Pass::Update);
         }
         self.run_passes::<REPORT>(&mut work);
+        #[cfg(feature = "reactive")]
+        self.fill_lists::<REPORT>(&mut work);
         #[cfg(feature = "text-input")]
         self.reveal_caret();
+        if !self.scrolled.is_empty() {
+            self.send_scrolls();
+        }
         self.settle_input();
         #[cfg(feature = "reactive")]
         self.follow_signals();
@@ -194,6 +199,8 @@ impl Ui {
                 self.passed(Pass::Settle);
             }
             self.run_passes::<REPORT>(&mut work);
+            #[cfg(feature = "reactive")]
+            self.fill_lists::<REPORT>(&mut work);
         }
         if !self.bars.is_empty() || self.bars.pending() {
             self.update_bars(&mut work.matched);
@@ -257,10 +264,11 @@ impl Ui {
             return true;
         }
         #[cfg(feature = "reactive")]
-        if self.signals_changed() {
+        if self.signals_changed() || self.lists_waiting() {
             return true;
         }
         self.is_dirty()
+            || !self.scrolled.is_empty()
             || self.bars.pending()
             || self.fonts.revision() != self.font_revision
             || self.windows.iter().any(|w| !w.pending.is_empty())
@@ -276,7 +284,10 @@ impl Ui {
         })
     }
 
-    fn run_passes<const REPORT: bool>(&mut self, work: &mut Work) {
+    pub(super) fn run_passes<const REPORT: bool>(
+        &mut self,
+        work: &mut Work,
+    ) {
         /// Notes for the inspector that a pass ended.
         macro_rules! passed {
             ($pass:ident) => {

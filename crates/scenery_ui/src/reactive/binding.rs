@@ -111,6 +111,9 @@ pub(crate) struct Bindings {
     pub(super) regions: Arc<Queue<RegionName>>,
     /// How many regions were made, to order them by.
     pub(super) regions_made: u64,
+    /// The markers of regions to [`fill`](super::region::Contents::fill)
+    /// after layout.
+    pub(crate) lists: Vec<NodeId>,
     /// Those being run, kept for its allocation.
     running: Vec<Name>,
     /// Holds what handlers make on nodes that no
@@ -128,8 +131,18 @@ impl Bindings {
     }
 
     /// The region whose marker is `id`, unless it is being updated.
-    pub(super) fn region(&self, id: NodeId) -> Option<&Region> {
+    pub(crate) fn region(&self, id: NodeId) -> Option<&Region> {
         self.nodes.get(id.slot())?.as_ref()?.region.as_ref()
+    }
+
+    /// Has the region whose marker is `at` bring row `row` into view.
+    /// Returns whether there is one.
+    pub(crate) fn go_to(&mut self, at: NodeId, row: usize) -> bool {
+        let Some(region) = &mut self.of(at).region else {
+            return false;
+        };
+        region.go_to(row);
+        true
     }
 
     /// Drops the bindings of `id`, which was removed. Returns the owner of

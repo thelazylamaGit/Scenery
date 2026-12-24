@@ -43,7 +43,8 @@
 //! what they are for. [`Ui::mount_view`] mounts a component: a function
 //! that makes its state and returns its nodes. In one, [`show`] has nodes
 //! there only while a condition holds, and [`each`] keeps a row for each
-//! item of a list.
+//! item of a list, or with [`virtualized`](Each::virtualized) for those
+//! that can be seen.
 //!
 //! Assistive technology, such as a screen reader, is told of nodes by what
 //! they are and do, and what the builders say of them ([`Div::role`],
@@ -137,7 +138,7 @@ pub use element::{
 pub use element::{TextInput, text_input};
 pub use event::{
     DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
-    Input, Outcome, Phase, ScrollPhase, TextEvent,
+    Input, Outcome, Phase, ScrollEvent, ScrollPhase, TextEvent,
 };
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};

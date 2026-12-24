@@ -16,7 +16,7 @@ use crate::access::Access;
 #[cfg(feature = "text-input")]
 use crate::edit::Lines;
 use crate::event::{
-    DragEvent, EventCx, FocusEvent, Handlers, TextEvent,
+    DragEvent, EventCx, FocusEvent, Handlers, ScrollEvent, TextEvent,
 };
 #[cfg(feature = "text-input")]
 use crate::field::Field;
@@ -597,6 +597,15 @@ macro_rules! common {
                 f: impl FnMut(&mut EventCx<'_>, &FocusEvent) + 'static,
             ) -> Self {
                 self.handlers(|h| h.on_focus(f))
+            }
+
+            /// Calls `f` when what is in this node was scrolled: see
+            /// [`Handlers::on_scroll`].
+            pub fn on_scroll(
+                self,
+                f: impl FnMut(&mut EventCx<'_>, &ScrollEvent) + 'static,
+            ) -> Self {
+                self.handlers(|h| h.on_scroll(f))
             }
         }
     };

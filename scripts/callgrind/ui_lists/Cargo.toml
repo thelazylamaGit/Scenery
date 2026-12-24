@@ -1,0 +1,18 @@
+[package]
+name = "callgrind-ui-lists"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+scenery_render = { workspace = true }
+scenery_ui = { workspace = true, features = ["reactive", "text-input"] }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "lists"
+harness = false

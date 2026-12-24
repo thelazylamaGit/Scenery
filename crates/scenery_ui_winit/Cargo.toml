@@ -62,8 +62,16 @@ zbus = { version = "5.19", optional = true }
 name = "todo"
 required-features = ["text-input"]
 
+[[example]]
+name = "messages"
+required-features = ["text-input"]
+
 [[test]]
 name = "todo"
+required-features = ["text-input"]
+
+[[test]]
+name = "messages"
 required-features = ["text-input"]
 
 [lints]

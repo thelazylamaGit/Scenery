@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use kurbo::{Point, Rect, Size};
+use kurbo::{Point, Rect, Size, Vec2};
 use ui_events::ScrollDelta;
 use ui_events::keyboard::{KeyboardEvent, Modifiers};
 use ui_events::pointer::{PointerEvent, PointerScrollEvent};
@@ -204,6 +204,19 @@ pub enum FocusEvent {
     Lost,
 }
 
+/// What is in a node was scrolled, by whatever did it. Sent to that node
+/// alone, once in a frame, after the frame placed what is in it; it
+/// doesn't bubble, as the W3C's `scroll` on an element doesn't.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ScrollEvent {
+    /// How far it is scrolled now, as
+    /// [`Ui::scroll_offset`](crate::Ui::scroll_offset).
+    pub offset: Vec2,
+    /// How far it can be, on each axis: `offset` at the very end.
+    pub end: Vec2,
+}
+
 /// Which part of its journey an event is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Phase {
@@ -224,6 +237,7 @@ pub(crate) enum Payload<'a> {
     Text(&'a TextEvent),
     Drag(&'a DragEvent),
     Focus(FocusEvent),
+    Scroll(ScrollEvent),
     Access(&'a AccessEvent),
     /// A field's text is now this.
     #[cfg(feature = "text-input")]
@@ -244,6 +258,7 @@ enum Handler {
     Text(Callback<TextEvent>),
     Drag(Callback<DragEvent>),
     Focus(Callback<FocusEvent>),
+    Scroll(Callback<ScrollEvent>),
     #[cfg(feature = "text-input")]
     Change(TextCallback),
     #[cfg(feature = "text-input")]
@@ -260,6 +275,7 @@ impl Handler {
             Self::Text(_) => "text",
             Self::Drag(_) => "drag",
             Self::Focus(_) => "focus",
+            Self::Scroll(_) => "scroll",
             #[cfg(feature = "text-input")]
             Self::Change(_) => "change",
             #[cfg(feature = "text-input")]
@@ -384,6 +400,28 @@ impl Handlers {
         self.with(false, Handler::Focus(Box::new(f)))
     }
 
+    /// Calls `f` when what is in the node itself was scrolled, once in a
+    /// frame. What `f` changes shows in the same frame.
+    ///
+    /// ```
+    /// use scenery_ui::style::{Overflow, Styled};
+    /// use scenery_ui::{RwSignal, div};
+    ///
+    /// let near_end = RwSignal::new(false);
+    /// let list = div().overflow_y(Overflow::Auto).on_scroll(
+    ///     move |_, scroll| {
+    ///         near_end.set(scroll.end.y - scroll.offset.y < 200.0);
+    ///     },
+    /// );
+    /// # let _ = list;
+    /// ```
+    pub fn on_scroll(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, &ScrollEvent) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Scroll(Box::new(f)))
+    }
+
     /// Calls `f` with a field's text each time it is edited. Only fields
     /// send it, so it is their builder's alone.
     #[cfg(feature = "text-input")]
@@ -409,6 +447,13 @@ impl Handlers {
         self.listeners
             .iter()
             .any(|l| matches!(l.handler, Handler::Change(_)))
+    }
+
+    /// Whether anything is told of scrolling.
+    pub(crate) fn hears_scrolls(&self) -> bool {
+        self.listeners
+            .iter()
+            .any(|l| matches!(l.handler, Handler::Scroll(_)))
     }
 
     /// What each is told of, and whether on the way down.
@@ -455,6 +500,9 @@ impl Handlers {
                 (Handler::Text(f), Payload::Text(e)) => f(cx, e),
                 (Handler::Drag(f), Payload::Drag(e)) => f(cx, e),
                 (Handler::Focus(f), Payload::Focus(e)) => f(cx, &e),
+                (Handler::Scroll(f), Payload::Scroll(e)) => {
+                    f(cx, &e);
+                }
                 #[cfg(feature = "text-input")]
                 (Handler::Change(f), Payload::Change(text))
                 | (Handler::Submit(f), Payload::Submit(text)) => {

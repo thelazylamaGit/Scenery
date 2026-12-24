@@ -29,6 +29,13 @@ The [`todo`](examples/todo/app.rs) example is a small application:
 cargo run -p scenery_ui_winit --example todo --features hot-reload
 ```
 
+[`messages`](examples/messages/app.rs) is a list of 50,000 rows of
+differing heights, of which only those near the view are nodes:
+
+```sh
+cargo run --release -p scenery_ui_winit --example messages
+```
+
 `Window::run_app` takes an `App` instead, for one that has time pass
 between frames or paints surfaces, as
 [`scenery_player`](../scenery_player/README.md) does.

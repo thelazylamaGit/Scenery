@@ -528,6 +528,59 @@ impl Motions {
         })
     }
 
+    /// Takes along what moves `what` of `node`, an offset, as what it
+    /// scrolls moved `by` in `now`'s frame. `ends` is how far it could go
+    /// before and can now, if known; past that, a coast throws the edge
+    /// on if `thrown`.
+    ///
+    /// What goes to either end still does, wherever that is now.
+    #[cfg(feature = "reactive")]
+    pub(super) fn hold(
+        &mut self,
+        node: NodeId,
+        what: Moves,
+        by: f64,
+        ends: Option<(f64, f64)>,
+        thrown: bool,
+        now: Duration,
+    ) {
+        let Some(i) = self.find(node, what) else {
+            return;
+        };
+        let track = &mut self.running[i];
+        let (value, speed) = track.segment.at(track.time(now));
+        match &mut track.segment {
+            Segment::Glide { from, to, .. } => {
+                *from += by;
+                *to = match ends {
+                    _ if *to <= 0.0 => 0.0,
+                    Some((before, end)) if *to >= before - 0.01 => {
+                        end
+                    }
+                    _ => *to + by,
+                };
+            }
+            Segment::Decay { .. } => {
+                let Some((_, end)) = ends else {
+                    return;
+                };
+                // It goes on as fast, so from here it is the same coast.
+                let ends = (0.0, end);
+                match Segment::coast(value + by, speed, ends, thrown)
+                {
+                    Some(on @ Segment::Decay { .. }) => {
+                        track.segment = on;
+                        track.start = Some(now);
+                    }
+                    _ => {
+                        self.running.swap_remove(i);
+                    }
+                }
+            }
+            Segment::Tween { .. } | Segment::Spring { .. } => {}
+        }
+    }
+
     /// Stops `what` of `node` where it is, if it moves.
     pub(super) fn stop(&mut self, node: NodeId, what: Moves) {
         if let Some(i) = self.find(node, what) {

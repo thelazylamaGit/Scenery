@@ -64,6 +64,14 @@ pub(super) struct Pointer {
     implicit: bool,
 }
 
+#[cfg(feature = "reactive")]
+impl Pointer {
+    /// The nodes it pressed or holds.
+    pub(super) fn held(&self) -> [Option<NodeId>; 2] {
+        [self.pressed, self.captured]
+    }
+}
+
 /// A press on a scrollbar, kept until release or cancellation.
 #[derive(Clone, Copy)]
 pub(super) struct BarPress {

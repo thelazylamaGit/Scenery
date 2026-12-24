@@ -47,6 +47,8 @@ mod reload;
 #[cfg(feature = "devtools")]
 mod report;
 mod restyle;
+#[cfg(feature = "reactive")]
+mod rows;
 mod scroll;
 mod scrollbar;
 mod user_agent {
@@ -62,6 +64,8 @@ use cascade::Declared;
 pub(crate) use hit::EMPTY;
 #[cfg(feature = "hot-reload")]
 pub use reload::ReloadError;
+#[cfg(feature = "reactive")]
+pub(crate) use rows::{Placed, Seen};
 #[cfg(feature = "text-input")]
 pub use typing::ClipboardRequest;
 
@@ -161,6 +165,12 @@ pub struct Ui {
     wheel_glides: bool,
     /// The containers whose content shows past its ends.
     edges: Vec<scroll::Edge>,
+    /// What was scrolled that something listens on, and where it was when
+    /// that was last told.
+    scrolled: Vec<(NodeId, kurbo::Vec2)>,
+    /// What lists of more rows than are made wait for.
+    #[cfg(feature = "reactive")]
+    lists: rows::Lists,
     bars: scrollbar::Bars,
     /// Text fields, and what is selected.
     #[cfg(feature = "text-input")]
@@ -288,6 +298,9 @@ impl Ui {
             overscrolls: false,
             wheel_glides: true,
             edges: Vec::new(),
+            scrolled: Vec::new(),
+            #[cfg(feature = "reactive")]
+            lists: rows::Lists::default(),
             bars: scrollbar::Bars::default(),
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),

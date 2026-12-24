@@ -379,6 +379,15 @@ impl Ui {
                 node.set_selected(selected);
             }
         }
+        #[cfg(feature = "reactive")]
+        if !self.bindings.lists.is_empty() {
+            if let Some(place) = self.row_place(id) {
+                node.set_position_in_set(place);
+            }
+            if let Some(count) = self.row_count(id) {
+                node.set_size_of_set(count);
+            }
+        }
         // As ARIA's roles of these names are.
         match role {
             Role::Alert => node.set_live(Live::Assertive),

@@ -12,6 +12,7 @@ use std::hash::Hash;
 use reactive_graph::owner::Owner;
 
 use super::tracked::Tracked;
+use super::virtualized::Virtualized;
 use crate::element::{Child, Condition, IntoChild};
 use crate::node::NodeId;
 use crate::ui::Ui;
@@ -35,11 +36,57 @@ pub(crate) trait Contents {
     /// Adds what it put in to `into`, in order: nodes, and the markers of
     /// regions directly in it.
     fn list(&self, into: &mut Vec<NodeId>);
+
+    /// Whether [`fill`](Self::fill) is to be called after layout.
+    fn fills(&self) -> bool {
+        false
+    }
+
+    /// Brings what is before the marker `at` in line with where layout
+    /// put it and what of it can be seen. Returns whether that changed
+    /// anything, so that it is to be laid out and asked again.
+    fn fill(&mut self, _ui: &mut Ui, _at: NodeId) -> bool {
+        false
+    }
+
+    /// Has row `row` brought into view by the next [`fill`](Self::fill).
+    fn go_to(&mut self, _row: usize) {}
+
+    /// Which row `id` is in, if it is told to assistive technology.
+    fn place_of(&self, _ui: &Ui, _id: NodeId) -> Option<usize> {
+        None
+    }
+
+    /// How many rows there are, made or not, if that is told.
+    fn count(&self) -> Option<usize> {
+        None
+    }
 }
 
 pub(crate) struct Region {
     tracked: Tracked<RegionName>,
     contents: Box<dyn Contents>,
+}
+
+impl Region {
+    /// Which row `id` is in, if that is told to assistive technology.
+    pub(crate) fn place_of(
+        &self,
+        ui: &Ui,
+        id: NodeId,
+    ) -> Option<usize> {
+        self.contents.place_of(ui, id)
+    }
+
+    /// Has row `row` brought into view after the next layout.
+    pub(crate) fn go_to(&mut self, row: usize) {
+        self.contents.go_to(row);
+    }
+
+    /// How many rows there are, if that is told.
+    pub(crate) fn count(&self) -> Option<usize> {
+        self.contents.count()
+    }
 }
 
 type Make = Box<dyn Fn() -> Child>;
@@ -152,7 +199,11 @@ impl Contents for Shown {
 
 /// A row for each item of a list; made with [`each`].
 #[must_use]
-pub struct Each(Box<dyn Contents>);
+pub struct Each<I, F, R> {
+    items: I,
+    key: F,
+    row: R,
+}
 
 /// What `row` makes for each of `items`, a closure called again when a
 /// signal it read changes.
@@ -183,31 +234,92 @@ pub struct Each(Box<dyn Contents>);
 /// ));
 /// # let _ = list;
 /// ```
-pub fn each<I, K, C>(
-    items: impl Fn() -> I + 'static,
-    key: impl Fn(&I::Item) -> K + 'static,
-    row: impl Fn(I::Item) -> C + 'static,
-) -> Each
+pub fn each<L, K, C, I, F, R>(
+    items: I,
+    key: F,
+    row: R,
+) -> Each<I, F, R>
 where
-    I: IntoIterator + 'static,
+    L: IntoIterator + 'static,
     K: Eq + Hash + 'static,
     C: IntoChild,
+    I: Fn() -> L + 'static,
+    F: Fn(&L::Item) -> K + 'static,
+    R: Fn(L::Item) -> C + 'static,
 {
-    Each(Box::new(Rows {
-        items: move || items().into_iter().collect(),
-        key,
-        row: move |item| row(item).into_child(),
-        rows: Vec::new(),
-    }))
+    Each { items, key, row }
 }
 
-impl IntoChild for Each {
-    fn into_child(self) -> Child {
-        Child::region(self.0)
+impl<I, F, R> Each<I, F, R> {
+    /// This, making only the rows near what can be seen, for a list of
+    /// many: an empty box stands in for each run of the others.
+    ///
+    /// Rows may be of any height. It scrolls with the nearest container
+    /// that does, which must be of a limited height, and goes down: in a
+    /// block, or a flex column. What is in view stays where it is as
+    /// others are made and measured, and as items come and go above.
+    ///
+    /// A row goes when it is scrolled well out of view and is made again
+    /// when it comes back, so what it is to remember belongs in its item.
+    /// The first and last rows stay, as do the one with keyboard focus
+    /// and those next to it, for Tab to reach.
+    ///
+    /// ```
+    /// use scenery_ui::style::{Overflow, Styled, px};
+    /// use scenery_ui::{RwSignal, div, each};
+    ///
+    /// let lines = RwSignal::new((0..100_000).collect::<Vec<u32>>());
+    /// let log = div().height(px(400.0)).overflow_y(Overflow::Auto).child(
+    ///     each(
+    ///         move || lines.get(),
+    ///         |line| *line,
+    ///         |line| div().child(format!("Line {line}")),
+    ///     )
+    ///     .virtualized(),
+    /// );
+    /// # let _ = log;
+    /// ```
+    #[must_use]
+    pub fn virtualized<L, K, C>(self) -> impl IntoChild
+    where
+        L: IntoIterator + 'static,
+        L::Item: Clone,
+        K: Eq + Hash + 'static,
+        C: IntoChild,
+        I: Fn() -> L + 'static,
+        F: Fn(&L::Item) -> K + 'static,
+        R: Fn(L::Item) -> C + 'static,
+    {
+        let Self { items, key, row } = self;
+        Child::region(Box::new(Virtualized::new(
+            move || items().into_iter().collect(),
+            key,
+            move |item| row(item).into_child(),
+        )))
     }
 }
 
-impl fmt::Debug for Each {
+impl<L, K, C, I, F, R> IntoChild for Each<I, F, R>
+where
+    L: IntoIterator + 'static,
+    K: Eq + Hash + 'static,
+    C: IntoChild,
+    I: Fn() -> L + 'static,
+    F: Fn(&L::Item) -> K + 'static,
+    R: Fn(L::Item) -> C + 'static,
+{
+    fn into_child(self) -> Child {
+        let Self { items, key, row } = self;
+        Child::region(Box::new(Rows {
+            items: move || items().into_iter().collect(),
+            key,
+            row: move |item| row(item).into_child(),
+            rows: Vec::new(),
+        }))
+    }
+}
+
+impl<I, F, R> fmt::Debug for Each<I, F, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Each").finish_non_exhaustive()
     }
@@ -259,7 +371,10 @@ where
         let rest = self.rows.split_off(self.rows.len() - after);
         let old = self.rows.split_off(before);
 
-        let from = match_up(&old, &keys[before..before + count]);
+        let from = match_up(
+            old.iter().map(|row| &row.key),
+            &keys[before..before + count],
+        );
         let mut kept = vec![false; old.len()];
         for &from in from.iter().flatten() {
             kept[from] = true;
@@ -312,19 +427,46 @@ where
     }
 }
 
-/// Where in `old` the row for each of `keys` is, each row once.
-fn match_up<K: Eq + Hash>(
-    old: &[Row<K>],
+/// Where in `old` each of `keys` is, each of `old` once. Those before and
+/// after a change are matched without a map.
+pub(super) fn same<K: Eq + Hash>(
+    old: &[K],
     keys: &[K],
 ) -> Vec<Option<usize>> {
-    if old.is_empty() {
+    let same = |(old, key): &(&K, &K)| old == key;
+    let before = old.iter().zip(keys).take_while(same).count();
+    let (rest, new) = (&old[before..], &keys[before..]);
+    let after = rest
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(same)
+        .count();
+    let changed = match_up(
+        rest[..rest.len() - after].iter(),
+        &new[..new.len() - after],
+    );
+    (0..before)
+        .map(Some)
+        .chain(changed.into_iter().map(|at| Some(at? + before)))
+        .chain((old.len() - after..old.len()).map(Some))
+        .collect()
+}
+
+/// Where in `old` the row for each of `keys` is, each row once.
+fn match_up<'a, K: Eq + Hash + 'a>(
+    old: impl DoubleEndedIterator<Item = &'a K> + ExactSizeIterator,
+    keys: &[K],
+) -> Vec<Option<usize>> {
+    let count = old.len();
+    if count == 0 {
         return vec![None; keys.len()];
     }
     // The first row with each key, and after each row the next with its.
-    let mut first = HashMap::with_capacity(old.len());
-    let mut next = vec![None; old.len()];
-    for (at, row) in old.iter().enumerate().rev() {
-        next[at] = first.insert(&row.key, Some(at)).flatten();
+    let mut first = HashMap::with_capacity(count);
+    let mut next = vec![None; count];
+    for (at, key) in old.enumerate().rev() {
+        next[at] = first.insert(key, Some(at)).flatten();
     }
     keys.iter()
         .map(|key| {
@@ -338,7 +480,9 @@ fn match_up<K: Eq + Hash>(
 
 /// Which of `from` are in the longest run that only increases, gaps
 /// allowed: the rows to leave in place, so that the fewest move.
-fn longest_increasing(from: &[Option<usize>]) -> Vec<bool> {
+pub(super) fn longest_increasing(
+    from: &[Option<usize>],
+) -> Vec<bool> {
     // For each length, where the run of it with the least end ends.
     let mut ends: Vec<usize> = Vec::new();
     let mut previous = vec![None; from.len()];
@@ -376,6 +520,9 @@ impl Ui {
     ) {
         let name = (self.bindings.regions_made, at);
         self.bindings.regions_made += 1;
+        if contents.fills() {
+            self.bindings.lists.push(at);
+        }
         let tracked = Tracked::new(name, &self.bindings.regions);
         self.update_region(at, Region { tracked, contents });
     }
@@ -405,9 +552,38 @@ impl Ui {
         }
     }
 
+    /// Has each region that is asked after layout look at what can be
+    /// seen of it. Returns whether any changed the tree.
+    pub(crate) fn fill_regions(&mut self) -> bool {
+        let mut lists = std::mem::take(&mut self.bindings.lists);
+        lists.retain(|&at| self.contains(at));
+        let mut changed = false;
+        for &at in &lists {
+            // Making the rows of another could take it out.
+            if self.contains(at)
+                && let Some(mut region) =
+                    self.bindings.of(at).region.take()
+            {
+                let owner = self.owner_of(at);
+                changed |=
+                    owner.with(|| region.contents.fill(self, at));
+                self.bindings.of(at).region = Some(region);
+            }
+        }
+        // Those in the rows just made.
+        lists.append(&mut self.bindings.lists);
+        self.bindings.lists = lists;
+        changed
+    }
+
+    /// Whether `id` is a region's marker.
+    pub(crate) fn is_region(&self, id: NodeId) -> bool {
+        self.bindings.region(id).is_some()
+    }
+
     /// Puts what `make` makes before `next`, beside the marker `at`. The
     /// signals and effects it makes go with it.
-    fn put_in(
+    pub(super) fn put_in(
         &mut self,
         at: NodeId,
         next: NodeId,
@@ -434,14 +610,14 @@ impl Ui {
         into.push(id);
     }
 
-    fn spanned(&self, id: NodeId) -> Vec<NodeId> {
+    pub(crate) fn spanned(&self, id: NodeId) -> Vec<NodeId> {
         let mut span = Vec::new();
         self.span(id, &mut span);
         span
     }
 
     /// Removes what `id` stands for.
-    fn take_out(&mut self, id: NodeId) {
+    pub(super) fn take_out(&mut self, id: NodeId) {
         for id in self.spanned(id) {
             // Refused if the application removed it itself.
             let _ = self.remove(id);
@@ -449,7 +625,7 @@ impl Ui {
     }
 
     /// Moves what `id` stands for to before `next`.
-    fn shift(&mut self, id: NodeId, next: NodeId) {
+    pub(super) fn shift(&mut self, id: NodeId, next: NodeId) {
         for id in self.spanned(id) {
             // Refused if the application removed it itself.
             let _ = self.insert_before(next, id);
@@ -458,7 +634,11 @@ impl Ui {
 
     /// The first node of what `id` stands for, or `next`, which comes
     /// after it, if the application moved or removed them all.
-    fn start_of(&self, id: NodeId, next: NodeId) -> NodeId {
+    pub(super) fn start_of(
+        &self,
+        id: NodeId,
+        next: NodeId,
+    ) -> NodeId {
         let parent = self.parent(next);
         let is_beside = |&id: &NodeId| self.parent(id) == parent;
         // Asked of every row, and most are a node.
@@ -501,13 +681,13 @@ mod tests {
 
     #[test]
     fn the_same_key_matches_each_row_once() {
-        let mut ui = Ui::new();
-        let window = ui.add_window();
-        let node = ui.content(window);
-        let old = [7, 8, 7].map(|key| Row { key, node });
         assert_eq!(
-            match_up(&old, &[7, 7, 9, 7, 8]),
+            match_up([7, 8, 7].iter(), &[7, 7, 9, 7, 8]),
             [Some(0), Some(2), None, None, Some(1)]
+        );
+        assert_eq!(
+            same(&[1, 7, 8, 7, 2], &[1, 7, 7, 9, 7, 2]),
+            [Some(0), Some(1), None, None, Some(3), Some(4)]
         );
     }
 }

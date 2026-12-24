@@ -8,8 +8,9 @@ use kurbo::{Rect, Vec2};
 use ui_events::ScrollDelta;
 
 use super::Ui;
+use super::input::Delivery;
 use super::motion::{Moves, Segment};
-use crate::event::ScrollPhase;
+use crate::event::{Handlers, Payload, ScrollEvent, ScrollPhase};
 use crate::flags::Flags;
 use crate::node::NodeId;
 use crate::paint::snap;
@@ -264,6 +265,7 @@ impl Ui {
         };
         if self.spaces.scrolled(space) != to {
             self.bars.moved(id, to - self.spaces.scrolled(space));
+            self.note_scroll(id);
             self.spaces.scroll(space, to);
             self.mark(id, Flags::SCROLL);
         }
@@ -290,9 +292,42 @@ impl Ui {
         }
     }
 
+    /// Notes where what is in live `id` is scrolled, about to change, for
+    /// what listens on it to be told in this frame.
+    pub(super) fn note_scroll(&mut self, id: NodeId) {
+        let hears = self.handlers[id.slot()]
+            .as_deref()
+            .is_some_and(Handlers::hears_scrolls);
+        if hears && self.scrolled.iter().all(|(node, _)| *node != id)
+        {
+            let offset = self.scroll_offset(id).unwrap_or_default();
+            self.scrolled.push((id, offset));
+        }
+    }
+
+    /// Tells what was scrolled since it was last told.
+    pub(super) fn send_scrolls(&mut self) {
+        // What a listener scrolls is told in the next frame.
+        for (id, before) in std::mem::take(&mut self.scrolled) {
+            let Some(offset) = self.scroll_offset(id) else {
+                continue;
+            };
+            if offset == before {
+                continue;
+            }
+            let end = self.scroll_range(id);
+            self.dispatch_alone(&Delivery {
+                target: id,
+                payload: Payload::Scroll(ScrollEvent { offset, end }),
+                pointer: None,
+                point: None,
+            });
+        }
+    }
+
     /// The space what is in live `id` is scrolled in, made for it if it
     /// is `needed`; `None` if it has none and isn't.
-    fn scroll_space(
+    pub(super) fn scroll_space(
         &mut self,
         id: NodeId,
         needed: bool,
@@ -847,7 +882,7 @@ impl Ui {
     /// whenever a person can scroll it that way, as macOS's lists do even
     /// when short; across only when there is something to scroll, as
     /// AppKit's are. CSS makes a box that scrolls down scroll across too.
-    fn stretch_axes(&self, id: NodeId) -> (bool, bool) {
+    pub(super) fn stretch_axes(&self, id: NodeId) -> (bool, bool) {
         let (x, y) = self.user_axes(id);
         (x && self.scroll_range(id).x > 0.0, y)
     }
@@ -1046,6 +1081,11 @@ impl Ui {
         let asked = self.spaces.scrolled(space);
         let to = clamp(asked, self.scroll_range(id));
         if to != asked {
+            self.note_scroll(id);
+            #[cfg(feature = "reactive")]
+            if !self.bindings.lists.is_empty() {
+                self.lists.cut.push((id, asked.y - to.y));
+            }
             self.spaces.scroll(space, to);
         }
         let stretch = self.stretch(id);

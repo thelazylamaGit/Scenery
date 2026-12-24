@@ -1272,7 +1272,7 @@ it. The host then has two to draw in one window and to send input to.
 
 ##### What each part waits for
 
-1 is built and 2 needs nothing more. 3 waits for virtualized lists (C), as a tree opened out
+1 and 2 are built, and so are the virtualized lists (C) that 3 needs, as a tree opened out
 has thousands of rows; 4 to 6 show in 3's panel. 6 is better once springs
 and keyframes exist (E). 7 needs a few controls, and touch finished:
 scrolling by it, and the `hover` and `pointer` media queries. A window of
@@ -1786,8 +1786,8 @@ the shifts since, kept with the damage. **[Layers](#layers-planned-2026-12-23)**
   code-editor scale, such as files of hundreds of thousands of lines or one
   enormous paragraph. Those need a rope and shaping only what is visible,
   as Zed's editor does, and would be a custom widget of their own.
-- [ ] C. **Virtualized lists:** `each` over more rows than are made, only
-  those near the view being nodes. After A. Within D's first path, before
+- [x] C. **[Virtualized lists](#virtualized-lists-designed-and-built-2026-12-24):**
+  `each` over more rows than are made, only those near the view being nodes. After A. Within D's first path, before
   its panel (decided 2026-12-24), as the inspector's tree is the first
   list that needs it: an application's tree is thousands of nodes. Shown
   by an example of its own beside the to-do list, which stays a small, plain app: a list of
@@ -2336,8 +2336,8 @@ and measured on its own:
   `Moved` on X11, Wayland and Windows), and a pixel delta takes winit's
   phase.
 - *Moving pixels*: [planned below](#moving-pixels-planned-2026-12-23).
-- *Scroll events* for listeners (virtualized lists need them), from the
-  record moving pixels keeps of what moved; built with virtualized lists
+- *Scroll events* for listeners: `on_scroll`, built with
+  [virtualized lists](#virtualized-lists-designed-and-built-2026-12-24)
   (C).
 
 #### Moving pixels (planned 2026-12-23)
@@ -2509,6 +2509,121 @@ the layer item in `scenery_render` and its drawing on `wgpu` and
 `vello_cpu` (500–800 lines); tiles and their damage (400–700);
 scrollers and `will-change` choosing them (200–400); each measured
 against whole frames, pixel for pixel in tests.
+
+#### Virtualized lists (designed and built 2026-12-24)
+
+`each` with `.virtualized()` makes nodes only for the rows near what can be
+seen:
+
+```rust
+div().overflow_y(Overflow::Auto).child(
+    each(move || items.get(), |item| item.id, row).virtualized(),
+)
+```
+
+The web has no such list, so what it does have is followed: scroll
+anchoring (`overflow-anchor`), sizes remembered from when a row was last
+laid out (`contain-intrinsic-size: auto`), the `scroll` event, and ARIA's
+`aria-posinset` and `aria-setsize`. zgui's `VirtualList` is told one height
+for all its rows; ours measures them.
+
+**What is made.** The rows that can be seen and half a view more each way.
+Nothing changes until a row next to the view is missing, so most frames of
+a scroll make nothing. Also made, wherever the view is:
+
+- the first and last rows;
+- the row with keyboard focus and four on each side, and a row a pointer
+  holds or whose text is selected.
+
+An empty box stands in for each run of rows that isn't made, as tall as
+they are. These boxes are ordinary children, so layout, the scroll range
+and `:first-child` need to know nothing new. An item must be `Clone`, as
+its row may be made more than once. What a row keeps for itself goes when it
+scrolls away, so lasting state belongs in the item.
+
+**Heights.** A row's height is how far it is from its top to the next
+thing's, which takes in `gap` and margins. Those not yet measured are taken
+to be the average of those that were. The average is worked out again only
+when twice as many are measured as last time, so the total settles rather
+than changing with every row. A height stays known when its row is taken
+out, and follows its item when the list changes. Sums of heights are kept
+in a Fenwick tree: finding the row at an offset takes a few steps however
+many there are, and only a change of the items, or a new average, walks
+them all.
+
+**Nothing visible jumps.** After each layout, the first row in view both
+now and in the last frame is where it was, to the pixel, as the scroll
+offset is moved by as much as that row was. The rows after it can be a
+pixel off if heights have fractions, as text's do. A glide or coast under way is moved along with
+it; one going to either end still goes to the end. As in CSS, a list at its
+very top isn't held, so rows added there show. If that row is gone, the
+next that is left takes its place.
+
+**When.** After layout and placing, in the same frame: rows missing from
+the view are made and the passes run again, until none is. That is one more
+round for most, two the first time. Nothing is drawn in between, so an empty
+box is never seen, however fast the scroll. A list still unsettled after
+eight rounds goes on in the next frame.
+
+**The keyboard.** Tab goes from the focused row to the next though it was
+scrolled out of view, as both are made. Tab into the list goes to its first
+row, and Shift+Tab to its last, as if all were there. A run of more than
+four rows with nothing to focus is passed over; this is a limit.
+
+**Assistive technology** is told each made row's place and how many there
+are. It reads on past the view because the rows around the view are made,
+and bringing one into view makes more.
+
+**Going to a row** that isn't made needs a call of its own, as there is no
+`NodeId` to give `scroll_into_view`: `Ui::scroll_to_row(list, index)`.
+
+**Scroll events.** `on_scroll` tells a node of its own offset and how far
+it can go, once a frame, after it was placed and only if it changed. As on
+the web it doesn't bubble. What a listener changes shows in the same frame.
+The list itself doesn't use them: it asks after layout, which a listener
+can't. They are for applications, as to load more near the end.
+
+**Limits.** Down only, in a block or a flex column. Layout is in `f32`, so
+past about 4 million pixels (100,000 rows of 40) places are exact to a
+quarter pixel or worse. Each row starts its `@starting-style` when it is
+made, so also when it is scrolled back to.
+
+##### As built
+
+`reactive/virtualized.rs` is the list, `heights.rs` its sums, and
+`ui/rows.rs` what it asks of the tree and the rounds of a frame.
+`Contents::fill` is what a region does after layout. The `messages` example
+of `scenery_ui_winit` has 50,000 messages of wrapped text to scroll, star,
+filter, add and delete, and go to the first or last of.
+
+What was settled while building:
+
+- **`Each` has type parameters now** (`Each<I, F, R>`, its three closures,
+  as the standard library's `Map<I, F>`), as only a list of `Clone` items
+  can be `virtualized`. What builds with `each` is unchanged.
+- **The view is found from a row that is in it,** not from the list's top.
+  When the average is worked out again, the boxes are still laid out by the
+  old one; measured from the top, the view then seemed to be hundreds of
+  rows from where it was.
+- **The average is a whole number of pixels,** so rows of whole pixels stay
+  at whole pixels.
+
+By callgrind (`scripts/callgrind/ui_lists`, on the example's own rows, in a
+window 640 px tall):
+
+| Case | 1,000 rows | 50,000 rows |
+| --- | --- | --- |
+| First frame, items included | 13,568,454 | 112,378,477 |
+| Idle frame | | 3,167 |
+| Scroll by 1 px, no rows made | | 12,470 |
+| Ten scrolls of 60 px, rows made in some | 3,556,422 | 2,916,497 |
+| Scroll to where every row must be made | | 24,001,510 |
+| Add a message above the view | 1,877,001 | 31,373,528 |
+
+What grows with the number of rows is making, filtering and cloning the
+example's items, and matching their keys. The two that scroll differ only
+by which messages are there. Windows without such a list pay 28
+instructions a frame: an idle one went from 1,162 to 1,190.
 
 #### Motion (planned 2026-12-23)
 

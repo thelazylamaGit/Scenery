@@ -181,6 +181,8 @@ impl Ui {
         {
             node.insert_flags(Flags::FOCUS);
             self.windows[window].navigate_from = Some(id);
+            #[cfg(feature = "reactive")]
+            self.ask_lists();
             self.show_focus(id, visible);
             self.send_focus(id, FocusEvent::Gained { visible });
         }

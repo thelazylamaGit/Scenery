@@ -1,0 +1,116 @@
+.app {
+  --background: #101218;
+  --card: #1a1d26;
+  --card-hover: #222633;
+  --border: #2b3040;
+  --foreground: #e8ecf4;
+  --muted: #8a93a8;
+  --primary: #48dec2;
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 16px 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 14px;
+}
+
+.bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 20px;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.count {
+  flex: 1;
+  color: var(--muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+  /* Room for a focused button's outline, which the list clips. */
+  padding: 4px 20px;
+  overflow-y: auto;
+}
+
+.row {
+  flex-shrink: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.row:hover {
+  background: var(--card-hover);
+}
+
+.row.starred {
+  border-color: var(--primary);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.number {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--card-hover);
+  cursor: pointer;
+}
+
+.small {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.small:hover {
+  color: var(--foreground);
+}
+
+.field:focus-visible {
+  border-color: var(--primary);
+}
+
+.button:focus-visible,
+.small:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}

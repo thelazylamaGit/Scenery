@@ -8,11 +8,13 @@
 
 pub(crate) mod binding;
 mod effect;
+mod heights;
 mod memo;
 pub(crate) mod region;
 mod selector;
 mod signal;
 mod tracked;
+mod virtualized;
 
 use reactive_graph::graph;
 use reactive_graph::owner::Owner;
