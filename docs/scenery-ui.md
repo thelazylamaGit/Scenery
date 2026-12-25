@@ -2053,14 +2053,15 @@ timeline, should need only the first.
 
 - **Each part is a node** to style as any other: `.class(..)`, `.width(..)`
   and handlers work on it. A control with several has a function for each,
-  so a slider is a track, a range and a thumb, and nobody has to take the
+  so a slider is a track, a fill and a thumb, and nobody has to take the
   look of one to have another.
 - **The program holds the value,** given as any other property that a
   person changes too ([bindings](#bindings-and-node-references)):
   `bind(volume)` both ways, `bind_with(get, set)` with a say in it, or a
   closure one way. A control takes `impl IntoBindable<T, M>`.
-- **States are CSS's** where it has them (`:hover`, `:disabled`,
-  `:popover-open`), so a stylesheet needs nothing of the control's own.
+- **Parts, states and behaviour are the web's** where it has them,
+  [the newest included](#the-webs-names-first), so a stylesheet needs
+  nothing of the control's own.
 - **A component doesn't say where it is.** A colour picker is only its body,
   put in line or in a popover by who uses it.
 - **Copying isn't needed.** shadcn's components are copied into an
@@ -2074,17 +2075,94 @@ slider(bind(volume)).label("Volume").class(css::volume)
 
 // Primitives: the parts, put together and styled by who uses them.
 let s = Slider::new(bind(volume));
-s.root().class(css::root).child(
-    s.track()
-        .class(css::track)
-        .child(s.range().class(css::range))
-        .child(s.thumb().class(css::thumb)),
-)
+s.root()
+    .class(css::root)
+    .child(
+        s.track()
+            .class(css::track)
+            .child(s.fill().class(css::fill)),
+    )
+    .child(s.thumb().class(css::thumb))
 ```
 
 Bits UI's root hands its state to its parts through context. Children here
 are built before the node they go in, so a `Slider` value holds the state
 and makes each part instead.
+
+#### The web's names first
+
+Agreed 2026-12-25. Where HTML or CSS has a control, a part, a state or a
+way to behave, components take it, under its name, even if few browsers
+have it yet. Editors then know the CSS, and what is written about the web
+holds here. Rust does what CSS can't: values, keys, dragging and choosing.
+In this order:
+
+1. **CSS's own pseudo-element or pseudo-class,** from
+   [CSS Form Control Styling](https://drafts.csswg.org/css-forms-1/),
+   [customizable selects](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Customizable_select)
+   and the like.
+2. **`::part(name)`** for a part that has none, such as a colour picker's
+   area.
+3. **A class or variable of the component's** for what is only its look.
+
+| Control | Parts | States |
+| --- | --- | --- |
+| Slider | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track | `:disabled`, `:active` |
+| Switch | the slider's | `:checked` |
+| Checkbox, radio | `::checkmark` | `:checked` |
+| Select | `::picker(select)`, `::picker-icon`, `selectedcontent` | `:open` |
+| Its options | `::checkmark` | `:checked` |
+| Number field | `::field-content`, `::step-control`, `::step-up`, `::step-down` | |
+| Text field | `::placeholder`, `::field-content`, `::clear-icon` | |
+| Colour field | `::color-swatch` | |
+| Toggle, radio items of a menu | | `:checked` |
+
+- **They are plain nodes,** as those of `::part()` are, matched by the
+  control they are of. The names are fixed, so a misspelt one is a compile
+  error, unlike a part's.
+- **`:checked` on a toggle or menu item** goes further than the web, where
+  it is for checkboxes, radios and options, and a toggle button has
+  `aria-pressed`. One state for "on" needs no attribute selectors.
+- **There is no `appearance: base-select`** (or `base`). It is how a page
+  gives up the system's control for one CSS can style, and ours are always
+  that. `appearance` is an error, as any property we haven't.
+- **The draft may change.** Names here follow it.
+
+#### Select
+
+Agreed 2026-12-25, after customizable selects. In step 10b, after the menu,
+as it needs the same moving through a list.
+
+```css
+.fruit { border: 1px solid var(--border); }
+.fruit:open::picker-icon { rotate: 180deg; } /* with transforms (7c) */
+.fruit::picker(select) {
+  top: calc(anchor(bottom) + 4px);
+  min-width: anchor-size(width);
+  opacity: 0;
+  transition: opacity 140ms, display 140ms allow-discrete,
+    overlay 140ms allow-discrete;
+}
+.fruit:open::picker(select) { opacity: 1; }
+.fruit selectedcontent { color: var(--muted-foreground); }
+.option:checked { font-weight: 600; }
+.option::checkmark { color: var(--primary); }
+```
+
+- **The picker is a popover,** in the top layer, whose anchor is the
+  select. By default it goes below and flips where it doesn't fit.
+- **`selectedcontent`** shows the chosen option. The web copies its nodes;
+  here it is made again from the value.
+- **What is chosen** is a binding, and options may hold anything that isn't
+  itself a control.
+- **The system's own picker isn't planned.** winit has none, and it could
+  not be styled.
+
+**Moving through a list** is a primitive that menus and selects share, as
+arrow keys do nothing in a menu yet: Up, Down, Home and End move, typing
+goes to a match, Enter and Space choose, Escape closes. In a menu, Right
+and Left open and close a submenu. A closed select opens on an arrow key
+without changing what is chosen, as `base-select` does.
 
 #### Customising
 
@@ -2097,20 +2175,24 @@ its primitives. In order of how much changes:
    or on `:root` for every one:
 
    ```css
-   .range { background: var(--slider-range, var(--primary)); } /* library */
-   .volume { --slider-range: #ffb020; } /* application */
+   .slider::slider-fill { /* library */
+     background: var(--slider-fill, var(--primary));
+   }
+   .volume { --slider-fill: #ffb020; } /* application */
    ```
 
-2. **Its rules,** with a class of the application's own, and `::part()` for
-   what is inside:
+2. **Its rules,** with a class of the application's own, and
+   [the web's name](#the-webs-names-first) or `::part()` for what is
+   inside:
 
    ```css
    .volume { height: 4px; }
-   .volume::part(thumb) { width: 8px; border-radius: 2px; }
-   .volume::part(thumb):hover { background: white; }
+   .volume::slider-thumb { width: 8px; border-radius: 2px; }
+   .volume::slider-thumb:hover { background: white; }
+   .ink::part(area) { border-radius: 4px; }
    ```
 
-   There are no element names, so no `slider { .. }`. A design used in many
+   No element name stands alone, so no `select { .. }` for every select. A design used in many
    places is a function: `fn volume_slider(..)`, giving the class.
 3. **The primitives,** for other parts or another arrangement.
 
@@ -2120,21 +2202,23 @@ changes and values worked out while running. They go over stylesheets, as a
 like StyleX is planned: classes that belong to their sheet, CSS checked
 while compiling and typed `Style` values do most of what it is for.
 
-Two parts of CSS are to be built for this, first of all in step 10a:
+Three parts of CSS are to be built for this, first of all in step 10a:
 
 - **`@layer`.** Specificity is compared before the order of sheets, so a
   library's `.button:hover` goes over an application's `.record`. The
   library's rules go in a layer; those in none go over them however
   specific they are, as CSS has it.
+- **The standard parts and `:checked`,** each when its first control needs
+  it: the slider's in 10a. They are matched as `::part()` is, below.
 - **`::part(name)`.** A class belongs to its sheet, so an application's
-  `.volume .thumb` can't mean the library's `.thumb`. `::part()` is the way
+  `.ink .area` can't mean the library's `.area`. `::part()` is the way
   across.
-  - *There is no shadow tree.* A slider, its track and its thumb are plain
-    nodes, shown as such by the developer tools, with the part's name
+  - *There is no shadow tree.* A colour picker, its area and its strips are
+    plain nodes, shown as such by the developer tools, with the part's name
     beside them. On the web `::part()` works only on a shadow host; here it
     has the same syntax and reach on a component made of plain nodes.
   - *It reaches only the component's own parts,* not those of a component
-    put in it: `.card::part(thumb)` leaves a slider in the card alone. It
+    put in it: `.card::part(area)` leaves a colour picker in the card alone. It
     doesn't depend on how the parts are nested.
   - *A name no part has* can't be known while compiling, as the CSS doesn't
     say which component a class is for. A development build warns when a
@@ -2142,8 +2226,8 @@ Two parts of CSS are to be built for this, first of all in step 10a:
     which finds misspellings and wrong components alike. Listing the names
     for `include_css!` was considered, and is more to write than it is
     worth.
-  - *Not taken:* shadcn's `[data-slot="slider-thumb"]`, which reaches into
-    components inside, and needs attribute selectors.
+  - *Not taken:* shadcn's `[data-slot="..."]`, which reaches into components
+    inside, and needs attribute selectors.
 
 #### Themes and variants
 
@@ -2203,7 +2287,10 @@ can be switched while it runs, to one of the example's own too.
 
 Public API, to ask about first:
 
-- how a toggle's being on is seen in CSS (`:checked`, or something else);
+- how `selectedcontent`, an element on the web and not a pseudo-element, is
+  matched, as selectors have no element names yet: the plan is to take the
+  names of a control's own elements beside a class, as in
+  `.fruit selectedcontent` and `.fruit option:checked`;
 - how layers of the same or different names in different sheets are ordered,
   as sheets have no order of their own;
 - how a component of components, such as the colour picker, lets the parts
@@ -2216,9 +2303,9 @@ What the editor uses comes first.
 | When | Primitives | For |
 | --- | --- | --- |
 | 10a | the theme, button, toggle, icon, label, separator, slider | The transport and the volume |
-| 10b | popover, tooltip, menu with radio items | The volume, why it is disabled, the speeds |
+| 10b | popover, tooltip, moving through a list, menu with radio items, select | The volume, why it is disabled, the speeds; the select for every application |
 | 10c | colour area, channel slider, field and swatch | The dev tools' colours |
-| As an inspector needs them | checkbox, switch, tabs, select, number field, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
+| As an inspector needs them | checkbox, switch, tabs, number field, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
 
 A slider needs nodes to give a number to a screen reader, which they can't
 yet. The colour parts share a model that keeps what a colour doesn't say,
@@ -2457,12 +2544,14 @@ is measured (below) before the next.
   and [interest](#interest-as-built), for tooltips and submenus.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
-  - [ ] 10a. In this order: `@layer` and `::part()`
-    ([customising](#customising)); the two crates, the theme and [the
+  - [ ] 10a. In this order: `@layer`, `::part()` and the slider's standard
+    parts ([the web's names](#the-webs-names-first),
+    [customising](#customising)); the two crates, the theme and [the
     gallery](#the-gallery); button and slider; then toggle, icon (the
     editor's paths), label and separator.
-  - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9. The
-    pointer's way across to a submenu is the menu's.
+  - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9, then
+    [select](#select). Arrow keys, typing to a match and the pointer's way
+    across to a submenu come with the menu.
   - [ ] Before 10c: **[tiled backgrounds](#tiled-backgrounds-planned)**
     (500–900): `background-size`, `background-position` and
     `background-repeat`. The picker's checkerboard is a tiled
@@ -4452,7 +4541,7 @@ and are now [alongside the steps](#alongside-the-steps).
    queries](#container-queries-planned) (500–800), so a panel's content
    follows its width, and `@container anchored(..)` with them.
 2. **Inspector widgets,** as [components](#reusable-components): checkbox,
-   switch, select, tabs, number fields dragged to change, curve editor.
+   switch, tabs, number fields dragged to change, curve editor.
 3. **Context menus,** on the popover.
 4. **Trees and tables,** virtualized.
 5. **Multiple windows,** then **docking:** a layout of splits and tabs,
