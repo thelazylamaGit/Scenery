@@ -425,6 +425,13 @@ impl Ui {
         ]
     }
 
+    /// Whether the style of `id` lets a person scroll what is in it.
+    pub(super) fn is_scrolled_by_people(&self, id: NodeId) -> bool {
+        let style = self.store.get(self.styles[id.slot()]);
+        style.overflow_x.user_scrolls()
+            || style.overflow_y.user_scrolls()
+    }
+
     /// How `id`'s bars look, if it shows any.
     fn look(&self, id: NodeId) -> Option<Look> {
         let style = self.shown_box(id.slot());
@@ -700,12 +707,13 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
+    use kurbo::Size;
     use peniko::Color;
     use std::time::Duration;
 
     use super::*;
     use crate::harness::Harness;
-    use crate::style::{Overflow, Position, Styled, px};
+    use crate::style::{Overflow, Position, Styled, pct, px};
     use crate::{ParentBuilder, div};
 
     /// A rounded rectangle painted of a bar.
@@ -1037,6 +1045,61 @@ mod tests {
             assert_eq!(alpha(&h, id), 0.0);
         }
         assert_eq!(h.ui().next_frame(), None);
+    }
+
+    /// Its bar goes when all of it fits, and has to come back.
+    #[test]
+    fn a_box_resized_with_the_window_gets_its_bar_back() {
+        for tall_first in [false, true] {
+            let mut h = Harness::new();
+            let id = h.mount(
+                div()
+                    .width(px(40.0))
+                    .height(pct(100.0))
+                    .overflow(Overflow::Auto)
+                    .child(div().height(px(200.0))),
+            );
+            let mut resize = |height| {
+                h.resize(Size::new(100.0, height));
+                h.frame();
+                h.ui_mut()
+                    .scroll_to(id, Vec2::new(0.0, height / 5.0));
+                h.settle();
+                h.ui_mut().scroll_to(id, Vec2::ZERO);
+                h.frame();
+                h.wait(Duration::from_millis(100));
+                alpha(&h, id)
+            };
+            if !tall_first {
+                assert_eq!(resize(50.0), 1.0);
+            }
+            assert_eq!(resize(300.0), 0.0, "all of it fits");
+            assert_eq!(resize(50.0), 1.0, "{tall_first}");
+        }
+    }
+
+    #[test]
+    fn a_box_pushed_as_its_content_outgrows_it_gets_a_bar() {
+        let mut h = Harness::new();
+        let above = h.mount(div().height(px(10.0)));
+        let id = h.mount(
+            div()
+                .width(px(40.0))
+                .height(px(50.0))
+                .overflow(Overflow::Auto)
+                .child(div().height(px(20.0))),
+        );
+        h.settle();
+        assert!(h.ui().bars.is_empty());
+        let inside = h.ui().children(id).next().unwrap();
+        for (node, height) in [(above, 30.0), (inside, 200.0)] {
+            h.ui_mut().set_style(node, |s| s.height(px(height)));
+        }
+        h.frame();
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
+        h.frame();
+        h.wait(Duration::from_millis(100));
+        assert_eq!(alpha(&h, id), 1.0);
     }
 
     #[test]

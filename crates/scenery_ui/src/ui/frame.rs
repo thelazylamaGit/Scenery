@@ -91,7 +91,8 @@ pub(super) struct Work {
     /// Nodes whose box layout moved or resized.
     moved: Vec<NodeId>,
     /// Scroll containers that didn't, but whose content reaches
-    /// elsewhere: how far they scroll changed.
+    /// elsewhere: how far they scroll changed. Placing adds those that
+    /// did, as it may have.
     overflowed: Vec<NodeId>,
     /// Nodes to place again, with their depth.
     compose: Vec<(u32, NodeId)>,
@@ -443,6 +444,18 @@ impl Ui {
     fn compose(&mut self, work: &mut Work) {
         work.compose.clear();
         work.paint.clear();
+        // Listed here and not by layout, which would have to look at every
+        // node it lays out.
+        for &id in &work.moved {
+            // Few clip, which what scrolls does. A new one hasn't been
+            // placed: its bars are found as it is styled.
+            if self.places[id.slot()].reach.clips
+                && self.contains(id)
+                && self.is_scrolled_by_people(id)
+            {
+                work.overflowed.push(id);
+            }
+        }
         let candidates = work.moved.iter().copied().chain(
             work.dirty
                 .iter()
