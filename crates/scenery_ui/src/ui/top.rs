@@ -19,7 +19,7 @@ use super::{Ui, user_agent};
 use crate::event::Payload;
 use crate::flags::Flags;
 use crate::node::NodeId;
-use crate::popup::{ClosedBy, Kind, Popover};
+use crate::popup::{ClosedBy, Kind, Popover, PopoverTargetAction};
 use crate::style::{
     AnimatedValue, BoxStyle, Position, Property, TransitionBehavior,
 };
@@ -184,16 +184,24 @@ impl Ui {
         (!within).then_some((popover, source))
     }
 
-    /// Opens `id`, or closes it if it is open, as `source` was used to.
+    /// Opens `id`, or closes it if it is open, as `source` was used to
+    /// and its action has it.
     pub(super) fn toggle_popup(
         &mut self,
         id: NodeId,
         source: NodeId,
     ) {
-        if self.is_open(id) {
-            self.close_popup(id, true, true);
-        } else {
-            self.open_popup(id, Some(source), true);
+        let access = self.access[source.slot()].as_deref();
+        let action = access.map(|a| a.related().action);
+        let shows = action != Some(PopoverTargetAction::Hide);
+        let hides = action != Some(PopoverTargetAction::Show);
+        match (self.is_open(id), shows, hides) {
+            (true, _, true) => self.close_popup(id, true, true),
+            (true, _, false) => self.keep_open(id),
+            (false, true, _) => {
+                self.open_popup(id, Some(source), true);
+            }
+            (false, false, _) => {}
         }
     }
 
@@ -204,12 +212,23 @@ impl Ui {
         top.find(|entry| entry.node == id)?.source
     }
 
+    /// Whether `id` opens as a hint, which HTML takes for a tooltip.
+    pub(super) fn is_hint(&self, id: NodeId) -> bool {
+        self.is_popover(id)
+            && self.top.kinds.get(&id)
+                == Some(&Kind::Popover(Popover::Hint))
+    }
+
+    pub(super) fn is_popover(&self, id: NodeId) -> bool {
+        self.flags(id).is_some_and(|f| f.contains(Flags::POPOVER))
+    }
+
     pub(super) fn is_open(&self, id: NodeId) -> bool {
         self.flags(id).is_some_and(|f| f.contains(Flags::OPEN))
     }
 
     /// HTML's "show popover", and "show a modal dialog".
-    fn open_popup(
+    pub(super) fn open_popup(
         &mut self,
         id: NodeId,
         source: Option<NodeId>,
@@ -308,10 +327,12 @@ impl Ui {
             && (is_dialog || self.is_below(focus, id))
         {
             self.focus(previous);
+            self.focus_returned(previous);
         }
         if tell {
             self.dispatch_alone_to(id, Payload::Toggle(false));
         }
+        self.popover_closed(id);
     }
 
     /// Closes the popovers opened from `id`, which is about to close:
@@ -430,14 +451,18 @@ impl Ui {
         );
         for &related in &self.top.related {
             let access = self.access[related.slot()].as_deref();
-            if access.is_some_and(|a| a.related().popover == Some(id))
-            {
+            if access.is_some_and(|a| {
+                let related = a.related();
+                [related.popover, related.interest]
+                    .contains(&Some(id))
+            }) {
                 self.mark(related, Flags::ACCESSIBILITY);
             }
         }
         self.top_layer_changed(window);
         // The pointer may be over something else before it moves.
         self.find_again();
+        self.interests.attention_moved();
     }
 
     /// Has what assistive technology is told of a window's top layer, and
@@ -463,6 +488,21 @@ impl Ui {
     pub(super) fn relate(&mut self, id: NodeId) {
         if !self.top.related.contains(&id) {
             self.top.related.push(id);
+        }
+    }
+
+    /// Lists the nodes whose tooltip `id` is in, as they are described by
+    /// what it says.
+    pub(super) fn list_shown_by(&mut self, id: NodeId) {
+        for &source in &self.top.related {
+            if !self.contains(source) {
+                continue;
+            }
+            if let Some(target) = self.interest_of(source)
+                && self.is_below(Some(id), target)
+            {
+                self.access_changes.marked.push(source);
+            }
         }
     }
 
@@ -541,11 +581,11 @@ impl Ui {
         // What opens one belongs to it, or a press there would close it
         // before the click asks what it is.
         let opens = |ui: &Self, id: NodeId| {
-            let access = ui.access[id.slot()].as_deref()?;
-            access
-                .related()
-                .popover
-                .filter(|&popover| ui.is_open(popover))
+            let related = ui.access[id.slot()].as_deref()?.related();
+            [related.popover, related.interest]
+                .into_iter()
+                .flatten()
+                .find(|&popover| ui.is_open(popover))
         };
         let source =
             self.nearest(under, |ui, id| opens(ui, id).is_some());
@@ -575,6 +615,9 @@ impl Ui {
     /// Closes the last opened of `window` that Escape does. Returns
     /// whether one was there to close, which it may have refused.
     pub(super) fn escape(&mut self, window: usize) -> bool {
+        if self.escape_interest() {
+            return true;
+        }
         let last =
             self.windows[window].top.iter().rev().find(|entry| {
                 entry.kind != Kind::Popover(Popover::Manual)

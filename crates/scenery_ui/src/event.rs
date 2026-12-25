@@ -204,6 +204,27 @@ pub enum FocusEvent {
     Lost,
 }
 
+/// Another node shows interest in this one, or no longer does: the web's
+/// `interest` and `loseinterest`. Sent to the target alone; it doesn't
+/// bubble. See [`interest_for`](crate::Div::interest_for).
+///
+/// A handler can [prevent](EventCx::prevent_default) either, but not
+/// losing interest to Escape, or because the popover closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InterestEvent {
+    /// It is about to be shown. Prevented, a popover stays closed.
+    Shown {
+        /// The node the pointer or the keyboard is on.
+        source: NodeId,
+    },
+    /// It is about to be lost. Prevented, a popover stays open, until the
+    /// pointer or the keyboard comes and goes again.
+    Lost {
+        /// The node they were on.
+        source: NodeId,
+    },
+}
+
 /// What is in a node was scrolled, by whatever did it. Sent to that node
 /// alone, once in a frame, after the frame placed what is in it; it
 /// doesn't bubble, as the W3C's `scroll` on an element doesn't.
@@ -247,6 +268,7 @@ pub(crate) enum Payload<'a> {
     Submit(&'a str),
     /// The popover or dialog opened, or closed.
     Toggle(bool),
+    Interest(InterestEvent),
     /// A person asks for the dialog to close.
     Cancel,
 }
@@ -264,6 +286,7 @@ enum Handler {
     Drag(Callback<DragEvent>),
     Focus(Callback<FocusEvent>),
     Scroll(Callback<ScrollEvent>),
+    Interest(Callback<InterestEvent>),
     #[cfg(feature = "text-input")]
     Change(TextCallback),
     #[cfg(feature = "text-input")]
@@ -283,6 +306,7 @@ impl Handler {
             Self::Drag(_) => "drag",
             Self::Focus(_) => "focus",
             Self::Scroll(_) => "scroll",
+            Self::Interest(_) => "interest",
             #[cfg(feature = "text-input")]
             Self::Change(_) => "change",
             #[cfg(feature = "text-input")]
@@ -431,6 +455,15 @@ impl Handlers {
         self.with(false, Handler::Scroll(Box::new(f)))
     }
 
+    /// Calls `f` when another node shows interest in the node, or no
+    /// longer does: see [`InterestEvent`].
+    pub fn on_interest(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, &InterestEvent) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Interest(Box::new(f)))
+    }
+
     /// Calls `f` with a field's text each time it is edited. Only fields
     /// send it, so it is their builder's alone.
     #[cfg(feature = "text-input")]
@@ -530,6 +563,9 @@ impl Handlers {
                 (Handler::Drag(f), Payload::Drag(e)) => f(cx, e),
                 (Handler::Focus(f), Payload::Focus(e)) => f(cx, &e),
                 (Handler::Scroll(f), Payload::Scroll(e)) => {
+                    f(cx, &e);
+                }
+                (Handler::Interest(f), Payload::Interest(e)) => {
                     f(cx, &e);
                 }
                 #[cfg(feature = "text-input")]

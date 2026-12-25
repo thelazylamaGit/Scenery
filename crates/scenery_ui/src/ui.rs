@@ -45,6 +45,7 @@ mod hit;
 mod input;
 #[cfg(feature = "devtools")]
 pub(crate) mod inspect;
+mod interest;
 mod motion;
 mod pseudo;
 #[cfg(feature = "hot-reload")]
@@ -183,6 +184,8 @@ pub struct Ui {
     top: top::TopLayer,
     /// What is placed by where something else is.
     anchors: anchor::Anchors,
+    /// What shows while the pointer or keyboard is on something.
+    interests: interest::Interests,
     /// Text fields, and what is selected.
     #[cfg(feature = "text-input")]
     typing: typing::Typing,
@@ -316,6 +319,7 @@ impl Ui {
             bars: scrollbar::Bars::default(),
             top: top::TopLayer::default(),
             anchors: anchor::Anchors::default(),
+            interests: interest::Interests::default(),
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),
         }

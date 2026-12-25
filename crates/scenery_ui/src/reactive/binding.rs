@@ -61,6 +61,8 @@ pub(crate) enum Relation {
     Controls,
     /// It opens and closes the other.
     Opens,
+    /// The other shows while the pointer or the keyboard is on it.
+    Interest,
 }
 
 impl Bound {
@@ -350,6 +352,9 @@ impl Ui {
                                 related.controls = to
                             }
                             Relation::Opens => related.popover = to,
+                            Relation::Interest => {
+                                related.interest = to;
+                            }
                         };
                     self.set_access(id, |a| a.relate(change));
                 }

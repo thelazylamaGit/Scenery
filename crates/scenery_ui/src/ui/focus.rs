@@ -159,6 +159,7 @@ impl Ui {
         #[cfg(feature = "text-input")]
         let visible =
             visible || id.is_some_and(|id| self.field(id).is_some());
+        self.interests.attention_moved();
         let before =
             std::mem::replace(&mut self.windows[window].focus, id);
         if before == id {

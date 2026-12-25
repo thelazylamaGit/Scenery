@@ -97,7 +97,14 @@ impl Flags {
     /// `visibility: force-hidden`.
     pub(crate) const FORCE_HIDDEN: Self = Self(1 << 24);
 
-    const NAMES: [(Self, &'static str); 25] = [
+    /// The pointer or the keyboard rests on it, and it shows interest in
+    /// another: CSS's `:interest-source`.
+    pub const INTEREST_SOURCE: Self = Self(1 << 25);
+
+    /// Another shows interest in it: CSS's `:interest-target`.
+    pub const INTEREST_TARGET: Self = Self(1 << 26);
+
+    const NAMES: [(Self, &'static str); 27] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -123,6 +130,8 @@ impl Flags {
         (Self::DIALOG, "DIALOG"),
         (Self::AUTOFOCUS, "AUTOFOCUS"),
         (Self::FORCE_HIDDEN, "FORCE_HIDDEN"),
+        (Self::INTEREST_SOURCE, "INTEREST_SOURCE"),
+        (Self::INTEREST_TARGET, "INTEREST_TARGET"),
     ];
 
     /// The flags as bits.

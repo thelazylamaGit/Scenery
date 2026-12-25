@@ -277,6 +277,71 @@ Window focused
 }
 
 #[test]
+fn a_tooltip_describes_what_it_is_for() {
+    let (save, icon, card) = (
+        scenery_ui::NodeRef::new(),
+        scenery_ui::NodeRef::new(),
+        scenery_ui::NodeRef::new(),
+    );
+    let says = RwSignal::new("Ctrl+S".to_owned());
+    let tip = || div().popover(Popover::Hint);
+    let mut reader = Reader::new(
+        div()
+            .child(button().interest_for(save).child("Save"))
+            .child(button().interest_for(icon))
+            .child(button().interest_for(card).child("Ada"))
+            .child(tip().node_ref(save).child(move || says.get()))
+            .child(tip().node_ref(icon).child("Undo"))
+            .child(
+                tip().node_ref(card).child(button().child("More")),
+            ),
+    );
+    assert_eq!(
+        reader.read(),
+        "\
+Window focused
+  Button \"Save\"
+  Button \"Undo\"
+  Button \"Ada\" collapsed
+",
+        "only what has more in it opens and closes"
+    );
+    let about =
+        |reader: &Reader, name| reader.find(name).description();
+    assert_eq!(about(&reader, "Save").as_deref(), Some("Ctrl+S"));
+    assert_eq!(about(&reader, "Undo"), None, "that is its name");
+    assert_eq!(about(&reader, "Ada"), None);
+    says.set("Ctrl+Shift+S".into());
+    reader.frame();
+    assert_eq!(
+        about(&reader, "Save").as_deref(),
+        Some("Ctrl+Shift+S")
+    );
+
+    let button = reader
+        .harness
+        .ui()
+        .children(
+            reader
+                .harness
+                .ui()
+                .children(reader.harness.root())
+                .next()
+                .unwrap(),
+        )
+        .nth(2)
+        .unwrap();
+    let place = reader.harness.rect(button).center();
+    reader.harness.move_to(place);
+    reader.frame();
+    reader.harness.wait(Duration::from_millis(250));
+    reader.frame();
+    let read = reader.read();
+    assert!(read.contains("Button \"Ada\" expanded"), "{read}");
+    assert!(read.contains("Tooltip"), "{read}");
+}
+
+#[test]
 fn only_an_open_dialog_is_there() {
     let title = scenery_ui::NodeRef::new();
     let asking = RwSignal::new(false);

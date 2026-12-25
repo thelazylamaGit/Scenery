@@ -157,6 +157,9 @@ impl Ui {
         if after.related().nodes().next().is_some() {
             self.relate(id);
         }
+        if before.related().interest != after.related().interest {
+            self.interests.sources_changed();
+        }
         self.access[slot] =
             (!after.is_empty()).then(|| Box::new(after));
         self.mark(id, Flags::ACCESSIBILITY);
@@ -206,6 +209,9 @@ impl Ui {
         if node.flags().contains(Flags::DIALOG) {
             return Role::Dialog;
         }
+        if self.is_hint(id) {
+            return Role::Tooltip;
+        }
         if node.flags().contains(Flags::FOCUSABLE)
             && self.is_clickable(id)
         {
@@ -254,6 +260,28 @@ impl Ui {
             self.gather_name(id, &mut name);
         }
         Some(name).filter(|name| !name.is_empty())
+    }
+
+    /// The words in `id`.
+    fn words_in(&self, id: NodeId) -> String {
+        let mut words = String::new();
+        if let Some(text) = self.text(id) {
+            words.push_str(text);
+        } else {
+            self.gather_name(id, &mut words);
+        }
+        words
+    }
+
+    /// Whether there is nothing in `id` but words and pictures, to be
+    /// told all at once: Open UI's "plain hint".
+    fn is_plain(&self, id: NodeId) -> bool {
+        self.descendants(id).skip(1).all(|id| {
+            matches!(
+                self.role(id),
+                Role::Label | Role::Image | Role::GenericContainer
+            )
+        })
     }
 
     /// Adds the words in `id` to `name`.
@@ -384,7 +412,15 @@ impl Ui {
             return node;
         }
 
-        if let Some(name) = self.access_name(id, role) {
+        let mut tip = self
+            .interest_of(id)
+            .filter(|&target| self.is_plain(target))
+            .map(|target| self.words_in(target))
+            .filter(|words| !words.is_empty());
+        let named = self.access_name(id, role);
+        // One with no name of its own, such as an icon, has its tooltip's.
+        if let Some(name) = named.or_else(|| tip.take()) {
+            tip.take_if(|tip| *tip == name);
             // Where AccessKit looks for a label's text.
             if role == Role::Label {
                 node.set_value(name);
@@ -399,6 +435,9 @@ impl Ui {
             if let Some(selected) = access.selected {
                 node.set_selected(selected);
             }
+            if let Some(tip) = tip {
+                node.set_description(tip);
+            }
             // What went isn't told of, nor what another window has.
             let near = |&id: &NodeId| {
                 self.contains(id) && {
@@ -411,8 +450,22 @@ impl Ui {
             if let Some(by) = related.labelled_by.filter(near) {
                 node.set_labelled_by([name(by)]);
             }
-            if let Some(popover) = related.popover.filter(near) {
+            // What a tooltip says is told above. What has more in it is
+            // somewhere to go.
+            let shows = related.interest.filter(near).filter(|&to| {
+                self.is_popover(to) && !self.is_plain(to)
+            });
+            let popover = related.popover.filter(near);
+            // A button in it that closes it isn't what it opens from.
+            if let Some(popover) = popover
+                .or(shows)
+                .filter(|&popover| !self.is_below(Some(id), popover))
+            {
                 node.set_expanded(self.is_open(popover));
+            }
+            if let Some(shows) = shows.filter(|&to| self.is_open(to))
+            {
+                node.push_detail(name(shows));
             }
             let controls = [related.controls, related.popover];
             for id in controls.into_iter().flatten().filter(near) {
@@ -567,6 +620,7 @@ impl Ui {
                 let marked = &mut self.access_changes.marked;
                 marked.push(id);
                 marked.extend(named);
+                self.list_shown_by(id);
                 continue;
             }
             // A part of a field is its caret, or an edit, which says so.

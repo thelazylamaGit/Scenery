@@ -64,6 +64,8 @@ fn state(flags: Flags) -> State {
         (Flags::ACTIVE, State::ACTIVE),
         (Flags::FOCUS_VISIBLE, State::FOCUS_VISIBLE),
         (Flags::DISABLED, State::DISABLED),
+        (Flags::INTEREST_SOURCE, State::INTEREST_SOURCE),
+        (Flags::INTEREST_TARGET, State::INTEREST_TARGET),
     ]
     .into_iter()
     .filter(|&(flag, _)| flags.contains(flag))

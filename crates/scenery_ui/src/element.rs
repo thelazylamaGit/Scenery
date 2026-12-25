@@ -21,11 +21,14 @@ use crate::bindable::{IntoBindable, Source};
 #[cfg(feature = "text-input")]
 use crate::edit::Lines;
 use crate::event::{
-    DragEvent, EventCx, FocusEvent, Handlers, ScrollEvent, TextEvent,
+    DragEvent, EventCx, FocusEvent, Handlers, InterestEvent,
+    ScrollEvent, TextEvent,
 };
 #[cfg(feature = "text-input")]
 use crate::field::Field;
 use crate::flags::Flags;
+#[cfg(feature = "reactive")]
+use crate::popup::PopoverTargetAction;
 use crate::popup::{ClosedBy, Kind, Popover, Popup};
 #[cfg(feature = "reactive")]
 use crate::reactive::{
@@ -626,6 +629,68 @@ macro_rules! common {
                 self
             }
 
+            /// This node, having a click do `action` to its
+            /// [`popover_target`](Self::popover_target) rather than open
+            /// and close it: HTML's `popovertargetaction`.
+            #[cfg(feature = "reactive")]
+            pub fn popover_target_action(
+                mut self,
+                action: PopoverTargetAction,
+            ) -> Self {
+                let access = std::mem::take(&mut self.base.access);
+                self.base.access =
+                    access.relate(|related| related.action = action);
+                self
+            }
+
+            /// This node, opening the popover `target` while the pointer
+            /// rests on it or the keyboard has it, or a touch is held on
+            /// it: the web's `interestfor`. For tooltips, and menus that
+            /// open as they are pointed at.
+            ///
+            /// It opens after the style's
+            /// [`interest_delay_start`](crate::style::Styled::interest_delay_start),
+            /// and closes once neither this nor the popover, nor what is
+            /// opened from it, has had the pointer or the keyboard for
+            /// [`interest_delay_end`](crate::style::Styled::interest_delay_end).
+            /// Escape closes it at once. One that was opened another way
+            /// is left as it is.
+            ///
+            /// `target` may be any node: it is told with
+            /// [`on_interest`](Self::on_interest), and matches
+            /// `:interest-target` as this one does `:interest-source`. A
+            /// disabled node shows it too, so that a tooltip can say why
+            /// it is.
+            ///
+            /// Assistive technology is told what is in it, as this node's
+            /// description if it is only words.
+            ///
+            /// ```
+            /// use scenery_ui::{IntoNode, NodeRef, Popover, div};
+            ///
+            /// fn save_button() -> impl IntoNode {
+            ///     let tip = NodeRef::new();
+            ///     div()
+            ///         .child(
+            ///             div()
+            ///                 .focusable(true)
+            ///                 .interest_for(tip)
+            ///                 .child("Save"),
+            ///         )
+            ///         .child(
+            ///             div()
+            ///                 .popover(Popover::Hint)
+            ///                 .node_ref(tip)
+            ///                 .child("Saves the project (Ctrl+S)"),
+            ///         )
+            /// }
+            /// ```
+            #[cfg(feature = "reactive")]
+            pub fn interest_for(mut self, target: NodeRef) -> Self {
+                self.base.relate(Relation::Interest, target);
+                self
+            }
+
             /// This node, called what `title` says by assistive
             /// technology, as a dialog is by its heading: ARIA's
             /// `aria-labelledby`.
@@ -740,6 +805,15 @@ macro_rules! common {
                 f: impl FnMut(&mut EventCx<'_>, &FocusEvent) + 'static,
             ) -> Self {
                 self.handlers(|h| h.on_focus(f))
+            }
+
+            /// Calls `f` when another node shows interest in this one, or
+            /// no longer does: see [`Handlers::on_interest`].
+            pub fn on_interest(
+                self,
+                f: impl FnMut(&mut EventCx<'_>, &InterestEvent) + 'static,
+            ) -> Self {
+                self.handlers(|h| h.on_interest(f))
             }
 
             /// Calls `f` when what is in this node was scrolled: see

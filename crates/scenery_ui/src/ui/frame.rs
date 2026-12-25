@@ -184,6 +184,7 @@ impl Ui {
         }
 
         self.repeat_bar_press();
+        self.follow_interest();
 
         #[cfg(feature = "hot-reload")]
         self.reload();
@@ -259,7 +260,8 @@ impl Ui {
     ///
     /// A time no later than the last frame's means as soon as the display
     /// can show it: something changed, or moves. A later one is when a
-    /// text field's caret next blinks, or a transition's delay ends.
+    /// text field's caret next blinks, a transition's delay ends, or a
+    /// tooltip is due.
     #[must_use]
     pub fn next_frame(&self) -> Option<Duration> {
         if self.has_work() {
@@ -270,6 +272,7 @@ impl Ui {
             .into_iter()
             .chain(self.next_bar_change())
             .chain(self.next_bar_press())
+            .chain(self.interests.next())
             .min();
         #[cfg(feature = "text-input")]
         let moves = moves.into_iter().chain(self.next_typing()).min();
@@ -290,6 +293,7 @@ impl Ui {
             || !self.scrolled.is_empty()
             || self.bars.pending()
             || self.top.is_waiting()
+            || self.interests.is_waiting()
             || self.fonts.revision() != self.font_revision
             || self.windows.iter().any(|w| !w.pending.is_empty())
             || self.access_waiting()
@@ -821,6 +825,9 @@ impl Ui {
             }
         }
         self.forget_relations();
+        if !removed.is_empty() {
+            self.interests.attention_moved();
+        }
         // Once nothing that was in them is left to look at.
         for &id in &removed {
             if self.places[id.slot()].scrolls {

@@ -53,7 +53,7 @@ pub(super) struct Pointer {
     tested: u32,
     /// The deepest node it hovers: [`HOVER`](Flags::HOVER) is set on it
     /// and its ancestors.
-    hover: Option<NodeId>,
+    pub(super) hover: Option<NodeId>,
     pub(super) over_bar: Option<Target>,
     /// The node its primary button went down on:
     /// [`ACTIVE`](Flags::ACTIVE) is set on it and its ancestors.
@@ -717,6 +717,7 @@ impl Ui {
                 if self.drag_bar(key) {
                     return (None, Reply::default());
                 }
+                self.move_long_press(key);
                 self.hover_again(key);
                 let target = self.aim(key);
                 let target = target.and_then(|id| self.enabled(id));
@@ -985,6 +986,7 @@ impl Ui {
             return bar;
         }
         let target = self.aim(key);
+        self.start_long_press(key, target);
         let target = target.and_then(|id| self.enabled(id));
         self.windows[window].navigate_from = target;
         let touch = key.1 == PointerType::Touch;
@@ -1056,7 +1058,10 @@ impl Ui {
             pointer.implicit = false;
         }
         let clicked = clicked.and_then(|id| self.enabled(id));
-        self.send_pointer(key, clicked, Payload::Click);
+        // Held long enough to show interest, it wasn't a tap.
+        if !self.end_long_press(key) {
+            self.send_pointer(key, clicked, Payload::Click);
+        }
         if key.1 == PointerType::Touch {
             self.forget_pointer(key);
         } else {
@@ -1072,6 +1077,7 @@ impl Ui {
         {
             self.bars.refresh(press.container);
         }
+        self.end_long_press(key);
         let Some(pointer) = self.pointer_mut(key) else {
             return;
         };
@@ -1152,6 +1158,7 @@ impl Ui {
             return;
         }
         let info = pointer.info;
+        self.interests.attention_moved();
         self.set_state(Flags::HOVER, before, over);
         // Children leave before their parents, and enter after them, as
         // the W3C's.

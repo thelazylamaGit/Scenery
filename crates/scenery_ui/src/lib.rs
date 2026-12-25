@@ -160,12 +160,13 @@ pub use element::{
 pub use element::{TextInput, text_input};
 pub use event::{
     DragData, DragEvent, DragKind, EventCx, FocusEvent, Handlers,
-    Input, Outcome, Phase, ScrollEvent, ScrollPhase, TextEvent,
+    Input, InterestEvent, Outcome, Phase, ScrollEvent, ScrollPhase,
+    TextEvent,
 };
 pub use flags::Flags;
 pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
-pub use popup::{ClosedBy, Popover};
+pub use popup::{ClosedBy, Popover, PopoverTargetAction};
 #[cfg(feature = "reactive")]
 pub use reactive::{
     ArcRwSignal, Each, Effect, Memo, NodeRef, RwSignal, Selector,

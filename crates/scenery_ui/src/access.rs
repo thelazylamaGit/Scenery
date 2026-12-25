@@ -8,6 +8,7 @@ use accesskit::{Action, ActionData, Node, Role};
 use kurbo::Size;
 
 use crate::node::NodeId;
+use crate::popup::PopoverTargetAction;
 
 /// What a node says of itself to assistive technology, over what is known
 /// without: its text, whether it is disabled, and what can be done with
@@ -37,11 +38,15 @@ pub(crate) struct Related {
     pub(crate) controls: Option<NodeId>,
     /// The popover or dialog it opens.
     pub(crate) popover: Option<NodeId>,
+    /// What a click does to that.
+    pub(crate) action: PopoverTargetAction,
+    /// What shows while the pointer or the keyboard is on it.
+    pub(crate) interest: Option<NodeId>,
 }
 
 impl Related {
     pub(crate) fn nodes(self) -> impl Iterator<Item = NodeId> {
-        [self.labelled_by, self.controls, self.popover]
+        [self.labelled_by, self.controls, self.popover, self.interest]
             .into_iter()
             .flatten()
     }
