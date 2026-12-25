@@ -610,6 +610,8 @@ impl<'i> DeclarationParser<'i> for Body {
                     Value::Var(var, fallback) => {
                         Value::Var(var, fallback.map(Extent::Length))
                     }
+                    // Lengths fall back on others as calculations.
+                    Value::VarOr(..) => return Err(fail(input, "")),
                     Value::Calc(calc) => Value::Calc(calc),
                     Value::Keyword(keyword) => {
                         Value::Keyword(keyword)

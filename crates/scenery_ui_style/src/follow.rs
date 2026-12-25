@@ -16,7 +16,7 @@ pub trait Kind {
     fn each(&self, each: impl FnMut(&Declaration));
 }
 
-impl<T> Kind for One<T> {
+impl<T: 'static> Kind for One<T> {
     fn each(&self, mut each: impl FnMut(&Declaration)) {
         for declare in self.0 {
             each(&declare(Value::Keyword(Keyword::Unset)));
@@ -24,7 +24,7 @@ impl<T> Kind for One<T> {
     }
 }
 
-impl<T> Kind for Sides<T> {
+impl<T: 'static> Kind for Sides<T> {
     fn each(&self, mut each: impl FnMut(&Declaration)) {
         for declare in self.0 {
             each(&declare(Value::Keyword(Keyword::Unset)));

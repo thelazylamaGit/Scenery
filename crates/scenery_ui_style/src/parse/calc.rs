@@ -373,8 +373,9 @@ pub(super) fn from_end(
             ops.push(Op::VarOr(var));
         }
         Value::Calc(calc) => ops.extend_from_slice(calc.ops()),
-        // Only ever the whole of a property, not a part of one.
-        Value::Keyword(_) => return None,
+        // Only ever the whole of a property, not a part of one, and only
+        // for what can't be calculated.
+        Value::Keyword(_) | Value::VarOr(..) => return None,
     }
     ops.push(Op::Subtract);
     Calc::from_ops(ops).map(Value::Calc)

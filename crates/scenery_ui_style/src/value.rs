@@ -381,7 +381,7 @@ pub enum Keyword {
 /// What a property is set to: a value of its own type, a variable or a
 /// [`Keyword`].
 #[derive(Clone, Debug, PartialEq)]
-pub enum Value<T> {
+pub enum Value<T: 'static> {
     /// A value.
     Is(T),
     /// Whatever the variable holds where the node is, or if it isn't
@@ -389,6 +389,9 @@ pub enum Value<T> {
     /// neither, or if it holds another type, the property is unset, as
     /// in CSS.
     Var(Var, Option<T>),
+    /// As [`Var`](Self::Var), where what comes after it is another variable:
+    /// CSS's `var(--name, var(--other))`.
+    VarOr(Var, &'static Self),
     /// What this comes to: CSS's `calc()` and the like. For a property
     /// that takes none of its kind, unset.
     Calc(Calc),
@@ -397,12 +400,12 @@ pub enum Value<T> {
 }
 
 /// Anything a property of type `T` can be set to.
-pub trait IntoValue<T> {
+pub trait IntoValue<T: 'static> {
     /// This as a property's value.
     fn into_value(self) -> Value<T>;
 }
 
-impl<T> IntoValue<T> for Value<T> {
+impl<T: 'static> IntoValue<T> for Value<T> {
     fn into_value(self) -> Self {
         self
     }
@@ -411,7 +414,7 @@ impl<T> IntoValue<T> for Value<T> {
 /// Values for the four sides of a box, as CSS's shorthands take them:
 /// one for all sides, `(vertical, horizontal)`, `(top, horizontal,
 /// bottom)` or `(top, right, bottom, left)`.
-pub trait IntoSides<T> {
+pub trait IntoSides<T: 'static> {
     /// The top, right, bottom and left values.
     fn into_sides(self) -> [Value<T>; 4];
 }
@@ -517,6 +520,11 @@ impl Context<'_> {
                 Some(held) => Some(T::from_var(held)?.compute(self)),
                 None => Some(or.as_ref()?.compute(self)),
             },
+            Value::VarOr(var, or) => match self.held(*var) {
+                Some(VarValue::Calc(calc)) => self.calc::<T>(calc),
+                Some(held) => Some(T::from_var(held)?.compute(self)),
+                None => self.part(or),
+            },
             Value::Calc(calc) => self.calc::<T>(calc),
             Value::Keyword(_) => None,
         }
@@ -529,7 +537,7 @@ impl Context<'_> {
 }
 
 /// A property's type: how its values resolve for a node.
-pub(crate) trait Specified: Sized {
+pub(crate) trait Specified: Sized + 'static {
     type Computed;
 
     fn compute(&self, cx: &Context<'_>) -> Self::Computed;

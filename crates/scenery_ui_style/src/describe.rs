@@ -953,6 +953,11 @@ impl<T: Describe> Describe for Value<T> {
                 }
                 out.push(')');
             }
+            Self::VarOr(var, or) => {
+                put(out, format_args!("var(--{}, ", var.name()));
+                or.describe(out);
+                out.push(')');
+            }
             Self::Calc(calc) => calc.describe(out),
             Self::Keyword(keyword) => keyword.describe(out),
         }

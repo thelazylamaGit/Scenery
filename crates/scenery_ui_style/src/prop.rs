@@ -56,7 +56,9 @@ pub struct One<T: 'static>(
 /// The same property of each side, or corner.
 #[doc(hidden)]
 #[derive(Debug)]
-pub struct Sides<T>(pub(super) [fn(Value<T>) -> Declaration; 4]);
+pub struct Sides<T: 'static>(
+    pub(super) [fn(Value<T>) -> Declaration; 4],
+);
 
 /// `background-color` and `background-image`, which `background` sets.
 #[doc(hidden)]
@@ -103,7 +105,7 @@ impl<T: Clone, V: IntoValue<T>> Declares<One<T>> for V {
     }
 }
 
-impl<T, V: IntoSides<T>> Declares<Sides<T>> for V {
+impl<T: 'static, V: IntoSides<T>> Declares<Sides<T>> for V {
     fn declare(
         self,
         kind: &Sides<T>,

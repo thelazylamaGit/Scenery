@@ -689,6 +689,33 @@ fn a_variable_can_have_a_fallback() {
 }
 
 #[test]
+fn a_variable_can_fall_back_on_another() {
+    use crate::Value;
+    static LAST: Value<crate::value::ColorValue> =
+        Value::Var(var("c"), None);
+    let [Declaration::Color(value)] =
+        &declarations("color: var(--a, var(--b, red))")[..]
+    else {
+        panic!("one colour");
+    };
+    let Value::VarOr(a, Value::Var(b, Some(_))) = value else {
+        panic!("{value:?}");
+    };
+    assert_eq!((a.name(), b.name()), ("a", "b"));
+    let three = "color: var(--a, var(--b, var(--c)))";
+    let [Declaration::Color(Value::VarOr(_, Value::VarOr(_, last)))] =
+        &declarations(three)[..]
+    else {
+        panic!("three variables");
+    };
+    assert_eq!(**last, LAST);
+    assert_eq!(
+        errors(".a { color: var(--a, var(--b, 4px)) }").len(),
+        1
+    );
+}
+
+#[test]
 fn every_mistake_is_reported_where_it_is() {
     assert_eq!(
         errors(

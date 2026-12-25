@@ -20,7 +20,7 @@ use crate::{
 pub(super) type Parsed<'i, T> = Result<T, Failure<'i>>;
 
 /// A property's type, as CSS writes it.
-pub(crate) trait Css: Sized {
+pub(crate) trait Css: Sized + 'static {
     /// Whether it is made of values of its own that can be variables, so
     /// that one is never the whole of it.
     const HOLDS_VARS: bool = false;
@@ -503,6 +503,24 @@ fn parse_var<'i, T: Css>(
     })
 }
 
+/// Reads a variable with another after it, which may have one too.
+fn var_or_var<T: Css>(
+    input: &mut Parser<'_, '_>,
+) -> Option<Value<T>> {
+    input.expect_function_matching("var").ok()?;
+    let read = input.parse_nested_block(|input| {
+        let var = Var::parse(input)?;
+        input.expect_comma()?;
+        if !is_var(input) {
+            return Err(fail(input, ""));
+        }
+        // Kept for good, as the names of variables are.
+        let or: &'static _ = Box::leak(Box::new(part::<T>(input)?));
+        Ok(Value::VarOr(var, or))
+    });
+    read.ok()
+}
+
 pub(super) fn is_var(input: &mut Parser<'_, '_>) -> bool {
     let start = input.state();
     let found = input.expect_function_matching("var").is_ok();
@@ -527,7 +545,13 @@ pub(super) fn part<'i, T: Css>(
                 input.reset(&start);
                 math(input).map_err(|_| error)
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                input.reset(&start);
+                match var_or_var(input) {
+                    Some(value) => Ok(value),
+                    None => Err(error),
+                }
+            }
         };
     }
     T::parse(input).map(Value::Is)
@@ -639,6 +663,12 @@ impl<T: Css> Css for Value<T> {
                     }
                     None => out.push_str(", None"),
                 }
+            }
+            Self::VarOr(var, or) => {
+                out.push_str("Value::VarOr(");
+                var.write(out);
+                out.push_str(", &");
+                or.write(out);
             }
             Self::Calc(calc) => {
                 out.push_str("Value::Calc(");
