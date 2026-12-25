@@ -2107,7 +2107,7 @@ In this order:
 
 | Control | Parts | States |
 | --- | --- | --- |
-| Slider | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track | `:disabled`, `:active` |
+| [Slider](#slider) | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track; `::slider-segment(n)`, `::slider-tick`, `::slider-tick-label` | `:disabled`, `:active` |
 | Switch | the slider's | `:checked` |
 | Checkbox, radio | `::checkmark` | `:checked` |
 | Select | `::picker(select)`, `::picker-icon`, `selectedcontent` | `:open` |
@@ -2127,6 +2127,57 @@ In this order:
   gives up the system's control for one CSS can style, and ours are always
   that. `appearance` is an error, as any property we haven't.
 - **The draft may change.** Names here follow it.
+
+#### Slider
+
+Agreed 2026-12-25, in step 10a. **The primitive has all the behaviour, as
+Bits UI's does; CSS only says how its parts look.** It does what Bits UI's
+does:
+
+- one thumb or several, with a least gap between them;
+- even steps, or a list of stops;
+- ticks, and labels for ticks and thumbs;
+- across or down. This is set in Rust, as the keys and screen readers need
+  it too, and CSS's `slider-orientation` is still being reworked;
+- being told when a thumb is let go, apart from each change on the way, as
+  for undo.
+
+All of it is there from the start, as several thumbs change the shape of
+the API. A proposal, whose names may change:
+
+```rust
+slider(bind(volume)).min(0.0).max(100.0).step(5.0)
+
+slider(bind(trim)) // [f64; 2]
+    .step_between(1.0)
+    .ticks([(0.0, "0s"), (5.0, "5s"), (10.0, "10s")])
+    .thumb_label(|value| format!("{value:.1}s"))
+```
+
+```css
+.trim::slider-segment(2) { background: var(--primary); } /* between them */
+.trim::slider-thumb(1):hover { background: white; }
+.trim::slider-tick-label { color: var(--muted-foreground); }
+```
+
+- **Where the names are from.** The track, fill and thumb are CSS Form
+  Control Styling's, which has one thumb. The rest are Open UI's
+  [`<rangegroup>`](https://open-ui.org/components/enhanced-range-input.explainer/),
+  a proposal: if it changes, so do the selectors, and nothing else.
+  Neither names a thumb's label, which is `::part(thumb-label)`.
+- **Numbers** in CSS count from 1. Segment 1 goes from the track's start to
+  the first thumb, so several thumbs have one segment more than they are.
+  A name with no number, or `*`, is all of them.
+- **What reads them** is ours: `cssparser` only finds tokens, and cephal
+  lays out boxes. They are matched as `::part()` is, with a number.
+- **VS Code** says nothing against these selectors, `::part()`,
+  `::picker(select)` or `selectedcontent` (tried 2026-12-25 with its own
+  CSS server, which checks no pseudo-element's name). It does warn of a
+  property it doesn't know, which a `css.customData` file can tell it of,
+  so a property still in draft is worth avoiding.
+- **Circular sliders** come later. They need `offset-path`, and dragging
+  that goes by angle. So that they can be added, how a point becomes a
+  value is to be something the primitive can be given.
 
 #### Select
 
@@ -2544,10 +2595,11 @@ is measured (below) before the next.
   and [interest](#interest-as-built), for tooltips and submenus.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
-  - [ ] 10a. In this order: `@layer`, `::part()` and the slider's standard
-    parts ([the web's names](#the-webs-names-first),
+  - [ ] 10a. In this order: `@layer`, `::part()` and the slider's parts
+    ([the web's names](#the-webs-names-first),
     [customising](#customising)); the two crates, the theme and [the
-    gallery](#the-gallery); button and slider; then toggle, icon (the
+    gallery](#the-gallery); button and [slider](#slider), with several
+    thumbs, ticks and labels; then toggle, icon (the
     editor's paths), label and separator.
   - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9, then
     [select](#select). Arrow keys, typing to a match and the pointer's way
