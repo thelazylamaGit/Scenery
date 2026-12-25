@@ -507,12 +507,19 @@ pub(crate) fn engine_style(
         Display::None => CDisplay::None,
     };
     out.position = match style.position {
+        // What is `absolute` in a box that is moved is placed against it,
+        // as if it were positioned. Its own `inset` still does nothing.
+        Position::Static if style.translate.is_some() => {
+            CPosition::Relative
+        }
         Position::Static => CPosition::Static,
         Position::Relative => CPosition::Relative,
         Position::Absolute => CPosition::Absolute,
         Position::Fixed => CPosition::Fixed,
     };
-    out.inset = edges(&style.inset, |v| lengths.offset(v));
+    if style.position != Position::Static {
+        out.inset = edges(&style.inset, |v| lengths.offset(v));
+    }
     out.flex_direction = match style.flex_direction {
         FlexDirection::Row => CFlexDirection::Row,
         FlexDirection::Column => CFlexDirection::Column,

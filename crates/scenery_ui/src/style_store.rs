@@ -472,7 +472,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         justify_content.map_or(0, justify_bits),
         overflow_bits(*overflow_x),
         overflow_bits(*overflow_y),
-        position_bits(*position),
+        position_bits(*position, translate.is_some()),
         justify_self.map_or(0, align_bits),
     ]));
     for value in [*flex_grow, *flex_shrink, *column_gap, *row_gap] {
@@ -640,8 +640,10 @@ fn display_bits(value: Display) -> u64 {
     }
 }
 
-fn position_bits(value: Position) -> u64 {
+/// One that is `moved` is what its `absolute` boxes are placed against.
+fn position_bits(value: Position, moved: bool) -> u64 {
     match value {
+        Position::Static if moved => 5,
         Position::Static => 1,
         Position::Relative => 2,
         Position::Absolute => 3,

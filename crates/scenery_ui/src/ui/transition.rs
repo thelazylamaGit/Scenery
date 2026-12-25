@@ -1156,8 +1156,9 @@ pub(super) fn box_needs(was: &BoxStyle, is: &BoxStyle) -> Flags {
     if was.translate != is.translate {
         needs |= Flags::TRANSFORM;
         if was.translate.is_some() != is.translate.is_some() {
-            // It may be painted over others now.
-            needs |= Flags::PAINT_BELOW;
+            // It may be painted over others now, and what is `absolute`
+            // in it is placed against it.
+            needs |= Flags::PAINT_BELOW | Flags::STYLE;
         }
     }
     if needs != Flags::NONE {

@@ -101,14 +101,13 @@ fn what_is_in_it_goes_along_and_what_is_beside_it_stays() {
 #[test]
 fn moving_lays_out_and_records_nothing() {
     let mut h = harness();
-    let id = h.mount(sized(20.0, 10.0).child("words"));
+    let id =
+        h.mount(sized(20.0, 10.0).translate(px(0.0)).child("words"));
     h.frame();
     for right in [10.0, 90.0] {
         h.ui_mut().set_style(id, |s| s.translate(px(right)));
         h.frame();
         assert_eq!(did(&h).laid_out, []);
-        // Being moved at all changes what it is painted over, but not
-        // what is drawn.
         assert_eq!(did(&h).recorded, []);
     }
     let damage = h.ui().damage(h.window());
@@ -207,4 +206,30 @@ fn what_is_moved_with_its_anchor_is_moved_once() {
         .set_style(around, |s| s.position(Position::Relative));
     h.frame();
     assert_eq!(h.rect(label), Rect::new(35.0, 10.0, 45.0, 16.0));
+}
+
+#[test]
+fn what_is_absolute_in_it_is_placed_against_it() {
+    let mut h = harness();
+    let last = |h: &Harness, id| {
+        let inner = only(h, only(h, id));
+        h.rect(inner)
+    };
+    let corner = sized(5.0, 5.0).absolute().right(px(0.0));
+    // Its `left` does nothing, as it isn't positioned.
+    let id = h.mount(
+        sized(40.0, 20.0)
+            .left(px(9.0))
+            .class(css::slides)
+            .child(div().child(corner)),
+    );
+    h.frame();
+    assert_eq!(last(&h, id), Rect::new(195.0, 0.0, 200.0, 5.0));
+    h.ui_mut()
+        .set_style(id, |s| s.translate(px(10.0)).transition([]));
+    h.frame();
+    assert_eq!(last(&h, id), Rect::new(45.0, 0.0, 50.0, 5.0));
+    h.ui_mut().set_style(id, |s| s.translate(Translate::NONE));
+    h.frame();
+    assert_eq!(last(&h, id), Rect::new(195.0, 0.0, 200.0, 5.0));
 }

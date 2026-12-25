@@ -662,17 +662,21 @@ impl Ui {
     }
 
     /// What `id` is laid out in: its parent, or if it is out of the flow,
-    /// the nearest that is positioned. `None` for the window.
+    /// the nearest that is positioned or moved. `None` for the window.
     fn block_of(&self, id: NodeId) -> Option<NodeId> {
-        let position = |id: NodeId| {
-            self.store.get(self.styles[id.slot()]).position
+        let style =
+            |id: NodeId| self.store.get(self.styles[id.slot()]);
+        let holds = |id: NodeId| {
+            let style = style(id);
+            style.position != Position::Static
+                || style.translate.is_some()
         };
         let mut at = self.parent(id);
-        match position(id) {
+        match style(id).position {
             Position::Fixed => return None,
             Position::Absolute => {
                 while let Some(id) = at
-                    && position(id) == Position::Static
+                    && !holds(id)
                 {
                     at = self.parent(id);
                 }

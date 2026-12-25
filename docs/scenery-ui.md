@@ -4569,9 +4569,9 @@ Where they differ from CSS:
 - There is no shadow tree: any node can have parts, and one with a class of
   the component's own can be styled by it too.
 - A part has one name and `::part()` takes one, where the web's can have
-  several.
+  several. Nothing needs more yet; taking them later breaks nothing.
 - `:first-child`, `:last-child` and `:root` after a part are errors. CSS has
-  them match nothing.
+  them match nothing, so an error only says so sooner.
 - There is no `exportparts`: a part of a component in another is reached
   only from its own.
 
@@ -4597,10 +4597,14 @@ Built 2026-12-26, alone, ahead of the rest of
 
 Where it differs from CSS:
 
-- One or two lengths; a third, towards the reader, is refused.
-- A box that is moved doesn't become what the `absolute` and `fixed` boxes
-  in it are placed against. Give it `position: relative` for that.
-- How far something scrolls counts what is in it where it was laid out.
+- One or two lengths; a third, towards the reader, is refused, as nothing
+  here has depth.
+- A box that is moved is what the `absolute` boxes in it are placed against,
+  as in CSS, but not the `fixed` ones, which still go by the window. Layout
+  takes popovers for `fixed`, and those have to go by the window.
+- How far something scrolls counts what is in it where it was laid out. In
+  CSS it follows, for which layout would run for each frame of a transition
+  that now only places boxes.
 - Where it lands is in whole device pixels, while it moves too, as all
   boxes are until there are layers.
 
