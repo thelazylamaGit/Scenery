@@ -1216,7 +1216,7 @@ mod tests {
         let red = peniko::Color::from_rgb8(255, 0, 0);
         let spacer = ui.mount(root, div().height(px(1.0))).unwrap();
         let rows = (0..20).map(|n| div().child(format!("row {n}")));
-        ui.mount(root, div().children(rows)).unwrap();
+        ui.mount(root, div().child(rows)).unwrap();
         let filled = ui
             .mount(root, div().background(red).child("filled"))
             .unwrap();

@@ -202,7 +202,7 @@ fn again(
     styles: &HashMap<NodeId, Style>,
 ) -> Div {
     let node = div().style(styles[&id].clone());
-    node.children(ui.children(id).map(|id| again(ui, id, styles)))
+    node.child(ui.children(id).map(|id| again(ui, id, styles)))
 }
 
 /// Laying out only what changed puts every box where laying out

@@ -488,6 +488,44 @@ impl IntoChild for Child {
     }
 }
 
+/// What [`ParentBuilder::child`] takes: one of [`IntoChild`], or any number
+/// of the same kind, as an array, an `Option` or an iterator.
+///
+/// `M` tells the two apart, so callers never name it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't go in a node",
+    note = "it takes a node, text, `show` or `each`, or an array, an \
+            `Option` or an iterator of one of them"
+)]
+pub trait IntoChildren<M> {
+    /// Puts them after `children`.
+    fn add_to(self, children: &mut Vec<Child>);
+}
+
+/// [`IntoChildren`]'s marker for one.
+#[derive(Debug)]
+pub struct One(());
+
+impl<T: IntoChild> IntoChildren<One> for T {
+    fn add_to(self, children: &mut Vec<Child>) {
+        children.push(self.into_child());
+    }
+}
+
+/// [`IntoChildren`]'s marker for any number.
+#[derive(Debug)]
+pub struct Many(());
+
+impl<T> IntoChildren<Many> for T
+where
+    T: IntoIterator,
+    T::Item: IntoChild,
+{
+    fn add_to(self, children: &mut Vec<Child>) {
+        children.extend(self.into_iter().map(IntoChild::into_child));
+    }
+}
+
 /// Anything that describes a node: the builders, and strings for text.
 pub trait IntoNode {
     /// The node this describes.
@@ -975,21 +1013,21 @@ pub trait ParentBuilder: Sized {
     /// What is in it so far.
     fn children_mut(&mut self) -> &mut Vec<Child>;
 
-    /// This node with `child` after its other children.
-    fn child(mut self, child: impl IntoChild) -> Self {
-        self.children_mut().push(child.into_child());
-        self
-    }
-
-    /// This node with `children` after its other children.
-    fn children<I>(mut self, children: I) -> Self
-    where
-        I: IntoIterator,
-        I::Item: IntoChild,
-    {
-        let children =
-            children.into_iter().map(IntoChild::into_child);
-        self.children_mut().extend(children);
+    /// This node with `child` after its other children: one, or an array,
+    /// an `Option` or an iterator of them.
+    ///
+    /// ```
+    /// use scenery_ui::{ParentBuilder, div};
+    ///
+    /// # let unsaved = true;
+    /// let bar = div()
+    ///     .child("Title")
+    ///     .child(unsaved.then_some("Not saved"))
+    ///     .child(["Undo", "Redo"].map(|name| div().child(name)));
+    /// # let _ = bar;
+    /// ```
+    fn child<M>(mut self, child: impl IntoChildren<M>) -> Self {
+        child.add_to(self.children_mut());
         self
     }
 }

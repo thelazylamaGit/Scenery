@@ -318,7 +318,7 @@ fn labels_stay_on_one_line_wherever_their_pixels_fall() {
     let mut app = Harness::new();
     app.resize(Size::new(400.0, 2_000.0));
     let row =
-        div().flex().flex_col().align_items(Align::Start).children(
+        div().flex().flex_col().align_items(Align::Start).child(
             (0..40).map(|n| {
                 div()
                     .padding_left(px(f64::from(n) * 0.13))

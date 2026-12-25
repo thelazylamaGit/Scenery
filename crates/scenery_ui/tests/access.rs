@@ -397,7 +397,7 @@ fn only_what_changed_is_sent() {
                 .child(button().aria_checked(move || on.get()).child(
                     move || if on.get() { "On" } else { "Off" },
                 ))
-                .children((0..50).map(|n| format!("Row {n}"))),
+                .child((0..50).map(|n| format!("Row {n}"))),
         );
     assert_eq!(reader.frame(), None);
     assert!(!reader.harness.ui().next_frame().is_some());
@@ -470,7 +470,7 @@ fn scrolling_tells_only_of_the_container() {
             .aria_label("rows")
             .height(px(50.0))
             .overflow(Overflow::Auto)
-            .children((0..10).map(row)),
+            .child((0..10).map(row)),
     );
     // What is scrolled out of view is left out.
     let at = |reader: &Reader, name| {

@@ -226,7 +226,7 @@ fn a_name_is_the_last_that_was_laid_out_before() {
 fn a_scope_keeps_each_of_several_alike_its_own() {
     let mut h = harness();
     let boxes: Vec<_> = (0..3).map(|_| NodeRef::new()).collect();
-    h.mount(div().children(boxes.iter().map(|&own| {
+    h.mount(div().child(boxes.iter().map(|&own| {
         div()
             .anchor_scope(AnchorScope::All)
             .child(sized(20.0, 20.0).anchor_name("a"))
@@ -748,7 +748,7 @@ fn whatever_changes_only_what_is_damaged_does() {
             .overflow(Overflow::Auto)
             .node_ref(scroller)
             .child(sized(10.0, 25.0))
-            .children(anchors.iter().enumerate().map(|(i, &own)| {
+            .child(anchors.iter().enumerate().map(|(i, &own)| {
                 sized(25.0, 12.0).background(color(i)).node_ref(own)
             }))
             .child(sized(10.0, 150.0)),

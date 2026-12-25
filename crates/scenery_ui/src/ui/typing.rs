@@ -1283,7 +1283,7 @@ mod tests {
             div()
                 .display(Display::Flex)
                 .flex_direction(FlexDirection::Row)
-                .children([text_input(), text_input().value("long")]),
+                .child([text_input(), text_input().value("long")]),
         );
         h.frame();
         let fields: Vec<_> = h.ui().children(row).collect();

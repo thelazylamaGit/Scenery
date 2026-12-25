@@ -613,7 +613,7 @@ impl FramesSection {
                 div()
                     .class([css::row, css::titles])
                     .child(div().class(css::what))
-                    .children(
+                    .child(
                         titles.map(|title| {
                             text(title).class(css::number)
                         }),

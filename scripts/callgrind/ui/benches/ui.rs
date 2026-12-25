@@ -105,7 +105,7 @@ fn mounted(row: fn(usize) -> Div) -> Editor {
     });
     let screen = ui.mount(root, surface().flex_grow(1.0)).unwrap();
     let list =
-        ui.mount(root, div().children((0..ROWS).map(row))).unwrap();
+        ui.mount(root, div().child((0..ROWS).map(row))).unwrap();
     let first = ui.children(list).next().unwrap();
     let swatch = ui.children(first).nth(1).unwrap();
     let value = ui.children(first).nth(2).unwrap();
@@ -197,7 +197,7 @@ fn moving(change: fn(Style) -> Style) -> Editor {
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
     let list =
-        ui.mount(root, div().children((0..200).map(row))).unwrap();
+        ui.mount(root, div().child((0..200).map(row))).unwrap();
     let first = ui.children(list).next().unwrap();
     let swatch = ui.children(first).nth(1).unwrap();
     ui.set_style(swatch, |s| {
@@ -399,7 +399,7 @@ fn painted_long() -> (Editor, DisplayList) {
     ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
     let root = ui.content(window);
     let list =
-        ui.mount(root, div().children((0..1_000).map(row))).unwrap();
+        ui.mount(root, div().child((0..1_000).map(row))).unwrap();
     ui.frame(Duration::ZERO);
     let mut list_of = DisplayList::new();
     ui.paint(window, &mut list_of, |_, _| {});
@@ -435,7 +435,7 @@ fn scrolling() -> (Editor, DisplayList, Input) {
     let list = div()
         .height(px(800.0))
         .overflow(Overflow::Auto)
-        .children((0..1_000).map(row));
+        .child((0..1_000).map(row));
     let list = ui.mount(root, list).unwrap();
     ui.frame(Duration::ZERO);
     ui.scroll_to(list, Vec2::new(0.0, 4_000.0));
@@ -571,7 +571,7 @@ fn wide() -> Editor {
             div()
                 .display(Display::Flex)
                 .flex_wrap(FlexWrap::Wrap)
-                .children((0..10_000).map(|_| dot())),
+                .child((0..10_000).map(|_| dot())),
         )
         .unwrap();
     ui.frame(Duration::ZERO);

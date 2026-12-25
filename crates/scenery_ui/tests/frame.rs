@@ -519,9 +519,11 @@ fn painted_in(h: &Harness, areas: &[Rect]) -> (Vec<Rect>, usize) {
 #[test]
 fn painting_areas_leaves_out_what_is_between_them() {
     let mut h = Harness::new();
-    h.mount(row().children(
-        (0..10).map(|_| sized(20.0, 20.0).background(RED)),
-    ));
+    h.mount(
+        row().child(
+            (0..10).map(|_| sized(20.0, 20.0).background(RED)),
+        ),
+    );
     h.mount(surface().width(px(50.0)).height(px(50.0)));
     h.frame();
     let at = |x: f64| Rect::new(x, 0.0, x + 20.0, 20.0);

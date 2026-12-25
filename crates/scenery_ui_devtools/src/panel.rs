@@ -122,7 +122,7 @@ pub(crate) fn view(shared: Shared, tabs: Tabs) -> impl IntoNode {
             div()
                 .class(css::panel)
                 .child(bar(shared, &tabs))
-                .children(body(&tabs))
+                .child(body(&tabs))
         },
     ))
 }
@@ -150,7 +150,7 @@ fn bar(shared: Shared, tabs: &Tabs) -> Div {
             toggle("Pick", move || picking.get())
                 .on_click(move |_| picking.update(|on| *on = !*on)),
         )
-        .children(tabs.all.iter().enumerate().map(tab))
+        .child(tabs.all.iter().enumerate().map(tab))
         .child(div().class(css::space))
         .child(place("Right", Dock::Right))
         .child(place("Bottom", Dock::Bottom))
@@ -167,7 +167,7 @@ fn body(tabs: &Tabs) -> Vec<Child> {
                 let sections = &all[index].sections;
                 div()
                     .class(css::tab)
-                    .children(sections.iter().map(|s| s.view()))
+                    .child(sections.iter().map(|s| s.view()))
             },
         )
     };

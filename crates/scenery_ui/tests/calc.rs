@@ -101,7 +101,7 @@ fn it_follows_what_it_is_in() {
 fn flex_items_share_by_it() {
     let mut h = harness();
     let id =
-        h.mount(sized(200.0, 100.0).display(Display::Flex).children(
+        h.mount(sized(200.0, 100.0).display(Display::Flex).child(
             [0, 1].map(|_| {
                 div()
                     .height(px(5.0))
@@ -117,13 +117,12 @@ fn flex_items_share_by_it() {
 #[test]
 fn many_styles_keep_their_calculations_apart() {
     let mut h = harness();
-    let id =
-        h.mount(sized(200.0, 100.0).children((0..40).map(|at| {
-            div()
-                .height(px(1.0))
-                .width(pct(50.0) + px(f64::from(at)))
-                .max_width(pct(100.0) - px(f64::from(at)))
-        })));
+    let id = h.mount(sized(200.0, 100.0).child((0..40).map(|at| {
+        div()
+            .height(px(1.0))
+            .width(pct(50.0) + px(f64::from(at)))
+            .max_width(pct(100.0) - px(f64::from(at)))
+    })));
     h.frame();
     let children: Vec<_> = h.ui().children(id).collect();
     for (at, &child) in children.iter().enumerate() {
@@ -182,13 +181,12 @@ fn a_stylesheet_calculates_with_variables() {
 #[test]
 fn a_calculation_that_makes_no_sense_is_unset() {
     let mut h = harness();
-    let id = h.mount(
-        sized(200.0, 100.0).set_var(var("n"), 2.0).children([
+    let id =
+        h.mount(sized(200.0, 100.0).set_var(var("n"), 2.0).child([
             div().height(px(1.0)).width(var("n") + px(1.0)),
             div().height(px(1.0)).width(var("none") * 2.0),
             div().height(px(1.0)).width(var("n") * px(4.0)),
-        ]),
-    );
+        ]));
     h.frame();
     let widths: Vec<_> =
         h.ui().children(id).map(|id| h.rect(id).width()).collect();

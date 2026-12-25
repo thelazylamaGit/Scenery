@@ -134,7 +134,7 @@ fn item() -> Div {
 fn items(count: usize) -> (Harness, NodeId) {
     let mut h = Harness::new();
     let items = (0..count).map(|_| item());
-    let list = h.mount(div().class(list::list).children(items));
+    let list = h.mount(div().class(list::list).child(items));
     h.frame();
     (h, list)
 }

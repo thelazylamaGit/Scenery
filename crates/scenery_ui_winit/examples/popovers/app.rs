@@ -224,5 +224,5 @@ fn dialog_box(title: &'static str, about: &'static str) -> Dialog {
 }
 
 fn buttons(buttons: [Div; 2]) -> Div {
-    div().class(css::buttons).children(buttons)
+    div().class(css::buttons).child(buttons)
 }

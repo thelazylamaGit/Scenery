@@ -153,8 +153,8 @@ pub use bindable::{Bindable, IntoBindable};
 pub use bindable::{Binding, bind, bind_with};
 pub use element::{
     Base, Child, Condition, Content, Custom, Dialog, Div, Element,
-    IntoChild, IntoNode, NodeBuilder, ParentBuilder, Surface, Text,
-    canvas, custom, dialog, div, surface, text,
+    IntoChild, IntoChildren, IntoNode, NodeBuilder, ParentBuilder,
+    Surface, Text, canvas, custom, dialog, div, surface, text,
 };
 #[cfg(feature = "text-input")]
 pub use element::{TextInput, text_input};

@@ -43,7 +43,7 @@ fn tabs() -> Div {
         .class(css::tabs)
         .role(Role::TabList)
         .child(div().class(css::highlight))
-        .children(names.into_iter().enumerate().map(|(at, name)| {
+        .child(names.into_iter().enumerate().map(|(at, name)| {
             div()
                 .class(css::tab)
                 .class_if(move || chosen.get() == at, css::chosen)
@@ -121,9 +121,7 @@ fn submenu(
                 .popover_target_action(PopoverTargetAction::Show),
         )
         .child(
-            menu_box(name, css::beside)
-                .node_ref(menu)
-                .children(items),
+            menu_box(name, css::beside).node_ref(menu).child(items),
         )
 }
 
@@ -164,7 +162,7 @@ fn frame_rates() -> Div {
             menu_box("Frame rate", css::below)
                 .class(css::same_width)
                 .node_ref(list)
-                .children(rates.map(|name| {
+                .child(rates.map(|name| {
                     item(name)
                         .popover_target(list)
                         .popover_target_action(

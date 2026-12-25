@@ -1470,7 +1470,7 @@ pub(super) mod tests {
                 .width(px(40.0))
                 .height(px(50.0))
                 .overflow(Overflow::Hidden)
-                .children((0..10).map(row)),
+                .child((0..10).map(row)),
         );
         h.frame();
         let rows = h.ui().children(list).collect();
@@ -2195,7 +2195,7 @@ pub(super) mod tests {
         let list = div()
             .height(px(50.0))
             .overflow(Overflow::Auto)
-            .children((0..10).map(row));
+            .child((0..10).map(row));
         let page = h.mount(
             div()
                 .width(px(40.0))

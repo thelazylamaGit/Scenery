@@ -52,7 +52,7 @@ fn themes(chosen: RwSignal<Theme>) -> Div {
         .class(css::themes)
         .role(Role::RadioGroup)
         .aria_label("Theme")
-        .children(choices.map(|(name, theme)| {
+        .child(choices.map(|(name, theme)| {
             let is_chosen = move || chosen.get() == theme;
             div()
                 .class(css::choice)
@@ -80,7 +80,7 @@ fn palette() -> Div {
     div()
         .class(css::section)
         .child(text("Theme").class(css::heading).role(Role::Heading))
-        .children(colors.map(|(color, on_it)| {
+        .child(colors.map(|(color, on_it)| {
             text(color)
                 .class(css::swatch)
                 .background(var(color))

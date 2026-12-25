@@ -67,7 +67,7 @@ fn gallery(
     name: &'static str,
     cards: [(&'static str, Class); 4],
 ) -> Div {
-    section(name).children(cards.map(|(caption, look)| {
+    section(name).child(cards.map(|(caption, look)| {
         card(caption, div().class([css::swatch, look]))
     }))
 }

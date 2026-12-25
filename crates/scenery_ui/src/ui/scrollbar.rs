@@ -751,7 +751,7 @@ mod tests {
                 .width(px(40.0))
                 .height(px(50.0))
                 .overflow(Overflow::Auto)
-                .children((0..10).map(row)),
+                .child((0..10).map(row)),
         );
         h.frame();
         list
