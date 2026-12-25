@@ -8,6 +8,7 @@ use peniko::Color;
 use super::gradient::BoxGradient;
 use super::property::{Properties, Property};
 use super::shadow::BoxShadow;
+use super::translate::BoxTranslate;
 use super::{BoxStyle, Dimension, Display, TextStyle, Visibility};
 
 /// A property's computed value, of the types with others between them.
@@ -22,6 +23,8 @@ pub enum AnimatedValue {
     Color(Color),
     /// Shadows; `None` for none.
     Shadows(Option<Arc<[BoxShadow]>>),
+    /// How far it is moved; `None` for not at all.
+    Translate(Option<Arc<BoxTranslate>>),
     /// Whether it shows.
     Visibility(Visibility),
     /// How it lays out its children, or that it isn't there.
@@ -57,6 +60,12 @@ impl AnimatedValue {
                 let a = a.as_deref().unwrap_or_default();
                 let b = b.as_deref().unwrap_or_default();
                 Self::Shadows(blend_shadows(a, b, progress)?)
+            }
+            (Self::Translate(a), Self::Translate(b)) => {
+                let a = a.as_deref().unwrap_or(&BoxTranslate::ZERO);
+                let b = b.as_deref().unwrap_or(&BoxTranslate::ZERO);
+                let between = a.blend(b, progress)?;
+                Self::Translate(Some(Arc::new(between)))
             }
             (Self::Visibility(a), Self::Visibility(b)) => {
                 Self::Visibility(if progress <= 0.0 {
@@ -203,6 +212,7 @@ animated!(
     Dimension: Dimension,
     Color: Color,
     Option<Arc<[BoxShadow]>>: Shadows,
+    Option<Arc<BoxTranslate>>: Translate,
 );
 
 impl Field for Option<Color> {

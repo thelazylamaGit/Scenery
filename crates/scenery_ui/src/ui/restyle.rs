@@ -239,6 +239,7 @@ impl Ui {
         let mut on_parent = Flags::NONE;
         if boxed.position != Position::Static
             || boxed.z_index.is_some()
+            || boxed.translate.is_some()
         {
             on_parent |= Flags::LAYERED;
         }

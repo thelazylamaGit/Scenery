@@ -1,6 +1,7 @@
 //! What CSS reads as, what is refused and how, and the Rust written.
 
 use super::*;
+use crate::Translate;
 use crate::anchor::Tried;
 use crate::sheet::Viewing;
 use crate::{
@@ -229,6 +230,11 @@ fn css_and_rust_say_the_same() {
                 ])
             },
         ),
+        ("translate: none", Style::new().translate(Translate::NONE)),
+        ("translate: -50%", Style::new().translate(pct(-50.0))),
+        ("translate: var(--x) calc(100% - 2px)", {
+            Style::new().translate((var("x"), pct(100.0) - px(2.0)))
+        }),
         ("cursor: ew-resize", {
             Style::new().cursor(CursorIcon::EwResize)
         }),
@@ -719,6 +725,8 @@ fn what_isnt_supported_says_so() {
         (".a { .b { color: red } }", "rules inside rules"),
         ("@import 'x';", "`@import` isn't supported"),
         ("@media (height: 1px) {}", "`height` isn't supported"),
+        (".a { translate: 1px 2px 3px }", "two lengths at most"),
+        (".a { translate: auto }", "a length or percentage"),
         (".a { box-shadow: 1px red }", "two to four lengths"),
         (".a { box-shadow: 0 0 -1px red }", "can't be negative"),
         (".a { box-shadow: 0 0 red blue }", "one colour"),

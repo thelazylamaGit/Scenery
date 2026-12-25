@@ -13,7 +13,8 @@ use crate::calc::CalcUnit;
 use crate::word::Word;
 use crate::{
     Angle, ColorValue, Cursor, Easing, Extent, FontFamily, Keyword,
-    Length, Shadow, Shadows, Time, Value, Var, VarValue, ZIndex,
+    Length, Shadow, Shadows, Time, Translate, Value, Var, VarValue,
+    ZIndex,
 };
 
 pub(super) type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -271,6 +272,53 @@ impl Css for Shadows {
     fn write(&self, out: &mut String) {
         write_static("Shadow", self, Css::write, out);
         out.push_str("Shadows::new(&ITEMS) }");
+    }
+}
+
+impl Css for Translate {
+    const HOLDS_VARS: bool = true;
+
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let none =
+            input.try_parse(|i| i.expect_ident_matching("none"));
+        if none.is_ok() {
+            return Ok(Self::NONE);
+        }
+        let way = |input: &mut Parser<'i, '_>| {
+            let at = input.current_source_location();
+            let way: Value<Extent> = part(input)?;
+            match way {
+                Value::Is(Extent::Auto) => Err(at.new_custom_error(
+                    "it is `none`, or a length or percentage",
+                )),
+                way => Ok(way),
+            }
+        };
+        let right = way(input)?;
+        if input.is_exhausted() {
+            let down = Value::Is(Extent::Length(Length::Px(0.0)));
+            return Ok(Self::new(right, down));
+        }
+        let down = way(input)?;
+        if !input.is_exhausted() {
+            return Err(fail(
+                input,
+                "a box moves right and down, but not towards you: it \
+                 takes two lengths at most",
+            ));
+        }
+        Ok(Self::new(right, down))
+    }
+
+    fn write(&self, out: &mut String) {
+        let Some([right, down]) = &self.0 else {
+            return out.push_str("Translate::NONE");
+        };
+        out.push_str("Translate::new(");
+        right.write(out);
+        out.push(',');
+        down.write(out);
+        out.push(')');
     }
 }
 

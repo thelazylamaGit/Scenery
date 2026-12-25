@@ -13,7 +13,7 @@ use scenery_ui::harness::Harness;
 use scenery_ui::style::{
     AnimatedValue, Display, Easing, Overflow, Property,
     ScrollbarWidth, Styled, Transition, Visibility, ms as style_ms,
-    px,
+    pct, px,
 };
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, div};
@@ -626,7 +626,7 @@ fn all_in(h: &Harness, id: NodeId) -> Vec<NodeId> {
 
 /// Sets something of `id` to something, both as `random` has it.
 fn change(h: &mut Harness, id: NodeId, random: &mut Random) {
-    let what = random.below(7);
+    let what = random.below(8);
     let step = random.below(4);
     let color = [Color::BLACK, Color::WHITE][(step % 2) as usize]
         .with_alpha(0.25 * step as f32);
@@ -640,6 +640,7 @@ fn change(h: &mut Harness, id: NodeId, random: &mut Random) {
         5 => s.display(
             [Display::Block, Display::None][usize::from(step == 0)],
         ),
+        6 => s.translate((px(size), pct(-size))),
         _ => s.border_radius(px(size)),
     });
 }

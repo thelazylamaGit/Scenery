@@ -14,15 +14,15 @@ use cephal::compute::plan::StylePlan;
 use cephal::tree::NodeKind;
 use cephal::{Size as CSize, Style};
 use hashbrown::HashTable;
-use kurbo::RoundedRectRadii;
+use kurbo::{RoundedRectRadii, Size, Vec2};
 use peniko::Color;
 
 use crate::layout::{CalcOwner, Calculated, engine_style};
 use crate::style::{
     Align, AnchorName, Anchoring, BoxGradient, BoxShadow, BoxStyle,
-    BoxTransition, Calc, Dimension, Display, Edges, FlexDirection,
-    FlexWrap, Justify, Overflow, Position, PositionAnchor,
-    ScrollbarWidth, TextOverflow,
+    BoxTransition, BoxTranslate, Calc, Dimension, Display, Edges,
+    FlexDirection, FlexWrap, Justify, Overflow, Position,
+    PositionAnchor, ScrollbarWidth, TextOverflow,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -319,6 +319,7 @@ struct PaintKey {
     gradients: Option<Arc<[BoxGradient]>>,
     shadows: Option<Arc<[BoxShadow]>>,
     transitions: Option<Arc<[BoxTransition]>>,
+    translate: Option<Arc<BoxTranslate>>,
     /// Layout is given what comes of it, rather than read it.
     anchoring: Option<Arc<Anchoring>>,
 }
@@ -330,9 +331,15 @@ impl PaintKey {
             gradients,
             shadows,
             transitions,
+            translate,
             anchoring,
         } = self;
         let mut hash = fold(start, words);
+        // What it comes to for some size, as calculations have no bits.
+        if let Some(translate) = translate {
+            let Vec2 { x, y } = translate.of(Size::new(100.0, 100.0));
+            hash = fold(hash, &[x, y].map(f64::to_bits));
+        }
         // Nor of these: the rest differs less than the names do.
         if let Some(anchoring) = anchoring {
             hash = fold(hash, &[anchor_word(anchoring)]);
@@ -439,6 +446,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         text_overflow,
         scrollbar_width,
         scrollbar_idle,
+        translate,
         opacity,
         box_shadow,
         outline_width,
@@ -538,6 +546,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         gradients: background_image.clone(),
         shadows: box_shadow.clone(),
         transitions: transition.clone(),
+        translate: translate.clone(),
         anchoring: anchoring.clone(),
     };
     let layout = LayoutKey {
@@ -758,7 +767,7 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 21] = [
+        let changes: [fn(&mut BoxStyle); 23] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
@@ -781,6 +790,19 @@ mod tests {
             },
             |s| s.border_radius.bottom_left = 4.0,
             |s| s.opacity = 0.5,
+            |s| {
+                s.translate = Some(Arc::new(BoxTranslate {
+                    x: Dimension::Px(50.0),
+                    y: Dimension::Px(0.0),
+                }));
+            },
+            // As much of 100 pixels, so hashed alike.
+            |s| {
+                s.translate = Some(Arc::new(BoxTranslate {
+                    x: Dimension::Percent(0.5),
+                    y: Dimension::Px(0.0),
+                }));
+            },
             |s| s.text_overflow = TextOverflow::Ellipsis,
             |s| s.outline_offset = 0.5,
             |s| {

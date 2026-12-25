@@ -402,7 +402,8 @@ fn holds(shape: RoundedBox, point: Point) -> bool {
 mod tests {
     use super::*;
     use crate::style::{
-        Display, Overflow, PointerEvents, Position, Styled, px,
+        Display, IntoValue, Overflow, PointerEvents, Position,
+        Styled, Translate, pct, px,
     };
     use crate::{Div, Popover, div};
 
@@ -433,7 +434,7 @@ mod tests {
             .width(px(w))
             .height(px(h))
             .margin((px(margin), px(-margin)));
-        match next(13) {
+        match next(14) {
             0 => node.overflow(Overflow::Hidden),
             1 => node.display(Display::None),
             2 | 3 => node.display(Display::Flex),
@@ -441,6 +442,7 @@ mod tests {
             5 => node.position(Position::Absolute).left(px(margin)),
             6 => node.position(Position::Fixed).bottom(px(margin)),
             7 => node.popover(Popover::Manual),
+            8 => node.translate((pct(margin), px(-margin))),
             _ => node,
         }
     }
@@ -476,6 +478,7 @@ mod tests {
                     _ => {
                         let wide = next(90) as f64;
                         let kind = next(6);
+                        let by = next(80) as f64 - 40.0;
                         ui.set_style(a, |s| {
                             s.width(px(wide))
                                 .overflow(if kind == 0 {
@@ -487,6 +490,11 @@ mod tests {
                                     Display::None
                                 } else {
                                     Display::Block
+                                })
+                                .translate(if kind > 3 {
+                                    Translate::NONE.into_value()
+                                } else {
+                                    (px(by), pct(-by)).into_value()
                                 })
                                 .pointer_events(if kind == 2 {
                                     PointerEvents::None

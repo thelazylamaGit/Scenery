@@ -607,7 +607,8 @@ impl Ui {
                 } else {
                     self.space_in(parent)
                 };
-                (place.origin + offset, space)
+                let moved = self.translated(id);
+                (place.origin + offset + moved, space)
             }
             None => {
                 let window = self
@@ -660,6 +661,16 @@ impl Ui {
         if outdated {
             repaint.push((id, true));
         }
+    }
+
+    /// How far its style moves `id` from where layout put it.
+    pub(super) fn translated(&self, id: NodeId) -> Vec2 {
+        let slot = id.slot();
+        let Some(translate) = &self.shown_box(slot).translate else {
+            return Vec2::ZERO;
+        };
+        let size = self.layout.get(slot).size;
+        translate.of(Size::new(size.width.into(), size.height.into()))
     }
 
     /// Whether `id` is text whose box has another width than it was last
@@ -1197,13 +1208,17 @@ impl Ui {
     /// siblings: its level, and whether it is over those in the flow.
     fn layer(&self, id: NodeId, in_flex: bool) -> (i32, bool) {
         let BoxStyle {
-            position, z_index, ..
+            position,
+            z_index,
+            ref translate,
+            ..
         } = *self.store.get(self.styles[id.slot()]);
         let positioned = position != Position::Static;
         let levelled = in_flex && z_index.is_some();
         match positioned || levelled {
             true => (z_index.unwrap_or(0), true),
-            false => (0, false),
+            // Moved, it is painted as if it were positioned.
+            false => (0, translate.is_some()),
         }
     }
 }

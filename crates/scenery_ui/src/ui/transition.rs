@@ -323,6 +323,7 @@ fn needs(property: Property) -> Flags {
         | P::OutlineWidth
         | P::OutlineColor
         | P::OutlineOffset => Flags::PAINT,
+        P::Translate => Flags::TRANSFORM,
         _ => Flags::STYLE | Flags::PAINT,
     }
 }
@@ -1151,12 +1152,22 @@ pub(super) fn box_needs(was: &BoxStyle, is: &BoxStyle) -> Flags {
     let mut needs = Flags::NONE;
     if was.opacity != is.opacity {
         needs |= Flags::PAINT_BELOW;
-        // Opacity alone is for when the frame is put together.
-        let faded = BoxStyle {
+    }
+    if was.translate != is.translate {
+        needs |= Flags::TRANSFORM;
+        if was.translate.is_some() != is.translate.is_some() {
+            // It may be painted over others now.
+            needs |= Flags::PAINT_BELOW;
+        }
+    }
+    if needs != Flags::NONE {
+        // These alone are for when the frame is put together.
+        let put = BoxStyle {
             opacity: is.opacity,
+            translate: is.translate.clone(),
             ..was.clone()
         };
-        if faded == *is {
+        if put == *is {
             return needs;
         }
     }

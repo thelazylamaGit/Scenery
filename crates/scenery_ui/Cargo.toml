@@ -70,5 +70,9 @@ required-features = ["devtools"]
 name = "motion"
 required-features = ["devtools"]
 
+[[test]]
+name = "translate"
+required-features = ["devtools"]
+
 [lints]
 workspace = true

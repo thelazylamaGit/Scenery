@@ -775,7 +775,7 @@ fn whatever_changes_only_what_is_damaged_does() {
         let to = next(60) as f64;
         let ui = h.ui_mut();
         let (anchor, own) = (node(anchors[at]), boxes[at]);
-        match next(6) {
+        match next(8) {
             0 | 1 => {
                 ui.scroll_to(node(scroller), Vec2::new(0.0, to));
             }
@@ -789,6 +789,14 @@ fn whatever_changes_only_what_is_damaged_does() {
                 let area =
                     [Area::Top, Area::Bottom, Area::Left][next(3)];
                 ui.set_style(own, |s| s.position_area(area));
+            }
+            5 => {
+                ui.set_style(anchor, |s| s.translate(px(to - 30.0)));
+            }
+            6 => {
+                ui.set_style(own, |s| {
+                    s.translate((pct(to), px(30.0 - to)))
+                });
             }
             _ => {
                 let gone = [Display::None, Display::Block][next(2)];

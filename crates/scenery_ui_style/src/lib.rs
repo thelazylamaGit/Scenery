@@ -39,6 +39,7 @@ mod shadow;
 mod sheet;
 mod tailwind;
 mod transition;
+mod translate;
 mod uses;
 mod value;
 #[cfg(any(feature = "parse", feature = "devtools"))]
@@ -96,6 +97,7 @@ pub use transition::{
     BoxTransition, Easing, List, Time, Transition,
     TransitionBehavior, ms,
 };
+pub use translate::{BoxTranslate, Translate};
 #[doc(hidden)]
 pub use uses::Uses;
 pub use value::{
@@ -540,6 +542,8 @@ pub struct BoxStyle {
     /// How long after its content stops moving its scrollbars match
     /// `:scrolling`, in seconds.
     pub scrollbar_idle: f64,
+    /// How far it is moved from where it was laid out, with all in it.
+    pub translate: Option<Arc<BoxTranslate>>,
     /// How much of it and all in it shows, from 0 to 1.
     pub opacity: f64,
     /// The shadows its box casts, the first on top, if any.
@@ -599,6 +603,7 @@ impl BoxStyle {
         text_overflow: TextOverflow::Clip,
         scrollbar_width: ScrollbarWidth::Auto,
         scrollbar_idle: 0.8,
+        translate: None,
         opacity: 1.0,
         box_shadow: None,
         outline_width: 0.0,

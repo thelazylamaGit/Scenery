@@ -782,6 +782,19 @@ impl Ui {
         by
     }
 
+    /// How far `id` and what it is in are moved by their `translate`, up
+    /// to `block`, whose own moves all that is placed in it alike.
+    fn translated_to(
+        &self,
+        id: Option<NodeId>,
+        block: Option<NodeId>,
+    ) -> Vec2 {
+        self.lineage_of(id)
+            .take_while(|&at| !self.is_below(block, at))
+            .map(|at| self.translated(at))
+            .sum()
+    }
+
     /// Whether any of `anchor` shows past what clips it on the way out to
     /// `block`.
     fn shows_in(
@@ -805,7 +818,7 @@ impl Ui {
         let mut shown = match ink.is_zero_area() {
             true => rect,
             false => rect.union(ink + rect.origin().to_vec2()),
-        };
+        } + self.translated(anchor);
         let sized = !shown.is_zero_area();
         let mut at = anchor;
         while !self.is_on_top(at)
@@ -829,6 +842,7 @@ impl Ui {
                     return false;
                 }
             }
+            shown = shown + self.translated(at);
         }
         true
     }
@@ -1109,7 +1123,9 @@ impl Ui {
     ) -> Near {
         Near {
             node: anchor,
-            rect: self.laid_rect(anchor) - origin.to_vec2(),
+            rect: self.laid_rect(anchor) - origin.to_vec2()
+                + self.translated_to(Some(anchor), block)
+                - self.translated_to(self.parent(id), block),
             offset: self.scrolled_by(anchor) - self.scrolled_by(id),
             visible: self.shows_in(anchor, block),
         }

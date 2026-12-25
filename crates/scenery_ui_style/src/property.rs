@@ -25,6 +25,7 @@ use super::sheet::State;
 use super::transition::{
     Easing, List, Time, Transition, TransitionBehavior,
 };
+use super::translate::Translate;
 use super::uses::Uses;
 use super::value::{
     ColorValue, Extent, FontFamily, FontStyle, FontVariantNumeric,
@@ -864,6 +865,10 @@ properties! {
     cursor Cursor: Cursor => presence cursor;
     /// Whether the pointer can select text in it.
     user_select UserSelect: UserSelect => presence user_select;
+    /// How far it is moved from where it was laid out, with all in it, and
+    /// moving nothing around it: `(x, y)`, or `x` alone. A percentage is of
+    /// its own size.
+    translate Translate: Translate => boxed translate;
     /// How much of it, and all in it, shows, from 0 to 1. They fade as
     /// one picture, so what overlaps in it doesn't show through.
     opacity Opacity: f64 => boxed opacity;

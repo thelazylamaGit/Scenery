@@ -3790,8 +3790,7 @@ and takes the cheapest path for what it writes. Where the ideas come from:
 The editor needs only step 7 (7a and 7b). The rest follows it, in this
 order, as each needs the one before:
 
-- [ ] 7c. **Transforms** (500–800): `transform`, `translate`, `scale`,
-  `rotate` and `transform-origin` as properties, which step 4 left out;
+- [ ] 7c. **Transforms** (500–800): `transform`, `scale`, `rotate` and `transform-origin` as properties, which step 4 left out;
   hit testing and clipping through them. Their transitions only move what
   is drawn, as zgui's placement path does. Most motion that looks good is
   transforms.
@@ -4490,6 +4489,31 @@ Where it differs from CSS, on purpose:
 A test compares laying out only what changed against laying out afresh,
 over random changes. It found a bug from step 2: a node both restyled and
 changed in content wasn't laid out again if its style came out the same.
+
+#### Translate as built
+
+Built 2026-12-26, alone, ahead of the rest of
+[7c](#motion-planned-2026-12-23), as centring a slider's thumb needs it.
+
+- **A box's corner is moved as it is placed,** in compose, so what is in it,
+  its bounds, clips, hits and damage are all of where it is seen. Nothing is
+  laid out or recorded again; a transition of it only places the subtree
+  each frame. It is kept in `BoxStyle` behind one pointer, as few boxes
+  have it.
+- **It is painted as if it were positioned,** over siblings that aren't, as
+  CSS has it.
+- **What it is an anchor for follows it,** on its way too, as
+  [the spec](https://drafts.csswg.org/css-anchor-position-1/) has it: an
+  anchor's place "includes transforms". Here it does so in the same frame.
+
+Where it differs from CSS:
+
+- One or two lengths; a third, towards the reader, is refused.
+- A box that is moved doesn't become what the `absolute` and `fixed` boxes
+  in it are placed against. Give it `position: relative` for that.
+- How far something scrolls counts what is in it where it was laid out.
+- Where it lands is in whole device pixels, while it moves too, as all
+  boxes are until there are layers.
 
 #### Painting as built
 

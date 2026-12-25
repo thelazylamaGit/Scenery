@@ -21,6 +21,7 @@ use super::gradient::{
 use super::property::{Properties, Property};
 use super::shadow::{BoxShadow, Shadow, Shadows};
 use super::transition::{Easing, List, Time};
+use super::translate::{BoxTranslate, Translate};
 use super::value::{
     Angle, ColorValue, ContentSize, Extent, FontFamily, Keyword,
     Length, Value, VarValue, ZIndex,
@@ -589,6 +590,32 @@ impl Describe for ColorValue {
     }
 }
 
+impl Describe for Translate {
+    fn describe(&self, out: &mut String) {
+        let Some([x, y]) = &self.0 else {
+            return out.push_str("none");
+        };
+        x.describe(out);
+        if *y != Value::Is(Extent::Length(Length::Px(0.0))) {
+            out.push(' ');
+            y.describe(out);
+        }
+    }
+}
+
+impl Describe for Option<Arc<BoxTranslate>> {
+    fn describe(&self, out: &mut String) {
+        let Some(translate) = self else {
+            return out.push_str("none");
+        };
+        translate.x.describe(out);
+        if translate.y != Dimension::Px(0.0) {
+            out.push(' ');
+            translate.y.describe(out);
+        }
+    }
+}
+
 impl Describe for Shadow {
     fn describe(&self, out: &mut String) {
         if self.inset {
@@ -958,6 +985,7 @@ impl fmt::Display for AnimatedValue {
             Self::Dimension(dimension) => described(dimension),
             Self::Color(color) => described(color),
             Self::Shadows(shadows) => described(shadows),
+            Self::Translate(translate) => described(translate),
             Self::Visibility(visibility) => described(visibility),
             Self::Display(display) => described(display),
             Self::Overlay(true) => "auto".into(),
