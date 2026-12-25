@@ -2037,7 +2037,8 @@ the player, `Movie`, became `Surface`, a box its host paints into.
 
 ### Reusable components
 
-Decided 2026-12-24, in two levels since 2026-12-25; nothing is built yet.
+Decided 2026-12-24, in two levels since 2026-12-25, when parts, values,
+customising and themes were settled too; nothing is built yet.
 Controls any application could use have crates of their own, on
 `scenery_ui`'s public API alone. What a component can't do with it, an
 application couldn't either, so `scenery_ui` is what to change.
@@ -2054,8 +2055,10 @@ timeline, should need only the first.
   and handlers work on it. A control with several has a function for each,
   so a slider is a track, a range and a thumb, and nobody has to take the
   look of one to have another.
-- **The program holds the value.** A control is given it as a closure and
-  says what it would be changed to, as Radix's controlled components do.
+- **The program holds the value,** given as any other property that a
+  person changes too ([bindings](#bindings-and-node-references)):
+  `bind(volume)` both ways, `bind_with(get, set)` with a say in it, or a
+  closure one way. A control takes `impl IntoBindable<T, M>`.
 - **States are CSS's** where it has them (`:hover`, `:disabled`,
   `:popover-open`), so a stylesheet needs nothing of the control's own.
 - **A component doesn't say where it is.** A colour picker is only its body,
@@ -2063,23 +2066,111 @@ timeline, should need only the first.
 - **Copying isn't needed.** shadcn's components are copied into an
   application to be changed. A class, a variable or the primitives do here.
 
+The shape agreed (names may still change as they are built):
+
+```rust
+// With a look: one call.
+slider(bind(volume)).label("Volume").class(css::volume)
+
+// Primitives: the parts, put together and styled by who uses them.
+let s = Slider::new(bind(volume));
+s.root().class(css::root).child(
+    s.track()
+        .class(css::track)
+        .child(s.range().class(css::range))
+        .child(s.thumb().class(css::thumb)),
+)
+```
+
+Bits UI's root hands its state to its parts through context. Children here
+are built before the node they go in, so a `Slider` value holds the state
+and makes each part instead.
+
+#### Customising
+
+Agreed 2026-12-25. The library's look is all CSS, so it hot reloads and
+any of it can be overridden. Restyling a control doesn't take going down to
+its primitives. In order of how much changes:
+
+1. **Its variables.** A rule reads the component's own variable and falls
+   back to the theme's, so that it can be set on one control, on a panel,
+   or on `:root` for every one:
+
+   ```css
+   .range { background: var(--slider-range, var(--primary)); } /* library */
+   .volume { --slider-range: #ffb020; } /* application */
+   ```
+
+2. **Its rules,** with a class of the application's own, and `::part()` for
+   what is inside:
+
+   ```css
+   .volume { height: 4px; }
+   .volume::part(thumb) { width: 8px; border-radius: 2px; }
+   .volume::part(thumb):hover { background: white; }
+   ```
+
+   There are no element names, so no `slider { .. }`. A design used in many
+   places is a function: `fn volume_slider(..)`, giving the class.
+3. **The primitives,** for other parts or another arrangement.
+
+Styles written in Rust, Tailwind's short names included, are for one-off
+changes and values worked out while running. They go over stylesheets, as a
+`style` attribute does, and so over a stylesheet's `:hover` too. No tool
+like StyleX is planned: classes that belong to their sheet, CSS checked
+while compiling and typed `Style` values do most of what it is for.
+
+Two parts of CSS are to be built for this, first of all in step 10a:
+
+- **`@layer`.** Specificity is compared before the order of sheets, so a
+  library's `.button:hover` goes over an application's `.record`. The
+  library's rules go in a layer; those in none go over them however
+  specific they are, as CSS has it.
+- **`::part(name)`.** A class belongs to its sheet, so an application's
+  `.volume .thumb` can't mean the library's `.thumb`. `::part()` is the way
+  across.
+  - *There is no shadow tree.* A slider, its track and its thumb are plain
+    nodes, shown as such by the developer tools, with the part's name
+    beside them. On the web `::part()` works only on a shadow host; here it
+    has the same syntax and reach on a component made of plain nodes.
+  - *It reaches only the component's own parts,* not those of a component
+    put in it: `.card::part(thumb)` leaves a slider in the card alone. It
+    doesn't depend on how the parts are nested.
+  - *A name no part has* can't be known while compiling, as the CSS doesn't
+    say which component a class is for. A development build warns when a
+    class is given to a component without a part one of its rules names,
+    which finds misspellings and wrong components alike. Listing the names
+    for `include_css!` was considered, and is more to write than it is
+    worth.
+  - *Not taken:* shadcn's `[data-slot="slider-thumb"]`, which reaches into
+    components inside, and needs attribute selectors.
+
 #### Themes and variants
 
 A theme is variables, under shadcn's names (`--background`, `--primary`,
-`--muted`, `--border`, `--ring`, `--radius`), set on `:root` or any node.
-The editor's two palettes already are that list.
-
-**A variant is a class that sets the component's own variables**, and the
-component's rules go by those. States then follow without a rule for each
-variant (a proposal):
+`--muted`, `--border`, `--ring`, `--radius`), set on `:root`. The editor's
+two palettes already are that list.
 
 ```css
-.button {
-  --button: var(--primary);
-  --button-hover: var(--primary-hover);
-  background: var(--button);
-}
-.button:hover { background: var(--button-hover); }
+:root { --background: #101218; --primary: #48dec2; --radius: 8px; }
+.light { --background: #f6f7f9; --primary: #0b8f7a; }
+```
+
+- **An application's own theme** is a stylesheet
+  [added](#stylesheets-as-built) after the library's, setting only what
+  differs.
+- **Switching** is a class on the root. On a panel, it is for that panel,
+  and for the popovers written in it.
+- **Following the system** comes with `prefers-color-scheme`
+  ([before step 12](#steps)).
+
+**A variant is a class that sets the component's own variables,** and the
+component's rules go by those. States then follow without a rule for each
+variant:
+
+```css
+.button { background: var(--button, var(--primary)); }
+.button:hover { background: var(--button-hover, var(--primary-hover)); }
 .ghost { --button: transparent; --button-hover: var(--accent); }
 .small { height: 28px; padding: 0 8px; }
 .ghost.small { padding: 0 6px; }
@@ -2092,25 +2183,41 @@ button("Record").class(css::record)
 ```
 
 This is what tailwind-variants does with what CSS has: a base, axes
-(`ghost`, `small`), defaults (the base's own variables) and compound
+(`ghost`, `small`), defaults (what the base falls back to) and compound
 variants (`.ghost.small`). It needs no macro, and an application adds to it
 the way the library does. zgui has a `variants!` macro making an enum for
 each axis, which stops two of one axis being given but can't be added to
 from outside. Here two of one axis go by CSS: the later in the component's
-sheet wins. Between sheets, the class a node was given later wins, so an
-application's class goes over a component's, which in zgui needs a more
-specific selector.
+sheet wins. An application's class goes over them all, as it is in no
+layer.
+
+#### The gallery
+
+An example application, `components`, begun with the theme and added to as
+each control is built. A page for each control shows its variants, sizes
+and states (disabled too), the one with a look beside one made from the
+primitives, the three ways to customise it, and the code of each. The theme
+can be switched while it runs, to one of the example's own too.
+
+#### To settle while building
+
+Public API, to ask about first:
+
+- how a toggle's being on is seen in CSS (`:checked`, or something else);
+- how layers of the same or different names in different sheets are ordered,
+  as sheets have no order of their own;
+- how a component of components, such as the colour picker, lets the parts
+  inside be styled (`exportparts` on the web).
 
 #### Which, and in what order
 
-What the editor uses comes first. Those in the first row wait for nothing,
-so they can be built beside the steps.
+What the editor uses comes first.
 
 | When | Primitives | For |
 | --- | --- | --- |
-| Any time | the theme, button, toggle, icon, label, separator, slider | The transport and the volume |
-| After steps 8 and 9 | popover, tooltip, menu with radio items | The volume, why it is disabled, the speeds |
-| After those and [gradients](render.md#several-gradients-in-one-fill) | colour area, channel slider, field and swatch | The dev tools' colours |
+| 10a | the theme, button, toggle, icon, label, separator, slider | The transport and the volume |
+| 10b | popover, tooltip, menu with radio items | The volume, why it is disabled, the speeds |
+| 10c | colour area, channel slider, field and swatch | The dev tools' colours |
 | As an inspector needs them | checkbox, switch, tabs, select, number field, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
 
 A slider needs nodes to give a number to a screen reader, which they can't
@@ -2350,9 +2457,10 @@ is measured (below) before the next.
   and [interest](#interest-as-built), for tooltips and submenus.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
-  - [ ] 10a. The theme, variants, button, toggle, icon (the editor's
-    paths), label, separator and slider. It needs none of steps 8 and 9,
-    so it can be built beside them.
+  - [ ] 10a. In this order: `@layer` and `::part()`
+    ([customising](#customising)); the two crates, the theme and [the
+    gallery](#the-gallery); button and slider; then toggle, icon (the
+    editor's paths), label and separator.
   - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9. The
     pointer's way across to a submenu is the menu's.
   - [ ] Before 10c: **[tiled backgrounds](#tiled-backgrounds-planned)**
