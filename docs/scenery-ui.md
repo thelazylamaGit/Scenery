@@ -1942,14 +1942,14 @@ fn transport(clock: Clock) -> impl IntoNode {
         .gap(1)
         .child(
             icon_button(icons::START)
-                .label("Go to start")
+                .aria_label("Go to start")
                 .on_click(move |_| clock.seek_to_start()),
         )
         .child(
             icon_button(move || {
                 if clock.playing() { icons::PAUSE } else { icons::PLAY }
             })
-            .label(move || if clock.playing() { "Pause" } else { "Play" })
+            .aria_label(move || if clock.playing() { "Pause" } else { "Play" })
             .on_click(move |_| clock.toggle()),
         )
         .child(text(move || clock.timecode()).font_mono().tabular_nums())
@@ -1990,10 +1990,10 @@ call, which then takes its place from CSS rather than from an argument:
 ```rust
 let open = RwSignal::new(false);
 icon_button(icons::SPEAKER)
-    .label("Volume")
+    .aria_label("Volume")
     .on_click(move |_| open.update(|o| *o = !*o))
     .popover(open, Placement::Top, move || {
-        slider(volume).w(px(140.0)).label("Volume")
+        slider(volume).w(px(140.0)).aria_label("Volume")
     })
 ```
 
@@ -2073,7 +2073,7 @@ The shape agreed (names may still change as they are built):
 
 ```rust
 // With a look: one call.
-slider(bind(volume)).label("Volume").class(css::volume)
+slider(bind(volume)).aria_label("Volume").class(css::volume)
 
 // Primitives: the parts, put together and styled by who uses them.
 let s = Slider::new(bind(volume));
@@ -2090,6 +2090,31 @@ s.root()
 Bits UI's root hands its state to its parts through context. Children here
 are built before the node they go in, so a `Slider` value holds the state
 and makes each part instead.
+
+#### Types, traits and names
+
+Agreed 2026-12-26, before building step 10a.
+
+- **Each control is a type of its own,** as `Dialog` and `TextInput` are: a
+  `Slider` has `.step(..)` and nothing else does. It sets its role, focus
+  and keys, so nobody writes `.role(Role::Slider)`. What the tree stores
+  stays a few kinds of node (box, text, field, custom, surface), as they
+  are all layout and painting tell apart. Types for lists or headings come
+  when something needs them.
+- **What every builder has is a trait,** `NodeBuilder` (classes, handlers,
+  what is told to assistive technology), with `Styled` as before; holding
+  children is another, `ParentBuilder`. A control of another crate gets
+  them by saying which builder it is made on. A trait rather than a macro
+  writing the methods on each type: it is defined once, and a function can
+  take any control.
+- **What only assistive technology is told starts with `aria_`,** under
+  ARIA's names: `aria_label`, `aria_checked`, `aria_value_text`. What
+  doesn't is seen, or changes how something behaves. `role` keeps HTML's
+  name.
+- **Where names and behaviour come from,** in this order: CSS and HTML,
+  where they have it and it isn't more trouble than it is worth here; Bits
+  UI, for what they lack; then our own. The web is followed for what it
+  settles, not for its own sake: where Rust can be simpler, it is.
 
 #### The web's names first
 
@@ -2153,6 +2178,8 @@ the API. A proposal, whose names may change:
 slider(bind(volume)).min(0.0).max(100.0).step(5.0)
 
 slider(bind(trim)) // [f64; 2]
+    .aria_label("Trim")
+    .thumb_aria_labels(["Start", "End"]) // or "Minimum" and "Maximum"
     .step_between(1.0)
     .ticks([(0.0, "0s"), (5.0, "5s"), (10.0, "10s")])
     .thumb_label(|value| format!("{value:.1}s"))
@@ -2172,6 +2199,27 @@ slider(bind(trim)) // [f64; 2]
 - **Numbers** in CSS count from 1. Segment 1 goes from the track's start to
   the first thumb, so several thumbs have one segment more than they are.
   A name with no number, or `*`, is all of them.
+- **`::slider-fill` alone** names what is filled. The CSS working group
+  resolved on 2026-02-19 to add `::slider-fill-under`, another name for it,
+  and `::slider-fill-over`, for the rest of the track. Neither is taken:
+  the rest is the track showing.
+- **A thumb is centred on its value** by `translate: -50%`, so it hangs
+  over the track's ends by half its size, for which the component's style
+  leaves room. Browsers keep it inside, which takes knowing its size, as do
+  ticks that line up with it. This way nothing is measured, and thumb,
+  ticks and labels are placed alike.
+- **One thumb and its slider are one control,** as `<input type=range>` is:
+  the root has the role, the focus and the name. With several, the root is a
+  group and each thumb has its own, as in `<rangegroup>`.
+- **A thumb's label** (`thumb_label`, Bits UI's `ThumbLabel`) is text that is
+  seen, tied to its thumb by an [anchor](#anchors-as-built): a stylesheet
+  says where it goes, and when it shows. `<rangegroup>`'s authors chose on
+  2026-10-08 to have no such part. It is also what a screen reader says the
+  value is. `:state(active)` is it while its thumb is pointed at, focused or
+  dragged, as Bits UI's `data-active` is, so that one of several can show
+  alone. It is in the slider, so it scrolls and is cut off with it; one that
+  is a popover, for a value that pops up, comes with the tooltip (10b), with
+  the same text and part.
 - **What reads them** is ours: `cssparser` only finds tokens, and cephal
   lays out boxes. They are matched as `::part()` is, with a number.
 - **VS Code** says nothing against these selectors, `::part()`,
@@ -2218,6 +2266,29 @@ arrow keys do nothing in a menu yet: Up, Down, Home and End move, typing
 goes to a match, Enter and Space choose, Escape closes. In a menu, Right
 and Left open and close a submenu. A closed select opens on an arrow key
 without changing what is chosen, as `base-select` does.
+
+#### Tooltip
+
+For 10b, noted 2026-12-26. Many controls share **one** tooltip node, which
+goes from one to the next, as Bits UI's singleton tooltip does; a toolbar
+of 40 buttons has one tooltip, not 40.
+
+[Interest](#interest-as-built) and [anchors](#anchors-as-built) already do
+most of it, so the component is thin, with nothing like Bits UI's `tether`:
+any number of nodes can name the same target with `interest_for`, it has
+interest from one of them at a time, opens beside that one, and
+`on_interest` tells it which, for its words. An application can do the same
+without the component. What is missing, in `scenery_ui`:
+
+- **Moving.** From one source to the next it closes and opens again, so
+  its transitions start over. It should stay open, and be anchored to the
+  new source.
+- **No second wait.** While a tooltip shows, and shortly after, the next
+  one shows at once (Bits UI's `skipDelayDuration`). Where that is set is
+  a public choice, still to ask about.
+- **A screen reader** reads a tooltip's words as its source's description,
+  also while it is closed. A shared one has the words of one source only,
+  so each source has to have its own, and give them to the tooltip.
 
 #### Number fields
 
@@ -2302,7 +2373,7 @@ What has to be there first:
 | What | For | Where |
 | --- | --- | --- |
 | `:not()` and `:is()`, of the node's own classes and states | `.button:hover:not(:disabled)` | selectors, in 10a |
-| `:state(name)` | dragging, editing, held | selectors |
+| `:state(name)` | dragging, editing, held | selectors, in 10a |
 | Holding the pointer: hidden, kept in place, told of as movement | scrubbing | a request the host carries out; winit's grabbing differs by platform, so with a way without it |
 | `color-mix()` | soft and strong forms of one colour of the theme | colours |
 | A field that is read-only until edited | the number field | `text_input` |
@@ -2352,16 +2423,23 @@ while compiling and typed `Style` values do most of what it is for.
 
 Four parts of CSS are to be built for this, first of all in step 10a:
 
-- **`@layer`.** Specificity is compared before the order of sheets, so a
+- **`@layer`.** A layer belongs to its sheet, as a class does (agreed
+  2026-12-26): two sheets' `@layer base` are different layers. In a sheet
+  they go in the order first named; between two sheets' layered rules, the
+  sheet whose class the node was given later wins, as before. Rules in no
+  layer go over all that are, whichever sheet either is in. Specificity is compared before the order of sheets, so a
   library's `.button:hover` goes over an application's `.record`. The
   library's rules go in a layer; those in none go over them however
   specific they are, as CSS has it.
 - **`:not()` and `:is()`,** of what is asked of one node, such as
   `.button:hover:not(:disabled)`. They are worked out while compiling, as
   far as they can be.
+- **`:state(name)`,** moved up from 10d for a thumb's label.
 - **The standard parts and `:checked`,** each when its first control needs
   it: the slider's in 10a. They are matched as `::part()` is, below.
-- **`::part(name)`.** A class belongs to its sheet, so an application's
+- **`::part(name)`.** Who writes a component says which nodes are its parts,
+  and of which root, so that a part stays its component's inside another.
+  The root lists the names it may have. A class belongs to its sheet, so an application's
   `.ink .area` can't mean the library's `.area`. `::part()` is the way
   across.
   - *There is no shadow tree.* A colour picker, its area and its strips are
@@ -2442,8 +2520,6 @@ Public API, to ask about first:
   matched, as selectors have no element names yet: the plan is to take the
   names of a control's own elements beside a class, as in
   `.fruit selectedcontent` and `.fruit option:checked`;
-- how layers of the same or different names in different sheets are ordered,
-  as sheets have no order of their own;
 - how a component of components, such as the colour picker, lets the parts
   inside be styled (`exportparts` on the web).
 
@@ -2460,7 +2536,12 @@ What the editor uses comes first.
 | As an inspector needs them | checkbox, switch, tabs, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
 
 A slider needs nodes to give a number to a screen reader, which they can't
-yet. The colour parts share a model that keeps what a colour doesn't say,
+yet. It also needs `translate`, built on its own ahead of the rest of
+[7c](#motion-planned-2026-12-23) (agreed 2026-12-26): it moves a node's
+recording, and what is under it is drawn again. [Layers](#layers-planned-2026-12-23)
+later move a texture by the same value, so nothing of it is redone.
+No `ResizeObserver` or `IntersectionObserver` is needed; each is to be
+designed when something needs it. The colour parts share a model that keeps what a colour doesn't say,
 such as the hue of a grey, and hold it in the space being edited. A first
 picker, on stacked draws, is unfinished on the local branch `color-picker`;
 its model, keys and tests are to be taken from there, its drawing isn't.
@@ -2696,8 +2777,9 @@ is measured (below) before the next.
   and [interest](#interest-as-built), for tooltips and submenus.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
-  - [ ] 10a. In this order: `@layer`, `:not()`, `:is()`, `::part()` and the
-    slider's parts
+  - [ ] 10a. In this order: the `aria_` names, the builders' traits and
+    `translate` ([decided](#types-traits-and-names)); `@layer`, `:not()`,
+    `:is()`, `:state()`, `::part()` and the slider's parts
     ([the web's names](#the-webs-names-first),
     [customising](#customising)); the two crates, the theme and [the
     gallery](#the-gallery); button and [slider](#slider), with several
@@ -4620,7 +4702,7 @@ to the platform.
 - **What a node is** follows from what it does, so most need nothing
   said: text is a label, what is both focusable and clickable a button,
   and a plain div is left out while what is in it isn't. The builders add
-  `.role(..)`, `.label(..)`, `.toggled(..)` and `.selected(..)`; all but
+  `.role(..)`, `.aria_label(..)`, `.aria_checked(..)` and `.aria_selected(..)`; all but
   the role also take closures. `Ui::set_access` changes a node already
   made.
 - **Names:** buttons, checkboxes, tabs, headings and the like are called
