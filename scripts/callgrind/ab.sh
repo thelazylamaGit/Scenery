@@ -65,8 +65,10 @@ prepare() {
     rm -rf "$dir"
     mkdir -p "$dir/crates"
     if [ "$side" = before ]; then
+        # Dated now (`-m`), not when they were committed: Cargo would take
+        # what it built of another revision for up to date.
         "${git[@]}" archive "$before" Cargo.toml Cargo.lock \
-            "${selected[@]/#/crates/}" | tar -x -C "$dir"
+            "${selected[@]/#/crates/}" | tar -xm -C "$dir"
     else
         cp "$repo/Cargo.toml" "$repo/Cargo.lock" "$dir/"
         for crate in "${selected[@]}"; do
@@ -76,7 +78,7 @@ prepare() {
     if [ "$side" = before ] && [ "${AB_OWN_HARNESS:-}" = 1 ]; then
         mkdir -p "$dir/bench"
         "${git[@]}" archive "$before" "$harness" |
-            tar -x -C "$dir/bench" --strip-components="$(
+            tar -xm -C "$dir/bench" --strip-components="$(
                 tr -cd / <<<"${harness%/}/" | wc -c)"
     else
         cp -r "$repo/$harness" "$dir/bench"
