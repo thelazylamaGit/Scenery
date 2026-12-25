@@ -6,7 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use accesskit::Role;
+use accesskit::{Orientation, Role};
 use scenery_render::DisplayList;
 #[cfg(feature = "reactive")]
 use scenery_ui_style::Part;
@@ -16,7 +16,7 @@ use scenery_ui_style::{Follow, Node};
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
-use crate::access::Access;
+use crate::access::{Access, AccessEvent, RangePart};
 #[cfg(feature = "text-input")]
 use crate::bindable::Bindable;
 use crate::bindable::{IntoBindable, Source};
@@ -225,6 +225,36 @@ impl Base {
         self.access.selected = Some(selected.holds);
     }
 
+    /// Has it say `number` of the one it is for.
+    fn set_range(&mut self, what: RangePart, number: Number) {
+        #[cfg(feature = "reactive")]
+        {
+            self.bindings.retain(
+                |b| !matches!(b, Bound::Range(w, _) if *w == what),
+            );
+            if let Some(number) = number.follows {
+                self.bindings.push(Bound::Range(what, number));
+                return;
+            }
+        }
+        let access = std::mem::take(&mut self.access);
+        self.access = what.say(access, number.fixed);
+    }
+
+    fn set_value_text(&mut self, text: Content) {
+        #[cfg(feature = "reactive")]
+        {
+            self.bindings
+                .retain(|b| !matches!(b, Bound::ValueText(_)));
+            if let Some(text) = text.follows {
+                self.bindings.push(Bound::ValueText(text));
+                return;
+            }
+        }
+        let access = std::mem::take(&mut self.access);
+        self.access = access.value_text(text.fixed);
+    }
+
     /// Has it open as `kind`, keeping whether it is.
     fn set_popup(&mut self, kind: Kind) {
         let open = self.popup.is_some_and(|popup| popup.open);
@@ -395,6 +425,73 @@ impl<F: Fn() -> bool + 'static> From<F> for Condition {
         Self {
             holds: false,
             follows: Some(Box::new(holds)),
+        }
+    }
+}
+
+/// A number: an `f64`, or what becomes one, or with the `reactive` feature
+/// a closure that returns one, called again when a signal it read changes.
+pub struct Number {
+    /// What it is, unless it follows a closure.
+    fixed: f64,
+    #[cfg(feature = "reactive")]
+    follows: Option<Box<dyn Fn() -> f64>>,
+}
+
+impl Number {
+    /// What it is now. A closure reading it follows what it does.
+    ///
+    /// ```
+    /// use scenery_ui::{Number, RwSignal};
+    ///
+    /// let length = RwSignal::new(8.0);
+    /// let max = Number::from(move || length.get());
+    /// length.set(12.0);
+    /// assert_eq!(max.get(), 12.0);
+    /// assert_eq!(Number::from(3).get(), 3.0);
+    /// ```
+    #[must_use]
+    pub fn get(&self) -> f64 {
+        #[cfg(feature = "reactive")]
+        if let Some(follows) = &self.follows {
+            return follows();
+        }
+        self.fixed
+    }
+}
+
+impl fmt::Debug for Number {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        #[cfg(feature = "reactive")]
+        if self.follows.is_some() {
+            return f.write_str("a closure");
+        }
+        self.fixed.fmt(f)
+    }
+}
+
+macro_rules! numbers {
+    ($($from:ty),+) => {$(
+        impl From<$from> for Number {
+            fn from(number: $from) -> Self {
+                Self {
+                    fixed: number.into(),
+                    #[cfg(feature = "reactive")]
+                    follows: None,
+                }
+            }
+        }
+    )+};
+}
+
+numbers!(f64, f32, i32, u32);
+
+#[cfg(feature = "reactive")]
+impl<V: Into<f64>, F: Fn() -> V + 'static> From<F> for Number {
+    fn from(number: F) -> Self {
+        Self {
+            fixed: 0.0,
+            follows: Some(Box::new(move || number().into())),
         }
     }
 }
@@ -776,6 +873,48 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
+    /// This node, for setting or showing a number, told to assistive
+    /// technology to be `now`: a slider or a meter, with a
+    /// [`role`](Self::role) that says which. It looks the same. Takes
+    /// a number, or a closure that returns one, called again when a
+    /// signal it read changes.
+    ///
+    /// With [`on_access`](Self::on_access) it can be changed too.
+    fn aria_value_now(mut self, now: impl Into<Number>) -> Self {
+        self.base_mut().set_range(RangePart::Now, now.into());
+        self
+    }
+
+    /// This node, whose [number](Self::aria_value_now) can't be less
+    /// than `min`. Takes what that does.
+    fn aria_value_min(mut self, min: impl Into<Number>) -> Self {
+        self.base_mut().set_range(RangePart::Min, min.into());
+        self
+    }
+
+    /// This node, whose [number](Self::aria_value_now) can't be more
+    /// than `max`. Takes what that does.
+    fn aria_value_max(mut self, max: impl Into<Number>) -> Self {
+        self.base_mut().set_range(RangePart::Max, max.into());
+        self
+    }
+
+    /// This node, with `text` said for its
+    /// [number](Self::aria_value_now), such as "3 seconds". Takes what
+    /// [`aria_label`](Self::aria_label) does.
+    fn aria_value_text(mut self, text: impl Into<Content>) -> Self {
+        self.base_mut().set_value_text(text.into());
+        self
+    }
+
+    /// This node, told to assistive technology to go across or up and
+    /// down.
+    fn aria_orientation(mut self, orientation: Orientation) -> Self {
+        let access = std::mem::take(&mut self.base_mut().access);
+        self.base_mut().access = access.orientation(orientation);
+        self
+    }
+
     /// This node, opening the popover or dialog `popover` when it
     /// is clicked, or closing it if it is open: HTML's
     /// `popovertarget`. No handler is needed, and one can
@@ -992,6 +1131,17 @@ pub trait NodeBuilder: Styled<Base = Base> {
         f: impl FnMut(&mut EventCx<'_>, &InterestEvent) + 'static,
     ) -> Self {
         self.base_mut().hear(|h| h.on_interest(f));
+        self
+    }
+
+    /// Calls `f` when assistive technology asks something of this
+    /// node, such as to raise its number: see
+    /// [`Handlers::on_access`].
+    fn on_access(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &AccessEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_access(f));
         self
     }
 

@@ -20,9 +20,9 @@ use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{Display, Overflow, Styled, Visibility, px};
 use scenery_ui::{
     AccessCx, AccessEvent, Div, Element, EventCx, Handlers, Input,
-    IntoNode, NodeBuilder, NodeId, ParentBuilder, Popover, Role,
-    RwSignal, Ui, Widget, WindowId, bind, canvas, custom, dialog,
-    div, text,
+    IntoNode, NodeBuilder, NodeId, Orientation, ParentBuilder,
+    Popover, Role, RwSignal, Ui, Widget, WindowId, bind, canvas,
+    custom, dialog, div, text,
 };
 #[cfg(feature = "text-input")]
 use scenery_ui::{TextEvent, TextInput, text_input};
@@ -998,4 +998,50 @@ mod fields {
         reader.frame();
         assert_eq!(all(&reader), "new");
     }
+}
+
+#[test]
+fn a_number_is_told_and_can_be_changed() {
+    let volume = RwSignal::new(40.0);
+    let most = RwSignal::new(100.0);
+    let mut reader = Reader::new(
+        div()
+            .role(Role::Slider)
+            .aria_label("Volume")
+            .aria_value_min(0)
+            .aria_value_max(move || most.get())
+            .aria_value_now(move || volume.get())
+            .aria_value_text(move || format!("{}%", volume.get()))
+            .aria_orientation(Orientation::Vertical)
+            .on_access(move |_, asked| {
+                match (asked.action, &asked.data) {
+                    (Action::Increment, _) => {
+                        volume.update(|v| *v += 5.0)
+                    }
+                    (
+                        Action::SetValue,
+                        Some(ActionData::NumericValue(to)),
+                    ) => volume.set(*to),
+                    _ => {}
+                }
+            }),
+    );
+    let said = |reader: &Reader| {
+        let node = reader.find("Volume");
+        assert_eq!(node.orientation(), Some(Orientation::Vertical));
+        assert!(node.supports_increment(&common_filter));
+        assert_eq!(node.min_numeric_value(), Some(0.0));
+        let (now, most) =
+            (node.numeric_value(), node.max_numeric_value());
+        (now.unwrap(), most.unwrap(), node.value().unwrap())
+    };
+    assert_eq!(said(&reader), (40.0, 100.0, "40%".into()));
+    assert!(reader.ask("Volume", Action::Increment, None).is_some());
+    most.set(80.0);
+    reader.frame();
+    assert_eq!(said(&reader), (45.0, 80.0, "45%".into()));
+    let to = ActionData::NumericValue(12.0);
+    reader.ask("Volume", Action::SetValue, Some(to));
+    reader.frame();
+    assert_eq!(said(&reader), (12.0, 80.0, "12%".into()));
 }

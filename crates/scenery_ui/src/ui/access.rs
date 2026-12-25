@@ -22,7 +22,7 @@ use kurbo::Vec2;
 use super::input::{Delivery, Reply};
 use super::{Ui, WindowId};
 use crate::access::{
-    Access, AccessCx, AccessEvent, named_by_content,
+    Access, AccessCx, AccessEvent, Range, named_by_content,
 };
 use crate::arena::Key;
 #[cfg(feature = "text-input")]
@@ -81,6 +81,32 @@ fn name(id: NodeId) -> accesskit::NodeId {
 
 fn rect(rect: kurbo::Rect) -> Rect {
     Rect::new(rect.x0, rect.y0, rect.x1, rect.y1)
+}
+
+/// Tells `node` the number it is for.
+fn say_range(range: &Range, node: &mut Node) {
+    let Range {
+        now,
+        min,
+        max,
+        text,
+        orientation,
+    } = range;
+    if let Some(now) = *now {
+        node.set_numeric_value(now);
+    }
+    if let Some(min) = *min {
+        node.set_min_numeric_value(min);
+    }
+    if let Some(max) = *max {
+        node.set_max_numeric_value(max);
+    }
+    if let Some(text) = text {
+        node.set_value(&**text);
+    }
+    if let Some(orientation) = *orientation {
+        node.set_orientation(orientation);
+    }
 }
 
 impl Ui {
@@ -181,7 +207,6 @@ impl Ui {
         self.access[id.slot()].as_deref()
     }
 
-    /// Whether `id` does something when clicked.
     /// Whether `id` does something when clicked.
     pub(super) fn is_clickable(&self, id: NodeId) -> bool {
         self.handlers[id.slot()]
@@ -437,6 +462,18 @@ impl Ui {
             }
             if let Some(tip) = tip {
                 node.set_description(tip);
+            }
+            if let Some(range) = access.range() {
+                let hears = self.handlers[slot]
+                    .as_deref()
+                    .is_some_and(Handlers::hears_access);
+                say_range(range, &mut node);
+                if range.now.is_some() && hears && !inherited.disabled
+                {
+                    node.add_action(Action::Increment);
+                    node.add_action(Action::Decrement);
+                    node.add_action(Action::SetValue);
+                }
             }
             // What went isn't told of, nor what another window has.
             let near = |&id: &NodeId| {

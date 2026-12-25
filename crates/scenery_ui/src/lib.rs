@@ -147,14 +147,15 @@ pub use access::{Access, AccessCx, AccessEvent};
 /// The crate whose words for what nodes are to assistive technology
 /// [`Access`] and [`AccessCx`] use.
 pub use accesskit;
-pub use accesskit::Role;
+pub use accesskit::{Orientation, Role};
 pub use bindable::{Bindable, IntoBindable};
 #[cfg(feature = "reactive")]
 pub use bindable::{Binding, bind, bind_with};
 pub use element::{
     Base, Child, Condition, Content, Custom, Dialog, Div, Element,
-    IntoChild, IntoChildren, IntoNode, NodeBuilder, ParentBuilder,
-    Surface, Text, canvas, custom, dialog, div, surface, text,
+    IntoChild, IntoChildren, IntoNode, NodeBuilder, Number,
+    ParentBuilder, Surface, Text, canvas, custom, dialog, div,
+    surface, text,
 };
 #[cfg(feature = "text-input")]
 pub use element::{TextInput, text_input};

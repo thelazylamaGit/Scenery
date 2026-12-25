@@ -287,6 +287,7 @@ enum Handler {
     Focus(Callback<FocusEvent>),
     Scroll(Callback<ScrollEvent>),
     Interest(Callback<InterestEvent>),
+    Access(Callback<AccessEvent>),
     #[cfg(feature = "text-input")]
     Change(TextCallback),
     #[cfg(feature = "text-input")]
@@ -307,6 +308,7 @@ impl Handler {
             Self::Focus(_) => "focus",
             Self::Scroll(_) => "scroll",
             Self::Interest(_) => "interest",
+            Self::Access(_) => "access",
             #[cfg(feature = "text-input")]
             Self::Change(_) => "change",
             #[cfg(feature = "text-input")]
@@ -464,6 +466,40 @@ impl Handlers {
         self.with(false, Handler::Interest(Box::new(f)))
     }
 
+    /// Calls `f` when assistive technology asks something of the node that
+    /// it doesn't do by itself: to raise its number, say. Clicks, focus and
+    /// scrolling are done as if by hand.
+    ///
+    /// A node with a [number](crate::NodeBuilder::aria_value_now) that has
+    /// this is said to be able to change it:
+    ///
+    /// ```
+    /// use scenery_ui::accesskit::{Action, ActionData};
+    /// use scenery_ui::{NodeBuilder, Role, RwSignal, div};
+    ///
+    /// let volume = RwSignal::new(50.0);
+    /// let slider = div()
+    ///     .role(Role::Slider)
+    ///     .aria_value_min(0.0)
+    ///     .aria_value_max(100.0)
+    ///     .aria_value_now(move || volume.get())
+    ///     .on_access(move |_, asked| match (asked.action, &asked.data) {
+    ///         (Action::Increment, _) => volume.update(|v| *v += 1.0),
+    ///         (Action::Decrement, _) => volume.update(|v| *v -= 1.0),
+    ///         (Action::SetValue, Some(ActionData::NumericValue(to))) => {
+    ///             volume.set(*to);
+    ///         }
+    ///         _ => {}
+    ///     });
+    /// # let _ = slider;
+    /// ```
+    pub fn on_access(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, &AccessEvent) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Access(Box::new(f)))
+    }
+
     /// Calls `f` with a field's text each time it is edited. Only fields
     /// send it, so it is their builder's alone.
     #[cfg(feature = "text-input")]
@@ -505,6 +541,13 @@ impl Handlers {
         self.listeners
             .iter()
             .any(|l| matches!(l.handler, Handler::Change(_)))
+    }
+
+    /// Whether anything is told what assistive technology asks.
+    pub(crate) fn hears_access(&self) -> bool {
+        self.listeners
+            .iter()
+            .any(|l| matches!(l.handler, Handler::Access(_)))
     }
 
     /// Whether anything is told of scrolling.
@@ -561,6 +604,7 @@ impl Handlers {
                 (Handler::Key(f), Payload::Key(e)) => f(cx, e),
                 (Handler::Text(f), Payload::Text(e)) => f(cx, e),
                 (Handler::Drag(f), Payload::Drag(e)) => f(cx, e),
+                (Handler::Access(f), Payload::Access(e)) => f(cx, e),
                 (Handler::Focus(f), Payload::Focus(e)) => f(cx, &e),
                 (Handler::Scroll(f), Payload::Scroll(e)) => {
                     f(cx, &e);

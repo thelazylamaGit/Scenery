@@ -4,7 +4,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use accesskit::{Action, ActionData, Node, Role};
+use accesskit::{Action, ActionData, Node, Orientation, Role};
 use kurbo::Size;
 
 use crate::node::NodeId;
@@ -28,7 +28,43 @@ pub struct Access {
     pub(crate) toggled: Option<bool>,
     pub(crate) selected: Option<bool>,
     /// Boxed, as few nodes have any.
-    related: Option<Box<Related>>,
+    more: Option<Box<More>>,
+}
+
+/// What few nodes say of themselves.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct More {
+    related: Related,
+    range: Range,
+}
+
+/// The number a node is for setting or showing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Range {
+    pub(crate) now: Option<f64>,
+    pub(crate) min: Option<f64>,
+    pub(crate) max: Option<f64>,
+    pub(crate) text: Option<Arc<str>>,
+    pub(crate) orientation: Option<Orientation>,
+}
+
+/// One of the numbers in a [`Range`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RangePart {
+    Now,
+    Min,
+    Max,
+}
+
+impl RangePart {
+    /// `access`, saying that this is `number`.
+    pub(crate) fn say(self, access: Access, number: f64) -> Access {
+        match self {
+            Self::Now => access.value_now(number),
+            Self::Min => access.value_min(number),
+            Self::Max => access.value_max(number),
+        }
+    }
 }
 
 /// The other nodes a node names.
@@ -92,20 +128,57 @@ impl Access {
         self.relate(|related| related.controls = Some(node))
     }
 
+    /// The number it is set to, or shows: a slider's, say.
+    pub fn value_now(self, now: f64) -> Self {
+        self.change(|more| more.range.now = Some(now))
+    }
+
+    /// The least that number can be.
+    pub fn value_min(self, min: f64) -> Self {
+        self.change(|more| more.range.min = Some(min))
+    }
+
+    /// The most that number can be.
+    pub fn value_max(self, max: f64) -> Self {
+        self.change(|more| more.range.max = Some(max))
+    }
+
+    /// What is said for that number: "3 seconds", say.
+    pub fn value_text(self, text: impl Into<Arc<str>>) -> Self {
+        self.change(|more| more.range.text = Some(text.into()))
+    }
+
+    /// Which way it goes.
+    pub fn orientation(self, orientation: Orientation) -> Self {
+        self.change(|more| {
+            more.range.orientation = Some(orientation);
+        })
+    }
+
     /// The other nodes it names.
     pub(crate) fn related(&self) -> Related {
-        self.related.as_deref().copied().unwrap_or_default()
+        self.more
+            .as_ref()
+            .map_or_else(Related::default, |m| m.related)
+    }
+
+    /// The number it is for, if it said anything of one.
+    pub(crate) fn range(&self) -> Option<&Range> {
+        self.more.as_ref().map(|more| &more.range)
     }
 
     /// This, with `change` made to the nodes it names.
     pub(crate) fn relate(
-        mut self,
+        self,
         change: impl FnOnce(&mut Related),
     ) -> Self {
-        let mut related = self.related();
-        change(&mut related);
-        self.related = (related != Related::default())
-            .then(|| Box::new(related));
+        self.change(|more| change(&mut more.related))
+    }
+
+    fn change(mut self, change: impl FnOnce(&mut More)) -> Self {
+        let mut more = self.more.take().unwrap_or_default();
+        change(&mut more);
+        self.more = (*more != More::default()).then_some(more);
         self
     }
 
@@ -184,8 +257,9 @@ impl fmt::Debug for AccessCx<'_> {
     }
 }
 
-/// Something assistive technology asks of a widget, or of an
-/// [item](AccessCx::item) of it: one of the actions it said it has. See
+/// Something assistive technology asks of a node, or of an
+/// [item](AccessCx::item) of a widget: one of the actions it said it has.
+/// See [`NodeBuilder::on_access`](crate::NodeBuilder::on_access) and
 /// [`Widget::access`](crate::Widget::access).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessEvent {
@@ -193,6 +267,6 @@ pub struct AccessEvent {
     pub action: Action,
     /// What with, for actions that need it, such as the value to set.
     pub data: Option<ActionData>,
-    /// The key of the item to do it to; `None` for the widget itself.
+    /// The key of the item to do it to; `None` for the node itself.
     pub item: Option<u64>,
 }

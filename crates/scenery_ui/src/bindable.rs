@@ -111,6 +111,34 @@ pub struct Binding<T> {
 }
 
 #[cfg(feature = "reactive")]
+impl<T> Binding<T> {
+    /// What the program's state is now. A closure reading it follows it.
+    ///
+    /// With [`set`](Self::set), for a component that shows and changes it
+    /// by something other than another node's property:
+    ///
+    /// ```
+    /// use scenery_ui::{Binding, IntoNode, NodeBuilder, ParentBuilder, div};
+    ///
+    /// fn stepper(count: Binding<u32>) -> impl IntoNode {
+    ///     let shown = count.clone();
+    ///     div()
+    ///         .child(move || shown.get().to_string())
+    ///         .on_click(move |_| count.set(count.get() + 1))
+    /// }
+    /// ```
+    #[must_use]
+    pub fn get(&self) -> T {
+        (self.get)()
+    }
+
+    /// Has the program's state be `value`, unless it won't have it so.
+    pub fn set(&self, value: T) {
+        (self.set)(value);
+    }
+}
+
+#[cfg(feature = "reactive")]
 impl<T> Clone for Binding<T> {
     fn clone(&self) -> Self {
         Self {

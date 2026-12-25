@@ -18,7 +18,7 @@ use super::NodeRef;
 use super::region::{Region, RegionName};
 use super::tracked::{Queue, Tracked};
 use super::{effects_waiting, report_loop, run_effects};
-use crate::access::Related;
+use crate::access::{RangePart, Related};
 use crate::element::{Element, IntoNode};
 use crate::node::NodeId;
 use crate::style::Class;
@@ -50,6 +50,10 @@ pub(crate) enum Bound {
     Label(Box<dyn Fn() -> Arc<str>>),
     Toggled(Box<dyn Fn() -> bool>),
     Selected(Box<dyn Fn() -> bool>),
+    /// A number it tells assistive technology.
+    Range(RangePart, Box<dyn Fn() -> f64>),
+    /// What is said for that.
+    ValueText(Box<dyn Fn() -> Arc<str>>),
     /// Whether the popover or dialog is open.
     Open(Rc<dyn Fn() -> bool>),
     /// What it names of other nodes.
@@ -105,6 +109,8 @@ impl fmt::Debug for Bound {
             Self::Label(_) => "Label",
             Self::Toggled(_) => "Toggled",
             Self::Selected(_) => "Selected",
+            Self::Range(..) => "Range",
+            Self::ValueText(_) => "ValueText",
             Self::Open(_) => "Open",
             Self::Related(..) => "Related",
         })
@@ -342,6 +348,16 @@ impl Ui {
                 if let Some(selected) = binding.tracked.run(selected)
                 {
                     self.set_access(id, |a| a.selected(selected));
+                }
+            }
+            Bound::Range(what, number) => {
+                if let Some(number) = binding.tracked.run(number) {
+                    self.set_access(id, |a| what.say(a, number));
+                }
+            }
+            Bound::ValueText(text) => {
+                if let Some(text) = binding.tracked.run(text) {
+                    self.set_access(id, |a| a.value_text(text));
                 }
             }
             Bound::Open(open) => {
