@@ -116,6 +116,21 @@ Step 8, popovers and dialogs, over everything in their window:
   [`examples/popovers`](../scenery_ui_winit/examples/popovers) shows all
   of it.
 
+Step 9, what is placed by something else, and what shows as it is pointed
+at:
+
+- `position-area: bottom` puts a popover below what opened it, and
+  `position-try-fallbacks: flip-block` above it where there is no room.
+  `anchor-name` and `position-anchor`, or `.position_anchor(node_ref)`, name
+  any other anchor; `anchor()` and `anchor-size()` use its edges and size.
+- `.interest_for(tip)` shows a tooltip while the pointer rests on a node,
+  the keyboard has it or a touch is held on it. `interest-delay` says how
+  soon, and `:interest-source` styles the node meanwhile.
+- `.popover_target_action(..)` has a click only show or only hide what
+  `.popover_target(..)` names.
+  [`examples/anchors`](../scenery_ui_winit/examples/anchors) has tabs with a
+  sliding highlight, tooltips and nested menus.
+
 The inspector's reading API, with `devtools`: `Ui::inspect_tree` lists the
 nodes, `Ui::inspect` says all of one, with the rule each property is from and
 those it overrode, and `Ui::frame_report` what the last frame did, once

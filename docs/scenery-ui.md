@@ -552,7 +552,7 @@ scheduled; most useful once panels can be resized.
 - **First:** `container-type`, `container-name` and widths; heights,
   `cqw` and the like as they are needed.
 - **`@container anchored(..)` is added as soon as these are there,** for
-  [anchors](#anchors-planned). It needs no containment, but the same way
+  [anchors](#anchors-as-built). It needs no containment, but the same way
   back to styles.
 
 #### Why not Stylo
@@ -1129,7 +1129,7 @@ same calls.
 
 Agreed 2026-12-20: popovers, dialogs and tooltips as the web has them,
 with the parts a program or a stylesheet sees under the web's names. Popovers
-and dialogs are [built](#the-top-layer-as-built).
+and dialogs are [built](#the-top-layer-as-built), and so are tooltips.
 `crates/scenery_ui_winit/examples/popovers` shows them.
 
 - **Nothing moves in the tree.** `showPopover()` and `showModal()` leave
@@ -1149,11 +1149,10 @@ and dialogs are [built](#the-top-layer-as-built).
   focus, nothing to a screen reader), keeps Tab inside it and closes on
   Escape. `::backdrop` styles what covers the rest.
 - **Anchors** place a popover beside the node that opened it, or another:
-  [CSS anchor positioning](#anchors-planned).
+  [CSS anchor positioning](#anchors-as-built).
 - **Tooltips** are `hint` popovers shown while the pointer or keyboard
-  focus is on their anchor (the web's interest invokers, `interestfor`),
-  after a delay set in CSS. They show for disabled controls too, as those
-  are still hovered.
+  focus is on what names them ([interest](#interest-as-built), the web's
+  `interestfor`), after a delay set in CSS.
 
 The API (agreed 2026-12-25):
 
@@ -1183,14 +1182,14 @@ dialog()
 - **`dialog()` is always modal.** What HTML's `show()` opens, a panel that
   leaves the rest usable, is a `Popover::Manual`.
 - **Other nodes are named by `NodeRef`:** `popover_target`, `labelled_by`,
-  `controls`, and step 9's anchors.
+  `controls`, `interest_for` and `position_anchor`.
 - **Looks are the standard's names only:** `:popover-open`, `:open`,
   `:modal`, `::backdrop`, `overlay`, `@starting-style` and
   `allow-discrete`. A closed one is `display: none`, and an open one
   `position: fixed` and in the middle, as browsers have it, without
   browsers' border and colours.
 
-What a stylesheet says (`position-area` and its fallbacks are step 9's):
+What a stylesheet says:
 
 ```css
 .tooltip {
@@ -1271,35 +1270,143 @@ Few nodes hold the point or are in the area to paint, so only those are
 asked whether they are in the top layer. Asked of every child, it made hit
 testing 28% slower.
 
-#### Anchors (planned)
+#### Anchors, as built
 
-Step 9 (scope agreed 2026-12-25): all of CSS anchor positioning but its
-container queries.
+Done 2026-12-25 (`scenery_ui_style::anchor`, `ui/anchor.rs`): all of CSS
+anchor positioning but its container queries, by the
+[specification](https://drafts.csswg.org/css-anchor-position-1/).
+`crates/scenery_ui_winit/examples/anchors` shows it.
+
+```css
+.menu {
+  inset: auto; /* a popover's own style has it 0 */
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block, --beside;
+}
+@position-try --beside { position-area: right; margin: 0 8px; }
+
+.chosen { anchor-name: --chosen; }
+.highlight {
+  position: absolute;
+  position-anchor: --chosen;
+  left: anchor(left);
+  right: anchor(right);
+  transition: left 200ms, right 200ms;
+}
+```
+
+```rust
+div()
+    .position_anchor(dot) // a `NodeRef`
+    .position_area((Area::Bottom, Area::SpanRight))
+    .left(anchor(AnchorSide::Left) + px(4.0))
+    .width(anchor_size(AnchorSize::Width))
+    .position_try_fallbacks([
+        flip_block(),
+        position_try(|s| s.position_area(Area::Right)),
+    ]);
+```
 
 - **The anchor:** a popover's is the node that opened it. Any other is
   named with `anchor-name` and `position-anchor` in CSS, or by a `NodeRef`
   in Rust. `anchor-scope` lets a repeated component use one name in each
   copy.
 - **Placing:** `position-area` for a side or corner; `anchor()` in insets,
-  alone or in `calc()`, for an exact place, such as an arrow's or that of a
-  highlight sliding between tabs; `anchor-center` in `align-self` and
-  `justify-self`, which centres on the anchor but stays in the window.
+  alone or in `calc()`; `anchor-center` in `align-self` and `justify-self`,
+  which centres on the anchor but stays in the window.
 - **Size:** `anchor-size()`, as for a menu as wide as its button.
 - **Where it doesn't fit:** `position-try-fallbacks` with `flip-block`,
   `flip-inline`, `flip-start` and their combinations, `position-area`
-  values, and `@position-try` rules of a program's own;
-  `position-try-order` for the side with the most room.
+  values, and `@position-try` rules; `position-try-order` for the side
+  with the most room. As CSS has it, a box keeps the way it was placed
+  while that fits. `Ui::position_fallback` says which was chosen, until
+  `@container anchored(..)` comes with
+  [container queries](#container-queries-planned).
 - **When the anchor is scrolled away:** `position-visibility`.
 
-An anchored box is placed from where another ended up, so its anchor has to
-be laid out first. That order is most of the work.
+How it works:
 
-`@container anchored(..)`, which styles by the fallback chosen (to turn a
-tooltip's arrow round, say), comes with
-[container queries](#container-queries-planned). Until then Rust can ask
-which was chosen.
+- **A pass after layout** (`Ui::place_anchored`). Layout lays everything
+  out first, and knows nothing of anchors. The pass then works out each
+  anchored box's insets and size as plain lengths, and has layout redo
+  only the boxes out of the flow in the block they are in.
+- **Many together.** Boxes that don't depend on each other are tried in
+  the same layout. One anchored to another that is anchored waits for it,
+  and a circle of them ends as CSS has it: an anchor laid out later isn't
+  one.
+- **Following a scroll** moves both insets by as much, so nothing is
+  measured again.
+- **What didn't change isn't placed again:** the block and the anchors'
+  boxes are kept, and compared.
+- **Transitions** go by what the lengths came to, so a highlight slides
+  though its style says the same `anchor(left)` before and after.
 
-It gets an example app: menus, submenus, tooltips and a tab highlight.
+Limits: a `position: fixed` box that isn't in the top layer still scrolls
+with what it is in, as before; and lengths in `em` on an anchored box jump
+rather than move while its `font-size` is in transition.
+
+Callgrind, for a program that uses neither anchors nor interest
+(instructions, both together, against step 8):
+
+| | Before | After | |
+| --- | --- | --- | --- |
+| Mounting the editor's rows | 17.93 M | 18.07 M | +0.7% |
+| A frame with nothing to do | 1,185 | 1,223 | +3.2% |
+| A frame that changes one colour | 14,461 | 14,612 | +1.0% |
+| A frame of a width in transition | 24,287 | 24,928 | +2.6% |
+| A list with a row added | 3.29 M | 3.33 M | +1.0% |
+| Painting a whole window | 100,392 | 101,520 | +1.1% |
+| Moving the pointer onto a row | 31,328 | 31,832 | +1.6% |
+| Hit testing 10,000 siblings | 380,965 | 380,965 | 0% |
+
+What placing many boxes costs isn't measured yet.
+
+#### Interest, as built
+
+Done 2026-12-25 (`ui/interest.rs`): tooltips, hover cards and submenus, by
+[Open UI's interest invokers](https://open-ui.org/components/interest-invokers.explainer/),
+`interestfor` in HTML.
+
+```rust
+button("Save").interest_for(tip)
+
+// Opens as it is pointed at. A click has it stay.
+menu_item("Open recent")
+    .interest_for(recent)
+    .popover_target(recent)
+    .popover_target_action(PopoverTargetAction::Show)
+```
+
+- **What shows it:** the pointer resting on the source, or the keyboard's
+  focus, for `interest-delay-start` (`normal` is 250 ms); or a long press
+  (500 ms), whose release is no click. Focus that a press left isn't
+  interest.
+- **What ends it:** neither the source nor the target having the pointer or
+  focus for `interest-delay-end` (`normal` is 150 ms), nor anything opened
+  from the target. Escape ends all of it at once, and closes nothing else
+  if that closed something. What a long press showed stays until a tap
+  elsewhere or Escape.
+- **With a click on the same popover** (`popover_target_action`, HTML's
+  `popovertargetaction`): `Toggle` closes it, however it opened; `Show`
+  has it stay; one that a click opened isn't interest's to close.
+- **Styles:** `:interest-source` and `:interest-target`.
+- **`.on_interest(..)`** on the target hears of both, and can refuse
+  either, as the web's `interest` and `loseinterest` events. The target
+  needn't be a popover.
+- **Assistive technology** is told a tooltip's words as the source's
+  description, or as its name if it has none. A target with more in it than
+  words is told as something the source opens. A `Popover::Hint` has the
+  tooltip role.
+- **It all happens in the frame.** Input only notes that hover or focus
+  moved; the next frame works out who gained or lost interest, as its
+  delays count from a frame's time. A program with no source pays for one
+  check.
+
+Two differences from the web, both deliberate: a disabled node shows its
+tooltip too, so that it can say why it is; and what is in a menu isn't on
+the button the menu is in, so it doesn't show that button's tooltip.
+`::interest-button` isn't built. Moving diagonally to a submenu, over
+other items, needs Rust in the menu component (step 10b).
 
 ### Accessibility
 
@@ -2237,15 +2344,17 @@ is measured (below) before the next.
   [as built](#the-top-layer-as-built)): [popovers and modal
   dialogs](#the-top-layer), `:popover-open`, `::backdrop`, `overlay`,
   dismissal, focus given back and kept in.
-- [ ] 9. **[Anchors](#anchors-planned)** (1,000–1,400): `position-area`,
-  `anchor()`, `anchor-size()`, `anchor-center`, every fallback with
-  `@position-try`, `position-visibility` and `anchor-scope`.
+- [x] 9. **[Anchors](#anchors-as-built)** (done 2026-12-25):
+  `position-area`, `anchor()`, `anchor-size()`, `anchor-center`, every
+  fallback with `@position-try`, `position-visibility` and `anchor-scope`;
+  and [interest](#interest-as-built), for tooltips and submenus.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
   - [ ] 10a. The theme, variants, button, toggle, icon (the editor's
     paths), label, separator and slider. It needs none of steps 8 and 9,
     so it can be built beside them.
-  - [ ] 10b. Popover, tooltip and menu, on 8 and 9.
+  - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9. The
+    pointer's way across to a submenu is the menu's.
   - [ ] Before 10c: **[tiled backgrounds](#tiled-backgrounds-planned)**
     (500–900): `background-size`, `background-position` and
     `background-repeat`. The picker's checkerboard is a tiled
