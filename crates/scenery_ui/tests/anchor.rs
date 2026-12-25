@@ -18,7 +18,8 @@ use scenery_ui::style::{
     ms, pct, position_try, px,
 };
 use scenery_ui::{
-    Div, IntoNode, NodeId, NodeRef, Popover, RwSignal, div,
+    Div, IntoNode, NodeBuilder, NodeId, NodeRef, ParentBuilder,
+    Popover, RwSignal, div,
 };
 
 mod css {

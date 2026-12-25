@@ -4,12 +4,11 @@
 use std::error::Error;
 use std::fmt;
 
-use scenery_ui_style::ParsedSheet;
+use scenery_ui_style::{ParsedSheet, StyleBase};
 
 use super::Ui;
 use super::inspect::Source;
 use crate::node::NodeId;
-use crate::style::Styled;
 
 /// Why [`Ui::set_property`] changed nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]

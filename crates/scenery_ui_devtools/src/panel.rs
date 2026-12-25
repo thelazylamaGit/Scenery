@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use scenery_ui::devtools::FrameReport;
 use scenery_ui::{
-    Child, Div, IntoChild, IntoNode, Role, RwSignal, Ui, WindowId,
-    div, show, text,
+    Child, Div, IntoChild, IntoNode, NodeBuilder, ParentBuilder,
+    Role, RwSignal, Ui, WindowId, div, show, text,
 };
 
 use crate::Dock;

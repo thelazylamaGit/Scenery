@@ -131,7 +131,7 @@ impl<T> fmt::Debug for Binding<T> {
 /// changes.
 ///
 /// ```
-/// use scenery_ui::{IntoNode, RwSignal, bind, div, text_input};
+/// use scenery_ui::{ParentBuilder, IntoNode, RwSignal, bind, div, text_input};
 ///
 /// fn greeting() -> impl IntoNode {
 ///     let name = RwSignal::new(String::new());

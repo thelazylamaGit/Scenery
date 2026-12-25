@@ -206,7 +206,7 @@ pub enum FocusEvent {
 
 /// Another node shows interest in this one, or no longer does: the web's
 /// `interest` and `loseinterest`. Sent to the target alone; it doesn't
-/// bubble. See [`interest_for`](crate::Div::interest_for).
+/// bubble. See [`interest_for`](crate::NodeBuilder::interest_for).
 ///
 /// A handler can [prevent](EventCx::prevent_default) either, but not
 /// losing interest to Escape, or because the popover closed.
@@ -329,7 +329,7 @@ struct Listener {
 /// [`Ui::add_handlers`](crate::Ui::add_handlers).
 ///
 /// ```
-/// use scenery_ui::{Handlers, Ui};
+/// use scenery_ui::{Handlers, NodeBuilder, Ui};
 ///
 /// let mut ui = Ui::new();
 /// let window = ui.add_window();
@@ -438,7 +438,7 @@ impl Handlers {
     ///
     /// ```
     /// use scenery_ui::style::{Overflow, Styled};
-    /// use scenery_ui::{RwSignal, div};
+    /// use scenery_ui::{NodeBuilder, RwSignal, div};
     ///
     /// let near_end = RwSignal::new(false);
     /// let list = div().overflow_y(Overflow::Auto).on_scroll(
@@ -760,7 +760,7 @@ impl EventCx<'_> {
     /// [`Ui::skip_transitions`].
     ///
     /// ```
-    /// use scenery_ui::{RwSignal, div};
+    /// use scenery_ui::{NodeBuilder, ParentBuilder, RwSignal, div};
     ///
     /// let light = RwSignal::new(false);
     /// let switch = div().child("Theme").on_click(move |cx| {
@@ -776,7 +776,7 @@ impl EventCx<'_> {
     /// travelling: how a handler changes the tree, or another node.
     ///
     /// ```
-    /// use scenery_ui::{div, text};
+    /// use scenery_ui::{NodeBuilder, ParentBuilder, div, text};
     ///
     /// // A row that removes itself when clicked.
     /// let row = div().child(text("Dismiss")).on_click(|cx| {

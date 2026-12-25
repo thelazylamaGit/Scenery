@@ -10,7 +10,7 @@ use scenery_ui::style::{
     conic_gradient, linear_gradient, pct, px, radial_gradient, stop,
     var,
 };
-use scenery_ui::{Div, div, text};
+use scenery_ui::{Div, NodeBuilder, ParentBuilder, div, text};
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);

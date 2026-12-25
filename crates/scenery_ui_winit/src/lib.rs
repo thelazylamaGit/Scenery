@@ -6,7 +6,7 @@
 //! nodes and signals:
 //!
 //! ```no_run
-//! use scenery_ui::{IntoNode, RwSignal, div};
+//! use scenery_ui::{IntoNode, NodeBuilder, ParentBuilder, RwSignal, div};
 //! use scenery_ui_winit::Window;
 //!
 //! fn counter() -> impl IntoNode {
@@ -165,7 +165,7 @@ impl Window {
     /// family in `font-family` to use it:
     ///
     /// ```no_run
-    /// # use scenery_ui::div;
+    /// # use scenery_ui::{ParentBuilder, div};
     /// use scenery_ui::scenery_text::FIRA_SANS;
     /// use scenery_ui::style::Styled;
     /// use scenery_ui_winit::Window;

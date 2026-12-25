@@ -193,7 +193,9 @@ impl Ui {
     /// nodes. It runs once; after that only its closures do.
     ///
     /// ```
-    /// use scenery_ui::{IntoNode, RwSignal, Ui, div};
+    /// use scenery_ui::{
+    ///     IntoNode, NodeBuilder, ParentBuilder, RwSignal, Ui, div,
+    /// };
     ///
     /// fn counter() -> impl IntoNode {
     ///     let count = RwSignal::new(0);

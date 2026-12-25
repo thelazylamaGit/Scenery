@@ -340,7 +340,7 @@ mod tests {
     use super::*;
     use crate::harness::Harness;
     use crate::style::{CursorIcon, Styled, px};
-    use crate::{div, text, text_input};
+    use crate::{NodeBuilder, ParentBuilder, div, text, text_input};
 
     fn drag(h: &mut Harness, from: Point, to: Point) {
         h.move_to(from);

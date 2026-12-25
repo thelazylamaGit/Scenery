@@ -14,7 +14,9 @@ use scenery_ui::ui_events::pointer::{
     PointerInfo, PointerScrollEvent, PointerState, PointerType,
     PointerUpdate,
 };
-use scenery_ui::{Div, Input, NodeId, Ui, div, text};
+use scenery_ui::{
+    Div, Input, NodeBuilder, NodeId, ParentBuilder, Ui, div, text,
+};
 use scenery_ui_devtools::DevTools;
 
 mod css {

@@ -26,7 +26,7 @@ use super::{Effect, Memo, on_cleanup};
 /// # mod css {
 /// #     scenery_ui::css!(".selected { background: #272b34; }");
 /// # }
-/// use scenery_ui::{RwSignal, Selector, div, each};
+/// use scenery_ui::{NodeBuilder, ParentBuilder, RwSignal, Selector, div, each};
 ///
 /// let selected = RwSignal::new(0);
 /// let selector = Selector::new(move || selected.get());
@@ -163,7 +163,7 @@ impl<K> fmt::Debug for Selector<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{RwSignal, Ui, div, each};
+    use crate::{ParentBuilder, RwSignal, Ui, div, each};
 
     #[test]
     fn keys_are_forgotten_with_the_rows_that_asked() {

@@ -27,8 +27,9 @@ use scenery_ui::ui_events::pointer::{
     PointerUpdate,
 };
 use scenery_ui::{
-    Div, Flags, Input, NodeId, RwSignal, Selector, TextEvent, Ui,
-    WindowId, div, each, surface, text, text_input,
+    Div, Flags, Input, NodeBuilder, NodeId, ParentBuilder, RwSignal,
+    Selector, TextEvent, Ui, WindowId, div, each, surface, text,
+    text_input,
 };
 
 const ROWS: usize = 100;

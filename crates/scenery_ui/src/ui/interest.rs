@@ -2,7 +2,7 @@
 //! has it, as a tooltip does. The web's "interest invokers"
 //! (`interestfor`), as Open UI has them.
 //!
-//! A node with [`interest_for`](crate::Div::interest_for) is the source,
+//! A node with [`interest_for`](crate::NodeBuilder::interest_for) is the source,
 //! and the node it names the target. Input only notes that hover or focus
 //! changed; the next frame works out who gained or lost attention, as a
 //! delay counts from a frame's time.

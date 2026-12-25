@@ -17,7 +17,8 @@ use scenery_ui::style::{
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{Key, Modifiers, NamedKey};
 use scenery_ui::{
-    Div, NodeId, Role, RwSignal, ScrollPhase, div, each, show, text,
+    Div, NodeBuilder, NodeId, ParentBuilder, Role, RwSignal,
+    ScrollPhase, div, each, show, text,
 };
 
 const FRAME: Duration = Duration::from_millis(16);

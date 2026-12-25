@@ -8,7 +8,9 @@ use scenery_ui::style::{
     Keyword, Style, Styled, Tailwind, current_color, em, px, var,
 };
 use scenery_ui::ui_events::keyboard::{Key, NamedKey};
-use scenery_ui::{Div, Flags, NodeId, div, text};
+use scenery_ui::{
+    Div, Flags, NodeBuilder, NodeId, ParentBuilder, div, text,
+};
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);

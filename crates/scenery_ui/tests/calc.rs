@@ -9,7 +9,7 @@ use scenery_ui::style::{
     Calc, Dimension, Display, Easing, Property, Styled, Tailwind,
     Transition, clamp, em, max, min, ms, pct, px, var,
 };
-use scenery_ui::{Div, NodeId, div};
+use scenery_ui::{Div, NodeBuilder, NodeId, ParentBuilder, div};
 
 mod sheet {
     scenery_ui::css!(

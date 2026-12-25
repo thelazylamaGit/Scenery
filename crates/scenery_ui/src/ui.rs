@@ -1190,7 +1190,7 @@ mod tests {
 
     use super::*;
     use crate::style::{Dimension, Styled, px};
-    use crate::{custom, div, text};
+    use crate::{ParentBuilder, custom, div, text};
 
     fn new_ui() -> (Ui, NodeId) {
         let mut ui = Ui::new();

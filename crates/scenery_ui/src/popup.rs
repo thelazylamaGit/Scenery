@@ -17,7 +17,7 @@ pub enum Popover {
 }
 
 /// What a click on a node with a
-/// [`popover_target`](crate::Div::popover_target) does. HTML's
+/// [`popover_target`](crate::NodeBuilder::popover_target) does. HTML's
 /// `popovertargetaction` attribute.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PopoverTargetAction {
@@ -25,7 +25,7 @@ pub enum PopoverTargetAction {
     #[default]
     Toggle,
     /// Opens it. If it is open because of
-    /// [interest](crate::Div::interest_for), it now stays open.
+    /// [interest](crate::NodeBuilder::interest_for), it now stays open.
     Show,
     /// Closes it.
     Hide,

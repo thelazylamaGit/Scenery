@@ -100,7 +100,7 @@ impl Ui {
     /// Gives `id` keyboard focus in its window, shown
     /// ([`FOCUS_VISIBLE`](Flags::FOCUS_VISIBLE)) if the keyboard was used
     /// last. Returns whether it can have it: it must be live and
-    /// [focusable](crate::Div::focusable), and neither disabled nor
+    /// [focusable](crate::NodeBuilder::focusable), and neither disabled nor
     /// hidden.
     pub fn focus(&mut self, id: NodeId) -> bool {
         if !self.focus_allowed(id) {
@@ -218,7 +218,7 @@ impl Ui {
 
     /// Moves focus to the next focusable node in the tree's order, or the
     /// one before, round from the last to the first: within the nearest
-    /// [focus scope](crate::Div::focus_scope), an open dialog, or the
+    /// [focus scope](crate::NodeBuilder::focus_scope), an open dialog, or the
     /// whole window. With nothing focused it starts from what was last
     /// pressed or focused, as browsers do.
     fn move_focus(&mut self, window: usize, backwards: bool) {

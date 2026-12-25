@@ -1155,7 +1155,9 @@ pub(super) mod tests {
     use crate::style::{
         Display, Overflow, Position, Shadow, Styled, px,
     };
-    use crate::{Div, WindowId, div, text};
+    use crate::{
+        Div, NodeBuilder, ParentBuilder, WindowId, div, text,
+    };
 
     pub(in crate::ui) const SIZE: (u16, u16) = (120, 90);
 

@@ -64,7 +64,7 @@ impl Ui {
     ///
     /// ```
     /// use scenery_ui::style::{Overflow, Styled, px};
-    /// use scenery_ui::{IntoNode, div, each};
+    /// use scenery_ui::{IntoNode, NodeBuilder, ParentBuilder, div, each};
     ///
     /// fn lines() -> impl IntoNode {
     ///     let lines = div().height(px(400.0)).overflow_y(Overflow::Auto);

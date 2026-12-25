@@ -11,7 +11,7 @@ use scenery_ui::style::{
     Display, Overflow, Position, Style, Styled, Tailwind, auto, pct,
     px,
 };
-use scenery_ui::{Div, NodeId, Ui, div};
+use scenery_ui::{Div, NodeBuilder, NodeId, ParentBuilder, Ui, div};
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 

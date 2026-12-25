@@ -9,12 +9,13 @@ use crate::{
     Gradients, InterestDelay, IntoValue, Jump, Keyword, Overflow,
     Position, PositionAnchor, PositionArea, PositionTries,
     PositionTryOrder, PositionVisibility, Properties, Property,
-    RadialExtent, ScrollbarWidth, Shadow, Style, Styled, Tailwind,
-    Time, Transition, TransitionBehavior, UserSelect, Value,
-    Visibility, anchor, anchor_size, auto, clamp, conic_gradient,
-    current_color, deg, em, fit_content, flip_block, flip_inline,
-    flip_start, linear_gradient, max, max_content, min, min_content,
-    ms, pct, position_try, px, radial_gradient, stop, var,
+    RadialExtent, ScrollbarWidth, Shadow, Style, StyleBase, Styled,
+    Tailwind, Time, Transition, TransitionBehavior, UserSelect,
+    Value, Visibility, anchor, anchor_size, auto, clamp,
+    conic_gradient, current_color, deg, em, fit_content, flip_block,
+    flip_inline, flip_start, linear_gradient, max, max_content, min,
+    min_content, ms, pct, position_try, px, radial_gradient, stop,
+    var,
 };
 
 /// The declarations of `.a { css }`.

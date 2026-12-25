@@ -69,7 +69,7 @@ macro_rules! include_css {
 /// [`include_css!`](crate::include_css) does of a file's.
 ///
 /// ```
-/// use scenery_ui::{Ui, div};
+/// use scenery_ui::{NodeBuilder, ParentBuilder, Ui, div};
 ///
 /// mod css {
 ///     scenery_ui::css!(

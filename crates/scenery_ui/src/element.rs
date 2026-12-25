@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use accesskit::Role;
 use scenery_render::DisplayList;
-use scenery_ui_style::Declaration;
+use scenery_ui_style::{Declaration, StyleBase};
 #[cfg(feature = "reactive")]
 use scenery_ui_style::{Follow, Node};
 use ui_events::keyboard::KeyboardEvent;
@@ -49,9 +49,10 @@ pub struct Element {
     pub(crate) children: Vec<Child>,
 }
 
-/// What a description of any kind of node holds.
+/// What a description of any kind of node holds, which the methods of
+/// [`Styled`] and [`NodeBuilder`] change.
 #[derive(Debug, Default)]
-pub(crate) struct Base {
+pub struct Base {
     pub(crate) style: Style,
     pub(crate) classes: Vec<Class>,
     pub(crate) handlers: Handlers,
@@ -68,11 +69,30 @@ pub(crate) struct Base {
     pub(crate) refs: Vec<NodeRef>,
 }
 
-impl Base {
+impl StyleBase for Base {
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
+    }
+
     fn declare(&mut self, declaration: Declaration) {
         #[cfg(feature = "reactive")]
         self.bindings.retain_mut(|bound| bound.leave(&declaration));
         self.style.replace(declaration);
+    }
+}
+
+#[cfg(feature = "reactive")]
+impl Node for Base {
+    fn follow(&mut self, follow: Follow) {
+        self.bindings.retain_mut(|b| b.leave_to(&follow));
+        self.bindings.push(Bound::Style(follow));
+    }
+}
+
+impl Base {
+    /// Has `add` add to its handlers.
+    fn hear(&mut self, add: impl FnOnce(Handlers) -> Handlers) {
+        self.handlers = add(std::mem::take(&mut self.handlers));
     }
 
     fn merge(&mut self, style: Style) {
@@ -446,387 +466,442 @@ impl IntoNode for Element {
     }
 }
 
-/// Gives a builder what every kind of node has: its style, its
-/// handlers and its state.
-macro_rules! common {
-    ($builder:ty) => {
-        impl Styled for $builder {
-            fn style_mut(&mut self) -> &mut Style {
-                &mut self.base.style
-            }
+/// The style, handlers and state every node has, whatever kind it is.
+///
+/// Every builder has these. A component made on a builder has them too,
+/// with [`Styled`]'s, once it says which builder:
+///
+/// ```
+/// use scenery_ui::style::{Styled, px};
+/// use scenery_ui::{Base, Div, Element, IntoNode, NodeBuilder, div};
+///
+/// struct Badge(Div);
+///
+/// impl Styled for Badge {
+///     type Base = Base;
+///
+///     fn base_mut(&mut self) -> &mut Base {
+///         self.0.base_mut()
+///     }
+/// }
+///
+/// impl IntoNode for Badge {
+///     fn into_element(self) -> Element {
+///         self.0.into_element()
+///     }
+/// }
+///
+/// let badge = Badge(div()).aria_label("3 new").border_radius(px(4.0));
+/// # let _ = badge;
+/// ```
+pub trait NodeBuilder: Styled<Base = Base> {
+    /// This node with all `style` sets, over what it had. For
+    /// single properties, use [`Styled`]'s methods on the
+    /// builder itself.
+    fn style(mut self, style: Style) -> Self {
+        self.base_mut().merge(style);
+        self
+    }
 
-            fn declare(&mut self, declaration: Declaration) {
-                self.base.declare(declaration);
-            }
+    /// This node with a stylesheet's class, after those it has;
+    /// or with several, or one or none: see
+    /// [`include_css!`](crate::include_css).
+    ///
+    /// ```
+    /// use scenery_ui::NodeBuilder;
+    /// mod css {
+    ///     scenery_ui::css!(
+    ///         ".row { height: 28px; }
+    ///          .selected { background: #272b34; }"
+    ///     );
+    /// }
+    ///
+    /// # let selected = true;
+    /// let row = scenery_ui::div()
+    ///     .class(css::row)
+    ///     .class(selected.then_some(css::selected));
+    /// # let _ = row;
+    /// let both = scenery_ui::div()
+    ///     .class([css::row, css::selected]);
+    /// ```
+    fn class(
+        mut self,
+        classes: impl IntoIterator<Item = Class>,
+    ) -> Self {
+        for class in classes {
+            self.base_mut().add_class(class);
         }
+        self
+    }
 
-        #[cfg(feature = "reactive")]
-        impl Node for $builder {
-            fn follow(&mut self, follow: Follow) {
-                self.base.bindings.retain_mut(|b| b.leave_to(&follow));
-                self.base.bindings.push(Bound::Style(follow));
-            }
-        }
+    /// This node with a stylesheet's class while `condition`
+    /// holds: a `bool`, or a closure, called again when a signal
+    /// it read changes. The look then stays in the stylesheet,
+    /// where its transitions will be too.
+    fn class_if(
+        mut self,
+        condition: impl Into<Condition>,
+        class: Class,
+    ) -> Self {
+        self.base_mut().add_class_if(condition.into(), class);
+        self
+    }
 
-        impl $builder {
-            /// This node with all `style` sets, over what it had. For
-            /// single properties, use [`Styled`]'s methods on the
-            /// builder itself.
-            pub fn style(mut self, style: Style) -> Self {
-                self.base.merge(style);
-                self
-            }
+    /// This node, able to have keyboard focus or not (as by
+    /// default): reached with Tab, in the tree's order, and by
+    /// pressing it.
+    fn focusable(mut self, focusable: bool) -> Self {
+        self.base_mut().set_flag(Flags::FOCUSABLE, focusable);
+        self
+    }
 
-            /// This node with a stylesheet's class, after those it has;
-            /// or with several, or one or none: see
-            /// [`include_css!`](crate::include_css).
-            ///
-            /// ```
-            /// mod css {
-            ///     scenery_ui::css!(
-            ///         ".row { height: 28px; }
-            ///          .selected { background: #272b34; }"
-            ///     );
-            /// }
-            ///
-            /// # let selected = true;
-            /// let row = scenery_ui::div()
-            ///     .class(css::row)
-            ///     .class(selected.then_some(css::selected));
-            /// # let _ = row;
-            /// let both = scenery_ui::div()
-            ///     .class([css::row, css::selected]);
-            /// ```
-            pub fn class(
-                mut self,
-                classes: impl IntoIterator<Item = Class>,
-            ) -> Self {
-                for class in classes {
-                    self.base.add_class(class);
-                }
-                self
-            }
+    /// This node, given focus when the popover or dialog it is
+    /// in, or is, opens, or not (as by default): HTML's
+    /// `autofocus`. Without one, a dialog gives focus to the
+    /// first node in it that can have it, and a popover leaves
+    /// it where it is.
+    fn autofocus(mut self, autofocus: bool) -> Self {
+        self.base_mut().set_flag(Flags::AUTOFOCUS, autofocus);
+        self
+    }
 
-            /// This node with a stylesheet's class while `condition`
-            /// holds: a `bool`, or a closure, called again when a signal
-            /// it read changes. The look then stays in the stylesheet,
-            /// where its transitions will be too.
-            pub fn class_if(
-                mut self,
-                condition: impl Into<Condition>,
-                class: Class,
-            ) -> Self {
-                self.base.add_class_if(condition.into(), class);
-                self
-            }
+    /// This node, keeping Tab among the nodes in it once one has
+    /// focus, or not (as by default). A [`dialog`] does without
+    /// it.
+    fn focus_scope(mut self, scope: bool) -> Self {
+        self.base_mut().set_flag(Flags::FOCUS_SCOPE, scope);
+        self
+    }
 
-            /// This node, able to have keyboard focus or not (as by
-            /// default): reached with Tab, in the tree's order, and by
-            /// pressing it.
-            pub fn focusable(self, focusable: bool) -> Self {
-                self.flag(Flags::FOCUSABLE, focusable)
-            }
+    /// This node, with everything in it, ignoring input or not
+    /// (as by default): see
+    /// [`Ui::set_disabled`](crate::Ui::set_disabled). Takes a
+    /// `bool`, or a closure, called again when a signal it read
+    /// changes.
+    fn set_disabled(
+        mut self,
+        disabled: impl Into<Condition>,
+    ) -> Self {
+        self.base_mut().set_disabled(disabled.into());
+        self
+    }
 
-            /// This node, given focus when the popover or dialog it is
-            /// in, or is, opens, or not (as by default): HTML's
-            /// `autofocus`. Without one, a dialog gives focus to the
-            /// first node in it that can have it, and a popover leaves
-            /// it where it is.
-            pub fn autofocus(self, autofocus: bool) -> Self {
-                self.flag(Flags::AUTOFOCUS, autofocus)
-            }
+    /// This node, told to assistive technology to be a `role`:
+    /// a [`Role::CheckBox`], say. One that doesn't say has one
+    /// by what it is: see [`Access`].
+    fn role(mut self, role: Role) -> Self {
+        self.base_mut().access.role = Some(role);
+        self
+    }
 
-            /// This node, keeping Tab among the nodes in it once one has
-            /// focus, or not (as by default). A [`dialog`] does without
-            /// it.
-            pub fn focus_scope(self, scope: bool) -> Self {
-                self.flag(Flags::FOCUS_SCOPE, scope)
-            }
+    /// This node, called `label` by assistive technology rather
+    /// than by the text in it: for a button that is only an
+    /// icon, say. Takes a string, or a closure that returns
+    /// one, called again when a signal it read changes.
+    fn aria_label(mut self, label: impl Into<Content>) -> Self {
+        self.base_mut().set_label(label.into());
+        self
+    }
 
-            /// This node, with everything in it, ignoring input or not
-            /// (as by default): see
-            /// [`Ui::set_disabled`](crate::Ui::set_disabled). Takes a
-            /// `bool`, or a closure, called again when a signal it read
-            /// changes.
-            pub fn set_disabled(
-                mut self,
-                disabled: impl Into<Condition>,
-            ) -> Self {
-                self.base.set_disabled(disabled.into());
-                self
-            }
+    /// This node, told to assistive technology to be ticked or
+    /// on, or not: for a checkbox, a switch or a button that
+    /// stays pressed. It looks the same; give it a class for
+    /// that. Takes a `bool`, or a closure, called again when a
+    /// signal it read changes.
+    fn aria_checked(mut self, toggled: impl Into<Condition>) -> Self {
+        self.base_mut().set_toggled(toggled.into());
+        self
+    }
 
-            /// This node, told to assistive technology to be a `role`:
-            /// a [`Role::CheckBox`], say. One that doesn't say has one
-            /// by what it is: see [`Access`].
-            pub fn role(mut self, role: Role) -> Self {
-                self.base.access.role = Some(role);
-                self
-            }
+    /// This node, told to assistive technology to be the chosen
+    /// one of several, or not: for a tab or an option. Takes
+    /// what [`aria_checked`](Self::aria_checked) does.
+    fn aria_selected(
+        mut self,
+        selected: impl Into<Condition>,
+    ) -> Self {
+        self.base_mut().set_selected(selected.into());
+        self
+    }
 
-            /// This node, called `label` by assistive technology rather
-            /// than by the text in it: for a button that is only an
-            /// icon, say. Takes a string, or a closure that returns
-            /// one, called again when a signal it read changes.
-            pub fn aria_label(mut self, label: impl Into<Content>) -> Self {
-                self.base.set_label(label.into());
-                self
-            }
+    /// This node, opening the popover or dialog `popover` when it
+    /// is clicked, or closing it if it is open: HTML's
+    /// `popovertarget`. No handler is needed, and one can
+    /// [prevent](EventCx::prevent_default) it. Assistive
+    /// technology is told that it does, and whether it is open.
+    ///
+    /// ```
+    /// use scenery_ui::{
+    ///     IntoNode, NodeBuilder, NodeRef, ParentBuilder, Popover, div,
+    /// };
+    ///
+    /// fn file_menu() -> impl IntoNode {
+    ///     let menu = NodeRef::new();
+    ///     div()
+    ///         .child(
+    ///             div()
+    ///                 .focusable(true)
+    ///                 .popover_target(menu)
+    ///                 .child("File"),
+    ///         )
+    ///         .child(
+    ///             div()
+    ///                 .popover(Popover::Auto)
+    ///                 .node_ref(menu)
+    ///                 .child("Open…"),
+    ///         )
+    /// }
+    /// ```
+    #[cfg(feature = "reactive")]
+    fn popover_target(mut self, popover: NodeRef) -> Self {
+        self.base_mut().relate(Relation::Opens, popover);
+        self
+    }
 
-            /// This node, told to assistive technology to be ticked or
-            /// on, or not: for a checkbox, a switch or a button that
-            /// stays pressed. It looks the same; give it a class for
-            /// that. Takes a `bool`, or a closure, called again when a
-            /// signal it read changes.
-            pub fn aria_checked(
-                mut self,
-                toggled: impl Into<Condition>,
-            ) -> Self {
-                self.base.set_toggled(toggled.into());
-                self
-            }
+    /// This node, having a click do `action` to its
+    /// [`popover_target`](Self::popover_target) rather than open
+    /// and close it: HTML's `popovertargetaction`.
+    #[cfg(feature = "reactive")]
+    fn popover_target_action(
+        mut self,
+        action: PopoverTargetAction,
+    ) -> Self {
+        let base = self.base_mut();
+        base.access = std::mem::take(&mut base.access)
+            .relate(|related| related.action = action);
+        self
+    }
 
-            /// This node, told to assistive technology to be the chosen
-            /// one of several, or not: for a tab or an option. Takes
-            /// what [`aria_checked`](Self::aria_checked) does.
-            pub fn aria_selected(
-                mut self,
-                selected: impl Into<Condition>,
-            ) -> Self {
-                self.base.set_selected(selected.into());
-                self
-            }
+    /// This node, opening the popover `target` while the pointer
+    /// rests on it or the keyboard has it, or a touch is held on
+    /// it: the web's `interestfor`. For tooltips, and menus that
+    /// open as they are pointed at.
+    ///
+    /// It opens after the style's
+    /// [`interest_delay_start`](crate::style::Styled::interest_delay_start),
+    /// and closes once neither this nor the popover, nor what is
+    /// opened from it, has had the pointer or the keyboard for
+    /// [`interest_delay_end`](crate::style::Styled::interest_delay_end).
+    /// Escape closes it at once. One that was opened another way
+    /// is left as it is.
+    ///
+    /// `target` may be any node: it is told with
+    /// [`on_interest`](Self::on_interest), and matches
+    /// `:interest-target` as this one does `:interest-source`. A
+    /// disabled node shows it too, so that a tooltip can say why
+    /// it is.
+    ///
+    /// Assistive technology is told what is in it, as this node's
+    /// description if it is only words.
+    ///
+    /// ```
+    /// use scenery_ui::{
+    ///     IntoNode, NodeBuilder, NodeRef, ParentBuilder, Popover, div,
+    /// };
+    ///
+    /// fn save_button() -> impl IntoNode {
+    ///     let tip = NodeRef::new();
+    ///     div()
+    ///         .child(
+    ///             div()
+    ///                 .focusable(true)
+    ///                 .interest_for(tip)
+    ///                 .child("Save"),
+    ///         )
+    ///         .child(
+    ///             div()
+    ///                 .popover(Popover::Hint)
+    ///                 .node_ref(tip)
+    ///                 .child("Saves the project (Ctrl+S)"),
+    ///         )
+    /// }
+    /// ```
+    #[cfg(feature = "reactive")]
+    fn interest_for(mut self, target: NodeRef) -> Self {
+        self.base_mut().relate(Relation::Interest, target);
+        self
+    }
 
-            /// This node, opening the popover or dialog `popover` when it
-            /// is clicked, or closing it if it is open: HTML's
-            /// `popovertarget`. No handler is needed, and one can
-            /// [prevent](EventCx::prevent_default) it. Assistive
-            /// technology is told that it does, and whether it is open.
-            ///
-            /// ```
-            /// use scenery_ui::{IntoNode, NodeRef, Popover, div};
-            ///
-            /// fn file_menu() -> impl IntoNode {
-            ///     let menu = NodeRef::new();
-            ///     div()
-            ///         .child(
-            ///             div()
-            ///                 .focusable(true)
-            ///                 .popover_target(menu)
-            ///                 .child("File"),
-            ///         )
-            ///         .child(
-            ///             div()
-            ///                 .popover(Popover::Auto)
-            ///                 .node_ref(menu)
-            ///                 .child("Open…"),
-            ///         )
-            /// }
-            /// ```
-            #[cfg(feature = "reactive")]
-            pub fn popover_target(mut self, popover: NodeRef) -> Self {
-                self.base.relate(Relation::Opens, popover);
-                self
-            }
+    /// This node, called what `title` says by assistive
+    /// technology, as a dialog is by its heading: ARIA's
+    /// `aria-labelledby`.
+    #[cfg(feature = "reactive")]
+    fn aria_labelled_by(mut self, title: NodeRef) -> Self {
+        self.base_mut().relate(Relation::LabelledBy, title);
+        self
+    }
 
-            /// This node, having a click do `action` to its
-            /// [`popover_target`](Self::popover_target) rather than open
-            /// and close it: HTML's `popovertargetaction`.
-            #[cfg(feature = "reactive")]
-            pub fn popover_target_action(
-                mut self,
-                action: PopoverTargetAction,
-            ) -> Self {
-                let access = std::mem::take(&mut self.base.access);
-                self.base.access =
-                    access.relate(|related| related.action = action);
-                self
-            }
+    /// This node, told to assistive technology to change what is
+    /// in `node`, as a tab does its panel: ARIA's
+    /// `aria-controls`.
+    #[cfg(feature = "reactive")]
+    fn aria_controls(mut self, node: NodeRef) -> Self {
+        self.base_mut().relate(Relation::Controls, node);
+        self
+    }
 
-            /// This node, opening the popover `target` while the pointer
-            /// rests on it or the keyboard has it, or a touch is held on
-            /// it: the web's `interestfor`. For tooltips, and menus that
-            /// open as they are pointed at.
-            ///
-            /// It opens after the style's
-            /// [`interest_delay_start`](crate::style::Styled::interest_delay_start),
-            /// and closes once neither this nor the popover, nor what is
-            /// opened from it, has had the pointer or the keyboard for
-            /// [`interest_delay_end`](crate::style::Styled::interest_delay_end).
-            /// Escape closes it at once. One that was opened another way
-            /// is left as it is.
-            ///
-            /// `target` may be any node: it is told with
-            /// [`on_interest`](Self::on_interest), and matches
-            /// `:interest-target` as this one does `:interest-source`. A
-            /// disabled node shows it too, so that a tooltip can say why
-            /// it is.
-            ///
-            /// Assistive technology is told what is in it, as this node's
-            /// description if it is only words.
-            ///
-            /// ```
-            /// use scenery_ui::{IntoNode, NodeRef, Popover, div};
-            ///
-            /// fn save_button() -> impl IntoNode {
-            ///     let tip = NodeRef::new();
-            ///     div()
-            ///         .child(
-            ///             div()
-            ///                 .focusable(true)
-            ///                 .interest_for(tip)
-            ///                 .child("Save"),
-            ///         )
-            ///         .child(
-            ///             div()
-            ///                 .popover(Popover::Hint)
-            ///                 .node_ref(tip)
-            ///                 .child("Saves the project (Ctrl+S)"),
-            ///         )
-            /// }
-            /// ```
-            #[cfg(feature = "reactive")]
-            pub fn interest_for(mut self, target: NodeRef) -> Self {
-                self.base.relate(Relation::Interest, target);
-                self
-            }
+    /// This node, named by `node_ref` for as long as it is there,
+    /// besides any others that name it.
+    #[cfg(feature = "reactive")]
+    fn node_ref(mut self, node_ref: NodeRef) -> Self {
+        self.base_mut().refs.push(node_ref);
+        self
+    }
 
-            /// This node, called what `title` says by assistive
-            /// technology, as a dialog is by its heading: ARIA's
-            /// `aria-labelledby`.
-            #[cfg(feature = "reactive")]
-            pub fn aria_labelled_by(mut self, title: NodeRef) -> Self {
-                self.base.relate(Relation::LabelledBy, title);
-                self
-            }
+    /// Calls `f` when this node is clicked: see
+    /// [`Handlers::on_click`].
+    fn on_click(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_click(f));
+        self
+    }
 
-            /// This node, told to assistive technology to change what is
-            /// in `node`, as a tab does its panel: ARIA's
-            /// `aria-controls`.
-            #[cfg(feature = "reactive")]
-            pub fn aria_controls(mut self, node: NodeRef) -> Self {
-                self.base.relate(Relation::Controls, node);
-                self
-            }
+    /// Calls `f` with pointer events at this node or below
+    /// it: see
+    /// [`Handlers::on_pointer`].
+    fn on_pointer(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &PointerEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_pointer(f));
+        self
+    }
 
-            /// This node, named by `node_ref` for as long as it is there,
-            /// besides any others that name it.
-            #[cfg(feature = "reactive")]
-            pub fn node_ref(mut self, node_ref: NodeRef) -> Self {
-                self.base.refs.push(node_ref);
-                self
-            }
+    /// Calls `f` with pointer events before the nodes below
+    /// see them: see
+    /// [`Handlers::on_pointer_capture`].
+    fn on_pointer_capture(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &PointerEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_pointer_capture(f));
+        self
+    }
 
-            fn flag(mut self, flag: Flags, on: bool) -> Self {
-                self.base.set_flag(flag, on);
-                self
-            }
+    /// Calls `f` with keys while this node, or one below
+    /// it, has focus: see
+    /// [`Handlers::on_key`].
+    fn on_key(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &KeyboardEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_key(f));
+        self
+    }
 
-            fn handlers(
-                mut self,
-                add: impl FnOnce(Handlers) -> Handlers,
-            ) -> Self {
-                self.base.handlers =
-                    add(std::mem::take(&mut self.base.handlers));
-                self
-            }
+    /// Calls `f` with keys before the nodes below see them: see
+    /// [`Handlers::on_key_capture`].
+    fn on_key_capture(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &KeyboardEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_key_capture(f));
+        self
+    }
 
-            /// Calls `f` when this node is clicked: see
-            /// [`Handlers::on_click`].
-            pub fn on_click(
-                self,
-                f: impl FnMut(&mut EventCx<'_>) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_click(f))
-            }
+    /// Calls `f` with text entered at this node or below it: see
+    /// [`Handlers::on_text`].
+    fn on_text(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &TextEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_text(f));
+        self
+    }
 
-            /// Calls `f` with pointer events at this node or below
-            /// it: see
-            /// [`Handlers::on_pointer`].
-            pub fn on_pointer(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &PointerEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_pointer(f))
-            }
+    /// Calls `f` with what is dragged over this node or
+    /// below it: see
+    /// [`Handlers::on_drag`].
+    fn on_drag(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &DragEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_drag(f));
+        self
+    }
 
-            /// Calls `f` with pointer events before the nodes below
-            /// see them: see
-            /// [`Handlers::on_pointer_capture`].
-            pub fn on_pointer_capture(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &PointerEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_pointer_capture(f))
-            }
+    /// Calls `f` when this node gains or loses focus: see
+    /// [`Handlers::on_focus`].
+    fn on_focus(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &FocusEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_focus(f));
+        self
+    }
 
-            /// Calls `f` with keys while this node, or one below
-            /// it, has focus: see
-            /// [`Handlers::on_key`].
-            pub fn on_key(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &KeyboardEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_key(f))
-            }
+    /// Calls `f` when another node shows interest in this one, or
+    /// no longer does: see [`Handlers::on_interest`].
+    fn on_interest(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &InterestEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_interest(f));
+        self
+    }
 
-            /// Calls `f` with keys before the nodes below see them: see
-            /// [`Handlers::on_key_capture`].
-            pub fn on_key_capture(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &KeyboardEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_key_capture(f))
-            }
-
-            /// Calls `f` with text entered at this node or below it: see
-            /// [`Handlers::on_text`].
-            pub fn on_text(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &TextEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_text(f))
-            }
-
-            /// Calls `f` with what is dragged over this node or
-            /// below it: see
-            /// [`Handlers::on_drag`].
-            pub fn on_drag(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &DragEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_drag(f))
-            }
-
-            /// Calls `f` when this node gains or loses focus: see
-            /// [`Handlers::on_focus`].
-            pub fn on_focus(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &FocusEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_focus(f))
-            }
-
-            /// Calls `f` when another node shows interest in this one, or
-            /// no longer does: see [`Handlers::on_interest`].
-            pub fn on_interest(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &InterestEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_interest(f))
-            }
-
-            /// Calls `f` when what is in this node was scrolled: see
-            /// [`Handlers::on_scroll`].
-            pub fn on_scroll(
-                self,
-                f: impl FnMut(&mut EventCx<'_>, &ScrollEvent) + 'static,
-            ) -> Self {
-                self.handlers(|h| h.on_scroll(f))
-            }
-        }
-    };
+    /// Calls `f` when what is in this node was scrolled: see
+    /// [`Handlers::on_scroll`].
+    fn on_scroll(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, &ScrollEvent) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_scroll(f));
+        self
+    }
 }
+
+impl<T: Styled<Base = Base>> NodeBuilder for T {}
+
+/// A builder of a node that others go in.
+pub trait ParentBuilder: Sized {
+    /// What is in it so far.
+    fn children_mut(&mut self) -> &mut Vec<Child>;
+
+    /// This node with `child` after its other children.
+    fn child(mut self, child: impl IntoChild) -> Self {
+        self.children_mut().push(child.into_child());
+        self
+    }
+
+    /// This node with `children` after its other children.
+    fn children<I>(mut self, children: I) -> Self
+    where
+        I: IntoIterator,
+        I::Item: IntoChild,
+    {
+        let children =
+            children.into_iter().map(IntoChild::into_child);
+        self.children_mut().extend(children);
+        self
+    }
+}
+
+/// Has builders be made on their `base`.
+macro_rules! made_on_base {
+    ($($(#[$cfg:meta])? $builder:ty),+ $(,)?) => {$(
+        $(#[$cfg])?
+        impl Styled for $builder {
+            type Base = Base;
+
+            fn base_mut(&mut self) -> &mut Base {
+                &mut self.base
+            }
+        }
+    )+};
+}
+
+made_on_base!(
+    Div,
+    Dialog,
+    Text,
+    Custom,
+    Surface,
+    #[cfg(feature = "text-input")]
+    TextInput,
+);
 
 /// A box that holds other nodes, as HTML's `div`; made with [`div`].
 #[derive(Debug, Default)]
@@ -835,8 +910,6 @@ pub struct Div {
     base: Base,
     children: Vec<Child>,
 }
-
-common!(Div);
 
 impl Div {
     /// This div, there only while it is open, and then over everything
@@ -848,7 +921,7 @@ impl Div {
     /// `position: fixed` in the middle of the window, unless its style
     /// says otherwise. `:popover-open` and `::backdrop` style it.
     ///
-    /// [`popover_target`](Self::popover_target) has a button open it, or
+    /// [`popover_target`](NodeBuilder::popover_target) has a button open it, or
     /// [`open`](Self::open) a signal, or
     /// [`Ui::show_popover`](crate::Ui::show_popover) anything.
     pub fn popover(mut self, popover: Popover) -> Self {
@@ -874,27 +947,17 @@ impl Div {
     /// Calls `f` when this popover has opened or closed, by whatever
     /// did it, with whether it is open now.
     pub fn on_toggle(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
-        self.handlers(|h| h.on_toggle(f))
-    }
-
-    /// This div with `child` after its other children.
-    pub fn child(mut self, child: impl IntoChild) -> Self {
-        self.children.push(child.into_child());
+        self.base.hear(|h| h.on_toggle(f));
         self
     }
+}
 
-    /// This div with `children` after its other children.
-    pub fn children<I>(mut self, children: I) -> Self
-    where
-        I: IntoIterator,
-        I::Item: IntoChild,
-    {
-        self.children
-            .extend(children.into_iter().map(IntoChild::into_child));
-        self
+impl ParentBuilder for Div {
+    fn children_mut(&mut self) -> &mut Vec<Child> {
+        &mut self.children
     }
 }
 
@@ -917,26 +980,7 @@ pub struct Dialog {
     children: Vec<Child>,
 }
 
-common!(Dialog);
-
 impl Dialog {
-    /// This dialog with `child` after its other children.
-    pub fn child(mut self, child: impl IntoChild) -> Self {
-        self.children.push(child.into_child());
-        self
-    }
-
-    /// This dialog with `children` after its other children.
-    pub fn children<I>(mut self, children: I) -> Self
-    where
-        I: IntoIterator,
-        I::Item: IntoChild,
-    {
-        self.children
-            .extend(children.into_iter().map(IntoChild::into_child));
-        self
-    }
-
     /// This dialog, open or not: a `bool` to start with, a closure that
     /// returns one, called again when a signal it read changes, or a
     /// binding, which is also set when a person closes it:
@@ -952,20 +996,22 @@ impl Dialog {
     /// Calls `f` when this dialog has opened or closed, by whatever did
     /// it, with whether it is open now.
     pub fn on_toggle(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
-        self.handlers(|h| h.on_toggle(f))
+        self.base.hear(|h| h.on_toggle(f));
+        self
     }
 
     /// Calls `f` when a person asks for this dialog to close, with Escape
     /// or a press outside it. It stays open if `f`
     /// [prevents](EventCx::prevent_default) that.
     pub fn on_cancel(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>) + 'static,
     ) -> Self {
-        self.handlers(|h| h.on_cancel(f))
+        self.base.hear(|h| h.on_cancel(f));
+        self
     }
 
     /// This dialog, closed by a person with `closed_by`:
@@ -973,6 +1019,12 @@ impl Dialog {
     pub fn closed_by(mut self, closed_by: ClosedBy) -> Self {
         self.base.set_popup(Kind::Dialog(closed_by));
         self
+    }
+}
+
+impl ParentBuilder for Dialog {
+    fn children_mut(&mut self) -> &mut Vec<Child> {
+        &mut self.children
     }
 }
 
@@ -993,8 +1045,6 @@ pub struct Text {
     content: Content,
     base: Base,
 }
-
-common!(Text);
 
 impl IntoNode for Text {
     fn into_element(self) -> Element {
@@ -1018,8 +1068,6 @@ pub struct Custom {
     widget: Box<dyn Widget>,
     base: Base,
 }
-
-common!(Custom);
 
 impl fmt::Debug for Custom {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1046,8 +1094,6 @@ pub struct Surface {
     base: Base,
 }
 
-common!(Surface);
-
 impl IntoNode for Surface {
     fn into_element(self) -> Element {
         Element {
@@ -1070,9 +1116,6 @@ pub struct TextInput {
 }
 
 #[cfg(feature = "text-input")]
-common!(TextInput);
-
-#[cfg(feature = "text-input")]
 impl TextInput {
     /// This field, holding `value`: a string to start with, a closure
     /// that returns one, called again when a signal it read changes, or a
@@ -1088,7 +1131,7 @@ impl TextInput {
 
     /// This field, showing `placeholder` faintly while it is empty. It
     /// also names the field to assistive technology if it has no
-    /// [`aria_label`](Self::aria_label).
+    /// [`aria_label`](NodeBuilder::aria_label).
     pub fn placeholder(
         mut self,
         placeholder: impl Into<Arc<str>>,
@@ -1109,20 +1152,22 @@ impl TextInput {
     /// deleting, pasting or undoing. What a program sets isn't told. A
     /// binding of its [`value`](Self::value) has been set by then.
     pub fn on_change(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>, &str) + 'static,
     ) -> Self {
-        self.handlers(|h| h.on_change(f))
+        self.base.hear(|h| h.on_change(f));
+        self
     }
 
     /// Calls `f` with the text when Enter is pressed. Not in a
     /// [`multiline`](Self::multiline) field, where that types a line
     /// break.
     pub fn on_submit(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>, &str) + 'static,
     ) -> Self {
-        self.handlers(|h| h.on_submit(f))
+        self.base.hear(|h| h.on_submit(f));
+        self
     }
 }
 
@@ -1198,7 +1243,10 @@ pub fn div() -> Div {
 /// [`Popover::Manual`].
 ///
 /// ```
-/// use scenery_ui::{IntoNode, NodeRef, RwSignal, bind, dialog, div};
+/// use scenery_ui::{
+///     IntoNode, NodeBuilder, NodeRef, ParentBuilder, RwSignal, bind,
+///     dialog, div,
+/// };
 ///
 /// fn confirm(asking: RwSignal<bool>) -> impl IntoNode {
 ///     let title = NodeRef::new();
@@ -1240,7 +1288,7 @@ pub fn text(content: impl Into<Content>) -> Text {
 /// the clipboard, and takes what input methods compose. What it uses goes
 /// no further, so an application's shortcuts don't act while someone
 /// types; for a key of its own, a field's
-/// [`on_key`](TextInput::on_key) can
+/// [`on_key`](NodeBuilder::on_key) can
 /// [`prevent_default`](EventCx::prevent_default).
 ///
 /// Read its text with [`Ui::value`](crate::Ui::value), and change it with

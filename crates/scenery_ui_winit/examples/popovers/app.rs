@@ -3,9 +3,9 @@
 
 use scenery_ui::style::Class;
 use scenery_ui::{
-    ClosedBy, Content, Dialog, Div, EventCx, IntoNode, NodeRef,
-    Popover, PopoverTargetAction, Role, RwSignal, bind, dialog, div,
-    text,
+    ClosedBy, Content, Dialog, Div, EventCx, IntoNode, NodeBuilder,
+    NodeRef, ParentBuilder, Popover, PopoverTargetAction, Role,
+    RwSignal, bind, dialog, div, text,
 };
 
 mod css {

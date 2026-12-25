@@ -111,7 +111,7 @@ pub struct Show {
 /// It makes no box: its nodes are children of the one it is in.
 ///
 /// ```
-/// use scenery_ui::{RwSignal, div, show};
+/// use scenery_ui::{ParentBuilder, RwSignal, div, show};
 ///
 /// let user = RwSignal::new(None::<String>);
 /// let header = div().child("Scenery").child(
@@ -218,7 +218,7 @@ pub struct Each<I, F, R> {
 /// It makes no box: the rows are children of the one it is in.
 ///
 /// ```
-/// use scenery_ui::{ArcRwSignal, RwSignal, div, each};
+/// use scenery_ui::{ArcRwSignal, ParentBuilder, RwSignal, div, each};
 ///
 /// #[derive(Clone)]
 /// struct Track {
@@ -266,7 +266,7 @@ impl<I, F, R> Each<I, F, R> {
     ///
     /// ```
     /// use scenery_ui::style::{Overflow, Styled, px};
-    /// use scenery_ui::{RwSignal, div, each};
+    /// use scenery_ui::{ParentBuilder, RwSignal, div, each};
     ///
     /// let lines = RwSignal::new((0..100_000).collect::<Vec<u32>>());
     /// let log = div().height(px(400.0)).overflow_y(Overflow::Auto).child(

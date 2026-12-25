@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use scenery_ui_style::{IntoProp, Node, One};
+use scenery_ui_style::{IntoProp, Node, One, Styled};
 
 use super::RwSignal;
 use crate::node::NodeId;
@@ -18,7 +18,9 @@ use crate::style::PositionAnchor;
 /// closures and belongs to its component as an [`RwSignal`] does.
 ///
 /// ```
-/// use scenery_ui::{IntoNode, NodeRef, div, text_input};
+/// use scenery_ui::{
+///     IntoNode, NodeBuilder, NodeRef, ParentBuilder, div, text_input,
+/// };
 ///
 /// fn search() -> impl IntoNode {
 ///     let field = NodeRef::new();
@@ -113,7 +115,10 @@ impl From<NodeRef> for PositionAnchor {
 #[derive(Debug)]
 pub struct Named(());
 
-impl<S: Node> IntoProp<S, One<PositionAnchor>, Named> for NodeRef {
+impl<S> IntoProp<S, One<PositionAnchor>, Named> for NodeRef
+where
+    S: Styled<Base: Node>,
+{
     fn set(self, on: &mut S, kind: One<PositionAnchor>) {
         IntoProp::set(move || PositionAnchor::from(self), on, kind);
     }

@@ -10,7 +10,8 @@ use scenery_ui::style::{
 };
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{
-    Div, EventCx, Flags, IntoNode, Role, RwSignal, div, text,
+    Div, EventCx, Flags, IntoNode, NodeBuilder, ParentBuilder, Role,
+    RwSignal, div, text,
 };
 
 mod css {

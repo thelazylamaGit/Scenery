@@ -15,8 +15,8 @@ use scenery_ui::ui_events::pointer::{
     PointerState, PointerType, PointerUpdate,
 };
 use scenery_ui::{
-    Div, Flags, InterestEvent, NodeId, NodeRef, Popover,
-    PopoverTargetAction, div,
+    Div, Flags, InterestEvent, NodeBuilder, NodeId, NodeRef,
+    ParentBuilder, Popover, PopoverTargetAction, div,
 };
 
 mod css {

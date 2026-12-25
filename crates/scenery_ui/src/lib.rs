@@ -10,7 +10,7 @@
 //! ```
 //! use std::time::Duration;
 //!
-//! use scenery_ui::{Ui, div, text};
+//! use scenery_ui::{ParentBuilder, Ui, div, text};
 //!
 //! let mut ui = Ui::new();
 //! let window = ui.add_window();
@@ -33,7 +33,7 @@
 //!
 //! [`Ui::input`] takes a window's pointer, keyboard and text events and
 //! sends them to the nodes' handlers, which the builders add
-//! ([`Div::on_click`] and the like) and a [`Widget`] has as methods.
+//! ([`NodeBuilder::on_click`] and the like) and a [`Widget`] has as methods.
 //! The tree stays as it is while an event travels: handlers
 //! [defer](EventCx::defer) changes to it until after.
 //!
@@ -50,8 +50,8 @@
 //! that can be seen.
 //!
 //! Assistive technology, such as a screen reader, is told of nodes by what
-//! they are and do, and what the builders say of them ([`Div::role`],
-//! [`Div::aria_label`] and the like). A host passes that on from
+//! they are and do, and what the builders say of them ([`NodeBuilder::role`],
+//! [`NodeBuilder::aria_label`] and the like). A host passes that on from
 //! [`Ui::take_access_update`].
 //!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)
@@ -152,9 +152,9 @@ pub use bindable::{Bindable, IntoBindable};
 #[cfg(feature = "reactive")]
 pub use bindable::{Binding, bind, bind_with};
 pub use element::{
-    Child, Condition, Content, Custom, Dialog, Div, Element,
-    IntoChild, IntoNode, Surface, Text, canvas, custom, dialog, div,
-    surface, text,
+    Base, Child, Condition, Content, Custom, Dialog, Div, Element,
+    IntoChild, IntoNode, NodeBuilder, ParentBuilder, Surface, Text,
+    canvas, custom, dialog, div, surface, text,
 };
 #[cfg(feature = "text-input")]
 pub use element::{TextInput, text_input};

@@ -7,8 +7,9 @@ use std::rc::Rc;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Display, Styled, Tailwind, pct, px};
 use scenery_ui::{
-    Div, Effect, Flags, IntoChild, NodeId, RwSignal, Selector, Ui,
-    div, each, on_cleanup, show, text,
+    Div, Effect, Flags, IntoChild, NodeBuilder, NodeId,
+    ParentBuilder, RwSignal, Selector, Ui, div, each, on_cleanup,
+    show, text,
 };
 
 mod css {

@@ -304,7 +304,7 @@ mod tests {
 
     use super::*;
     use crate::style::{Class, Styled, px};
-    use crate::{NodeId, div};
+    use crate::{NodeBuilder, NodeId, ParentBuilder, div};
 
     const RED: Color = Color::from_rgb8(255, 0, 0);
     const BLUE: Color = Color::from_rgb8(0, 0, 255);

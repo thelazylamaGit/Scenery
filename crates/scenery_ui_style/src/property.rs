@@ -413,14 +413,12 @@ macro_rules! properties {
         /// signal it read changes, and only that property is worked out
         /// again: see [`IntoProp`].
         pub trait Styled: Sized {
-            /// The style the methods change.
-            fn style_mut(&mut self) -> &mut Style;
+            /// What the methods change: a [`Style`], or what every
+            /// builder of a node is made on.
+            type Base: StyleBase;
 
-            /// Sets one property, in place of what set it before.
-            #[doc(hidden)]
-            fn declare(&mut self, declaration: Declaration) {
-                self.style_mut().insert(State::NONE, declaration);
-            }
+            /// What the methods change.
+            fn base_mut(&mut self) -> &mut Self::Base;
 
             $(
                 $(#[$doc])*
@@ -479,7 +477,7 @@ macro_rules! properties {
             ) -> Self {
                 let all = Transition::declare(transitions.as_ref());
                 for declaration in all {
-                    self.declare(declaration);
+                    self.base_mut().declare(declaration);
                 }
                 self
             }
@@ -689,7 +687,7 @@ macro_rules! properties {
                 change: impl FnOnce(Style) -> Style,
             ) -> Self {
                 let added = change(Style::new());
-                self.style_mut().merge_when(state, added);
+                self.base_mut().style_mut().merge_when(state, added);
                 self
             }
         }
@@ -1127,8 +1125,30 @@ pub struct Style {
     states: State,
 }
 
-impl Styled for Style {
+/// What [`Styled`]'s methods change.
+#[doc(hidden)]
+pub trait StyleBase {
+    /// The style itself.
+    fn style_mut(&mut self) -> &mut Style;
+
+    /// Sets one property, in place of what set it before.
+    fn declare(&mut self, declaration: Declaration);
+}
+
+impl StyleBase for Style {
     fn style_mut(&mut self) -> &mut Style {
+        self
+    }
+
+    fn declare(&mut self, declaration: Declaration) {
+        self.insert(State::NONE, declaration);
+    }
+}
+
+impl Styled for Style {
+    type Base = Self;
+
+    fn base_mut(&mut self) -> &mut Self {
         self
     }
 }

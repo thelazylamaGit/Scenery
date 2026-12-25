@@ -5,8 +5,8 @@ use kurbo::Point;
 use scenery_ui::style::{Class, Styled, px};
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{
-    Div, IntoNode, NodeRef, Popover, PopoverTargetAction, Role,
-    RwSignal, div, text,
+    Div, IntoNode, NodeBuilder, NodeRef, ParentBuilder, Popover,
+    PopoverTargetAction, Role, RwSignal, div, text,
 };
 
 mod css {

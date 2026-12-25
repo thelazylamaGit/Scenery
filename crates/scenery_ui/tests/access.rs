@@ -20,8 +20,9 @@ use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{Display, Overflow, Styled, Visibility, px};
 use scenery_ui::{
     AccessCx, AccessEvent, Div, Element, EventCx, Handlers, Input,
-    IntoNode, NodeId, Popover, Role, RwSignal, Ui, Widget, WindowId,
-    bind, canvas, custom, dialog, div, text,
+    IntoNode, NodeBuilder, NodeId, ParentBuilder, Popover, Role,
+    RwSignal, Ui, Widget, WindowId, bind, canvas, custom, dialog,
+    div, text,
 };
 #[cfg(feature = "text-input")]
 use scenery_ui::{TextEvent, TextInput, text_input};
@@ -834,6 +835,7 @@ fn changes_add_up_to_the_whole() {
 
 #[cfg(feature = "text-input")]
 mod fields {
+    use scenery_ui::NodeBuilder;
     use std::cell::RefCell;
     use std::rc::Rc;
 

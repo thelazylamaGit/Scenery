@@ -9,8 +9,8 @@ use scenery_ui::devtools::{
 };
 use scenery_ui::style::Class;
 use scenery_ui::{
-    Div, Memo, NodeId, RwSignal, Ui, WindowId, div, each, show, text,
-    text_input,
+    Div, Memo, NodeBuilder, NodeId, ParentBuilder, RwSignal, Ui,
+    WindowId, div, each, show, text, text_input,
 };
 
 use crate::panel::{Section, css, toggle};

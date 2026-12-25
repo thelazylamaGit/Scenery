@@ -213,7 +213,7 @@ impl Ui {
     /// [`content`](Self::content).
     ///
     /// ```
-    /// use scenery_ui::{div, harness::Harness, text};
+    /// use scenery_ui::{ParentBuilder, div, harness::Harness, text};
     ///
     /// let mut harness = Harness::new();
     /// harness.mount(div().child(text("Play")));

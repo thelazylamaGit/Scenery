@@ -11,8 +11,8 @@ use scenery_ui::style::{Styled, px};
 use scenery_ui::ui_events::keyboard::{Key, KeyState, NamedKey};
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{
-    Div, NodeId, Role, RwSignal, Selector, Ui, WindowId, canvas, div,
-    each, text,
+    Div, NodeBuilder, NodeId, ParentBuilder, Role, RwSignal,
+    Selector, Ui, WindowId, canvas, div, each, text,
 };
 
 use crate::panel::{Section, css};

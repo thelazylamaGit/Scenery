@@ -704,9 +704,9 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::div;
     use crate::harness::Harness;
     use crate::style::{Overflow, Position, Styled, px};
+    use crate::{ParentBuilder, div};
 
     /// A rounded rectangle painted of a bar.
     #[derive(Clone, Copy, Debug, PartialEq)]

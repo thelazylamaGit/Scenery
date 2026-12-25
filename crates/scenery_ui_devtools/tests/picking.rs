@@ -13,7 +13,7 @@ use scenery_ui::ui_events::pointer::{
     PointerButton, PointerButtonEvent, PointerEvent, PointerId,
     PointerInfo, PointerState, PointerType, PointerUpdate,
 };
-use scenery_ui::{Div, NodeId, NodeKind, div, text};
+use scenery_ui::{Div, NodeId, NodeKind, ParentBuilder, div, text};
 use scenery_ui_devtools::DevTools;
 
 const RED: Color = Color::from_rgb8(255, 0, 0);

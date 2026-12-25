@@ -7,8 +7,8 @@ use kurbo::{Insets, Rect, Size};
 use scenery_ui::devtools::BoxModel;
 use scenery_ui::style::{Class, Extent, Styled, auto, px};
 use scenery_ui::{
-    Div, IntoNode, NodeId, RwSignal, Ui, WindowId, div, each, show,
-    text,
+    Div, IntoNode, NodeBuilder, NodeId, ParentBuilder, RwSignal, Ui,
+    WindowId, div, each, show, text,
 };
 
 use crate::shared::{Shared, dotted, name, round};

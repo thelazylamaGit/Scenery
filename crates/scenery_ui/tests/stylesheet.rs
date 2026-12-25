@@ -5,7 +5,9 @@ use kurbo::Size;
 use peniko::Color;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Class, Dimension, Display, Styled, px};
-use scenery_ui::{Div, Flags, NodeId, div};
+use scenery_ui::{
+    Div, Flags, NodeBuilder, NodeId, ParentBuilder, div,
+};
 
 mod list {
     scenery_ui::include_css!("list.css");

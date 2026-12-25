@@ -9,7 +9,7 @@ use scenery_ui::devtools::{
 };
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Styled, px};
-use scenery_ui::{NodeId, div, text};
+use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, div, text};
 
 const BEFORE: u32 = line!();
 mod css {

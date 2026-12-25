@@ -11,8 +11,8 @@ use scenery_ui::devtools::{FrameReport, Pass};
 use scenery_ui::style::Styled;
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{
-    Div, Memo, NodeId, RwSignal, Ui, WindowId, custom, div, each,
-    show, text,
+    Div, Memo, NodeBuilder, NodeId, ParentBuilder, RwSignal, Ui,
+    WindowId, custom, div, each, show, text,
 };
 
 use crate::graph::{Graph, color};

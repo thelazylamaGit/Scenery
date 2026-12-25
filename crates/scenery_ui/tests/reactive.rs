@@ -12,8 +12,9 @@ use scenery_ui::style::{
     Style, Styled, Tailwind, current_color, pct, px, var,
 };
 use scenery_ui::{
-    ArcRwSignal, Effect, Flags, Memo, NodeId, NodeRef, RwSignal, Ui,
-    div, on_cleanup, show, text, untrack,
+    ArcRwSignal, Effect, Flags, Memo, NodeBuilder, NodeId, NodeRef,
+    ParentBuilder, RwSignal, Ui, div, on_cleanup, show, text,
+    untrack,
 };
 
 const RED: Color = Color::from_rgb8(255, 0, 0);

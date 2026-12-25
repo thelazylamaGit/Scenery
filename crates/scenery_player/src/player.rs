@@ -9,8 +9,8 @@ use scenery_render::{Movie, Sink, View};
 use scenery_text::FIRA_SANS;
 use scenery_ui::style::{Styled, Tailwind, px};
 use scenery_ui::{
-    Flags, Handlers, NodeId, Role, SurfaceSlot, Ui, WindowId, custom,
-    surface,
+    Flags, Handlers, NodeBuilder, NodeId, Role, SurfaceSlot, Ui,
+    WindowId, custom, surface,
 };
 use scenery_ui_winit::{App, Next};
 

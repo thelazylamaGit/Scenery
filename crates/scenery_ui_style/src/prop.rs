@@ -5,7 +5,7 @@ use super::gradient::{
     ConicGradient, Gradient, Gradients, LinearGradient,
     RadialGradient,
 };
-use super::property::{Declaration, Styled};
+use super::property::{Declaration, StyleBase, Styled};
 use super::value::{
     ColorValue, IntoSides, IntoValue, Keyword, Value, Var, VarValue,
 };
@@ -208,6 +208,7 @@ impl<V: Into<VarValue>> Declares<CustomProperty> for V {
 
 impl<S: Styled, K, V: Declares<K>> IntoProp<S, K, Fixed> for V {
     fn set(self, on: &mut S, kind: K) {
-        self.declare(&kind, |declaration| on.declare(declaration));
+        let base = on.base_mut();
+        self.declare(&kind, |declaration| base.declare(declaration));
     }
 }

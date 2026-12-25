@@ -16,7 +16,7 @@ use scenery_ui::style::{
     px,
 };
 use scenery_ui::ui_events::ScrollDelta;
-use scenery_ui::{NodeId, div};
+use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, div};
 
 const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)

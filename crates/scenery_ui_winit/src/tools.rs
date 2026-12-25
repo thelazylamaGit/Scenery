@@ -526,7 +526,7 @@ mod tests {
         PointerButton, PointerButtonEvent, PointerButtons, PointerId,
         PointerType, PointerUpdate,
     };
-    use scenery_ui::{Flags, NodeId, div};
+    use scenery_ui::{Flags, NodeBuilder, NodeId, div};
 
     use super::*;
 

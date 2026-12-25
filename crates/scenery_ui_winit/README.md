@@ -7,7 +7,7 @@ by [`scenery_present`](../scenery_present/README.md), whose backends are
 this crate's features (`wgpu` by default).
 
 ```rust
-use scenery_ui::{IntoNode, RwSignal, div};
+use scenery_ui::{IntoNode, NodeBuilder, ParentBuilder, RwSignal, div};
 use scenery_ui_winit::Window;
 
 fn counter() -> impl IntoNode {

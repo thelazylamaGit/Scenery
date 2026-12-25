@@ -771,7 +771,9 @@ mod tests {
     use super::*;
     use crate::harness::Harness;
     use crate::style::{Display, FlexDirection, Styled, px};
-    use crate::{TextInput, div, text_input};
+    use crate::{
+        NodeBuilder, ParentBuilder, TextInput, div, text_input,
+    };
 
     const LEADS: Modifiers = if cfg!(target_os = "macos") {
         Modifiers::META

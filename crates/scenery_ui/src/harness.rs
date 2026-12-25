@@ -26,7 +26,7 @@ use crate::ui::{Ui, WindowId};
 ///
 /// ```
 /// use scenery_ui::harness::Harness;
-/// use scenery_ui::{div, text};
+/// use scenery_ui::{ParentBuilder, div, text};
 ///
 /// let mut harness = Harness::new();
 /// harness.mount(div().child(text("Play")).child("Stop"));
@@ -335,7 +335,7 @@ impl Default for Harness {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Widget, custom, div};
+    use crate::{ParentBuilder, Widget, custom, div};
 
     struct Track;
     impl Widget for Track {}

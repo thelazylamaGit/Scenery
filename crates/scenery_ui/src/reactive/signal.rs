@@ -175,7 +175,9 @@ impl<T> fmt::Debug for RwSignal<T> {
 /// Like an `RwSignal`, it stays on the thread it was made on.
 ///
 /// ```
-/// use scenery_ui::{ArcRwSignal, IntoNode, RwSignal, div};
+/// use scenery_ui::{
+///     ArcRwSignal, IntoNode, NodeBuilder, ParentBuilder, RwSignal, div,
+/// };
 ///
 /// struct Todo {
 ///     title: String,

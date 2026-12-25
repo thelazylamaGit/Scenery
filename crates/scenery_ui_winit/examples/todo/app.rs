@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use scenery_ui::style::Class;
 use scenery_ui::{
-    ArcRwSignal, Content, Div, IntoNode, Memo, Role, RwSignal, bind,
-    div, each, show, text, text_input,
+    ArcRwSignal, Content, Div, IntoNode, Memo, NodeBuilder,
+    ParentBuilder, Role, RwSignal, bind, div, each, show, text,
+    text_input,
 };
 
 mod css {

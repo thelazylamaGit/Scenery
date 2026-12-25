@@ -16,8 +16,9 @@ use scenery_ui::style::{Display, Overflow, Shadow, Styled, px};
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{Key, Modifiers, NamedKey};
 use scenery_ui::{
-    ClosedBy, Dialog, Div, Flags, NodeId, NodeRef, Popover, RwSignal,
-    bind, bind_with, dialog, div, show,
+    ClosedBy, Dialog, Div, Flags, NodeBuilder, NodeId, NodeRef,
+    ParentBuilder, Popover, RwSignal, bind, bind_with, dialog, div,
+    show,
 };
 
 mod css {
