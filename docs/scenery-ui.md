@@ -496,6 +496,8 @@ them, but some, such as `.row:hover .delete`, read best as one.
 - **Conflicts follow CSS:** the more specific selector wins, then the
   later rule. Styles set in Rust beat stylesheets, as a `style` attribute
   does.
+- **Planned** with [components](#reusable-components): `:not()`, `:is()`,
+  `:checked`, `:state()`, `::part()` and the web's names for controls' parts.
 - **Not supported:** `:has`, `:nth-child`, `+` and `~`. A node would depend
   on its siblings' or descendants' state, which needs an invalidation
   engine.
@@ -2102,7 +2104,9 @@ In this order:
    [customizable selects](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Customizable_select)
    and the like.
 2. **`::part(name)`** for a part that has none, such as a colour picker's
-   area.
+   area, and [`:state(name)`](https://developer.mozilla.org/en-US/docs/Web/CSS/:state)
+   for a state that has none, such as a number field being dragged. Both
+   are how the web's custom elements show theirs.
 3. **A class or variable of the component's** for what is only its look.
 
 | Control | Parts | States |
@@ -2215,6 +2219,93 @@ goes to a match, Enter and Space choose, Escape closes. In a menu, Right
 and Left open and close a submenu. A closed select opens on an arrow key
 without changing what is chosen, as `base-select` does.
 
+#### Number fields
+
+Planned 2026-12-26, step 10d: three controls for inspectors, after Svelte
+components of the user's own, themselves after Blender's number buttons and
+Tweakpane's. The behaviour is in the primitives, each look in the
+components.
+
+**What they share** is two primitives without a look:
+
+- *The number:* a least and most that hold always (`min`, `max`), and a soft
+  range that dragging keeps to and typing may pass. One typed past the soft
+  range widens it, until the value is back inside. Steps count from `min`,
+  or 0, and are rounded so that no `0.30000000000000004` shows. How it is
+  shown and how typed text is read are functions, so units work; text that
+  can't be read leaves the value alone.
+- *The scrub:* a drag that changes it by how far the pointer goes. It
+  begins after 4 px, so that a click is still a click. Shift goes a tenth
+  as fast and Ctrl ten times, from where the value is and not with a jump.
+  Being cancelled gives the first value back. Each change is told of, and
+  the last one apart, as for undo.
+
+**The number field** (Blender's) is one box with a label, a value and an
+arrow at each end:
+
+- A click on the value edits it, all selected; a drag scrubs. A click on an
+  arrow goes one step, and a drag from one scrubs too.
+- While it scrubs the pointer is hidden and held in place, so that the
+  screen's edge doesn't end it. Without that, where there is a soft range,
+  the value follows the pointer over the field's width.
+- As a *factor* it has no arrows, a fill for how far along it is, and a
+  range of 0 to 1 unless told another.
+- Enter and F2 edit; Enter and leaving the field keep what was typed, Escape
+  doesn't; the arrow keys go a step, Page Up and Down ten, Home and End to
+  the ends.
+
+**The number tweak** (Tweakpane's) is a text field with a small grip at its
+start. Dragging the grip shows a line and an arrow from it to the pointer,
+which stop at the range's ends though the pointer goes on, and the value in
+a tooltip that follows. They are a manual popover anchored to the grip, the
+line and arrow painted by a `canvas`. The field fades meanwhile.
+
+**The vector field** is a number tweak for each axis, joined into one box,
+over a binding for the whole vector. Options are for all axes, or for one.
+
+A slider with a filled track, the fourth, is the [slider](#slider): its fill
+is a part, so it needs no gradient worked out from the value.
+
+*Styling them needs no `:has()`.* In the Svelte ones it finds out what goes
+on in one child to style another. Here the primitive knows, and says so on
+the root, whose parts any rule can then reach:
+
+```css
+/* .control:has(input:hover) .step, .control:has(.step:hover) input */
+.size:hover::step-up { opacity: 1; background: var(--input-soft); }
+.size::step-up:hover { background: var(--input-strong); }
+.size:hover::field-content { background: var(--input-strong); }
+
+/* .control.dragging, .control:has(input.held) */
+.size:state(dragging)::field-content { background: var(--background); }
+.size:not(:state(editing))::field-content { cursor: ew-resize; }
+.size:state(editing)::part(label) { visibility: hidden; }
+```
+
+The joined corners of a vector are variables, which `:first-child` and
+`:last-child` set:
+
+```css
+.axis { --start-radius: 0; --end-radius: 0; }
+.axis:first-child { --start-radius: var(--radius); }
+.axis:last-child { --end-radius: var(--radius); }
+```
+
+What has to be there first:
+
+| What | For | Where |
+| --- | --- | --- |
+| `:not()` and `:is()`, of the node's own classes and states | `.button:hover:not(:disabled)` | selectors, in 10a |
+| `:state(name)` | dragging, editing, held | selectors |
+| Holding the pointer: hidden, kept in place, told of as movement | scrubbing | a request the host carries out; winit's grabbing differs by platform, so with a way without it |
+| `color-mix()` | soft and strong forms of one colour of the theme | colours |
+| A field that is read-only until edited | the number field | `text_input` |
+
+`:has()` stays out. It can be done without Stylo, by having a changed node
+mark the ancestors that ask about it, but each change of hover would then
+look upwards too. A component that can't say a state on its root would be a
+reason to look at it again.
+
 #### Customising
 
 Agreed 2026-12-25. The library's look is all CSS, so it hot reloads and
@@ -2253,12 +2344,15 @@ changes and values worked out while running. They go over stylesheets, as a
 like StyleX is planned: classes that belong to their sheet, CSS checked
 while compiling and typed `Style` values do most of what it is for.
 
-Three parts of CSS are to be built for this, first of all in step 10a:
+Four parts of CSS are to be built for this, first of all in step 10a:
 
 - **`@layer`.** Specificity is compared before the order of sheets, so a
   library's `.button:hover` goes over an application's `.record`. The
   library's rules go in a layer; those in none go over them however
   specific they are, as CSS has it.
+- **`:not()` and `:is()`,** of what is asked of one node, such as
+  `.button:hover:not(:disabled)`. They are worked out while compiling, as
+  far as they can be.
 - **The standard parts and `:checked`,** each when its first control needs
   it: the slider's in 10a. They are matched as `::part()` is, below.
 - **`::part(name)`.** A class belongs to its sheet, so an application's
@@ -2356,7 +2450,8 @@ What the editor uses comes first.
 | 10a | the theme, button, toggle, icon, label, separator, slider | The transport and the volume |
 | 10b | popover, tooltip, moving through a list, menu with radio items, select | The volume, why it is disabled, the speeds; the select for every application |
 | 10c | colour area, channel slider, field and swatch | The dev tools' colours |
-| As an inspector needs them | checkbox, switch, tabs, number field, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
+| 10d | [number field, number tweak, vector field](#number-fields) | An inspector's values |
+| As an inspector needs them | checkbox, switch, tabs, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
 
 A slider needs nodes to give a number to a screen reader, which they can't
 yet. The colour parts share a model that keeps what a colour doesn't say,
@@ -2595,7 +2690,8 @@ is measured (below) before the next.
   and [interest](#interest-as-built), for tooltips and submenus.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
-  - [ ] 10a. In this order: `@layer`, `::part()` and the slider's parts
+  - [ ] 10a. In this order: `@layer`, `:not()`, `:is()`, `::part()` and the
+    slider's parts
     ([the web's names](#the-webs-names-first),
     [customising](#customising)); the two crates, the theme and [the
     gallery](#the-gallery); button and [slider](#slider), with several
@@ -2610,6 +2706,9 @@ is measured (below) before the next.
     `repeating-conic-gradient()`.
   - [ ] 10c. The colour picker, in the dev tools' popover. The editor
     doesn't wait for it.
+  - [ ] 10d. **[Number fields](#number-fields):** the number and the scrub,
+    then the field, the tweak and the vector on them. The editor doesn't
+    wait for these either.
 - [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
   controls rebuilt; the editor's clock (direction, speed, shuttle, tempo)
   moved into the player.
@@ -4593,7 +4692,7 @@ and are now [alongside the steps](#alongside-the-steps).
    queries](#container-queries-planned) (500–800), so a panel's content
    follows its width, and `@container anchored(..)` with them.
 2. **Inspector widgets,** as [components](#reusable-components): checkbox,
-   switch, tabs, number fields dragged to change, curve editor.
+   switch, tabs, curve editor.
 3. **Context menus,** on the popover.
 4. **Trees and tables,** virtualized.
 5. **Multiple windows,** then **docking:** a layout of splits and tabs,
