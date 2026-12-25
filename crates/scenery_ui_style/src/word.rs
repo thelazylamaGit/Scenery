@@ -4,8 +4,9 @@
 use super::{
     Align, Display, FlexDirection, FlexWrap, FontStyle,
     FontVariantNumeric, Jump, Justify, Overflow, PointerEvents,
-    Position, ScrollbarWidth, TextAlign, TextOverflow,
-    TransitionBehavior, UserSelect, Visibility, WhiteSpace,
+    Position, PositionTryOrder, ScrollbarWidth, TextAlign,
+    TextOverflow, TransitionBehavior, UserSelect, Visibility,
+    WhiteSpace,
 };
 
 /// A type that is one of a few words.
@@ -59,6 +60,7 @@ words! {
         "flex-end" => FlexEnd,
         "stretch" => Stretch,
         "baseline" => Baseline,
+        "anchor-center" => AnchorCenter,
     }
     Justify {
         "start" => Start,
@@ -76,6 +78,13 @@ words! {
         "clip" => Clip,
         "scroll" => Scroll,
         "auto" => Auto,
+    }
+    PositionTryOrder {
+        "normal" => Normal,
+        "most-width" => MostWidth,
+        "most-inline-size" => MostWidth,
+        "most-height" => MostHeight,
+        "most-block-size" => MostHeight,
     }
     TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
     ScrollbarWidth { "auto" => Auto, "thin" => Thin, "none" => None }

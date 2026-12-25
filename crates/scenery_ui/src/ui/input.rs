@@ -339,7 +339,7 @@ impl Ui {
                 return false;
             };
             let style = self.store.get(self.styles[id.slot()]);
-            if flags.contains(Flags::DISABLED)
+            if flags.intersects(Flags::DISABLED | Flags::FORCE_HIDDEN)
                 || style.display == Display::None
             {
                 return false;

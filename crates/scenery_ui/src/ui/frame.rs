@@ -15,7 +15,7 @@ use super::report::Pass;
 use super::scrollbar::Shape;
 use super::transition::Showing;
 use crate::flags::Flags;
-use crate::layout::{Dirty, Inputs};
+use crate::layout::{Changes, Dirty, Inputs, LayoutState};
 use crate::node::{Kind, Node, NodeId};
 use crate::paint::{
     Place, SurfaceSlot, paint_outline, push_clip, record_box,
@@ -110,6 +110,18 @@ pub(super) struct Work {
     recording: DisplayList,
 }
 
+impl Work {
+    /// Whether no node has anything to redo in this pass.
+    pub(super) fn is_clean(&self) -> bool {
+        self.dirty.is_empty()
+    }
+
+    /// Has the passes still to come redo `what` of `id`.
+    pub(super) fn redo(&mut self, id: NodeId, what: Flags) {
+        self.dirty.push((id, what));
+    }
+}
+
 impl Ui {
     /// Brings everything up to date with the changes since the last
     /// frame, doing only the work they need: resolves the styles that
@@ -186,6 +198,9 @@ impl Ui {
         self.run_passes::<REPORT>(&mut work);
         #[cfg(feature = "reactive")]
         self.fill_lists::<REPORT>(&mut work);
+        if self.anchors_hid() {
+            self.drop_unreachable();
+        }
         #[cfg(feature = "text-input")]
         self.reveal_caret();
         if !self.scrolled.is_empty() {
@@ -316,6 +331,7 @@ impl Ui {
         );
         passed!(Animate);
         self.run_layout(work);
+        self.place_anchored(work);
         passed!(Layout);
         self.compose(work);
         passed!(Position);
@@ -366,11 +382,31 @@ impl Ui {
         if work.layout.is_empty() {
             return;
         }
+        let dirty = std::mem::take(&mut work.layout);
+        self.lay_out(work, |layout, inputs, roots, changes| {
+            layout.run(inputs, &dirty, roots, changes);
+        });
+        work.layout = dirty;
+    }
+
+    /// Has `run` lay out in every window with what layout reads and what
+    /// it notes.
+    pub(super) fn lay_out(
+        &mut self,
+        work: &mut Work,
+        run: impl FnOnce(
+            &mut LayoutState,
+            Inputs<'_>,
+            &[(NodeId, Size)],
+            Changes<'_>,
+        ),
+    ) {
         work.roots.clear();
         for window in &self.windows {
             work.roots.push((window.content, window.size));
         }
-        self.layout.run(
+        run(
+            &mut self.layout,
             Inputs {
                 nodes: &self.nodes,
                 store: &mut self.store,
@@ -382,12 +418,16 @@ impl Ui {
                 fields: &mut self.typing.fields,
                 fonts: &mut self.fonts,
             },
-            &work.layout,
             &work.roots,
-            &mut work.moved,
-            &mut work.overflowed,
-            #[cfg(feature = "devtools")]
-            self.reporter.as_mut().map(|r| &mut r.report.laid_out),
+            Changes {
+                moved: &mut work.moved,
+                overflowed: &mut work.overflowed,
+                #[cfg(feature = "devtools")]
+                laid_out: self
+                    .reporter
+                    .as_mut()
+                    .map(|r| &mut r.report.laid_out),
+            },
         );
         #[cfg(feature = "text-input")]
         self.settle_fields();
@@ -901,7 +941,10 @@ impl Ui {
     ) -> bool {
         let slot = id.slot();
         let style = self.shown_box(slot);
-        if style.display == Display::None || style.opacity <= 0.0 {
+        if style.display == Display::None
+            || style.opacity <= 0.0
+            || self.places[slot].reach.hidden
+        {
             return false;
         }
         let faded = style.opacity < 1.0;

@@ -197,6 +197,13 @@ impl Ui {
         }
     }
 
+    /// What was used to open `id`, if a node was: its "invoker" in HTML,
+    /// and CSS's "implicit anchor element".
+    pub(super) fn source_of(&self, id: NodeId) -> Option<NodeId> {
+        let mut top = self.windows.iter().flat_map(|w| &w.top);
+        top.find(|entry| entry.node == id)?.source
+    }
+
     pub(super) fn is_open(&self, id: NodeId) -> bool {
         self.flags(id).is_some_and(|f| f.contains(Flags::OPEN))
     }

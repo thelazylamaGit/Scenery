@@ -36,6 +36,10 @@ impl State {
     pub const OPEN: Self = Self(1 << 8);
     /// `:modal`.
     pub const MODAL: Self = Self(1 << 9);
+    /// `:interest-source`.
+    pub const INTEREST_SOURCE: Self = Self(1 << 10);
+    /// `:interest-target`.
+    pub const INTEREST_TARGET: Self = Self(1 << 11);
 
     /// The state as bits.
     #[must_use]

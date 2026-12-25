@@ -5,6 +5,11 @@ use std::fmt;
 use std::mem;
 use std::ops::{BitAnd, BitOr};
 
+use super::anchor::{
+    AnchorNames, AnchorScope, Anchoring, InterestDelay,
+    PositionAnchor, PositionArea, PositionTries, PositionTryOrder,
+    PositionVisibility, work_out,
+};
 use super::animate::{AnimatedValue, Field};
 #[cfg(feature = "devtools")]
 use super::describe::{Describe, described};
@@ -39,6 +44,21 @@ macro_rules! assign {
     (transition, $to:ident, $value:ident, $($path:ident).+) => {{
         $to.transition.$($path).+ = Some($value);
     }};
+    // Of the few nodes that are anchors or placed by one.
+    (anchoring, $to:ident, $value:ident, $($path:ident).+) => {{
+        let value = match $to.pick($value, Inherits::No) {
+            Picked::Is(value) => value,
+            Picked::Inherit => {
+                $to.cx.uses.add(Uses::BOX);
+                $to.parent_box.anchoring().$($path).+.clone()
+            }
+            Picked::Initial => Anchoring::INITIAL.$($path).+,
+        };
+        $to.boxed.anchoring_mut().$($path).+ = value;
+    }};
+    (tries, $to:ident, $value:ident, $($path:ident).+) => {
+        work_out($value, $to)
+    };
     (boxed, $to:ident, $value:ident, $($path:ident).+) => {{
         let value = match $to.pick($value, Inherits::No) {
             Picked::Is(value) => value.into(),
@@ -86,6 +106,14 @@ macro_rules! field {
         Field::set(&mut $to.$($path).+, $value)
     };
     (set $of:ident $group:ident, $($rest:tt)+) => {{}};
+    (copy boxed, $from:ident, $to:ident, $($path:ident).+) => {
+        $to.$($path).+ = $from.$($path).+.clone()
+    };
+    (copy anchoring, $from:ident, $to:ident, $($path:ident).+) => {
+        $to.anchoring_mut().$($path).+ =
+            $from.anchoring().$($path).+.clone()
+    };
+    (copy $group:ident, $($rest:tt)+) => {{}};
     (is_text text) => { true };
     (is_text $group:ident) => { false };
     (inherits text) => { true };
@@ -105,6 +133,11 @@ macro_rules! field {
 #[cfg(feature = "devtools")]
 macro_rules! computed {
     (transition, $boxed:ident, $($rest:tt)+) => { &$boxed.transition };
+    (anchoring, $boxed:ident, $text:ident, $presence:ident,
+        $($path:ident).+) => { &$boxed.anchoring().$($path).+ };
+    (tries, $boxed:ident, $($rest:tt)+) => {
+        &$boxed.anchoring().fallbacks
+    };
     (boxed, $boxed:ident, $text:ident, $presence:ident, $($path:ident).+)
         => { &$boxed.$($path).+ };
     (text, $boxed:ident, $text:ident, $presence:ident, $($path:ident).+)
@@ -122,8 +155,9 @@ const fn blends<S, F: Field>(field: fn(&S) -> &F) -> bool {
 
 /// Declares every property once: its method and CSS name, its type, and
 /// where its computed value goes. `text` and `presence` properties
-/// inherit; `boxed` ones don't, nor does `transition`, whose are worked
-/// out together.
+/// inherit; `boxed` ones don't, nor do `anchoring` and `tries`, of how a
+/// box is placed by another, nor `transition`, whose are worked out
+/// together.
 macro_rules! properties {
     ($(
         $(#[$doc:meta])*
@@ -187,6 +221,21 @@ macro_rules! properties {
                 match self {
                     $(Self::$variant => {
                         field!(set boxed $group, to, value, $($path).+);
+                    })+
+                    Self::Overlay => {}
+                }
+            }
+
+            /// Has it be in `to` what it is in `from`, if it is of the
+            /// box.
+            pub(super) fn copy_box(
+                self,
+                from: &BoxStyle,
+                to: &mut BoxStyle,
+            ) {
+                match self {
+                    $(Self::$variant => {
+                        field!(copy $group, from, to, $($path).+);
                     })+
                     Self::Overlay => {}
                 }
@@ -555,6 +604,21 @@ macro_rules! properties {
                 self
             }
 
+            /// Sets both how long interest in it is shown before
+            /// [what it is for](Self::interest_delay_start) opens, and
+            /// lost before that closes: CSS's `interest-delay`.
+            fn interest_delay<M>(
+                mut self,
+                value: impl IntoProp<Self, One<InterestDelay>, M>,
+            ) -> Self {
+                let both = One(&[
+                    Declaration::InterestDelayStart,
+                    Declaration::InterestDelayEnd,
+                ]);
+                value.set(&mut self, both);
+                self
+            }
+
             /// Styles it, with `change`, while a pointer is over it or
             /// something in it: `:hover`.
             fn hover(self, change: impl FnOnce(Style) -> Style) -> Self {
@@ -600,6 +664,24 @@ macro_rules! properties {
                 self.when(State::MODAL, change)
             }
 
+            /// Styles it while interest is shown in it, and so in what it
+            /// is for: `:interest-source`.
+            fn interest_source(
+                self,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                self.when(State::INTEREST_SOURCE, change)
+            }
+
+            /// Styles it while interest is shown in what it is for:
+            /// `:interest-target`.
+            fn interest_target(
+                self,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                self.when(State::INTEREST_TARGET, change)
+            }
+
             #[doc(hidden)]
             fn when(
                 mut self,
@@ -640,8 +722,12 @@ properties! {
     flex_wrap FlexWrap: FlexWrap => boxed flex_wrap;
     /// Where items sit across the line.
     align_items AlignItems: Align => boxed align_items;
-    /// Where this item sits across its line.
+    /// Where this item sits across its line, or a node out of the flow
+    /// between the top and the bottom it is placed against.
     align_self AlignSelf: Align => boxed align_self;
+    /// Where a node out of the flow sits between the left and the right it
+    /// is placed against.
+    justify_self JustifySelf: Align => boxed justify_self;
     /// How items spread along the main axis.
     justify_content JustifyContent: Justify => boxed justify_content;
     /// How much of a flex line's spare space it takes.
@@ -718,6 +804,35 @@ properties! {
     column_gap ColumnGap: Length => boxed column_gap;
     /// Space between a container's rows.
     row_gap RowGap: Length => boxed row_gap;
+    /// The names it is an anchor by, for others to be placed by.
+    anchor_name AnchorName: AnchorNames => anchoring names;
+    /// Which names of the anchors in it only what is in it too can use, so
+    /// that each of several alike finds its own.
+    anchor_scope AnchorScope: AnchorScope => anchoring scope;
+    /// The anchor it is placed by, where nothing names another: a name, or
+    /// on a node, a `NodeRef` to any.
+    position_anchor PositionAnchor: PositionAnchor
+        => anchoring anchor;
+    /// Which part of what is around its anchor it is placed in.
+    position_area PositionArea: PositionArea => anchoring area;
+    /// How else to place it, tried in turn where it would stick out of
+    /// what it is placed in.
+    position_try_fallbacks PositionTryFallbacks: PositionTries
+        => tries fallbacks;
+    /// Whether the one of those with the most room is tried first.
+    position_try_order PositionTryOrder: PositionTryOrder
+        => anchoring order;
+    /// Where it is hidden, as when its anchor is scrolled out of sight.
+    position_visibility PositionVisibility: PositionVisibility
+        => anchoring visibility;
+    /// How long a pointer or focus is on it before what it is
+    /// `interest_for` opens.
+    interest_delay_start InterestDelayStart: InterestDelay
+        => boxed interest_delay_start;
+    /// How long both have been off it, and off what it is `interest_for`,
+    /// before that closes.
+    interest_delay_end InterestDelayEnd: InterestDelay
+        => boxed interest_delay_end;
     /// Whether content past its sides is drawn, or scrolled. Set both
     /// axes at once with [`overflow`](Styled::overflow).
     overflow_x OverflowX: Overflow => boxed overflow_x;
@@ -932,7 +1047,6 @@ pub enum Difference {
 
 impl Declaration {
     /// The property it sets, in a set; empty for a custom one.
-    #[cfg(feature = "reactive")]
     pub(super) fn properties(&self) -> Properties {
         self.property().unwrap_or_default()
     }

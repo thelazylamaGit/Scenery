@@ -57,6 +57,8 @@ pub(crate) struct LaidOut {
     style: LayoutId,
     /// What it reads instead, while a transition moves that.
     moving: Option<Box<Laid>>,
+    /// What it reads before either, while anchors place the node.
+    placed: Option<Box<Laid>>,
     cache: NodeCache,
     /// cephal's scheduling flags.
     flags: u8,
@@ -64,6 +66,14 @@ pub(crate) struct LaidOut {
     pub(crate) layout: Layout,
     /// The out-of-flow boxes it placed, as cephal records them.
     absolute: Option<Box<AbsoluteContext>>,
+}
+
+impl LaidOut {
+    /// What layout reads that is this node's alone, if there is any.
+    #[inline]
+    fn own(&self) -> Option<&Laid> {
+        self.placed.as_deref().or(self.moving.as_deref())
+    }
 }
 
 /// Every node's layout, and cephal's scheduler.
@@ -108,6 +118,7 @@ impl LayoutState {
         let entry = LaidOut {
             style,
             moving: None,
+            placed: None,
             cache: NodeCache::default(),
             flags: 0,
             layout: Layout::with_order(0),
@@ -140,48 +151,23 @@ impl LayoutState {
     }
 
     /// Lays out what `dirty` reaches, with each of `roots` filling its
-    /// window's `size` in logical pixels, and adds every node whose box
-    /// moved or changed size to `moved`, and every other scroll container
-    /// whose content changed how far it reaches to `overflowed`.
+    /// window's `size` in logical pixels, and notes what that `changes`.
     pub(crate) fn run(
         &mut self,
         inputs: Inputs<'_>,
         dirty: &[Dirty],
         roots: &[(NodeId, Size)],
-        moved: &mut Vec<NodeId>,
-        overflowed: &mut Vec<NodeId>,
-        #[cfg(feature = "devtools")] laid_out: Option<
-            &mut Vec<NodeId>,
-        >,
+        changes: Changes<'_>,
     ) {
         self.pass = self.pass.wrapping_add(1).max(1);
         let Inputs {
             nodes,
-            store,
             styles,
             shown,
-            texts,
-            widgets,
-            #[cfg(feature = "text-input")]
-            fields,
-            fonts,
+            ..
         } = inputs;
-        let mut tree = Tree {
-            nodes,
-            entries: &mut self.entries,
-            store,
-            texts,
-            widgets,
-            #[cfg(feature = "text-input")]
-            fields,
-            fonts,
-            moved,
-            overflowed,
-            #[cfg(feature = "devtools")]
-            laid_out,
-            generation: self.pass,
-            speculation: 0,
-        };
+        let mut tree =
+            Tree::new(&mut self.entries, self.pass, inputs, changes);
         for &Dirty {
             id,
             restyled,
@@ -214,7 +200,7 @@ impl LayoutState {
                     shown, tree.store, own, slot,
                 )
                 .map(|style| {
-                    let owner = CalcOwner::moving(slot);
+                    let owner = CalcOwner::node(slot);
                     Box::new(match root {
                         Some(&(_, size)) => {
                             Laid::new(&fill(style, size), owner)
@@ -222,11 +208,19 @@ impl LayoutState {
                         None => Laid::new(style, owner),
                     })
                 });
+                // Where anchors put it goes when they no longer do.
+                let boxed = shown
+                    .boxed(slot)
+                    .unwrap_or_else(|| tree.store.get(own));
                 let entry = &mut tree.entries[slot];
+                let unplaced = (boxed.display == Display::None
+                    || !boxed.is_anchored())
+                    && entry.placed.take().is_some();
                 let before =
                     std::mem::replace(&mut entry.style, style);
-                let moves =
-                    moving.is_some() || entry.moving.is_some();
+                let moves = unplaced
+                    || moving.is_some()
+                    || entry.moving.is_some();
                 entry.moving = moving;
                 tree.store.release_layout(before);
                 if before != style || moves {
@@ -244,25 +238,124 @@ impl LayoutState {
                 self.scheduler.mark(&mut tree, engine_id(id));
             }
         }
-        if let Some(&(root, _)) = roots.first()
-            && !self.scheduler.is_empty()
-        {
-            self.scheduler.run(&mut tree, engine_id(root), false);
+        lay_out(&mut self.scheduler, &mut tree, roots);
+    }
+
+    /// Has layout read what is given for each of `boxes`, out of the flow,
+    /// before its style, or its style again for `None`, and lays out what
+    /// that changes.
+    pub(crate) fn place(
+        &mut self,
+        inputs: Inputs<'_>,
+        boxes: &mut Vec<(NodeId, Option<Box<Laid>>)>,
+        roots: &[(NodeId, Size)],
+        changes: Changes<'_>,
+    ) {
+        self.pass = self.pass.wrapping_add(1).max(1);
+        let mut tree =
+            Tree::new(&mut self.entries, self.pass, inputs, changes);
+        for (id, laid) in boxes.drain(..) {
+            let node = engine_id(id);
+            if tree.laid(node).engine.generates_no_box()
+                || tree.nodes.get(id.0).is_none()
+            {
+                tree.entry_mut(node).placed = laid;
+                continue;
+            }
+            let was = tree.laid(node);
+            let (before, needed) =
+                (was.engine.clone(), was.dependency);
+            tree.entry_mut(node).placed = laid;
+            let is = tree.laid(node);
+            let aligned = before.align_self != is.engine.align_self
+                || before.justify_self != is.engine.justify_self;
+            // Only its containing block reads where it goes, so its own
+            // layouts stand.
+            let inside = needed != is.dependency
+                || before
+                    != Style {
+                        inset: before.inset,
+                        align_self: before.align_self,
+                        justify_self: before.justify_self,
+                        ..is.engine.clone()
+                    };
+            if inside {
+                tree.cache_mut(node).clear();
+            }
+            // Where it would be in the flow goes by how it is aligned.
+            let in_flow =
+                |start: &LengthPercentageAuto,
+                 end: &LengthPercentageAuto| {
+                    start.is_auto() && end.is_auto()
+                };
+            let inset = &tree.laid(node).engine.inset;
+            if aligned
+                && (in_flow(&inset.left, &inset.right)
+                    || in_flow(&inset.top, &inset.bottom))
+                && let Some(parent) = Incremental::parent(&tree, node)
+            {
+                self.scheduler.mark(&mut tree, parent);
+            }
+            let block = tree.containing_block(node);
+            self.scheduler.mark_containing_block(&mut tree, block);
         }
-        let initial_containing_block =
-            self.scheduler.take_initial_containing_block();
-        for &(root, size) in roots {
-            let space = CSize {
-                width: AvailableSpace::Definite(size.width as f32),
-                height: AvailableSpace::Definite(size.height as f32),
-            };
-            compute_root_layout_incremental(
-                &mut tree,
-                engine_id(root),
-                space,
-                initial_containing_block,
-            );
-        }
+        lay_out(&mut self.scheduler, &mut tree, roots);
+    }
+
+    /// Whether anchors place the node in `slot`.
+    pub(crate) fn is_placed(&self, slot: usize) -> bool {
+        self.entries[slot].placed.is_some()
+    }
+
+    /// How far what is in the flow of the node in `slot` reaches, from the
+    /// corner of its padding box.
+    pub(crate) fn inflow_reach(&self, slot: usize) -> Size {
+        let entry = &self.entries[slot];
+        let reach = match entry.cache.final_output() {
+            Some(output) => output.inflow_overflow_rect,
+            None => entry.layout.scrollable_overflow_rect,
+        };
+        Size::new(reach.right.into(), reach.bottom.into())
+    }
+}
+
+/// What a pass changed.
+pub(crate) struct Changes<'a> {
+    /// Every node whose box moved or changed size.
+    pub(crate) moved: &'a mut Vec<NodeId>,
+    /// Every other scroll container whose content changed how far it
+    /// reaches.
+    pub(crate) overflowed: &'a mut Vec<NodeId>,
+    /// Every node given a layout, if they are asked for.
+    #[cfg(feature = "devtools")]
+    pub(crate) laid_out: Option<&'a mut Vec<NodeId>>,
+}
+
+/// Lays out what is marked in `scheduler`, in windows whose `roots` fill
+/// them.
+fn lay_out(
+    scheduler: &mut Scheduler,
+    tree: &mut Tree<'_>,
+    roots: &[(NodeId, Size)],
+) {
+    if let Some(&(root, _)) = roots.first()
+        && !scheduler.is_empty()
+    {
+        scheduler.run(tree, engine_id(root), false);
+    }
+    let initial_containing_block =
+        scheduler.take_initial_containing_block();
+    for &(root, size) in roots {
+        let space = CSize {
+            width: AvailableSpace::Definite(size.width as f32),
+            height: AvailableSpace::Definite(size.height as f32),
+        };
+        compute_root_layout_incremental(
+            tree,
+            engine_id(root),
+            space,
+            initial_containing_block,
+        );
     }
 }
 
@@ -278,7 +371,7 @@ fn node_id(id: EngineId) -> NodeId {
 }
 
 /// Whose calculations cephal's names for them say they are: an interned
-/// layout's, or those of a node a transition moves.
+/// layout's, or those of a node that has its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CalcOwner(u32);
 
@@ -294,8 +387,8 @@ impl CalcOwner {
         Self(index)
     }
 
-    /// The node in `slot`, while a transition moves it.
-    fn moving(slot: usize) -> Self {
+    /// The node in `slot`, while a transition moves it or anchors place it.
+    pub(crate) fn node(slot: usize) -> Self {
         let slot = u32::try_from(slot).unwrap_or(u32::MAX);
         assert!(slot < Self::MOVING, "fewer than 2^27 nodes");
         Self(slot | Self::MOVING)
@@ -339,6 +432,9 @@ impl Lengths {
 
     fn size(&mut self, value: &Dimension) -> CDimension {
         match value {
+            _ if value.has_anchors() => {
+                self.size(&unanchored(value, Dimension::Auto))
+            }
             Dimension::Auto => CDimension::AUTO,
             Dimension::Px(px) => CDimension::length(*px as f32),
             Dimension::Percent(fraction) => {
@@ -372,6 +468,8 @@ impl Lengths {
     ) -> LengthPercentageAuto {
         type Length = LengthPercentageAuto;
         match value {
+            _ if value.has_anchors() => self
+                .length(&unanchored(value, Dimension::Auto), least),
             Dimension::Auto | Dimension::Content(_) => Length::AUTO,
             Dimension::Px(px) => Length::length(*px as f32),
             Dimension::Percent(fraction) => {
@@ -382,6 +480,14 @@ impl Lengths {
             }
         }
     }
+}
+
+/// `value` where there are no anchors: what it says to use then, or else
+/// `unset`. The nodes that have one are placed again once it is known
+/// where it is.
+#[cold]
+fn unanchored(value: &Dimension, unset: Dimension) -> Dimension {
+    value.with_anchors(|_, _| None).unwrap_or(unset)
 }
 
 /// cephal's style for a node styled `style`, and the calculations in it,
@@ -419,6 +525,7 @@ pub(crate) fn engine_style(
     };
     out.align_items = style.align_items.map(align);
     out.align_self = style.align_self.map(align);
+    out.justify_self = style.justify_self.map(align);
     out.justify_content = style.justify_content.map(justify);
     out.flex_grow = style.flex_grow as f32;
     out.flex_shrink = style.flex_shrink as f32;
@@ -435,7 +542,10 @@ pub(crate) fn engine_style(
         width: lengths.limit(&style.max_width),
         height: lengths.limit(&style.max_height),
     };
-    out.margin = edges(&style.margin, |v| lengths.offset(v));
+    out.margin = edges(&style.margin, |v| match v.has_anchors() {
+        true => lengths.offset(&unanchored(v, Dimension::Px(0.0))),
+        false => lengths.offset(v),
+    });
     out.padding = edges(&style.padding, |v| {
         LengthPercentage::length(*v as f32)
     });
@@ -477,7 +587,8 @@ fn edges<'a, T, U>(
 fn align(align: Align) -> AlignItems {
     match align {
         Align::Start => AlignItems::START,
-        Align::Center => AlignItems::CENTER,
+        // Over its anchor only once it is known where that is.
+        Align::Center | Align::AnchorCenter => AlignItems::CENTER,
         Align::End => AlignItems::END,
         Align::FlexStart => AlignItems::FLEX_START,
         Align::FlexEnd => AlignItems::FLEX_END,
@@ -519,7 +630,31 @@ struct Tree<'a> {
     speculation: u32,
 }
 
-impl Tree<'_> {
+impl<'a> Tree<'a> {
+    fn new(
+        entries: &'a mut [LaidOut],
+        generation: u32,
+        inputs: Inputs<'a>,
+        changes: Changes<'a>,
+    ) -> Self {
+        Self {
+            nodes: inputs.nodes,
+            entries,
+            store: inputs.store,
+            texts: inputs.texts,
+            widgets: inputs.widgets,
+            #[cfg(feature = "text-input")]
+            fields: inputs.fields,
+            fonts: inputs.fonts,
+            moved: changes.moved,
+            overflowed: changes.overflowed,
+            #[cfg(feature = "devtools")]
+            laid_out: changes.laid_out,
+            generation,
+            speculation: 0,
+        }
+    }
+
     #[inline]
     fn node(&self, id: EngineId) -> &Node {
         self.nodes
@@ -536,8 +671,8 @@ impl Tree<'_> {
     #[inline]
     fn laid(&self, id: EngineId) -> &Laid {
         let entry = self.entry(id);
-        match &entry.moving {
-            Some(moving) => moving,
+        match entry.own() {
+            Some(own) => own,
             None => self.store.layout(entry.style),
         }
     }
@@ -626,9 +761,8 @@ impl LayoutTree for Tree<'_> {
         } else {
             let slot = owner.0 & !CalcOwner::MOVING;
             self.entries[slot as usize]
-                .moving
-                .as_ref()
-                .expect("only what a transition moves is named so")
+                .own()
+                .expect("only what a node has of its own is named so")
         };
         let Calculated { calc, least } = &laid.calcs[at];
         calc.at(basis.into()).max(*least) as f32

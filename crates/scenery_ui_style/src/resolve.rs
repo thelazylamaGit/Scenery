@@ -12,7 +12,7 @@ use super::uses::{Noted, Uses};
 use super::value::{
     Context, Keyword, Specified, Value, Var, VarValue,
 };
-use super::{BoxStyle, Overflow, Presence, TextStyle};
+use super::{Anchoring, BoxStyle, Overflow, Presence, TextStyle};
 
 /// What a node passes on to those in it. Shared: a node that changes
 /// none of it has its parent's.
@@ -407,6 +407,10 @@ fn finish(boxed: &mut BoxStyle, cx: &Context<'_>) {
     boxed.color_border(|| cx.color());
     if boxed.has_outline() {
         boxed.outline_color.get_or_insert_with(|| cx.color());
+    }
+    // Told only what it is anyway, so that it is as those told nothing.
+    if boxed.anchoring.as_deref() == Some(&Anchoring::INITIAL) {
+        boxed.anchoring = None;
     }
     boxed.opacity = boxed.opacity.clamp(0.0, 1.0);
     // As CSS computes them: an axis that can't scroll beside one that

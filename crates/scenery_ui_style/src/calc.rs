@@ -14,6 +14,7 @@ use std::ops::{Add, Div, Mul, Sub};
 use std::sync::Arc;
 
 use super::Dimension;
+use super::anchor::{Anchor, AnchorName, AnchorPart};
 use super::items::Items;
 use super::transition::Time;
 use super::value::{
@@ -65,6 +66,10 @@ pub enum CalcOp {
     Var(Var),
     /// A variable, or the value before it if it isn't set.
     VarOr(Var),
+    /// Part of an anchor: the node's own, or the one of this name.
+    Anchor(Option<AnchorName>, AnchorPart),
+    /// The same, or the value before it if there is no such anchor.
+    AnchorOr(Option<AnchorName>, AnchorPart),
     Add,
     Subtract,
     Multiply,
@@ -107,6 +112,12 @@ impl Calc {
     /// What `ops` work out, unless there are too many.
     pub(crate) fn from_ops(ops: Vec<Op>) -> Option<Self> {
         (ops.len() <= MOST).then(|| Self(Items::Shared(ops.into())))
+    }
+
+    /// This with `op`, which takes one value, after it.
+    #[track_caller]
+    pub(crate) fn followed_by(self, op: Op) -> Self {
+        Self::joined(&[self], op)
     }
 
     /// `self` and `other` with `op` between them.
@@ -167,9 +178,6 @@ impl Calc {
         held: impl Fn(Var) -> Option<VarValue>,
     ) -> Option<Self> {
         let ops = fold(self.ops(), &mut |step| match step {
-            Step::Value(value, unit) => {
-                Some(vec![Op::Value(value, unit)])
-            }
             Step::Var(var, or) => match held(var) {
                 Some(VarValue::Calc(calc)) => {
                     Some(calc.ops().to_vec())
@@ -177,8 +185,7 @@ impl Calc {
                 Some(value) => Some(vec![op_of(&value)?]),
                 None => or?,
             },
-            Step::Two(op, a, b) => join([a?, b?], op),
-            Step::Clamp([a, b, c]) => join([a?, b?, c?], Op::Clamp),
+            step => step.join(),
         })?;
         Self::from_ops(ops)
     }
@@ -193,8 +200,10 @@ impl Calc {
             }
             Step::Value(value, Unit::Rem) => value * ROOT_FONT_SIZE,
             Step::Value(value, _) => value,
-            // Neither is left in one worked out.
-            Step::Var(_, or) => or.unwrap_or(0.0),
+            // None of these is left in one worked out.
+            Step::Var(_, or) | Step::Anchor(_, _, or) => {
+                or.unwrap_or(0.0)
+            }
             Step::Two(op, a, b) => match op {
                 Op::Add => a + b,
                 Op::Subtract => a - b,
@@ -236,8 +245,32 @@ pub(crate) enum Step<T> {
     Value(f64, Unit),
     /// A variable, and what to use without it.
     Var(Var, Option<T>),
+    /// Part of an anchor, and what to use without it.
+    Anchor(Option<AnchorName>, AnchorPart, Option<T>),
     Two(Op, T, T),
     Clamp([T; 3]),
+}
+
+impl Step<Option<Vec<Op>>> {
+    /// This step again, after what those it takes became; `None` if one
+    /// became nothing, or it is too much.
+    pub(crate) fn join(self) -> Option<Vec<Op>> {
+        match self {
+            Self::Value(value, unit) => {
+                Some(vec![Op::Value(value, unit)])
+            }
+            Self::Var(var, None) => Some(vec![Op::Var(var)]),
+            Self::Var(var, Some(or)) => join([or?], Op::VarOr(var)),
+            Self::Anchor(name, part, None) => {
+                Some(vec![Op::Anchor(name, part)])
+            }
+            Self::Anchor(name, part, Some(or)) => {
+                join([or?], Op::AnchorOr(name, part))
+            }
+            Self::Two(op, a, b) => join([a?, b?], op),
+            Self::Clamp([a, b, c]) => join([a?, b?, c?], Op::Clamp),
+        }
+    }
 }
 
 /// What `ops` come to, by `f` for each step.
@@ -260,6 +293,10 @@ fn last<T>(ops: &mut &[Op], f: &mut impl FnMut(Step<T>) -> T) -> T {
         Op::Value(value, unit) => Step::Value(value, unit),
         Op::Var(var) => Step::Var(var, None),
         Op::VarOr(var) => Step::Var(var, Some(last(ops, f))),
+        Op::Anchor(name, part) => Step::Anchor(name, part, None),
+        Op::AnchorOr(name, part) => {
+            Step::Anchor(name, part, Some(last(ops, f)))
+        }
         Op::Clamp => {
             let most = last(ops, f);
             let value = last(ops, f);
@@ -347,6 +384,17 @@ fn kind(
         };
         match step {
             Step::Value(_, unit) => Ok(Some(Kind::of(unit))),
+            Step::Anchor(_, _, None) => Ok(Some(Kind::LENGTH)),
+            Step::Anchor(_, _, Some(or)) => {
+                let or: Option<Kind> = or?;
+                if or.is_some_and(|or| !or.is_extent()) {
+                    return Err(
+                        "what an anchor falls back on must be a \
+                                length or a percentage",
+                    );
+                }
+                beside(Some(Kind::LENGTH), or)
+            }
             Step::Var(var, or) => {
                 let Some(cx) = cx else { return Ok(None) };
                 match cx.held(var) {
@@ -600,8 +648,14 @@ impl Amount {
 
 /// What `ops`, whose [`kind`] was checked, add up to for a node, or for
 /// any.
-fn reduce(ops: &[Op], cx: Option<&Context<'_>>) -> Amount {
+pub(crate) fn reduce(ops: &[Op], cx: Option<&Context<'_>>) -> Amount {
     fold(ops, &mut |step| match step {
+        Step::Anchor(name, part, None) => {
+            Amount::Ops(vec![Op::Anchor(name, part)])
+        }
+        Step::Anchor(name, part, Some(or)) => {
+            Amount::then([or], Op::AnchorOr(name, part))
+        }
         Step::Value(value, unit) => {
             Amount::Linear(match (unit, cx) {
                 (Unit::Em, Some(cx)) => {
@@ -694,7 +748,8 @@ impl VarValue {
 
 impl Dimension {
     /// The one `progress` of the way from this to `to`; `None` if nothing
-    /// is between them, as when one is `auto`.
+    /// is between them, as when one is `auto`, or if only layout knows
+    /// them, as where an anchor is.
     pub(crate) fn blend(
         &self,
         to: &Self,
@@ -707,6 +762,9 @@ impl Dimension {
             }
             (Self::Percent(a), Self::Percent(b)) => {
                 Some(Self::Percent(number(*a, *b)))
+            }
+            (from, to) if from.has_anchors() || to.has_anchors() => {
+                None
             }
             _ => {
                 let from = self.amount()?.scale(1.0 - progress);
@@ -815,7 +873,7 @@ macro_rules! from_op {
     )+};
 }
 
-from_op!(Length, Angle, Time);
+from_op!(Length, Angle, Time, Anchor);
 
 /// Lets each type be calculated with, as CSS's `calc()` does.
 macro_rules! arithmetic {
@@ -838,7 +896,7 @@ macro_rules! arithmetic {
     )+};
 }
 
-arithmetic!(Length, Extent, Angle, Time, Var, Calc);
+arithmetic!(Length, Extent, Angle, Time, Var, Calc, Anchor);
 
 /// Lets a number be on the left too.
 macro_rules! numbers_times {
@@ -854,7 +912,7 @@ macro_rules! numbers_times {
     )+};
 }
 
-numbers_times!(Length, Extent, Angle, Time, Var, Calc);
+numbers_times!(Length, Extent, Angle, Time, Var, Calc, Anchor);
 
 /// The least of two values, as CSS's `min()`: `min(pct(100.0), px(600.0))`
 /// is a width that stops growing.

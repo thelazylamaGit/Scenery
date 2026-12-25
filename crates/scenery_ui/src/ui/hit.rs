@@ -11,6 +11,7 @@ use scenery_render::RoundedBox;
 
 use super::Ui;
 use super::frame::Work;
+use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
 use crate::paint::{Place, Reach, clip_box};
 use crate::style::Presence;
@@ -381,7 +382,12 @@ impl Ui {
 
     /// What `id`'s style says about finding it and what is in it.
     pub(super) fn reach(&self, id: NodeId) -> Reach {
-        Reach::of(self.store.get(self.styles[id.slot()]))
+        let mut reach =
+            Reach::of(self.store.get(self.styles[id.slot()]));
+        reach.hidden |= self
+            .flags(id)
+            .is_some_and(|f| f.contains(Flags::FORCE_HIDDEN));
+        reach
     }
 }
 

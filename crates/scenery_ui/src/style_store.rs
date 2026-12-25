@@ -19,9 +19,10 @@ use peniko::Color;
 
 use crate::layout::{CalcOwner, Calculated, engine_style};
 use crate::style::{
-    Align, BoxGradient, BoxShadow, BoxStyle, BoxTransition, Calc,
-    Dimension, Display, Edges, FlexDirection, FlexWrap, Justify,
-    Overflow, Position, ScrollbarWidth, TextOverflow,
+    Align, AnchorName, Anchoring, BoxGradient, BoxShadow, BoxStyle,
+    BoxTransition, Calc, Dimension, Display, Edges, FlexDirection,
+    FlexWrap, Justify, Overflow, Position, PositionAnchor,
+    ScrollbarWidth, TextOverflow,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -310,14 +311,16 @@ struct LayoutKey {
 }
 
 /// The rest of a style, as bits: its enums packed in one word, then its
-/// `z-index`, 6 colours of 2, 4 radii and 4 numbers; and its gradients,
-/// shadows and transitions, which few have.
+/// `z-index`, 6 colours of 2, 4 radii and 6 numbers; and its gradients,
+/// shadows, transitions and anchors, which few have.
 #[derive(PartialEq)]
 struct PaintKey {
-    words: [u64; 1 + 1 + 6 * 2 + 4 + 4],
+    words: [u64; 1 + 1 + 6 * 2 + 4 + 6],
     gradients: Option<Arc<[BoxGradient]>>,
     shadows: Option<Arc<[BoxShadow]>>,
     transitions: Option<Arc<[BoxTransition]>>,
+    /// Layout is given what comes of it, rather than read it.
+    anchoring: Option<Arc<Anchoring>>,
 }
 
 impl PaintKey {
@@ -327,8 +330,13 @@ impl PaintKey {
             gradients,
             shadows,
             transitions,
+            anchoring,
         } = self;
         let mut hash = fold(start, words);
+        // Nor of these: the rest differs less than the names do.
+        if let Some(anchoring) = anchoring {
+            hash = fold(hash, &[anchor_word(anchoring)]);
+        }
         // Not all there is to them: few styles have the same times and
         // differ in the rest.
         for transition in transitions.iter().flat_map(|all| &**all) {
@@ -373,6 +381,22 @@ fn fold(start: u64, words: &[u64]) -> u64 {
     })
 }
 
+/// Some of what tells `anchoring` apart: the names in it.
+fn anchor_word(anchoring: &Anchoring) -> u64 {
+    let spell = |word: u64, name: AnchorName| {
+        name.name().bytes().fold(word, |word, byte| {
+            word.rotate_left(5) ^ u64::from(byte)
+        })
+    };
+    let placed_by = match anchoring.anchor {
+        PositionAnchor::Name(name) => spell(1, name),
+        PositionAnchor::Node(bits) => bits,
+        _ => 0,
+    };
+    let names = anchoring.names.iter();
+    names.fold(placed_by, |word, &name| spell(word, name))
+}
+
 /// Four bits each: none has more than 15 values.
 fn pack(enums: &[u64]) -> u64 {
     enums
@@ -394,6 +418,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         flex_wrap,
         align_items,
         align_self,
+        justify_self,
         justify_content,
         flex_grow,
         flex_shrink,
@@ -424,6 +449,9 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         border_color,
         border_radius,
         transition,
+        anchoring,
+        interest_delay_start,
+        interest_delay_end,
     } = style;
     let mut calcs = Vec::new();
     let mut layout = Words::new();
@@ -437,6 +465,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         overflow_bits(*overflow_x),
         overflow_bits(*overflow_y),
         position_bits(*position),
+        justify_self.map_or(0, align_bits),
     ]));
     for value in [*flex_grow, *flex_shrink, *column_gap, *row_gap] {
         layout.number(value);
@@ -471,6 +500,8 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
             ScrollbarWidth::Thin => 1,
             ScrollbarWidth::None => 2,
         },
+        interest_delay_start.is_some().into(),
+        interest_delay_end.is_some().into(),
     ]));
     paint.push(z_index.unwrap_or(0).cast_unsigned().into());
     paint.color(background_color.unwrap_or(Color::TRANSPARENT));
@@ -492,9 +523,14 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
     for radius in [top_left, top_right, bottom_right, bottom_left] {
         paint.number(radius);
     }
-    for value in
-        [*opacity, *outline_width, *outline_offset, *scrollbar_idle]
-    {
+    for value in [
+        *opacity,
+        *outline_width,
+        *outline_offset,
+        *scrollbar_idle,
+        interest_delay_start.unwrap_or_default(),
+        interest_delay_end.unwrap_or_default(),
+    ] {
         paint.number(value);
     }
     let paint = PaintKey {
@@ -502,6 +538,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         gradients: background_image.clone(),
         shadows: box_shadow.clone(),
         transitions: transition.clone(),
+        anchoring: anchoring.clone(),
     };
     let layout = LayoutKey {
         words: layout.finish(),
@@ -628,6 +665,7 @@ fn align_bits(value: Align) -> u64 {
         Align::Baseline => 5,
         Align::FlexStart => 6,
         Align::FlexEnd => 7,
+        Align::AnchorCenter => 8,
     }
 }
 
@@ -720,7 +758,7 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 17] = [
+        let changes: [fn(&mut BoxStyle); 21] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
@@ -732,6 +770,15 @@ mod tests {
             |s| s.position = Position::Fixed,
             |s| s.z_index = Some(0),
             |s| s.align_self = Some(Align::Center),
+            |s| s.justify_self = Some(Align::Center),
+            |s| s.justify_self = Some(Align::AnchorCenter),
+            |s| s.interest_delay_start = Some(0.0),
+            |s| {
+                s.anchoring = Some(Arc::new(Anchoring {
+                    names: "a".into(),
+                    ..Anchoring::INITIAL
+                }));
+            },
             |s| s.border_radius.bottom_left = 4.0,
             |s| s.opacity = 0.5,
             |s| s.text_overflow = TextOverflow::Ellipsis,

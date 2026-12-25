@@ -224,6 +224,7 @@ impl Ui {
                 passes_on |= Uses::BOX;
             }
             needs |= box_needs(was, &boxed);
+            self.anchors.note(id, was, &boxed);
             if was.display == Display::None
                 && self.uses_starting
                 && self.restyle_appearing(id)

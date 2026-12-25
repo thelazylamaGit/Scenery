@@ -93,7 +93,11 @@ impl Flags {
     /// It has focus first when what it is in opens.
     pub(crate) const AUTOFOCUS: Self = Self(1 << 23);
 
-    const NAMES: [(Self, &'static str); 24] = [
+    /// It and all in it are hidden by where they are placed: CSS's
+    /// `visibility: force-hidden`.
+    pub(crate) const FORCE_HIDDEN: Self = Self(1 << 24);
+
+    const NAMES: [(Self, &'static str); 25] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -118,6 +122,7 @@ impl Flags {
         (Self::POPOVER, "POPOVER"),
         (Self::DIALOG, "DIALOG"),
         (Self::AUTOFOCUS, "AUTOFOCUS"),
+        (Self::FORCE_HIDDEN, "FORCE_HIDDEN"),
     ];
 
     /// The flags as bits.

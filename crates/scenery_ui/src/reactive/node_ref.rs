@@ -2,8 +2,11 @@
 
 use std::fmt;
 
+use scenery_ui_style::{IntoProp, Node, One};
+
 use super::RwSignal;
 use crate::node::NodeId;
+use crate::style::PositionAnchor;
 
 /// Which node a builder made, for the rest of a component to refer to: a
 /// handler that moves focus to it, say. As Leptos's `NodeRef`, or a Vue
@@ -80,6 +83,39 @@ impl NodeRef {
         if self.0.try_get_untracked() == Some(Some(id)) {
             self.0.set(None);
         }
+    }
+}
+
+/// The node, for as long as there is one: read in a closure, which follows
+/// it, to go from one anchor to another.
+///
+/// ```
+/// use scenery_ui::style::{PositionAnchor, Styled};
+/// use scenery_ui::{IntoNode, NodeRef, RwSignal, div};
+///
+/// fn highlight(
+///     tabs: [NodeRef; 3],
+///     chosen: RwSignal<usize>,
+/// ) -> impl IntoNode {
+///     div().position_anchor(move || {
+///         PositionAnchor::from(tabs[chosen.get()])
+///     })
+/// }
+/// ```
+impl From<NodeRef> for PositionAnchor {
+    fn from(node: NodeRef) -> Self {
+        let id = node.try_get().flatten();
+        id.map_or(Self::None, |id| Self::Node(id.to_bits()))
+    }
+}
+
+/// [`IntoProp`]'s marker for nodes that others are placed by.
+#[derive(Debug)]
+pub struct Named(());
+
+impl<S: Node> IntoProp<S, One<PositionAnchor>, Named> for NodeRef {
+    fn set(self, on: &mut S, kind: One<PositionAnchor>) {
+        IntoProp::set(move || PositionAnchor::from(self), on, kind);
     }
 }
 

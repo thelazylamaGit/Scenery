@@ -6,6 +6,12 @@ use std::sync::Arc;
 
 use peniko::Color;
 
+use super::anchor::{
+    AnchorName, AnchorNames, AnchorPart, AnchorScope, AnchorSide,
+    AnchorSize, InterestDelay, PositionAnchor, PositionArea,
+    PositionTries, PositionTry, PositionVisibility, Track, Tried,
+    TryOption, Turn,
+};
 use super::animate::AnimatedValue;
 use super::calc::{Calc, CalcOp, CalcUnit, Step, fold};
 use super::gradient::{
@@ -195,6 +201,32 @@ impl Describe for Calc {
                     let text = format!("var(--{}, {or})", var.name());
                     (text, Binds::Whole)
                 }
+                Step::Anchor(name, part, or) => {
+                    let (function, part) = match part {
+                        AnchorPart::Side(side) => {
+                            ("anchor", described(&side))
+                        }
+                        AnchorPart::Size(size) => {
+                            ("anchor-size", described(&size))
+                        }
+                    };
+                    let name = name.map(|name| described(&name));
+                    let mut parts: Vec<_> =
+                        name.into_iter().collect();
+                    if !part.is_empty() {
+                        parts.push(part);
+                    }
+                    let mut text =
+                        format!("{function}({}", parts.join(" "));
+                    if let Some((or, _)) = or {
+                        if !parts.is_empty() {
+                            text.push_str(", ");
+                        }
+                        text.push_str(&or);
+                    }
+                    text.push(')');
+                    (text, Binds::Whole)
+                }
                 Step::Two(op, a, b) => match op {
                     CalcOp::Add => {
                         (format!("{} + {}", a.0, b.0), Binds::Sum)
@@ -246,6 +278,197 @@ impl Describe for ZIndex {
             Self::Level(level) => Some(level),
         }
         .describe(out);
+    }
+}
+
+/// How long interest takes, in seconds.
+impl Describe for Option<f64> {
+    fn describe(&self, out: &mut String) {
+        match self {
+            None => out.push_str("normal"),
+            Some(seconds) => Time::Ms(seconds * 1000.0).describe(out),
+        }
+    }
+}
+
+impl Describe for InterestDelay {
+    fn describe(&self, out: &mut String) {
+        match self {
+            Self::Normal => out.push_str("normal"),
+            Self::Time(time) => time.describe(out),
+        }
+    }
+}
+
+impl Describe for AnchorName {
+    fn describe(&self, out: &mut String) {
+        put(out, format_args!("--{}", self.name()));
+    }
+}
+
+impl Describe for AnchorNames {
+    fn describe(&self, out: &mut String) {
+        list(self, out);
+    }
+}
+
+impl Describe for AnchorScope {
+    fn describe(&self, out: &mut String) {
+        match self {
+            Self::None => out.push_str("none"),
+            Self::All => out.push_str("all"),
+            Self::Names(names) => names.describe(out),
+        }
+    }
+}
+
+impl Describe for PositionAnchor {
+    fn describe(&self, out: &mut String) {
+        out.push_str(match self {
+            Self::Normal => "normal",
+            Self::None => "none",
+            Self::Auto => "auto",
+            Self::MatchParent => "match-parent",
+            Self::Name(name) => return name.describe(out),
+            // CSS has no way to say it.
+            Self::Node(_) => "a node",
+        });
+    }
+}
+
+impl Describe for AnchorSide {
+    fn describe(&self, out: &mut String) {
+        out.push_str(match self {
+            Self::Inside => "inside",
+            Self::Outside => "outside",
+            Self::Top => "top",
+            Self::Right => "right",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+            Self::Start => "start",
+            Self::End => "end",
+            Self::Percent(50.0) => "center",
+            Self::Percent(part) => {
+                return Extent::Percent(*part).describe(out);
+            }
+        });
+    }
+}
+
+impl Describe for AnchorSize {
+    fn describe(&self, out: &mut String) {
+        out.push_str(match self {
+            Self::Same => "",
+            Self::Width => "width",
+            Self::Height => "height",
+        });
+    }
+}
+
+impl Describe for PositionArea {
+    fn describe(&self, out: &mut String) {
+        let Some((x, y)) = self.tracks() else {
+            return out.push_str("none");
+        };
+        let along = |track, start, end| match track {
+            Track::Start => start,
+            Track::End => end,
+            Track::Center => "center",
+            _ => "span-all",
+        };
+        let word = |track, start, end| match track {
+            Track::SpanStart => format!("span-{start}"),
+            Track::SpanEnd => format!("span-{end}"),
+            track => along(track, start, end).into(),
+        };
+        let (x, y) =
+            (word(x, "left", "right"), word(y, "top", "bottom"));
+        // One is enough where it says the other.
+        let is_whole = |of: &str| of == "span-all";
+        out.push_str(&match (is_whole(&x), is_whole(&y)) {
+            (true, _) if y != "center" => y,
+            (_, true) if x != "center" => x,
+            _ if x == y => x,
+            _ => format!("{y} {x}"),
+        });
+    }
+}
+
+impl Describe for Turn {
+    fn describe(&self, out: &mut String) {
+        let flips = [
+            (self.swap, "flip-start"),
+            (self.x, "flip-inline"),
+            (self.y, "flip-block"),
+        ];
+        let flips = flips.into_iter().filter(|(is, _)| *is);
+        let flips: Vec<_> = flips.map(|(_, name)| name).collect();
+        out.push_str(&flips.join(" "));
+    }
+}
+
+/// Writes one of the ways to place a node that isn't only an area.
+fn turned(
+    name: Option<Option<AnchorName>>,
+    turn: Turn,
+    out: &mut String,
+) {
+    let name = name.map(|name| match name {
+        Some(name) => described(&name),
+        // One made in Rust, which CSS has no way to say.
+        None => "position-try".into(),
+    });
+    let turn = described(&turn);
+    let turn = (!turn.is_empty()).then_some(turn);
+    let parts: Vec<_> = name.into_iter().chain(turn).collect();
+    out.push_str(&parts.join(" "));
+}
+
+impl Describe for PositionTry {
+    fn describe(&self, out: &mut String) {
+        match &self.0 {
+            Tried::Area(area) => area.describe(out),
+            Tried::Turned(rule, turn) => {
+                let name = rule.as_ref().map(|rule| rule.name);
+                turned(name, *turn, out);
+            }
+        }
+    }
+}
+
+impl Describe for PositionTries {
+    fn describe(&self, out: &mut String) {
+        list(self, out);
+    }
+}
+
+impl Describe for TryOption {
+    fn describe(&self, out: &mut String) {
+        match self.parts() {
+            Ok(area) => area.describe(out),
+            Err((name, turn)) => turned(name, turn, out),
+        }
+    }
+}
+
+impl Describe for Option<Arc<[TryOption]>> {
+    fn describe(&self, out: &mut String) {
+        list(self.as_deref().unwrap_or_default(), out);
+    }
+}
+
+impl Describe for PositionVisibility {
+    fn describe(&self, out: &mut String) {
+        let all = [
+            (Self::ANCHOR_VALID, "anchor-valid"),
+            (Self::ANCHOR_VISIBLE, "anchor-visible"),
+            (Self::NO_OVERFLOW, "no-overflow"),
+        ];
+        let all =
+            all.into_iter().filter(|(is, _)| self.contains(*is));
+        let all: Vec<_> = all.map(|(_, name)| name).collect();
+        out.push_str(if all.is_empty() { "always" } else { "" });
+        out.push_str(&all.join(" "));
     }
 }
 

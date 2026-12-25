@@ -367,6 +367,9 @@ impl Ui {
         }
         let on_top = on_top(id);
         if style.display == Display::None
+            || self
+                .flags(id)
+                .is_some_and(|f| f.contains(Flags::FORCE_HIDDEN))
             || (on_top && !self.showed(id))
             // All of the window but the open dialog.
             || ((on_top || self.parent(id) == Some(window.content))

@@ -1,15 +1,20 @@
 //! What CSS reads as, what is refused and how, and the Rust written.
 
 use super::*;
+use crate::anchor::Tried;
 use crate::sheet::Viewing;
 use crate::{
-    Corner, Cursor, CursorIcon, Easing, Gradient, Gradients,
-    IntoValue, Jump, Keyword, Overflow, Position, Properties,
-    Property, RadialExtent, ScrollbarWidth, Shadow, Style, Styled,
-    Tailwind, Time, Transition, TransitionBehavior, UserSelect,
-    Value, Visibility, auto, clamp, conic_gradient, current_color,
-    deg, em, fit_content, linear_gradient, max, max_content, min,
-    min_content, ms, pct, px, radial_gradient, stop, var,
+    Align, AnchorName, AnchorNames, AnchorScope, AnchorSide,
+    AnchorSize, Area, Corner, Cursor, CursorIcon, Easing, Gradient,
+    Gradients, InterestDelay, IntoValue, Jump, Keyword, Overflow,
+    Position, PositionAnchor, PositionArea, PositionTries,
+    PositionTryOrder, PositionVisibility, Properties, Property,
+    RadialExtent, ScrollbarWidth, Shadow, Style, Styled, Tailwind,
+    Time, Transition, TransitionBehavior, UserSelect, Value,
+    Visibility, anchor, anchor_size, auto, clamp, conic_gradient,
+    current_color, deg, em, fit_content, flip_block, flip_inline,
+    flip_start, linear_gradient, max, max_content, min, min_content,
+    ms, pct, position_try, px, radial_gradient, stop, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -422,6 +427,151 @@ fn calculations_read_as_they_are_written_in_rust() {
 }
 
 #[test]
+fn anchors_read_as_they_are_written_in_rust() {
+    let at = |a, b| Style::new().position_area((a, b));
+    for (css, rust) in [
+        ("anchor-name: --a", Style::new().anchor_name("a")),
+        ("anchor-name: --a, --b", {
+            Style::new().anchor_name(["a", "b"])
+        }),
+        ("anchor-name: none; anchor-scope: all", {
+            Style::new()
+                .anchor_name(AnchorNames::NONE)
+                .anchor_scope(AnchorScope::All)
+        }),
+        ("position-anchor: --a", Style::new().position_anchor("a")),
+        ("position-anchor: match-parent", {
+            Style::new().position_anchor(PositionAnchor::MatchParent)
+        }),
+        ("top: anchor(bottom)", {
+            Style::new().top(anchor(AnchorSide::Bottom))
+        }),
+        ("top: calc(anchor(--a outside, 10%) + 4px)", {
+            let outside = anchor(AnchorSide::Outside).of("a");
+            Style::new().top(outside.or(pct(10.0)) + px(4.0))
+        }),
+        ("inset: anchor(center) anchor(25% --a)", {
+            Style::new().inset((
+                anchor(AnchorSide::CENTER),
+                anchor(AnchorSide::Percent(25.0)).of("a"),
+            ))
+        }),
+        ("min-width: anchor-size(width); height: anchor-size()", {
+            Style::new()
+                .min_width(anchor_size(AnchorSize::Width))
+                .height(anchor_size(AnchorSize::Same))
+        }),
+        ("width: max(anchor-size(--a self-block, 1px), 9px)", {
+            let height = anchor_size(AnchorSize::Height).of("a");
+            Style::new().width(max(height.or(px(1.0)), px(9.0)))
+        }),
+        ("width: anchor-size(1px)", {
+            let same = anchor_size(AnchorSize::Same);
+            Style::new().width(same.or(px(1.0)))
+        }),
+        ("justify-self: anchor-center; align-self: end", {
+            Style::new()
+                .justify_self(Align::AnchorCenter)
+                .align_self(Align::End)
+        }),
+        ("position-area: bottom", {
+            Style::new().position_area(Area::Bottom)
+        }),
+        ("position-area: none", {
+            Style::new().position_area(PositionArea::NONE)
+        }),
+        (
+            "position-area: right span-top",
+            at(Area::SpanTop, Area::Right),
+        ),
+        ("position-area: start end", at(Area::Top, Area::Right)),
+        ("position-area: self-end", at(Area::Bottom, Area::Right)),
+        (
+            "position-area: inline-start center",
+            at(Area::Center, Area::Left),
+        ),
+        ("position-area: span-all y-end", {
+            Style::new().position_area(Area::Bottom)
+        }),
+        ("position-area: span-self-inline-end self-block-start", {
+            at(Area::Top, Area::SpanRight)
+        }),
+        ("position-try-fallbacks: none", {
+            Style::new().position_try_fallbacks(PositionTries::NONE)
+        }),
+        (
+            "position-try: most-height flip-block, flip-x flip-y, left",
+            {
+                Style::new()
+                    .position_try_order(PositionTryOrder::MostHeight)
+                    .position_try_fallbacks([
+                        flip_block(),
+                        flip_inline().then(flip_block()),
+                        Area::Left.into(),
+                    ])
+            },
+        ),
+        ("position-try: flip-start", {
+            Style::new()
+                .position_try_order(PositionTryOrder::Normal)
+                .position_try_fallbacks(flip_start())
+        }),
+        ("position-visibility: always", {
+            Style::new()
+                .position_visibility(PositionVisibility::ALWAYS)
+        }),
+        ("position-visibility: no-overflow anchors-visible", {
+            Style::new().position_visibility(
+                PositionVisibility::NO_OVERFLOW
+                    | PositionVisibility::ANCHOR_VISIBLE,
+            )
+        }),
+        ("interest-delay: 0.5s", {
+            Style::new().interest_delay(ms(500.0))
+        }),
+        ("interest-delay: normal 0s", {
+            Style::new()
+                .interest_delay_start(InterestDelay::Normal)
+                .interest_delay_end(ms(0.0))
+        }),
+    ] {
+        assert_eq!(style(css), rust, "{css}");
+    }
+}
+
+#[test]
+fn a_position_to_try_is_put_where_it_is_named() {
+    let sheet = ParsedSheet::parse(
+        ".a { position-try-fallbacks: flip-block --beside, --other }
+         @position-try --beside { width: 1px }
+         @position-try --other { top: anchor(bottom) }
+         @position-try --beside { inset: 0; position-area: left }",
+    );
+    let mut style = Style::new();
+    let sheet = sheet.expect("it is right");
+    for declaration in sheet.rules[0].declarations.clone() {
+        style.declare(declaration);
+    }
+    let named = |name, set: fn(Style) -> Style| {
+        let mut made = position_try(set);
+        let Tried::Turned(Some(rule), _) = &mut made.0 else {
+            panic!("it is a rule");
+        };
+        rule.name = Some(AnchorName::new(name));
+        made
+    };
+    let expected = Style::new().position_try_fallbacks([
+        // The last of a name is the one.
+        named("beside", |s| {
+            s.inset(px(0.0)).position_area(Area::Left)
+        })
+        .then(flip_block()),
+        named("other", |s| s.top(anchor(AnchorSide::Bottom))),
+    ]);
+    assert_eq!(style, expected);
+}
+
+#[test]
 fn positions_can_be_from_any_side() {
     let red = peniko::Color::from_rgb8(255, 0, 0);
     let at = |place: &str| {
@@ -628,6 +778,34 @@ fn what_isnt_supported_says_so() {
         (
             ".a { background: linear-gradient(red calc(9deg * 2), red) }",
             "a stop is at a length",
+        ),
+        (".a { padding: anchor(top) }", "only `top`, `right`"),
+        (".a { width: anchor(top) }", "only `top`, `right`"),
+        (".a { gap: anchor-size(width) }", "only sizes, margins"),
+        (
+            ".a { background: radial-gradient(at anchor(top), red, red) }",
+            "only `top`, `right`",
+        ),
+        (".a { top: anchor(middle) }", "`middle` isn't a side"),
+        (".a { top: anchor(9px) }", "didn't expect"),
+        (".a { top: anchor(calc(9px)) }", "there are percentages"),
+        (".a { top: anchor(top, 1deg) }", "a length or a percentage"),
+        (".a { anchor-name: a }", "a name starts with `--`"),
+        (".a { position-area: top bottom }", "an area together"),
+        (".a { position-area: top end }", "an area together"),
+        (".a { position-area: up }", "`up` isn't part of an area"),
+        (".a { align-items: anchor-center }", "only `align-self`"),
+        (".a { position-try: --gone }", "no `@position-try --gone`"),
+        ("@position-try gone {}", "a name starts with `--`"),
+        ("@position-try --a { color: red }", "what places a box"),
+        (
+            "@media (min-width: 1px) { @position-try --a {} }",
+            "inside another at-rule",
+        ),
+        (".a { interest-delay: -1s }", "can't be negative"),
+        (
+            ".a { position-visibility: no-overflow no-overflow }",
+            "said twice",
         ),
         (".a { transition: colr 1s }", "no property `colr`"),
         (".a { transition: all 0 }", "even `0ms`"),

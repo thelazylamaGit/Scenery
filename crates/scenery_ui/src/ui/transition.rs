@@ -14,7 +14,9 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use scenery_ui_style::{Cascade, Inherited, Resolved, Uses};
+use scenery_ui_style::{
+    Cascade, Inherited, PLACING_LENGTHS, Resolved, Uses,
+};
 
 use super::Ui;
 use super::cascade::Matched;
@@ -83,13 +85,16 @@ type Styles<'a> = (&'a BoxStyle, &'a TextStyle);
 /// `was` to `is`, at `now`, as CSS starts, turns and cancels `transitions`.
 /// Those that start do from what `showing` has, and only if the node
 /// `showed` before.
+///
+/// The lengths of a box that anchors place are left alone unless it
+/// `appears`: what they come to is known once it is laid out.
 fn retarget(
     tracks: &mut Vec<Track>,
-    node: NodeId,
-    now: Duration,
+    (node, now): (NodeId, Duration),
     transitions: &[BoxTransition],
     (was, is): (Styles<'_>, Styles<'_>),
     showing: Styles<'_>,
+    appears: bool,
     showed: impl Fn() -> bool,
 ) {
     // Those it no longer lists stop where they are, and jump. Those held
@@ -109,7 +114,11 @@ fn retarget(
         .map(|t| t.properties)
         .reduce(|all, some| all | some)
         .unwrap_or_default();
+    let anchored = !appears && is.0.is_anchored();
     for property in listed.blending() {
+        if anchored && PLACING_LENGTHS.contains(property) {
+            continue;
+        }
         let what = Moves::Property(property);
         let at = tracks
             .iter()
@@ -338,7 +347,7 @@ impl Ui {
     }
 
     /// Whether `id`, or something it is in, isn't there at all.
-    fn is_gone(&self, id: NodeId) -> bool {
+    pub(super) fn is_gone(&self, id: NodeId) -> bool {
         self.lineage(id).any(|id| {
             self.store.get(self.styles[id.slot()]).display
                 == Display::None
@@ -355,7 +364,10 @@ impl Ui {
     }
 
     /// `id`, and each node it is in.
-    fn lineage(&self, id: NodeId) -> impl Iterator<Item = NodeId> {
+    pub(super) fn lineage(
+        &self,
+        id: NodeId,
+    ) -> impl Iterator<Item = NodeId> {
         std::iter::successors(Some(id), |&id| self.parent(id))
     }
 
@@ -488,11 +500,11 @@ impl Ui {
         };
         retarget(
             &mut tracks,
-            id,
-            self.clock.motion(),
+            (id, self.clock.motion()),
             transitions,
             (was, (boxed, text)),
             showing,
+            starting.is_some(),
             || {
                 starting.is_some()
                     || (boxed.display != Display::None

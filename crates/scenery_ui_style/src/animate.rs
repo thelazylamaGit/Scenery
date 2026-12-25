@@ -172,6 +172,7 @@ discrete!(
     super::WhiteSpace,
     super::FontFamily,
     Option<super::Align>,
+    Option<f64>,
     Option<super::Justify>,
     Option<Arc<[BoxGradient]>>,
     Option<i32>,

@@ -3,16 +3,16 @@
 use cssparser::Parser;
 
 use super::value::{Css, put, variable, widen};
-use super::{Failure, fail, gradient, transition};
+use super::{Failure, anchor, fail, gradient, transition};
 use crate::property::{Declaration, parse_property, property};
 use crate::{
-    ColorValue, ContentSize, Extent, Keyword, Length, Overflow,
-    Value, VarValue,
+    Align, ColorValue, ContentSize, Extent, InterestDelay, Keyword,
+    Length, Overflow, Value, VarValue,
 };
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several.
-const SHORTHANDS: [&str; 24] = [
+const SHORTHANDS: [&str; 26] = [
     "background",
     "border",
     "border-bottom",
@@ -27,6 +27,7 @@ const SHORTHANDS: [&str; 24] = [
     "inset",
     "inset-block",
     "inset-inline",
+    "interest-delay",
     "margin",
     "margin-block",
     "margin-inline",
@@ -35,6 +36,7 @@ const SHORTHANDS: [&str; 24] = [
     "padding",
     "padding-block",
     "padding-inline",
+    "position-try",
     "scrollbar-color",
     "transition",
 ];
@@ -60,6 +62,20 @@ pub(super) fn is_supported(name: &str) -> bool {
 /// Reads the value of the property CSS calls `name`, adding what it sets
 /// to `out`.
 pub(super) fn parse<'i>(
+    name: &str,
+    input: &mut Parser<'i, '_>,
+    out: &mut Vec<Declaration>,
+) -> Result<(), Failure<'i>> {
+    input.skip_whitespace();
+    let (at, start) =
+        (input.current_source_location(), input.position());
+    read(name, input, out)?;
+    let css = input.slice_from(start);
+    anchor::check(&name.to_ascii_lowercase(), css)
+        .map_err(|why| at.new_custom_error(why))
+}
+
+fn read<'i>(
     name: &str,
     input: &mut Parser<'i, '_>,
     out: &mut Vec<Declaration>,
@@ -231,6 +247,16 @@ pub(super) fn parse<'i>(
             ]);
         }
         "flex" => flex(input, out)?,
+        "interest-delay" => {
+            let [start, end] = two(input, |i| {
+                signed::<Value<InterestDelay>>(&name, i)
+            })?;
+            out.extend([
+                D::InterestDelayStart(start),
+                D::InterestDelayEnd(end),
+            ]);
+        }
+        "position-try" => anchor::shorthand(input, out)?,
         "transition" => transition::shorthand(input, out)?,
         _ => out.push(single(&name, input)?),
     }
@@ -273,10 +299,18 @@ fn single<'i>(
         "flex-basis" => content_size(input).map(D::FlexBasis),
         _ => None,
     };
-    match known {
-        Some(declaration) => Ok(declaration),
-        None => parse_property(name, input),
+    if let Some(declaration) = known {
+        return Ok(declaration);
     }
+    let at = input.current_source_location();
+    let read = parse_property(name, input)?;
+    if read == D::AlignItems(Value::Is(Align::AnchorCenter)) {
+        return Err(at.new_custom_error(
+            "only `align-self` and `justify-self` take \
+             `anchor-center`",
+        ));
+    }
+    Ok(read)
 }
 
 /// Reads a size its content decides, which only some properties take.

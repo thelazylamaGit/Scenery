@@ -31,7 +31,8 @@ use crate::ui::EMPTY;
 /// when it changes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Reach {
-    /// It isn't there at all: `display: none`.
+    /// It isn't there at all: `display: none`, or placed by an anchor
+    /// that can't be seen.
     pub(crate) hidden: bool,
     /// What is in it shows only inside it.
     pub(crate) clips: bool,

@@ -17,8 +17,9 @@ use crate::property::Declaration;
 use crate::sheet::{
     Media, PartState, PseudoElement, Relation, State,
 };
-use crate::{Extent, Length, Value};
+use crate::{AnchorName, Extent, Length, Value};
 
+mod anchor;
 mod calc;
 mod declaration;
 mod gradient;
@@ -103,6 +104,8 @@ impl Error for ParseError {}
 pub struct ParsedSheet {
     classes: Vec<ParsedClass>,
     rules: Vec<ParsedRule>,
+    /// What each `@position-try` sets, by its name.
+    tries: Vec<(AnchorName, Vec<Declaration>)>,
 }
 
 #[derive(Debug)]
@@ -200,8 +203,11 @@ impl ParsedSheet {
         };
         reader.read_rules(&mut input);
         let Reader {
-            sheet, mut errors, ..
+            mut sheet,
+            mut errors,
+            ..
         } = reader;
+        sheet.place_tries(&mut errors);
         if errors.is_empty() {
             Ok(sheet)
         } else {
@@ -366,8 +372,9 @@ impl Reader {
                                  `:active`, `:focus-visible`, \
                                  `:disabled`, `:first-child`, \
                                  `:last-child`, `:root`, \
-                                 `:popover-open`, `:open` and \
-                                 `:modal` are"
+                                 `:popover-open`, `:open`, `:modal`, \
+                                 `:interest-source` and \
+                                 `:interest-target` are"
                             ))
                         })?;
                 }
@@ -448,6 +455,8 @@ fn pseudo_class(name: &str) -> Option<State> {
         "popover-open" => State::POPOVER_OPEN,
         "open" => State::OPEN,
         "modal" => State::MODAL,
+        "interest-source" => State::INTEREST_SOURCE,
+        "interest-target" => State::INTEREST_TARGET,
         _ => return None,
     })
 }
@@ -557,6 +566,8 @@ enum Around {
     Media(Media, String),
     /// `@starting-style`.
     Starting,
+    /// `@position-try`, and its name, which has declarations in it.
+    Try(AnchorName),
 }
 
 impl<'i> AtRuleParser<'i> for Reader {
@@ -571,6 +582,16 @@ impl<'i> AtRuleParser<'i> for Reader {
     ) -> Result<Self::Prelude, Failure<'i>> {
         if name.eq_ignore_ascii_case(STARTING) {
             return Ok(Around::Starting);
+        }
+        if name.eq_ignore_ascii_case("position-try") {
+            if self.starting || self.media.0 != Media::ALL {
+                return Err(fail(
+                    input,
+                    "`@position-try` inside another at-rule isn't \
+                     supported",
+                ));
+            }
+            return AnchorName::parse(input).map(Around::Try);
         }
         if !name.eq_ignore_ascii_case("media") {
             return Err(input.new_error(
@@ -596,6 +617,13 @@ impl<'i> AtRuleParser<'i> for Reader {
                 let outer = mem::replace(&mut self.starting, true);
                 self.read_rules(input);
                 self.starting = outer;
+                return Ok(());
+            }
+            Around::Try(name) => {
+                let sets = self.position_try(input);
+                // The last of a name is the one, as in CSS.
+                self.sheet.tries.retain(|(held, _)| *held != name);
+                self.sheet.tries.push((name, sets));
                 return Ok(());
             }
         };

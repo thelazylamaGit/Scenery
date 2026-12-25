@@ -33,6 +33,7 @@ use crate::text::TextData;
 use crate::widget::Widget;
 
 mod access;
+mod anchor;
 mod backdrop;
 mod cascade;
 #[cfg(feature = "devtools")]
@@ -180,6 +181,8 @@ pub struct Ui {
     bars: scrollbar::Bars,
     /// What can open over the windows.
     top: top::TopLayer,
+    /// What is placed by where something else is.
+    anchors: anchor::Anchors,
     /// Text fields, and what is selected.
     #[cfg(feature = "text-input")]
     typing: typing::Typing,
@@ -312,6 +315,7 @@ impl Ui {
             lists: rows::Lists::default(),
             bars: scrollbar::Bars::default(),
             top: top::TopLayer::default(),
+            anchors: anchor::Anchors::default(),
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),
         }

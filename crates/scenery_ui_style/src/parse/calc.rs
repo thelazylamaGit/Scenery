@@ -5,6 +5,7 @@ use cssparser::{Parser, SourceLocation, Token};
 
 use super::fail;
 use super::value::{Css, Parsed, is_var, put, widen};
+use crate::anchor::{AnchorName, AnchorPart, AnchorSide, AnchorSize};
 use crate::calc::{Calc, CalcOp as Op, CalcUnit as Unit, Kind};
 use crate::value::{Angle, Length, Value, Var, VarValue};
 use crate::{Extent, Time};
@@ -14,7 +15,7 @@ pub(super) fn is_math(token: &Token<'_>) -> bool {
     let Token::Function(name) = token else {
         return false;
     };
-    ["calc", "min", "max", "clamp"]
+    ["calc", "min", "max", "clamp", "anchor", "anchor-size"]
         .iter()
         .any(|known| name.eq_ignore_ascii_case(known))
 }
@@ -213,10 +214,48 @@ fn term<'i>(
         Token::Function(name) if is_math(&token) => {
             let name = name.to_ascii_lowercase();
             input.parse_nested_block(|input| {
-                function(&name, input, ops)
+                match name.as_str() {
+                    "anchor" | "anchor-size" => {
+                        anchor(&name, input, ops)
+                    }
+                    name => function(name, input, ops),
+                }
             })?;
         }
         _ => return Err(at.new_unexpected_token_error(token)),
+    }
+    Ok(())
+}
+
+/// What is in the parentheses of `anchor()` or `anchor-size()`: a name, a
+/// side or a size, and what to use without one.
+fn anchor<'i>(
+    function: &str,
+    input: &mut Parser<'i, '_>,
+    ops: &mut Vec<Op>,
+) -> Parsed<'i, ()> {
+    let mut name = input.try_parse(AnchorName::parse).ok();
+    let part = if function == "anchor" {
+        AnchorPart::Side(AnchorSide::parse(input)?)
+    } else {
+        let size = input.try_parse(AnchorSize::parse);
+        AnchorPart::Size(size.unwrap_or(AnchorSize::Same))
+    };
+    if name.is_none() {
+        name = input.try_parse(AnchorName::parse).ok();
+    }
+    if input.try_parse(Parser::expect_comma).is_ok() {
+        sum(input, ops)?;
+        ops.push(Op::AnchorOr(name, part));
+    } else if name.is_none()
+        && part == AnchorPart::Size(AnchorSize::Same)
+        && !input.is_exhausted()
+    {
+        // `anchor-size(10px)` is only what to use without one.
+        sum(input, ops)?;
+        ops.push(Op::AnchorOr(name, part));
+    } else {
+        ops.push(Op::Anchor(name, part));
     }
     Ok(())
 }
@@ -254,6 +293,29 @@ fn function<'i>(
     Ok(())
 }
 
+fn write_anchor(
+    name: Option<AnchorName>,
+    part: AnchorPart,
+    out: &mut String,
+) {
+    match name {
+        Some(name) => {
+            out.push_str("Some(");
+            name.write(out);
+            out.push(')');
+        }
+        None => out.push_str("None"),
+    }
+    match part {
+        AnchorPart::Side(side) => {
+            put!(out, ", AnchorPart::Side(AnchorSide::{side:?}))");
+        }
+        AnchorPart::Size(size) => {
+            put!(out, ", AnchorPart::Size(AnchorSize::{size:?}))");
+        }
+    }
+}
+
 impl Calc {
     /// Writes the Rust that makes this.
     pub(super) fn write(&self, out: &mut String) {
@@ -275,6 +337,14 @@ impl Calc {
                     out.push_str("VarOr(");
                     var.write(out);
                     out.push(')');
+                }
+                Op::Anchor(name, part) => {
+                    out.push_str("Anchor(");
+                    write_anchor(*name, *part, out);
+                }
+                Op::AnchorOr(name, part) => {
+                    out.push_str("AnchorOr(");
+                    write_anchor(*name, *part, out);
                 }
                 op => put!(out, "{op:?}"),
             }

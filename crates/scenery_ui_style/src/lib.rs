@@ -21,6 +21,7 @@ use kurbo::RoundedRectRadii;
 pub use motiongfx_interp::css::{CubicBezier, Jump, Steps, Stop};
 use peniko::Color;
 
+mod anchor;
 mod animate;
 mod calc;
 #[cfg(feature = "devtools")]
@@ -43,6 +44,18 @@ mod value;
 #[cfg(any(feature = "parse", feature = "devtools"))]
 mod word;
 
+pub use anchor::{
+    Anchor, AnchorName, AnchorNames, AnchorScope, AnchorSide,
+    AnchorSize, Anchoring, Area, InterestDelay, PositionAnchor,
+    PositionArea, PositionTries, PositionTry, PositionTryOrder,
+    PositionVisibility, TryOption, anchor, anchor_size, flip_block,
+    flip_inline, flip_start, position_try,
+};
+#[doc(hidden)]
+pub use anchor::{
+    AnchorAsk, AnchorPart, PLACING_LENGTHS, Track, Tried, TryRule,
+    Turn,
+};
 pub use animate::AnimatedValue;
 pub use calc::{Calc, clamp, max, min};
 #[doc(hidden)]
@@ -249,8 +262,8 @@ pub enum FlexWrap {
     Wrap,
 }
 
-/// Where items sit across a container's line, as CSS's `align-items`
-/// and `align-self`.
+/// Where items sit across a container's line, as CSS's `align-items`,
+/// `align-self` and `justify-self`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
     /// At the start of the cross axis.
@@ -268,6 +281,10 @@ pub enum Align {
     Stretch,
     /// Lined up by their first baselines.
     Baseline,
+    /// Centred on its anchor, as near as what it is placed against lets
+    /// it be: only for a node out of the flow, by `align_self` and
+    /// `justify_self`. Anything else is centred as usual.
+    AnchorCenter,
 }
 
 /// How a container spreads its items along the main axis, as CSS's
@@ -470,6 +487,9 @@ pub struct BoxStyle {
     /// Where this item sits across its line, over its container's
     /// `align_items`.
     pub align_self: Option<Align>,
+    /// Where it sits between the left and the right it is placed against,
+    /// for a box out of the flow.
+    pub justify_self: Option<Align>,
     /// How items spread along the main axis; `None` is `normal` (start).
     pub justify_content: Option<Justify>,
     /// How much of a flex line's spare space this item takes.
@@ -501,6 +521,13 @@ pub struct BoxStyle {
     pub column_gap: f64,
     /// Space between a container's rows.
     pub row_gap: f64,
+    /// How it is placed by an anchor, or is one, if it does or is.
+    pub anchoring: Option<Arc<Anchoring>>,
+    /// How long interest in it is shown before it counts, in seconds;
+    /// `None` is `normal`.
+    pub interest_delay_start: Option<f64>,
+    /// How long interest in it is lost before it counts, in seconds.
+    pub interest_delay_end: Option<f64>,
     /// Whether content outside the box is drawn across, or scrolled.
     pub overflow_x: Overflow,
     /// Whether content outside the box is drawn down, or scrolled.
@@ -548,6 +575,7 @@ impl BoxStyle {
         flex_wrap: FlexWrap::NoWrap,
         align_items: None,
         align_self: None,
+        justify_self: None,
         justify_content: None,
         flex_grow: 0.0,
         flex_shrink: 1.0,
@@ -563,6 +591,9 @@ impl BoxStyle {
         border_width: Edges::ZERO,
         column_gap: 0.0,
         row_gap: 0.0,
+        anchoring: None,
+        interest_delay_start: None,
+        interest_delay_end: None,
         overflow_x: Overflow::Visible,
         overflow_y: Overflow::Visible,
         text_overflow: TextOverflow::Clip,

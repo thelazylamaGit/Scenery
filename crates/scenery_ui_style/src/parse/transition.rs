@@ -237,6 +237,9 @@ fn named_properties(name: &str) -> Option<Properties> {
         "inset" => sides([P::Top, P::Right, P::Bottom, P::Left]),
         "inset-block" => [P::Top, P::Bottom].into(),
         "inset-inline" => [P::Left, P::Right].into(),
+        "interest-delay" => {
+            [P::InterestDelayStart, P::InterestDelayEnd].into()
+        }
         "margin" => sides([
             P::MarginTop,
             P::MarginRight,
@@ -255,6 +258,9 @@ fn named_properties(name: &str) -> Option<Properties> {
         ]),
         "padding-block" => [P::PaddingTop, P::PaddingBottom].into(),
         "padding-inline" => [P::PaddingLeft, P::PaddingRight].into(),
+        "position-try" => {
+            [P::PositionTryOrder, P::PositionTryFallbacks].into()
+        }
         "overlay" => P::Overlay.into(),
         "thickness" => P::Width.into(),
         "scrollbar-color" => {
