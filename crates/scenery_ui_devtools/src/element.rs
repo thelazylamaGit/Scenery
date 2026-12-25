@@ -376,10 +376,8 @@ impl Section for ElementSection {
                                     .class(css::name),
                                 )
                                 .child(
-                                    heading(|r| {
-                                        dotted(&r.node.classes)
-                                    })
-                                    .class(css::classes),
+                                    heading(|r| dotted(&r.node))
+                                        .class(css::classes),
                                 )
                                 .child(
                                     heading(|r| size(r.node.rect))

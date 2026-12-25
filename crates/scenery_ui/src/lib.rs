@@ -122,7 +122,7 @@ pub mod style {
         FontVariantNumeric, Gradient, Gradients, InterestDelay,
         IntoProp, IntoRadialSize, IntoSides, IntoStop, IntoValue,
         Jump, Justify, Keyword, Length, LinearGradient, List,
-        Overflow, PointerEvents, Position, PositionAnchor,
+        Overflow, Part, PointerEvents, Position, PositionAnchor,
         PositionArea, PositionTries, PositionTry, PositionTryOrder,
         PositionVisibility, Presence, Properties, Property,
         RadialExtent, RadialGradient, RadialShape, ScrollbarWidth,

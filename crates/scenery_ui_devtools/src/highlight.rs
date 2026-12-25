@@ -46,7 +46,7 @@ impl Shown {
             boxes,
             words: [
                 name(node.kind, node.name).to_owned(),
-                dotted(&node.classes),
+                dotted(&node),
                 format!(
                     "{} × {}",
                     round(size.width),

@@ -4524,6 +4524,61 @@ Where they differ from CSS:
 - `revert-layer` isn't there, nor `!important`, which turns the order of
   layers round.
 
+Instructions against the commit before, over all 38 cases of the `ui`
+harness: from -0.12% to +0.17%, and +0.45% for the pointer onto a row whose
+rule colours a swatch in it (31,905 to 32,047).
+
+#### Parts and `:state()` as built
+
+2026-12-26, for step 10a. For who writes a component:
+
+```rust
+let root = NodeRef::new();
+div()
+    .node_ref(root)
+    .parts(&["area"])
+    .child(div().part_of(root, "area"))
+    .child(div().part_of(root, Part::SliderThumb(1)))
+```
+
+- **A part knows its root and its name;** the root holds a list of its
+  parts. `Ui::set_part` does the same without signals. Both are behind one
+  pointer in what a node is styled with, so other nodes pay eight bytes, and
+  only those with a style.
+- **Rules for parts are filed apart,** under the root's last class. Only a
+  part looks at them, after those of its own classes, and matches the
+  selector up to the `::` from its root. They go over the part's own rules
+  where neither is more specific, as those from outside a shadow tree do.
+- **What restyles a part:** its own states, if a rule for parts asks about
+  any; a class or `:state()` of its root; a state of its root, if a rule for
+  that very part asks about it; and what its root is in, as for the root.
+- **A part's name is typed** (`Part`), where CSS has one. A number of 0 in a
+  rule is for all.
+- **`:state(name)`** is numbered as if it were a class of its sheet, so
+  matching, `:not()`, and restyling what is inside needed nothing more. The
+  node holds the names it is in: `.state("active", ..)`, or
+  `Ui::set_state`.
+- **What a scrollbar is made of can follow a part,**
+  `::part(list)::scrollbar-thumb`, as on the web.
+- **The warning** is on standard error in development builds, once for each
+  class and name, for any node given a class with a `::part()` rule, so also
+  one that is no component.
+
+Where they differ from CSS:
+
+- There is no shadow tree: any node can have parts, and one with a class of
+  the component's own can be styled by it too.
+- A part has one name and `::part()` takes one, where the web's can have
+  several.
+- `:first-child`, `:last-child` and `:root` after a part are errors. CSS has
+  them match nothing.
+- There is no `exportparts`: a part of a component in another is reached
+  only from its own.
+
+Instructions against the commit before, over the `ui` harness, which has no
+components: from -0.5% to +0.2%, and +0.9% for the pointer onto a row whose
+rule colours a swatch in it (32,047 to 32,348).
+
 #### Translate as built
 
 Built 2026-12-26, alone, ahead of the rest of
@@ -4548,6 +4603,12 @@ Where it differs from CSS:
 - How far something scrolls counts what is in it where it was laid out.
 - Where it lands is in whole device pixels, while it moves too, as all
   boxes are until there are layers.
+
+Instructions against `de87e7d`, with the traits of
+[NodeBuilder](#types-traits-and-names), which cost nothing by themselves
+(at most +0.12%): over the `ui` harness from -0.7% to +0.5%, and up to +1.4%
+for a frame in which only colours change (a swatch's 14,612 to 14,721; all
+of a fade's 16,243 to 16,469). Lists of 50,000 rows, from -1.0% to +0.1%.
 
 #### Painting as built
 

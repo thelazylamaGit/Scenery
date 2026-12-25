@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use accesskit::Role;
 use scenery_render::DisplayList;
+#[cfg(feature = "reactive")]
+use scenery_ui_style::Part;
 use scenery_ui_style::{Declaration, StyleBase};
 #[cfg(feature = "reactive")]
 use scenery_ui_style::{Follow, Node};
@@ -61,12 +63,26 @@ pub struct Base {
     pub(crate) access: Access,
     /// How it opens over the others, if it does.
     pub(crate) popup: Option<Popup>,
+    /// What few nodes have, apart so that the rest are small.
+    pub(crate) extra: Option<Box<Extra>>,
     /// What of it follows signals.
     #[cfg(feature = "reactive")]
     pub(crate) bindings: Vec<Bound>,
+}
+
+/// What few nodes have.
+#[derive(Debug, Default)]
+pub(crate) struct Extra {
     /// What names it.
     #[cfg(feature = "reactive")]
     pub(crate) refs: Vec<NodeRef>,
+    /// The root of the component it is a part of, and which it is.
+    #[cfg(feature = "reactive")]
+    pub(crate) part_of: Option<(NodeRef, Part)>,
+    /// What parts of it may be called, besides CSS's own.
+    pub(crate) part_names: &'static [&'static str],
+    /// What `:state()` finds it in.
+    pub(crate) states: Vec<&'static str>,
 }
 
 impl StyleBase for Base {
@@ -139,6 +155,24 @@ impl Base {
         self.bindings.retain(
             |b| !matches!(b, Bound::Class(c, _) if *c == class),
         );
+    }
+
+    fn set_state(&mut self, name: &'static str, on: Condition) {
+        #[cfg(feature = "reactive")]
+        {
+            self.bindings.retain(
+                |b| !matches!(b, Bound::State(n, _) if *n == name),
+            );
+            if let Some(on) = on.follows {
+                self.bindings.push(Bound::State(name, on));
+                return;
+            }
+        }
+        let states = &mut self.extra.get_or_insert_default().states;
+        states.retain(|held| *held != name);
+        if on.holds {
+            states.push(name);
+        }
     }
 
     fn set_disabled(&mut self, disabled: Condition) {
@@ -547,6 +581,86 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
+    /// This node, in a state of its own while `on` holds, which a
+    /// stylesheet finds with `:state(name)`: for what CSS has no
+    /// pseudo-class for, such as a number being dragged.
+    ///
+    /// ```
+    /// use scenery_ui::{NodeBuilder, RwSignal, div};
+    /// mod css {
+    ///     scenery_ui::css!(
+    ///         ".field:state(scrubbing) { cursor: none; }"
+    ///     );
+    /// }
+    ///
+    /// let scrubbing = RwSignal::new(false);
+    /// let field = div()
+    ///     .class(css::field)
+    ///     .state("scrubbing", move || scrubbing.get());
+    /// # let _ = field;
+    /// ```
+    fn state(
+        mut self,
+        name: &'static str,
+        on: impl Into<Condition>,
+    ) -> Self {
+        self.base_mut().set_state(name, on.into());
+        self
+    }
+
+    /// This node, a part of the component whose root is `root`,
+    /// which it must be in. A stylesheet reaches it by the root's
+    /// classes, without knowing what the component gave it:
+    /// `.volume::slider-thumb`, or `.ink::part(area)` for those CSS
+    /// has no name for.
+    ///
+    /// For who writes a component. Its root lists the names of the
+    /// latter with [`parts`](Self::parts).
+    ///
+    /// ```
+    /// use scenery_ui::{Div, NodeBuilder, NodeRef, ParentBuilder, div};
+    /// mod css {
+    ///     scenery_ui::css!(
+    ///         ".ink::part(area) { border-radius: 4px; }"
+    ///     );
+    /// }
+    ///
+    /// fn color_picker() -> Div {
+    ///     let root = NodeRef::new();
+    ///     div()
+    ///         .node_ref(root)
+    ///         .parts(&["area"])
+    ///         .child(div().part_of(root, "area"))
+    /// }
+    ///
+    /// let ink = color_picker().class(css::ink);
+    /// # let _ = ink;
+    /// ```
+    #[cfg(feature = "reactive")]
+    fn part_of(
+        mut self,
+        root: NodeRef,
+        part: impl Into<Part>,
+    ) -> Self {
+        let extra = self.base_mut().extra.get_or_insert_default();
+        extra.part_of = Some((root, part.into()));
+        self
+    }
+
+    /// This node, the root of a component whose
+    /// [parts](Self::part_of) may be called `names`, besides those
+    /// CSS has names for.
+    ///
+    /// Nothing depends on it, but in a development build a class
+    /// given to this node with a rule for another `::part()` is
+    /// reported on standard error, as it is misspelt or on the wrong
+    /// component.
+    fn parts(mut self, names: &'static [&'static str]) -> Self {
+        let extra = self.base_mut().extra.get_or_insert_default();
+        extra.part_names = names;
+        self
+    }
+
     /// This node, able to have keyboard focus or not (as by
     /// default): reached with Tab, in the tree's order, and by
     /// pressing it.
@@ -744,7 +858,8 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// besides any others that name it.
     #[cfg(feature = "reactive")]
     fn node_ref(mut self, node_ref: NodeRef) -> Self {
-        self.base_mut().refs.push(node_ref);
+        let extra = self.base_mut().extra.get_or_insert_default();
+        extra.refs.push(node_ref);
         self
     }
 

@@ -32,6 +32,7 @@ mod gradient;
 mod items;
 #[cfg(feature = "parse")]
 mod parse;
+mod part;
 mod prop;
 mod property;
 mod resolve;
@@ -74,6 +75,7 @@ pub use gradient::{
 #[cfg(feature = "parse")]
 #[doc(hidden)]
 pub use parse::{ParseError, ParsedSheet};
+pub use part::Part;
 #[doc(hidden)]
 pub use prop::{BackgroundParts, CustomProperty, One, Sides};
 pub use prop::{Fixed, Follows, IntoProp};
@@ -89,9 +91,9 @@ pub use sheet::Reread;
 pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
 pub use sheet::{
-    ClassInfo, Compound, Contents, Media, Origin, PartState,
-    PseudoElement, Relation, Rule, State, UNLAYERED, Viewing,
-    Written,
+    ClassInfo, Compound, Contents, Media, Origin, PartRule,
+    PartState, PseudoElement, Relation, Rule, State, UNLAYERED,
+    Viewing, Written,
 };
 pub use tailwind::Tailwind;
 pub use transition::{

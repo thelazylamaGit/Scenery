@@ -134,7 +134,7 @@ impl Frame {
                     || "since removed".to_owned(),
                     |node| {
                         name(node.kind, node.name).to_owned()
-                            + &dotted(&node.classes)
+                            + &dotted(&node)
                     },
                 );
                 all.entry(words.into()).or_default().push(id);

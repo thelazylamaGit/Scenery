@@ -8,6 +8,7 @@ use std::ops::AddAssign;
 use cssparser::{CowRcStr, Parser, ToCss, Token};
 
 use super::{Failure, Reader, fail};
+use crate::part::Part;
 use crate::sheet::{PartState, PseudoElement, Relation, State};
 
 /// The most plain selectors one may stand for. Each is a rule of its own.
@@ -17,6 +18,8 @@ const MOST: usize = 64;
 #[derive(Clone, Debug)]
 pub(super) struct Selector {
     pub(super) subject: ParsedCompound,
+    /// The part of the component `subject` is, and what it asks of it.
+    pub(super) part: Option<(Part, ParsedCompound)>,
     pub(super) pseudo: Option<(PseudoElement, PartState)>,
     /// The nearest first.
     pub(super) around: Vec<(Relation, ParsedCompound)>,
@@ -130,22 +133,28 @@ impl AddAssign for Specificity {
 }
 
 /// One part of a selector as it is read.
-struct Part {
+struct Reading {
     /// What a node may be to match it: any one of these.
     any: Vec<ParsedCompound>,
+    /// The part of a component it is for, and what that may be.
+    part: Option<(Part, Vec<ParsedCompound>)>,
     pseudo: Option<(PseudoElement, PartState)>,
     specificity: Specificity,
 }
 
-impl Part {
-    /// Asks for one of `any` too.
+impl Reading {
+    /// Asks for one of `any` too, of what was named last.
     fn and<'i>(
         &mut self,
         any: &[ParsedCompound],
         input: &Parser<'i, '_>,
     ) -> Result<(), Failure<'i>> {
+        let asked = match &mut self.part {
+            Some((_, own)) => own,
+            None => &mut self.any,
+        };
         let mut both = Vec::new();
-        for one in &self.any {
+        for one in &*asked {
             for other in any {
                 if let Some(new) = one.and(other)
                     && !both.contains(&new)
@@ -161,8 +170,8 @@ impl Part {
                  something and for its opposite",
             ));
         }
-        self.any = both;
-        few(self.any.len(), input)
+        *asked = both;
+        few(asked.len(), input)
     }
 }
 
@@ -206,13 +215,13 @@ impl Reader {
                 Err(_) => Relation::Inside,
             };
             input.skip_whitespace();
-            if subject.pseudo.is_some() {
+            if subject.pseudo.is_some() || subject.part.is_some() {
                 return Err(fail(
                     input,
                     "a pseudo-element must end the selector",
                 ));
             }
-            if subject.any.iter().any(|c| c.classes.is_empty()) {
+            if !self.names_classes(&subject) {
                 return Err(fail(
                     input,
                     "`:root` can't be around another part of a \
@@ -228,17 +237,31 @@ impl Reader {
         for (_, part) in &around {
             specificity += part.specificity;
         }
-        let pseudo = subject.pseudo;
-        let mut plain: Vec<_> = subject
-            .any
+        let Reading {
+            any, part, pseudo, ..
+        } = subject;
+        let mut plain: Vec<_> = any
             .into_iter()
             .map(|subject| Selector {
                 subject,
+                part: None,
                 pseudo,
                 around: Vec::new(),
                 specificity,
             })
             .collect();
+        if let Some((part, own)) = part {
+            few(plain.len() * own.len(), input)?;
+            plain = plain
+                .iter()
+                .flat_map(|selector| {
+                    own.iter().map(move |own| Selector {
+                        part: Some((part, own.clone())),
+                        ..selector.clone()
+                    })
+                })
+                .collect();
+        }
         for (relation, part) in around.into_iter().rev() {
             few(plain.len() * part.any.len(), input)?;
             plain = plain
@@ -259,15 +282,35 @@ impl Reader {
     fn compound<'i>(
         &mut self,
         input: &mut Parser<'i, '_>,
-    ) -> Result<Part, Failure<'i>> {
+    ) -> Result<Reading, Failure<'i>> {
         let start = input.current_source_location();
         let part = self.simple_selectors(input)?;
-        // Rules are looked up by a node's classes.
-        let named = part.any.iter().all(|compound| {
-            !compound.classes.is_empty()
-                || compound.state.contains(State::ROOT)
-        });
-        if !named {
+        if let Some((_, own)) = &part.part {
+            let only = |own: &ParsedCompound| {
+                let mut classes =
+                    own.classes.iter().chain(&own.not_classes);
+                !classes.any(|class| self.sheet.is_class(*class))
+                    && !(own.state | own.not_state).intersects(
+                        State::ROOT
+                            | State::FIRST_CHILD
+                            | State::LAST_CHILD,
+                    )
+            };
+            if !own.iter().all(only) {
+                return Err(start.new_custom_error(
+                    "only states can follow a component's part, and \
+                     not `:root`, `:first-child` or `:last-child`",
+                ));
+            }
+        }
+        // Rules are looked up by a node's classes. Only a window's root
+        // has others, and it is no component.
+        let is_root = part.part.is_none()
+            && part.any.iter().all(|compound| {
+                compound.state.contains(State::ROOT)
+                    || self.names_class(compound)
+            });
+        if !is_root && !self.names_classes(&part) {
             return Err(start.new_custom_error(
                 "each part of a selector must name a class, and with \
                  `:is()`, whichever of it matches",
@@ -276,12 +319,23 @@ impl Reader {
         Ok(part)
     }
 
+    /// Whether `part` names a class, whichever way it matches.
+    fn names_classes(&self, part: &Reading) -> bool {
+        part.any.iter().all(|compound| self.names_class(compound))
+    }
+
+    fn names_class(&self, compound: &ParsedCompound) -> bool {
+        let mut classes = compound.classes.iter();
+        classes.any(|class| self.sheet.is_class(*class))
+    }
+
     fn simple_selectors<'i>(
         &mut self,
         input: &mut Parser<'i, '_>,
-    ) -> Result<Part, Failure<'i>> {
-        let mut part = Part {
+    ) -> Result<Reading, Failure<'i>> {
+        let mut part = Reading {
             any: vec![ParsedCompound::default()],
+            part: None,
             pseudo: None,
             specificity: Specificity::default(),
         };
@@ -290,7 +344,10 @@ impl Reader {
             let at = input.current_source_location();
             let token = input.next_including_whitespace().cloned();
             match token {
-                Ok(Token::Delim('.')) if part.pseudo.is_none() => {
+                Ok(Token::Delim('.'))
+                    if part.pseudo.is_none()
+                        && part.part.is_none() =>
+                {
                     let name = next_name(input)?;
                     let class = self.sheet.class(&name);
                     part.and(&[ParsedCompound::class(class)], input)?;
@@ -305,7 +362,14 @@ impl Reader {
                             }
                         });
                     if doubled.is_ok() {
-                        part.follow(pseudo_element(input)?, input)?;
+                        match pseudo_element(input)? {
+                            Element::Part(of) => {
+                                part.enter(of, input)?;
+                            }
+                            Element::Painted(pseudo) => {
+                                part.follow(pseudo, input)?;
+                            }
+                        }
                         part.specificity += Specificity::ELEMENT;
                     } else {
                         self.pseudo_class(&mut part, input)?;
@@ -330,7 +394,7 @@ impl Reader {
     /// Reads what follows a `:`, and adds it to `part`.
     fn pseudo_class<'i>(
         &mut self,
-        part: &mut Part,
+        part: &mut Reading,
         input: &mut Parser<'i, '_>,
     ) -> Result<(), Failure<'i>> {
         let at = input.current_source_location();
@@ -363,35 +427,47 @@ impl Reader {
                  `:focus-visible`, `:disabled`, `:first-child`, \
                  `:last-child`, `:root`, `:popover-open`, `:open`, \
                  `:modal`, `:interest-source`, `:interest-target`, \
-                 `:is()` and `:not()` are"
+                 `:state()`, `:is()` and `:not()` are"
             ))
         })?;
         part.and(&[ParsedCompound::state(state)], input)
     }
 
-    /// Reads what is in `:is()` or `:not()`, up to its end, and adds it to
-    /// `part`.
+    /// Reads what is in `:is()`, `:not()` or `:state()`, up to its end, and
+    /// adds it to `part`.
     fn function<'i>(
         &mut self,
         name: &str,
-        part: &mut Part,
+        part: &mut Reading,
         input: &mut Parser<'i, '_>,
     ) -> Result<(), Failure<'i>> {
         let is_not = name.eq_ignore_ascii_case("not");
-        if !is_not && !name.eq_ignore_ascii_case("is") {
+        let is_state = name.eq_ignore_ascii_case("state");
+        if !is_not && !is_state && !name.eq_ignore_ascii_case("is") {
             return Err(fail(
                 input,
                 format!(
-                    "`:{name}()` isn't supported; `:is()` and \
-                     `:not()` are"
+                    "`:{name}()` isn't supported; `:is()`, `:not()` \
+                     and `:state()` are"
                 ),
             ));
         }
         if part.pseudo.is_some() {
             return Err(fail(
                 input,
-                "`:is()` and `:not()` can't follow a pseudo-element",
+                format!(
+                    "`:{name}()` can't follow what isn't a node, such \
+                     as a scrollbar or a backdrop"
+                ),
             ));
+        }
+        if is_state {
+            let state = input.parse_nested_block(|input| {
+                Ok(input.expect_ident_cloned()?)
+            })?;
+            let state = self.sheet.class(&format!(":state({state})"));
+            part.specificity += Specificity::CLASS;
+            return part.and(&[ParsedCompound::class(state)], input);
         }
         let listed = input.parse_nested_block(|input| {
             input.parse_comma_separated(|input| self.argument(input))
@@ -419,14 +495,17 @@ impl Reader {
     fn argument<'i>(
         &mut self,
         input: &mut Parser<'i, '_>,
-    ) -> Result<Part, Failure<'i>> {
+    ) -> Result<Reading, Failure<'i>> {
         input.skip_whitespace();
         if input.is_exhausted() {
             return Err(fail(input, "a selector is missing here"));
         }
         let part = self.simple_selectors(input)?;
         input.skip_whitespace();
-        if part.pseudo.is_some() || !input.is_exhausted() {
+        if part.pseudo.is_some()
+            || part.part.is_some()
+            || !input.is_exhausted()
+        {
             return Err(fail(
                 input,
                 "`:is()` and `:not()` take only classes and states of \
@@ -437,7 +516,31 @@ impl Reader {
     }
 }
 
-impl Part {
+/// What a `::` names.
+enum Element {
+    /// A node of its own, which is a component's part.
+    Part(Part),
+    /// Something a node paints besides itself.
+    Painted(PseudoElement),
+}
+
+impl Reading {
+    /// Has the selector be for the `part` of what it was for.
+    fn enter<'i>(
+        &mut self,
+        part: Part,
+        input: &Parser<'i, '_>,
+    ) -> Result<(), Failure<'i>> {
+        if self.part.is_some() || self.pseudo.is_some() {
+            return Err(fail(
+                input,
+                "a component's part can't follow a pseudo-element",
+            ));
+        }
+        self.part = Some((part, vec![ParsedCompound::default()]));
+        Ok(())
+    }
+
     /// Has the selector be for the `pseudo` of what it was for.
     fn follow<'i>(
         &mut self,
@@ -481,11 +584,33 @@ fn next_name<'i>(
     }
 }
 
+/// Reads what follows a `::`.
 fn pseudo_element<'i>(
     input: &mut Parser<'i, '_>,
-) -> Result<PseudoElement, Failure<'i>> {
-    let name = next_name(input)?;
-    Ok(match name.to_ascii_lowercase().as_str() {
+) -> Result<Element, Failure<'i>> {
+    let at = input.current_source_location();
+    let name = match input.next_including_whitespace()?.clone() {
+        Token::Ident(name) => name,
+        Token::Function(name) => {
+            return input
+                .parse_nested_block(|input| part_of(&name, input))
+                .map(Element::Part);
+        }
+        token => return Err(at.new_unexpected_token_error(token)),
+    };
+    let part = match name.to_ascii_lowercase().as_str() {
+        "slider-track" => Some(Part::SliderTrack),
+        "slider-fill" => Some(Part::SliderFill),
+        "slider-thumb" => Some(Part::SliderThumb(0)),
+        "slider-segment" => Some(Part::SliderSegment(0)),
+        "slider-tick" => Some(Part::SliderTick),
+        "slider-tick-label" => Some(Part::SliderTickLabel),
+        _ => None,
+    };
+    if let Some(part) = part {
+        return Ok(Element::Part(part));
+    }
+    Ok(Element::Painted(match name.to_ascii_lowercase().as_str() {
         "scrollbar" => PseudoElement::Scrollbar,
         "scrollbar-thumb" => PseudoElement::ScrollbarThumb,
         "scrollbar-track" => PseudoElement::ScrollbarTrack,
@@ -497,7 +622,49 @@ fn pseudo_element<'i>(
                 format!("unknown pseudo-element ::{name}"),
             ));
         }
-    })
+    }))
+}
+
+/// Reads what is in `::part(area)` or `::slider-thumb(2)`.
+fn part_of<'i>(
+    name: &str,
+    input: &mut Parser<'i, '_>,
+) -> Result<Part, Failure<'i>> {
+    if name.eq_ignore_ascii_case("part") {
+        let part = input.expect_ident_cloned()?;
+        if !input.is_exhausted() {
+            return Err(fail(
+                input,
+                "`::part()` takes one name: a node is one part",
+            ));
+        }
+        // Read while compiling, or into a sheet that is never freed.
+        return Ok(Part::Named(String::from(&*part).leak()));
+    }
+    let part = if name.eq_ignore_ascii_case("slider-thumb") {
+        Part::SliderThumb
+    } else if name.eq_ignore_ascii_case("slider-segment") {
+        Part::SliderSegment
+    } else {
+        return Err(fail(
+            input,
+            format!(
+                "`::{name}()` isn't supported; `::part()`, \
+                 `::slider-thumb()` and `::slider-segment()` are"
+            ),
+        ));
+    };
+    if input.try_parse(|input| input.expect_delim('*')).is_ok() {
+        return Ok(part(0));
+    }
+    let at = input.current_source_location();
+    let number = input.expect_integer()?;
+    match u16::try_from(number) {
+        Ok(number @ 1..) => Ok(part(number)),
+        _ => Err(at.new_custom_error(format!(
+            "`::{name}()` counts from 1, or is `*` for all"
+        ))),
+    }
 }
 
 fn part_state(name: &str) -> Option<u8> {

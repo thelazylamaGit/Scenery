@@ -1159,7 +1159,7 @@ impl Ui {
         }
         let info = pointer.info;
         self.interests.attention_moved();
-        self.set_state(Flags::HOVER, before, over);
+        self.move_state(Flags::HOVER, before, over);
         // Children leave before their parents, and enter after them, as
         // the W3C's.
         let mut left = Vec::new();
@@ -1209,13 +1209,13 @@ impl Ui {
             return;
         };
         let before = std::mem::replace(&mut pointer.pressed, id);
-        self.set_state(Flags::ACTIVE, before, id);
+        self.move_state(Flags::ACTIVE, before, id);
     }
 
     /// Makes `id`, if any, the focused node Space is held on.
     pub(super) fn arm(&mut self, id: Option<NodeId>) {
         let before = std::mem::replace(&mut self.input.armed, id);
-        self.set_state(Flags::ACTIVE, before, id);
+        self.move_state(Flags::ACTIVE, before, id);
     }
 
     /// Moves a state bit from `before` and its ancestors to `after` and
@@ -1224,7 +1224,7 @@ impl Ui {
     /// before this is called.
     ///
     /// Only nodes whose style depends on the state need styling again.
-    fn set_state(
+    fn move_state(
         &self,
         flag: Flags,
         before: Option<NodeId>,
@@ -1383,11 +1383,11 @@ impl Ui {
                 (pointer.hover, pointer.pressed, pointer.captured);
             if self.is_below(hover, top) {
                 self.input.pointers[at].hover = parent;
-                self.set_state(Flags::HOVER, hover, parent);
+                self.move_state(Flags::HOVER, hover, parent);
             }
             if self.is_below(pressed, top) {
                 self.input.pointers[at].pressed = None;
-                self.set_state(Flags::ACTIVE, pressed, None);
+                self.move_state(Flags::ACTIVE, pressed, None);
             }
             if !moving && self.is_below(captured, top) {
                 self.input.pointers[at].captured = None;

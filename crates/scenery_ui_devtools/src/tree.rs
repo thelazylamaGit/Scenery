@@ -60,7 +60,7 @@ impl Row {
             depth,
             open,
             name: name(node.kind, node.name),
-            classes: dotted(&node.classes),
+            classes: dotted(node),
             words,
             is_there: node.is_there,
         }

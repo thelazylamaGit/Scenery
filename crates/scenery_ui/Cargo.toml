@@ -63,6 +63,10 @@ png = "0.18"
 scenery_render_vello_cpu = { workspace = true }
 
 [[test]]
+name = "parts"
+required-features = ["reactive"]
+
+[[test]]
 name = "inspect"
 required-features = ["devtools"]
 

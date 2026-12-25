@@ -1,6 +1,7 @@
 //! What the panel's sections and the highlight have in common.
 
 use kurbo::Rect;
+use scenery_ui::devtools::TreeNode;
 use scenery_ui::{NodeId, NodeKind, RwSignal};
 
 use crate::Dock;
@@ -69,9 +70,16 @@ pub(crate) fn name(
     }
 }
 
-/// `classes` as a selector has them.
-pub(crate) fn dotted(classes: &[&str]) -> String {
-    classes.iter().map(|class| format!(".{class}")).collect()
+/// The classes of `node`, and which part of a component it is, as a
+/// selector has them.
+pub(crate) fn dotted(node: &TreeNode) -> String {
+    let classes = node.classes.iter();
+    let mut words: String =
+        classes.map(|class| format!(".{class}")).collect();
+    if let Some(part) = node.part {
+        words += &part.to_string();
+    }
+    words
 }
 
 /// `value` with no more decimals than are read.

@@ -44,6 +44,8 @@ pub(crate) enum Bound {
     #[cfg(feature = "text-input")]
     Typed(Rc<dyn Fn() -> String>),
     Class(Class, Box<dyn Fn() -> bool>),
+    /// Whether it is in a `:state()`.
+    State(&'static str, Box<dyn Fn() -> bool>),
     Disabled(Box<dyn Fn() -> bool>),
     Label(Box<dyn Fn() -> Arc<str>>),
     Toggled(Box<dyn Fn() -> bool>),
@@ -98,6 +100,7 @@ impl fmt::Debug for Bound {
             #[cfg(feature = "text-input")]
             Self::Typed(_) => "Typed",
             Self::Class(..) => "Class",
+            Self::State(..) => "State",
             Self::Disabled(_) => "Disabled",
             Self::Label(_) => "Label",
             Self::Toggled(_) => "Toggled",
@@ -312,6 +315,11 @@ impl Ui {
             Bound::Class(class, holds) => {
                 if let Some(holds) = binding.tracked.run(holds) {
                     self.set_class(id, *class, holds);
+                }
+            }
+            Bound::State(name, holds) => {
+                if let Some(holds) = binding.tracked.run(holds) {
+                    self.set_state(id, name, holds);
                 }
             }
             Bound::Disabled(disabled) => {

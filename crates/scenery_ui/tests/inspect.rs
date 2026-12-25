@@ -386,6 +386,30 @@ fn a_property_is_changed_where_it_is_set() {
     );
 }
 
+#[cfg(feature = "reactive")]
+#[test]
+fn a_part_is_named_and_its_rules_are_found() {
+    use scenery_ui::NodeRef;
+    use scenery_ui::style::Part;
+    mod css {
+        scenery_ui::css!(
+            ".volume::slider-thumb:not(:hover) { width: 40px }"
+        );
+    }
+    let mut h = Harness::new();
+    let [root, thumb] = [(); 2].map(|()| NodeRef::new());
+    h.mount(div().class(css::volume).node_ref(root).child(
+        div().part_of(root, Part::SliderThumb(1)).node_ref(thumb),
+    ));
+    h.frame();
+    let report = h.ui().inspect(thumb.get().unwrap()).unwrap();
+    assert_eq!(report.node.part, Some(Part::SliderThumb(1)));
+    let text = report.to_string();
+    assert!(text.contains("::slider-thumb(1)"), "{text}");
+    let selector = ".volume::slider-thumb:not(:hover)";
+    assert!(text.contains(selector), "{text}");
+}
+
 #[test]
 fn a_rule_is_one_however_many_ways_it_matches() {
     mod css {

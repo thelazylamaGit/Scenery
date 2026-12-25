@@ -4,6 +4,7 @@ use super::selector::Specificity;
 use super::*;
 use std::collections::HashMap;
 
+use crate::Part;
 use crate::Translate;
 use crate::anchor::Tried;
 use crate::sheet::{PartState, Relation, State, Viewing};
@@ -731,7 +732,19 @@ fn what_isnt_supported_says_so() {
         (":not(.a) {}", "must name a class"),
         (":is(.a, :hover) {}", "whichever of it matches"),
         (".a:not(.a) {}", "no node can match"),
-        (".a::backdrop:not(:hover) {}", "follow a pseudo-element"),
+        (".a::backdrop:not(:hover) {}", "what isn't a node"),
+        (".a::part(b c) {}", "a node is one part"),
+        (".a::part() {}", "missing before the end"),
+        (".a::slider-thumb(0) {}", "counts from 1"),
+        (".a::slider-track(1) {}", "`::slider-track()` isn't"),
+        (".a::slider-thumb:first-child {}", "only states can follow"),
+        (".a::part(b):not(.c) {}", "only states can follow"),
+        (".a::part(b) .c {}", "must end the selector"),
+        (".a::part(b)::part(c) {}", "can't follow a pseudo-element"),
+        (".a:is(::part(b)) {}", "classes and states of one node"),
+        (":root::part(b) {}", "must name a class"),
+        (":state(open) {}", "must name a class"),
+        (".a:state() {}", "missing before the end"),
         (
             ".a:is(.b,.c,.d):is(.e,.f,.g):is(.h,.i,.j):is(.k,.l,.m) {}",
             "more than 64",
@@ -1260,4 +1273,52 @@ fn a_position_to_try_goes_by_its_layer() {
         let css: Vec<_> = css.collect();
         assert_eq!(css, [wanted.next().expect("two")]);
     }
+}
+
+#[test]
+fn parts_are_filed_under_what_they_are_of() {
+    let sheet = ParsedSheet::parse(
+        ".a:hover .b:not(:active)::slider-thumb(2):focus-visible {}
+         .b::PART(Label):state(on):is(:hover, :disabled) {}
+         .b::slider-segment(*)::scrollbar-thumb {}
+         .b { width: 1px }",
+    )
+    .expect("it is right");
+    let parts: Vec<_> = sheet
+        .rules
+        .iter()
+        .map(|rule| {
+            let part = rule.selector.part.as_ref();
+            part.map(|(part, _)| *part)
+        })
+        .collect();
+    let label = Some(Part::Named("Label"));
+    let segments = Some(Part::SliderSegment(0));
+    let thumb = Some(Part::SliderThumb(2));
+    assert_eq!(parts, [thumb, label, label, segments, None]);
+    assert_eq!(
+        sheet.rules[0].selector.specificity,
+        Specificity {
+            classes: 5,
+            elements: 1
+        }
+    );
+    let names = sheet.classes.iter().map(|c| c.name.as_str());
+    let (filed, _) = sheet.filed();
+    let filed: HashMap<_, _> = names.zip(&filed).collect();
+    let b = filed["b"];
+    assert_eq!((&b.rules, &b.parts), (&vec![4], &vec![0, 1, 2, 3]));
+    assert_eq!(
+        (b.states, b.root_states),
+        (State::NONE, State::ACTIVE)
+    );
+    assert_eq!(
+        b.part_states,
+        State::FOCUS_VISIBLE | State::HOVER | State::DISABLED
+    );
+    assert_eq!(filed["a"].inside_states, State::HOVER);
+    assert_eq!(filed["a"].inside, [1]);
+    // A state is no constant.
+    let rust = sheet.write(None, ("a.css", 0)).expect("right");
+    assert_eq!(rust.matches("pub const").count(), 2);
 }

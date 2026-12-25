@@ -36,7 +36,15 @@
 ///   (`.row:hover .delete`, `.bar > .button`), and `:root` for the
 ///   sheets [added](crate::Ui::add_stylesheet) to a `Ui`. `:is(..)` and
 ///   `:not(..)` list what one node may be, or mustn't:
-///   `.button:hover:not(:disabled, .busy)`.
+///   `.button:hover:not(:disabled, .busy)`. `:state(name)` is a state a
+///   component [has of its own](crate::NodeBuilder::state).
+/// - **Parts of a component,** by a class of its root:
+///   `.volume::slider-thumb`, `.ink::part(area)`, and their states after
+///   them. `::slider-track`, `::slider-fill`, `::slider-thumb`,
+///   `::slider-segment`, `::slider-tick` and `::slider-tick-label` are a
+///   slider's; `::slider-thumb(2)` and `::slider-segment(1)` are one of
+///   several, from 1. `::part(name)` is one a component
+///   [names itself](crate::NodeBuilder::part_of).
 /// - **Scrollbar parts** on a class or root: `::scrollbar` (thickness
 ///   and visibility), `::scrollbar-thumb` (thickness and outer margin),
 ///   `::scrollbar-track` and `::scrollbar-button` (display and color).

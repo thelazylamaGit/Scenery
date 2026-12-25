@@ -39,6 +39,7 @@ mod cascade;
 #[cfg(feature = "devtools")]
 mod change;
 mod clock;
+mod component;
 mod focus;
 mod frame;
 mod hit;
@@ -865,10 +866,9 @@ impl Ui {
                     flags: state,
                     access,
                     popup,
+                    extra,
                     #[cfg(feature = "reactive")]
                     bindings,
-                    #[cfg(feature = "reactive")]
-                    refs,
                 },
             children,
         } = element;
@@ -912,11 +912,15 @@ impl Ui {
                 self.want_open(id, true, true);
             }
         }
-        #[cfg(feature = "reactive")]
-        {
-            self.name(id, refs);
-            self.bind(id, bindings);
+        if let Some(extra) = extra {
+            self.add_extra(id, *extra);
         }
+        #[cfg(debug_assertions)]
+        for &class in self.classes(id) {
+            self.check_parts(id, class);
+        }
+        #[cfg(feature = "reactive")]
+        self.bind(id, bindings);
         for child in children {
             self.build_child(id, child, None);
         }

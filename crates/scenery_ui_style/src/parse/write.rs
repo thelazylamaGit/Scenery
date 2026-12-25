@@ -5,13 +5,15 @@ use std::collections::HashMap;
 
 use super::selector::ParsedCompound;
 use super::value::{Css, put};
-use super::{ParsedRule, ParsedSheet};
+use super::{ParsedRule, ParsedSheet, is_state};
 #[cfg(feature = "replace")]
 use crate::property::Declaration;
 #[cfg(all(feature = "replace", feature = "devtools"))]
 use crate::sheet::Written;
 #[cfg(feature = "replace")]
-use crate::sheet::{ClassInfo, Compound, Contents, Reread, Rule};
+use crate::sheet::{
+    ClassInfo, Compound, Contents, PartRule, Reread, Rule,
+};
 use crate::sheet::{Media, State, UNLAYERED};
 
 /// The name of every sheet's own static.
@@ -22,6 +24,9 @@ const SHEET: &str = "STYLESHEET";
 pub(super) struct Filed {
     pub(super) rules: Vec<u16>,
     pub(super) states: State,
+    pub(super) parts: Vec<u16>,
+    pub(super) root_states: State,
+    pub(super) part_states: State,
     pub(super) nested: bool,
     pub(super) media: bool,
     pub(super) inside: Vec<u16>,
@@ -36,9 +41,16 @@ impl Filed {
             self.starting.push(index);
             return;
         }
-        self.rules.push(index);
         let subject = &rule.selector.subject;
-        self.states |= subject.state | subject.not_state;
+        let states = subject.state | subject.not_state;
+        if let Some((_, own)) = &rule.selector.part {
+            self.parts.push(index);
+            self.root_states |= states;
+            self.part_states |= own.state | own.not_state;
+        } else {
+            self.rules.push(index);
+            self.states |= states;
+        }
         self.nested |= !rule.selector.around.is_empty();
         self.media |= rule.media != Media::ALL;
     }
@@ -48,6 +60,9 @@ impl Filed {
         let Self {
             rules,
             states,
+            parts,
+            root_states,
+            part_states,
             nested,
             media,
             inside,
@@ -58,6 +73,9 @@ impl Filed {
             name: name.leak(),
             rules: rules.leak(),
             states,
+            parts: parts.leak(),
+            root_states,
+            part_states,
             nested,
             media,
             inside: inside.leak(),
@@ -70,6 +88,9 @@ impl Filed {
         let Self {
             rules,
             states,
+            parts,
+            root_states,
+            part_states,
             nested,
             media,
             inside,
@@ -79,11 +100,15 @@ impl Filed {
         put!(
             out,
             "ClassInfo {{ name: {name:?}, rules: &{rules:?}, \
-             states: State::from_bits({}), nested: {nested}, \
+             states: State::from_bits({}), parts: &{parts:?}, \
+             root_states: State::from_bits({}), \
+             part_states: State::from_bits({}), nested: {nested}, \
              media: {media}, inside: &{inside:?}, \
              inside_states: State::from_bits({}), \
              starting: &{starting:?} }}",
             states.bits(),
+            root_states.bits(),
+            part_states.bits(),
             inside_states.bits(),
         );
     }
@@ -109,6 +134,9 @@ impl ParsedSheet {
         let mut out = String::new();
         let mut names = HashMap::from([(String::from(SHEET), None)]);
         for (index, class) in self.classes.iter().enumerate() {
+            if is_state(&class.name) {
+                continue;
+            }
             // Written raw, as a class may be a keyword, such as `.type`.
             let name = constant(&class.name);
             let css_name = class.name.as_str();
@@ -137,6 +165,11 @@ impl ParsedSheet {
         Ok(out)
     }
 
+    /// Whether what is number `index` is a class, and not a `:state()`.
+    pub(super) fn is_class(&self, index: u16) -> bool {
+        !is_state(&self.classes[usize::from(index)].name)
+    }
+
     /// What is filed under each class, and under `:root`.
     pub(super) fn filed(&self) -> (Vec<Filed>, Filed) {
         let mut root = Filed::default();
@@ -144,7 +177,9 @@ impl ParsedSheet {
             self.classes.iter().map(|_| Filed::default()).collect();
         for (index, rule) in (0..).zip(&self.rules) {
             let selector = &rule.selector;
-            let Some(&under) = selector.subject.classes.last() else {
+            let mut classes = selector.subject.classes.iter();
+            let under = classes.rfind(|class| self.is_class(**class));
+            let Some(&under) = under else {
                 root.add(index, rule);
                 continue;
             };
@@ -298,6 +333,10 @@ impl ParsedRule {
             .map(|(relation, part)| (relation, part.leak()))
             .collect();
         Rule {
+            part: selector.part.map(|(part, own)| {
+                let own = own.leak();
+                &*Box::leak(Box::new(PartRule { part, own }))
+            }),
             pseudo: selector.pseudo,
             subject: selector.subject.leak(),
             around: around.leak(),
@@ -310,7 +349,18 @@ impl ParsedRule {
 
     /// Writes it. What it sets is already.
     fn write(&self, layers: &[u16], out: &mut String) {
-        out.push_str("Rule { pseudo: ");
+        out.push_str("Rule { part: ");
+        if let Some((part, own)) = &self.selector.part {
+            put!(
+                out,
+                "Some(&PartRule {{ part: Part::{part:?}, own: "
+            );
+            own.write(out);
+            out.push_str(" })");
+        } else {
+            out.push_str("None");
+        }
+        out.push_str(", pseudo: ");
         if let Some((part, state)) = self.selector.pseudo {
             put!(
                 out,

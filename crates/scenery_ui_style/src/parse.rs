@@ -237,7 +237,8 @@ impl ParsedSheet {
         self.blocks.len() - 1
     }
 
-    /// The number of the class called `name`, new or not.
+    /// The number of the class called `name`, new or not, or of the state
+    /// if it is `:state(..)`.
     fn class(&mut self, name: &str) -> u16 {
         let at = self.classes.iter().position(|c| c.name == name);
         let at = at.unwrap_or_else(|| {
@@ -249,6 +250,12 @@ impl ParsedSheet {
         });
         u16::try_from(at).expect("no stylesheet has 65536 classes")
     }
+}
+
+/// How a `:state()` is numbered among classes: under a name none can
+/// have.
+fn is_state(name: &str) -> bool {
+    name.starts_with(':')
 }
 
 struct Reader {

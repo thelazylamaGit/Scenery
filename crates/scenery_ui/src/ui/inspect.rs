@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use kurbo::{Insets, Rect, Shape, Vec2};
 use scenery_render::Item;
-use scenery_ui_style::{Declaration, State, Written};
+use scenery_ui_style::{Declaration, Part, State, Written};
 
 use super::Ui;
 use super::cascade::Matched;
@@ -74,6 +74,8 @@ pub struct TreeNode {
     /// Its classes' names in CSS, without the dot, in the order it was
     /// given them.
     pub classes: Vec<&'static str>,
+    /// Which part of a component it is, if it is one.
+    pub part: Option<Part>,
     /// Its flags: its interaction state, and what it waits to have done
     /// again.
     pub flags: Flags,
@@ -283,6 +285,7 @@ impl Ui {
                 .iter()
                 .map(|c| c.name())
                 .collect(),
+            part: self.part(id).map(|(_, part)| part),
             flags: self.flags(id)?,
             rect: self.window_rect(id),
             is_there: place.composed != 0 && !place.reach.hidden,
@@ -456,7 +459,11 @@ impl Ui {
             // Its place ends in its number in its sheet, which is one of
             // these.
             let index = (place & u64::from(u16::MAX)) as usize;
-            let classes = self.classes(id).iter().map(|c| c.sheet());
+            let root = self.part(id).map(|(root, _)| root);
+            let classes = std::iter::once(id)
+                .chain(root)
+                .flat_map(|id| self.classes(id))
+                .map(|c| c.sheet());
             let sheet = self
                 .sheets
                 .iter()
@@ -613,6 +620,9 @@ impl fmt::Display for TreeNode {
         }
         for class in &self.classes {
             write!(f, " .{class}")?;
+        }
+        if let Some(part) = self.part {
+            write!(f, " {part}")?;
         }
         for state in self.states() {
             write!(f, " :{state}")?;

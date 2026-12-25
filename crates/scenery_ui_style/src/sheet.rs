@@ -6,6 +6,7 @@ use std::iter;
 use std::ops::{BitOr, BitOrAssign};
 use std::ptr;
 
+use super::part::Part;
 use super::property::Declaration;
 
 /// What CSS's pseudo-classes say of a node.
@@ -211,6 +212,14 @@ impl Stylesheet {
         Some((self.origin.file, *rules.get(index)?))
     }
 
+    /// How many classes it numbers.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn class_count(&self) -> u16 {
+        // The parser refuses more.
+        self.contents().classes.len() as u16
+    }
+
     /// Its rules, in order.
     #[doc(hidden)]
     #[must_use]
@@ -320,6 +329,8 @@ impl fmt::Debug for Stylesheet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let classes = self.contents().classes;
         let names = classes.iter().map(|class| class.name);
+        // Those of a state aren't classes.
+        let names = names.filter(|name| !name.starts_with(':'));
         f.debug_set().entries(names).finish()
     }
 }
@@ -386,7 +397,8 @@ impl IntoIterator for Class {
     }
 }
 
-/// What a sheet says of one class.
+/// What a sheet says of one class, or of a `:state()`, which is numbered
+/// along with them under a name such as `:state(active)`.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct ClassInfo {
@@ -397,9 +409,15 @@ pub struct ClassInfo {
     pub rules: &'static [u16],
     /// The states those rules ask of the node itself.
     pub states: State,
-    /// Whether any of them asks something of the nodes it is in.
+    /// As `rules`, those for the parts of a component with it.
+    pub parts: &'static [u16],
+    /// The states they ask of the component.
+    pub root_states: State,
+    /// The states they ask of the parts.
+    pub part_states: State,
+    /// Whether any of either asks something of the nodes it is in.
     pub nested: bool,
-    /// Whether any of them is in an `@media`.
+    /// Whether any of either is in an `@media`.
     pub media: bool,
     /// The classes whose rules ask for this one on a node around them:
     /// what to restyle in a node that gains or loses it.
@@ -476,6 +494,9 @@ pub const UNLAYERED: u16 = u16::MAX;
 #[doc(hidden)]
 #[derive(Clone, Debug)]
 pub struct Rule {
+    /// Which part of a component it is for, if the rest of the selector is
+    /// of the component.
+    pub part: Option<&'static PartRule>,
     /// Which part of the subject the declarations style, if any.
     pub pseudo: Option<(PseudoElement, PartState)>,
     /// The selector's last part: what the node itself must be.
@@ -491,6 +512,16 @@ pub struct Rule {
     pub media: Media,
     /// What it sets.
     pub declarations: &'static [Declaration],
+}
+
+/// What a selector asks of a component's part: `::slider-thumb:hover`.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct PartRule {
+    /// Which it must be, numbered 0 for whichever.
+    pub part: Part,
+    /// What it must be itself.
+    pub own: Compound,
 }
 
 /// One part of a selector: `.button.primary:hover`.

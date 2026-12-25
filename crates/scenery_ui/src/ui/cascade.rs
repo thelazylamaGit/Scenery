@@ -8,10 +8,11 @@
 use std::mem;
 
 use scenery_ui_style::{
-    ClassInfo, Compound, Media, PartState, Properties, PseudoElement,
-    Relation, Rule, State, UNLAYERED, Viewing,
+    ClassInfo, Compound, Media, Part, PartState, Properties,
+    PseudoElement, Relation, Rule, State, UNLAYERED, Viewing,
 };
 
+use super::component::Component;
 use super::{NodeId, Ui, WindowId, top};
 use crate::flags::Flags;
 use crate::node::{Node, past_markers};
@@ -25,6 +26,8 @@ pub(super) struct Declared {
     /// The properties whose values changed, while
     /// [`PROPERTIES`](Flags::PROPERTIES) is set.
     pub(super) changed: Properties,
+    /// What makes it a component or a part of one: most are neither.
+    pub(super) component: Option<Box<Component>>,
 }
 
 impl Declared {
@@ -39,6 +42,7 @@ impl Declared {
                 style,
                 classes,
                 changed: Properties::NONE,
+                component: None,
             })
         })
     }
@@ -87,6 +91,19 @@ fn state(flags: Flags) -> State {
     .into_iter()
     .filter(|&(flag, _)| flags.contains(flag))
     .fold(top::state(flags), |all, (_, state)| all | state)
+}
+
+/// What rules are being looked for.
+#[derive(Clone, Copy)]
+struct Sought {
+    /// The node whose classes they are of, and its state.
+    id: NodeId,
+    state: State,
+    /// What of the node they style, if not itself.
+    pseudo: Option<(PseudoElement, PartState)>,
+    /// The part of the component `id` that they style, if they don't `id`:
+    /// its node, that one's state and which part it is.
+    part: Option<(NodeId, State, Part)>,
 }
 
 impl Ui {
@@ -173,7 +190,12 @@ impl Ui {
             declared.classes.retain(|c| *c != class);
         }
         self.mark(id, Flags::STYLE);
+        self.mark_parts(id);
         self.restyle_inside(id, class);
+        #[cfg(debug_assertions)]
+        if on {
+            self.check_parts(id, class);
+        }
         true
     }
 
@@ -252,7 +274,12 @@ impl Ui {
         matched: &mut Vec<Matched>,
     ) {
         matched.clear();
-        self.gather(id, target, |filed| filed.rules, matched);
+        self.gather(
+            id,
+            target,
+            |filed| [filed.rules, filed.parts],
+            matched,
+        );
         if target.1.is_none() {
             self.match_defaults(id, target.0, matched);
         }
@@ -269,11 +296,16 @@ impl Ui {
         matched: &mut Vec<Matched>,
     ) -> bool {
         matched.clear();
-        self.gather(id, target, |filed| filed.starting, matched);
+        self.gather(id, target, |filed| [filed.starting; 2], matched);
         if matched.is_empty() {
             return false;
         }
-        self.gather(id, target, |filed| filed.rules, matched);
+        self.gather(
+            id,
+            target,
+            |filed| [filed.rules, filed.parts],
+            matched,
+        );
         if target.1.is_none() {
             self.match_defaults(id, target.0, matched);
         }
@@ -282,17 +314,54 @@ impl Ui {
     }
 
     /// Adds the rules `id` matches, of those `filed` picks from what is
-    /// under each of its classes, in no order.
+    /// under each of its classes, in no order: its own, then, if it is a
+    /// part of a component, those that reach it from there.
     #[inline]
     fn gather(
         &self,
         id: NodeId,
         target: (State, Option<(PseudoElement, PartState)>),
+        filed: impl Fn(&'static ClassInfo) -> [&'static [u16]; 2],
+        matched: &mut Vec<Matched>,
+    ) {
+        self.gather_of(id, target, None, |c| filed(c)[0], matched);
+        let part = self.part_at(id.slot());
+        if part.is_some() {
+            self.gather_of(
+                id,
+                target,
+                part,
+                |c| filed(c)[1],
+                matched,
+            );
+        }
+    }
+
+    /// Adds the rules `id` matches under its own classes, or as `part`
+    /// under its component's.
+    #[inline]
+    fn gather_of(
+        &self,
+        id: NodeId,
+        target: (State, Option<(PseudoElement, PartState)>),
+        part: Option<(NodeId, Part)>,
         filed: impl Fn(&'static ClassInfo) -> &'static [u16],
         matched: &mut Vec<Matched>,
     ) {
-        let state = target.0;
-        let classes = self.classes_at(id.slot());
+        let (state, classes, first) = match part {
+            None => (target.0, self.classes_at(id.slot()), 0),
+            Some((root, _)) => {
+                let disabled = self.inherited[root.slot()].disabled;
+                (
+                    self.state(root, disabled),
+                    self.classes_at(root.slot()),
+                    // Those from outside go over the part's own, as on
+                    // the web.
+                    self.sheets.len()
+                        + self.classes_at(id.slot()).len(),
+                )
+            }
+        };
         let sheets: &[&Stylesheet] = if state.contains(State::ROOT) {
             &self.sheets
         } else {
@@ -301,11 +370,15 @@ impl Ui {
         if classes.is_empty() && sheets.is_empty() {
             return;
         }
+        let sought = Sought {
+            id: part.map_or(id, |(root, _)| root),
+            state,
+            pseudo: target.1,
+            part: part.map(|(_, part)| (id, target.0, part)),
+        };
         for (order, sheet) in sheets.iter().enumerate() {
             let rules = filed(sheet.root());
-            self.match_filed(
-                id, target, sheet, rules, order, matched,
-            );
+            self.match_filed(sought, sheet, rules, order, matched);
         }
         for class in classes {
             let rules = filed(class.info());
@@ -325,34 +398,39 @@ impl Ui {
                         .position(|c| c.sheet() == sheet);
                     first.map(|at| sheets.len() + at)
                 });
-            let order = order.unwrap_or_default();
-            self.match_filed(
-                id, target, sheet, rules, order, matched,
-            );
+            let order = first + order.unwrap_or_default();
+            self.match_filed(sought, sheet, rules, order, matched);
         }
     }
 
     /// Adds those of `rules`, of `sheet`, that `id` matches.
     fn match_filed(
         &self,
-        id: NodeId,
-        target: (State, Option<(PseudoElement, PartState)>),
+        sought: Sought,
         sheet: &'static Stylesheet,
         rules: &[u16],
         order: usize,
         matched: &mut Vec<Matched>,
     ) {
+        let id = sought.id;
         for &index in rules {
             let rule = &sheet.rules()[usize::from(index)];
-            let applies = match (rule.pseudo, target.1) {
+            let applies = match (rule.pseudo, sought.pseudo) {
                 (None, None) => true,
                 (Some((part, needs)), Some((wanted, actual))) => {
                     part == wanted && needs.matches(actual)
                 }
                 _ => false,
+            } && match (rule.part, sought.part) {
+                (None, None) => true,
+                (Some(asked), Some((node, state, part))) => {
+                    part.is(asked.part)
+                        && self.is(node, state, sheet, &asked.own)
+                }
+                _ => false,
             };
             if applies
-                && self.is(id, target.0, sheet, &rule.subject)
+                && self.is(id, sought.state, sheet, &rule.subject)
                 && rule.media.matches(self.viewing(id, rule))
                 && self.is_in(id, sheet, rule.around)
             {
@@ -369,9 +447,9 @@ impl Ui {
         sheet: &'static Stylesheet,
         part: &Compound,
     ) -> bool {
-        let classes = self.classes_at(id.slot());
+        let declared = self.declared[id.slot()].as_deref();
         let has = |&index: &u16| {
-            classes.contains(&Class::new(sheet, index))
+            declared.is_some_and(|node| node.has(sheet, index))
         };
         state.contains(part.state)
             && !state.intersects(part.not_state)
@@ -444,19 +522,26 @@ impl Ui {
         let Some(declared) = &self.declared[id.slot()] else {
             return;
         };
-        if declared.depends_on(state) {
+        if declared.depends_on(state)
+            || (declared.component.is_some()
+                && self.part_depends_on(id, state))
+        {
             self.mark(id, Flags::STYLE);
         }
         for class in &declared.classes {
-            if class.info().inside_states.intersects(state) {
+            let info = class.info();
+            if info.inside_states.intersects(state) {
                 self.restyle_inside(id, *class);
+            }
+            if info.root_states.intersects(state) {
+                self.root_state_changed(id, *class, state);
             }
         }
     }
 
     /// Marks the nodes in `id` with a rule that asks for `class` around
     /// them.
-    fn restyle_inside(&self, id: NodeId, class: Class) {
+    pub(super) fn restyle_inside(&self, id: NodeId, class: Class) {
         let inside = class.info().inside;
         if inside.is_empty() {
             return;
@@ -466,15 +551,22 @@ impl Ui {
         });
     }
 
-    /// Marks `id` and the nodes in it that have a class `affected` picks.
+    /// Marks `id` and the nodes in it that have a class `affected` picks,
+    /// or are parts of what does.
     pub(super) fn restyle_classed(
         &self,
         id: NodeId,
         mut affected: impl FnMut(Class) -> bool,
     ) {
         for node in self.descendants(id) {
-            let classes = self.classes_at(node.slot());
-            if classes.iter().any(|&class| affected(class)) {
+            let slot = node.slot();
+            let classes = self.classes_at(slot);
+            if classes.iter().any(|&class| affected(class))
+                || self.part_at(slot).is_some_and(|(root, _)| {
+                    let classes = self.classes_at(root.slot());
+                    classes.iter().any(|&class| affected(class))
+                })
+            {
                 self.mark(node, Flags::STYLE);
             }
         }
@@ -592,7 +684,7 @@ impl Ui {
             let rules = class.sheet().rules();
             let info = class.info();
             info.media
-                && info.rules.iter().any(|&index| {
+                && info.rules.iter().chain(info.parts).any(|&index| {
                     let media = rules[usize::from(index)].media;
                     media.matches(before) != media.matches(after)
                 })
