@@ -79,22 +79,24 @@
   }
 }
 
-/* `inset: auto` and no margin put a popover where its insets say, rather
-   than in the middle of the window. */
+/* `position-area` puts a popover beside what opened it, and `inset: auto`
+   lets it. Where there is no room, it goes to the other side. */
 .menu {
   inset: auto;
-  margin: 0;
   width: 170px;
 }
 
-.file {
-  left: 33px;
-  top: 130px;
+.below {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block;
+  margin: 6px 0;
 }
 
-.recent {
-  left: 206px;
-  top: 190px;
+.beside {
+  position-area: right span-bottom;
+  position-try-fallbacks: flip-inline;
+  /* In line with its item, over the padding and border. */
+  margin: -7px 8px;
 }
 
 .item {
@@ -124,9 +126,9 @@
 
 .hint {
   inset: auto;
-  left: 210px;
-  top: 132px;
-  margin: 0;
+  position-area: bottom;
+  position-try-fallbacks: flip-block;
+  margin: 6px;
   padding: 5px 10px;
   pointer-events: none;
 }

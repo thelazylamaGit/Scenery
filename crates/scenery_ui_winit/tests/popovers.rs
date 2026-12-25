@@ -50,6 +50,13 @@ impl App {
         self.h.settle();
     }
 
+    /// Rests the mouse on `label` until what that shows is there.
+    fn point_at(&mut self, label: &str) {
+        let at = self.h.rect(self.text(label)).center();
+        self.h.move_to(at);
+        self.h.settle();
+    }
+
     fn escape(&mut self) {
         self.h.key(Key::Named(NamedKey::Escape));
         self.h.settle();
@@ -65,6 +72,20 @@ impl App {
 }
 
 #[test]
+fn the_second_menu_opens_when_pointed_at_and_stays_once_clicked() {
+    let mut app = App::new();
+    app.click("File");
+    let menu = app.open();
+    app.point_at("Open recent  ›");
+    assert_eq!(app.open().len(), 2);
+    app.point_at("Save");
+    assert_eq!(app.open(), menu);
+    app.click("Open recent  ›");
+    app.point_at("Save");
+    assert_eq!(app.open().len(), 2);
+}
+
+#[test]
 fn a_menu_and_the_one_in_it_open_and_close_together() {
     let mut app = App::new();
     app.click("File");
@@ -73,7 +94,7 @@ fn a_menu_and_the_one_in_it_open_and_close_together() {
         panic!("two are open");
     };
     let bar = app.ui().children(app.app).nth(1).unwrap();
-    assert!(file.y0 >= app.h.rect(bar).y1, "below what clips it");
+    assert!(file.y1 > app.h.rect(bar).y1, "past what clips it");
     assert!(recent.x0 >= file.x1 && recent.y0 < file.y1);
     app.escape();
     assert_eq!(app.open(), [file]);

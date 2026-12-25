@@ -45,6 +45,15 @@ and one in it, a tooltip, a toast, and dialogs, all faded in and out in
 cargo run -p scenery_ui_winit --example popovers --features hot-reload
 ```
 
+[`anchors`](examples/anchors/app.rs) has what is placed by something else: a
+highlight that slides between tabs, tooltips, nested menus, a list as wide as
+its button and a label that keeps to a side with room, by
+[a stylesheet](examples/anchors/anchors.css):
+
+```sh
+cargo run -p scenery_ui_winit --example anchors --features hot-reload
+```
+
 [`messages`](examples/messages/app.rs) is a list of 50,000 rows of
 differing heights, of which only those near the view are nodes:
 

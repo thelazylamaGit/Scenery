@@ -2,10 +2,10 @@
 //! use them without one.
 
 use scenery_ui::style::Class;
-use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{
     ClosedBy, Content, Dialog, Div, EventCx, IntoNode, NodeRef,
-    Popover, Role, RwSignal, bind, dialog, div, text,
+    Popover, PopoverTargetAction, Role, RwSignal, bind, dialog, div,
+    text,
 };
 
 mod css {
@@ -51,6 +51,9 @@ fn button(label: impl Into<Content>) -> Div {
 
 /// A menu with another in it. The buttons open them with no handler, and
 /// Escape, a press elsewhere or another popover closes them.
+///
+/// The second opens as it is pointed at, too. A click then has it stay
+/// when the pointer goes elsewhere, rather than close it.
 fn file_menu(said: RwSignal<String>) -> Div {
     let (menu, recent) = (NodeRef::new(), NodeRef::new());
     // Closing the first closes what was opened from it.
@@ -65,14 +68,19 @@ fn file_menu(said: RwSignal<String>) -> Div {
         })
     };
     div().child(button("File").popover_target(menu)).child(
-        menu_box("File", css::file)
+        menu_box("File", css::below)
             .node_ref(menu)
             .child(item("New project"))
             .child(item("Open…"))
-            .child(menu_item("Open recent  ›").popover_target(recent))
+            .child(
+                menu_item("Open recent  ›")
+                    .interest_for(recent)
+                    .popover_target(recent)
+                    .popover_target_action(PopoverTargetAction::Show),
+            )
             .child(item("Save"))
             .child(
-                menu_box("Open recent", css::recent)
+                menu_box("Open recent", css::beside)
                     .node_ref(recent)
                     .child(item("intro.scenery"))
                     .child(item("titles.scenery"))
@@ -101,6 +109,7 @@ fn menu_item(label: &'static str) -> Div {
 /// window as it is, so it is a manual popover and no dialog.
 fn toast() -> Div {
     let shown = RwSignal::new(false);
+    let toast = NodeRef::new();
     let label = move || {
         if shown.get() {
             "Hide toast"
@@ -117,36 +126,31 @@ fn toast() -> Div {
             div()
                 .class([css::popup, css::toast])
                 .popover(Popover::Manual)
+                .node_ref(toast)
                 .open(bind(shown))
                 .role(Role::Status)
                 .child("Exported titles.mp4")
                 .child(
                     button("Dismiss")
-                        .on_click(move |_| shown.set(false)),
+                        .popover_target(toast)
+                        .popover_target_action(
+                            PopoverTargetAction::Hide,
+                        ),
                 ),
         )
 }
 
-/// A button that says what it does while the pointer is on it. A hint
-/// leaves menus open.
+/// A button that says what it does while the pointer or the keyboard is
+/// on it. A hint leaves menus open.
 fn hinted() -> Div {
-    let hovered = RwSignal::new(false);
-    div()
-        .child(button("Hover me").on_pointer(move |_, event| {
-            match event {
-                PointerEvent::Enter(_) => hovered.set(true),
-                PointerEvent::Leave(_) => hovered.set(false),
-                _ => {}
-            }
-        }))
-        .child(
-            div()
-                .class([css::popup, css::hint])
-                .popover(Popover::Hint)
-                .open(bind(hovered))
-                .role(Role::Tooltip)
-                .child("A hint, which leaves menus open"),
-        )
+    let hint = NodeRef::new();
+    div().child(button("Hover me").interest_for(hint)).child(
+        div()
+            .class([css::popup, css::hint])
+            .popover(Popover::Hint)
+            .node_ref(hint)
+            .child("A hint, which leaves menus open"),
+    )
 }
 
 /// A dialog that a press outside it closes too.
