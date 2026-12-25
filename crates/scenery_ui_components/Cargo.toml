@@ -1,0 +1,12 @@
+[package]
+name = "scenery_ui_components"
+description = "Styled controls for scenery_ui, with a theme."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scenery_ui = { workspace = true, features = ["reactive"] }
+
+[lints]
+workspace = true

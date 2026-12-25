@@ -62,6 +62,9 @@ arboard = { workspace = true, optional = true, features = ["wayland-data-control
 # The settings portal, by which it is asked whether to move less.
 zbus = { version = "5.19", optional = true }
 
+[dev-dependencies]
+scenery_ui_components = { workspace = true }
+
 [[example]]
 name = "todo"
 required-features = ["text-input"]

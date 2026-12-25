@@ -4496,6 +4496,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_ui_components"
+version = "0.1.0"
+dependencies = [
+ "scenery_ui",
+]
+
+[[package]]
 name = "scenery_ui_devtools"
 version = "0.1.0"
 dependencies = [
@@ -4515,6 +4522,10 @@ dependencies = [
  "scenery_ui_style",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "scenery_ui_primitives"
+version = "0.1.0"
 
 [[package]]
 name = "scenery_ui_style"
@@ -4541,6 +4552,7 @@ dependencies = [
  "scenery_present",
  "scenery_render",
  "scenery_ui",
+ "scenery_ui_components",
  "scenery_ui_devtools",
  "ui-events-winit",
  "windows-sys 0.61.2",

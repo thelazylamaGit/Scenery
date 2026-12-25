@@ -1,0 +1,86 @@
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  overflow-y: auto;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+/* A theme of the application's own sets only what differs. It is in no
+   layer, so it goes over the library's. */
+.violet {
+  --background: #14101f;
+  --card: #1b152b;
+  --popover: #221a36;
+  --primary: #a78bfa;
+  --primary-foreground: #1c1033;
+  --secondary: #251c3a;
+  --muted: #251c3a;
+  --muted-foreground: #9a8fb5;
+  --accent: #2e2447;
+  --border: #322748;
+  --ring: #a78bfa;
+  --radius: 14px;
+}
+
+.bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  font-size: 26px;
+}
+
+.themes {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.choice {
+  padding: 5px 12px;
+  border-radius: calc(var(--radius) - 2px);
+  color: var(--muted-foreground);
+}
+
+.choice:hover:not(.chosen) {
+  color: var(--foreground);
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
+.chosen {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.section {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 12px;
+}
+
+.heading {
+  width: 100%;
+  font-size: 15px;
+}
+
+.swatch {
+  width: 184px;
+  padding: 22px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}

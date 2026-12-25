@@ -1,0 +1,9 @@
+[package]
+name = "scenery_ui_primitives"
+description = "Controls for scenery_ui with all their behaviour and no look."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
