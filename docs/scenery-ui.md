@@ -2226,6 +2226,12 @@ components of the user's own, themselves after Blender's number buttons and
 Tweakpane's. The behaviour is in the primitives, each look in the
 components.
 
+**Before starting, ask the user for the Svelte code** (the number input,
+`NumberTweak`, `VectorInput` and the native slider), or where it is. It
+isn't in this repository. What follows says what they do; the code has the
+details of how they feel and look. It is a reference for those, not for
+structure: its `:has()` rules and effects aren't to be carried over.
+
 **What they share** is two primitives without a look:
 
 - *The number:* a least and most that hold always (`min`, `max`), and a soft
