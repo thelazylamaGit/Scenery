@@ -2040,7 +2040,8 @@ the player, `Movie`, became `Surface`, a box its host paints into.
 ### Reusable components
 
 Decided 2026-12-24, in two levels since 2026-12-25, when parts, values,
-customising and themes were settled too; nothing is built yet.
+customising and themes were settled too. The theme, [button and
+slider](#button-and-slider-as-built) are built.
 Controls any application could use have crates of their own, on
 `scenery_ui`'s public API alone. What a component can't do with it, an
 application couldn't either, so `scenery_ui` is what to change.
@@ -2075,16 +2076,12 @@ The shape agreed (names may still change as they are built):
 // With a look: one call.
 slider(bind(volume)).aria_label("Volume").class(css::volume)
 
-// Primitives: the parts, put together and styled by who uses them.
-let s = Slider::new(bind(volume));
+// Primitives: the same call with no look, or the parts, put together by
+// who uses them.
+let s = slider(bind(volume)).class(css::volume);
 s.root()
-    .class(css::root)
-    .child(
-        s.track()
-            .class(css::track)
-            .child(s.fill().class(css::fill)),
-    )
-    .child(s.thumb().class(css::thumb))
+    .child(s.track().child(s.fill()))
+    .child(s.thumbs().map(|thumb| thumb.child(div())))
 ```
 
 Bits UI's root hands its state to its parts through context. Children here
@@ -2199,7 +2196,11 @@ slider(bind(trim)) // [f64; 2]
 - **Numbers** in CSS count from 1. Segment 1 goes from the track's start to
   the first thumb, so several thumbs have one segment more than they are.
   A name with no number, or `*`, is all of them.
-- **`::slider-fill` alone** names what is filled. The CSS working group
+- **`::slider-fill` is one thumb's.** With several, Open UI says that it
+  "is not defined as spanning the space between thumbs", so there is none,
+  only segments. Those between thumbs are in `:state(interval)`, Open UI's
+  word for them, so that one rule colours them however many there are, as
+  Bits UI's one range does. The CSS working group
   resolved on 2026-02-19 to add `::slider-fill-under`, another name for it,
   and `::slider-fill-over`, for the rest of the track. Neither is taken:
   the rest is the track showing.
@@ -2535,8 +2536,8 @@ What the editor uses comes first.
 | 10d | [number field, number tweak, vector field](#number-fields) | An inspector's values |
 | As an inspector needs them | checkbox, switch, tabs, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
 
-A slider needs nodes to give a number to a screen reader, which they can't
-yet. It also needs `translate`, built on its own ahead of the rest of
+A slider needed nodes to give a number to a screen reader (built
+2026-12-26). It also needed `translate`, built on its own ahead of the rest of
 [7c](#motion-planned-2026-12-23) (agreed 2026-12-26): it moves a node's
 recording, and what is under it is drawn again. [Layers](#layers-planned-2026-12-23)
 later move a texture by the same value, so nothing of it is redone.
@@ -2784,7 +2785,8 @@ is measured (below) before the next.
     [customising](#customising)); the two crates, the theme and [the
     gallery](#the-gallery); button and [slider](#slider), with several
     thumbs, ticks and labels; then toggle, icon (the
-    editor's paths), label and separator.
+    editor's paths), label and separator. Built up to the slider
+    (2026-12-26); toggle, icon, label and separator are left.
   - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9, then
     [select](#select). Arrow keys, typing to a match and the pointer's way
     across to a submenu come with the menu.
@@ -4578,6 +4580,58 @@ Where they differ from CSS:
 Instructions against the commit before, over the `ui` harness, which has no
 components: from -0.5% to +0.2%, and +0.9% for the pointer onto a row whose
 rule colours a swatch in it (32,047 to 32,348).
+
+#### Button and slider as built
+
+2026-12-26, for step 10a. `slider(..)` and `button(..)` of
+`scenery_ui_components` are those of `scenery_ui_primitives` with a class,
+so there is one type of each, with all its methods.
+
+- **A slider's settings and parts are one `Slider`.** As a node it lays
+  itself out; taking its `root()` and the rest instead is laying it out by
+  hand. Settings come first: changing one after a part was made panics.
+- **What it is set to** is a number or an array, `f64` or `f32`
+  (`SliderValue`), so how many thumbs there are is known while compiling.
+  One thumb has none of what several need: no segments, no names for
+  nodes, and no looking for neighbours.
+- **Only where things are along the track is set on nodes** (`left`,
+  `width`, or `bottom` and `height`). The rest is a stylesheet in a layer of
+  its own, which any rule of an application goes over.
+- **Its events are `on_change`,** all the way through a drag, and
+  **`on_commit`,** when it is done: HTML's `input` and `change`. A text
+  field's `on_change` is already the former, so HTML's names would have
+  said the opposite on two controls. Bits UI's are the same two.
+- **Keys and steps are Chrome's:** arrows a step, or a hundredth for
+  `Step::Any`; Page Up and Page Down a tenth or a step, whichever is more;
+  Home and End to the ends. Steps count from the least, and a most that is
+  no whole number of steps away can't be reached.
+- **Thumbs never pass each other,** so "Start" stays the start. Of those at
+  one place, the one that can go the way of the drag is dragged.
+- **A thumb taken off its middle doesn't jump.** A press elsewhere brings
+  the nearest there.
+- **A value past the ends** is shown at the end and left as it is, until a
+  person changes it. HTML would change it.
+- **`:state(active)`** counts focus only where it shows
+  (`:focus-visible`), so a label goes when the pointer lets go.
+- **The theme places a thumb's label with `anchor()`,** not `position-area`.
+  CSS keeps what `position-area` places within the box it is in where it
+  can, and that is the slider, no bigger than its thumb.
+- **A slider that goes up** is in `:state(vertical)`, as CSS has nothing to
+  tell by.
+
+`scenery_ui` got, for any node: `aria_value_now`, `aria_value_min`,
+`aria_value_max`, `aria_value_text` and `aria_orientation`; `on_access`, for
+what assistive technology asks; `Number`, a number or a closure;
+`Binding::get` and `set`; and `var(--a, var(--b))` for what isn't a length
+or a number, which could already. `child` takes one node or any number of
+them, as `class` does.
+
+Instructions against `b142dfb`, the commit before `translate` contained boxes
+and `child` took any number, over harnesses with none of these controls:
+the `ui` harness from -0.4% to +0.9%, the most being 149 more for changing
+the colour of a node with a transition on its opacity (16,456 to 16,605);
+building its movie +0.2%, and replacing a thousand rows +0.15%. The
+`ui_lists` harness is at most +0.06%.
 
 #### Translate as built
 

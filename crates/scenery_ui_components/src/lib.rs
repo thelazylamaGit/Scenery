@@ -6,6 +6,13 @@
 //! the control or [a part](scenery_ui::style::Part) of it, or the controls
 //! without a look, in `scenery_ui_primitives`.
 
+mod controls;
+
+pub use controls::{button, slider};
+pub use scenery_ui_primitives::{
+    Button, IntoSliderValue, Slider, SliderValue, Step, Tick,
+};
+
 /// The colours and sizes every control goes by, as variables under
 /// [shadcn](https://ui.shadcn.com/docs/theming)'s names.
 ///
@@ -43,4 +50,38 @@
 /// | `--radius` | How round corners are |
 pub mod theme {
     scenery_ui::include_css!("theme.css");
+}
+
+/// Classes for a [`button()`]: what it is for, and how large it is. Without
+/// one it is for what matters most.
+///
+/// Each sets the variables the button goes by, so states follow, and a
+/// class of an application's own can do the same: `--button` and
+/// `--button-hover` for its colour, `--button-foreground` for what is in
+/// it, `--button-border` for its edge.
+///
+/// | Class | For |
+/// | --- | --- |
+/// | `secondary` | What matters less |
+/// | `outline` | The same, with an edge |
+/// | `ghost` | A toolbar: nothing shows until it is pointed at |
+/// | `destructive` | What can't be undone |
+/// | `small`, `large` | Other sizes |
+/// | `icon` | A square one, for an icon alone |
+pub mod button {
+    scenery_ui::include_css!("button.css");
+}
+
+/// The classes of a [`slider()`]: `slider` alone, which it has.
+///
+/// Its colours are its parts', so another look is rules for those:
+///
+/// ```css
+/// .loud::slider-fill { background: var(--destructive); }
+/// ```
+///
+/// `--slider-thumb`, on the slider, is how large its thumbs are, and
+/// `--slider-track` how thick its track is.
+pub mod slider {
+    scenery_ui::include_css!("slider.css");
 }

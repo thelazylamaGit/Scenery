@@ -5,5 +5,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[dependencies]
+scenery_ui = { workspace = true, features = ["reactive"] }
+
+[dev-dependencies]
+kurbo = "0.13"
+
 [lints]
 workspace = true

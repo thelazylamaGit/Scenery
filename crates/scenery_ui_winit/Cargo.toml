@@ -64,6 +64,7 @@ zbus = { version = "5.19", optional = true }
 
 [dev-dependencies]
 scenery_ui_components = { workspace = true }
+scenery_ui_primitives = { workspace = true }
 
 [[example]]
 name = "todo"

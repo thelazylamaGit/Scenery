@@ -4500,6 +4500,7 @@ name = "scenery_ui_components"
 version = "0.1.0"
 dependencies = [
  "scenery_ui",
+ "scenery_ui_primitives",
 ]
 
 [[package]]
@@ -4526,6 +4527,10 @@ dependencies = [
 [[package]]
 name = "scenery_ui_primitives"
 version = "0.1.0"
+dependencies = [
+ "kurbo",
+ "scenery_ui",
+]
 
 [[package]]
 name = "scenery_ui_style"
@@ -4554,6 +4559,7 @@ dependencies = [
  "scenery_ui",
  "scenery_ui_components",
  "scenery_ui_devtools",
+ "scenery_ui_primitives",
  "ui-events-winit",
  "windows-sys 0.61.2",
  "winit",

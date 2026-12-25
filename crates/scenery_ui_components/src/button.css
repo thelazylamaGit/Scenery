@@ -1,0 +1,91 @@
+@layer components {
+  .button {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--button-border, transparent);
+    border-radius: var(--radius);
+    background: var(--button, var(--primary));
+    color: var(--button-foreground, var(--primary-foreground));
+    font-size: 13px;
+    white-space: nowrap;
+    user-select: none;
+    transition: background-color 120ms, opacity 120ms;
+  }
+
+  /* Without a colour of its own to go to, it fades. */
+  .button:hover {
+    background: var(--button-hover, var(--primary));
+    opacity: var(--button-hover-opacity, 0.9);
+  }
+
+  .button:active {
+    opacity: 0.8;
+  }
+
+  .button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .button:disabled {
+    opacity: 0.5;
+  }
+
+  .secondary {
+    --button: var(--secondary);
+    --button-hover: var(--accent);
+    --button-hover-opacity: 1;
+    --button-foreground: var(--secondary-foreground);
+  }
+
+  .outline {
+    --button: transparent;
+    --button-hover: var(--accent);
+    --button-hover-opacity: 1;
+    --button-foreground: var(--foreground);
+    --button-border: var(--input);
+  }
+
+  .ghost {
+    --button: transparent;
+    --button-hover: var(--accent);
+    --button-hover-opacity: 1;
+    --button-foreground: var(--foreground);
+  }
+
+  .destructive {
+    --button: var(--destructive);
+    --button-hover: var(--destructive);
+    --button-foreground: var(--destructive-foreground);
+  }
+
+  .small {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .large {
+    height: 40px;
+    padding: 0 20px;
+    font-size: 15px;
+  }
+
+  .icon {
+    width: 32px;
+    padding: 0;
+  }
+
+  .icon.small {
+    width: 26px;
+  }
+
+  .icon.large {
+    width: 40px;
+  }
+}

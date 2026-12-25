@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 scenery_ui = { workspace = true, features = ["reactive"] }
+scenery_ui_primitives = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,0 +1,111 @@
+@layer components {
+  .slider {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    width: 100%;
+    height: var(--slider-thumb, 16px);
+  }
+
+  .slider:state(vertical) {
+    flex-direction: column;
+    width: var(--slider-thumb, 16px);
+    height: 100%;
+  }
+
+  .slider:disabled {
+    opacity: 0.5;
+  }
+
+  .slider::slider-track {
+    height: var(--slider-track, 4px);
+    border-radius: 999px;
+    background: var(--input);
+  }
+
+  .slider:state(vertical)::slider-track {
+    width: var(--slider-track, 4px);
+    height: 100%;
+  }
+
+  .slider::slider-fill,
+  .slider::slider-segment:state(interval) {
+    border-radius: 999px;
+    background: var(--primary);
+  }
+
+  .slider::slider-thumb {
+    width: var(--slider-thumb, 16px);
+    height: var(--slider-thumb, 16px);
+    border: 2px solid var(--primary);
+    border-radius: 999px;
+    background: var(--background);
+    transition: box-shadow 120ms;
+  }
+
+  .slider::slider-thumb:state(active) {
+    box-shadow: 0 0 0 4px var(--accent);
+  }
+
+  .slider:focus-visible::slider-thumb,
+  .slider::slider-thumb:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .slider::part(thumb-label) {
+    padding: 3px 7px;
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--foreground);
+    color: var(--background);
+    font-size: 12px;
+    white-space: nowrap;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 120ms, visibility 120ms;
+  }
+
+  /* Not `position-area`, which would keep the label in the slider's own box. */
+  .slider:not(:state(vertical))::part(thumb-label) {
+    bottom: anchor(top);
+    justify-self: anchor-center;
+    margin-bottom: 8px;
+  }
+
+  .slider:state(vertical)::part(thumb-label) {
+    right: anchor(left);
+    align-self: anchor-center;
+    margin-right: 8px;
+  }
+
+  .slider::part(thumb-label):state(active) {
+    visibility: visible;
+    opacity: 1;
+  }
+
+  .slider::slider-tick {
+    top: calc(100% + 2px);
+    width: 1px;
+    height: 5px;
+    background: var(--muted-foreground);
+  }
+
+  .slider:state(vertical)::slider-tick {
+    top: auto;
+    left: calc(100% + 2px);
+    width: 5px;
+    height: 1px;
+  }
+
+  .slider::slider-tick-label {
+    top: calc(100% + 9px);
+    color: var(--muted-foreground);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .slider:state(vertical)::slider-tick-label {
+    top: auto;
+    left: calc(100% + 11px);
+  }
+}

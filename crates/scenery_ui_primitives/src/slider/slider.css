@@ -1,0 +1,57 @@
+/* Only what a slider needs to work. It is in a layer, so any rule of an
+   application goes over it. */
+@layer primitives {
+  .root {
+    position: relative;
+    user-select: none;
+  }
+
+  .track {
+    position: relative;
+    width: 100%;
+  }
+
+  .track.vertical {
+    width: auto;
+    height: 100%;
+  }
+
+  .span,
+  .thumb,
+  .tick,
+  .label {
+    position: absolute;
+  }
+
+  .span {
+    top: 0;
+    height: 100%;
+  }
+
+  .span.vertical {
+    top: auto;
+    left: 0;
+    width: 100%;
+    height: auto;
+  }
+
+  /* Centred on its value, and across the track. */
+  .thumb {
+    top: 50%;
+    translate: -50% -50%;
+  }
+
+  .thumb.vertical {
+    top: auto;
+    left: 50%;
+    translate: -50% 50%;
+  }
+
+  .tick {
+    translate: -50%;
+  }
+
+  .tick.vertical {
+    translate: 0 50%;
+  }
+}

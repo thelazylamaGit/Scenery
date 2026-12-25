@@ -74,6 +74,7 @@ scenery_ui_macros = { version = "0.1.0", path = "crates/scenery_ui_macros" }
 scenery_ui_devtools = { version = "0.1.0", path = "crates/scenery_ui_devtools" }
 scenery_ui_winit = { version = "0.1.0", path = "crates/scenery_ui_winit", default-features = false }
 scenery_ui_style = { version = "0.1.0", path = "crates/scenery_ui_style" }
+scenery_ui_primitives = { version = "0.1.0", path = "crates/scenery_ui_primitives" }
 scenery_ui_components = { version = "0.1.0", path = "crates/scenery_ui_components" }
 zgui_editor = { version = "0.1.0", path = "crates/zgui_editor" }
 
