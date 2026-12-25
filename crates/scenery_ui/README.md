@@ -71,8 +71,8 @@ Step 6, accessibility:
 
 - Screen readers and the like are told of nodes by what they are and do:
   text, buttons (focusable and clickable), what is disabled or focused.
-  The builders add `.role(..)`, `.label(..)`, `.toggled(..)` and
-  `.selected(..)`; a `Widget` describes itself, and things in it that are
+  The builders add `.role(..)`, `.aria_label(..)`, `.aria_checked(..)` and
+  `.aria_selected(..)`; a `Widget` describes itself, and things in it that are
   no nodes, in `Widget::accessibility`.
 - A host passes on `Ui::take_access_update` after each frame, and what is
   asked for as `Input::Access`.

@@ -158,18 +158,21 @@ fn nodes_are_what_they_do_and_say() {
         div()
             .child(text("Mixer").role(Role::Heading))
             .child(button().child(div().child("Play")))
-            .child(button().label("Stop").child("■"))
+            .child(button().aria_label("Stop").child("■"))
             .child(
                 button()
                     .role(Role::CheckBox)
-                    .toggled(true)
+                    .aria_checked(true)
                     .child("Loop"),
             )
             .child(
-                button().role(Role::Tab).selected(true).child("Bus"),
+                button()
+                    .role(Role::Tab)
+                    .aria_selected(true)
+                    .child("Bus"),
             )
-            .child(div().label("Levels").child("Left"))
-            .child(canvas(|_, _| {}).label("A waveform"))
+            .child(div().aria_label("Levels").child("Left"))
+            .child(canvas(|_, _| {}).aria_label("A waveform"))
             .child(canvas(|_, _| {}))
             .child(div().on_click(|_| {}).child("Not a button")),
     );
@@ -245,7 +248,7 @@ fn what_opens_is_told_with_what_opens_it() {
                     .child(
                         div()
                             .popover(Popover::Auto)
-                            .label("Files")
+                            .aria_label("Files")
                             .node_ref(menu)
                             .child("Open"),
                     ),
@@ -351,7 +354,7 @@ fn only_an_open_dialog_is_there() {
             .child(
                 dialog()
                     .open(bind(asking))
-                    .labelled_by(title)
+                    .aria_labelled_by(title)
                     .child(text("Delete it?").node_ref(title))
                     .child(button().child("Yes")),
             )
@@ -390,7 +393,7 @@ fn only_what_changed_is_sent() {
     let mut reader =
         Reader::new(
             div()
-                .child(button().toggled(move || on.get()).child(
+                .child(button().aria_checked(move || on.get()).child(
                     move || if on.get() { "On" } else { "Off" },
                 ))
                 .children((0..50).map(|n| format!("Row {n}"))),
@@ -463,7 +466,7 @@ fn scrolling_tells_only_of_the_container() {
         |at: usize| div().height(px(20.0)).child(format!("r{at}"));
     let mut reader = Reader::new(
         div()
-            .label("rows")
+            .aria_label("rows")
             .height(px(50.0))
             .overflow(Overflow::Auto)
             .children((0..10).map(row)),
@@ -841,7 +844,7 @@ mod fields {
     use super::*;
 
     fn focused(field: TextInput) -> (Reader, NodeId) {
-        let mut reader = Reader::new(field.label("Notes"));
+        let mut reader = Reader::new(field.aria_label("Notes"));
         let root = reader.harness.root();
         let id = reader.harness.ui().children(root).next().unwrap();
         reader.harness.ui_mut().focus(id);

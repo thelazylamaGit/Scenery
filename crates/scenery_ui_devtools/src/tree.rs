@@ -248,7 +248,7 @@ impl Section for TreeSection {
         div()
             .class(css::tree)
             .role(Role::Tree)
-            .label("Nodes")
+            .aria_label("Nodes")
             .focusable(true)
             .on_key(move |cx, event| {
                 if let Key::Named(key) = event.key

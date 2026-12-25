@@ -530,7 +530,7 @@ impl FramesSection {
                 custom(Graph::new(self))
                     .class(css::graph)
                     .focusable(true)
-                    .label("Frames"),
+                    .aria_label("Frames"),
             )
             .child(
                 text(move || {

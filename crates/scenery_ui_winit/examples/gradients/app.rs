@@ -157,7 +157,7 @@ fn hues() -> Div {
         .child(
             div()
                 .class(css::strip)
-                .label("Hue")
+                .aria_label("Hue")
                 .on_pointer(choose)
                 .child(
                     div()

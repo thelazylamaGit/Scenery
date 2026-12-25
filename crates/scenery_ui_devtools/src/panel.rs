@@ -189,5 +189,5 @@ pub(crate) fn toggle(
     name: &'static str,
     on: impl Fn() -> bool + Copy + 'static,
 ) -> Div {
-    button(name).class_if(on, css::on).toggled(on)
+    button(name).class_if(on, css::on).aria_checked(on)
 }

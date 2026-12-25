@@ -568,7 +568,7 @@ macro_rules! common {
             /// than by the text in it: for a button that is only an
             /// icon, say. Takes a string, or a closure that returns
             /// one, called again when a signal it read changes.
-            pub fn label(mut self, label: impl Into<Content>) -> Self {
+            pub fn aria_label(mut self, label: impl Into<Content>) -> Self {
                 self.base.set_label(label.into());
                 self
             }
@@ -578,7 +578,7 @@ macro_rules! common {
             /// stays pressed. It looks the same; give it a class for
             /// that. Takes a `bool`, or a closure, called again when a
             /// signal it read changes.
-            pub fn toggled(
+            pub fn aria_checked(
                 mut self,
                 toggled: impl Into<Condition>,
             ) -> Self {
@@ -588,8 +588,8 @@ macro_rules! common {
 
             /// This node, told to assistive technology to be the chosen
             /// one of several, or not: for a tab or an option. Takes
-            /// what [`toggled`](Self::toggled) does.
-            pub fn selected(
+            /// what [`aria_checked`](Self::aria_checked) does.
+            pub fn aria_selected(
                 mut self,
                 selected: impl Into<Condition>,
             ) -> Self {
@@ -695,7 +695,7 @@ macro_rules! common {
             /// technology, as a dialog is by its heading: ARIA's
             /// `aria-labelledby`.
             #[cfg(feature = "reactive")]
-            pub fn labelled_by(mut self, title: NodeRef) -> Self {
+            pub fn aria_labelled_by(mut self, title: NodeRef) -> Self {
                 self.base.relate(Relation::LabelledBy, title);
                 self
             }
@@ -704,7 +704,7 @@ macro_rules! common {
             /// in `node`, as a tab does its panel: ARIA's
             /// `aria-controls`.
             #[cfg(feature = "reactive")]
-            pub fn controls(mut self, node: NodeRef) -> Self {
+            pub fn aria_controls(mut self, node: NodeRef) -> Self {
                 self.base.relate(Relation::Controls, node);
                 self
             }
@@ -1088,7 +1088,7 @@ impl TextInput {
 
     /// This field, showing `placeholder` faintly while it is empty. It
     /// also names the field to assistive technology if it has no
-    /// [`label`](Self::label).
+    /// [`aria_label`](Self::aria_label).
     pub fn placeholder(
         mut self,
         placeholder: impl Into<Arc<str>>,
@@ -1204,7 +1204,7 @@ pub fn div() -> Div {
 ///     let title = NodeRef::new();
 ///     dialog()
 ///         .open(bind(asking))
-///         .labelled_by(title)
+///         .aria_labelled_by(title)
 ///         .child(div().node_ref(title).child("Delete the clip?"))
 ///         .child(
 ///             div()

@@ -318,7 +318,7 @@ impl ElementSection {
                 text_input()
                     .class(css::field)
                     .value(move || value.get())
-                    .label(label.clone())
+                    .aria_label(label.clone())
                     .on_submit(move |_, value| {
                         if let Some(setting) = setting.get() {
                             self.change(

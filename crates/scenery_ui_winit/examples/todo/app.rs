@@ -89,7 +89,7 @@ pub fn todo_app() -> impl IntoNode {
     let tab = move |label: &'static str, to| {
         button(label, css::tab)
             .class_if(move || filter.get() == to, css::selected)
-            .toggled(move || filter.get() == to)
+            .aria_checked(move || filter.get() == to)
             .on_click(move |_| filter.set(to))
     };
 
@@ -137,7 +137,7 @@ pub fn todo_app() -> impl IntoNode {
             div()
                 .class(css::list)
                 .role(Role::List)
-                .label("To do")
+                .aria_label("To do")
                 .child(each(
                     shown,
                     |todo| todo.id,
@@ -190,8 +190,8 @@ fn row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
                 .class(css::tick)
                 .focusable(true)
                 .role(Role::CheckBox)
-                .label(title.clone())
-                .toggled(move || done.get())
+                .aria_label(title.clone())
+                .aria_checked(move || done.get())
                 .child(div().class(css::mark))
                 .on_click(move |_| {
                     done.update(|done| *done = !*done)
@@ -200,7 +200,7 @@ fn row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
         .child(text(title.clone()).class(css::title))
         .child(
             button("Delete", css::delete)
-                .label(format!("Delete {title}"))
+                .aria_label(format!("Delete {title}"))
                 .on_click(move |_| {
                     todos.update(|all| all.retain(|t| t.id != id));
                 }),

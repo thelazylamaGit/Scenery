@@ -116,7 +116,7 @@ impl<M: Movie> App for Player<M> {
                 surface()
                     .flex_grow(1.0)
                     .role(Role::Video)
-                    .label("Movie"),
+                    .aria_label("Movie"),
             )
             .expect("the root holds children");
         let controls = custom(PlaybackControls::new(config))

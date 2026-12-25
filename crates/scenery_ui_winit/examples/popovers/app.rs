@@ -94,7 +94,7 @@ fn menu_box(name: &'static str, place: Class) -> Div {
         .class([css::popup, css::menu, place])
         .popover(Popover::Auto)
         .role(Role::Menu)
-        .label(name)
+        .aria_label(name)
 }
 
 fn menu_item(label: &'static str) -> Div {
@@ -213,7 +213,7 @@ fn dialog_box(title: &'static str, about: &'static str) -> Dialog {
     let heading = NodeRef::new();
     dialog()
         .class([css::popup, css::dialog])
-        .labelled_by(heading)
+        .aria_labelled_by(heading)
         .child(
             text(title)
                 .class(css::heading)

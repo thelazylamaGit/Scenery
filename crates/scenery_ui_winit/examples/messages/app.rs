@@ -93,7 +93,7 @@ pub fn messages(count: usize) -> impl IntoNode {
             div()
                 .class(css::list)
                 .role(Role::List)
-                .label("Messages")
+                .aria_label("Messages")
                 .child(
                     each(
                         move || shown.get().0,
@@ -157,7 +157,7 @@ fn row(
                 .child(text(format!("#{id}")).class(css::number))
                 .child(
                     small("Star")
-                        .toggled(move || starred.get())
+                        .aria_checked(move || starred.get())
                         .on_click(move |_| {
                             starred.update(|on| *on = !*on);
                         }),

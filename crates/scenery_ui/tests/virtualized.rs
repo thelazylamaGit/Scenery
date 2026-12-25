@@ -618,8 +618,8 @@ fn rows_may_come_and_go_in_their_items() {
 fn assistive_technology_is_told_how_many_there_are() {
     let mut l = list_of(
         (0..10_000).collect(),
-        |list| list.role(Role::List).label("Things"),
-        |id| row(id).role(Role::ListItem).label(id.to_string()),
+        |list| list.role(Role::List).aria_label("Things"),
+        |id| row(id).role(Role::ListItem).aria_label(id.to_string()),
     );
     let window = l.h.window();
     l.h.ui_mut().set_accessible(window, true);

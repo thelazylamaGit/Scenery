@@ -51,7 +51,7 @@
 //!
 //! Assistive technology, such as a screen reader, is told of nodes by what
 //! they are and do, and what the builders say of them ([`Div::role`],
-//! [`Div::label`] and the like). A host passes that on from
+//! [`Div::aria_label`] and the like). A host passes that on from
 //! [`Ui::take_access_update`].
 //!
 //! Being built in the order [the design](https://github.com/thelazylamaGit/Scenery/blob/main/docs/scenery-ui.md)

@@ -49,7 +49,7 @@ fn tabs() -> Div {
                 .class_if(move || chosen.get() == at, css::chosen)
                 .focusable(true)
                 .role(Role::Tab)
-                .selected(move || chosen.get() == at)
+                .aria_selected(move || chosen.get() == at)
                 .on_click(move |_| chosen.set(at))
                 .child(name)
         }))
@@ -132,7 +132,7 @@ fn menu_box(name: &'static str, side: Class) -> Div {
         .class([css::popup, css::menu, side])
         .popover(Popover::Auto)
         .role(Role::Menu)
-        .label(name)
+        .aria_label(name)
 }
 
 fn item(name: &'static str) -> Div {
