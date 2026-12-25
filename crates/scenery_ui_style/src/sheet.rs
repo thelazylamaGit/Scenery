@@ -59,6 +59,14 @@ impl State {
         self.0 & other.0 == other.0
     }
 
+    /// Each state that holds, alone.
+    #[cfg(feature = "parse")]
+    pub(crate) fn each(self) -> impl Iterator<Item = Self> {
+        (0..u16::BITS)
+            .map(|bit| Self(1 << bit))
+            .filter(move |&state| self.contains(state))
+    }
+
     /// Whether any of `other` holds.
     #[must_use]
     pub const fn intersects(self, other: Self) -> bool {
@@ -116,6 +124,9 @@ pub struct Written {
     pub selector: &'static str,
     /// The line that is on, from 1.
     pub line: u32,
+    /// The braces it is before, of its sheet's: rules with the same one
+    /// set the same.
+    pub block: usize,
 }
 
 /// What a [`Stylesheet`]'s file says, read while running.
@@ -241,9 +252,9 @@ impl Stylesheet {
             .map(super::ParsedSheet::leak)
     }
 
-    /// This with `declarations` in rule `index`, each where that sets
-    /// the same property, or else after the others. What it returns is
-    /// never freed.
+    /// This with `declarations` in rule `index`, for all its selectors,
+    /// each where that sets the same property, or else after the others.
+    /// What it returns is never freed.
     ///
     /// # Panics
     ///
@@ -259,8 +270,7 @@ impl Stylesheet {
         let reread = *self.reread.read().expect("lock poisoned");
         let contents = self.contents();
         let mut rules = contents.rules.to_vec();
-        let rule = &mut rules[index];
-        let mut all = rule.declarations.to_vec();
+        let mut all = rules[index].declarations.to_vec();
         for new in declarations {
             // The last that sets it is the one that holds.
             let held =
@@ -270,13 +280,21 @@ impl Stylesheet {
                 None => all.push(new),
             }
         }
-        rule.declarations = all.leak();
+        let all: &'static [Declaration] = all.leak();
+        let written =
+            reread.map_or(self.origin.rules, |reread| reread.rules);
+        let block = written[index].block;
+        for (rule, written) in rules.iter_mut().zip(written) {
+            if written.block == block {
+                rule.declarations = all;
+            }
+        }
         Reread {
             contents: Contents {
                 rules: rules.leak(),
                 ..contents
             },
-            rules: reread.map_or(self.origin.rules, |r| r.rules),
+            rules: written,
         }
     }
 
@@ -450,6 +468,10 @@ impl PartState {
     }
 }
 
+/// The [`Rule::layer`] of what is in none, which goes over all that is.
+#[doc(hidden)]
+pub const UNLAYERED: u16 = u16::MAX;
+
 /// One selector and what it sets.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
@@ -460,9 +482,11 @@ pub struct Rule {
     pub subject: Compound,
     /// What the nodes it is in must be, the nearest first.
     pub around: &'static [(Relation, Compound)],
-    /// How many classes and pseudo-classes the selector has: what
-    /// decides between rules, as none can have anything else.
+    /// How specific the selector is: the more, the higher.
     pub specificity: u8,
+    /// Its `@layer`'s place in its sheet, later ones going over it, or
+    /// [`UNLAYERED`].
+    pub layer: u16,
     /// Where it applies.
     pub media: Media,
     /// What it sets.
@@ -477,6 +501,10 @@ pub struct Compound {
     pub classes: &'static [u16],
     /// The states it names.
     pub state: State,
+    /// The classes a node must not have.
+    pub not_classes: &'static [u16],
+    /// The states a node must not be in, any of them.
+    pub not_state: State,
 }
 
 /// How a node sits in one that a selector asks for.

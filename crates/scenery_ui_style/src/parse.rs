@@ -10,19 +10,19 @@ use cssparser::{
     AtRuleParser, BasicParseErrorKind, CowRcStr, DeclarationParser,
     ParseErrorKind, Parser, ParserInput, ParserState,
     QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser,
-    StyleSheetParser, ToCss, Token,
+    StyleSheetParser, ToCss,
 };
 
 use crate::property::Declaration;
-use crate::sheet::{
-    Media, PartState, PseudoElement, Relation, State,
-};
+use crate::sheet::{Media, PseudoElement};
 use crate::{AnchorName, Extent, Length, Value};
 
 mod anchor;
 mod calc;
 mod declaration;
 mod gradient;
+mod layer;
+mod selector;
 #[cfg(test)]
 mod tests;
 mod transition;
@@ -30,6 +30,8 @@ mod value;
 mod write;
 
 pub(crate) use declaration::signed;
+use layer::{LayerName, Layers};
+use selector::Selector;
 pub(crate) use value::{Css, parse_word, reads_words};
 
 /// Why something couldn't be read, before its place is worked out.
@@ -104,8 +106,9 @@ impl Error for ParseError {}
 pub struct ParsedSheet {
     classes: Vec<ParsedClass>,
     rules: Vec<ParsedRule>,
-    /// What each `@position-try` sets, by its name.
-    tries: Vec<(AnchorName, Vec<Declaration>)>,
+    blocks: Vec<ParsedBlock>,
+    layers: Layers,
+    tries: Vec<ParsedTry>,
 }
 
 #[derive(Debug)]
@@ -123,21 +126,27 @@ struct ParsedRule {
     media: Media,
     /// Whether it is in `@starting-style`.
     starting: bool,
+    /// The `@layer` it is in, of its sheet's.
+    layer: Option<usize>,
+    /// What it sets, of its sheet's.
+    block: usize,
+}
+
+/// What is between a rule's braces: held once, however many rules its
+/// selectors come to.
+#[derive(Debug)]
+struct ParsedBlock {
     declarations: Vec<Declaration>,
+    /// The line its first selector is on.
+    line: u32,
 }
 
-#[derive(Clone, Debug)]
-struct Selector {
-    subject: ParsedCompound,
-    /// The nearest first.
-    around: Vec<(Relation, ParsedCompound)>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct ParsedCompound {
-    pseudo: Option<(PseudoElement, PartState)>,
-    classes: Vec<u16>,
-    state: State,
+/// A `@position-try`.
+#[derive(Debug)]
+struct ParsedTry {
+    name: AnchorName,
+    layer: Option<usize>,
+    declarations: Vec<Declaration>,
 }
 
 impl ParsedSheet {
@@ -168,10 +177,10 @@ impl ParsedSheet {
             messages.collect::<Vec<_>>().join("; ")
         })?;
         // The value may have ended the rule and begun another.
-        let mut rules = sheet.rules.into_iter();
-        match (rules.next(), rules.next()) {
-            (Some(rule), None) if !rule.declarations.is_empty() => {
-                Ok(rule.declarations)
+        let mut blocks = sheet.blocks.into_iter();
+        match (blocks.next(), blocks.next()) {
+            (Some(block), None) if !block.declarations.is_empty() => {
+                Ok(block.declarations)
             }
             _ => Err(format!("`{value}` isn't one value")),
         }
@@ -199,6 +208,7 @@ impl ParsedSheet {
             sheet: self,
             media: (Media::ALL, String::new()),
             starting: false,
+            layer: None,
             errors: Vec::new(),
         };
         reader.read_rules(&mut input);
@@ -214,6 +224,17 @@ impl ParsedSheet {
             errors.sort_by_key(|e| (e.line, e.column));
             Err(errors)
         }
+    }
+
+    /// Adds what a rule sets, whose first selector is on `line`. Returns
+    /// its number.
+    fn block(
+        &mut self,
+        declarations: Vec<Declaration>,
+        line: u32,
+    ) -> usize {
+        self.blocks.push(ParsedBlock { declarations, line });
+        self.blocks.len() - 1
     }
 
     /// The number of the class called `name`, new or not.
@@ -236,6 +257,8 @@ struct Reader {
     media: (Media, String),
     /// Whether an `@starting-style` is.
     starting: bool,
+    /// The `@layer` being read.
+    layer: Option<usize>,
     errors: Vec<ParseError>,
 }
 
@@ -249,220 +272,10 @@ impl Reader {
         }
         self.errors.append(&mut errors);
     }
-
-    /// Reads one selector: up to a comma, or the block.
-    fn selector<'i>(
-        &mut self,
-        input: &mut Parser<'i, '_>,
-    ) -> Result<Selector, Failure<'i>> {
-        input.skip_whitespace();
-        let mut subject = self.compound(input)?;
-        let mut around = Vec::new();
-        loop {
-            // Parts end only at a space, a `>` or the end, and a space
-            // means nothing beside either of the others.
-            input.skip_whitespace();
-            if input.is_exhausted() {
-                return Ok(Selector { subject, around });
-            }
-            let child = input.try_parse(|i| i.expect_delim('>'));
-            let relation = match child {
-                Ok(()) => Relation::Child,
-                Err(_) => Relation::Inside,
-            };
-            input.skip_whitespace();
-            if subject.pseudo.is_some() {
-                return Err(fail(
-                    input,
-                    "a pseudo-element must end the selector",
-                ));
-            }
-            if subject.classes.is_empty() {
-                return Err(fail(
-                    input,
-                    "`:root` can't be around another part of a \
-                     selector",
-                ));
-            }
-            let next = self.compound(input)?;
-            let outer = mem::replace(&mut subject, next);
-            around.insert(0, (relation, outer));
-        }
-    }
-
-    /// Reads classes and states written together: `.button.primary:hover`.
-    fn compound<'i>(
-        &mut self,
-        input: &mut Parser<'i, '_>,
-    ) -> Result<ParsedCompound, Failure<'i>> {
-        let mut compound = ParsedCompound::default();
-        let start = input.current_source_location();
-        loop {
-            let before = input.state();
-            let at = input.current_source_location();
-            let token = input.next_including_whitespace().cloned();
-            match token {
-                Ok(Token::Delim('.'))
-                    if compound.pseudo.is_none() =>
-                {
-                    let name = next_name(input)?;
-                    let class = self.sheet.class(&name);
-                    if !compound.classes.contains(&class) {
-                        compound.classes.push(class);
-                    }
-                }
-                Ok(Token::Colon) => {
-                    if input
-                        .try_parse(|p| {
-                            match p.next_including_whitespace() {
-                                Ok(Token::Colon) => Ok(()),
-                                _ => Err(()),
-                            }
-                        })
-                        .is_ok()
-                    {
-                        let part = pseudo_element(input)?;
-                        let states = match compound.pseudo {
-                            None => PartState::default(),
-                            // `::scrollbar:hover::scrollbar-thumb`: a
-                            // part, by the state of the bar it is in.
-                            Some((
-                                PseudoElement::Scrollbar,
-                                states,
-                            )) if !matches!(
-                                part,
-                                PseudoElement::Scrollbar
-                                    | PseudoElement::Backdrop
-                            ) =>
-                            {
-                                states.of_bar()
-                            }
-                            Some(_) => {
-                                return Err(fail(
-                                    input,
-                                    "only a scrollbar's parts can \
-                                     follow a pseudo-element, and only \
-                                     `::scrollbar`",
-                                ));
-                            }
-                        };
-                        compound.pseudo = Some((part, states));
-                        continue;
-                    }
-                    let name = next_name(input)?;
-                    if let Some((part, states)) = &mut compound.pseudo
-                    {
-                        if *part == PseudoElement::Backdrop {
-                            return Err(at.new_custom_error(
-                                "nothing can follow `::backdrop`",
-                            ));
-                        }
-                        states.0 |=
-                            part_state(&name).ok_or_else(|| {
-                                at.new_custom_error(format!(
-                                    "unknown scrollbar state :{name}"
-                                ))
-                            })?;
-                        continue;
-                    }
-                    compound.state |=
-                        pseudo_class(&name).ok_or_else(|| {
-                            at.new_custom_error(format!(
-                                "`:{name}` isn't supported; `:hover`, \
-                                 `:active`, `:focus-visible`, \
-                                 `:disabled`, `:first-child`, \
-                                 `:last-child`, `:root`, \
-                                 `:popover-open`, `:open`, `:modal`, \
-                                 `:interest-source` and \
-                                 `:interest-target` are"
-                            ))
-                        })?;
-                }
-                Ok(Token::WhiteSpace(_) | Token::Delim('>'))
-                | Err(_) => {
-                    input.reset(&before);
-                    break;
-                }
-                Ok(token) => {
-                    return Err(at.new_custom_error(format!(
-                        "`{}` isn't supported in a selector, which \
-                         is made of classes, states, spaces and `>`",
-                        token.to_css_string()
-                    )));
-                }
-            }
-        }
-        let is_root = compound.state.contains(State::ROOT);
-        if compound.classes.is_empty() && !is_root {
-            return Err(start.new_custom_error(
-                "each part of a selector must name a class",
-            ));
-        }
-        Ok(compound)
-    }
-}
-
-/// Reads a name, directly after the `.` or `:` before it.
-fn next_name<'i>(
-    input: &mut Parser<'i, '_>,
-) -> Result<CowRcStr<'i>, Failure<'i>> {
-    let at = input.current_source_location();
-    match input.next_including_whitespace()?.clone() {
-        Token::Ident(name) => Ok(name),
-        token => Err(at.new_unexpected_token_error(token)),
-    }
-}
-
-fn pseudo_element<'i>(
-    input: &mut Parser<'i, '_>,
-) -> Result<PseudoElement, Failure<'i>> {
-    let name = next_name(input)?;
-    Ok(match name.to_ascii_lowercase().as_str() {
-        "scrollbar" => PseudoElement::Scrollbar,
-        "scrollbar-thumb" => PseudoElement::ScrollbarThumb,
-        "scrollbar-track" => PseudoElement::ScrollbarTrack,
-        "scrollbar-button" => PseudoElement::ScrollbarButton,
-        "backdrop" => PseudoElement::Backdrop,
-        _ => {
-            return Err(fail(
-                input,
-                format!("unknown pseudo-element ::{name}"),
-            ));
-        }
-    })
-}
-
-fn part_state(name: &str) -> Option<u8> {
-    Some(match name.to_ascii_lowercase().as_str() {
-        "hover" => PartState::HOVER,
-        "active" => PartState::ACTIVE,
-        "scrolling" => PartState::SCROLLING,
-        "horizontal" => PartState::HORIZONTAL,
-        "vertical" => PartState::VERTICAL,
-        _ => return None,
-    })
-}
-
-fn pseudo_class(name: &str) -> Option<State> {
-    Some(match name.to_ascii_lowercase().as_str() {
-        "hover" => State::HOVER,
-        "active" => State::ACTIVE,
-        "focus-visible" => State::FOCUS_VISIBLE,
-        "disabled" => State::DISABLED,
-        "first-child" => State::FIRST_CHILD,
-        "last-child" => State::LAST_CHILD,
-        "root" => State::ROOT,
-        "popover-open" => State::POPOVER_OPEN,
-        "open" => State::OPEN,
-        "modal" => State::MODAL,
-        "interest-source" => State::INTEREST_SOURCE,
-        "interest-target" => State::INTEREST_TARGET,
-        _ => return None,
-    })
 }
 
 impl<'i> QualifiedRuleParser<'i> for Reader {
-    /// Each selector, with it as written and its line.
+    /// The selectors, each with it as written and its line.
     type Prelude = Vec<(Selector, (String, u32))>;
     type QualifiedRule = ();
     type Error = String;
@@ -471,14 +284,18 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         &mut self,
         input: &mut Parser<'i, 't>,
     ) -> Result<Self::Prelude, Failure<'i>> {
-        input.parse_comma_separated(|input| {
+        let listed = input.parse_comma_separated(|input| {
             input.skip_whitespace();
             let line = input.current_source_location().line + 1;
             let start = input.position();
-            let selector = self.selector(input)?;
-            let written = input.slice_from(start).trim().into();
-            Ok((selector, (written, line)))
-        })
+            let plain = self.selector(input)?;
+            let written: String =
+                input.slice_from(start).trim().into();
+            Ok(plain.into_iter().map(move |selector| {
+                (selector, (written.clone(), line))
+            }))
+        })?;
+        Ok(listed.into_iter().flatten().collect())
     }
 
     fn parse_block<'t>(
@@ -490,7 +307,7 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         let mut body = Body {
             thick: selectors.iter().all(|(s, _)| {
                 matches!(
-                    s.subject.pseudo,
+                    s.pseudo,
                     Some((
                         PseudoElement::Scrollbar
                             | PseudoElement::ScrollbarThumb,
@@ -508,11 +325,10 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
             }
         }
         let starts = self.starting || !body.starting.is_empty();
-        let on_part =
-            selectors.iter().any(|(s, _)| match s.subject.pseudo {
-                None | Some((PseudoElement::Backdrop, _)) => false,
-                Some(_) => true,
-            });
+        let on_part = selectors.iter().any(|(s, _)| match s.pseudo {
+            None | Some((PseudoElement::Backdrop, _)) => false,
+            Some(_) => true,
+        });
         if starts && on_part {
             return Err(fail(
                 input,
@@ -528,10 +344,17 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         if *media != Media::ALL {
             css = format!("@media {condition} {{\n{css}}}\n");
         }
+        css = self.sheet.layers.around(self.layer, css);
+        let line =
+            selectors.first().map_or(0, |(_, (_, line))| *line);
+        let block = self.sheet.block(body.declarations, line);
+        let starting_block = (!body.starting.is_empty())
+            .then(|| self.sheet.block(body.starting, line));
         for (selector, written) in selectors {
             let around = selector.around.iter().map(|(_, part)| part);
             for part in around.chain([&selector.subject]) {
-                for &class in &part.classes {
+                let named = part.classes.iter();
+                for &class in named.chain(&part.not_classes) {
                     let class =
                         &mut self.sheet.classes[usize::from(class)];
                     if !class.css.ends_with(&css) {
@@ -539,20 +362,21 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
                     }
                 }
             }
-            let nested =
-                (!body.starting.is_empty()).then(|| ParsedRule {
-                    selector: selector.clone(),
-                    written: written.clone(),
-                    media: *media,
-                    starting: true,
-                    declarations: body.starting.clone(),
-                });
+            let nested = starting_block.map(|block| ParsedRule {
+                selector: selector.clone(),
+                written: written.clone(),
+                media: *media,
+                starting: true,
+                layer: self.layer,
+                block,
+            });
             self.sheet.rules.push(ParsedRule {
                 selector,
                 written,
                 media: *media,
                 starting: self.starting,
-                declarations: body.declarations.clone(),
+                layer: self.layer,
+                block,
             });
             self.sheet.rules.extend(nested);
         }
@@ -560,7 +384,7 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
     }
 }
 
-/// An at-rule around other rules, as read up to its block.
+/// An at-rule, as read up to its block or its end.
 enum Around {
     /// `@media`, and what it asks as it was written.
     Media(Media, String),
@@ -568,6 +392,8 @@ enum Around {
     Starting,
     /// `@position-try`, and its name, which has declarations in it.
     Try(AnchorName),
+    /// `@layer`, and the names it gives.
+    Layer(Vec<LayerName>),
 }
 
 impl<'i> AtRuleParser<'i> for Reader {
@@ -593,6 +419,9 @@ impl<'i> AtRuleParser<'i> for Reader {
             }
             return AnchorName::parse(input).map(Around::Try);
         }
+        if name.eq_ignore_ascii_case("layer") {
+            return layer::names(input).map(Around::Layer);
+        }
         if !name.eq_ignore_ascii_case("media") {
             return Err(input.new_error(
                 BasicParseErrorKind::AtRuleInvalid(name),
@@ -603,6 +432,23 @@ impl<'i> AtRuleParser<'i> for Reader {
         let media = parse_media(input)?;
         let written = input.slice_from(start).trim().into();
         Ok(Around::Media(media, written))
+    }
+
+    /// `@layer base, theme;`, which only gives their order.
+    fn rule_without_block(
+        &mut self,
+        prelude: Around,
+        _: &ParserState,
+    ) -> Result<(), ()> {
+        match prelude {
+            Around::Layer(names) if !names.is_empty() => {
+                for name in names {
+                    self.sheet.layers.get(self.layer, &name);
+                }
+                Ok(())
+            }
+            _ => Err(()),
+        }
     }
 
     fn parse_block<'t>(
@@ -620,10 +466,29 @@ impl<'i> AtRuleParser<'i> for Reader {
                 return Ok(());
             }
             Around::Try(name) => {
-                let sets = self.position_try(input);
-                // The last of a name is the one, as in CSS.
-                self.sheet.tries.retain(|(held, _)| *held != name);
-                self.sheet.tries.push((name, sets));
+                let declarations = self.position_try(input);
+                self.sheet.tries.push(ParsedTry {
+                    name,
+                    layer: self.layer,
+                    declarations,
+                });
+                return Ok(());
+            }
+            Around::Layer(names) => {
+                let name = match &names[..] {
+                    [] => &LayerName::new(),
+                    [name] => name,
+                    _ => {
+                        return Err(fail(
+                            input,
+                            "a `@layer` with rules in it has one name",
+                        ));
+                    }
+                };
+                let inner = self.sheet.layers.get(self.layer, name);
+                let outer = mem::replace(&mut self.layer, inner);
+                self.read_rules(input);
+                self.layer = outer;
                 return Ok(());
             }
         };

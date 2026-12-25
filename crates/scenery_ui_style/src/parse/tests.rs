@@ -1,9 +1,12 @@
 //! What CSS reads as, what is refused and how, and the Rust written.
 
+use super::selector::Specificity;
 use super::*;
+use std::collections::HashMap;
+
 use crate::Translate;
 use crate::anchor::Tried;
-use crate::sheet::Viewing;
+use crate::sheet::{PartState, Relation, State, Viewing};
 use crate::{
     Align, AnchorName, AnchorNames, AnchorScope, AnchorSide,
     AnchorSize, Area, Corner, Cursor, CursorIcon, Easing, Gradient,
@@ -23,7 +26,12 @@ use crate::{
 fn declarations(css: &str) -> Vec<Declaration> {
     let sheet = ParsedSheet::parse(&format!(".a {{ {css} }}"))
         .unwrap_or_else(|e| panic!("{css}: {e:?}"));
-    sheet.rules.into_iter().next().expect("a rule").declarations
+    sheet
+        .blocks
+        .into_iter()
+        .next()
+        .expect("a rule")
+        .declarations
 }
 
 /// The style made by setting those on a node.
@@ -556,7 +564,7 @@ fn a_position_to_try_is_put_where_it_is_named() {
     );
     let mut style = Style::new();
     let sheet = sheet.expect("it is right");
-    for declaration in sheet.rules[0].declarations.clone() {
+    for declaration in sheet.blocks[0].declarations.clone() {
         style.declare(declaration);
     }
     let named = |name, set: fn(Style) -> Style| {
@@ -715,8 +723,25 @@ fn what_isnt_supported_says_so() {
         (".a::scrollbar-track { thickness: 1px }", "isn't supported"),
         (".a::scrollbar:focus {}", "unknown scrollbar state"),
         (".a { thickness: 10px }", "isn't supported"),
-        (".a:has(.b) {}", "didn't expect"),
-        (".a:nth-child(2) {}", "didn't expect"),
+        (".a:has(.b) {}", "`:has()` isn't supported"),
+        (".a:is(.b .c) {}", "classes and states of one node"),
+        (".a:not(.b::backdrop) {}", "classes and states of one node"),
+        (".a:is() {}", "a selector is missing here"),
+        (".a:not(.b,) {}", "a selector is missing here"),
+        (":not(.a) {}", "must name a class"),
+        (":is(.a, :hover) {}", "whichever of it matches"),
+        (".a:not(.a) {}", "no node can match"),
+        (".a::backdrop:not(:hover) {}", "follow a pseudo-element"),
+        (
+            ".a:is(.b,.c,.d):is(.e,.f,.g):is(.h,.i,.j):is(.k,.l,.m) {}",
+            "more than 64",
+        ),
+        ("@layer;", "didn't expect"),
+        ("@layer a, b { .a {} }", "has one name"),
+        ("@layer a . b { .a {} }", "didn't expect"),
+        ("@layer 1 { .a {} }", "a layer's name is expected"),
+        ("@layer revert-layer { .a {} }", "can't be called"),
+        (".a:nth-child(2) {}", "`:nth-child()` isn't supported"),
         (".a:checked {}", "`:checked` isn't supported"),
         (".a + .b {}", "`+` isn't supported"),
         (":hover {}", "must name a class"),
@@ -883,9 +908,7 @@ fn what_is_open_has_states_and_a_backdrop() {
     let subjects: Vec<_> = sheet
         .rules
         .iter()
-        .map(|r| {
-            (r.selector.subject.state, r.selector.subject.pseudo)
-        })
+        .map(|r| (r.selector.subject.state, r.selector.pseudo))
         .collect();
     let backdrop =
         Some((PseudoElement::Backdrop, PartState::default()));
@@ -1007,7 +1030,7 @@ fn a_part_can_follow_the_state_of_its_bar() {
         let sheet =
             super::ParsedSheet::parse(css).expect("it parses");
         let rule = &sheet.rules[0];
-        (rule.selector.subject.pseudo, rule.specificity())
+        (rule.selector.pseudo, rule.selector.specificity)
     };
     let button = PseudoElement::ScrollbarButton;
     assert_eq!(
@@ -1016,11 +1039,225 @@ fn a_part_can_follow_the_state_of_its_bar() {
         ),
         (
             Some((button, S(S::BAR_HOVER | S::VERTICAL | S::ACTIVE))),
-            4
+            Specificity {
+                classes: 4,
+                elements: 2
+            }
         )
     );
     assert_eq!(
         rule(".a::scrollbar::scrollbar-button:hover {}"),
-        (Some((button, S(S::HOVER))), 2)
+        (
+            Some((button, S(S::HOVER))),
+            Specificity {
+                classes: 2,
+                elements: 2
+            }
+        )
     );
+}
+
+/// Classes and states a node may have, by bit, with how each is written.
+const ASKED: [&str; 6] =
+    [".a", ".b", ".c", ":hover", ":active", ":disabled"];
+
+/// Writes a random compound of `depth`, and tells whether each of the
+/// nodes that can be is one: the bits of [`ASKED`], from 0 to 63.
+fn random_compound(
+    next: &mut impl FnMut(usize) -> usize,
+    depth: usize,
+) -> (String, [bool; 64]) {
+    let mut css = String::new();
+    let mut is = [true; 64];
+    for _ in 0..=next(2) {
+        let (part, part_is) = if depth == 0 || next(2) == 0 {
+            let bit = next(ASKED.len());
+            let has =
+                std::array::from_fn(|node| node >> bit & 1 == 1);
+            (ASKED[bit].to_string(), has)
+        } else {
+            let mut listed = Vec::new();
+            let mut any = [false; 64];
+            for _ in 0..=next(2) {
+                let (css, is) = random_compound(next, depth - 1);
+                listed.push(css);
+                any = std::array::from_fn(|n| any[n] | is[n]);
+            }
+            let listed = listed.join(" , ");
+            if next(2) == 0 {
+                (format!(":is({listed})"), any)
+            } else {
+                (format!(":not( {listed} )"), any.map(|is| !is))
+            }
+        };
+        css.push_str(&part);
+        is = std::array::from_fn(|node| is[node] && part_is[node]);
+    }
+    (css, is)
+}
+
+#[test]
+fn is_and_not_match_what_they_say() {
+    let mut seed = 1_u32;
+    let mut next = |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % below
+    };
+    let mut read = 0;
+    for _ in 0..2_000 {
+        let (css, is) = random_compound(&mut next, 2);
+        let css = format!(".n{css} {{}}");
+        let Ok(sheet) = ParsedSheet::parse(&css) else {
+            continue;
+        };
+        read += 1;
+        let number = |name: &str| {
+            sheet.classes.iter().position(|c| c.name == name)
+        };
+        let classes = ["a", "b", "c"].map(number);
+        let states = [State::HOVER, State::ACTIVE, State::DISABLED];
+        for (node, is) in is.into_iter().enumerate() {
+            let has = |class: &u16| {
+                let class = usize::from(*class);
+                class == 0
+                    || (0..3).any(|bit| {
+                        node >> bit & 1 == 1
+                            && classes[bit] == Some(class)
+                    })
+            };
+            let mut state = State::NONE;
+            for (bit, of) in states.into_iter().enumerate() {
+                if node >> (bit + 3) & 1 == 1 {
+                    state |= of;
+                }
+            }
+            let matches = sheet.rules.iter().any(|rule| {
+                let subject = &rule.selector.subject;
+                subject.classes.iter().all(has)
+                    && !subject.not_classes.iter().any(has)
+                    && state.contains(subject.state)
+                    && !state.intersects(subject.not_state)
+            });
+            assert_eq!(matches, is, "{css} of {node:b}");
+        }
+    }
+    assert!(read > 1_000, "most of them can match: {read}");
+}
+
+#[test]
+fn a_selector_is_as_specific_as_the_most_in_its_lists() {
+    let of = |css: &str| {
+        let sheet = ParsedSheet::parse(&format!("{css} {{}}"))
+            .expect("right");
+        let all = sheet.rules.iter().map(|r| r.selector.specificity);
+        let all: Vec<_> = all.collect();
+        assert!(all.windows(2).all(|w| w[0] == w[1]), "{css}");
+        (all[0].classes, all[0].elements)
+    };
+    assert_eq!(of(".a"), (1, 0));
+    assert_eq!(of(".a.a"), (2, 0));
+    assert_eq!(of(":is(.a, .b.c:hover)"), (3, 0));
+    assert_eq!(of(".a:not(.b, .c.d)"), (3, 0));
+    assert_eq!(of(".a:is(:not(.b.c), :hover) > .d"), (4, 0));
+    assert_eq!(of(".a:not(:hover)::backdrop"), (2, 1));
+    let packed = |classes, elements| {
+        Specificity { classes, elements }.packed()
+    };
+    assert!(packed(2, 0) > packed(1, 3));
+    assert!(packed(1, 1) > packed(1, 0));
+    assert_eq!(packed(1_000, 0), packed(63, 0));
+}
+
+/// What `is` says of a node inside, and what restyles it.
+#[test]
+fn what_a_selector_must_not_be_restyles_too() {
+    let sheet = ParsedSheet::parse(
+        ".a:not(.b, :hover) .c:not(:disabled) {} .d:is(.e, .f) {}",
+    )
+    .expect("it is right");
+    let (filed, _) = sheet.filed();
+    let names = sheet.classes.iter().map(|c| c.name.as_str());
+    let filed: HashMap<_, _> = names.zip(&filed).collect();
+    assert_eq!(filed["c"].states, State::DISABLED);
+    assert_eq!(filed["a"].inside, filed["b"].inside);
+    assert_eq!(filed["a"].inside, [2]);
+    assert_eq!(filed["a"].inside_states, State::HOVER);
+    // One block, however many rules it is of.
+    assert_eq!((sheet.rules.len(), sheet.blocks.len()), (3, 2));
+    assert_eq!(
+        (&filed["e"].rules, &filed["f"].rules),
+        (&vec![1], &vec![2])
+    );
+}
+
+#[test]
+fn layers_go_in_the_order_they_are_first_named() {
+    let sheet = ParsedSheet::parse(
+        "@layer reset, theme.dark;
+         .none {}
+         @layer theme { .theme {} @layer light { .light {} } }
+         @layer last { .last {} }
+         @layer { .nameless {} }
+         @layer { .nameless-2 {} }
+         @layer theme.dark { .dark {} }
+         @media (min-width: 1px) { @layer reset { .reset {} } }",
+    )
+    .expect("it is right");
+    let places = sheet.layers.places();
+    let mut order: Vec<_> = sheet
+        .rules
+        .iter()
+        .map(|rule| {
+            let place = rule.layer.map_or(u16::MAX, |l| places[l]);
+            (place, rule.written.0.as_str())
+        })
+        .collect();
+    order.sort_unstable();
+    assert_eq!(
+        order.iter().map(|(_, name)| *name).collect::<Vec<_>>(),
+        [
+            ".reset",
+            ".dark",
+            ".light",
+            ".theme",
+            ".last",
+            ".nameless",
+            ".nameless-2",
+            ".none",
+        ]
+    );
+    let light = sheet.classes.iter().find(|c| c.name == "light");
+    assert_eq!(
+        light.expect("it is there").css,
+        "@layer theme {\n@layer light {\n.light {}\n}\n}\n"
+    );
+}
+
+#[test]
+fn a_position_to_try_goes_by_its_layer() {
+    let sheet = ParsedSheet::parse(
+        "@position-try --a { width: 1px }
+         @layer x { @position-try --a { width: 2px } }
+         @layer x { @position-try --b { width: 3px } }
+         @layer y, x;
+         @layer y { @position-try --b { width: 4px } }
+         .a { position-try-fallbacks: --a, --b }",
+    )
+    .expect("it is right");
+    let mut wanted = ["1px", "4px"].into_iter();
+    let set = &sheet.blocks[0].declarations[0];
+    let Declaration::PositionTryFallbacks(Value::Is(tries)) = set
+    else {
+        panic!("it is those: {set:?}");
+    };
+    for tried in tries.iter() {
+        let Tried::Turned(Some(rule), _) = &tried.0 else {
+            panic!("it is a rule");
+        };
+        let css = rule.sets.iter().map(Declaration::value_css);
+        let css: Vec<_> = css.collect();
+        assert_eq!(css, [wanted.next().expect("two")]);
+    }
 }

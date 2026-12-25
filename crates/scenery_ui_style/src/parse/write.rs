@@ -3,13 +3,16 @@
 
 use std::collections::HashMap;
 
+use super::selector::ParsedCompound;
 use super::value::{Css, put};
-use super::{ParsedCompound, ParsedRule, ParsedSheet};
+use super::{ParsedRule, ParsedSheet};
+#[cfg(feature = "replace")]
+use crate::property::Declaration;
 #[cfg(all(feature = "replace", feature = "devtools"))]
 use crate::sheet::Written;
 #[cfg(feature = "replace")]
 use crate::sheet::{ClassInfo, Compound, Contents, Reread, Rule};
-use crate::sheet::{Media, State};
+use crate::sheet::{Media, State, UNLAYERED};
 
 /// The name of every sheet's own static.
 const SHEET: &str = "STYLESHEET";
@@ -34,7 +37,8 @@ impl Filed {
             return;
         }
         self.rules.push(index);
-        self.states |= rule.selector.subject.state;
+        let subject = &rule.selector.subject;
+        self.states |= subject.state | subject.not_state;
         self.nested |= !rule.selector.around.is_empty();
         self.media |= rule.media != Media::ALL;
     }
@@ -150,9 +154,11 @@ impl ParsedSheet {
                 continue;
             }
             for (_, part) in &selector.around {
-                for &class in &part.classes {
+                let named = part.classes.iter();
+                for &class in named.chain(&part.not_classes) {
                     let around = &mut filed[usize::from(class)];
-                    around.inside_states |= part.state;
+                    around.inside_states |=
+                        part.state | part.not_state;
                     if !around.inside.contains(&under) {
                         around.inside.push(under);
                     }
@@ -177,15 +183,15 @@ impl ParsedSheet {
              use __scenery_ui::*; \
              use ::core::option::Option::{{None, Some}}; "
         );
-        // Each rule's in a static of its own. Some hold what has a
+        // Each block in a static of its own. Some hold what has a
         // destructor, which a borrow of them inside another can't.
-        for (index, rule) in self.rules.iter().enumerate() {
-            let count = rule.declarations.len();
+        for (index, block) in self.blocks.iter().enumerate() {
+            let count = block.declarations.len();
             put!(
                 out,
                 "static SETS_{index}: [Declaration; {count}] = ["
             );
-            for declaration in &rule.declarations {
+            for declaration in &block.declarations {
                 declaration.write(out);
                 out.push(',');
             }
@@ -197,8 +203,9 @@ impl ParsedSheet {
             out.push(',');
         }
         out.push_str("], rules: &[");
-        for (index, rule) in self.rules.iter().enumerate() {
-            rule.write(index, out);
+        let layers = self.layers.places();
+        for rule in &self.rules {
+            rule.write(&layers, out);
             out.push(',');
         }
         out.push_str("], root: &");
@@ -209,13 +216,15 @@ impl ParsedSheet {
         );
         for ParsedRule {
             written: (selector, line),
+            block,
             ..
         } in &self.rules
         {
             let line = before + line;
             put!(
                 out,
-                "Written {{ selector: {selector:?}, line: {line} }},"
+                "Written {{ selector: {selector:?}, line: {line}, \
+                 block: {block} }},"
             );
         }
         out.push_str("] }) };");
@@ -238,10 +247,20 @@ impl ParsedSheet {
             .map(|rule| Written {
                 selector: rule.written.0.clone().leak(),
                 line: rule.written.1,
+                block: rule.block,
             })
             .collect();
-        let rules: Vec<_> =
-            self.rules.into_iter().map(ParsedRule::leak).collect();
+        let layers = self.layers.places();
+        let blocks: Vec<&'static [Declaration]> = self
+            .blocks
+            .into_iter()
+            .map(|block| &*block.declarations.leak())
+            .collect();
+        let rules: Vec<_> = self
+            .rules
+            .into_iter()
+            .map(|rule| rule.leak(&layers, &blocks))
+            .collect();
         Reread {
             contents: Contents {
                 classes: classes.leak(),
@@ -255,30 +274,22 @@ impl ParsedSheet {
 }
 
 impl ParsedRule {
-    /// How many classes and states its selector names.
-    pub(super) fn specificity(&self) -> u8 {
-        let around =
-            self.selector.around.iter().map(|(_, part)| part);
-        let count: usize = around
-            .chain([&self.selector.subject])
-            .map(|part| {
-                part.classes.len()
-                    + part.pseudo.map_or(0, |(_, states)| {
-                        states.0.count_ones() as usize
-                    })
-                    + part.state.bits().count_ones() as usize
-            })
-            .sum();
-        u8::try_from(count).unwrap_or(u8::MAX)
+    /// Which layers it goes over, by where `layers` has its own.
+    fn layer(&self, layers: &[u16]) -> u16 {
+        self.layer.map_or(UNLAYERED, |layer| layers[layer])
     }
 
     #[cfg(feature = "replace")]
-    fn leak(self) -> Rule {
-        let specificity = self.specificity();
+    fn leak(
+        self,
+        layers: &[u16],
+        blocks: &[&'static [Declaration]],
+    ) -> Rule {
+        let layer = self.layer(layers);
         let Self {
             selector,
             media,
-            declarations,
+            block,
             ..
         } = self;
         let around: Vec<_> = selector
@@ -287,19 +298,20 @@ impl ParsedRule {
             .map(|(relation, part)| (relation, part.leak()))
             .collect();
         Rule {
-            pseudo: selector.subject.pseudo,
+            pseudo: selector.pseudo,
             subject: selector.subject.leak(),
             around: around.leak(),
-            specificity,
+            specificity: selector.specificity.packed(),
+            layer,
             media,
-            declarations: declarations.leak(),
+            declarations: blocks[block],
         }
     }
 
-    /// Writes it as rule `index`, whose declarations are already.
-    fn write(&self, index: usize, out: &mut String) {
+    /// Writes it. What it sets is already.
+    fn write(&self, layers: &[u16], out: &mut String) {
         out.push_str("Rule { pseudo: ");
-        if let Some((part, state)) = self.selector.subject.pseudo {
+        if let Some((part, state)) = self.selector.pseudo {
             put!(
                 out,
                 "Some((PseudoElement::{part:?}, PartState({})))",
@@ -316,8 +328,12 @@ impl ParsedRule {
             part.write(out);
             out.push_str("),");
         }
-        let specificity = self.specificity();
-        put!(out, "], specificity: {specificity}, media: ");
+        let specificity = self.selector.specificity.packed();
+        let layer = self.layer(layers);
+        put!(
+            out,
+            "], specificity: {specificity}, layer: {layer}, media: "
+        );
         if self.media == Media::ALL {
             out.push_str("Media::ALL");
         } else {
@@ -328,7 +344,7 @@ impl ParsedRule {
             let motion = self.media.reduced_motion;
             put!(out, ", reduced_motion: {motion:?} }}");
         }
-        put!(out, ", declarations: &SETS_{index} }}");
+        put!(out, ", declarations: &SETS_{} }}", self.block);
     }
 }
 
@@ -338,15 +354,20 @@ impl ParsedCompound {
         Compound {
             classes: self.classes.leak(),
             state: self.state,
+            not_classes: self.not_classes.leak(),
+            not_state: self.not_state,
         }
     }
 
     fn write(&self, out: &mut String) {
         put!(
             out,
-            "Compound {{ classes: &{:?}, state: State::from_bits({}) }}",
+            "Compound {{ classes: &{:?}, state: State::from_bits({}), \
+             not_classes: &{:?}, not_state: State::from_bits({}) }}",
             self.classes,
             self.state.bits(),
+            self.not_classes,
+            self.not_state.bits(),
         );
     }
 }

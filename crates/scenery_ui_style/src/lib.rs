@@ -90,7 +90,8 @@ pub use sheet::{Class, Stylesheet};
 #[doc(hidden)]
 pub use sheet::{
     ClassInfo, Compound, Contents, Media, Origin, PartState,
-    PseudoElement, Relation, Rule, State, Viewing, Written,
+    PseudoElement, Relation, Rule, State, UNLAYERED, Viewing,
+    Written,
 };
 pub use tailwind::Tailwind;
 pub use transition::{

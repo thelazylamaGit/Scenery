@@ -513,14 +513,19 @@ impl ParsedSheet {
         &mut self,
         errors: &mut Vec<ParseError>,
     ) {
+        let layers = self.layers.places();
+        // The one that holds, as in CSS: what is in no layer goes over
+        // what is, then the last does.
         let named = |name| {
-            let mut tries = self.tries.iter();
+            let tries = self.tries.iter().filter(|t| t.name == name);
             tries
-                .find(|(held, _)| *held == name)
-                .map(|(_, sets)| sets)
+                .max_by_key(|t| {
+                    t.layer.map_or(u16::MAX, |l| layers[l])
+                })
+                .map(|t| &t.declarations)
         };
-        for rule in &mut self.rules {
-            for declaration in &mut rule.declarations {
+        for block in &mut self.blocks {
+            for declaration in &mut block.declarations {
                 let Declaration::PositionTryFallbacks(Value::Is(
                     tries,
                 )) = declaration
@@ -545,7 +550,7 @@ impl ParsedSheet {
                                 Items::Shared(held.clone().into());
                         }
                         None => errors.push(ParseError {
-                            line: rule.written.1,
+                            line: block.line,
                             column: 1,
                             message: format!(
                                 "there is no `@position-try --{}`",

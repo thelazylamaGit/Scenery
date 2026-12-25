@@ -9,7 +9,7 @@ use std::mem;
 
 use scenery_ui_style::{
     ClassInfo, Compound, Media, PartState, Properties, PseudoElement,
-    Relation, Rule, State, Viewing,
+    Relation, Rule, State, UNLAYERED, Viewing,
 };
 
 use super::{NodeId, Ui, WindowId, top};
@@ -53,9 +53,26 @@ impl Declared {
     }
 }
 
-/// A rule a node matches, after its place in the cascade: the more
-/// specific later, then the later sheet's, then the later in the sheet.
+/// A rule a node matches, after its [`place`].
 pub(super) type Matched = (u64, &'static Rule);
+
+/// The place in the cascade of rule `index` of the sheet that is `order`
+/// among a node's: those over others are higher.
+///
+/// Rules in no `@layer` go over all that are in one, then the more
+/// specific, then the later sheet's, then the later in the sheet. As a
+/// layer belongs to its sheet, those in layers go by their sheets first,
+/// then their layers. It ends in the `index`, whichever it is.
+fn place(rule: &Rule, order: usize, index: u16) -> u64 {
+    let order = order as u64;
+    let specificity = u64::from(rule.specificity);
+    let place = if rule.layer == UNLAYERED {
+        1 << 63 | specificity << 48 | order << 16
+    } else {
+        order << 40 | u64::from(rule.layer) << 24 | specificity << 16
+    };
+    place | u64::from(index)
+}
 
 /// The states in `flags`.
 fn state(flags: Flags) -> State {
@@ -339,10 +356,7 @@ impl Ui {
                 && rule.media.matches(self.viewing(id, rule))
                 && self.is_in(id, sheet, rule.around)
             {
-                let place = (u64::from(rule.specificity) << 48)
-                    | ((order as u64) << 16)
-                    | u64::from(index);
-                matched.push((place, rule));
+                matched.push((place(rule, order, index), rule));
             }
         }
     }
@@ -356,10 +370,13 @@ impl Ui {
         part: &Compound,
     ) -> bool {
         let classes = self.classes_at(id.slot());
+        let has = |&index: &u16| {
+            classes.contains(&Class::new(sheet, index))
+        };
         state.contains(part.state)
-            && part.classes.iter().all(|&index| {
-                classes.contains(&Class::new(sheet, index))
-            })
+            && !state.intersects(part.not_state)
+            && part.classes.iter().all(has)
+            && !part.not_classes.iter().any(has)
     }
 
     /// Whether the nodes `id` is in are those a selector asks for.

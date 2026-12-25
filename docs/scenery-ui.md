@@ -4490,6 +4490,40 @@ A test compares laying out only what changed against laying out afresh,
 over random changes. It found a bug from step 2: a node both restyled and
 changed in content wasn't laid out again if its style came out the same.
 
+#### Layers, `:is()` and `:not()` as built
+
+2026-12-26, for step 10a.
+
+- **They are worked out while compiling.** A selector with `:is()` or
+  `:not()` becomes the plain ones that together match what it does:
+  `.a:is(.b, .c)` is `.a.b` and `.a.c`, and `.a:not(.b.c)` is `.a` without
+  `.b` and `.a` without `.c`. A plain one names the classes and states a
+  node must have, and those it mustn't. They share one static of
+  declarations, as do selectors with commas between them, which each had a
+  copy before.
+- **Restyling needs nothing new:** what a selector must not find is filed
+  as what it must, so a change to either marks the same nodes.
+- **A layer is a number,** its place in its sheet, held by each rule. A
+  matched rule's place in the cascade is still one integer to sort by.
+- **As specific as CSS says:** `:is()` and `:not()` count as the most
+  specific they list. A class named twice counts twice, and a
+  pseudo-element counts below classes, neither of which was so before.
+
+Where they differ from CSS:
+
+- `:is()` and `:not()` take what is asked of one node, not `.a .b`
+  (`:not(.a .b)`), and can't follow a pseudo-element.
+- Whichever of `:is()` matches, a part of a selector must name a class, as
+  rules are found by a node's classes: `:is(.a, .b)` does, `:is(.a, :hover)`
+  doesn't.
+- A mistake in `:is()` is an error, where CSS leaves out what it can't
+  read. So is a selector no node can match, and one that comes to more than
+  64 plain ones.
+- A `@layer` in an `@media` has its place in the order whether or not the
+  window is in it. CSS counts it only while it is.
+- `revert-layer` isn't there, nor `!important`, which turns the order of
+  layers round.
+
 #### Translate as built
 
 Built 2026-12-26, alone, ahead of the rest of

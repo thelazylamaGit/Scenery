@@ -387,6 +387,31 @@ fn a_property_is_changed_where_it_is_set() {
 }
 
 #[test]
+fn a_rule_is_one_however_many_ways_it_matches() {
+    mod css {
+        scenery_ui::css!(
+            ".a:is(.b, .c), .d { width: 40px; height: 9px }"
+        );
+    }
+    let mut h = Harness::new();
+    let a = h.mount(div().class([css::a, css::b, css::c]));
+    let d = h.mount(div().class(css::d));
+    h.frame();
+    let report = h.ui().inspect(a).unwrap();
+    let width = report.properties.iter().find(|p| p.name == "width");
+    let [setting] = &width.unwrap().settings[..] else {
+        panic!("one rule sets it: {report}");
+    };
+    // Changing it is for all its selectors.
+    let source = setting.source.clone();
+    h.ui_mut()
+        .set_property(a, &source, "width", "50px")
+        .unwrap();
+    h.frame();
+    assert_eq!([a, d].map(|id| h.rect(id).width()), [50.0; 2]);
+}
+
+#[test]
 fn a_node_says_what_it_draws_and_how_often_that_was_recorded() {
     let mut h = Harness::new();
     let id = h.mount(text("Hello").background(Color::WHITE));

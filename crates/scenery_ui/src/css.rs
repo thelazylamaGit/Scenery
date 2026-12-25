@@ -34,7 +34,9 @@
 /// - **Selectors:** classes, `:hover`, `:active`, `:focus-visible`,
 ///   `:disabled`, `:first-child`, `:last-child`, what is around a node
 ///   (`.row:hover .delete`, `.bar > .button`), and `:root` for the
-///   sheets [added](crate::Ui::add_stylesheet) to a `Ui`.
+///   sheets [added](crate::Ui::add_stylesheet) to a `Ui`. `:is(..)` and
+///   `:not(..)` list what one node may be, or mustn't:
+///   `.button:hover:not(:disabled, .busy)`.
 /// - **Scrollbar parts** on a class or root: `::scrollbar` (thickness
 ///   and visibility), `::scrollbar-thumb` (thickness and outer margin),
 ///   `::scrollbar-track` and `::scrollbar-button` (display and color).
@@ -45,14 +47,18 @@
 /// - **`@media`** with `min-width` and `max-width`, of the window, and
 ///   `prefers-reduced-motion`, which the host
 ///   [tells](crate::Ui::set_reduced_motion).
+/// - **`@layer`**, named or not, one in another, and `@layer base, look;`
+///   to give their order. Each belongs to its sheet.
 /// - **`@starting-style`**, around rules or in one: what a node's
 ///   transitions start from when it appears, new or no longer
 ///   `display: none`. To fade out as well, list `display` in its
 ///   `transition` with `allow-discrete`, which keeps it there until then.
 ///
-/// As in CSS, the more specific selector wins, then the later rule, and
-/// what is set on a node in Rust beats every rule. Between sheets, that
-/// of the class a node was given later wins.
+/// As in CSS, a rule in no `@layer` wins over all that are in one, then
+/// the more specific selector does, then the later rule, and what is set
+/// on a node in Rust beats every rule. Between sheets, that of the class
+/// a node was given later wins; for rules in layers, before anything else
+/// is compared.
 ///
 /// # Errors
 ///

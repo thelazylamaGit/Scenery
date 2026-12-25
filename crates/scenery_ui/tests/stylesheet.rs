@@ -79,6 +79,30 @@ mod awkward {
     );
 }
 
+/// Rules in layers, and one in none.
+mod layered {
+    scenery_ui::css!(
+        "
+        @layer base, look;
+        @layer look { .a { background: blue; } }
+        @layer base { .a.a.a:first-child { background: red; } }
+        @layer base { .a { width: 1px; } }
+        .a { width: 2px; }
+        .own { background: white; }
+        "
+    );
+}
+
+mod lists {
+    scenery_ui::css!(
+        "
+        .button { width: 20px; height: 20px; }
+        .button:hover:not(:disabled, .busy) { background: blue; }
+        .row:not(.shut) > .button:is(.a, .b) { width: 40px; }
+        "
+    );
+}
+
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);
 
@@ -266,6 +290,66 @@ fn between_sheets_the_class_given_later_wins() {
     assert_ne!(order::a, other::a);
     assert_eq!(background(&h, ab), Some(Color::BLACK));
     assert_eq!(background(&h, ba), Some(RED));
+}
+
+#[test]
+fn rules_in_no_layer_go_over_all_that_are() {
+    let mut h = Harness::new();
+    let both = |a: Class, b: Class| div().class([a, b]);
+    let a = h.mount(div().class(layered::a));
+    // Whichever class was given first.
+    let own = h.mount(both(order::a, layered::a));
+    let other = h.mount(both(layered::a, order::a));
+    h.frame();
+    assert_eq!(background(&h, a), Some(BLUE), "the later layer");
+    let width = |h: &Harness, id| h.rect(id).width();
+    assert_eq!(width(&h, a), 2.0);
+    assert_eq!(background(&h, own), Some(RED));
+    assert_eq!(background(&h, other), Some(RED));
+}
+
+#[test]
+fn between_sheets_layers_go_by_the_class_given_later() {
+    mod more {
+        scenery_ui::css!(
+            "@layer first { .b { background: black; } }"
+        );
+    }
+    let mut h = Harness::new();
+    let given = |classes: [Class; 2]| div().class(classes);
+    let last = h.mount(given([layered::a, more::b]));
+    let first = h.mount(given([more::b, layered::a]));
+    h.frame();
+    assert_eq!(background(&h, last), Some(Color::BLACK));
+    assert_eq!(background(&h, first), Some(BLUE));
+}
+
+#[test]
+fn what_a_node_must_not_be_is_followed() {
+    let mut h = Harness::new();
+    let button = || div().class([lists::button, lists::a]);
+    let row = h.mount(div().class(lists::row).child(button()));
+    let button = child(&h, row, 0);
+    h.frame();
+    assert_eq!(h.rect(button).width(), 40.0);
+    h.ui_mut().set_class(row, lists::shut, true);
+    h.frame();
+    assert_eq!(h.rect(button).width(), 20.0);
+    h.ui_mut().set_class(row, lists::shut, false);
+    h.ui_mut().set_class(button, lists::a, false);
+    h.frame();
+    assert_eq!(h.rect(button).width(), 20.0);
+
+    h.move_to((5.0, 5.0));
+    h.frame();
+    assert_eq!(background(&h, button), Some(BLUE));
+    h.ui_mut().set_class(button, lists::busy, true);
+    h.frame();
+    assert_eq!(background(&h, button), None);
+    h.ui_mut().set_class(button, lists::busy, false);
+    h.ui_mut().set_disabled(button, true);
+    h.frame();
+    assert_eq!(background(&h, button), None);
 }
 
 #[test]

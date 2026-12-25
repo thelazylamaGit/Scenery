@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use kurbo::{Insets, Rect, Shape, Vec2};
 use scenery_render::Item;
-use scenery_ui_style::{Declaration, State};
+use scenery_ui_style::{Declaration, State, Written};
 
 use super::Ui;
 use super::cascade::Matched;
@@ -469,14 +469,25 @@ impl Ui {
                 .expect("a rule a node matches is of its sheets");
             (sheet, index)
         };
-        matched.iter().map(at).collect()
+        let mut rules: Vec<RuleAt> = matched.iter().map(at).collect();
+        // A selector with `:is()` is a rule for each way to match it.
+        rules.dedup_by_key(|&mut (sheet, index)| {
+            let (_, written) = Self::written((sheet, index));
+            (std::ptr::from_ref(sheet), written)
+        });
+        rules
     }
 
     /// Where a rule is written.
-    pub(super) fn source((sheet, index): RuleAt) -> Source {
-        let (file, written) = sheet
+    fn written((sheet, index): RuleAt) -> (&'static str, Written) {
+        sheet
             .source(index)
-            .expect("each rule has where it is written");
+            .expect("each rule has where it is written")
+    }
+
+    /// Where a rule is written, as [`Setting`]s say it.
+    pub(super) fn source(rule: RuleAt) -> Source {
+        let (file, written) = Self::written(rule);
         Source::Rule {
             selector: written.selector,
             file,
