@@ -6,8 +6,9 @@
 //! the node that provides it.
 
 use std::any::Any;
-use std::collections::HashMap;
 use std::fmt;
+
+use hashbrown::HashMap;
 
 use crate::element::{Div, Element, ElementKind, IntoNode};
 use crate::node::NodeId;

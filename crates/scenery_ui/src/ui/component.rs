@@ -263,8 +263,9 @@ impl Ui {
     /// compiling, as a stylesheet doesn't say what its classes are for.
     #[cfg(debug_assertions)]
     pub(super) fn check_parts(&self, id: NodeId, class: Class) {
-        use std::collections::HashSet;
         use std::sync::Mutex;
+
+        use hashbrown::HashSet;
 
         /// What was said, to say it once.
         static SAID: Mutex<Option<HashSet<(String, &str)>>> =

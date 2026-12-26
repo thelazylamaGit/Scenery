@@ -1,11 +1,12 @@
 //! Closures that act when what they read changes.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use hashbrown::HashMap;
 use reactive_graph::owner::Owner;
 
 use super::tracked::{Queue, Tracked};

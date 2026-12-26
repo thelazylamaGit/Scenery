@@ -1,11 +1,11 @@
 //! Which of many is the selected one, without asking all of them.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt;
 use std::hash::Hash;
 use std::rc::Rc;
 
+use hashbrown::HashMap;
 use reactive_graph::owner::{LocalStorage, Owner, StoredValue};
 use reactive_graph::signal::ArcTrigger;
 use reactive_graph::traits::{Notify, Track, WithValue};

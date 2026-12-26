@@ -361,7 +361,7 @@ impl<T> fmt::Debug for Arena<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use hashbrown::HashMap;
 
     use super::*;
 

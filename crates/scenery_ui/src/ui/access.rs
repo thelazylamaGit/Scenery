@@ -11,12 +11,11 @@
 #[cfg(feature = "text-input")]
 mod typed;
 
-use std::collections::HashMap;
-
 use accesskit::{
     Action, ActionData, ActionRequest, Affine, Live, Node, Rect,
     Role, TreeId, TreeInfo, TreeUpdate,
 };
+use hashbrown::HashMap;
 use kurbo::Vec2;
 
 use super::input::{Delivery, Reply};

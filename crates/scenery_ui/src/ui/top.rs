@@ -9,7 +9,7 @@
 //! What opens and closes what follows HTML: its popover and dialog
 //! algorithms are named where they are followed.
 
-use std::collections::HashMap;
+use hashbrown::HashMap;
 
 use super::backdrop::Backdrop;
 use super::cascade::Matched;

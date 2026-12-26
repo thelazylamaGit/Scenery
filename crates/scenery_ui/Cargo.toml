@@ -31,8 +31,12 @@ devtools = ["scenery_ui_style/devtools"]
 accesskit = { workspace = true }
 # Block and flex layout, driven through its tree traits; see layout.rs.
 cephal = { workspace = true, features = ["block", "flex"] }
-# Interned styles keep their hashes, so the table never rehashes a key.
-hashbrown = { version = "0.17.1", default-features = false }
+# Interned styles keep their hashes, so the table never rehashes a key. Its
+# maps hash with foldhash: the standard ones' hash guards against keys chosen
+# to collide, which node ids can't be, and is slower.
+hashbrown = { version = "0.17.1", default-features = false, features = [
+    "default-hasher",
+] }
 kurbo = "0.13"
 # Springs in closed form, shared with timelines: an edge springing back.
 motiongfx_interp = { workspace = true }

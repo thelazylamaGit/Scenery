@@ -1,10 +1,10 @@
 //! What a frame did: the passes it ran, how long each took, and the nodes
 //! they did again. Collected only while something asks.
 
-use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use hashbrown::{HashMap, HashSet};
 use kurbo::Rect;
 
 use super::inspect::{Area, Short};

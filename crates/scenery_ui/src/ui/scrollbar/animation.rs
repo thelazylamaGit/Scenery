@@ -12,12 +12,12 @@ use crate::style::{
     AnimatedValue, BoxStyle, Dimension, Display, Property as P,
     Visibility,
 };
+use hashbrown::HashMap;
 use kurbo::{RoundedRectRadii, Vec2};
 use peniko::Color;
 use scenery_ui_style::{
     BoxTransition, Inherited, PartState as S, PseudoElement as Part,
 };
-use std::collections::HashMap;
 use std::time::Duration;
 
 /// The shortest `scrollbar-idle` can be: it keeps consecutive wheel or

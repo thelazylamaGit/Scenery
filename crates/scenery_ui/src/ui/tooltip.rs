@@ -6,8 +6,7 @@
 //! that a click in it isn't one on that, and is a part of it, so that a
 //! stylesheet reaches it from there.
 
-use std::collections::HashMap;
-
+use hashbrown::HashMap;
 use scenery_ui_style::{Part, Tag};
 
 use super::Ui;

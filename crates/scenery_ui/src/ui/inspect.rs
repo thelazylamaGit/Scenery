@@ -5,10 +5,10 @@
 //! All of it is worked out when asked for. The answers are plain values
 //! with nothing borrowed, so they can be kept, compared and sent.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
 
+use hashbrown::HashMap;
 use kurbo::{Insets, Rect, Shape, Vec2};
 use scenery_render::Item;
 use scenery_ui_style::{Declaration, Part, State, Written};

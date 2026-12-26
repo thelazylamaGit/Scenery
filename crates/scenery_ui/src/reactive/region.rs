@@ -5,11 +5,11 @@
 //! comment. Its nodes go just before it. So it makes no box, and what is
 //! around it can come and go.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::hash::Hash;
 use std::rc::Rc;
 
+use hashbrown::HashMap;
 use reactive_graph::owner::Owner;
 
 use super::tracked::Tracked;

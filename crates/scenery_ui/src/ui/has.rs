@@ -6,9 +6,9 @@
 //! looked at if no sheet in use asks about such a change.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ptr;
 
+use hashbrown::HashMap;
 use scenery_ui_style::{Compound, State, Stylesheet};
 
 use super::Ui;

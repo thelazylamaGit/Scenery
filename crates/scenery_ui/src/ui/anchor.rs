@@ -10,8 +10,7 @@
 //! What a box is placed by is compared with what it was in the last
 //! frame, and one with nothing changed is left alone.
 
-use std::collections::HashMap;
-
+use hashbrown::HashMap;
 use kurbo::{Point, Rect, Size, Vec2};
 use scenery_ui_style::{AnchorAsk, PLACING_LENGTHS, Track};
 
