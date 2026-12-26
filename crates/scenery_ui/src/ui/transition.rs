@@ -1066,6 +1066,23 @@ impl Ui {
         self.shown.nodes = nodes;
     }
 
+    /// What a widget being in `text` where it was in `was` needs redone.
+    pub(super) fn recolour(
+        &self,
+        id: NodeId,
+        was: &TextStyle,
+        text: &TextStyle,
+    ) -> Flags {
+        let draws = self
+            .flags(id)
+            .is_some_and(|f| f.contains(Flags::DRAWS_COLOR));
+        if draws && was.color != text.color {
+            Flags::PAINT
+        } else {
+            Flags::NONE
+        }
+    }
+
     /// Has `id` show `text` where it showed `was`, if it is text or has
     /// some of its own to draw. Returns what that needs redone.
     pub(super) fn show_text(
@@ -1083,6 +1100,7 @@ impl Ui {
             Some(Kind::Field(key)) => {
                 set_field(self.typing.fields.get_mut(key), was, text)
             }
+            Some(Kind::Custom(_)) => self.recolour(id, was, text),
             _ => Flags::NONE,
         };
         if recolours_scrollbars(was, text) {

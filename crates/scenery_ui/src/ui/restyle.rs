@@ -298,6 +298,7 @@ impl Ui {
             Some(Kind::Field(key)) => {
                 set_field(self.typing.fields.get_mut(key), was, text)
             }
+            Some(Kind::Custom(_)) => self.recolour(id, was, text),
             _ => Flags::NONE,
         };
         if recolours {

@@ -747,6 +747,7 @@ impl Ui {
             let selected = 0..0;
             let presence = self.inherited[slot].presence;
             let shows = presence.visibility == Visibility::Visible;
+            let color = self.shown_text(slot).color;
             list.clear();
             let mut ink = Rect::ZERO;
             let mut draws = false;
@@ -780,13 +781,18 @@ impl Ui {
                                 "a live custom node has its widget",
                             );
                         sized = true;
-                        widget.paint(
-                            &mut PaintCx {
-                                size,
-                                fonts: &mut self.fonts,
-                            },
-                            list,
-                        );
+                        let mut cx = PaintCx {
+                            size,
+                            fonts: &mut self.fonts,
+                            color,
+                            draws_color: false,
+                        };
+                        widget.paint(&mut cx, list);
+                        if cx.draws_color
+                            && let Some(node) = self.nodes.get(id.0)
+                        {
+                            node.insert_flags(Flags::DRAWS_COLOR);
+                        }
                     }
                     Kind::Div | Kind::Marker => {}
                     // Its text is painted as the window is.

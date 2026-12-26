@@ -110,7 +110,10 @@ impl Flags {
     /// It names a control, which a click on it uses: HTML's `label`.
     pub(crate) const LABEL: Self = Self(1 << 28);
 
-    const NAMES: [(Self, &'static str); 29] = [
+    /// Its widget drew in the text's colour.
+    pub(crate) const DRAWS_COLOR: Self = Self(1 << 29);
+
+    const NAMES: [(Self, &'static str); 30] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -140,6 +143,7 @@ impl Flags {
         (Self::INTEREST_TARGET, "INTEREST_TARGET"),
         (Self::CHECKED, "CHECKED"),
         (Self::LABEL, "LABEL"),
+        (Self::DRAWS_COLOR, "DRAWS_COLOR"),
     ];
 
     /// The flags as bits.

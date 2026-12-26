@@ -3,6 +3,7 @@
 use std::any::Any;
 
 use kurbo::{Point, Rect, Size};
+use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
 use ui_events::keyboard::KeyboardEvent;
@@ -173,9 +174,20 @@ impl std::fmt::Debug for MeasureCx<'_> {
 pub struct PaintCx<'a> {
     pub(crate) size: Size,
     pub(crate) fonts: &'a mut FontSystem,
+    pub(crate) color: Color,
+    /// Whether it was asked for that.
+    pub(crate) draws_color: bool,
 }
 
 impl PaintCx<'_> {
+    /// The colour of text in it: CSS's `currentcolor`. A widget that asks
+    /// for it is painted again when it changes.
+    #[must_use]
+    pub fn color(&mut self) -> Color {
+        self.draws_color = true;
+        self.color
+    }
+
     /// The size of its border box, as layout left it.
     #[must_use]
     pub fn size(&self) -> Size {
