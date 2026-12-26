@@ -67,7 +67,7 @@ pub(super) struct Pointer {
     pub(super) captured: Option<NodeId>,
     /// Whether the capture is the one every touch makes, rather than
     /// asked for.
-    implicit: bool,
+    pub(super) implicit: bool,
 }
 
 #[cfg(feature = "reactive")]

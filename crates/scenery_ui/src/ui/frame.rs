@@ -348,6 +348,8 @@ impl Ui {
         if self.access_changes.wanted {
             self.list_access(&work.dirty);
         }
+        #[cfg(feature = "text-input")]
+        self.select_new_nodes();
         self.record(work);
         passed!(DrawList);
     }

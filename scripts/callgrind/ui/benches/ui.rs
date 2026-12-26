@@ -806,6 +806,48 @@ fn select_frame(mut typing: Typing) -> Typing {
     black_box(typing)
 }
 
+/// A page of 1,000 texts, 40 in view, being selected from the first to one
+/// further down, which the pointer is to move on from, `by` pixels down.
+fn selecting_page(by: f64) -> Typing {
+    let mut ui = Ui::with_fonts(FontSystem::bundled(FIRA_SANS));
+    let window = ui.add_window();
+    ui.set_viewport(window, Size::new(1280.0, 800.0), 1.0);
+    let root = ui.content(window);
+    let page = div().child(
+        (0..1_000)
+            .map(|_| {
+                div()
+                    .height(px(20.0))
+                    .child(text("A label of some words"))
+            })
+            .collect::<Vec<_>>(),
+    );
+    let field = ui.mount(root, page).unwrap();
+    ui.frame(Duration::ZERO);
+    ui.input(window, &pressed(true, Point::new(1.0, 10.0)));
+    ui.input(window, &pointer_at(Point::new(50.0, 610.0)));
+    let mut typing = Typing {
+        ui: Box::new(ui),
+        window,
+        field,
+        next: pointer_at(Point::new(70.0, 610.0 + by)),
+        painted: DisplayList::new(),
+    };
+    typing.show(Duration::ZERO);
+    typing.painted.clear();
+    typing
+}
+
+// A selection across a page dragged on: in the same text, and to the next.
+#[library_benchmark]
+#[bench::same(selecting_page(0.0))]
+#[bench::next(selecting_page(20.0))]
+fn select_page_frame(mut typing: Typing) -> Typing {
+    typing.ui.input(typing.window, &typing.next);
+    typing.show(Duration::ZERO);
+    black_box(typing)
+}
+
 // What the text of a node costs to change is `text_frame`; this is a whole
 // field's, as a program sets it.
 #[library_benchmark]
@@ -823,6 +865,7 @@ library_benchmark_group!(
         signal_frame, transition_frame, list_frame, resize_frame, paint, paint_long,
         scroll_frame, glide_frame, scrollbar_hover, scrollbar_fade,
         hit_editor, hit_wide, pointer_move,
-        type_frame, blink_frame, select_frame, set_value_frame
+        type_frame, blink_frame, select_frame, select_page_frame,
+        set_value_frame
 );
 main!(library_benchmark_groups = ui);

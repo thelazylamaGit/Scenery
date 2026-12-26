@@ -294,12 +294,14 @@ impl Ui {
         let pointers =
             pointers.flat_map(|p| p.held().map(|id| (id, false)));
         #[cfg(feature = "text-input")]
-        let selected = self.typing.selected.map(|it| it.node);
+        let selected = self.typing.selected.iter();
+        #[cfg(feature = "text-input")]
+        let selected = selected.flat_map(|it| it.ends().map(Some));
         #[cfg(not(feature = "text-input"))]
-        let selected = None;
+        let selected = std::iter::empty();
         keyboard
             .chain(pointers)
-            .chain([(selected, false)])
+            .chain(selected.map(|id| (id, false)))
             .filter_map(|(id, focused)| {
                 let mut child = id?;
                 loop {

@@ -695,11 +695,30 @@ impl Ui {
         top: NodeId,
         current: NodeId,
     ) -> Option<NodeId> {
-        let mut node = self.nodes.get(current.0)?;
-        if let Some(child) = node.first_child {
-            return Some(child);
-        }
-        let mut at = current;
+        let node = self.nodes.get(current.0)?;
+        node.first_child
+            .or_else(|| self.after_node(top, current, node))
+    }
+
+    /// As [`preorder_after`](Self::preorder_after), past all that is in
+    /// `current`.
+    #[cfg(feature = "text-input")]
+    fn after_all_in(
+        &self,
+        top: NodeId,
+        current: NodeId,
+    ) -> Option<NodeId> {
+        self.after_node(top, current, self.nodes.get(current.0)?)
+    }
+
+    /// The node after all that is in `at`, which is `node`, in `top`.
+    #[inline]
+    fn after_node<'a>(
+        &'a self,
+        top: NodeId,
+        mut at: NodeId,
+        mut node: &'a Node,
+    ) -> Option<NodeId> {
         loop {
             if at == top {
                 return None;
@@ -742,7 +761,12 @@ impl Ui {
         }
         text.set_content(content);
         #[cfg(feature = "text-input")]
-        if self.typing.selected.is_some_and(|it| it.node == id) {
+        if self
+            .typing
+            .selected
+            .as_ref()
+            .is_some_and(|it| it.ends().contains(&id))
+        {
             self.select_text(None);
         }
         self.mark(
@@ -1158,6 +1182,10 @@ impl Ui {
         child: NodeId,
         before: Option<NodeId>,
     ) {
+        #[cfg(feature = "text-input")]
+        {
+            self.typing.relinked = true;
+        }
         let prev = match before {
             Some(before) => self.node_mut(before).prev_sibling,
             None => self.node_mut(parent).last_child,

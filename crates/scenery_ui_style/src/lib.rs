@@ -480,12 +480,23 @@ impl From<CursorIcon> for Cursor {
 ///
 /// Text in something to click, such as a button, can't be selected either
 /// way, and text in a field always can.
+///
+/// It is inherited, so an application whose labels aren't for selecting says
+/// so once, on its root, and allows it where there is something to read or
+/// copy:
+///
+/// ```css
+/// .app { user-select: none; }
+/// .log, .article { user-select: text; }
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UserSelect {
-    /// It can, within one text node.
+    /// It can, together with the text before and after it. A drag may also
+    /// start beside text.
     #[default]
     Text,
-    /// It can't, as for a label or a drag handle.
+    /// It can't, as for a label or a drag handle. A selection around it
+    /// leaves it out, and a drag that starts there selects nothing.
     None,
 }
 

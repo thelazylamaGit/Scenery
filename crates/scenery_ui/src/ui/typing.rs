@@ -60,8 +60,11 @@ pub(super) struct Typing {
     reveal: Option<NodeId>,
     /// The pointer selecting text, if one does.
     pub(super) drag: Option<TextDrag>,
-    /// The text selected in a text node, if any is.
+    /// The text selected in text nodes, if any is.
     pub(super) selected: Option<Selected>,
+    /// Whether nodes were put in the tree since the last frame, which may
+    /// be between the ends of what is selected.
+    pub(super) relinked: bool,
     clipboard: Option<ClipboardRequest>,
 }
 
@@ -673,13 +676,16 @@ impl Ui {
         let caret = caret.as_ref().is_some_and(|it| gone(it.field));
         let reveal = reveal.is_some_and(gone);
         let drag = drag.as_ref().is_some_and(|it| gone(it.node));
-        let selected =
-            selected.as_ref().is_some_and(|it| gone(it.node));
+        let selected = selected
+            .as_ref()
+            .is_some_and(|it| it.ends().map(gone).contains(&true));
         let typing = &mut self.typing;
         typing.caret.take_if(|_| caret);
         typing.reveal.take_if(|_| reveal);
         typing.drag.take_if(|_| drag);
-        typing.selected.take_if(|_| selected);
+        if selected {
+            self.select_text(None);
+        }
     }
 
     // Painting.

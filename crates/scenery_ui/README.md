@@ -82,7 +82,9 @@ Text input, behind the `text-input` feature (on by default):
 - `text_input()` is a field to type into, of one line or, with
   `.multiline()`, several. `.value(bind(signal))` keeps its text and a signal
   the same; `.on_change(..)` and `.on_submit(..)` hear what is typed. Text in other nodes can be selected and copied, unless
-  `user-select` says otherwise.
+  `user-select` says otherwise, by a drag over any of a page, as on the web.
+  It is inherited: an application of controls puts `user-select: none` on its
+  root, and `user-select: text` on what is to be read or copied.
 - A host passes on `Ui::take_clipboard_request` after each input, and places
   an input method's window by `Ui::caret`.
 

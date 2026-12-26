@@ -4235,8 +4235,8 @@ field under 110,000 instructions, today's text change; the same paragraph
 among 1,000 within 10% of it alone; a blink and a dragged selection
 measured first in part 2; the idle frame unchanged.
 
-**Left out:** passwords, spell checking, styled text, and selecting across
-`Text` nodes.
+**Left out:** passwords, spell checking and styled text. Selecting across
+`Text` nodes was too, until 2026-12-27.
 
 ##### The model, as built
 
@@ -4315,9 +4315,33 @@ text: reading it from the layouts took about 45 instructions more for each.
   switched off and on again between two fields, so that what was composed
   in one doesn't go on in the other. Their window goes by `Ui::caret`.
 - **Selecting plain text** (`user-select: text | none`) goes by letters,
-  words or the paragraph, within one `Text` node, and one window has one
-  selection. Text in something to click can't be selected, so a button
-  needs no style for it. What is selected is dropped if the text changes.
+  words or the paragraph, and across `Text` nodes, as on the web
+  (2026-12-27, `src/ui/select.rs`):
+  - It goes from one place to another in the order of the tree, and takes in
+    all the text between that can be selected. Text in something to click
+    can't, so a button needs no style for it. There is one selection, and it
+    stays in the page, popover or dialog it started in.
+  - A press beside text starts from the nearest, unless it is for something
+    else: what is clickable, `user-select: none`, a custom node, or a node
+    whose handler captures the pointer or prevents the default. Nearest is in
+    what is under the pointer, or else in what that is in, and a line at the
+    same height before any above or below. A finger only starts on text.
+  - A click alone highlights and draws nothing. A drag draws again only the
+    nodes in which another part is selected.
+  - Each node's text is copied on a line of its own.
+  - A drag past the edge of what scrolls scrolls it. Nodes put between the
+    ends are taken in, so rows of a virtual list are highlighted as they come
+    back; the rows at both ends are kept. Rows that aren't made aren't copied,
+    as on the web.
+  - It is dropped if the text at either end changes or goes.
+  - **There is no setting for a whole application** besides `user-select`,
+    which is inherited. One made of controls puts `none` on its root and
+    `text` on what is to be read; a second setting could only disagree.
+  - **Cost** (callgrind, against `44b4881`): on a page of 1,000 texts with 31
+    of them selected, a move of the drag and its frame take 185,058
+    instructions within one text and 214,779 on to the next, where selecting
+    in one text took 138,969. With nothing being selected, every case of
+    `scripts/callgrind/ui` is within 0.4%.
 - **Assistive technology** reads a field by lines: AccessKit's text runs,
   with each letter's length and place and where words start, and the
   selection. It can select, replace what is selected and set the text, which
