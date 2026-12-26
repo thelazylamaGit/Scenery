@@ -5,7 +5,29 @@ use std::sync::Arc;
 use scenery_ui::{Binding, RwSignal, bind, bind_with};
 
 mod sealed {
+    /// What one thumb sets: an `f64` or an `f32`.
+    pub trait Number: Copy + Into<f64> + 'static {
+        /// The one nearest `number`.
+        fn nearest(number: f64) -> Self;
+    }
+
+    impl Number for f64 {
+        fn nearest(number: f64) -> Self {
+            number
+        }
+    }
+
+    impl Number for f32 {
+        fn nearest(number: f64) -> Self {
+            number as Self
+        }
+    }
+
     pub trait Sealed {}
+
+    impl<T: Number> Sealed for T {}
+
+    impl<T: Number, const N: usize> Sealed for [T; N] {}
 }
 
 /// What a [`Slider`](super::Slider) can set: a number (`f64` or `f32`), or
@@ -27,40 +49,30 @@ pub trait SliderValue: Copy + sealed::Sealed + 'static {
     fn with(self, at: usize, to: f64) -> Self;
 }
 
-macro_rules! numbers {
-    ($($number:ty),+) => {$(
-        impl sealed::Sealed for $number {}
+impl<T: sealed::Number> SliderValue for T {
+    const COUNT: usize = 1;
 
-        impl SliderValue for $number {
-            const COUNT: usize = 1;
+    fn number(&self, _: usize) -> f64 {
+        (*self).into()
+    }
 
-            fn number(&self, _: usize) -> f64 {
-                (*self).into()
-            }
-
-            fn with(self, _: usize, to: f64) -> Self {
-                to as $number
-            }
-        }
-
-        impl<const N: usize> sealed::Sealed for [$number; N] {}
-
-        impl<const N: usize> SliderValue for [$number; N] {
-            const COUNT: usize = N;
-
-            fn number(&self, at: usize) -> f64 {
-                self[at].into()
-            }
-
-            fn with(mut self, at: usize, to: f64) -> Self {
-                self[at] = to as $number;
-                self
-            }
-        }
-    )+};
+    fn with(self, _: usize, to: f64) -> Self {
+        T::nearest(to)
+    }
 }
 
-numbers!(f64, f32);
+impl<T: sealed::Number, const N: usize> SliderValue for [T; N] {
+    const COUNT: usize = N;
+
+    fn number(&self, at: usize) -> f64 {
+        self[at].into()
+    }
+
+    fn with(mut self, at: usize, to: f64) -> Self {
+        self[at] = T::nearest(to);
+        self
+    }
+}
 
 /// What a slider's value can be given as. What it is decides who may change
 /// it, as for every property that is [bindable](scenery_ui::IntoBindable):

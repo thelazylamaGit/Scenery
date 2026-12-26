@@ -99,9 +99,10 @@ impl Pointer {
     ) -> Option<Self> {
         // Less than a pixel is only one of them having been rounded.
         let taken = length - free;
-        let (taken, free) = match taken < 1.0 {
-            true => (0.0, length),
-            false => (taken, free),
+        let (taken, free) = if taken < 1.0 {
+            (0.0, length)
+        } else {
+            (taken, free)
         };
         let room = taken / thumbs as f64;
         let is = Self {

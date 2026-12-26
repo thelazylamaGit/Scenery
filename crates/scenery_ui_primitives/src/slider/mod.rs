@@ -3,6 +3,7 @@
 //! - `settings.rs`: what it sets, and how; its builder.
 //! - `value.rs`: the numbers, and which it can be.
 //! - `parts.rs`: the types it is put together from.
+//! - `limits.rs`: how far thumbs can go, and what they push.
 //! - `place.rs`: where a number is along the track, and the other way.
 //! - `slider.css`: what holds however it looks.
 //! - `input.rs`: what people do to it.
@@ -11,6 +12,7 @@
 //!   stylesheet's.
 
 mod input;
+mod limits;
 mod parts;
 mod place;
 mod settings;
@@ -25,15 +27,13 @@ use scenery_ui::style::{Class, Part, Styled};
 use scenery_ui::ui_events::pointer::PointerId;
 use scenery_ui::{
     Base, Child, Div, Element, FocusEvent, IntoNode, NodeBuilder,
-    NodeRef, Number, Orientation, ParentBuilder, Role, RwSignal, div,
-    text,
+    NodeRef, Orientation, ParentBuilder, Role, RwSignal, div, text,
 };
 
 use parts::{InSlider, Shared};
 pub use parts::{SliderThumb, SliderTrack};
 use place::Place;
 pub use settings::{SliderBuilder, SliderSettings, ThumbCollision};
-use value::Span;
 pub use value::{IntoSliderValue, SliderValue, Step, Tick};
 
 mod css {
@@ -119,7 +119,21 @@ impl<V: SliderValue> Slider<V> {
     /// otherwise, in whole [`step`](SliderBuilder::step)s, as HTML's.
     ///
     /// It is made in a component, as its signals belong to one.
+    ///
+    /// An array of no numbers doesn't compile:
+    ///
+    /// ```compile_fail,E0080
+    /// use scenery_ui_primitives::Slider;
+    ///
+    /// let none = Slider::new([0.0_f64; 0]);
+    /// ```
     pub fn new<M>(value: impl IntoSliderValue<M, Value = V>) -> Self {
+        const {
+            assert!(
+                V::COUNT > 0,
+                "a slider sets at least one number"
+            );
+        }
         Self {
             settings: SliderSettings::new(value.into_binding()),
             node: div(),
@@ -246,131 +260,14 @@ impl<V: SliderValue> Model<V> {
         self.settings.orientation == Orientation::Vertical
     }
 
-    /// From its least to its most.
-    fn span(&self) -> Span {
-        let stops = match &self.settings.step {
-            Step::Stops(stops) => &stops[..],
-            _ => &[],
-        };
-        let end =
-            |set: &Option<Number>, stop: Option<&f64>, other| {
-                match set {
-                    Some(set) => set.get(),
-                    None => stop.copied().unwrap_or(other),
-                }
-            };
-        let min = end(&self.settings.min, stops.first(), 0.0);
-        let max = end(&self.settings.max, stops.last(), 100.0);
-        // As HTML has it if they are the wrong way round.
-        Span {
-            min,
-            max: max.max(min),
-        }
-    }
-
     /// Whether thumb `at` and the next have the same value.
     fn meets_next(&self, at: usize) -> bool {
         let value = self.settings.value.get();
         at + 1 < V::COUNT && value.number(at) == value.number(at + 1)
     }
 
-    /// What thumb `at` can be set to: as far as there is room for those it
-    /// pushes, or else up to its neighbours.
-    fn reach(&self, value: &V, at: usize) -> Span {
-        let room = self.room(value, at);
-        if self.settings.collision == ThumbCollision::Stop {
-            return room;
-        }
-        let (whole, gap) = (self.span(), self.settings.gap);
-        let nearest = |to, within| {
-            self.settings.step.nearest(to, whole, within)
-        };
-        // Where it is with all the others at that end, as close as they go.
-        let least =
-            (0..at).try_fold(nearest(whole.min, whole), |to, _| {
-                let min = to? + gap;
-                Some(nearest(min, Span { min, ..whole }))
-            });
-        let most = (at + 1..V::COUNT).try_fold(
-            nearest(whole.max, whole),
-            |to, _| {
-                let max = to? - gap;
-                Some(nearest(max, Span { max, ..whole }))
-            },
-        );
-        // A neighbour may be past what a step allows, with room up to it.
-        Span {
-            min: least
-                .flatten()
-                .map_or(room.min, |to| to.min(room.min)),
-            max: most
-                .flatten()
-                .map_or(room.max, |to| to.max(room.max)),
-        }
-    }
-
-    /// `is`, with the thumbs around `first` to `last` moved out of their
-    /// way, if they are to be and can.
-    fn push(
-        &self,
-        mut is: V,
-        first: usize,
-        last: usize,
-    ) -> Option<V> {
-        if self.settings.collision == ThumbCollision::Stop {
-            return Some(is);
-        }
-        let (whole, gap) = (self.span(), self.settings.gap);
-        let step = &self.settings.step;
-        for at in last + 1..V::COUNT {
-            let min = is.number(at - 1) + gap;
-            let free = Span {
-                min,
-                max: f64::INFINITY,
-            };
-            if free.holds(is.number(at)) {
-                break;
-            }
-            let to =
-                step.nearest(min, whole, Span { min, ..whole })?;
-            is = is.with(at, to);
-        }
-        for at in (0..first).rev() {
-            let max = is.number(at + 1) - gap;
-            let free = Span {
-                min: f64::NEG_INFINITY,
-                max,
-            };
-            if free.holds(is.number(at)) {
-                break;
-            }
-            let to =
-                step.nearest(max, whole, Span { max, ..whole })?;
-            is = is.with(at, to);
-        }
-        Some(is)
-    }
-
-    /// What is between thumb `at`'s neighbours, or the gap from them.
-    fn room(&self, value: &V, at: usize) -> Span {
-        let Span { min, max } = self.span();
-        let before = at.checked_sub(1).map(|b| value.number(b));
-        let after = (at + 1 < V::COUNT).then(|| value.number(at + 1));
-        Span {
-            min: before
-                .map_or(min, |b| min.max(b + self.settings.gap)),
-            max: after
-                .map_or(max, |a| max.min(a - self.settings.gap)),
-        }
-    }
-
-    /// What fraction of the way thumb `at` is.
-    fn fraction(&self, at: usize) -> f64 {
-        self.span().fraction(self.settings.value.get().number(at))
-    }
-
     fn name(&self, at: usize) -> Arc<str> {
-        if let Some(name) = self.settings.names.get(at) {
+        if let Some(name) = self.settings.thumb_aria_labels.get(at) {
             return Arc::clone(name);
         }
         match (V::COUNT, at) {
@@ -411,13 +308,13 @@ impl<V: SliderValue> Model<V> {
                 );
                 note(active, |a| a.focused = shown.then_some(at));
             });
-        if self.settings.said.is_none() {
+        if self.settings.thumb_aria_value_text.is_none() {
             return node;
         }
         let model = says();
         node.aria_value_text(move || {
             let value = model.settings.value.get().number(at);
-            let said = model.settings.said.as_ref();
+            let said = model.settings.thumb_aria_value_text.as_ref();
             said.map_or_else(String::new, |said| said(value))
         })
     }
@@ -560,6 +457,11 @@ impl<V: SliderValue> Shared for Model<V> {
         };
         let (place, hears) = (Rc::clone(&self), Rc::clone(&self));
         let active = self.active;
+        // The one before it may have gone while it was used.
+        note(active, |a| {
+            a.hovered.take_if(|on| *on == at);
+            a.focused.take_if(|on| *on == at);
+        });
         let part = Part::SliderThumb(numbered(at));
         let thumb = self
             .placed(self.part(part, css::thumb), move || {

@@ -1015,3 +1015,26 @@ fn fractions_that_are_the_gap_apart_are_not_pushed() {
     b.drag(60.0);
     assert_eq!(single.get(), [0.6, 0.7]);
 }
+
+#[test]
+fn a_thumb_that_comes_back_is_not_still_used() {
+    let shown = RwSignal::new(true);
+    let mut b = Bench::new_with(|| {
+        let thumb = || SliderThumb::new().width(px(10.0));
+        Slider::new(bind(RwSignal::new(50.0)))
+            .height(px(10.0))
+            .child(SliderTrack::new())
+            .child(show(
+                move || shown.get(),
+                move || thumb().height(px(10.0)),
+            ))
+    });
+    b.drag(50.0);
+    assert!(is(&b, Part::SliderThumb(1), "active"));
+    shown.set(false);
+    b.h.frame();
+    b.h.move_to((150.0, 150.0));
+    shown.set(true);
+    b.h.frame();
+    assert!(!is(&b, Part::SliderThumb(1), "active"));
+}

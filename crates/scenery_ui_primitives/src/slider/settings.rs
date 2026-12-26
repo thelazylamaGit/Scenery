@@ -31,17 +31,14 @@ pub struct SliderSettings<V: SliderValue> {
     pub(super) min: Option<Number>,
     pub(super) max: Option<Number>,
     pub(super) step: Step,
-    /// The least between two thumbs.
-    pub(super) gap: f64,
-    pub(super) collision: ThumbCollision,
+    pub(super) step_between: f64,
+    pub(super) thumb_collision: ThumbCollision,
     pub(super) orientation: Orientation,
-    /// What assistive technology calls the thumbs.
-    pub(super) names: Vec<Arc<str>>,
+    pub(super) thumb_aria_labels: Vec<Arc<str>>,
     pub(super) ticks: Vec<Tick>,
-    /// What is said for a thumb's value.
-    pub(super) said: Option<Words>,
-    pub(super) changed: RefCell<Vec<Listener<V>>>,
-    pub(super) committed: RefCell<Vec<Listener<V>>>,
+    pub(super) thumb_aria_value_text: Option<Words>,
+    pub(super) on_change: RefCell<Vec<Listener<V>>>,
+    pub(super) on_commit: RefCell<Vec<Listener<V>>>,
 }
 
 impl<V: SliderValue> SliderSettings<V> {
@@ -51,14 +48,14 @@ impl<V: SliderValue> SliderSettings<V> {
             min: None,
             max: None,
             step: Step::default(),
-            gap: 0.0,
-            collision: ThumbCollision::default(),
+            step_between: 0.0,
+            thumb_collision: ThumbCollision::default(),
             orientation: Orientation::Horizontal,
-            names: Vec::new(),
+            thumb_aria_labels: Vec::new(),
             ticks: Vec::new(),
-            said: None,
-            changed: RefCell::default(),
-            committed: RefCell::default(),
+            thumb_aria_value_text: None,
+            on_change: RefCell::default(),
+            on_commit: RefCell::default(),
         }
     }
 }
@@ -70,8 +67,8 @@ impl<V: SliderValue> fmt::Debug for SliderSettings<V> {
             .field("min", &self.min)
             .field("max", &self.max)
             .field("step", &self.step)
-            .field("step_between", &self.gap)
-            .field("thumb_collision", &self.collision)
+            .field("step_between", &self.step_between)
+            .field("thumb_collision", &self.thumb_collision)
             .field("orientation", &self.orientation)
             .finish_non_exhaustive()
     }
@@ -119,7 +116,7 @@ pub trait SliderBuilder: Sized {
     /// This slider, whose thumbs stay at least `gap` apart. Without it
     /// they can have the same value, but never pass each other.
     fn step_between(mut self, gap: f64) -> Self {
-        self.settings_mut().gap = gap.max(0.0);
+        self.settings_mut().step_between = gap.max(0.0);
         self
     }
 
@@ -127,7 +124,7 @@ pub trait SliderBuilder: Sized {
     /// along, as they do by default, or [stop](ThumbCollision::Stop). It is
     /// the same for a drag, keys and assistive technology.
     fn thumb_collision(mut self, collision: ThumbCollision) -> Self {
-        self.settings_mut().collision = collision;
+        self.settings_mut().thumb_collision = collision;
         self
     }
 
@@ -147,7 +144,7 @@ pub trait SliderBuilder: Sized {
         mut self,
         labels: impl IntoIterator<Item = L>,
     ) -> Self {
-        self.settings_mut().names =
+        self.settings_mut().thumb_aria_labels =
             labels.into_iter().map(Into::into).collect();
         self
     }
@@ -158,7 +155,7 @@ pub trait SliderBuilder: Sized {
         mut self,
         text: impl Fn(f64) -> L + 'static,
     ) -> Self {
-        self.settings_mut().said =
+        self.settings_mut().thumb_aria_value_text =
             Some(Box::new(move |value| text(value).into()));
         self
     }
@@ -182,7 +179,7 @@ pub trait SliderBuilder: Sized {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, Self::Value) + 'static,
     ) -> Self {
-        self.settings_mut().changed.get_mut().push(Box::new(f));
+        self.settings_mut().on_change.get_mut().push(Box::new(f));
         self
     }
 
@@ -193,7 +190,7 @@ pub trait SliderBuilder: Sized {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, Self::Value) + 'static,
     ) -> Self {
-        self.settings_mut().committed.get_mut().push(Box::new(f));
+        self.settings_mut().on_commit.get_mut().push(Box::new(f));
         self
     }
 }

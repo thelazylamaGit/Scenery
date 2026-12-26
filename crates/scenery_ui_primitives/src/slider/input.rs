@@ -26,15 +26,7 @@ impl<V: SliderValue> Model<V> {
         else {
             return false;
         };
-        let is = was.with(at, to);
-        if is.number(at) == was.number(at) {
-            return false;
-        }
-        let Some(is) = self.push(is, at, at) else {
-            return false;
-        };
-        self.tell(cx, is);
-        true
+        self.change(cx, was.with(at, to), at, at)
     }
 
     /// Moves thumb `at` and the next by `by` from where they were in
@@ -59,11 +51,23 @@ impl<V: SliderValue> Model<V> {
             return false;
         };
         let is = was.with(at, start).with(at + 1, end);
-        if [at, at + 1].iter().all(|&i| is.number(i) == was.number(i))
-        {
+        self.change(cx, is, at, at + 1)
+    }
+
+    /// Sets it to `is`, in which thumbs `first` to `last` were moved, with
+    /// those they push. Returns whether they are somewhere else than before.
+    fn change(
+        &self,
+        cx: &mut EventCx<'_>,
+        is: V,
+        first: usize,
+        last: usize,
+    ) -> bool {
+        let was = self.settings.value.get();
+        if (first..=last).all(|at| is.number(at) == was.number(at)) {
             return false;
         }
-        let Some(is) = self.push(is, at, at + 1) else {
+        let Some(is) = self.push(is, first, last) else {
             return false;
         };
         self.tell(cx, is);
@@ -73,14 +77,14 @@ impl<V: SliderValue> Model<V> {
     /// Sets it to `is`, as a person did.
     fn tell(&self, cx: &mut EventCx<'_>, is: V) {
         self.settings.value.set(is);
-        for f in self.settings.changed.borrow_mut().iter_mut() {
+        for f in self.settings.on_change.borrow_mut().iter_mut() {
             f(cx, is);
         }
     }
 
     fn commit(&self, cx: &mut EventCx<'_>) {
         let value = self.settings.value.get();
-        for f in self.settings.committed.borrow_mut().iter_mut() {
+        for f in self.settings.on_commit.borrow_mut().iter_mut() {
             f(cx, value);
         }
     }
@@ -298,9 +302,10 @@ impl<V: SliderValue> Model<V> {
             let middle = |at| along.fraction(at) - self.fraction(at);
             let mut there = (0..V::COUNT)
                 .filter(|&at| middle(at) == middle(thumb));
-            let meant = match to < from {
-                true => there.next(),
-                false => there.next_back(),
+            let meant = if to < from {
+                there.next()
+            } else {
+                there.next_back()
             };
             if let Some(meant) = meant.filter(|&at| at != thumb) {
                 thumb = meant;

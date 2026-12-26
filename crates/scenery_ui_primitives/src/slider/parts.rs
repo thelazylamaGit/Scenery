@@ -26,23 +26,42 @@ pub(super) trait Shared {
 #[derive(Clone)]
 pub(super) struct InSlider(pub(super) Rc<dyn Shared>);
 
-/// `part`, with what `make` gives it once it is in a slider, under what its
-/// user set.
-fn in_slider(
-    part: Div,
-    name: &'static str,
+/// A part, until it is put in a slider.
+#[derive(Debug)]
+struct SliderPart {
+    node: Div,
     made_at: &'static Location<'static>,
-    make: impl FnOnce(Rc<dyn Shared>) -> Div + 'static,
-) -> Div {
-    part.with_context(move |slider: Option<InSlider>, part| {
-        let Some(InSlider(slider)) = slider else {
-            panic!(
-                "a `{name}` goes in a `Slider`, and the one made at \
-                 {made_at} is in none"
-            );
-        };
-        make(slider).merge(part)
-    })
+}
+
+impl SliderPart {
+    #[track_caller]
+    fn new() -> Self {
+        Self {
+            node: div(),
+            made_at: Location::caller(),
+        }
+    }
+
+    /// The part called `name`, with what `make` gives it once it is in a
+    /// slider, under what its user set. `make` is told where it was made.
+    fn into_element(
+        self,
+        name: &'static str,
+        make: impl FnOnce(Rc<dyn Shared>, &Location<'_>) -> Div + 'static,
+    ) -> Element {
+        let Self { node, made_at } = self;
+        let node =
+            node.with_context(move |slider: Option<InSlider>, node| {
+                let Some(InSlider(slider)) = slider else {
+                    panic!(
+                        "a `{name}` goes in a `Slider`, and the one made \
+                         at {made_at} is in none"
+                    );
+                };
+                make(slider, made_at).merge(node)
+            });
+        node.into_element()
+    }
 }
 
 /// What a [`Slider`](super::Slider)'s thumbs go along.
@@ -56,10 +75,7 @@ fn in_slider(
 /// When put in a tree, if it isn't in a slider.
 #[derive(Debug)]
 #[must_use]
-pub struct SliderTrack {
-    node: Div,
-    made_at: &'static Location<'static>,
-}
+pub struct SliderTrack(SliderPart);
 
 impl SliderTrack {
     /// A track for the slider it is put in.
@@ -69,10 +85,7 @@ impl SliderTrack {
         reason = "a default would name no caller in its panic"
     )]
     pub fn new() -> Self {
-        Self {
-            node: div(),
-            made_at: Location::caller(),
-        }
+        Self(SliderPart::new())
     }
 }
 
@@ -80,21 +93,20 @@ impl Styled for SliderTrack {
     type Base = Base;
 
     fn base_mut(&mut self) -> &mut Base {
-        self.node.base_mut()
+        self.0.node.base_mut()
     }
 }
 
 impl ParentBuilder for SliderTrack {
     fn children_mut(&mut self) -> &mut Vec<Child> {
-        self.node.children_mut()
+        self.0.node.children_mut()
     }
 }
 
 impl IntoNode for SliderTrack {
     fn into_element(self) -> Element {
-        let make = |slider: Rc<dyn Shared>| slider.track();
-        in_slider(self.node, "SliderTrack", self.made_at, make)
-            .into_element()
+        self.0
+            .into_element("SliderTrack", |slider, _| slider.track())
     }
 }
 
@@ -144,10 +156,7 @@ impl IntoNode for SliderTrack {
 /// numbers has a thumb.
 #[derive(Debug)]
 #[must_use]
-pub struct SliderThumb {
-    node: Div,
-    made_at: &'static Location<'static>,
-}
+pub struct SliderThumb(SliderPart);
 
 impl SliderThumb {
     /// A thumb for the slider it is put in.
@@ -157,10 +166,7 @@ impl SliderThumb {
         reason = "a default would name no caller in its panic"
     )]
     pub fn new() -> Self {
-        Self {
-            node: div(),
-            made_at: Location::caller(),
-        }
+        Self(SliderPart::new())
     }
 }
 
@@ -168,20 +174,20 @@ impl Styled for SliderThumb {
     type Base = Base;
 
     fn base_mut(&mut self) -> &mut Base {
-        self.node.base_mut()
+        self.0.node.base_mut()
     }
 }
 
 impl ParentBuilder for SliderThumb {
     fn children_mut(&mut self) -> &mut Vec<Child> {
-        self.node.children_mut()
+        self.0.node.children_mut()
     }
 }
 
 impl IntoNode for SliderThumb {
     fn into_element(self) -> Element {
-        let at = self.made_at;
-        let make = move |slider: Rc<dyn Shared>| slider.thumb(at);
-        in_slider(self.node, "SliderThumb", at, make).into_element()
+        self.0.into_element("SliderThumb", |slider, made_at| {
+            slider.thumb(made_at)
+        })
     }
 }
