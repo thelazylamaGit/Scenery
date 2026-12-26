@@ -667,6 +667,11 @@ impl Ui {
         place.composed = self.pass;
         place.top = top;
         place.reach = reach;
+        if changed && outdated {
+            // That of its old size, damaged where it was. Recording it
+            // again finds the new, and damages that.
+            place.ink = Rect::ZERO;
+        }
         place.hit = place.own_hit();
         place.drawn = place.own_drawn();
         let (scrolls, area) = (place.scrolls, place.area());

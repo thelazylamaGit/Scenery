@@ -164,6 +164,28 @@ fn shadows_are_around_and_inside_the_box_the_first_on_top() {
     assert!(damage.y1 >= 60.0, "{damage:?}");
 }
 
+/// As the end of a slider's track does when its thumb jumps along it.
+#[test]
+fn a_shadow_that_moves_and_shrinks_damages_no_more_than_it_covered() {
+    let mut h = harness();
+    let bar = h.mount(
+        sized(100.0, 10.0)
+            .margin_top(px(20.0))
+            .margin_left(px(20.0))
+            .background(RED)
+            .box_shadow([Shadow::new(px(0.0), px(0.0))
+                .spread(px(2.0))
+                .color(BLUE)]),
+    );
+    h.frame();
+
+    h.ui_mut()
+        .set_style(bar, |s| s.margin_left(px(80.0)).width(px(40.0)));
+    h.frame();
+    let covered = Rect::new(18.0, 18.0, 122.0, 32.0);
+    assert_eq!(h.ui().damage(h.window()).bounds(), Some(covered));
+}
+
 #[test]
 fn an_outline_is_over_the_siblings_and_takes_no_space() {
     let mut h = harness();
