@@ -108,6 +108,10 @@ cargo test $P  # doc tests included
 cargo doc $P --no-deps  # when doc comments changed
 ```
 
+Test behaviour, not tunable values: a duration, size or colour picked for
+its look should be free to change without breaking a test. Measure it in the
+test, or compare before and after.
+
 Don't run again what passed on the same code. Add a crate's features only
 if the change touches code behind them (`--all-features`), and for
 `scenery_audio`, or what `scenery_motiongfx` does with it, each backend:

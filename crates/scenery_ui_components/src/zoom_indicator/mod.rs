@@ -26,7 +26,7 @@ const FONT_SIZE: f64 = 13.0;
 /// changes. A click on it puts the zoom back, so it isn't there at 100%.
 ///
 /// Put one anywhere in a window, and [`Ui::set_zoom`], by a person or the
-/// program, opens it. It goes after two seconds, or once the pointer has
+/// program, opens it. It goes after a while, or once the pointer has
 /// left it. It isn't zoomed itself, so it can be read and pressed at any
 /// zoom:
 ///

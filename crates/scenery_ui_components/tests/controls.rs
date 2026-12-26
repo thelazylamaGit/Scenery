@@ -207,11 +207,29 @@ fn set_zoom(h: &mut Harness, zoom: f64) {
     h.frame();
 }
 
-/// Goes on by `ms`, a frame at a time, as a window that is drawn does.
-fn go_on(h: &mut Harness, ms: u64) {
-    for _ in 0..ms / 10 {
+/// Goes on until `done`, a frame at a time, as a window that is drawn
+/// does. Returns how long that took, for a test to go by instead of
+/// repeating a duration that is the component's to choose.
+fn go_on_until(
+    h: &mut Harness,
+    done: impl Fn(&Harness) -> bool,
+) -> Duration {
+    let from = h.now();
+    while !done(h) {
         h.wait(Duration::from_millis(10));
+        let took = h.now() - from;
+        assert!(took < Duration::from_secs(60), "it never came");
     }
+    h.now() - from
+}
+
+fn go_on(h: &mut Harness, time: Duration) {
+    let until = h.now() + time;
+    go_on_until(h, |h| h.now() >= until);
+}
+
+fn opacity(h: &Harness, id: NodeId) -> f64 {
+    h.ui().style(id).unwrap().opacity
 }
 
 fn shows(h: &Harness, id: NodeId) -> bool {
@@ -233,28 +251,31 @@ fn a_zoom_shows_for_a_while() {
     set_zoom(&mut h, 1.1);
     assert!(shows(&h, indicator));
     assert_eq!(says(&h, indicator), "110%");
-    go_on(&mut h, 1_500);
+    let shown_for = go_on_until(&mut h, |h| !shows(h, indicator));
+    assert_eq!(h.ui().next_frame(), None, "the window can sleep");
+
+    set_zoom(&mut h, 1.2);
+    go_on(&mut h, shown_for * 3 / 4);
     set_zoom(&mut h, 1.0 / 3.0);
     assert_eq!(says(&h, indicator), "33%");
-    go_on(&mut h, 1_500);
+    go_on(&mut h, shown_for * 3 / 4);
     assert!(shows(&h, indicator), "it counts from the last change");
-    go_on(&mut h, 1_000);
-    assert!(!shows(&h, indicator));
-    assert_eq!(h.ui().next_frame(), None, "the window can sleep");
+    go_on_until(&mut h, |h| !shows(h, indicator));
 }
 
 #[test]
 fn a_zoom_shows_at_once_and_fades_out() {
     let (mut h, indicator) = zoomable();
-    let opacity =
-        |h: &Harness| h.ui().style(indicator).unwrap().opacity;
     set_zoom(&mut h, 1.1);
-    assert_eq!(opacity(&h), 1.0);
-    go_on(&mut h, 2_080);
-    let fading = opacity(&h);
-    assert!(fading > 0.0 && fading < 1.0, "{fading}");
+    assert_eq!(opacity(&h, indicator), 1.0);
+    go_on_until(&mut h, |h| opacity(h, indicator) < 1.0);
+    assert!(opacity(&h, indicator) > 0.0, "it fades");
     set_zoom(&mut h, 1.2);
-    assert_eq!(opacity(&h), 1.0, "at once, though fading out");
+    assert_eq!(
+        opacity(&h, indicator),
+        1.0,
+        "at once, though fading out"
+    );
 }
 
 #[test]
@@ -264,7 +285,6 @@ fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
     // As many digits in each.
     for zoom in [5.0, 1.5, 2.0] {
         set_zoom(&mut h, zoom);
-        go_on(&mut h, 200);
         sizes.push(h.rect(indicator).size() * zoom);
     }
     for size in &sizes {
@@ -274,22 +294,25 @@ fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
             "{sizes:?}"
         );
     }
+    let shown_for = go_on_until(&mut h, |h| !shows(h, indicator));
+    set_zoom(&mut h, 1.5);
     let reset = h.ui().children(indicator).next().unwrap();
     let on_it = h.rect(reset).center();
     h.move_to(on_it);
-    go_on(&mut h, 5_000);
+    go_on(&mut h, shown_for * 3);
     assert!(shows(&h, indicator), "it stays while pointed at");
     h.click(reset);
     h.frame();
     assert_eq!(h.ui().zoom(h.window()), 1.0);
     assert!(!shows(&h, indicator), "at once, though pointed at");
     h.move_to((1.0, 190.0));
-    // While it shows, and while it fades out.
-    for shown_for in [500, 2_100] {
+    for fades in [false, true] {
         set_zoom(&mut h, 1.1);
-        go_on(&mut h, shown_for);
-        assert!(shows(&h, indicator), "after {shown_for} ms");
+        if fades {
+            go_on_until(&mut h, |h| opacity(h, indicator) < 1.0);
+        }
+        assert!(shows(&h, indicator), "fading out: {fades}");
         set_zoom(&mut h, 1.0);
-        assert!(!shows(&h, indicator), "after {shown_for} ms");
+        assert!(!shows(&h, indicator), "fading out: {fades}");
     }
 }
