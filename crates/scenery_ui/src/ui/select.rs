@@ -309,8 +309,17 @@ impl Ui {
     /// Selects this in a text node, and nothing in any other.
     pub(super) fn select_text(&mut self, to: Option<Selected>) {
         let from = std::mem::replace(&mut self.typing.selected, to);
-        for selected in from.iter().chain(&to) {
-            self.mark(selected.node, Flags::PAINT);
+        // A press alone selects nothing yet: it is only where a drag
+        // would start from, and isn't seen.
+        let [from, to] = [from, to].map(|it| {
+            it.map(|it| (it.node, it.selection.range()))
+                .filter(|(_, range)| !range.is_empty())
+        });
+        if from == to {
+            return;
+        }
+        for (node, _) in from.into_iter().chain(to) {
+            self.mark(node, Flags::PAINT);
         }
     }
 
@@ -535,6 +544,37 @@ mod tests {
             assert!(copied(&mut h).is_some(), "it does select");
             h.release();
         }
+    }
+
+    #[test]
+    fn a_press_draws_text_again_only_if_what_is_selected_changes() {
+        let mut h = Harness::new();
+        let ids = ["one", "two"]
+            .map(|words| h.mount(text(words).width(px(100.0))));
+        h.frame();
+        let [first, second] = ids.map(|id| h.rect(id));
+        let damage = |h: &Harness| h.ui().damage(h.window()).bounds();
+        // Letters may reach a little past their box.
+        let only_first = |h: &Harness| {
+            damage(h).is_some_and(|area| {
+                area.contains(first.center())
+                    && !area.contains(second.center())
+            })
+        };
+        for rect in [first, second, first] {
+            h.move_to(rect.center());
+            h.press();
+            h.release();
+            h.frame();
+            assert_eq!(damage(&h), None);
+        }
+        drag(&mut h, left(first), right(first));
+        assert!(only_first(&h));
+        // What was selected no longer is.
+        h.move_to(second.center());
+        h.press();
+        h.frame();
+        assert!(only_first(&h));
     }
 
     #[test]
