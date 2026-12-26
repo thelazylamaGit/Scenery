@@ -1,0 +1,174 @@
+//! What a slider sets, and how.
+
+use std::cell::RefCell;
+use std::fmt;
+use std::sync::Arc;
+
+use scenery_ui::{Binding, EventCx, Number, Orientation};
+
+use super::value::{SliderValue, Step, Tick};
+
+type Listener<V> = Box<dyn FnMut(&mut EventCx<'_>, V)>;
+type Words = Box<dyn Fn(f64) -> String>;
+
+/// What a slider that sets a `V` is told by [`SliderBuilder`]'s methods.
+pub struct SliderSettings<V: SliderValue> {
+    pub(super) value: Binding<V>,
+    pub(super) min: Option<Number>,
+    pub(super) max: Option<Number>,
+    pub(super) step: Step,
+    /// The least between two thumbs.
+    pub(super) gap: f64,
+    pub(super) orientation: Orientation,
+    /// What assistive technology calls the thumbs.
+    pub(super) names: Vec<Arc<str>>,
+    pub(super) ticks: Vec<Tick>,
+    /// What is said for a thumb's value.
+    pub(super) said: Option<Words>,
+    pub(super) changed: RefCell<Vec<Listener<V>>>,
+    pub(super) committed: RefCell<Vec<Listener<V>>>,
+}
+
+impl<V: SliderValue> SliderSettings<V> {
+    pub(super) fn new(value: Binding<V>) -> Self {
+        Self {
+            value,
+            min: None,
+            max: None,
+            step: Step::default(),
+            gap: 0.0,
+            orientation: Orientation::Horizontal,
+            names: Vec::new(),
+            ticks: Vec::new(),
+            said: None,
+            changed: RefCell::default(),
+            committed: RefCell::default(),
+        }
+    }
+}
+
+impl<V: SliderValue> fmt::Debug for SliderSettings<V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SliderSettings")
+            .field("thumbs", &V::COUNT)
+            .field("min", &self.min)
+            .field("max", &self.max)
+            .field("step", &self.step)
+            .field("step_between", &self.gap)
+            .field("orientation", &self.orientation)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a slider is set up, whatever it looks like: the methods of this
+/// crate's [`Slider`](super::Slider), and of any made on it.
+///
+/// One made on it has them by saying where its settings are, as with
+/// [`Styled`](scenery_ui::style::Styled).
+pub trait SliderBuilder: Sized {
+    /// What it sets.
+    type Value: SliderValue;
+
+    /// Its settings, to change.
+    fn settings_mut(&mut self) -> &mut SliderSettings<Self::Value>;
+
+    /// This slider, going from `min`: a number, or a closure that returns
+    /// one, called again when a signal it read changes. Unless it is set
+    /// it is 0, or the first of the [stops](Step::Stops).
+    fn min(mut self, min: impl Into<Number>) -> Self {
+        self.settings_mut().min = Some(min.into());
+        self
+    }
+
+    /// This slider, going to `max`. Takes what [`min`](Self::min) does.
+    /// Unless it is set it is 100, or the last of the
+    /// [stops](Step::Stops).
+    ///
+    /// A value past either end is shown there, and stays as it is until a
+    /// person changes it.
+    fn max(mut self, max: impl Into<Number>) -> Self {
+        self.settings_mut().max = Some(max.into());
+        self
+    }
+
+    /// This slider, with only the values `step` allows: those that far
+    /// apart, [`Step::Any`], or those in an array or a `Vec`. Unless it is
+    /// set they are 1 apart.
+    fn step(mut self, step: impl Into<Step>) -> Self {
+        self.settings_mut().step = step.into();
+        self
+    }
+
+    /// This slider, whose thumbs stay at least `gap` apart. Without it
+    /// they can have the same value, but never pass each other.
+    fn step_between(mut self, gap: f64) -> Self {
+        self.settings_mut().gap = gap.max(0.0);
+        self
+    }
+
+    /// This slider, across, or up from its least at the bottom.
+    fn orientation(mut self, orientation: Orientation) -> Self {
+        self.settings_mut().orientation = orientation;
+        self
+    }
+
+    /// This slider, whose thumbs assistive technology calls `labels`, from
+    /// the first. It calls the others by their place: "Minimum" and
+    /// "Maximum" of two, or "Value 1 of 3".
+    ///
+    /// For several thumbs. One is called as the slider is, by its
+    /// [`aria_label`](scenery_ui::NodeBuilder::aria_label).
+    fn thumb_aria_labels<L: Into<Arc<str>>>(
+        mut self,
+        labels: impl IntoIterator<Item = L>,
+    ) -> Self {
+        self.settings_mut().names =
+            labels.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// This slider, with what `text` returns for a thumb's value said by
+    /// assistive technology, and not written: "3 seconds", say.
+    fn thumb_aria_value_text<L: Into<String>>(
+        mut self,
+        text: impl Fn(f64) -> L + 'static,
+    ) -> Self {
+        self.settings_mut().said =
+            Some(Box::new(move |value| text(value).into()));
+        self
+    }
+
+    /// This slider, with a mark at each of `ticks`: numbers, or pairs of a
+    /// number and what is written by it. They only show: for thumbs to go
+    /// to them alone, give the same numbers to [`step`](Self::step).
+    fn ticks<T: Into<Tick>>(
+        mut self,
+        ticks: impl IntoIterator<Item = T>,
+    ) -> Self {
+        self.settings_mut().ticks =
+            ticks.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Calls `f` with the value each time a person changes it, so all the
+    /// way through a drag: HTML's `input` event. What a program sets isn't
+    /// told. A binding has been set by then.
+    fn on_change(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, Self::Value) + 'static,
+    ) -> Self {
+        self.settings_mut().changed.get_mut().push(Box::new(f));
+        self
+    }
+
+    /// Calls `f` with the value when a person is done changing it: when a
+    /// thumb is let go of somewhere else, or at each key. HTML's `change`
+    /// event, for what is to happen once, such as a step to undo.
+    fn on_commit(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, Self::Value) + 'static,
+    ) -> Self {
+        self.settings_mut().committed.get_mut().push(Box::new(f));
+        self
+    }
+}

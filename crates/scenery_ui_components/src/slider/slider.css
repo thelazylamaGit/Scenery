@@ -6,6 +6,8 @@
     width: 100%;
     /* How far from the track a press can be. */
     height: 20px;
+    /* Several thumbs lie side by side at one value. */
+    --slider-thumb-room: var(--slider-thumb-width, 16px);
     cursor: pointer;
   }
 
@@ -13,6 +15,7 @@
     flex-direction: column;
     width: 20px;
     height: 100%;
+    --slider-thumb-room: var(--slider-thumb-height, 16px);
   }
 
   .slider:disabled {
@@ -84,7 +87,8 @@
     outline-offset: 2px;
   }
 
-  .slider::part(thumb-label) {
+  .label {
+    position: absolute;
     padding: 3px 7px;
     border-radius: calc(var(--radius) - 2px);
     background: var(--foreground);
@@ -96,29 +100,28 @@
     transition: opacity 120ms, visibility 120ms;
   }
 
-  /* By lengths, as `position-area` and `anchor-center` keep what they place
-     inside the slider's own box. */
-  .slider:not(:state(vertical))::part(thumb-label) {
-    bottom: anchor(top);
-    left: anchor(center);
-    margin-bottom: 8px;
-    translate: -50%;
-  }
-
-  .slider:state(vertical)::part(thumb-label) {
-    right: anchor(left);
-    top: anchor(center);
-    margin-right: 8px;
-    translate: 0 -50%;
-  }
-
-  .slider::part(thumb-label):state(active) {
+  .thumb:state(active) .label {
     visibility: visible;
     opacity: 1;
   }
 
+  /* 8px from the thumb's edge, past its border. */
+  .slider:not(:state(vertical))::part(thumb-label) {
+    bottom: 100%;
+    left: 50%;
+    margin-bottom: 10px;
+    translate: -50%;
+  }
+
+  .slider:state(vertical)::part(thumb-label) {
+    top: 50%;
+    right: 100%;
+    margin-right: 10px;
+    translate: 0 -50%;
+  }
+
   .slider::slider-tick {
-    top: 100%;
+    top: calc(50% + 10px);
     width: 1px;
     height: 5px;
     background: var(--muted-foreground);
@@ -126,13 +129,13 @@
 
   .slider:state(vertical)::slider-tick {
     top: auto;
-    left: 100%;
+    left: calc(50% + 10px);
     width: 5px;
     height: 1px;
   }
 
   .slider::slider-tick-label {
-    top: calc(100% + 7px);
+    top: calc(50% + 17px);
     color: var(--muted-foreground);
     font-size: 11px;
     white-space: nowrap;
@@ -140,34 +143,26 @@
 
   .slider:state(vertical)::slider-tick-label {
     top: auto;
-    left: calc(100% + 9px);
+    left: calc(50% + 19px);
   }
 
-  /* Thumbs that meet at a value rather than cover each other. */
-  .side_by_side {
-    --slider-thumb-room: var(--slider-thumb-width, 16px);
-  }
-
-  .side_by_side:state(vertical) {
-    --slider-thumb-room: var(--slider-thumb-height, 16px);
-  }
-
-  .side_by_side:not(:state(vertical))::slider-thumb:state(joined-start) {
+  /* Those that meet are joined. */
+  .slider:not(:state(vertical))::slider-thumb:state(joined-start) {
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
   }
 
-  .side_by_side:not(:state(vertical))::slider-thumb:state(joined-end) {
+  .slider:not(:state(vertical))::slider-thumb:state(joined-end) {
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
   }
 
-  .side_by_side:state(vertical)::slider-thumb:state(joined-start) {
+  .slider:state(vertical)::slider-thumb:state(joined-start) {
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
   }
 
-  .side_by_side:state(vertical)::slider-thumb:state(joined-end) {
+  .slider:state(vertical)::slider-thumb:state(joined-end) {
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }

@@ -4499,6 +4499,8 @@ dependencies = [
 name = "scenery_ui_components"
 version = "0.1.0"
 dependencies = [
+ "kurbo",
+ "peniko",
  "scenery_ui",
  "scenery_ui_primitives",
 ]

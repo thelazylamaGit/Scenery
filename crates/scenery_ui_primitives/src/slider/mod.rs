@@ -1,30 +1,38 @@
 //! A number, or several in order, set by dragging along a track.
 //!
+//! - `settings.rs`: what it sets, and how; its builder.
 //! - `value.rs`: the numbers, and which it can be.
+//! - `parts.rs`: the types it is put together from.
 //! - `place.rs`: where a number is along the track, and the other way.
 //! - `slider.css`: what holds however it looks.
 //! - `input.rs`: what people do to it.
-//! - Here, its settings and its parts, which say in their states what is
-//!   being done. How that looks is all a stylesheet's.
+//! - Here, the slider, and what its parts are given: their places, and
+//!   states that say what is being done. How that looks is all a
+//!   stylesheet's.
 
 mod input;
+mod parts;
 mod place;
+mod settings;
 mod value;
 
-use std::cell::{Cell, RefCell};
-use std::fmt;
+use std::cell::Cell;
+use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use scenery_ui::style::{Class, Part, Styled};
 use scenery_ui::ui_events::pointer::PointerId;
 use scenery_ui::{
-    Base, Binding, Div, Element, EventCx, FocusEvent, IntoNode,
-    NodeBuilder, NodeRef, Number, Orientation, ParentBuilder, Role,
-    RwSignal, div, text,
+    Base, Child, Div, Element, FocusEvent, IntoNode, NodeBuilder,
+    NodeRef, Number, Orientation, ParentBuilder, Role, RwSignal, div,
+    text,
 };
 
+use parts::{InSlider, Shared};
+pub use parts::{SliderThumb, SliderTrack};
 use place::Place;
+pub use settings::{SliderBuilder, SliderSettings};
 use value::Span;
 pub use value::{IntoSliderValue, SliderValue, Step, Tick};
 
@@ -33,9 +41,37 @@ mod css {
 }
 
 /// HTML's `<input type="range">`, and with several thumbs Open UI's
-/// `<rangegroup>`: made with [`slider`].
+/// `<rangegroup>`.
 ///
-/// It lays itself out, and a stylesheet does the rest by its parts:
+/// It is put together from a [`SliderTrack`] and a [`SliderThumb`] for each
+/// number, and set up with [`SliderBuilder`]'s methods. One that is left
+/// out isn't there:
+///
+/// ```
+/// use scenery_ui::{NodeBuilder, ParentBuilder, RwSignal, bind};
+/// use scenery_ui_primitives::{
+///     Slider, SliderBuilder, SliderThumb, SliderTrack,
+/// };
+///
+/// let volume = RwSignal::new(80.0);
+/// let one = Slider::new(bind(volume))
+///     .aria_label("Volume")
+///     .step(5.0)
+///     .child(SliderTrack::new())
+///     .child(SliderThumb::new());
+///
+/// // An array has a thumb for each of its numbers.
+/// let trim = RwSignal::new([0.0, 10.0]);
+/// let two = Slider::new(bind(trim))
+///     .aria_label("Trim")
+///     .thumb_aria_labels(["Start", "End"])
+///     .step_between(1.0)
+///     .child(SliderTrack::new())
+///     .child([SliderThumb::new(), SliderThumb::new()]);
+/// # let _ = (one, two);
+/// ```
+///
+/// It has no look. A class on it styles all of it, as on the web:
 ///
 /// | Part | What it is |
 /// | --- | --- |
@@ -43,8 +79,7 @@ mod css {
 /// | `::slider-fill` | From the track's start to the thumb, if there is one thumb |
 /// | `::slider-segment(n)` | With several, from one to the next, counted from 1: the first is before the first thumb. Those between two thumbs are in `:state(interval)` |
 /// | `::slider-thumb(n)` | What is dragged |
-/// | `::slider-tick`, `::slider-tick-label` | What [`ticks`](Self::ticks) adds |
-/// | `::part(thumb-label)` | What [`thumb_label`](Self::thumb_label) adds |
+/// | `::slider-tick`, `::slider-tick-label` | What [`ticks`](SliderBuilder::ticks) adds to the track |
 ///
 /// These say how they are being used:
 ///
@@ -52,14 +87,15 @@ mod css {
 /// | --- | --- | --- |
 /// | `:state(target)` | thumbs, segments | A press where the pointer is would move it. A segment before the first thumb or after the last, or the track if there is one thumb, would have the thumb come there |
 /// | `:state(dragging)` | thumbs, segments | It is being moved |
-/// | `:state(active)` | thumbs, their labels | The thumb is pointed at, moved, or focused by the keyboard |
+/// | `:state(active)` | thumbs | It is pointed at, moved, or focused by the keyboard |
 /// | `:state(joined-start)`, `:state(joined-end)` | thumbs | The one before it, or after it, has the same value |
 /// | `:state(vertical)` | the slider | It goes up |
 ///
 /// A press between two thumbs takes both, and what is between them keeps its
 /// length; Shift with the arrow keys moves them so too. A press anywhere else
 /// brings the nearest thumb. All of the slider's own box hears it, so its
-/// `height` is how far from the track a press can be.
+/// `height` is how far from the track a press can be. Thumbs go by its size,
+/// so the track should be as long.
 ///
 /// Thumbs are centred on their values, so those at one value cover each
 /// other. For them to lie side by side, however many they are, set
@@ -70,87 +106,64 @@ mod css {
 /// .range { --slider-thumb-room: 6px; }
 /// .range::slider-thumb { width: 6px; height: 16px; }
 /// ```
-///
-/// To lay out the parts otherwise, or to put something in them, take them
-/// one by one. Whatever they are put in, a thumb goes by the
-/// [`root`](Self::root)'s size, so the track should be as long:
-///
-/// ```
-/// use scenery_ui::{IntoNode, ParentBuilder, RwSignal, bind, div};
-/// use scenery_ui_primitives::slider;
-///
-/// fn trim() -> impl IntoNode {
-///     let trim = RwSignal::new([2.0, 8.0]);
-///     let s = slider(bind(trim)).max(10.0);
-///     s.root()
-///         .child(s.track().child(s.segments()))
-///         .child(s.thumbs().map(|thumb| thumb.child(div())))
-/// }
-/// ```
+#[derive(Debug)]
 #[must_use]
 pub struct Slider<V: SliderValue> {
-    model: Rc<Model<V>>,
-    /// What its class and handlers are for, until it is taken.
-    root: RefCell<Option<Div>>,
+    settings: SliderSettings<V>,
+    node: Div,
 }
 
-/// A slider that sets `value`, a number from 0 to 100 unless its
-/// [`min`](Slider::min) and [`max`](Slider::max) say otherwise, in whole
-/// [`step`](Slider::step)s, as HTML's.
-///
-/// ```
-/// use scenery_ui::{NodeBuilder, RwSignal, bind};
-/// use scenery_ui_primitives::slider;
-///
-/// let volume = RwSignal::new(80.0);
-/// let one = slider(bind(volume)).aria_label("Volume").step(5.0);
-///
-/// // An array has a thumb for each of its numbers.
-/// let trim = RwSignal::new([0.0, 10.0]);
-/// let two = slider(bind(trim))
-///     .aria_label("Trim")
-///     .thumb_aria_labels(["Start", "End"])
-///     .step_between(1.0);
-/// # let _ = (one, two);
-/// ```
-///
-/// It is made in a component, as its signals belong to one.
-pub fn slider<M, S: IntoSliderValue<M>>(
-    value: S,
-) -> Slider<S::Value> {
-    Slider {
-        model: Rc::new(Model::new(value.into_binding())),
-        // Its first class, for those it is given to go over.
-        root: RefCell::new(Some(div().class(css::root))),
+impl<V: SliderValue> Slider<V> {
+    /// A slider that sets `value`, a number from 0 to 100 unless its
+    /// [`min`](SliderBuilder::min) and [`max`](SliderBuilder::max) say
+    /// otherwise, in whole [`step`](SliderBuilder::step)s, as HTML's.
+    ///
+    /// It is made in a component, as its signals belong to one.
+    pub fn new<M>(value: impl IntoSliderValue<M, Value = V>) -> Self {
+        Self {
+            settings: SliderSettings::new(value.into_binding()),
+            node: div(),
+        }
     }
 }
 
-type Listener<V> = Box<dyn FnMut(&mut EventCx<'_>, V)>;
-type Words = Box<dyn Fn(f64) -> String>;
+impl<V: SliderValue> SliderBuilder for Slider<V> {
+    type Value = V;
+
+    fn settings_mut(&mut self) -> &mut SliderSettings<V> {
+        &mut self.settings
+    }
+}
+
+impl<V: SliderValue> Styled for Slider<V> {
+    type Base = Base;
+
+    fn base_mut(&mut self) -> &mut Base {
+        self.node.base_mut()
+    }
+}
+
+impl<V: SliderValue> ParentBuilder for Slider<V> {
+    fn children_mut(&mut self) -> &mut Vec<Child> {
+        self.node.children_mut()
+    }
+}
+
+impl<V: SliderValue> IntoNode for Slider<V> {
+    fn into_element(self) -> Element {
+        let model = Rc::new(Model::new(self.settings));
+        model.root().merge(self.node).into_element()
+    }
+}
 
 /// What a slider's parts share.
-struct Model<V> {
-    value: Binding<V>,
-    min: Option<Number>,
-    max: Option<Number>,
-    step: Step,
-    /// The least between two thumbs.
-    gap: f64,
-    orientation: Orientation,
-    /// What assistive technology calls the thumbs.
-    names: Vec<Arc<str>>,
-    ticks: Vec<Tick>,
-    /// What is written by a thumb, and said for its value.
-    label: Option<Words>,
-    /// What is said instead.
-    said: Option<Words>,
-    changed: RefCell<Vec<Listener<V>>>,
-    committed: RefCell<Vec<Listener<V>>>,
+struct Model<V: SliderValue> {
+    settings: SliderSettings<V>,
     root: NodeRef,
     /// The track, if thumbs may take room of it.
     track: Option<NodeRef>,
-    /// Each thumb, if something looks for them.
-    thumbs: Vec<NodeRef>,
+    /// The thumb of each number, while it has one.
+    thumbs: Box<[NodeRef]>,
     active: RwSignal<Active>,
     drag: Cell<Option<Drag<V>>>,
     /// The thumb that was just pressed, until the slider hears of it.
@@ -208,273 +221,6 @@ struct Drag<V> {
     moved: bool,
 }
 
-impl<V: SliderValue> Slider<V> {
-    /// Its settings, to change.
-    ///
-    /// # Panics
-    ///
-    /// If a part of it was made, which has the settings it had.
-    #[track_caller]
-    fn settings(&mut self) -> &mut Model<V> {
-        Rc::get_mut(&mut self.model)
-            .expect("a slider is set up before its parts are made")
-    }
-
-    /// This slider, going from `min`: a number, or a closure that returns
-    /// one, called again when a signal it read changes. Unless it is set
-    /// it is 0, or the first of the [stops](Step::Stops).
-    #[track_caller]
-    pub fn min(mut self, min: impl Into<Number>) -> Self {
-        self.settings().min = Some(min.into());
-        self
-    }
-
-    /// This slider, going to `max`. Takes what [`min`](Self::min) does.
-    /// Unless it is set it is 100, or the last of the
-    /// [stops](Step::Stops).
-    ///
-    /// A value past either end is shown there, and stays as it is until a
-    /// person changes it.
-    #[track_caller]
-    pub fn max(mut self, max: impl Into<Number>) -> Self {
-        self.settings().max = Some(max.into());
-        self
-    }
-
-    /// This slider, with only the values `step` allows: those that far
-    /// apart, [`Step::Any`], or those in an array or a `Vec`. Unless it is
-    /// set they are 1 apart.
-    #[track_caller]
-    pub fn step(mut self, step: impl Into<Step>) -> Self {
-        self.settings().step = step.into();
-        self
-    }
-
-    /// This slider, whose thumbs stay at least `gap` apart. Without it
-    /// they can have the same value, but never pass each other.
-    #[track_caller]
-    pub fn step_between(mut self, gap: f64) -> Self {
-        self.settings().gap = gap.max(0.0);
-        self
-    }
-
-    /// This slider, across, or up from its least at the bottom.
-    #[track_caller]
-    pub fn orientation(mut self, orientation: Orientation) -> Self {
-        self.settings().orientation = orientation;
-        self
-    }
-
-    /// This slider, whose thumbs assistive technology calls `labels`, from
-    /// the first. It calls the others by their place: "Minimum" and
-    /// "Maximum" of two, or "Value 1 of 3".
-    ///
-    /// For several thumbs. One is called as the slider is, by its
-    /// [`aria_label`](NodeBuilder::aria_label).
-    #[track_caller]
-    pub fn thumb_aria_labels<L: Into<Arc<str>>>(
-        mut self,
-        labels: impl IntoIterator<Item = L>,
-    ) -> Self {
-        self.settings().names =
-            labels.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// This slider, with what `label` returns for a thumb's value written
-    /// by the thumb. Assistive technology says it for the value too.
-    ///
-    /// The label has the thumb as its anchor, so a stylesheet says where
-    /// it goes, and when it shows. This has it above the thumb wherever
-    /// that is; `justify-self: anchor-center` would keep it within the
-    /// slider's ends instead:
-    ///
-    /// ```css
-    /// .trim::part(thumb-label) {
-    ///   bottom: anchor(top);
-    ///   left: anchor(center);
-    ///   translate: -50%;
-    ///   white-space: nowrap;
-    ///   visibility: hidden;
-    /// }
-    /// .trim::part(thumb-label):state(active) { visibility: visible; }
-    /// ```
-    ///
-    /// One that shows is part of its thumb to the pointer.
-    #[track_caller]
-    pub fn thumb_label<L: Into<String>>(
-        mut self,
-        label: impl Fn(f64) -> L + 'static,
-    ) -> Self {
-        let model = self.settings();
-        model.label =
-            Some(Box::new(move |value| label(value).into()));
-        if model.thumbs.is_empty() {
-            model.thumbs.push(NodeRef::new());
-        }
-        self
-    }
-
-    /// This slider, with what `text` returns for a thumb's value said by
-    /// assistive technology, and not written: "3 seconds", say.
-    #[track_caller]
-    pub fn aria_value_text<L: Into<String>>(
-        mut self,
-        text: impl Fn(f64) -> L + 'static,
-    ) -> Self {
-        self.settings().said =
-            Some(Box::new(move |value| text(value).into()));
-        self
-    }
-
-    /// This slider, with a mark at each of `ticks`: numbers, or pairs of a
-    /// number and what is written by it. They only show: for thumbs to go
-    /// to them alone, give the same numbers to [`step`](Self::step).
-    #[track_caller]
-    pub fn ticks<T: Into<Tick>>(
-        mut self,
-        ticks: impl IntoIterator<Item = T>,
-    ) -> Self {
-        self.settings().ticks =
-            ticks.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Calls `f` with the value each time a person changes it, so all the
-    /// way through a drag: HTML's `input` event. What a program sets isn't
-    /// told. A binding has been set by then.
-    #[track_caller]
-    pub fn on_change(
-        mut self,
-        f: impl FnMut(&mut EventCx<'_>, V) + 'static,
-    ) -> Self {
-        self.settings().changed.get_mut().push(Box::new(f));
-        self
-    }
-
-    /// Calls `f` with the value when a person is done changing it: when a
-    /// thumb is let go of somewhere else, or at each key. HTML's `change`
-    /// event, for what is to happen once, such as a step to undo.
-    #[track_caller]
-    pub fn on_commit(
-        mut self,
-        f: impl FnMut(&mut EventCx<'_>, V) + 'static,
-    ) -> Self {
-        self.settings().committed.get_mut().push(Box::new(f));
-        self
-    }
-}
-
-/// Its parts.
-impl<V: SliderValue> Slider<V> {
-    /// The slider itself, with its classes and handlers, for the rest to go
-    /// in.
-    ///
-    /// # Panics
-    ///
-    /// If it was taken before.
-    #[track_caller]
-    pub fn root(&self) -> Div {
-        let root = self.root.take();
-        let root = root.expect("a slider has one root");
-        let model = &self.model;
-        let hears = Rc::clone(model);
-        let root = root
-            .node_ref(model.root)
-            .parts(&["thumb-label"])
-            .state("vertical", model.is_vertical())
-            .on_pointer(move |cx, event| hears.point(cx, event));
-        if Model::<V>::SEVERAL {
-            return root.role(Role::Group);
-        }
-        model.control(root, 0)
-    }
-
-    /// What the thumbs go along.
-    pub fn track(&self) -> Div {
-        let model = &self.model;
-        let track = model.part(Part::SliderTrack, css::track);
-        let Some(named) = model.track else {
-            let active = model.active;
-            return track.state("target", move || {
-                active.get().aimed.is_some()
-            });
-        };
-        let room = || place::track_padding(V::COUNT);
-        let track = track.node_ref(named);
-        if model.is_vertical() {
-            track.padding_top(room()).padding_bottom(room())
-        } else {
-            track.padding_left(room()).padding_right(room())
-        }
-    }
-
-    /// The part of the track up to the thumb; none if there are several.
-    pub fn fill(&self) -> Option<Div> {
-        let one = !Model::<V>::SEVERAL;
-        one.then(|| self.model.stretch(Part::SliderFill, 0))
-    }
-
-    /// The parts of the track before, between and after the thumbs; none if
-    /// there is only one.
-    pub fn segments(&self) -> impl Iterator<Item = Div> + use<V> {
-        let model = Rc::clone(&self.model);
-        let count =
-            if Model::<V>::SEVERAL { V::COUNT + 1 } else { 0 };
-        (0..count).map(move |at| {
-            let part = Part::SliderSegment(numbered(at));
-            let active = model.active;
-            let segment =
-                model.stretch(part, at).state("target", move || {
-                    active.get().aimed == Some(at)
-                });
-            if !(1..V::COUNT).contains(&at) {
-                return segment;
-            }
-            let held = Some(Held::Interval(at - 1));
-            segment
-                .state("interval", true)
-                .state("dragging", move || {
-                    active.get().dragged == held
-                })
-        })
-    }
-
-    /// What is dragged: one for each of the slider's numbers.
-    pub fn thumbs(&self) -> impl Iterator<Item = Div> + use<V> {
-        let model = Rc::clone(&self.model);
-        (0..V::COUNT).map(move |at| model.thumb(at))
-    }
-
-    /// What is written by each thumb, if
-    /// [something](Self::thumb_label) is.
-    pub fn thumb_labels(&self) -> impl Iterator<Item = Div> + use<V> {
-        let model = Rc::clone(&self.model);
-        let count = if model.label.is_some() { V::COUNT } else { 0 };
-        (0..count).map(move |at| model.thumb_label(at))
-    }
-
-    /// The marks of its [`ticks`](Self::ticks).
-    pub fn tick_marks(&self) -> impl Iterator<Item = Div> + use<V> {
-        let model = Rc::clone(&self.model);
-        (0..model.ticks.len())
-            .map(move |at| model.at_tick(Part::SliderTick, at))
-    }
-
-    /// What is written by those of its [`ticks`](Self::ticks) that have
-    /// something.
-    pub fn tick_labels(&self) -> impl Iterator<Item = Div> + use<V> {
-        let model = Rc::clone(&self.model);
-        (0..model.ticks.len()).filter_map(move |at| {
-            let words = Arc::clone(model.ticks[at].label.as_ref()?);
-            let label = model.at_tick(Part::SliderTickLabel, at);
-            // Marks along the way, which the value says all of.
-            let words = text(words).role(Role::GenericContainer);
-            Some(label.child(words))
-        })
-    }
-}
-
 /// The number CSS has for what is at `at`, from 1.
 fn numbered(at: usize) -> u16 {
     u16::try_from(at + 1).unwrap_or(u16::MAX)
@@ -484,25 +230,12 @@ impl<V: SliderValue> Model<V> {
     /// Whether it is a group of sliders, rather than one.
     const SEVERAL: bool = V::COUNT != 1;
 
-    fn new(value: Binding<V>) -> Self {
-        // Each can be given focus when the track is pressed.
-        let named = if Self::SEVERAL { V::COUNT } else { 0 };
+    fn new(settings: SliderSettings<V>) -> Self {
         Self {
-            value,
-            min: None,
-            max: None,
-            step: Step::default(),
-            gap: 0.0,
-            orientation: Orientation::Horizontal,
-            names: Vec::new(),
-            ticks: Vec::new(),
-            label: None,
-            said: None,
-            changed: RefCell::default(),
-            committed: RefCell::default(),
+            settings,
             root: NodeRef::new(),
             track: Self::SEVERAL.then(NodeRef::new),
-            thumbs: (0..named).map(|_| NodeRef::new()).collect(),
+            thumbs: (0..V::COUNT).map(|_| NodeRef::new()).collect(),
             active: RwSignal::new(Active::default()),
             drag: Cell::new(None),
             pressed: Cell::new(None),
@@ -510,12 +243,12 @@ impl<V: SliderValue> Model<V> {
     }
 
     fn is_vertical(&self) -> bool {
-        self.orientation == Orientation::Vertical
+        self.settings.orientation == Orientation::Vertical
     }
 
     /// From its least to its most.
     fn span(&self) -> Span {
-        let stops = match &self.step {
+        let stops = match &self.settings.step {
             Step::Stops(stops) => &stops[..],
             _ => &[],
         };
@@ -526,8 +259,8 @@ impl<V: SliderValue> Model<V> {
                     None => stop.copied().unwrap_or(other),
                 }
             };
-        let min = end(&self.min, stops.first(), 0.0);
-        let max = end(&self.max, stops.last(), 100.0);
+        let min = end(&self.settings.min, stops.first(), 0.0);
+        let max = end(&self.settings.max, stops.last(), 100.0);
         // As HTML has it if they are the wrong way round.
         Span {
             min,
@@ -537,7 +270,7 @@ impl<V: SliderValue> Model<V> {
 
     /// Whether thumb `at` and the next have the same value.
     fn meets_next(&self, at: usize) -> bool {
-        let value = self.value.get();
+        let value = self.settings.value.get();
         at + 1 < V::COUNT && value.number(at) == value.number(at + 1)
     }
 
@@ -548,18 +281,20 @@ impl<V: SliderValue> Model<V> {
         let before = at.checked_sub(1).map(|b| value.number(b));
         let after = (at + 1 < V::COUNT).then(|| value.number(at + 1));
         Span {
-            min: before.map_or(min, |b| min.max(b + self.gap)),
-            max: after.map_or(max, |a| max.min(a - self.gap)),
+            min: before
+                .map_or(min, |b| min.max(b + self.settings.gap)),
+            max: after
+                .map_or(max, |a| max.min(a - self.settings.gap)),
         }
     }
 
     /// What fraction of the way thumb `at` is.
     fn fraction(&self, at: usize) -> f64 {
-        self.span().fraction(self.value.get().number(at))
+        self.span().fraction(self.settings.value.get().number(at))
     }
 
     fn name(&self, at: usize) -> Arc<str> {
-        if let Some(name) = self.names.get(at) {
+        if let Some(name) = self.settings.names.get(at) {
             return Arc::clone(name);
         }
         match (V::COUNT, at) {
@@ -581,14 +316,16 @@ impl<V: SliderValue> Model<V> {
         let node = node
             .role(Role::Slider)
             .focusable(true)
-            .aria_orientation(self.orientation)
+            .aria_orientation(self.settings.orientation)
             .aria_value_min(move || {
-                least.room(&least.value.get(), at).min
+                least.room(&least.settings.value.get(), at).min
             })
             .aria_value_max(move || {
-                most.room(&most.value.get(), at).max
+                most.room(&most.settings.value.get(), at).max
             })
-            .aria_value_now(move || now.value.get().number(at))
+            .aria_value_now(move || {
+                now.settings.value.get().number(at)
+            })
             .on_key(move |cx, event| keys.key(cx, at, event))
             .on_access(move |cx, asked| asks.asked(cx, at, asked))
             .on_focus(move |_, event| {
@@ -598,14 +335,14 @@ impl<V: SliderValue> Model<V> {
                 );
                 note(active, |a| a.focused = shown.then_some(at));
             });
-        if self.said.is_none() && self.label.is_none() {
+        if self.settings.said.is_none() {
             return node;
         }
         let model = says();
         node.aria_value_text(move || {
-            let words = model.said.as_ref().or(model.label.as_ref());
-            let value = model.value.get().number(at);
-            words.map_or_else(String::new, |words| words(value))
+            let value = model.settings.value.get().number(at);
+            let said = model.settings.said.as_ref();
+            said.map_or_else(String::new, |said| said(value))
         })
     }
 }
@@ -662,14 +399,97 @@ impl<V: SliderValue> Model<V> {
         }
     }
 
-    fn thumb(self: &Rc<Self>, at: usize) -> Div {
-        let (place, hears) = (Rc::clone(self), Rc::clone(self));
+    /// The slider itself, for the rest to go in.
+    fn root(self: &Rc<Self>) -> Div {
+        let hears = Rc::clone(self);
+        let shared: Rc<dyn Shared> = Rc::<Self>::clone(self);
+        let root = div()
+            .class(css::root)
+            .node_ref(self.root)
+            .provide_context(InSlider(shared))
+            .state("vertical", self.is_vertical())
+            .on_pointer(move |cx, event| hears.point(cx, event));
+        if Self::SEVERAL {
+            return root.role(Role::Group);
+        }
+        self.control(root, 0)
+    }
+
+    /// The parts of the track before, between and after several thumbs.
+    fn segment(self: &Rc<Self>, at: usize) -> Div {
+        let part = Part::SliderSegment(numbered(at));
+        let active = self.active;
+        let segment = self
+            .stretch(part, at)
+            .state("target", move || active.get().aimed == Some(at));
+        if !(1..V::COUNT).contains(&at) {
+            return segment;
+        }
+        let held = Some(Held::Interval(at - 1));
+        segment
+            .state("interval", true)
+            .state("dragging", move || active.get().dragged == held)
+    }
+
+    fn at_tick(self: &Rc<Self>, part: Part, at: usize) -> Div {
+        let model = Rc::clone(self);
+        self.placed(self.part(part, css::tick), move || {
+            let value = model.settings.ticks[at].value;
+            Place::mark(model.span().fraction(value), V::COUNT)
+        })
+    }
+}
+
+impl<V: SliderValue> Shared for Model<V> {
+    fn track(self: Rc<Self>) -> Div {
+        let track = self.part(Part::SliderTrack, css::track);
+        let track = if let Some(named) = self.track {
+            let room = || place::track_padding(V::COUNT);
+            let track = track
+                .node_ref(named)
+                .child((0..=V::COUNT).map(|at| self.segment(at)));
+            if self.is_vertical() {
+                track.padding_top(room()).padding_bottom(room())
+            } else {
+                track.padding_left(room()).padding_right(room())
+            }
+        } else {
+            let active = self.active;
+            track
+                .state("target", move || active.get().aimed.is_some())
+                .child(self.stretch(Part::SliderFill, 0))
+        };
+        let ticks = &self.settings.ticks;
+        let marks = (0..ticks.len())
+            .map(|at| self.at_tick(Part::SliderTick, at));
+        let labels =
+            ticks.iter().enumerate().filter_map(|(at, tick)| {
+                let words = Arc::clone(tick.label.as_ref()?);
+                let label = self.at_tick(Part::SliderTickLabel, at);
+                // Marks along the way, which the value says all of.
+                let words = text(words).role(Role::GenericContainer);
+                Some(label.child(words))
+            });
+        track.child(marks).child(labels)
+    }
+
+    fn thumb(self: Rc<Self>, made_at: &Location<'_>) -> Div {
+        let free = |thumb: &NodeRef| thumb.get_untracked().is_none();
+        let Some(at) = self.thumbs.iter().position(free) else {
+            panic!(
+                "a slider has a `SliderThumb` for each of its numbers, \
+                 and the one made at {made_at} is more than its {}",
+                V::COUNT
+            );
+        };
+        let (place, hears) = (Rc::clone(&self), Rc::clone(&self));
         let active = self.active;
         let part = Part::SliderThumb(numbered(at));
         let thumb = self
             .placed(self.part(part, css::thumb), move || {
                 place.place(at)
             })
+            .node_ref(self.thumbs[at])
             .state("active", move || active.get().holds(at))
             .state("target", move || {
                 active.get().target.is_some_and(|it| it.moves(at))
@@ -678,48 +498,17 @@ impl<V: SliderValue> Model<V> {
                 active.get().dragged.is_some_and(|it| it.moves(at))
             })
             .on_pointer(move |_, event| hears.point_at(at, event));
-        let thumb = match self.thumbs.get(at) {
-            Some(&named) => thumb.node_ref(named),
-            None => thumb,
-        };
-        if Self::SEVERAL {
-            let (start, end) = (Rc::clone(self), Rc::clone(self));
-            let before = at.checked_sub(1);
-            self.control(thumb, at)
-                .aria_label(self.name(at))
-                .state("joined-start", move || {
-                    before.is_some_and(|at| start.meets_next(at))
-                })
-                .state("joined-end", move || end.meets_next(at))
-        } else {
-            thumb
+        if !Self::SEVERAL {
+            return thumb;
         }
-    }
-
-    fn thumb_label(self: &Rc<Self>, at: usize) -> Div {
-        let model = Rc::clone(self);
-        let words = text(move || {
-            let value = model.value.get().number(at);
-            let label = model.label.as_ref();
-            label.map_or_else(String::new, |label| label(value))
-        });
-        let (active, hears) = (self.active, Rc::clone(self));
-        self.part("thumb-label", css::label)
-            .position_anchor(self.thumbs[at])
-            // It may be over the thumb, where there is no room beside it.
-            .on_pointer(move |_, event| hears.point_at(at, event))
-            .state("active", move || active.get().holds(at))
-            // Said for the thumb's value already.
-            .child(words.role(Role::GenericContainer))
-    }
-
-    fn at_tick(self: &Rc<Self>, part: Part, at: usize) -> Div {
-        let model = Rc::clone(self);
-        self.placed(self.part(part, css::tick), move || {
-            let fraction =
-                model.span().fraction(model.ticks[at].value);
-            Place::mark(fraction, V::COUNT)
-        })
+        let (start, end) = (Rc::clone(&self), Rc::clone(&self));
+        let before = at.checked_sub(1);
+        self.control(thumb, at)
+            .aria_label(self.name(at))
+            .state("joined-start", move || {
+                before.is_some_and(|at| start.meets_next(at))
+            })
+            .state("joined-end", move || end.meets_next(at))
     }
 }
 
@@ -730,50 +519,5 @@ fn note(active: RwSignal<Active>, change: impl FnOnce(&mut Active)) {
     change(&mut is);
     if is != was {
         active.set(is);
-    }
-}
-
-impl<V: SliderValue> Styled for Slider<V> {
-    type Base = Base;
-
-    fn base_mut(&mut self) -> &mut Base {
-        self.root.get_mut().get_or_insert_default().base_mut()
-    }
-}
-
-impl<V: SliderValue> IntoNode for Slider<V> {
-    fn into_element(self) -> Element {
-        self.root()
-            .child(
-                self.track()
-                    .child(self.fill())
-                    .child(self.segments()),
-            )
-            .child(self.tick_marks())
-            .child(self.tick_labels())
-            .child(self.thumbs())
-            .child(self.thumb_labels())
-            .into_element()
-    }
-}
-
-impl<V: SliderValue> fmt::Debug for Slider<V> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Model {
-            min,
-            max,
-            step,
-            gap,
-            orientation,
-            ..
-        } = &*self.model;
-        f.debug_struct("Slider")
-            .field("thumbs", &V::COUNT)
-            .field("min", min)
-            .field("max", max)
-            .field("step", step)
-            .field("step_between", gap)
-            .field("orientation", orientation)
-            .finish_non_exhaustive()
     }
 }

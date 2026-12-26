@@ -19,8 +19,7 @@
 
   .span,
   .thumb,
-  .tick,
-  .label {
+  .tick {
     position: absolute;
   }
 

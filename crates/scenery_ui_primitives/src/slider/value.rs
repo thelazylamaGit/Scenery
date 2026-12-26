@@ -11,12 +11,14 @@ mod sealed {
 /// What a [`Slider`](super::Slider) can set: a number (`f64` or `f32`), or
 /// an array of them from the least to the most, which has a thumb for each.
 pub trait SliderValue: Copy + sealed::Sealed + 'static {
-    /// How many numbers it is.
-    #[doc(hidden)]
+    /// How many numbers it is, and so how many thumbs it has.
     const COUNT: usize;
 
-    /// Number `at` of it.
-    #[doc(hidden)]
+    /// Number `at` of it, from 0.
+    ///
+    /// # Panics
+    ///
+    /// If it is an array with no such number.
     fn number(&self, at: usize) -> f64;
 
     /// This, with `to` for number `at` of it.
@@ -66,7 +68,7 @@ numbers!(f64, f32);
 /// - **a value** is what it starts as;
 /// - **a closure** that returns one goes one way. The slider shows what it
 ///   returns and nothing else, so what a person does shows once
-///   [`on_change`](super::Slider::on_change) has made it so;
+///   [`on_change`](super::SliderBuilder::on_change) has made it so;
 /// - **a [`Binding`]**, from [`bind`] or [`bind_with`], goes both ways.
 ///
 /// `M` tells the kinds apart, so callers never name it.

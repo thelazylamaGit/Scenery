@@ -19,9 +19,10 @@ impl<V: SliderValue> Model<V> {
     /// Sets number `at` to what it can be that is nearest `to`. Returns
     /// whether that is something else than it was.
     fn set(&self, cx: &mut EventCx<'_>, at: usize, to: f64) -> bool {
-        let was = self.value.get();
+        let was = self.settings.value.get();
         let room = self.room(&was, at);
-        let Some(to) = self.step.nearest(to, self.span(), room)
+        let Some(to) =
+            self.settings.step.nearest(to, self.span(), room)
         else {
             return false;
         };
@@ -43,14 +44,14 @@ impl<V: SliderValue> Model<V> {
         from: &V,
         by: f64,
     ) -> bool {
-        let was = self.value.get();
+        let was = self.settings.value.get();
         let room = Span {
             min: self.room(&was, at).min,
             max: self.room(&was, at + 1).max,
         };
         let ends = (from.number(at), from.number(at + 1));
         let Some((start, end)) =
-            self.step.shift(ends, by, self.span(), room)
+            self.settings.step.shift(ends, by, self.span(), room)
         else {
             return false;
         };
@@ -65,15 +66,15 @@ impl<V: SliderValue> Model<V> {
 
     /// Sets it to `is`, as a person did.
     fn tell(&self, cx: &mut EventCx<'_>, is: V) {
-        self.value.set(is);
-        for f in self.changed.borrow_mut().iter_mut() {
+        self.settings.value.set(is);
+        for f in self.settings.changed.borrow_mut().iter_mut() {
             f(cx, is);
         }
     }
 
     fn commit(&self, cx: &mut EventCx<'_>) {
-        let value = self.value.get();
-        for f in self.committed.borrow_mut().iter_mut() {
+        let value = self.settings.value.get();
+        for f in self.settings.committed.borrow_mut().iter_mut() {
             f(cx, value);
         }
     }
@@ -213,7 +214,7 @@ impl<V: SliderValue> Model<V> {
         let Some(along) = self.along(cx) else {
             return;
         };
-        let from = self.value.get();
+        let from = self.settings.value.get();
         let held = pressed.map_or_else(
             || Self::held_in(self.segment_at(along)),
             Held::Thumb,
@@ -284,7 +285,7 @@ impl<V: SliderValue> Model<V> {
             }
         };
         let to = span.min + drag.base * span.length() + by;
-        let from = self.value.get().number(thumb);
+        let from = self.settings.value.get().number(thumb);
         if Self::SEVERAL && !drag.moved && to != from {
             // Of thumbs that cover each other only the topmost can be
             // pressed, so it is the one that can go that way.
@@ -320,7 +321,7 @@ impl<V: SliderValue> Model<V> {
         }
         self.drag.set(None);
         note(self.active, |a| a.dragged = None);
-        let is = self.value.get();
+        let is = self.settings.value.get();
         if (0..V::COUNT)
             .any(|at| is.number(at) != drag.from.number(at))
         {
@@ -363,11 +364,11 @@ impl<V: SliderValue> Model<V> {
         let changed = match to {
             Ok(end) => self.set(cx, at, end),
             Err((up, stride)) => {
-                let value = self.value.get();
+                let value = self.settings.value.get();
                 let along = |at| {
                     let from = value.number(at);
                     let from = from.clamp(span.min, span.max);
-                    self.step.along(from, up, stride, span)
+                    self.settings.step.along(from, up, stride, span)
                 };
                 let shifts =
                     event.modifiers.contains(Modifiers::SHIFT);
@@ -401,8 +402,10 @@ impl<V: SliderValue> Model<V> {
         asked: &AccessEvent,
     ) {
         let span = self.span();
-        let from = self.value.get().number(at);
-        let along = |up| self.step.along(from, up, Stride::One, span);
+        let from = self.settings.value.get().number(at);
+        let along = |up| {
+            self.settings.step.along(from, up, Stride::One, span)
+        };
         let to = match (asked.action, &asked.data) {
             (Action::Increment, _) => along(true),
             (Action::Decrement, _) => along(false),
