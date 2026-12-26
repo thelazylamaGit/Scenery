@@ -8,7 +8,7 @@ use std::ptr;
 
 use super::part::Part;
 use super::property::Declaration;
-use super::tag::Tag;
+use super::tag::Named;
 
 /// What CSS's pseudo-classes say of a node.
 #[doc(hidden)]
@@ -153,13 +153,15 @@ pub struct Reread {
 pub struct Contents {
     /// Its classes, by [`Class::index`].
     pub classes: &'static [ClassInfo],
-    /// The elements its selectors name, each with its number among the
-    /// classes.
-    pub tags: &'static [(Tag, u16)],
+    /// What its selectors name besides classes, each with its number among
+    /// them.
+    pub named: &'static [(Named, u16)],
     /// Its rules, in order.
     pub rules: &'static [Rule],
     /// What the `:root` rules that name no class are filed under.
     pub root: &'static ClassInfo,
+    /// Every [`ClassInfo::has`] together.
+    pub has: Option<State>,
 }
 
 impl Stylesheet {
@@ -228,20 +230,28 @@ impl Stylesheet {
         self.contents().classes.len() as u16
     }
 
-    /// The elements its selectors name, each with its number.
+    /// What its selectors name besides classes, each with its number.
     #[doc(hidden)]
     #[must_use]
-    pub fn tags(&self) -> &'static [(Tag, u16)] {
-        self.contents().tags
+    pub fn named(&self) -> &'static [(Named, u16)] {
+        self.contents().named
     }
 
-    /// What its rules for `tag` are filed under, if it has any.
+    /// What its rules for `named` are filed under, if it has any.
     #[doc(hidden)]
     #[must_use]
-    pub fn tagged(&'static self, tag: Tag) -> Option<Class> {
-        let mut tags = self.tags().iter();
-        let &(_, index) = tags.find(|(named, _)| *named == tag)?;
+    pub fn filed_for(&'static self, named: Named) -> Option<Class> {
+        let mut all = self.named().iter();
+        let &(_, index) = all.find(|(other, _)| *other == named)?;
         Some(Class::new(self, index))
+    }
+
+    /// If a rule of it asks what is in a node, by `:has()`, the states it
+    /// asks that to be in.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn has(&self) -> Option<State> {
+        self.contents().has
     }
 
     /// Its rules, in order.
@@ -355,7 +365,7 @@ impl fmt::Debug for Stylesheet {
         let names = classes.iter().map(|class| class.name);
         // Those of a state or an element aren't classes.
         let names =
-            names.filter(|name| !name.starts_with([':', '<']));
+            names.filter(|name| !name.starts_with([':', '<', '[']));
         f.debug_set().entries(names).finish()
     }
 }
@@ -379,12 +389,12 @@ impl Class {
         Self { sheet, index }
     }
 
-    /// Whether it is one, and not a `:state()` or an element, which are
-    /// numbered along with them.
+    /// Whether it is one, and not a `:state()`, an element or an
+    /// attribute, which are numbered along with them.
     #[doc(hidden)]
     #[must_use]
     pub fn is_class(self) -> bool {
-        !self.name().starts_with([':', '<'])
+        !self.name().starts_with([':', '<', '['])
     }
 
     /// Its name in CSS, without the dot.
@@ -438,8 +448,9 @@ impl IntoIterator for Class {
 pub struct ClassInfo {
     /// Its name in CSS.
     pub name: &'static str,
-    /// The element it is, if it is one and no class.
-    pub tag: Option<Tag>,
+    /// What it stands for, if it is an element or an attribute, and no
+    /// class.
+    pub named: Option<Named>,
     /// The rules filed under it, in order: each rule is under the last
     /// class its selector's last part names.
     pub rules: &'static [u16],
@@ -460,6 +471,9 @@ pub struct ClassInfo {
     pub inside: &'static [u16],
     /// The states they ask for along with it.
     pub inside_states: State,
+    /// If a rule asks what is in a node with this, by `:has()`, the states
+    /// it asks that to be in.
+    pub has: Option<State>,
     /// As `rules`, those in `@starting-style`: apart, as they are looked
     /// at only when a node appears. Nothing else here is of them.
     pub starting: &'static [u16],
@@ -572,6 +586,10 @@ pub struct Compound {
     pub not_classes: &'static [u16],
     /// The states a node must not be in, any of them.
     pub not_state: State,
+    /// What must be in it, each of them: `:has()`.
+    pub has: &'static [Compound],
+    /// What must not be in it, any of them.
+    pub not_has: &'static [Compound],
 }
 
 /// How a node sits in one that a selector asks for.

@@ -15,7 +15,8 @@ use cssparser::{
 
 use crate::property::Declaration;
 use crate::sheet::{Media, PseudoElement};
-use crate::{AnchorName, Extent, Length, Tag, Value};
+use crate::tag::Named;
+use crate::{AnchorName, Extent, Length, Value};
 
 mod anchor;
 mod calc;
@@ -238,7 +239,7 @@ impl ParsedSheet {
     }
 
     /// The number of the class called `name`, new or not, or of the state
-    /// if it is `:state(..)`, or of the element if it is `<..>`.
+    /// if it is `:state(..)`, or of what else is [`Named`] so.
     fn class(&mut self, name: &str) -> u16 {
         let at = self.classes.iter().position(|c| c.name == name);
         let at = at.unwrap_or_else(|| {
@@ -258,9 +259,9 @@ fn is_state(name: &str) -> bool {
     name.starts_with(':')
 }
 
-/// How an element is numbered among classes.
-fn is_tag(name: &str) -> bool {
-    Tag::from_numbered(name).is_some()
+/// Whether `name` is how something [`Named`] is numbered among classes.
+fn is_named(name: &str) -> bool {
+    Named::from_numbered(name).is_some()
 }
 
 struct Reader {

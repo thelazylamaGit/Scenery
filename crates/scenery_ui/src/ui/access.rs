@@ -209,9 +209,9 @@ impl Ui {
         if after.related().nodes().next().is_some() {
             self.relate(id);
         }
-        if before.related().interest != after.related().interest {
-            self.interests.sources_changed();
-        }
+        let interest = after.related().interest;
+        let interest_changed = before.related().interest != interest;
+        let had_interest_for = self.has_interest_for(id);
         if before.is_checked() != after.is_checked() {
             self.set_state_of(id, Flags::CHECKED, after.is_checked());
         }
@@ -225,6 +225,12 @@ impl Ui {
         self.label_changed(id);
         self.access[slot] =
             (!after.is_empty()).then(|| Box::new(after));
+        if interest_changed {
+            self.interests.sources_changed();
+            if self.has_interest_for(id) != had_interest_for {
+                self.interest_for_changed(id);
+            }
+        }
         self.mark(id, Flags::ACCESSIBILITY);
         self.role_changed(id, role);
         true

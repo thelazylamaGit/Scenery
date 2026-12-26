@@ -186,6 +186,7 @@ impl Ui {
                 self.restyle_inside(id, asked);
             }
         }
+        self.inside_changed(self.parent(id), None);
         true
     }
 

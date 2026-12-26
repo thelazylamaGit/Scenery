@@ -98,6 +98,8 @@ pub use sheet::{
     PartState, PseudoElement, Relation, Rule, State, UNLAYERED,
     Viewing, Written,
 };
+#[doc(hidden)]
+pub use tag::Named;
 pub use tag::Tag;
 pub use tailwind::Tailwind;
 pub use transition::{

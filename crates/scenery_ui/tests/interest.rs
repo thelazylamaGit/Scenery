@@ -25,6 +25,10 @@ mod css {
         .quick { interest-delay: 100ms 50ms; }
         .lit:interest-source { margin-left: 3px; }
         .told:interest-target { padding-left: 5px; }
+        .bar:has(:interest-source) [interestfor] {
+            interest-delay-start: 0s;
+        }
+        .bar:not([interestfor]) { width: 40px; }
         "
     );
 }
@@ -669,4 +673,35 @@ fn a_tap_or_a_slide_is_no_long_press() {
     }));
     test.h.wait(t(1000));
     assert!(!test.is_open(tip));
+}
+
+/// A stylesheet can have the next show at once while another does.
+#[test]
+fn the_next_of_a_bar_doesnt_wait() {
+    let tips = [NodeRef::new(), NodeRef::new()];
+    let [first, second] = tips;
+    let mut test = Test::new(
+        div()
+            .child(div().class(css::bar).child([
+                button().interest_for(first),
+                button().interest_for(second),
+            ]))
+            .child(tips.map(|tip| {
+                popover(Popover::Hint, 100.0, 100.0).node_ref(tip)
+            })),
+    );
+    let open = |test: &Test| tips.map(|tip| test.is_open(tip));
+    test.point(5.0, 5.0);
+    test.h.wait(t(200));
+    assert_eq!(open(&test), [false, false]);
+    test.h.wait(t(60));
+    assert_eq!(open(&test), [true, false]);
+    test.point(5.0, 15.0);
+    assert_eq!(open(&test), [false, true]);
+    // Once nothing shows, it waits as at first.
+    test.leave();
+    test.h.wait(t(200));
+    assert_eq!(open(&test), [false, false]);
+    test.point(5.0, 5.0);
+    assert_eq!(open(&test), [false, false]);
 }

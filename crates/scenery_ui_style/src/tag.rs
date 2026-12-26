@@ -41,12 +41,15 @@ pub enum Tag {
     P,
     /// A field for many lines of text.
     Textarea,
+    /// What a control's `tooltip` shows in, which HTML has no element for:
+    /// `::tooltip`.
+    Tooltip,
     /// A list.
     Ul,
 }
 
 impl Tag {
-    /// All of them, by name.
+    /// Those a stylesheet can name as elements.
     #[cfg(feature = "parse")]
     pub(crate) const ALL: [Self; 16] = [
         Self::Button,
@@ -67,7 +70,7 @@ impl Tag {
         Self::Ul,
     ];
 
-    /// Its name in HTML and CSS.
+    /// Its name in CSS, which is its name in HTML if that has it.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -86,6 +89,7 @@ impl Tag {
             Self::Li => "li",
             Self::P => "p",
             Self::Textarea => "textarea",
+            Self::Tooltip => "::tooltip",
             Self::Ul => "ul",
         }
     }
@@ -97,18 +101,40 @@ impl Tag {
             .into_iter()
             .find(|tag| name.eq_ignore_ascii_case(tag.name()))
     }
+}
 
+/// What a selector can find a node by besides its classes. A sheet numbers
+/// these along with them.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Named {
+    /// The element it is.
+    Tag(Tag),
+    /// `[interestfor]`: that interest in it shows something.
+    InterestFor,
+}
+
+#[cfg(feature = "parse")]
+impl Named {
     /// How a sheet numbers it among its classes: under a name none can
     /// have.
-    #[cfg(feature = "parse")]
     pub(crate) fn numbered(self) -> String {
-        format!("<{self}>")
+        match self {
+            Self::Tag(tag) => format!("<{tag}>"),
+            Self::InterestFor => "[interestfor]".into(),
+        }
     }
 
     /// The one [numbered](Self::numbered) as `name`.
-    #[cfg(feature = "parse")]
     pub(crate) fn from_numbered(name: &str) -> Option<Self> {
-        Self::named(name.strip_prefix('<')?.strip_suffix('>')?)
+        if name == "[interestfor]" {
+            return Some(Self::InterestFor);
+        }
+        let name = name.strip_prefix('<')?.strip_suffix('>')?;
+        if name == Tag::Tooltip.name() {
+            return Some(Self::Tag(Tag::Tooltip));
+        }
+        Tag::named(name).map(Self::Tag)
     }
 }
 

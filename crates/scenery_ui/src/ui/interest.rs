@@ -129,6 +129,13 @@ impl Ui {
         (target != id && self.contains(target)).then_some(target)
     }
 
+    /// Whether interest in `id` shows something: CSS's `[interestfor]`.
+    pub(super) fn has_interest_for(&self, id: NodeId) -> bool {
+        self.access[id.slot()]
+            .as_deref()
+            .is_some_and(|access| access.related().interest.is_some())
+    }
+
     /// Lists the sources `at` is on: itself and what it is in, up to what
     /// is open over the rest. So a menu's items don't show the tooltip of
     /// the button the menu is in.

@@ -23,7 +23,7 @@ use crate::popup::{ClosedBy, Kind, Popover, PopoverTargetAction};
 use crate::style::{
     AnimatedValue, BoxStyle, Position, Property, TransitionBehavior,
 };
-use scenery_ui_style::State;
+use scenery_ui_style::{Named, State};
 
 /// How many times in one frame opening or closing something may have a
 /// handler ask for more. Past it the rest wait for the next frame, so two
@@ -787,7 +787,8 @@ impl Ui {
         let popover = flags
             .contains(Flags::POPOVER)
             .then_some(user_agent::popover);
-        let element = node.tag.and_then(|tag| sheet.tagged(tag));
+        let element =
+            node.tag.and_then(|tag| sheet.filed_for(Named::Tag(tag)));
         for class in popover.into_iter().chain(element) {
             for &index in class.info().rules {
                 let rule = &sheet.rules()[usize::from(index)];

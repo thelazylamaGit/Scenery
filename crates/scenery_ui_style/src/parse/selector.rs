@@ -1,7 +1,7 @@
 //! Reading selectors. `:is()` and `:not()` are worked out here: a
 //! selector with them is kept as the plain ones that together match what
-//! it does, so that a running program only looks for elements, classes and
-//! states.
+//! it does, so that a running program only looks for elements, attributes,
+//! classes and states.
 
 use std::mem;
 use std::ops::AddAssign;
@@ -11,7 +11,7 @@ use cssparser::{CowRcStr, Parser, ToCss, Token};
 use super::{Failure, Reader, fail};
 use crate::part::Part;
 use crate::sheet::{PartState, PseudoElement, Relation, State};
-use crate::tag::Tag;
+use crate::tag::{Named, Tag};
 
 /// The most plain selectors one may stand for. Each is a rule of its own.
 const MOST: usize = 64;
@@ -37,6 +37,10 @@ pub(super) struct ParsedCompound {
     pub(super) not_classes: Vec<u16>,
     /// The states it must not be in, any of them.
     pub(super) not_state: State,
+    /// What must be in it, each of them.
+    pub(super) has: Vec<Self>,
+    /// What must not be in it, any of them.
+    pub(super) not_has: Vec<Self>,
 }
 
 impl ParsedCompound {
@@ -54,6 +58,25 @@ impl ParsedCompound {
         }
     }
 
+    fn has(asked: Self) -> Self {
+        Self {
+            has: vec![asked],
+            ..Self::default()
+        }
+    }
+
+    fn not_has(asked: Self) -> Self {
+        Self {
+            not_has: vec![asked],
+            ..Self::default()
+        }
+    }
+
+    /// Whether it asks what is in a node.
+    fn asks_inside(&self) -> bool {
+        !self.has.is_empty() || !self.not_has.is_empty()
+    }
+
     /// What is asked by both, unless no node can be that.
     fn and(&self, other: &Self) -> Option<Self> {
         let mut both = self.clone();
@@ -67,13 +90,24 @@ impl ParsedCompound {
                 }
             }
         }
+        for (all, more) in [
+            (&mut both.has, &other.has),
+            (&mut both.not_has, &other.not_has),
+        ] {
+            for asked in more {
+                if !all.contains(asked) {
+                    all.push(asked.clone());
+                }
+            }
+        }
         both.state |= other.state;
         both.not_state |= other.not_state;
         let can_be = !both.state.intersects(both.not_state)
             && !both
                 .classes
                 .iter()
-                .any(|class| both.not_classes.contains(class));
+                .any(|class| both.not_classes.contains(class))
+            && !both.has.iter().any(|has| both.not_has.contains(has));
         can_be.then_some(both)
     }
 
@@ -93,6 +127,8 @@ impl ParsedCompound {
             .chain(self.state.each().map(not_state))
             .chain(self.not_classes.iter().copied().map(Self::class))
             .chain(self.not_state.each().map(Self::state))
+            .chain(self.has.iter().cloned().map(Self::not_has))
+            .chain(self.not_has.iter().cloned().map(Self::has))
             .collect()
     }
 }
@@ -145,6 +181,12 @@ struct Reading {
 }
 
 impl Reading {
+    /// Whether it is `::tooltip` alone, of whatever has one.
+    fn is_any_tooltip(&self) -> bool {
+        matches!(&self.part, Some((Part::Tooltip, _)))
+            && self.any == [ParsedCompound::default()]
+    }
+
     /// Asks for one of `any` too, of what was named last.
     fn and<'i>(
         &mut self,
@@ -244,16 +286,26 @@ impl Reader {
                     "a pseudo-element must end the selector",
                 ));
             }
-            if !self.names_classes(&subject) {
+            if !subject.any.iter().all(|part| self.can_hold(part)) {
                 return Err(fail(
                     input,
-                    "`:root` can't be around another part of a \
-                     selector",
+                    "`:root` can only be around another part of a \
+                     selector with `:has()`, and nothing else",
                 ));
             }
             let next = self.compound(input)?;
             let outer = mem::replace(&mut subject, next);
             around.push((relation, outer));
+        }
+
+        if subject.is_any_tooltip()
+            && let Some((_, own)) = subject.part.take()
+        {
+            // Found by what it is, as an element, and not by what it is of.
+            subject.any = own;
+            let tooltip = Named::Tag(Tag::Tooltip).numbered();
+            let tooltip = self.sheet.class(&tooltip);
+            subject.and(&[ParsedCompound::class(tooltip)], input)?;
         }
 
         let mut specificity = subject.specificity;
@@ -312,7 +364,9 @@ impl Reader {
             let only = |own: &ParsedCompound| {
                 let mut classes =
                     own.classes.iter().chain(&own.not_classes);
-                !classes.any(|class| self.sheet.is_filed(*class))
+                !own.asks_inside()
+                    && !classes
+                        .any(|class| self.sheet.is_filed(*class))
                     && !(own.state | own.not_state).intersects(
                         State::ROOT
                             | State::FIRST_CHILD
@@ -326,8 +380,11 @@ impl Reader {
                 ));
             }
         }
-        // Rules are looked up by a node's classes and element. Only a
-        // window's root has others, and it is no component.
+        if part.is_any_tooltip() {
+            return Ok(part);
+        }
+        // Rules are looked up by a node's classes, element and attributes.
+        // Only a window's root has others, and it is no component.
         let is_root = part.part.is_none()
             && part.any.iter().all(|compound| {
                 compound.state.contains(State::ROOT)
@@ -335,17 +392,31 @@ impl Reader {
             });
         if !is_root && !self.names_classes(&part) {
             return Err(start.new_custom_error(
-                "each part of a selector must name a class or an \
-                 element, and with `:is()`, whichever of it matches",
+                "each part of a selector must name a class, an \
+                 element or `[interestfor]`, and with `:is()`, \
+                 whichever of it matches",
             ));
         }
         Ok(part)
     }
 
-    /// Whether `part` names a class or an element, whichever way it
-    /// matches.
+    /// Whether `part` names a class, an element or an attribute, whichever
+    /// way it matches.
     fn names_classes(&self, part: &Reading) -> bool {
         part.any.iter().all(|compound| self.names_class(compound))
+    }
+
+    /// Whether what is in a node that is `compound` can be told when it
+    /// becomes one: a window's root always is.
+    fn can_hold(&self, compound: &ParsedCompound) -> bool {
+        let of_root = ParsedCompound {
+            has: Vec::new(),
+            not_has: Vec::new(),
+            ..compound.clone()
+        };
+        self.names_class(compound)
+            || (compound.asks_inside()
+                && of_root == ParsedCompound::state(State::ROOT))
     }
 
     fn names_class(&self, compound: &ParsedCompound) -> bool {
@@ -365,7 +436,7 @@ impl Reader {
         };
         // Only first, as what follows would run into its name.
         if let Some(tag) = element_name(input)? {
-            let tag = self.sheet.class(&tag.numbered());
+            let tag = self.sheet.class(&Named::Tag(tag).numbered());
             part.and(&[ParsedCompound::class(tag)], input)?;
             part.specificity += Specificity::ELEMENT;
         }
@@ -381,6 +452,16 @@ impl Reader {
                     let name = next_name(input)?;
                     let class = self.sheet.class(&name);
                     part.and(&[ParsedCompound::class(class)], input)?;
+                    part.specificity += Specificity::CLASS;
+                }
+                Ok(Token::SquareBracketBlock)
+                    if part.pseudo.is_none()
+                        && part.part.is_none() =>
+                {
+                    let named =
+                        input.parse_nested_block(attribute)?;
+                    let named = self.sheet.class(&named.numbered());
+                    part.and(&[ParsedCompound::class(named)], input)?;
                     part.specificity += Specificity::CLASS;
                 }
                 Ok(Token::Colon) => {
@@ -414,7 +495,7 @@ impl Reader {
                     return Err(at.new_custom_error(format!(
                         "`{}` isn't supported here in a selector, \
                          which is made of elements, classes, states, \
-                         spaces and `>`",
+                         `[interestfor]`, spaces and `>`",
                         token.to_css_string()
                     )));
                 }
@@ -458,14 +539,14 @@ impl Reader {
                  `:focus-visible`, `:disabled`, `:first-child`, \
                  `:last-child`, `:root`, `:popover-open`, `:open`, \
                  `:modal`, `:interest-source`, `:interest-target`, \
-                 `:state()`, `:is()` and `:not()` are"
+                 `:state()`, `:is()`, `:not()` and `:has()` are"
             ))
         })?;
         part.and(&[ParsedCompound::state(state)], input)
     }
 
-    /// Reads what is in `:is()`, `:not()` or `:state()`, up to its end, and
-    /// adds it to `part`.
+    /// Reads what is in `:is()`, `:not()`, `:has()` or `:state()`, up to its
+    /// end, and adds it to `part`.
     fn function<'i>(
         &mut self,
         name: &str,
@@ -474,12 +555,17 @@ impl Reader {
     ) -> Result<(), Failure<'i>> {
         let is_not = name.eq_ignore_ascii_case("not");
         let is_state = name.eq_ignore_ascii_case("state");
-        if !is_not && !is_state && !name.eq_ignore_ascii_case("is") {
+        let is_has = name.eq_ignore_ascii_case("has");
+        if !is_not
+            && !is_has
+            && !is_state
+            && !name.eq_ignore_ascii_case("is")
+        {
             return Err(fail(
                 input,
                 format!(
-                    "`:{name}()` isn't supported; `:is()`, `:not()` \
-                     and `:state()` are"
+                    "`:{name}()` isn't supported; `:is()`, `:not()`, \
+                     `:has()` and `:state()` are"
                 ),
             ));
         }
@@ -519,10 +605,21 @@ impl Reader {
         let any: Vec<_> =
             listed.into_iter().flat_map(|a| a.any).collect();
         few(any.len(), input)?;
+        if is_has {
+            if any.iter().any(ParsedCompound::asks_inside) {
+                return Err(fail(
+                    input,
+                    "`:has()` can't be in another",
+                ));
+            }
+            let any: Vec<_> =
+                any.into_iter().map(ParsedCompound::has).collect();
+            return part.and(&any, input);
+        }
         part.and(&any, input)
     }
 
-    /// Reads one of what `:is()` or `:not()` lists.
+    /// Reads one of what `:is()`, `:not()` or `:has()` lists.
     fn argument<'i>(
         &mut self,
         input: &mut Parser<'i, '_>,
@@ -539,8 +636,8 @@ impl Reader {
         {
             return Err(fail(
                 input,
-                "`:is()` and `:not()` take only classes and states of \
-                 one node",
+                "`:is()`, `:not()` and `:has()` take only classes and \
+                 states of one node",
             ));
         }
         Ok(part)
@@ -615,6 +712,23 @@ fn next_name<'i>(
     }
 }
 
+/// Reads what is in `[]`.
+fn attribute<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<Named, Failure<'i>> {
+    let at = input.current_source_location();
+    let name = input.expect_ident_cloned()?;
+    if name.eq_ignore_ascii_case("interestfor")
+        && input.is_exhausted()
+    {
+        return Ok(Named::InterestFor);
+    }
+    Err(at.new_custom_error(
+        "only `[interestfor]` is supported of attributes, without a \
+         value",
+    ))
+}
+
 /// Reads what follows a `::`.
 fn pseudo_element<'i>(
     input: &mut Parser<'i, '_>,
@@ -631,6 +745,7 @@ fn pseudo_element<'i>(
     };
     let part = match name.to_ascii_lowercase().as_str() {
         "checkmark" => Some(Part::Checkmark),
+        "tooltip" => Some(Part::Tooltip),
         "slider-track" => Some(Part::SliderTrack),
         "slider-fill" => Some(Part::SliderFill),
         "slider-thumb" => Some(Part::SliderThumb(0)),

@@ -29,6 +29,9 @@ pub enum Part {
     SliderTickLabel,
     /// `::checkmark`: what shows in a checkbox that is ticked.
     Checkmark,
+    /// `::tooltip`: what shows while a control has interest, from its
+    /// `tooltip`. Any node may have one, and it is in the node's parent.
+    Tooltip,
     /// `::part(name)`: one of the component's own.
     Named(&'static str),
 }
@@ -70,6 +73,7 @@ impl fmt::Display for Part {
                 f.write_str("::slider-tick-label")
             }
             Self::Checkmark => f.write_str("::checkmark"),
+            Self::Tooltip => f.write_str("::tooltip"),
             Self::Named(name) => write!(f, "::part({name})"),
         }
     }

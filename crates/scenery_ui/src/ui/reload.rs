@@ -314,11 +314,11 @@ mod tests {
     fn compiled(path: &Path, css: &str) -> &'static Stylesheet {
         const NOTHING: Contents = Contents {
             classes: &[],
-            tags: &[],
+            named: &[],
             rules: &[],
             root: &ClassInfo {
                 name: "",
-                tag: None,
+                named: None,
                 rules: &[],
                 states: State::NONE,
                 parts: &[],
@@ -328,8 +328,10 @@ mod tests {
                 media: false,
                 inside: &[],
                 inside_states: State::NONE,
+                has: None,
                 starting: &[],
             },
+            has: None,
         };
         const NOWHERE: Origin = Origin {
             file: "",

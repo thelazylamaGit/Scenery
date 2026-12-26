@@ -43,6 +43,7 @@ mod component;
 mod focus;
 mod focusgroup;
 mod frame;
+mod has;
 mod hit;
 mod input;
 #[cfg(feature = "devtools")]
@@ -112,7 +113,9 @@ pub struct Ui {
     /// The sheets added, whose rules that name no class apply.
     sheets: Vec<&'static Stylesheet>,
     /// The sheets in use, added or not, that name elements.
-    tag_sheets: Vec<&'static Stylesheet>,
+    named_sheets: Vec<&'static Stylesheet>,
+    /// What is asked about what is in nodes.
+    has: has::Has,
     /// Whether the user asked for less motion.
     reduced_motion: bool,
     /// Whether any node has had a class with rules in an `@media`.
@@ -300,7 +303,8 @@ impl Ui {
             declared: Vec::new(),
             sheets: Vec::new(),
             reduced_motion: false,
-            tag_sheets: Vec::new(),
+            named_sheets: Vec::new(),
+            has: has::Has::default(),
             uses_media: false,
             uses_starting: false,
             uses_labels: false,
@@ -845,6 +849,7 @@ impl Ui {
         let ends = self.ends(parent);
         let id = self.build_child(parent, child, before);
         self.ends_changed(parent, ends);
+        self.inside_changed(Some(parent), None);
         // It and all in it were made dirty.
         self.mark(parent, CHILDREN_CHANGED | Flags::DIRTY_BELOW);
         id
@@ -1033,6 +1038,7 @@ impl Ui {
         self.unlink(id);
         if let (Some(parent), Some(ends)) = (parent, ends) {
             self.ends_changed(parent, ends);
+            self.inside_changed(Some(parent), None);
         }
         let mut doomed = std::mem::take(&mut self.scratch);
         doomed.extend(self.linked_below(id));
@@ -1125,8 +1131,10 @@ impl Ui {
         self.follow_popups(child);
         self.surroundings_changed(child);
         self.ends_changed(parent, ends);
+        self.inside_changed(Some(parent), None);
         if let (Some(old), Some(ends)) = (old, old_ends) {
             self.ends_changed(old, ends);
+            self.inside_changed(Some(old), None);
             self.mark(old, CHILDREN_CHANGED);
         }
         self.mark(parent, CHILDREN_CHANGED);

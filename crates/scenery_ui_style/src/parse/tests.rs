@@ -785,11 +785,17 @@ fn what_isnt_supported_says_so() {
         (".a::scrollbar-track { thickness: 1px }", "isn't supported"),
         (".a::scrollbar:focus {}", "unknown scrollbar state"),
         (".a { thickness: 10px }", "isn't supported"),
-        (".a:has(.b) {}", "`:has()` isn't supported"),
+        (".a:has(.b .c) {}", "classes and states of one node"),
+        (".a:has(> .b) {}", "classes and states of one node"),
+        (".a:has(.b:has(.c)) {}", "can't be in another"),
+        (".a:has(.b):not(:has(.b)) {}", "no node can match"),
+        (".a::part(b):has(.c) {}", "only states can follow"),
+        (":has(.a) {}", "must name a class"),
+        (":root:hover:has(.b) .a {}", "can only be around"),
         (".a:is(.b .c) {}", "classes and states of one node"),
         (".a:not(.b::backdrop) {}", "classes and states of one node"),
         (".a* {}", "`*` isn't supported here in a selector"),
-        (":hover {}", "must name a class or an element"),
+        (":hover {}", "must name a class, an element"),
         (".a::part(b):is(li) {}", "only states can follow"),
         (".a:is() {}", "a selector is missing here"),
         (".a:not(.b,) {}", "a selector is missing here"),
@@ -822,7 +828,7 @@ fn what_isnt_supported_says_so() {
         (".a:invalid {}", "`:invalid` isn't supported"),
         (".a + .b {}", "`+` isn't supported"),
         (":hover {}", "must name a class"),
-        (":root .a {}", "can't be around"),
+        (":root .a {}", "can only be around"),
         (".a { color: red !important }", "`!important`"),
         (".a { .b { color: red } }", "rules inside rules"),
         ("@import 'x';", "`@import` isn't supported"),
@@ -1001,9 +1007,10 @@ fn an_element_is_numbered_as_a_class_is() {
     let specificity: Vec<_> = specificity.collect();
     assert_eq!(specificity, [(1, 1), (0, 1), (3, 1)]);
     let written = sheet.write(None, ("", 0)).expect("it is written");
-    assert!(
-        written.contains("(Tag::H1, 0),(Tag::Li, 3),(Tag::P, 4)")
-    );
+    assert!(written.contains(
+        "(Named::Tag(Tag::H1), 0),(Named::Tag(Tag::Li), 3),\
+             (Named::Tag(Tag::P), 4)"
+    ));
     assert_eq!(written.matches("pub const").count(), 2);
 }
 
@@ -1369,6 +1376,108 @@ fn a_position_to_try_goes_by_its_layer() {
         let css = rule.sets.iter().map(Declaration::value_css);
         let css: Vec<_> = css.collect();
         assert_eq!(css, [wanted.next().expect("two")]);
+    }
+}
+
+#[test]
+fn what_is_asked_to_be_in_a_node_is_filed_with_it() {
+    let sheet = ParsedSheet::parse(
+        ".bar:has(:interest-source, .on:hover) .item {}
+         .bar:not(:has(.on)) {}
+         :root:has(:active) .item {} .item {}",
+    )
+    .expect("it is right");
+    let [either, or, not, root, plain] = &sheet.rules[..] else {
+        panic!("{:?}", sheet.rules.len());
+    };
+    let holds = |rule: &super::ParsedRule| {
+        let part = &rule.selector.around[0].1;
+        assert!(part.not_has.is_empty());
+        let [asked] = &part.has[..] else {
+            panic!("{part:?}");
+        };
+        (asked.classes.clone(), asked.state)
+    };
+    assert_eq!(holds(either), (vec![], State::INTEREST_SOURCE));
+    assert_eq!(holds(or), (vec![1], State::HOVER));
+    assert_eq!(holds(root), (vec![], State::ACTIVE));
+    assert_eq!(not.selector.subject.not_has[0].classes, [1]);
+    // As the most specific in it, and the rest of the selector.
+    assert_eq!(either.selector.specificity.classes, 4);
+    assert_eq!(plain.selector.specificity.classes, 1);
+
+    let names = sheet.classes.iter().map(|c| c.name.as_str());
+    let (filed, of_root) = sheet.filed();
+    let filed: HashMap<_, _> = names.zip(&filed).collect();
+    assert_eq!(
+        filed["bar"].has,
+        Some(State::INTEREST_SOURCE | State::HOVER)
+    );
+    assert_eq!((filed["on"].has, filed["item"].has), (None, None));
+    assert_eq!(of_root.has, Some(State::ACTIVE));
+    let item = sheet.classes.iter().position(|c| c.name == "item");
+    assert_eq!(filed["bar"].inside, of_root.inside);
+    assert_eq!(of_root.inside, [item.expect("there") as u16]);
+}
+
+#[test]
+fn a_tooltip_alone_is_found_as_an_element_is() {
+    let sheet = ParsedSheet::parse(
+        "::tooltip {} .bar ::tooltip:popover-open {}
+         .cut::tooltip:state(switching) {}
+         [interestfor] {} .bar:not([INTERESTFOR]) {}
+         [interestfor]::tooltip {}",
+    )
+    .expect("it is right");
+    let names: Vec<_> =
+        sheet.classes.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "<::tooltip>",
+            "bar",
+            "cut",
+            ":state(switching)",
+            "[interestfor]"
+        ]
+    );
+    let (filed, root) = sheet.filed();
+    assert!(root.rules.is_empty() && root.parts.is_empty());
+    assert_eq!(filed[0].rules, [0, 1]);
+    assert_eq!(filed[0].states, State::POPOVER_OPEN);
+    assert_eq!(filed[1].inside, [0]);
+    assert_eq!(filed[1].rules, [4]);
+    assert_eq!(filed[2].parts, [2]);
+    assert_eq!(
+        (&*filed[4].rules, &*filed[4].parts),
+        (&[3][..], &[5][..])
+    );
+    let specificity = sheet.rules.iter().map(|rule| {
+        let all = rule.selector.specificity;
+        (all.classes, all.elements)
+    });
+    let specificity: Vec<_> = specificity.collect();
+    assert_eq!(
+        specificity,
+        [(0, 1), (2, 1), (2, 1), (1, 0), (2, 0), (1, 1)]
+    );
+    let written = sheet.write(None, ("", 0)).expect("it is written");
+    assert!(written.contains(
+        "(Named::Tag(Tag::Tooltip), 0),(Named::InterestFor, 4)"
+    ));
+    // Nothing but classes are constants.
+    assert_eq!(written.matches("pub const").count(), 2);
+
+    for wrong in [
+        "tooltip {}",
+        "::tooltip.big {}",
+        "::tooltip .key {}",
+        "::tooltip:first-child {}",
+        ":hover::tooltip {}",
+        "[title] {}",
+        "[interestfor=tip] {}",
+    ] {
+        assert!(ParsedSheet::parse(wrong).is_err(), "{wrong}");
     }
 }
 

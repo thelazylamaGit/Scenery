@@ -28,6 +28,7 @@ use crate::event::{
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
 use crate::style::{Cursor, CursorIcon, Display, Visibility};
+use scenery_ui_style::State;
 
 /// Which pointer: the adapters can give a touch the mouse's ID, so the
 /// type is part of it.
@@ -237,6 +238,7 @@ impl Ui {
         if before.contains(Flags::DISABLED) == disabled {
             return true;
         }
+        self.inside_changed(self.parent(id), Some(State::DISABLED));
         // All in it inherits being disabled.
         self.mark(id, Flags::STYLE | Flags::ACCESSIBILITY);
         if disabled {

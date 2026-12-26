@@ -8,7 +8,7 @@
 use std::mem;
 
 use scenery_ui_style::{
-    ClassInfo, Compound, Media, Part, PartState, Properties,
+    ClassInfo, Compound, Media, Named, Part, PartState, Properties,
     PseudoElement, Relation, Rule, State, UNLAYERED, Viewing,
 };
 
@@ -70,7 +70,7 @@ fn place(rule: &Rule, order: usize, index: u16) -> u64 {
 }
 
 /// Whether rule `index` of `sheet` asks for a class, and not only for
-/// elements and states.
+/// elements, attributes and states.
 fn names_class(sheet: &'static Stylesheet, index: u16) -> bool {
     let rule = &sheet.rules()[usize::from(index)];
     let around = rule.around.iter().map(|(_, part)| part);
@@ -158,54 +158,62 @@ impl Ui {
         }
         self.sheets.push(sheet);
         self.uses_starting |= !sheet.root().starting.is_empty();
-        self.tag_sheets.retain(|used| *used != sheet);
-        self.use_tags(sheet);
+        self.named_sheets.retain(|used| *used != sheet);
+        self.use_sheet(sheet);
         #[cfg(feature = "hot-reload")]
         if let Some(reloader) = &mut self.reloader {
             reloader.watch(sheet);
         }
         for root in self.roots() {
             self.mark(root, Flags::STYLE);
-            if !sheet.tags().is_empty() {
+            if !sheet.named().is_empty() {
                 self.restyle_classed(root, |c| c.sheet() == sheet);
             }
         }
     }
 
     /// Notes `sheet`, which was added or whose class a node has, if it has
-    /// rules for elements.
-    fn use_tags(&mut self, sheet: &'static Stylesheet) {
-        if sheet.tags().is_empty() || self.tag_sheets.contains(&sheet)
+    /// rules for elements or attributes, or by what is in a node.
+    fn use_sheet(&mut self, sheet: &'static Stylesheet) {
+        self.has.use_sheet(sheet);
+        if sheet.named().is_empty()
+            || self.named_sheets.contains(&sheet)
         {
             return;
         }
-        for &(_, index) in sheet.tags() {
+        for &(_, index) in sheet.named() {
             let info = Class::new(sheet, index).info();
             self.uses_media |= info.media;
             self.uses_starting |= !info.starting.is_empty();
         }
-        self.tag_sheets.push(sheet);
+        self.named_sheets.push(sheet);
     }
 
-    /// What rules for the element `id` is are filed under, in each sheet
-    /// that names it.
-    fn tag_classes(
+    /// What rules for the element `id` is, and the attribute it has, are
+    /// filed under, in each sheet that names them.
+    fn named_classes(
         &self,
         id: NodeId,
     ) -> impl Iterator<Item = Class> + '_ {
         let tag = self.nodes.get(id.0).and_then(|node| node.tag);
-        let sheets = self.tag_sheets.iter();
-        sheets.filter_map(move |sheet| sheet.tagged(tag?))
+        let tag = tag.map(Named::Tag);
+        self.named_sheets.iter().flat_map(move |sheet| {
+            let tagged = tag.and_then(|tag| sheet.filed_for(tag));
+            let invokes = sheet
+                .filed_for(Named::InterestFor)
+                .filter(|_| self.has_interest_for(id));
+            tagged.into_iter().chain(invokes)
+        })
     }
 
     /// All that rules `id` may match are filed under: its classes, then
-    /// its element.
+    /// its element and attribute.
     pub(super) fn filed_under(
         &self,
         id: NodeId,
     ) -> impl Iterator<Item = Class> + '_ {
         let classes = self.classes_at(id.slot()).iter().copied();
-        classes.chain(self.tag_classes(id))
+        classes.chain(self.named_classes(id))
     }
 
     /// Has `sheet` say what `now` does, and marks the nodes it styles.
@@ -221,7 +229,7 @@ impl Ui {
         let mut classes =
             contents.classes.iter().chain([contents.root]);
         self.uses_starting |= classes.any(|c| !c.starting.is_empty());
-        self.use_tags(sheet);
+        self.use_sheet(sheet);
         for root in self.roots() {
             if self.sheets.contains(&sheet) {
                 self.mark(root, Flags::STYLE);
@@ -258,6 +266,7 @@ impl Ui {
         self.mark(id, Flags::STYLE);
         self.mark_parts(id);
         self.restyle_inside(id, class);
+        self.inside_changed(self.parent(id), None);
         #[cfg(debug_assertions)]
         if on {
             self.check_parts(id, class);
@@ -269,7 +278,7 @@ impl Ui {
     pub(super) fn use_class(&mut self, class: Class) {
         self.uses_media |= class.info().media;
         self.uses_starting |= !class.info().starting.is_empty();
-        self.use_tags(class.sheet());
+        self.use_sheet(class.sheet());
         #[cfg(feature = "hot-reload")]
         if let Some(reloader) = &mut self.reloader {
             reloader.watch(class.sheet());
@@ -425,7 +434,7 @@ impl Ui {
                     // Those from outside go over the part's own, as on
                     // the web.
                     self.sheets.len()
-                        + self.tag_sheets.len()
+                        + self.named_sheets.len()
                         + self.classes_at(id.slot()).len(),
                 )
             }
@@ -436,10 +445,10 @@ impl Ui {
             &[]
         };
         let id_of = part.map_or(id, |(root, _)| root);
-        let mut tags = self.tag_classes(id_of).peekable();
+        let mut named = self.named_classes(id_of).peekable();
         if classes.is_empty()
             && sheets.is_empty()
-            && tags.peek().is_none()
+            && named.peek().is_none()
         {
             return;
         }
@@ -453,14 +462,14 @@ impl Ui {
             let rules = filed(sheet.root());
             self.match_filed(sought, sheet, rules, order, matched);
         }
-        // Those that name elements, and then a node's own, in the order it
+        // Those that name elements or attributes, and then a node's own, in the order it
         // was given their classes.
-        let after = sheets.len() + self.tag_sheets.len();
+        let after = sheets.len() + self.named_sheets.len();
         let by_class = |sheet| {
             let at = classes.iter().position(|c| c.sheet() == sheet);
             at.map(|at| after + at)
         };
-        for class in tags {
+        for class in named {
             let rules = filed(class.info());
             if rules.is_empty() {
                 continue;
@@ -468,7 +477,7 @@ impl Ui {
             let sheet = class.sheet();
             // One place for all of a sheet, for its layers to be in order.
             let order = by_class(sheet).or_else(|| {
-                let mut used = self.tag_sheets.iter();
+                let mut used = self.named_sheets.iter();
                 used.position(|used| *used == sheet)
                     .map(|at| sheets.len() + at)
             });
@@ -482,7 +491,7 @@ impl Ui {
                 find(rules);
                 continue;
             }
-            // Not for every such element, as the sheet wasn't added.
+            // Not for every such node, as the sheet wasn't added.
             for index in rules {
                 if names_class(sheet, *index) {
                     find(&[*index]);
@@ -544,30 +553,38 @@ impl Ui {
     }
 
     /// Whether `id`, in `state`, is what one part of a selector asks for.
-    fn is(
+    pub(super) fn is(
         &self,
         id: NodeId,
         state: State,
         sheet: &'static Stylesheet,
-        part: &Compound,
+        part: &'static Compound,
     ) -> bool {
         let declared = self.declared[id.slot()].as_deref();
         let has = |&index: &u16| {
             declared.is_some_and(|node| node.has(sheet, index))
-                || self.is_tagged(id, Class::new(sheet, index))
+                || self.is_named(id, Class::new(sheet, index))
         };
         state.contains(part.state)
             && !state.intersects(part.not_state)
             && part.classes.iter().all(has)
             && !part.not_classes.iter().any(has)
+            // Last, as it takes the longest.
+            && part.has.iter().all(|has| self.holds(id, sheet, has))
+            && !part.not_has.iter().any(|has| self.holds(id, sheet, has))
     }
 
-    /// Whether `class` stands for the element `id` is.
-    fn is_tagged(&self, id: NodeId, class: Class) -> bool {
-        class.info().tag.is_some_and(|tag| {
-            self.nodes.get(id.0).and_then(|node| node.tag)
-                == Some(tag)
-        })
+    /// Whether `class` stands for the element `id` is, or an attribute it
+    /// has.
+    fn is_named(&self, id: NodeId, class: Class) -> bool {
+        match class.info().named {
+            Some(Named::Tag(tag)) => self
+                .nodes
+                .get(id.0)
+                .is_some_and(|node| node.tag == Some(tag)),
+            Some(Named::InterestFor) => self.has_interest_for(id),
+            None => false,
+        }
     }
 
     /// Whether the nodes `id` is in are those a selector asks for.
@@ -575,7 +592,7 @@ impl Ui {
         &self,
         id: NodeId,
         sheet: &'static Stylesheet,
-        around: &[(Relation, Compound)],
+        around: &'static [(Relation, Compound)],
     ) -> bool {
         let Some(((relation, part), rest)) = around.split_first()
         else {
@@ -632,6 +649,7 @@ impl Ui {
     }
 
     pub(super) fn state_changed(&self, id: NodeId, state: State) {
+        self.inside_changed(self.parent(id), Some(state));
         if let Some(declared) = &self.declared[id.slot()]
             && (declared.style.states().intersects(state)
                 || (declared.component.is_some()
@@ -651,6 +669,18 @@ impl Ui {
                 self.root_state_changed(id, class, state);
             }
         }
+    }
+
+    /// Marks what `id` gaining or losing `[interestfor]` may restyle.
+    pub(super) fn interest_for_changed(&self, id: NodeId) {
+        self.mark(id, Flags::STYLE);
+        self.mark_parts(id);
+        for sheet in &self.named_sheets {
+            if let Some(class) = sheet.filed_for(Named::InterestFor) {
+                self.restyle_inside(id, class);
+            }
+        }
+        self.inside_changed(self.parent(id), None);
     }
 
     /// Marks the nodes in `id` with a rule that asks for `class` around

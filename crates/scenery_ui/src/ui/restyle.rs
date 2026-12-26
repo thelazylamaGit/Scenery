@@ -38,6 +38,7 @@ impl Ui {
     ) {
         dirty.clear();
         stack.clear();
+        self.has.begin();
         stack.extend(self.roots().map(|root| (root, Uses::NONE)));
         while let Some((id, passed)) = stack.pop() {
             let slot = id.slot();
@@ -122,6 +123,7 @@ impl Ui {
                 }
             }
         }
+        self.has.end();
     }
 
     /// Resolves `id`'s style, or `only` the properties of it that
