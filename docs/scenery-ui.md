@@ -2218,6 +2218,11 @@ Window::new("Settings", (860.0, 700.0))
   element, so what an application's elements look like is up to it.
 - **`svg` is to be an element too:** planned in [svg.md](svg.md#in-the-ui).
 
+By instruction count against 4a60178, idle frames, painting and scrolling
+are unchanged. Of the rest of the `ui` harness, a pointer moving onto a row
+costs most, +2.6% (843 instructions), and one moving across the editor
++1.0%; all others are under +0.5%. `ui_lists` is at most +0.17%.
+
 #### The web's names first
 
 Agreed 2026-12-25. Where HTML or CSS has a control, a part, a state or a
