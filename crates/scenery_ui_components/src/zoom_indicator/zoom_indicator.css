@@ -6,16 +6,17 @@
     /* A popover scrolls, which would cut the shadow off. */
     overflow: visible;
     opacity: 0;
+    transition:
+      opacity 160ms,
+      display 160ms allow-discrete,
+      overlay 160ms allow-discrete;
   }
 
+  /* It appears at once, even while fading out: a change goes by the
+     transition of the style it leads to, so only closing fades. */
   .zoom_indicator:popover-open {
     opacity: 1;
-  }
-
-  @starting-style {
-    .zoom_indicator:popover-open {
-      opacity: 0;
-    }
+    transition: none;
   }
 
   /* It goes at once, or it would be seen to say 100%. */

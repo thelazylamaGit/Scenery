@@ -244,6 +244,20 @@ fn a_zoom_shows_for_a_while() {
 }
 
 #[test]
+fn a_zoom_shows_at_once_and_fades_out() {
+    let (mut h, indicator) = zoomable();
+    let opacity =
+        |h: &Harness| h.ui().style(indicator).unwrap().opacity;
+    set_zoom(&mut h, 1.1);
+    assert_eq!(opacity(&h), 1.0);
+    go_on(&mut h, 2_080);
+    let fading = opacity(&h);
+    assert!(fading > 0.0 && fading < 1.0, "{fading}");
+    set_zoom(&mut h, 1.2);
+    assert_eq!(opacity(&h), 1.0, "at once, though fading out");
+}
+
+#[test]
 fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
     let (mut h, indicator) = zoomable();
     let mut sizes = Vec::new();
@@ -270,8 +284,8 @@ fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
     assert_eq!(h.ui().zoom(h.window()), 1.0);
     assert!(!shows(&h, indicator), "at once, though pointed at");
     h.move_to((1.0, 190.0));
-    // While it fades in, shows, and fades out.
-    for shown_for in [50, 500, 2_100] {
+    // While it shows, and while it fades out.
+    for shown_for in [500, 2_100] {
         set_zoom(&mut h, 1.1);
         go_on(&mut h, shown_for);
         assert!(shows(&h, indicator), "after {shown_for} ms");
