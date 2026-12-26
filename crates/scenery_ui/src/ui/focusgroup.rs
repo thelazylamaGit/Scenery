@@ -6,7 +6,7 @@ use ui_events::keyboard::{Key, NamedKey};
 use super::Ui;
 use crate::flags::Flags;
 use crate::focusgroup::Focusgroup;
-use crate::node::{Kind, NodeId};
+use crate::node::NodeId;
 
 /// Where a key goes in a group.
 #[derive(Clone, Copy)]
@@ -123,7 +123,7 @@ impl Ui {
         #[cfg(feature = "text-input")]
         if matches!(
             self.nodes.get(focus.0).map(|node| node.kind),
-            Some(Kind::Field(_))
+            Some(crate::node::Kind::Field(_))
         ) {
             return false;
         }
