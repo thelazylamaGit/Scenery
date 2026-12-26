@@ -2417,26 +2417,65 @@ without changing what is chosen, as `base-select` does.
 
 #### Tooltip
 
-For 10b, noted 2026-12-26. Many controls share **one** tooltip node, which
-goes from one to the next, as Bits UI's singleton tooltip does; a toolbar
-of 40 buttons has one tooltip, not 40.
+Agreed 2026-12-27, for 10b. It replaces a plan of one shared node that an
+application placed itself. In `scenery_ui`, as `title` is the browser's; the
+components only give it a look.
 
-[Interest](#interest-as-built) and [anchors](#anchors-as-built) already do
-most of it, so the component is thin, with nothing like Bits UI's `tether`:
-any number of nodes can name the same target with `interest_for`, it has
-interest from one of them at a time, opens beside that one, and
-`on_interest` tells it which, for its words. An application can do the same
-without the component. What is missing, in `scenery_ui`:
+```rust
+Button::new(PLAY).tooltip("Play")
+Button::new(EXPORT).tooltip(|| div().child("Export").child(shortcut("Ctrl+E")))
 
-- **Moving.** From one source to the next it closes and opens again, so
-  its transitions start over. It should stay open, and be anchored to the
-  new source.
-- **No second wait.** While a tooltip shows, and shortly after, the next
-  one shows at once (Bits UI's `skipDelayDuration`). Where that is set is
-  a public choice, still to ask about.
-- **A screen reader** reads a tooltip's words as its source's description,
-  also while it is closed. A shared one has the words of one source only,
-  so each source has to have its own, and give them to the tooltip.
+// In here, only the first one waits.
+div().tooltip_group("transport").child(play).child(repeat)
+```
+
+```css
+::part(tooltip) {
+  margin-bottom: 8px; /* the gap; flips with it */
+  opacity: 0;
+  transition: opacity 120ms, display 120ms allow-discrete,
+    overlay 120ms allow-discrete;
+}
+::part(tooltip):popover-open { opacity: 1; }
+@starting-style { ::part(tooltip):popover-open { opacity: 0; } }
+
+.delete::part(tooltip) { background: var(--destructive); }
+```
+
+- **A control stores the text, or a closure that makes nodes,** which runs
+  as it shows. It has no node for it until then.
+- **A window has one node for them,** made for the first and used again. It
+  makes a second only while the last is still animating out, so none is cut
+  short.
+- **It is a `Popover::Hint`** in the top layer, and a part of the control
+  that shows it, so it is styled from that and inherits from it. What a
+  closure makes goes in it, with its own styles.
+- **It is anchored to its control** by the default styles: above, or below
+  where that doesn't fit. The gap is a margin.
+- **Hover, focus, long presses, delays and Escape** are
+  [interest](#interest-as-built)'s code. `interest_for` stays as the
+  standard has it, for hover cards and the like.
+- **`tooltip_group(id)`,** on a control or what it is in, the nearest
+  counting, only has the next of the same id skip `interest-delay-start`
+  while one shows. It changes no animation: every transition is written in
+  a stylesheet.
+- **A screen reader** is told the text as the control's description, or its
+  name if it has no other, as with `title`; also while it is closed. What is
+  seen is never taken from an `aria_` name.
+- **To add in the parser:** `::part(tooltip)` with no class before it, for
+  all of them.
+
+Later, and not to be made harder by this:
+
+- **Moving from one to the next** as one box, its contents crossfading, on
+  [mounting and layout animations](#motion-planned-2026-12-23) (7g, 7h).
+  Asked for in a stylesheet by something general, not a thing of tooltips,
+  and under a standard name: `view-transition-name` is the first to look at.
+- **An arrow,** by CSS's
+  [`border-shape`](https://drafts.csswg.org/css-borders-4/#border-shape),
+  which the border and shadow follow. Our blurred shadows are of rounded
+  boxes only, on every backend. Turning it over when the tooltip flips needs
+  `@container anchored(..)`.
 
 #### Number fields
 
