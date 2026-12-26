@@ -77,6 +77,27 @@ fn classed_row(index: usize) -> Div {
         .child(div().class(css::spacer))
 }
 
+/// Rules that ask what is in a node, for the same rows.
+mod has {
+    scenery_ui::css!(
+        "
+        .holder:has(:hover) { background: #202329; }
+        .searcher:has(.missing:hover) { background: #202329; }
+        .missing { opacity: 0.5; }
+        "
+    );
+}
+
+/// A row that asks whether the pointer is in it.
+fn holder_row(index: usize) -> Div {
+    classed_row(index).class(has::holder)
+}
+
+/// A row that looks through all that is in it for what isn't there.
+fn searcher_row(index: usize) -> Div {
+    classed_row(index).class(has::searcher)
+}
+
 fn row(index: usize) -> Div {
     div()
         .display(Display::Flex)
@@ -133,6 +154,7 @@ fn framed_with(row: fn(usize) -> Div) -> Editor {
 #[library_benchmark]
 #[bench::typed(row)]
 #[bench::classed(classed_row)]
+#[bench::holders(holder_row)]
 fn build(row: fn(usize) -> Div) -> Editor {
     let mut editor = mounted(row);
     editor.ui.frame(Duration::ZERO);
@@ -637,8 +659,8 @@ fn across() -> (Editor, Input) {
 
 /// Onto the next of the rows a stylesheet styles, where a rule colours
 /// the swatch in the row under the pointer.
-fn onto_row() -> (Editor, Input) {
-    hovering_in(framed_with(classed_row), |e| {
+fn onto_row(row: fn(usize) -> Div) -> (Editor, Input) {
+    hovering_in(framed_with(row), |e| {
         let rect = e.ui.rect(e.swatch).unwrap();
         rect.center() + (0.0, 1.5 * rect.height() + 4.0)
     })
@@ -649,7 +671,9 @@ fn onto_row() -> (Editor, Input) {
 #[library_benchmark]
 #[bench::within(setup = within)]
 #[bench::across(setup = across)]
-#[bench::onto_row(setup = onto_row)]
+#[bench::onto_row(onto_row(classed_row))]
+#[bench::onto_holder(onto_row(holder_row))]
+#[bench::onto_searcher(onto_row(searcher_row))]
 fn pointer_move((mut editor, input): (Editor, Input)) -> Editor {
     editor.ui.input(editor.window, &input);
     editor.ui.frame(Duration::ZERO);

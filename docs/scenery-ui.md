@@ -500,9 +500,9 @@ them, but some, such as `.row:hover .delete`, read best as one.
   does.
 - **Planned** with [components](#reusable-components): `:not()`, `:is()`,
   `:checked`, `:state()`, `::part()` and the web's names for controls' parts.
-- **Not supported:** `:has`, `:nth-child`, `+` and `~`. A node would depend
-  on its siblings' or descendants' state, which needs an invalidation
-  engine.
+- **`:has()`** asks what is in a node: [as built](#has-as-built).
+- **Not supported:** `:nth-child`, `+` and `~`, by which a node depends on
+  its siblings, and any attribute but `[interestfor]`.
 
 Often something simpler does: `color` with `currentColor` for a button's
 icon, a token set on one panel, `gap` for the space between items.
@@ -1437,7 +1437,9 @@ menu_item("Open recent")
 - **With a click on the same popover** (`popover_target_action`, HTML's
   `popovertargetaction`): `Toggle` closes it, however it opened; `Show`
   has it stay; one that a click opened isn't interest's to close.
-- **Styles:** `:interest-source` and `:interest-target`.
+- **Styles:** `:interest-source` and `:interest-target`, and `[interestfor]`
+  for whatever shows something, the web's attribute. It is the only
+  attribute a selector can name.
 - **`.on_interest(..)`** on the target hears of both, and can refuse
   either, as the web's `interest` and `loseinterest` events. The target
   needn't be a popover.
@@ -1455,6 +1457,43 @@ tooltip too, so that it can say why it is; and what is in a menu isn't on
 the button the menu is in, so it doesn't show that button's tooltip.
 `::interest-button` isn't built. Moving diagonally to a submenu, over
 other items, needs Rust in the menu component (step 10b).
+
+#### `:has()`, as built
+
+Done 2026-12-27 (`ui/has.rs`), for toolbars whose next tooltip shows at once.
+
+```css
+.toolbar:has(:interest-source) [interestfor] { interest-delay-start: 0s; }
+.field:has(:focus-visible) { border-color: var(--ring); }
+:root:has(.recording) .status { color: red; }
+```
+
+It takes what `:is()` does, classes, elements and states of one node, and
+looks for one that is anywhere in the node. `:has(> .a)`, `:has(.a .b)` and
+siblings aren't supported.
+
+- **Matching** goes down from the node, so it is asked last of a rule, and
+  what it finds is kept for the rest of the style pass: rules for a hundred
+  buttons look through their toolbar once.
+- **A change** goes up from what changed, and restyles the nodes on the way
+  with a rule that asks about it, and what such a rule styles in them. Each
+  sheet says which states it asks about, so a program whose sheets ask about
+  none, or not about this one, does one check.
+- **It is for what is small or changes seldom.** `:root:has(:hover)` would
+  look through the window each time the pointer moves on.
+
+Instructions, from `scripts/callgrind/ui` (100 rows of 5 nodes), with
+tooltips and `:has()` in the engine but no sheet using them against neither:
+
+| | before | after |
+|---|--:|--:|
+| idle frame | 1,220 | 1,230 |
+| building the rows | 18,102,152 | 18,144,021 |
+| pointer onto the next row | 33,980 | 35,316 |
+
+With a rule on every row, moving onto the next takes 48,758 if it looks
+through both rows for something that isn't there, and 55,183 if it is
+`:has(:hover)` and so changes both rows' background.
 
 ### Accessibility
 
@@ -2440,21 +2479,17 @@ without changing what is chosen, as `base-select` does.
 
 #### Tooltip
 
-Agreed 2026-12-27, for 10b. It replaces a plan of one shared node that an
-application placed itself. In `scenery_ui`, as `title` is the browser's; the
-components only give it a look.
+Done 2026-12-27 (`ui/tooltip.rs`). In `scenery_ui`, as `title` is the
+browser's; the components' theme only gives it a look.
 
 ```rust
 Button::new(PLAY).tooltip("Play")
 Button::new(EXPORT).tooltip(|| div().child("Export").child(shortcut("Ctrl+E")))
-
-// In here, only the first one waits.
-div().interest_group("transport").child(play).child(repeat)
 ```
 
 ```css
 ::tooltip {
-  margin-bottom: 8px; /* the gap; flips with it */
+  margin: 8px; /* the gap, whichever side it is on */
   opacity: 0;
   transition: opacity 120ms, display 120ms allow-discrete,
     overlay 120ms allow-discrete;
@@ -2463,41 +2498,42 @@ div().interest_group("transport").child(play).child(repeat)
 @starting-style { ::tooltip:popover-open { opacity: 0; } }
 
 .delete::tooltip { background: var(--destructive); }
+
+/* In a toolbar, only the first one waits. */
+.toolbar:has(:interest-source) [interestfor] { interest-delay-start: 0s; }
 ```
 
 - **A control stores the text, or a closure that makes nodes,** which runs
-  as it shows. It has no node for it until then.
-- **A window shares its nodes for them.** One that opens takes a node that
-  isn't in use, or a new one if all are open or animating out. So there is
-  one until two overlap or one takes over from another, which is before the
-  frame knows whether the old one animates. At most two are kept unused.
+  as it shows, and again when a signal it read changes. Its node is made
+  then, and removed once it is out of sight. Nodes aren't shared or kept for
+  the next: the arena uses their slots again as it is.
 - **It is a `Popover::Hint`** in the top layer, and a part of the control
-  that shows it, so it is styled from that and inherits from it. What a
-  closure makes goes in it, with its own styles.
+  that shows it, so it is styled from that. In the tree it is **beside** the
+  control: in it, a click on the tooltip would be one on the control, and it
+  would have the look of a button's text. So it inherits from what the
+  control is in. `:first-child` and `:last-child` don't count it.
 - **It is anchored to its control** by the default styles: above, or below
   where that doesn't fit. The gap is a margin.
 - **Hover, focus, long presses, delays and Escape** are
-  [interest](#interest-as-built)'s code. The delays are its properties, on
-  the control. `[interestfor]`, a selector to add, is for every control with
-  a tooltip or an `interest_for`, as they aren't inherited.
-- **`interest_group(id)`,** of ours, on a control or what it is in, the
-  nearest counting, is for whatever interest opens and not only tooltips.
-  While one of the same id shows, or for 300 ms after, the next skips
-  `interest-delay-start`. Without a group, interest is as the standard has
-  it.
-- **`:state(switching)`** is on the old and the new one as the next of a
-  group takes over. Both animate as ever, each in its own place, unless a
-  stylesheet says otherwise: `::tooltip:state(switching)
-  { transition: none; }`.
+  [interest](#interest-as-built)'s code, unchanged: the control has the
+  tooltip for its target as if by `interest_for`, which goes over it if it
+  has both. The delays are on the control, and `[interestfor]` finds every
+  control with either.
+- **There is no group of tooltips.** One was planned, by an id of ours, with
+  a state for when one takes over from another. Open UI does it with
+  [`:has()`](#has-as-built), which needs nothing of ours. What that can't
+  say is that the next is to appear without a transition when the first has
+  one, as both match the same rules.
 - **All else is a popover of one's own** with `interest_for`. There is no
   primitive or component of a tooltip.
-- **A screen reader** is told the text as the control's description, or its
-  name if it has no other, as with `title`; also while it is closed. What is
-  seen is never taken from an `aria_` name.
+- **A screen reader** is told a string as the control's description, or its
+  name if it has no other, as with `title`; also while it is closed. What a
+  closure makes is only told while it shows, so an icon with one is to have
+  an `aria_label`. What is seen is never taken from an `aria_` name.
 - **`::tooltip` is a name of ours,** as CSS has none. It isn't a `::part()`,
   as those are what a component names, and this is there for any control, as
-  `::backdrop` is for any popover. Alone it is for all of them, which the
-  parser has yet to take.
+  `::backdrop` is for any popover. Alone it is for all of them, and is found
+  as an element is, so its sheet must be added to the window.
 
 Later, and not to be made harder by this:
 
@@ -2599,10 +2635,8 @@ What has to be there first:
 | `color-mix()` | soft and strong forms of one colour of the theme | colours |
 | A field that is read-only until edited | the number field | `text_input` |
 
-`:has()` stays out. It can be done without Stylo, by having a changed node
-mark the ancestors that ask about it, but each change of hover would then
-look upwards too. A component that can't say a state on its root would be a
-reason to look at it again.
+`:has()` isn't needed for these, though there is [one](#has-as-built) now: a
+state on the root says more, and costs less.
 
 #### Customising
 
@@ -3011,7 +3045,8 @@ is measured (below) before the next.
     ([as built](#toggle-checkbox-switch-radio-separator-and-icon-as-built)).
     Built 2026-12-27.
   - [ ] 10b. Radio buttons and [focusgroups](#focusgroups-as-built) (built
-    2026-12-27); popover, [tooltip](#tooltip) and menu with a look, on 8 and
+    2026-12-27); [tooltip](#tooltip) (built 2026-12-27); popover and menu
+    with a look, on 8 and
     9, then [select](#select). Arrow keys, typing to a match and the pointer's way
     across to a submenu come with the menu.
   - [ ] Before 10c: **[tiled backgrounds](#tiled-backgrounds-planned)**
