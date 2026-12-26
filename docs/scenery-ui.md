@@ -2227,8 +2227,8 @@ Window::new("Settings", (860.0, 700.0))
   Only it has that method. A click gives the control focus and clicks it,
   unless it was on something else in the label that can have focus, or a
   handler prevented it. The control is called by the label's words rather
-  than its own, but not over an `aria_label`. Unlike the web, the control
-  isn't `:hover` or `:active` with its label. `ui/label.rs`.
+  than its own, but not over an `aria_label`. It is `:hover` and `:active`
+  with its label, as on the web. `ui/label.rs`.
 
   ```rust
   label().child("Name").child(text_input())
@@ -2275,7 +2275,7 @@ where the web has nothing; there Bits UI is the one to follow.
 | --- | --- | --- |
 | [Slider](#slider) | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track; `::slider-segment(n)`, `::slider-tick`, `::slider-tick-label` | `:disabled`, `:active` |
 | Switch | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track | `:checked` |
-| Checkbox, radio | `::checkmark` | `:checked` |
+| Checkbox, radio | `::checkmark` | `:checked`; a checkbox `:indeterminate` too |
 | Select | `::picker(select)`, `::picker-icon`, `selectedcontent` | `:open` |
 | Its options | `::checkmark` | `:checked` |
 | Number field | `::field-content`, `::step-control`, `::step-up`, `::step-down` | |
@@ -2409,8 +2409,8 @@ as it needs the same moving through a list.
 - **The system's own picker isn't planned.** winit has none, and it could
   not be styled.
 
-**Moving through a list** is a primitive that menus and selects share, as
-arrow keys do nothing in a menu yet: Up, Down, Home and End move, typing
+**Moving through a list** is a [focusgroup](#focusgroups-as-built) that menus
+and selects share, as arrow keys do nothing in a menu yet: Up, Down, Home and End move, typing
 goes to a match, Enter and Space choose, Escape closes. In a menu, Right
 and Left open and close a submenu. A closed select opens on an arrow key
 without changing what is chosen, as `base-select` does.
@@ -2430,16 +2430,16 @@ div().tooltip_group("transport").child(play).child(repeat)
 ```
 
 ```css
-::part(tooltip) {
+::tooltip {
   margin-bottom: 8px; /* the gap; flips with it */
   opacity: 0;
   transition: opacity 120ms, display 120ms allow-discrete,
     overlay 120ms allow-discrete;
 }
-::part(tooltip):popover-open { opacity: 1; }
-@starting-style { ::part(tooltip):popover-open { opacity: 0; } }
+::tooltip:popover-open { opacity: 1; }
+@starting-style { ::tooltip:popover-open { opacity: 0; } }
 
-.delete::part(tooltip) { background: var(--destructive); }
+.delete::tooltip { background: var(--destructive); }
 ```
 
 - **A control stores the text, or a closure that makes nodes,** which runs
@@ -2462,8 +2462,10 @@ div().tooltip_group("transport").child(play).child(repeat)
 - **A screen reader** is told the text as the control's description, or its
   name if it has no other, as with `title`; also while it is closed. What is
   seen is never taken from an `aria_` name.
-- **To add in the parser:** `::part(tooltip)` with no class before it, for
-  all of them.
+- **`::tooltip` is a name of ours,** as CSS has none. It isn't a `::part()`,
+  as those are what a component names, and this is there for any control, as
+  `::backdrop` is for any popover. Alone it is for all of them, which the
+  parser has yet to take.
 
 Later, and not to be made harder by this:
 
@@ -2719,7 +2721,7 @@ What the editor uses comes first.
 | When | Primitives | For |
 | --- | --- | --- |
 | 10a | the theme, button, toggle, checkbox, switch, icon, label, separator, slider | The transport and the volume |
-| 10b | popover, tooltip, moving through a list, menu with radio items, select | The volume, why it is disabled, the speeds; the select for every application |
+| 10b | radio buttons, popover, tooltip, menu with radio items, select | The volume, why it is disabled, the speeds; the select for every application |
 | 10c | colour area, channel slider, field and swatch | The dev tools' colours |
 | 10d | [number field, number tweak, vector field](#number-fields) | An inspector's values |
 | As an inspector needs them | tabs, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
@@ -2974,10 +2976,11 @@ is measured (below) before the next.
     gallery](#the-gallery); button and [slider](#slider), with several
     thumbs, ticks and labels; then toggle, icon, label and separator,
     with checkbox and switch
-    ([as built](#toggle-checkbox-switch-separator-and-icon-as-built)).
+    ([as built](#toggle-checkbox-switch-radio-separator-and-icon-as-built)).
     Built 2026-12-27.
-  - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9, then
-    [select](#select). Arrow keys, typing to a match and the pointer's way
+  - [ ] 10b. Radio buttons and [focusgroups](#focusgroups-as-built) (built
+    2026-12-27); popover, [tooltip](#tooltip) and menu with a look, on 8 and
+    9, then [select](#select). Arrow keys, typing to a match and the pointer's way
     across to a submenu come with the menu.
   - [ ] Before 10c: **[tiled backgrounds](#tiled-backgrounds-planned)**
     (500–900): `background-size`, `background-position` and
@@ -4770,7 +4773,7 @@ Instructions against the commit before, over the `ui` harness, which has no
 components: from -0.5% to +0.2%, and +0.9% for the pointer onto a row whose
 rule colours a swatch in it (32,047 to 32,348).
 
-#### Toggle, checkbox, switch, separator and icon as built
+#### Toggle, checkbox, switch, radio, separator and icon as built
 
 2026-12-27, for step 10a.
 
@@ -4785,6 +4788,7 @@ Switch::new(move || muted.get()).on_change(move |_, on| muted.set(on))
 | `Toggle` | button | `aria_pressed` | `:state(on)` | Space, Enter |
 | `Checkbox` | checkbox | `aria_checked` | `:checked` | Space |
 | `Switch` | switch | `aria_checked` | `:checked` | Space |
+| `Radio` | radio | `aria_checked` | `:checked` | Space, arrows |
 
 - **Each takes a value, a closure or a binding** (`bind`, `bind_with`), as
   a slider does, and tells `on_change` what a person did. With a closure it
@@ -4806,9 +4810,39 @@ aren't: one that asks its `PaintCx` for the colour is marked. Neither that
 nor labels cost other nodes anything to speak of: at most 0.7% more
 instructions over the `ui` harness.
 
-Not there yet: a checkbox that is neither on nor off (`:indeterminate`),
-which wants a value of three states, and radio buttons, which come with
-moving through a list.
+- **`Checkbox::indeterminate`** is apart from whether it is checked, as in
+  HTML, and a click clears it. It is `aria_checked`'s `Toggled::Mixed`, so
+  that one is `:indeterminate` and not `:checked`, where a browser's can be
+  both.
+- **`RadioGroup` has the value,** of any type that is `PartialEq`, and each
+  `Radio` the one it chooses, in anything that is in the group.
+- **`user-select: none`** is for a class on a label, as browsers have none:
+  a double click on it selects a word.
+
+#### Focusgroups as built
+
+2026-12-27 (`focusgroup.rs`, `ui/focusgroup.rs`): how arrow keys go through
+several controls, by Open UI's proposed
+[`focusgroup`](https://open-ui.org/components/scoped-focusgroup.explainer/).
+
+```rust
+div().focusgroup(Focusgroup::Toolbar).aria_label("Drawing").child(..)
+```
+
+- **Tab stops at a group once,** at what had focus last there, or else the
+  first. What is in a popover in it or in another group isn't of it.
+- **`Toolbar`:** Left and Right, stopping at the ends; Home and End.
+- **`Radiogroup`:** any arrow, going round. It clicks what it comes to, and
+  Tab goes to the one that is checked. The proposal leaves both to the page;
+  they are what HTML's own radio buttons do.
+- **It gives a role,** unless the node has one.
+- **A text field in a group** keeps its arrow keys.
+- **To come with what needs them:** the proposal's `menu` and `listbox`, for
+  menus and [selects](#select), and typing to a match, which it hasn't.
+
+With hovering through labels, instructions over the `ui` harness, which has
+neither: up to +0.6%, for a pointer moving from one node to another (10,289
+to 10,348).
 
 #### Button and slider as built
 
