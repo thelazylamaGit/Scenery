@@ -815,7 +815,7 @@ fn what_isnt_supported_says_so() {
         ("@layer 1 { .a {} }", "a layer's name is expected"),
         ("@layer revert-layer { .a {} }", "can't be called"),
         (".a:nth-child(2) {}", "`:nth-child()` isn't supported"),
-        (".a:checked {}", "`:checked` isn't supported"),
+        (".a:invalid {}", "`:invalid` isn't supported"),
         (".a + .b {}", "`+` isn't supported"),
         (":hover {}", "must name a class"),
         (":root .a {}", "can't be around"),

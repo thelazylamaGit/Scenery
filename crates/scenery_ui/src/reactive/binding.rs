@@ -71,6 +71,8 @@ pub(crate) enum Relation {
     Opens,
     /// The other shows while the pointer or the keyboard is on it.
     Interest,
+    /// It is the other's label.
+    Labels,
 }
 
 impl Bound {
@@ -443,6 +445,7 @@ impl Ui {
                             Relation::Interest => {
                                 related.interest = to;
                             }
+                            Relation::Labels => related.labels = to,
                         };
                     self.set_access(id, |a| a.relate(change));
                 }

@@ -104,7 +104,13 @@ impl Flags {
     /// Another shows interest in it: CSS's `:interest-target`.
     pub const INTEREST_TARGET: Self = Self(1 << 26);
 
-    const NAMES: [(Self, &'static str); 27] = [
+    /// It is ticked, or on: CSS's `:checked`.
+    pub const CHECKED: Self = Self(1 << 27);
+
+    /// It names a control, which a click on it uses: HTML's `label`.
+    pub(crate) const LABEL: Self = Self(1 << 28);
+
+    const NAMES: [(Self, &'static str); 29] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -132,6 +138,8 @@ impl Flags {
         (Self::FORCE_HIDDEN, "FORCE_HIDDEN"),
         (Self::INTEREST_SOURCE, "INTEREST_SOURCE"),
         (Self::INTEREST_TARGET, "INTEREST_TARGET"),
+        (Self::CHECKED, "CHECKED"),
+        (Self::LABEL, "LABEL"),
     ];
 
     /// The flags as bits.

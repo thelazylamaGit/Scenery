@@ -42,6 +42,8 @@ impl State {
     pub const INTEREST_SOURCE: Self = Self(1 << 10);
     /// `:interest-target`.
     pub const INTEREST_TARGET: Self = Self(1 << 11);
+    /// `:checked`.
+    pub const CHECKED: Self = Self(1 << 12);
 
     /// The state as bits.
     #[must_use]

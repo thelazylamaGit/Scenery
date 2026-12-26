@@ -723,6 +723,7 @@ fn pseudo_class(name: &str) -> Option<State> {
         "modal" => State::MODAL,
         "interest-source" => State::INTEREST_SOURCE,
         "interest-target" => State::INTEREST_TARGET,
+        "checked" => State::CHECKED,
         _ => return None,
     })
 }

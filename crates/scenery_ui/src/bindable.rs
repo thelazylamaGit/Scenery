@@ -14,6 +14,36 @@ use crate::reactive::RwSignal;
 #[derive(Debug)]
 pub struct Bindable<T>(pub(crate) Source<T>);
 
+#[cfg(feature = "reactive")]
+impl<T: Clone + Send + Sync + 'static> Bindable<T> {
+    /// How a component reads it and sets it: for one that keeps a property
+    /// of its own, rather than handing it to a node. What was a value is
+    /// kept in a signal.
+    ///
+    /// ```
+    /// use scenery_ui::{
+    ///     IntoBindable, IntoNode, NodeBuilder, ParentBuilder, div,
+    /// };
+    ///
+    /// fn lamp<M>(lit: impl IntoBindable<bool, M>) -> impl IntoNode {
+    ///     let lit = lit.into_bindable().into_binding();
+    ///     let shown = lit.clone();
+    ///     div()
+    ///         .child(move || if shown.get() { "On" } else { "Off" })
+    ///         .on_click(move |_| lit.set(!lit.get()))
+    /// }
+    /// # let _ = lamp(true);
+    /// ```
+    #[must_use]
+    pub fn into_binding(self) -> Binding<T> {
+        match self.0 {
+            Source::Fixed(value) => bind(RwSignal::new(value)),
+            Source::Follows(value) => bind_with(value, |_| {}),
+            Source::Bound(binding) => binding,
+        }
+    }
+}
+
 pub(crate) enum Source<T> {
     Fixed(T),
     #[cfg(feature = "reactive")]

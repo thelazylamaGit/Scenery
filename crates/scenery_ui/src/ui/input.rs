@@ -407,12 +407,21 @@ impl Ui {
             self.deliver(id, Phase::Bubble, delivery, &mut requests);
         }
         self.input.path = path;
-        if matches!(delivery.payload, Payload::Click)
-            && !requests.default_prevented
-        {
+        let is_click = matches!(delivery.payload, Payload::Click)
+            && !requests.default_prevented;
+        if is_click {
             requests.toggle = self.popover_toggled(delivery.target);
         }
-        self.carry_out(requests, delivery)
+        let reply = self.carry_out(requests, delivery);
+        if is_click && self.contains(delivery.target) {
+            self.click_labelled(delivery.target);
+        }
+        reply
+    }
+
+    /// Clicks `id`, as no pointer did.
+    pub(super) fn click(&mut self, id: NodeId) {
+        self.send_to(Some(id), Payload::Click);
     }
 
     /// Sends an event to its target alone.

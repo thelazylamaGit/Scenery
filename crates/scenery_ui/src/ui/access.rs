@@ -212,11 +212,29 @@ impl Ui {
         if before.related().interest != after.related().interest {
             self.interests.sources_changed();
         }
+        if before.toggled != after.toggled {
+            self.set_checked(id, after.toggled == Some(true));
+        }
+        self.label_changed(id);
         self.access[slot] =
             (!after.is_empty()).then(|| Box::new(after));
         self.mark(id, Flags::ACCESSIBILITY);
         self.role_changed(id, role);
         true
+    }
+
+    fn set_checked(&self, id: NodeId, checked: bool) {
+        let Some(node) = self.nodes.get(id.0) else {
+            return;
+        };
+        let before = if checked {
+            node.insert_flags(Flags::CHECKED)
+        } else {
+            node.remove_flags(Flags::CHECKED)
+        };
+        if before.contains(Flags::CHECKED) != checked {
+            self.states_changed(id, Flags::CHECKED);
+        }
     }
 
     /// Marks what `id`'s role no longer being `before` changes: text in
@@ -476,9 +494,34 @@ impl Ui {
             .filter(|&target| self.is_plain(target))
             .map(|target| self.words_in(target))
             .filter(|words| !words.is_empty());
-        let named = self.access_name(id, role);
-        // One with no name of its own, such as an icon, has its tooltip's.
-        if let Some(name) = named.or_else(|| tip.take()) {
+        // What went isn't told of, nor what another window has.
+        let near = |&id: &NodeId| {
+            self.contains(id) && {
+                let space = self.places[id.slot()].space;
+                self.spaces.window(space)
+                    == self.spaces.window(place.space)
+            }
+        };
+        let declared = self.declared_access(id);
+        let labelled_by = declared
+            .and_then(|access| access.related().labelled_by)
+            .filter(near)
+            .or_else(|| {
+                let named =
+                    declared.is_some_and(|a| a.label.is_some());
+                let label = (!named).then(|| self.label_of(id));
+                label.flatten().filter(near)
+            });
+        if let Some(by) = labelled_by {
+            // Instead of any words of its own.
+            node.set_labelled_by([name(by)]);
+        } else if let Some(name) =
+            // One with no name of its own, such as an icon, has its
+            // tooltip's.
+            self
+                .access_name(id, role)
+                .or_else(|| tip.take())
+        {
             tip.take_if(|tip| *tip == name);
             // Where AccessKit looks for a label's text.
             if role == Role::Label {
@@ -487,7 +530,7 @@ impl Ui {
                 node.set_label(name);
             }
         }
-        if let Some(access) = self.declared_access(id) {
+        if let Some(access) = declared {
             if let Some(toggled) = access.toggled {
                 node.set_toggled(toggled.into());
             }
@@ -509,18 +552,7 @@ impl Ui {
                     node.add_action(Action::SetValue);
                 }
             }
-            // What went isn't told of, nor what another window has.
-            let near = |&id: &NodeId| {
-                self.contains(id) && {
-                    let space = self.places[id.slot()].space;
-                    self.spaces.window(space)
-                        == self.spaces.window(place.space)
-                }
-            };
             let related = access.related();
-            if let Some(by) = related.labelled_by.filter(near) {
-                node.set_labelled_by([name(by)]);
-            }
             // What a tooltip says is told above. What has more in it is
             // somewhere to go.
             let shows = related.interest.filter(near).filter(|&to| {
@@ -688,9 +720,16 @@ impl Ui {
             };
             if flags.contains(Flags::ACCESSIBILITY) {
                 let named = self.named_around(id);
+                // What is in it may have changed, and so which it is for.
+                let labelled = node
+                    .flags()
+                    .contains(Flags::LABEL)
+                    .then(|| self.labelled(id))
+                    .flatten();
                 let marked = &mut self.access_changes.marked;
                 marked.push(id);
                 marked.extend(named);
+                marked.extend(labelled);
                 self.list_shown_by(id);
                 continue;
             }

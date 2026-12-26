@@ -30,19 +30,49 @@ paints differ, as zgui does.
 
 ## In the UI
 
-As on the web, an `svg` element. All of this is proposed.
+Two things (agreed 2026-12-27): `Icon`, our own, for one shape in one
+colour, and `svg(..)`, the web's, for all else an SVG can hold.
 
-**A whole picture is one node.** For icons, logos and illustrations:
+### `Icon`
 
 ```rust
-// Of a file, or written in place.
-Svg::parse(include_str!("play.svg"))?.class(css::icon)
-Svg::parse(r#"<svg viewBox="0 0 16 16"><path d="M4 2v12l10-6z"/></svg>"#)?
+const PLAY: Icon = Icon::new("M8 5v14l11-7z");
+const CHECK: Icon = Icon::new("M4 12l5 5L20 6").stroke(2.0);
+
+PLAY.class(css::icon)
+Button::new(PLAY).aria_label("Play")
 ```
 
+It is a component, so a type, and a constant one can be used any number of
+times. It has an outline, the square that was drawn in (24 by 24, unless
+`.view_box(..)` says otherwise) and whether it is filled or stroked, which
+a string alone wouldn't say. It is always the text's colour. `kurbo` reads
+the outline, so a program with only icons does without `usvg`.
+
+### `svg(..)`
+
+An `svg` element. All of this is proposed.
+
+**A whole picture is one node.** For logos, illustrations and icons of
+several colours:
+
+```rust
+// Of a file, or written in place: both are text.
+svg(include_str!("logo.svg")).class(css::logo)
+svg(r#"<svg viewBox="0 0 16 16"><path d="M4 2v12l10-6z"/></svg>"#)
+
+// One that may not be right, such as a file a person opened.
+let picture = SvgFile::parse(&text)?;
+svg(picture)
+```
+
+Text that isn't an SVG panics with the line `svg(..)` is on: it was
+compiled in, so it is the program's mistake. What was read is kept by its
+text, so a picture shown a hundred times is read once.
+
 ```css
-.icon { width: 16px; height: 16px; color: var(--muted-foreground); }
-.icon:hover { color: var(--foreground); }
+.logo { width: 120px; color: var(--foreground); }
+.logo:hover { color: var(--primary); }
 ```
 
 - The node has classes, states and handlers as any other; what is in the
@@ -56,16 +86,20 @@ Svg::parse(r#"<svg viewBox="0 0 16 16"><path d="M4 2v12l10-6z"/></svg>"#)?
 diagram or a chart:
 
 ```rust
-svg()
-    .view_box(0.0, 0.0, 200.0, 100.0)
+Svg::with_view_box(0.0, 0.0, 200.0, 100.0)
     .child(
         path("M10 10h80v60z")
             .class(css::country)
             .on_click(move |_| chosen.set(Some(country))),
     )
 
-// Those of a file.
-svg().child(map.paths().map(|path| path.class(css::country)))
+// Over a picture.
+svg(include_str!("map.svg"))
+    .child(path(REGION).class(css::region).on_click(select))
+
+// Those of a file, instead of the picture.
+Svg::with_view_box(..)
+    .child(map.paths().map(|path| path.class(css::country)))
 ```
 
 ```css
@@ -73,8 +107,7 @@ svg().child(map.paths().map(|path| path.class(css::country)))
 .country:hover { fill: var(--primary); }
 ```
 
-A still picture and a few `path`s can go in one `svg`. This is a later
-step, and changes nothing about a whole picture. It needs CSS's `fill`,
+This is a later step, and changes nothing about a whole picture. It needs CSS's `fill`,
 `stroke` and `stroke-width`, and a pointer to hit a shape's outline rather
 than its box. A node for each shape costs more than one for the picture,
 so use it for shapes that have a class, a state or a handler.
@@ -94,7 +127,7 @@ but blurs when scaled. Two later steps give an SVG that speed without
 changing how it is used:
 
 - Icons drawn once for each size into the atlas, and copied from there. An
-  icon of one colour is kept without it, and tinted, so that a hover draws
+  `Icon` is kept without its colour, and tinted, so that a hover draws
   nothing new.
 - A large picture that moves or fades gets a layer of its own, as
   [scenery-ui.md](scenery-ui.md#layers-planned-2026-12-23) plans, drawn

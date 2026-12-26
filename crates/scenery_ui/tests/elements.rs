@@ -5,8 +5,8 @@ use kurbo::Size;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::Stylesheet;
 use scenery_ui::{
-    Div, NodeBuilder, NodeId, ParentBuilder, Tag, dialog, div, h1,
-    h2, li, p, text, text_input, ul,
+    Div, NodeBuilder, NodeId, ParentBuilder, RwSignal, Tag, dialog,
+    div, h1, h2, li, p, text, text_input, ul,
 };
 
 /// A window with `sheets` added.
@@ -170,4 +170,32 @@ fn builders_say_which_element_they_are() {
     assert_eq!(tag(&mut h, id), Some(Tag::Input));
     let id = h.mount(text("words"));
     assert_eq!(tag(&mut h, id), None);
+}
+
+#[test]
+fn checked_is_found_while_it_is() {
+    mod sheet {
+        scenery_ui::css!(
+            ".tick { height: 10px }
+             .tick:checked { height: 20px }
+             .tick:checked .mark { height: 5px }"
+        );
+    }
+    let mut h = with(&[]);
+    let on = RwSignal::new(true);
+    let mark = div().class(sheet::mark);
+    let node = div().class(sheet::tick).child(mark);
+    let id = h.mount(node.set_checked(move || on.get()));
+    let mark = h.ui().children(id).next().unwrap();
+    h.frame();
+    assert_eq!(heights(&h, [id, mark]), [20.0, 5.0]);
+    on.set(false);
+    h.frame();
+    assert_eq!(heights(&h, [id, mark]), [10.0, 0.0]);
+    h.ui_mut().set_access(id, |access| access.toggled(true));
+    h.frame();
+    assert_eq!(heights(&h, [id, mark]), [20.0, 5.0]);
+    let always = h.mount(div().class(sheet::tick).set_checked(true));
+    h.frame();
+    assert_eq!(heights(&h, [always]), [20.0]);
 }

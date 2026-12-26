@@ -2146,6 +2146,12 @@ Agreed 2026-12-26, before building step 10a.
   stays a few kinds of node (box, text, field, custom, surface), as they
   are all layout and painting tell apart. Headings and lists are `Div`s
   with a [tag](#elements-as-built).
+- **What HTML has as an element is a function, and a component a type**
+  (agreed 2026-12-27): `div()`, `h1()`, `label()`, `svg(..)`, but
+  `Button::new(..)`, `Toggle::new(..)`, `Icon::new(..)`. Never both for one
+  thing. As in JSX, a capital says which it is, and layouts stay short to
+  read. An application's `fn section(name) -> Div` is fine; what has
+  settings of its own is a type.
 - **What every builder has is a trait,** `NodeBuilder` (classes, handlers,
   what is told to assistive technology), with `Styled` as before; holding
   children is another, `ParentBuilder`. A trait rather than a macro
@@ -2161,9 +2167,10 @@ Agreed 2026-12-26, before building step 10a.
 - **Methods of an application's own** go on every node with a trait over
   `NodeBuilder`, whose docs show one.
 - **What only assistive technology is told starts with `aria_`,** under
-  ARIA's names: `aria_label`, `aria_checked`, `aria_value_text`. What
-  doesn't is seen, or changes how something behaves. `role` keeps HTML's
-  name.
+  ARIA's names: `aria_label`, `aria_selected`, `aria_value_text`. What
+  doesn't is seen, or changes how something behaves, as `set_disabled` and
+  `set_checked`, which CSS finds as `:disabled` and `:checked`. `role`
+  keeps HTML's name.
 - **Where names and behaviour come from,** in this order: CSS and HTML,
   where they have it and it isn't more trouble than it is worth here; Bits
   UI, for what they lack; then our own. The web is followed for what it
@@ -2216,6 +2223,20 @@ Window::new("Settings", (860.0, 700.0))
   a class as well (`.card h1`) needs no adding.
 - **Components are selected by class inside the library,** never by
   element, so what an application's elements look like is up to it.
+- **`label()` names a control** and has a click on it use it: the first
+  thing in it that can have focus, or with `.label_for(node_ref)` another.
+  Only it has that method. A click gives the control focus and clicks it,
+  unless it was on something else in the label that can have focus, or a
+  handler prevented it. The control is called by the label's words rather
+  than its own, but not over an `aria_label`. Unlike the web, the control
+  isn't `:hover` or `:active` with its label. `ui/label.rs`.
+
+  ```rust
+  label().child("Name").child(text_input())
+
+  label().label_for(name).child("Name")
+  text_input().node_ref(name)
+  ```
 - **`svg` is to be an element too:** planned in [svg.md](svg.md#in-the-ui).
 
 By instruction count against 4a60178, idle frames, painting and scrolling
@@ -5136,7 +5157,7 @@ to the platform.
 - **What a node is** follows from what it does, so most need nothing
   said: text is a label, what is both focusable and clickable a button,
   and a plain div is left out while what is in it isn't. The builders add
-  `.role(..)`, `.aria_label(..)`, `.aria_checked(..)` and `.aria_selected(..)`; all but
+  `.role(..)`, `.aria_label(..)`, `.set_checked(..)` and `.aria_selected(..)`; all but
   the role also take closures. `Ui::set_access` changes a node already
   made.
 - **Names:** buttons, checkboxes, tabs, headings and the like are called

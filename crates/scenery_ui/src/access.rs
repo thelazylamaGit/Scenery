@@ -78,13 +78,21 @@ pub(crate) struct Related {
     pub(crate) action: PopoverTargetAction,
     /// What shows while the pointer or the keyboard is on it.
     pub(crate) interest: Option<NodeId>,
+    /// What it is the label of.
+    pub(crate) labels: Option<NodeId>,
 }
 
 impl Related {
     pub(crate) fn nodes(self) -> impl Iterator<Item = NodeId> {
-        [self.labelled_by, self.controls, self.popover, self.interest]
-            .into_iter()
-            .flatten()
+        [
+            self.labelled_by,
+            self.controls,
+            self.popover,
+            self.interest,
+            self.labels,
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -112,6 +120,7 @@ impl Related {
                 false => over.action,
             },
             interest: over.interest.or(self.interest),
+            labels: over.labels.or(self.labels),
         }
     }
 }
@@ -151,7 +160,7 @@ impl Access {
         self
     }
 
-    /// Whether it is ticked, or on.
+    /// Whether it is ticked, or on: also CSS's `:checked`.
     pub fn toggled(mut self, toggled: bool) -> Self {
         self.toggled = Some(toggled);
         self

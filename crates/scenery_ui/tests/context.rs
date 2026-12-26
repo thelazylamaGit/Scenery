@@ -124,7 +124,7 @@ fn what_is_merged_goes_over_what_was_there() {
     let own = div()
         .class(library::base)
         .aria_label("Part")
-        .aria_checked(move || on.get())
+        .set_checked(move || on.get())
         .aria_value_now(move || 1.0)
         .set_disabled(move || true)
         .state("lit", move || on.get())

@@ -25,7 +25,9 @@ use scenery_ui::{
     custom, dialog, div, h1, h3, hr, li, p, text, ul,
 };
 #[cfg(feature = "text-input")]
-use scenery_ui::{TextEvent, TextInput, text_input};
+use scenery_ui::{
+    NodeRef as Named, TextEvent, TextInput, label, show, text_input,
+};
 
 /// Hears which nodes were called or valued something else.
 #[derive(Default)]
@@ -163,7 +165,7 @@ fn nodes_are_what_they_do_and_say() {
             .child(
                 button()
                     .role(Role::CheckBox)
-                    .aria_checked(true)
+                    .set_checked(true)
                     .child("Loop"),
             )
             .child(
@@ -215,6 +217,57 @@ fn elements_are_what_html_has_them_be() {
     for role in ["Splitter", "List", "ListItem", "Paragraph"] {
         assert!(all.contains(role), "no {role} in {all}");
     }
+}
+
+#[test]
+#[cfg(feature = "text-input")]
+fn a_label_names_its_control() {
+    let (shown, named) = (RwSignal::new(true), Named::new());
+    let words = RwSignal::new("Colour");
+    let mut reader = Reader::new(
+        div()
+            .child(label().child("Name").child(text_input()))
+            // Rather than by what is in it.
+            .child(label().child("Loop").child(button().child("On")))
+            .child(show(
+                move || shown.get(),
+                move || {
+                    label()
+                        .label_for(named)
+                        .child(move || words.get())
+                },
+            ))
+            .child(text_input().placeholder("Any").node_ref(named)),
+    );
+    let roles = |reader: &Reader| {
+        let all = reader.read();
+        let lines = all.lines().map(|line| line.trim().to_owned());
+        lines
+            .filter(|line| !line.starts_with("GenericContainer"))
+            .skip(1)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        roles(&reader),
+        [
+            "Label \"Name\"",
+            "TextInput \"Name\"",
+            "Label \"Loop\"",
+            "Button \"Loop\"",
+            "Label \"Colour\"",
+            "TextInput \"Colour\"",
+        ]
+    );
+    words.set("Tint");
+    reader.frame();
+    assert_eq!(roles(&reader)[5], "TextInput \"Tint\"");
+    // Its placeholder is what is left to call it by.
+    shown.set(false);
+    reader.frame();
+    assert_eq!(roles(&reader)[4], "TextInput \"Any\"");
+    shown.set(true);
+    reader.frame();
+    assert_eq!(roles(&reader)[5], "TextInput \"Tint\"");
 }
 
 #[test]
@@ -417,7 +470,7 @@ fn only_what_changed_is_sent() {
     let mut reader =
         Reader::new(
             div()
-                .child(button().aria_checked(move || on.get()).child(
+                .child(button().set_checked(move || on.get()).child(
                     move || if on.get() { "On" } else { "Off" },
                 ))
                 .child((0..50).map(|n| format!("Row {n}"))),

@@ -663,6 +663,15 @@ macro_rules! properties {
                 self.when(State::DISABLED, change)
             }
 
+            /// Styles it while it is ticked or on: `:checked`. To have it
+            /// so, use the builders' `set_checked`.
+            fn checked(
+                self,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                self.when(State::CHECKED, change)
+            }
+
             /// Styles it while it is an open popover: `:popover-open`.
             fn popover_open(
                 self,

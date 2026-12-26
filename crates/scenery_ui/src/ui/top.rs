@@ -506,6 +506,16 @@ impl Ui {
         }
     }
 
+    /// The label that says it is `id`'s.
+    pub(super) fn labels_naming(&self, id: NodeId) -> Option<NodeId> {
+        self.top.related.iter().copied().find(|&label| {
+            self.contains(label)
+                && self.access[label.slot()]
+                    .as_deref()
+                    .is_some_and(|a| a.related().labels == Some(id))
+        })
+    }
+
     /// Lists in `marked` the nodes that name one that went, to be
     /// described without it.
     pub(super) fn list_unrelated(&self, marked: &mut Vec<NodeId>) {

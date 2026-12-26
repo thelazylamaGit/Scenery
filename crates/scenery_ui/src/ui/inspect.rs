@@ -579,12 +579,13 @@ impl fmt::Display for Area {
 }
 
 /// The states a reader asks about, as CSS and the builders call them.
-const STATES: [(Flags, &str); 7] = [
+const STATES: [(Flags, &str); 8] = [
     (Flags::HOVER, "hover"),
     (Flags::ACTIVE, "active"),
     (Flags::FOCUS, "focus"),
     (Flags::FOCUS_VISIBLE, "focus-visible"),
     (Flags::DISABLED, "disabled"),
+    (Flags::CHECKED, "checked"),
     (Flags::FOCUSABLE, "focusable"),
     (Flags::FOCUS_SCOPE, "focus-scope"),
 ];

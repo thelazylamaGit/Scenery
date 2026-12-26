@@ -47,6 +47,7 @@ mod input;
 #[cfg(feature = "devtools")]
 pub(crate) mod inspect;
 mod interest;
+mod label;
 mod motion;
 mod pseudo;
 #[cfg(feature = "hot-reload")]
@@ -908,6 +909,9 @@ impl Ui {
             Flags::DIRTY | Flags::DIRTY_BELOW
         };
         let mut node = Node::new(kind, flags | state);
+        if access.toggled == Some(true) {
+            node.insert_flags(Flags::CHECKED);
+        }
         let div = matches!(kind, Kind::Div).then_some(Tag::Div);
         node.tag = tag.or(div);
         let id = NodeId(self.nodes.insert(node));
@@ -1020,6 +1024,7 @@ impl Ui {
         #[cfg(feature = "reactive")]
         let mut owners = Vec::new();
         for &doomed in &doomed {
+            self.label_changed(doomed);
             #[cfg(feature = "reactive")]
             owners.extend(self.bindings.remove(doomed));
             let kind = self.node_mut(doomed).kind;

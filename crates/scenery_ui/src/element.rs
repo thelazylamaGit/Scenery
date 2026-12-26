@@ -955,19 +955,18 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
-    /// This node, told to assistive technology to be ticked or
-    /// on, or not: for a checkbox, a switch or a button that
-    /// stays pressed. It looks the same; give it a class for
-    /// that. Takes a `bool`, or a closure, called again when a
-    /// signal it read changes.
-    fn aria_checked(mut self, toggled: impl Into<Condition>) -> Self {
-        self.base_mut().set_toggled(toggled.into());
+    /// This node, ticked or on, or not: for a checkbox, a switch or a
+    /// button that stays pressed. A stylesheet finds it with `:checked`
+    /// while it is, and assistive technology is told either way. Takes a
+    /// `bool`, or a closure, called again when a signal it read changes.
+    fn set_checked(mut self, checked: impl Into<Condition>) -> Self {
+        self.base_mut().set_toggled(checked.into());
         self
     }
 
     /// This node, told to assistive technology to be the chosen
     /// one of several, or not: for a tab or an option. Takes
-    /// what [`aria_checked`](Self::aria_checked) does.
+    /// what [`set_checked`](Self::set_checked) does.
     fn aria_selected(
         mut self,
         selected: impl Into<Condition>,
@@ -1334,6 +1333,7 @@ macro_rules! made_on_base {
 made_on_base!(
     Div,
     Dialog,
+    Label,
     Text,
     Custom,
     Surface,
@@ -1610,6 +1610,53 @@ impl IntoNode for Surface {
     }
 }
 
+/// What a control is called; made with [`label`].
+#[derive(Debug)]
+#[must_use]
+pub struct Label {
+    base: Base,
+    children: Vec<Child>,
+}
+
+impl Label {
+    /// This label, for `control` rather than one in it: HTML's `for`.
+    ///
+    /// ```
+    /// use scenery_ui::{
+    ///     IntoNode, NodeBuilder, NodeRef, ParentBuilder, div, label,
+    ///     text_input,
+    /// };
+    ///
+    /// fn name_row() -> impl IntoNode {
+    ///     let name = NodeRef::new();
+    ///     div()
+    ///         .child(label().label_for(name).child("Name"))
+    ///         .child(text_input().node_ref(name))
+    /// }
+    /// ```
+    #[cfg(feature = "reactive")]
+    pub fn label_for(mut self, control: NodeRef) -> Self {
+        self.base.relate(Relation::Labels, control);
+        self
+    }
+}
+
+impl ParentBuilder for Label {
+    fn children_mut(&mut self) -> &mut Vec<Child> {
+        &mut self.children
+    }
+}
+
+impl IntoNode for Label {
+    fn into_element(self) -> Element {
+        Element {
+            kind: ElementKind::Div,
+            base: self.base,
+            children: self.children,
+        }
+    }
+}
+
 /// Text a person can type into; made with [`text_input`].
 #[cfg(feature = "text-input")]
 #[derive(Debug)]
@@ -1835,6 +1882,35 @@ pub fn h6() -> Div {
 /// them one.
 pub fn hr() -> Div {
     div().tag(Tag::Hr)
+}
+
+/// What a control is called, as HTML's `label`: one put in it, or
+/// [another](Label::label_for).
+///
+/// A click on it gives the control focus and clicks it, and assistive
+/// technology calls the control by its words. Nothing else is needed for a
+/// row that is all to be clicked:
+///
+/// ```
+/// use scenery_ui::{ParentBuilder, label, text_input};
+///
+/// let name = label().child("Name").child(text_input());
+/// # let _ = name;
+/// ```
+///
+/// It is for the first thing in it that can have focus. A click on
+/// anything else in it that can is for that alone. Put a control of
+/// several parts, such as a slider with two thumbs, beside it instead.
+pub fn label() -> Label {
+    let mut base = Base {
+        tag: Some(Tag::Label),
+        ..Base::default()
+    };
+    base.set_flag(Flags::LABEL, true);
+    Label {
+        base,
+        children: Vec::new(),
+    }
 }
 
 /// An item of a [`ul`], as HTML's `li`, without a bullet.
