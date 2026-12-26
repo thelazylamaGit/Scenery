@@ -208,9 +208,12 @@ fn named_properties(name: &str) -> Option<Properties> {
     };
     Some(match name.as_str() {
         "all" => Properties::ALL,
-        "background" => {
-            [P::BackgroundColor, P::BackgroundImage].into()
-        }
+        "background" => [
+            P::BackgroundColor,
+            P::BackgroundImage,
+            P::BackgroundClip,
+        ]
+        .into(),
         "border" => {
             Properties::from(border_width()) | border_color().into()
         }

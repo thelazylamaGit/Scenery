@@ -63,6 +63,7 @@ pub(super) fn background<'i>(
         out.extend([
             Declaration::BackgroundColor(Value::Keyword(keyword)),
             Declaration::BackgroundImage(Value::Keyword(keyword)),
+            Declaration::BackgroundClip(Value::Keyword(keyword)),
         ]);
         return Ok(());
     }
@@ -108,6 +109,7 @@ pub(super) fn background<'i>(
         } else {
             Value::Is(gradients.into())
         }),
+        Declaration::BackgroundClip(Value::Keyword(Keyword::Initial)),
     ]);
     Ok(())
 }

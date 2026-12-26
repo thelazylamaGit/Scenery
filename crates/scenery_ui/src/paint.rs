@@ -22,7 +22,7 @@ use scenery_render::{
 
 use crate::node::NodeId;
 use crate::style::{
-    BoxGradient, BoxShadow, BoxStyle, Display, Edges,
+    BackgroundClip, BoxGradient, BoxShadow, BoxStyle, Display, Edges,
 };
 use crate::ui::EMPTY;
 
@@ -296,10 +296,15 @@ pub(crate) fn record_box(
         list.box_shadow(Affine::IDENTITY, outer, shadow);
     }
     let color = visible(style.background_color);
+    let filled = match style.background_clip {
+        BackgroundClip::BorderBox => outer,
+        BackgroundClip::PaddingBox => clip_box(style, size),
+    };
     if let Some(gradients) = &style.background_image {
-        fill_with_gradients(style, outer, gradients, color, list);
+        let area = clip_box(style, size).rect();
+        fill_with_gradients(filled, area, gradients, color, list);
     } else if let Some(color) = color {
-        fill(outer, color, list);
+        fill(filled, color, list);
     }
     for shadow in shadows.iter().rev().filter(|s| s.inset) {
         list.box_shadow(
@@ -349,21 +354,20 @@ fn fill(shape: RoundedBox, color: Color, list: &mut DisplayList) {
     list.rect(Affine::IDENTITY, shape, paint);
 }
 
-/// Fills `outer`, a box of `style`, with `gradients` over `color`, the
+/// Fills `shape` with `gradients`, placed in `area`, over `color`, the
 /// first on top.
 ///
-/// As in CSS, they are placed in its padding box and drawn under its
-/// border too. There, CSS starts each again, as its backgrounds repeat;
-/// here its ends go on.
+/// As in CSS, `area` is a box's padding box, and `shape` goes under its
+/// border too unless clipped. There, CSS starts each again, as its
+/// backgrounds repeat; here its ends go on.
 #[cold]
 fn fill_with_gradients(
-    style: &BoxStyle,
-    outer: RoundedBox,
+    shape: RoundedBox,
+    area: Rect,
     gradients: &[BoxGradient],
     color: Option<Color>,
     list: &mut DisplayList,
 ) {
-    let area = clip_box(style, outer.rect().size()).rect();
     let placed = gradients.iter().map(|gradient| {
         let (gradient, transform) = gradient.place(area);
         PlacedGradient::new(gradient, transform)
@@ -389,7 +393,7 @@ fn fill_with_gradients(
         fill: Some(fill),
         stroke: None,
     };
-    list.rect(Affine::IDENTITY, outer, paint);
+    list.rect(Affine::IDENTITY, shape, paint);
 }
 
 /// Strokes `shape`'s edge, `width` wide, half on each side of it.
@@ -703,6 +707,33 @@ mod tests {
         for edge in [a.x0, a.x1, b.x1] {
             assert_eq!((edge * scale).fract(), 0.0);
         }
+    }
+
+    #[test]
+    fn a_background_clipped_to_the_padding_box_stops_at_the_border() {
+        let mut style = BoxStyle {
+            background_color: Some(Color::WHITE),
+            border_width: Edges::all(4.0),
+            border_radius: RoundedRectRadii::from_single_radius(8.0),
+            ..BoxStyle::INITIAL
+        };
+        let size = Size::new(16.0, 16.0);
+        let recorded = |style: &BoxStyle| {
+            let mut list = DisplayList::default();
+            record_box(style, size, &mut list);
+            format!("{list:?}")
+        };
+        let filled = |shape| {
+            let mut list = DisplayList::default();
+            fill(shape, Color::WHITE, &mut list);
+            format!("{list:?}")
+        };
+        let whole = RoundedBox::new(size.to_rect(), 8.0);
+        assert_eq!(recorded(&style), filled(whole));
+        style.background_clip = BackgroundClip::PaddingBox;
+        let inside = Rect::new(4.0, 4.0, 12.0, 12.0);
+        let dot = RoundedBox::new(inside, 4.0);
+        assert_eq!(recorded(&style), filled(dot));
     }
 
     #[test]

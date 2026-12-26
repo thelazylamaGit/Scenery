@@ -60,7 +60,8 @@ pub struct Sides<T: 'static>(
     pub(super) [fn(Value<T>) -> Declaration; 4],
 );
 
-/// `background-color` and `background-image`, which `background` sets.
+/// `background-color`, `background-image` and `background-clip`, which
+/// `background` sets.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct BackgroundParts;
@@ -71,8 +72,18 @@ impl BackgroundParts {
         image: Value<Gradients>,
         mut set: impl FnMut(Declaration),
     ) {
+        // As unless set, or as the keyword that the others are.
+        let clip = match (&color, &image) {
+            (Value::Keyword(color), Value::Keyword(image))
+                if color == image =>
+            {
+                *color
+            }
+            _ => Keyword::Initial,
+        };
         set(Declaration::BackgroundColor(color));
         set(Declaration::BackgroundImage(image));
+        set(Declaration::BackgroundClip(Value::Keyword(clip)));
     }
 }
 

@@ -32,8 +32,8 @@ use super::value::{
     Length, Value, Var, VarValue, ZIndex,
 };
 use super::{
-    Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
-    Justify, Overflow, PointerEvents, Position, Presence,
+    Align, BackgroundClip, BoxStyle, Cursor, Display, FlexDirection,
+    FlexWrap, Justify, Overflow, PointerEvents, Position, Presence,
     ScrollbarWidth, TextAlign, TextBoxEdge, TextBoxTrim,
     TextOverflow, TextStyle, UserSelect, Visibility, WhiteSpace,
 };
@@ -927,6 +927,10 @@ properties! {
     /// The gradients over that colour, the first on top.
     background_image BackgroundImage: Gradients
         => boxed background_image;
+    /// Whether its colour and gradients go under its border, or stop at
+    /// it.
+    background_clip BackgroundClip: BackgroundClip
+        => boxed background_clip;
     /// The colour of text in it.
     color Color: ColorValue => text color;
     /// The font families of text in it, best first.

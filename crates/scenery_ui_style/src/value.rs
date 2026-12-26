@@ -19,10 +19,10 @@ use super::shadow::{Shadow, Shadows};
 use super::transition::{Easing, Time};
 use super::uses::{Noted, Uses};
 use super::{
-    Align, Cursor, Dimension, Display, FlexDirection, FlexWrap,
-    Justify, Overflow, PointerEvents, Position, ScrollbarWidth,
-    TextAlign, TextBoxEdge, TextBoxTrim, TextOverflow, UserSelect,
-    Visibility, WhiteSpace,
+    Align, BackgroundClip, Cursor, Dimension, Display, FlexDirection,
+    FlexWrap, Justify, Overflow, PointerEvents, Position,
+    ScrollbarWidth, TextAlign, TextBoxEdge, TextBoxTrim,
+    TextOverflow, UserSelect, Visibility, WhiteSpace,
 };
 
 /// The size `rem` counts in, in logical pixels: CSS's default, so
@@ -806,6 +806,7 @@ keywords!(
     Align,
     Justify,
     Overflow,
+    BackgroundClip,
     TextOverflow,
     TextBoxTrim,
     TextBoxEdge,

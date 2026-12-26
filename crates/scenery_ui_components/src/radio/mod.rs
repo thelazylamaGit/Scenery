@@ -27,7 +27,8 @@ mod css {
 /// # let _ = group;
 /// ```
 ///
-/// Another look is a class with rules for `:checked` and `::checkmark`.
+/// Another look is a class with rules for `:checked` and `::checkmark`. For
+/// a square one, `border-radius` is enough, as the dot's corners follow it.
 #[derive(Debug)]
 #[must_use]
 pub struct Radio<T>(primitives::Radio<T>);

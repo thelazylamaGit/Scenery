@@ -333,7 +333,9 @@ radial_gradient((Color::WHITE, stop(var("mid")).at(pct(30.0)), Color::BLACK))
   [several gradients in one fill](render.md#several-gradients-in-one-fill),
   with the colour in the lowest one's stops.
 - **They are placed in the padding box and drawn under the border,** as
-  `background-origin` and `background-clip` are unless set. Under a
+  `background-origin` and `background-clip` are unless set.
+  `background-clip` can be `padding-box`, to stop at the border;
+  `content-box` and `background-origin` aren't there. Under a
   translucent border CSS shows the next tile there, where here the
   gradient's ends go on, until backgrounds tile.
 - **They switch, not blend,** in a transition, as in browsers. The colour
@@ -697,6 +699,11 @@ goes back.
   browsers do. An application adds one itself, as it goes by the theme. It
   isn't zoomed: its letters are 13 px divided by the zoom, and the rest of
   it is in `em`.
+- **What goes over a box and must stay in its middle shares its edges.**
+  Each edge rounds to a device pixel by itself, so a box centred in another
+  can be half a pixel off at some zooms, as in browsers. So a radio
+  button's mark is a box as large as its ring, and the dot what is within
+  its transparent border, by `background-clip: padding-box`.
 - **Left out** until something needs them: CSS's `zoom` on one node, which
   layout would have to know of; pinching, which magnifies without laying
   out; and remembering the zoom, which an application can with `Ui::zoom`

@@ -175,6 +175,7 @@ discrete!(
     super::FlexDirection,
     super::FlexWrap,
     super::Overflow,
+    super::BackgroundClip,
     super::TextOverflow,
     super::TextBoxTrim,
     super::TextBoxEdge,

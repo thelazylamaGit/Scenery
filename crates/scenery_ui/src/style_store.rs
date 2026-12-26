@@ -19,10 +19,11 @@ use peniko::Color;
 
 use crate::layout::{CalcOwner, Calculated, engine_style};
 use crate::style::{
-    Align, AnchorName, Anchoring, BoxGradient, BoxShadow, BoxStyle,
-    BoxTransition, BoxTranslate, Calc, Dimension, Display, Edges,
-    FlexDirection, FlexWrap, Justify, Overflow, Position,
-    PositionAnchor, ScrollbarWidth, TextBoxTrim, TextOverflow,
+    Align, AnchorName, Anchoring, BackgroundClip, BoxGradient,
+    BoxShadow, BoxStyle, BoxTransition, BoxTranslate, Calc,
+    Dimension, Display, Edges, FlexDirection, FlexWrap, Justify,
+    Overflow, Position, PositionAnchor, ScrollbarWidth, TextBoxTrim,
+    TextOverflow,
 };
 
 /// An interned style, from [`StyleStore::intern`].
@@ -455,6 +456,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         outline_offset,
         background_color,
         background_image,
+        background_clip,
         border_color,
         border_radius,
         transition,
@@ -517,6 +519,7 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
             TextBoxTrim::TrimEnd => 2,
             TextBoxTrim::TrimBoth => 3,
         },
+        (*background_clip == BackgroundClip::PaddingBox).into(),
     ]));
     paint.push(z_index.unwrap_or(0).cast_unsigned().into());
     paint.color(background_color.unwrap_or(Color::TRANSPARENT));
@@ -776,7 +779,7 @@ mod tests {
         let mut store = StyleStore::new();
         let initial = store.intern(&BoxStyle::INITIAL);
         assert_eq!(initial, store.initial());
-        let changes: [fn(&mut BoxStyle); 24] = [
+        let changes: [fn(&mut BoxStyle); 25] = [
             |s| s.flex_grow = 1.0,
             |s| s.width = Dimension::Percent(1.0),
             |s| s.margin.left = Dimension::Px(2.0),
@@ -813,6 +816,7 @@ mod tests {
                 }));
             },
             |s| s.text_overflow = TextOverflow::Ellipsis,
+            |s| s.background_clip = BackgroundClip::PaddingBox,
             |s| s.text_box_trim = TextBoxTrim::TrimBoth,
             |s| s.outline_offset = 0.5,
             |s| {

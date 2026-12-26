@@ -1,11 +1,11 @@
 //! The components example, used without a window.
 
-use kurbo::Size;
+use kurbo::{Point, Size, Vec2};
 use peniko::Color;
 use scenery_ui::harness::Harness;
-use scenery_ui::style::Part;
-use scenery_ui::{NodeId, Ui};
-use scenery_ui_components::theme;
+use scenery_ui::style::{Part, Styled, px};
+use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, Ui};
+use scenery_ui_components::{Radio, RadioGroup, theme};
 
 #[path = "../examples/components/app.rs"]
 mod app;
@@ -167,6 +167,79 @@ fn thumbs_side_by_side_meet_at_the_value_they_share() {
     let middle = gallery.harness.rect(thin).center().x;
     assert_eq!(thumb(1).x1, thumb(2).x0);
     assert!((thumb(1).x1 - middle).abs() <= 1.0);
+}
+
+/// How far the middle of what is within `inner` of `middle` is from that of
+/// the rest of `image`, in pixels, going by how dark each is.
+fn off_centre(
+    image: &pixels::Image,
+    middle: Point,
+    inner: f64,
+) -> Vec2 {
+    let mut sums = [(0.0, Vec2::ZERO); 2];
+    for y in 0..image.height {
+        for x in 0..image.width {
+            let at = Point::new(x as f64 + 0.5, y as f64 + 0.5);
+            let dark = 255.0 - f64::from(image.at(x, y)[0]);
+            let sum =
+                &mut sums[usize::from(at.distance(middle) < inner)];
+            sum.0 += dark;
+            sum.1 += at.to_vec2() * dark;
+        }
+    }
+    let [rest, within] = sums.map(|(dark, sum)| sum / dark);
+    within - rest
+}
+
+#[test]
+fn a_radio_buttons_dot_is_in_its_middle_at_every_zoom() {
+    for (radius, shape) in [(8.0, "round"), (2.0, "square")] {
+        let (off, case) = worst_dot(radius);
+        assert!(off < 0.1, "{shape}: off by {off:.2} px at {case}");
+    }
+}
+
+/// How far a radio button's dot is off its middle, with corners of
+/// `radius`, where it is the furthest, and where that is.
+fn worst_dot(radius: f64) -> (f64, String) {
+    let mut worst = (0.0, String::new());
+    for zoom in [0.5, 2.0 / 3.0, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5]
+    {
+        for display in [1.0, 1.25, 1.5] {
+            for step in 0..8 {
+                let at = 5.0 + f64::from(step) / 8.0;
+                let mut h = Harness::new();
+                h.ui_mut().add_stylesheet(&theme::STYLESHEET);
+                let group = RadioGroup::new(1)
+                    .class(theme::light)
+                    .padding(px(at))
+                    .child(Radio::new(1).border_radius(px(radius)));
+                let group = h.mount(group);
+                let window = h.window();
+                let ui = h.ui_mut();
+                let size = Size::new(40.0, 40.0);
+                ui.set_viewport(window, size, display);
+                ui.set_zoom(window, zoom);
+                h.settle();
+                let radio = h.ui().children(group).next().unwrap();
+                let scale = zoom * display;
+                let middle = h.rect(radio).center().to_vec2() * scale;
+                let off = off_centre(
+                    &pixels::draw(&h),
+                    middle.to_point(),
+                    // The dot is 4 from the middle to its side, and the
+                    // ring 7.
+                    6.0 * scale,
+                );
+                let off = off.x.abs().max(off.y.abs());
+                if off > worst.0 {
+                    let case = format!("{zoom} on {display} at {at}");
+                    worst = (off, case);
+                }
+            }
+        }
+    }
+    worst
 }
 
 /// For looking at the gallery without a window: writes it to

@@ -2,11 +2,11 @@
 //! reads stylesheets and what writes values to be read share them.
 
 use super::{
-    Align, Display, FlexDirection, FlexWrap, FontStyle,
-    FontVariantNumeric, Jump, Justify, Overflow, PointerEvents,
-    Position, PositionTryOrder, ScrollbarWidth, TextAlign,
-    TextBoxEdge, TextBoxTrim, TextOverflow, TransitionBehavior,
-    UserSelect, Visibility, WhiteSpace,
+    Align, BackgroundClip, Display, FlexDirection, FlexWrap,
+    FontStyle, FontVariantNumeric, Jump, Justify, Overflow,
+    PointerEvents, Position, PositionTryOrder, ScrollbarWidth,
+    TextAlign, TextBoxEdge, TextBoxTrim, TextOverflow,
+    TransitionBehavior, UserSelect, Visibility, WhiteSpace,
 };
 
 /// A type that is one of a few words.
@@ -98,6 +98,10 @@ words! {
         "most-inline-size" => MostWidth,
         "most-height" => MostHeight,
         "most-block-size" => MostHeight,
+    }
+    BackgroundClip {
+        "border-box" => BorderBox,
+        "padding-box" => PaddingBox,
     }
     TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
     TextBoxTrim {

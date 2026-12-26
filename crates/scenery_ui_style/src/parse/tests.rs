@@ -4,6 +4,7 @@ use super::selector::Specificity;
 use super::*;
 use std::collections::HashMap;
 
+use crate::BackgroundClip;
 use crate::Part;
 use crate::Translate;
 use crate::anchor::Tried;
@@ -148,6 +149,9 @@ fn css_and_rust_say_the_same() {
         ("background: var(--a, red)", {
             let a = Value::Var(var("a"), Some(red.into()));
             Style::new().background(a)
+        }),
+        ("background-clip: padding-box", {
+            Style::new().background_clip(BackgroundClip::PaddingBox)
         }),
         ("background-image: none", {
             Style::new().background_image(Gradients::new(&[]))

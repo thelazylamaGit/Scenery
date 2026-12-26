@@ -377,6 +377,16 @@ pub enum ScrollbarWidth {
     None,
 }
 
+/// How far a box's background goes, as CSS's `background-clip`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackgroundClip {
+    /// To the outside of its border, which is drawn over it.
+    #[default]
+    BorderBox,
+    /// To the inside of its border.
+    PaddingBox,
+}
+
 /// How a line of text too long for its box ends, as CSS's
 /// `text-overflow`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -602,6 +612,8 @@ pub struct BoxStyle {
     pub background_color: Option<Color>,
     /// The gradients over that colour, the first on top, if any.
     pub background_image: Option<Arc<[BoxGradient]>>,
+    /// How far that colour and those gradients go.
+    pub background_clip: BackgroundClip,
     /// Its border's colours; `None` for a side with no border to
     /// colour.
     pub border_color: Edges<Option<Color>>,
@@ -656,6 +668,7 @@ impl BoxStyle {
         outline_offset: 0.0,
         background_color: None,
         background_image: None,
+        background_clip: BackgroundClip::BorderBox,
         border_color: Edges::all(None),
         border_radius: RoundedRectRadii {
             top_left: 0.0,

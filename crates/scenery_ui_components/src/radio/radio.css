@@ -1,9 +1,7 @@
 @layer components {
   .radio {
-    display: flex;
+    position: relative;
     flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
     width: 16px;
     height: 16px;
     border: 1px solid var(--input);
@@ -11,11 +9,16 @@
     transition: border-color 120ms;
   }
 
+  /* As large as the ring, with the dot what is inside its border: a box of
+     the dot's own size rounds to pixels by itself, and could be off the
+     ring's middle at some zooms. Its corners follow the ring's. */
   .radio::checkmark {
-    width: 8px;
-    height: 8px;
-    border-radius: 4px;
+    position: absolute;
+    inset: -1px;
+    border: 4px solid transparent;
+    border-radius: inherit;
     background: var(--primary);
+    background-clip: padding-box;
   }
 
   .radio:hover:not(:disabled) {
