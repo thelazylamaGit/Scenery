@@ -15,11 +15,13 @@ use reactive_graph::owner::Owner;
 use scenery_ui_style::{Declaration, Follow};
 
 use super::NodeRef;
+use super::context::Contexts;
 use super::region::{Region, RegionName};
 use super::tracked::{Queue, Tracked};
 use super::{effects_waiting, report_loop, run_effects};
-use crate::access::{RangePart, Related};
+use crate::access::{Access, RangePart, Related};
 use crate::element::{Element, IntoNode};
+use crate::flags::Flags;
 use crate::node::NodeId;
 use crate::style::Class;
 use crate::ui::{TreeError, Ui};
@@ -94,6 +96,63 @@ impl Bound {
     }
 }
 
+impl Bound {
+    /// Whether a node that says `access` and the flags `said`, and is in
+    /// `states`, fixes what this sets.
+    pub(crate) fn is_fixed_by(
+        &self,
+        access: &Access,
+        said: Flags,
+        states: &[&'static str],
+    ) -> bool {
+        match self {
+            Self::State(name, _) => states.contains(name),
+            Self::Disabled(_) => said.contains(Flags::DISABLED),
+            Self::Label(_) => access.label.is_some(),
+            Self::Toggled(_) => access.toggled.is_some(),
+            Self::Selected(_) => access.selected.is_some(),
+            Self::Range(what, _) => {
+                access.range().is_some_and(|range| {
+                    match what {
+                        RangePart::Now => range.now,
+                        RangePart::Min => range.min,
+                        RangePart::Max => range.max,
+                    }
+                    .is_some()
+                })
+            }
+            Self::ValueText(_) => {
+                access.range().is_some_and(|r| r.text.is_some())
+            }
+            _ => false,
+        }
+    }
+
+    /// Leaves what `over` sets to it, whatever that is. Returns whether
+    /// there is more this sets.
+    pub(crate) fn leave_to_bound(&mut self, over: &Self) -> bool {
+        match (&mut *self, over) {
+            (Self::Style(mine), Self::Style(over)) => {
+                mine.leave_to(over)
+            }
+            (Self::Class(mine, _), Self::Class(over, _)) => {
+                mine != over
+            }
+            (Self::State(mine, _), Self::State(over, _)) => {
+                mine != over
+            }
+            (Self::Range(mine, _), Self::Range(over, _)) => {
+                mine != over
+            }
+            (Self::Related(mine, _), Self::Related(over, _)) => {
+                mine != over
+            }
+            // What is left is one thing each.
+            _ => mem::discriminant(self) != mem::discriminant(over),
+        }
+    }
+}
+
 impl fmt::Debug for Bound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -155,6 +214,8 @@ pub(crate) struct Bindings {
     /// Holds what handlers make on nodes that no
     /// [`mount_view`](Ui::mount_view) made.
     owner: Owner,
+    /// What nodes provide to those in them.
+    pub(super) contexts: Contexts,
 }
 
 impl Bindings {
@@ -185,6 +246,7 @@ impl Bindings {
     /// it name nothing. Returns the owner of what was made for it, to let
     /// go once nothing can read it.
     pub(crate) fn remove(&mut self, id: NodeId) -> Option<Owner> {
+        self.contexts.remove(id);
         let reactive = self.nodes.get_mut(id.slot())?.take()?;
         for node_ref in reactive.refs {
             node_ref.clear(id);

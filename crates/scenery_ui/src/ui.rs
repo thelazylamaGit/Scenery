@@ -838,9 +838,7 @@ impl Ui {
     ) -> NodeId {
         match child.0 {
             ChildKind::Node(element) => {
-                let id = self.build(element);
-                self.link(parent, id, before);
-                id
+                self.build(element, parent, before)
             }
             #[cfg(feature = "reactive")]
             ChildKind::Region(contents) => {
@@ -854,8 +852,16 @@ impl Ui {
         }
     }
 
-    /// Makes `element`'s nodes, linked to each other but not to the tree.
-    fn build(&mut self, element: Element) -> NodeId {
+    /// Makes `element`'s nodes, from the outside in, so that those inside
+    /// can find what they are in.
+    fn build(
+        &mut self,
+        element: Element,
+        parent: NodeId,
+        before: Option<NodeId>,
+    ) -> NodeId {
+        #[cfg(feature = "reactive")]
+        let element = self.finish(element, parent);
         let Element {
             kind,
             base:
@@ -869,6 +875,7 @@ impl Ui {
                     extra,
                     #[cfg(feature = "reactive")]
                     bindings,
+                    ..
                 },
             children,
         } = element;
@@ -894,6 +901,7 @@ impl Ui {
         let node = Node::new(kind, flags | state);
         let id = NodeId(self.nodes.insert(node));
         self.reset_columns(id, style, classes);
+        self.link(parent, id, before);
         #[cfg(feature = "text-input")]
         if let Kind::Field(key) = kind
             && let Some(field) = self.typing.fields.get_mut(key)

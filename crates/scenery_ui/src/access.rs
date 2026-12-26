@@ -88,7 +88,52 @@ impl Related {
     }
 }
 
+impl Range {
+    fn merge(self, over: Self) -> Self {
+        Self {
+            now: over.now.or(self.now),
+            min: over.min.or(self.min),
+            max: over.max.or(self.max),
+            text: over.text.or(self.text),
+            orientation: over.orientation.or(self.orientation),
+        }
+    }
+}
+
+impl Related {
+    fn merge(self, over: Self) -> Self {
+        let usual = PopoverTargetAction::default();
+        Self {
+            labelled_by: over.labelled_by.or(self.labelled_by),
+            controls: over.controls.or(self.controls),
+            popover: over.popover.or(self.popover),
+            action: match over.action == usual {
+                true => self.action,
+                false => over.action,
+            },
+            interest: over.interest.or(self.interest),
+        }
+    }
+}
+
 impl Access {
+    /// This, with all that `over` says going over it.
+    pub(crate) fn merge(self, over: Self) -> Self {
+        Self {
+            role: over.role.or(self.role),
+            label: over.label.or(self.label),
+            toggled: over.toggled.or(self.toggled),
+            selected: over.selected.or(self.selected),
+            more: match (self.more, over.more) {
+                (Some(more), Some(over)) => Some(Box::new(More {
+                    related: more.related.merge(over.related),
+                    range: more.range.merge(over.range),
+                })),
+                (more, over) => over.or(more),
+            },
+        }
+    }
+
     /// Nothing over what is known.
     pub fn new() -> Self {
         Self::default()

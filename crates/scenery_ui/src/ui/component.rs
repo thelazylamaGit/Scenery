@@ -130,6 +130,7 @@ impl Ui {
         }
         #[cfg(feature = "reactive")]
         {
+            self.provide(id, extra.contexts);
             self.name(id, extra.refs);
             if let Some((root, part)) = extra.part_of
                 && let Some(root) = root.get_untracked()

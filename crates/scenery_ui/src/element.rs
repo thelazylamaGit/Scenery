@@ -1,5 +1,7 @@
 //! Describing nodes before they are made: the builders and [`IntoNode`].
 
+#[cfg(feature = "reactive")]
+use std::any::Any;
 use std::borrow::Cow;
 use std::fmt;
 #[cfg(feature = "reactive")]
@@ -36,6 +38,7 @@ use crate::popup::{ClosedBy, Kind, Popover, Popup};
 use crate::reactive::{
     NodeRef,
     binding::{Bound, Relation},
+    context::Finish,
     region::Contents,
 };
 use crate::style::{Class, Style, Styled};
@@ -60,6 +63,8 @@ pub struct Base {
     pub(crate) handlers: Handlers,
     /// State it starts with: focusable, a focus scope, disabled.
     pub(crate) flags: Flags,
+    /// Which of those were said, on or off, to go over another's.
+    pub(crate) said: Flags,
     pub(crate) access: Access,
     /// How it opens over the others, if it does.
     pub(crate) popup: Option<Popup>,
@@ -83,6 +88,30 @@ pub(crate) struct Extra {
     pub(crate) part_names: &'static [&'static str],
     /// What `:state()` finds it in.
     pub(crate) states: Vec<&'static str>,
+    /// What those in it can ask for.
+    #[cfg(feature = "reactive")]
+    pub(crate) contexts: Vec<Box<dyn Any>>,
+    /// What it is still to be given, when it is put in a tree.
+    #[cfg(feature = "reactive")]
+    pub(crate) finishes: Vec<Finish>,
+}
+
+impl Extra {
+    /// Has what `over` says go over this.
+    fn merge(&mut self, over: Self) {
+        #[cfg(feature = "reactive")]
+        {
+            self.refs.extend(over.refs);
+            self.part_of = over.part_of.or(self.part_of);
+            self.contexts.extend(over.contexts);
+            self.finishes.extend(over.finishes);
+        }
+        if !over.part_names.is_empty() {
+            self.part_names = over.part_names;
+        }
+        self.states.retain(|state| !over.states.contains(state));
+        self.states.extend(over.states);
+    }
 }
 
 impl StyleBase for Base {
@@ -118,6 +147,42 @@ impl Base {
                 .retain_mut(|bound| bound.leave(declaration));
         }
         self.style.merge(style);
+    }
+
+    /// Has all that `over` sets go over this.
+    fn merge_base(&mut self, over: Self) {
+        self.merge(over.style);
+        #[cfg(feature = "reactive")]
+        {
+            let states =
+                over.extra.as_ref().map_or(&[][..], |e| &e.states);
+            self.bindings.retain_mut(|mine| {
+                !mine.is_fixed_by(&over.access, over.said, states)
+                    && over
+                        .bindings
+                        .iter()
+                        .all(|bound| mine.leave_to_bound(bound))
+            });
+            if over.popup.is_some() {
+                self.bindings
+                    .retain(|b| !matches!(b, Bound::Open(_)));
+            }
+            self.bindings.extend(over.bindings);
+        }
+        for class in over.classes {
+            self.add_class(class);
+        }
+        self.handlers.append(over.handlers);
+        self.flags = self.flags.difference(over.said) | over.flags;
+        self.said |= over.said;
+        self.access =
+            std::mem::take(&mut self.access).merge(over.access);
+        self.popup = over.popup.or(self.popup);
+        match (&mut self.extra, over.extra) {
+            (Some(extra), Some(over)) => extra.merge(*over),
+            (extra @ None, over) => *extra = over,
+            (Some(_), None) => {}
+        }
     }
 
     #[cfg(feature = "reactive")]
@@ -314,6 +379,7 @@ impl Base {
     }
 
     fn set_flag(&mut self, flag: Flags, on: bool) {
+        self.said |= flag;
         self.flags = if on {
             self.flags | flag
         } else {
@@ -1180,6 +1246,38 @@ pub trait ParentBuilder: Sized {
         child.add_to(self.children_mut());
         self
     }
+
+    /// This node, with all that `over` sets going over what it had, and
+    /// what is in `over` after what was in it.
+    ///
+    /// For who writes a component: what it sets itself can then wait until
+    /// the rest is known, and what its user set still wins. Classes stay in
+    /// that order, and handlers of both are called, this node's first.
+    ///
+    /// ```
+    /// use scenery_ui::style::{Styled, px};
+    /// use scenery_ui::{Div, NodeBuilder, ParentBuilder, Role, div};
+    ///
+    /// fn close_button(user: Div) -> Div {
+    ///     div()
+    ///         .role(Role::Button)
+    ///         .aria_label("Close")
+    ///         .width(px(24.0))
+    ///         .merge(user)
+    /// }
+    ///
+    /// // As wide as before, and called something else.
+    /// let button = close_button(div().aria_label("Close the panel"));
+    /// # let _ = button;
+    /// ```
+    fn merge(mut self, over: Div) -> Self
+    where
+        Self: NodeBuilder,
+    {
+        self.base_mut().merge_base(over.base);
+        self.children_mut().extend(over.children);
+        self
+    }
 }
 
 /// Has builders be made on their `base`.
@@ -1210,8 +1308,8 @@ made_on_base!(
 #[derive(Debug, Default)]
 #[must_use]
 pub struct Div {
-    base: Base,
-    children: Vec<Child>,
+    pub(crate) base: Base,
+    pub(crate) children: Vec<Child>,
 }
 
 impl Div {
@@ -1254,6 +1352,74 @@ impl Div {
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
         self.base.hear(|h| h.on_toggle(f));
+        self
+    }
+
+    /// This div, giving `context` to all in it that ask for one of its type
+    /// by [`with_context`](Self::with_context), however deep they are and
+    /// whenever they are put there.
+    ///
+    /// For the root of a component made of several parts, so that whoever
+    /// puts them together needn't pass anything from one to the other.
+    #[cfg(feature = "reactive")]
+    pub fn provide_context<T: 'static>(mut self, context: T) -> Self {
+        let extra = self.base.extra.get_or_insert_default();
+        extra.contexts.push(Box::new(context));
+        self
+    }
+
+    /// This div, finished by `finish` when it is put in a tree. That is
+    /// given the `T` the nearest of the nodes it is in
+    /// [provides](Self::provide_context), or `None`, and this div with all
+    /// that was set on it.
+    ///
+    /// For a part of a component, which is made before what it goes in.
+    /// `finish` runs once, so what the part shows is to follow signals.
+    /// With [`merge`](ParentBuilder::merge) what is set here goes under what
+    /// the part's user set.
+    ///
+    /// ```
+    /// use scenery_ui::{
+    ///     Div, IntoNode, NodeBuilder, ParentBuilder, RwSignal, div,
+    /// };
+    ///
+    /// /// What a set of tabs shares with those in it.
+    /// #[derive(Clone, Copy)]
+    /// struct Tabs {
+    ///     chosen: RwSignal<u32>,
+    /// }
+    ///
+    /// fn tabs() -> Div {
+    ///     div().provide_context(Tabs {
+    ///         chosen: RwSignal::new(0),
+    ///     })
+    /// }
+    ///
+    /// fn tab(number: u32) -> Div {
+    ///     div().with_context(move |tabs: Option<Tabs>, tab| {
+    ///         let chosen = tabs.expect("a tab is in tabs").chosen;
+    ///         div()
+    ///             .focusable(true)
+    ///             .aria_selected(move || chosen.get() == number)
+    ///             .on_click(move |_| chosen.set(number))
+    ///             .merge(tab)
+    ///     })
+    /// }
+    ///
+    /// fn view() -> impl IntoNode {
+    ///     tabs().child(tab(0).child("One")).child(tab(1).child("Two"))
+    /// }
+    /// # let mut h = scenery_ui::harness::Harness::new();
+    /// # let root = h.root();
+    /// # h.ui_mut().mount_view(root, view).unwrap();
+    /// ```
+    #[cfg(feature = "reactive")]
+    pub fn with_context<T: Clone + 'static>(
+        mut self,
+        finish: impl FnOnce(Option<T>, Self) -> Self + 'static,
+    ) -> Self {
+        let extra = self.base.extra.get_or_insert_default();
+        extra.finishes.push(Finish::new(finish));
         self
     }
 }

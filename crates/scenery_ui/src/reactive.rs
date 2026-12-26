@@ -7,6 +7,7 @@
 //! ten times updates a node once.
 
 pub(crate) mod binding;
+pub(crate) mod context;
 mod effect;
 mod heights;
 mod memo;
