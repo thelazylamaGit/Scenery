@@ -2040,7 +2040,8 @@ the player, `Movie`, became `Surface`, a box its host paints into.
 ### Reusable components
 
 Decided 2026-12-24, in two levels since 2026-12-25, when parts, values,
-customising and themes were settled too. The theme, [button and
+customising and themes were settled too; put together from parts since
+2026-12-26. The theme, [button and
 slider](#button-and-slider-as-built) are built.
 Controls any application could use have crates of their own, on
 `scenery_ui`'s public API alone. What a component can't do with it, an
@@ -2055,9 +2056,10 @@ They are two crates as an application with its own look, such as the
 timeline, should need only the first.
 
 - **Each part is a node** to style as any other: `.class(..)`, `.width(..)`
-  and handlers work on it. A control with several has a function for each,
-  so a slider is a track, a fill and a thumb, and nobody has to take the
-  look of one to have another.
+  and handlers work on it. A primitive has a type for each part that a
+  person would put something in or leave out, put together with `.child`.
+  What the web has the control make itself, such as a slider's fill, it
+  [makes itself](#the-webs-names-first).
 - **The program holds the value,** given as any other property that a
   person changes too ([bindings](#bindings-and-node-references)):
   `bind(volume)` both ways, `bind_with(get, set)` with a say in it, or a
@@ -2080,23 +2082,36 @@ timeline, should need only the first.
 - **Copying isn't needed.** shadcn's components are copied into an
   application to be changed. A class, a variable or the primitives do here.
 
-The shape agreed (names may still change as they are built):
-
 ```rust
-// With a look: one call.
-slider(bind(volume)).aria_label("Volume").class(css::volume)
+use scenery_ui_components::{Button, ButtonSize, ButtonVariant, Slider};
 
-// Primitives: the same call with no look, or the parts, put together by
-// who uses them.
-let s = slider(bind(volume)).class(css::volume);
-s.root()
-    .child(s.track().child(s.fill()))
-    .child(s.thumbs().map(|thumb| thumb.child(div())))
+// With a look: one type for each control.
+Slider::new(bind(volume)).aria_label("Volume").class(css::volume)
+Button::new("Delete")
+    .variant(ButtonVariant::Destructive)
+    .size(ButtonSize::Small)
 ```
 
-Bits UI's root hands its state to its parts through context. Children here
-are built before the node they go in, so a `Slider` value holds the state
-and makes each part instead.
+```rust
+use scenery_ui_primitives::{Slider, SliderThumb, SliderTrack};
+
+// Without: the same settings, and the parts to put together.
+Slider::new(bind(volume))
+    .aria_label("Volume")
+    .class(css::volume)
+    .child(SliderTrack::new().child(waveform()))
+    .child(SliderThumb::new().child(handle()))
+```
+
+- **A component is made of the primitive's parts,** by its public API. The
+  settings both have are a trait's (`SliderBuilder`), written once.
+- **A part finds its control by [context](#context-as-built),** as Bits UI's
+  do, so nothing is passed to it. Outside of one it panics, naming the part,
+  what it goes in and the line it was made on.
+- **Settings are the root's,** in any order. There is no state to make and
+  pass around, as GPUI Kit's `Entity<SliderState>` is.
+- **A control that holds an application's content** (a dialog, a menu) will
+  have a few parts with a look too, as shadcn's do.
 
 #### Types, traits and names
 
@@ -2130,6 +2145,16 @@ way to behave, components take it, under its name, even if few browsers
 have it yet. Editors then know the CSS, and what is written about the web
 holds here. Rust does what CSS can't: values, keys, dragging and choosing.
 In this order:
+
+**The web comes before Bits UI for how a control is made, too** (agreed
+2026-12-26). Bits UI is a library on top of a browser, so all it has is
+elements to put together. We write what the browser is, so where a standard
+has the control make a part, ours does, and a stylesheet does the rest: it
+can be changed while the program runs, and there is less to write. A
+slider's fill, segments and ticks are so. A select is to be as well: its
+icon, checkmarks and picker are its own, by the names of customizable
+selects. A type for a part is for what an application puts content in, or
+where the web has nothing; there Bits UI is the one to follow.
 
 1. **CSS's own pseudo-element or pseudo-class,** from
    [CSS Form Control Styling](https://drafts.csswg.org/css-forms-1/),
@@ -2179,12 +2204,12 @@ does:
   for undo.
 
 All of it is there from the start, as several thumbs change the shape of
-the API. A proposal, whose names may change:
+the API:
 
 ```rust
-slider(bind(volume)).min(0.0).max(100.0).step(5.0)
+Slider::new(bind(volume)).min(0.0).max(100.0).step(5.0)
 
-slider(bind(trim)) // [f64; 2]
+Slider::new(bind(trim)) // [f64; 2]
     .aria_label("Trim")
     .thumb_aria_labels(["Start", "End"]) // or "Minimum" and "Maximum"
     .step_between(1.0)
@@ -2222,15 +2247,17 @@ slider(bind(trim)) // [f64; 2]
 - **One thumb and its slider are one control,** as `<input type=range>` is:
   the root has the role, the focus and the name. With several, the root is a
   group and each thumb has its own, as in `<rangegroup>`.
-- **A thumb's label** (`thumb_label`, Bits UI's `ThumbLabel`) is text that is
-  seen, tied to its thumb by an [anchor](#anchors-as-built): a stylesheet
-  says where it goes, and when it shows. `<rangegroup>`'s authors chose on
-  2026-10-08 to have no such part. It is also what a screen reader says the
-  value is. `:state(active)` is it while its thumb is pointed at, focused or
+- **A thumb's label** is text that is seen. The primitive has no part for
+  it, as the authors of `<rangegroup>` chose on 2026-10-08: it is any node
+  put in the thumb, which it so moves with, and shows by a rule such as
+  `.thumb:state(active) .label`. The component's `thumb_label` does that,
+  and calls it `::part(thumb-label)`. It is also what a screen reader says
+  the value is. `:state(active)` is a thumb that is pointed at, focused or
   dragged, as Bits UI's `data-active` is, so that one of several can show
-  alone. It is in the slider, so it scrolls and is cut off with it; one that
-  is a popover, for a value that pops up, comes with the tooltip (10b), with
-  the same text and part.
+  alone. [Interest](#interest-as-built) wouldn't do: the slider takes the
+  pointer in a drag, so its thumb is no longer pointed at. A label scrolls
+  and is cut off with its slider; one that is a popover comes with the
+  tooltip (10b), with the same text and part.
 - **What reads them** is ours: `cssparser` only finds tokens, and cephal
   lays out boxes. They are matched as `::part()` is, with a number.
 - **VS Code** says nothing against these selectors, `::part()`,
@@ -2446,7 +2473,7 @@ Four parts of CSS are to be built for this, first of all in step 10a:
 - **`:not()` and `:is()`,** of what is asked of one node, such as
   `.button:hover:not(:disabled)`. They are worked out while compiling, as
   far as they can be.
-- **`:state(name)`,** moved up from 10d for a thumb's label.
+- **`:state(name)`,** moved up from 10d for a slider's thumbs.
 - **The standard parts and `:checked`,** each when its first control needs
   it: the slider's in 10a. They are matched as `::part()` is, below.
 - **`::part(name)`.** Who writes a component says which nodes are its parts,
@@ -2489,32 +2516,34 @@ two palettes already are that list.
 - **Following the system** comes with `prefers-color-scheme`
   ([before step 12](#steps)).
 
-**A variant is a class that sets the component's own variables,** and the
-component's rules go by those. States then follow without a rule for each
+**A variant is a named look the library ships** (`ButtonVariant::Ghost`).
+All it does is pick a class that sets the component's own variables, which
+the component's rules go by. States then follow without a rule for each
 variant:
 
 ```css
 .button { background: var(--button, var(--primary)); }
 .button:hover { background: var(--button-hover, var(--primary-hover)); }
 .ghost { --button: transparent; --button-hover: var(--accent); }
-.small { height: 28px; padding: 0 8px; }
-.ghost.small { padding: 0 6px; }
+.small { height: 26px; padding: 0 10px; }
 ```
 
 ```rust
-button("Save").class([button::ghost, button::small])
-// An application's own variant is a class like any other.
-button("Record").class(css::record)
+Button::new("Save").variant(ButtonVariant::Ghost).size(ButtonSize::Small)
+// An application's own variant is a class.
+Button::new("Record").class(css::record)
 ```
 
-This is what tailwind-variants does with what CSS has: a base, axes
-(`ghost`, `small`), defaults (what the base falls back to) and compound
-variants (`.ghost.small`). It needs no macro, and an application adds to it
-the way the library does. zgui has a `variants!` macro making an enum for
-each axis, which stops two of one axis being given but can't be added to
-from outside. Here two of one axis go by CSS: the later in the component's
-sheet wins. An application's class goes over them all, as it is in no
-layer.
+- **Two of one axis can't be given,** as each is an enum. The library's
+  can't be added to, and needn't be: an application's class sets the same
+  variables, in a function if it is used often. One that needs a set of
+  them writes its own enum. shadcn's are added to by editing its source,
+  which is copied into each project.
+- **An application's class goes over them,** being in no layer, and so does
+  a layered one, being given later.
+- **A size is how large it is and whether it is square,** as shadcn's:
+  `Icon`, `IconSmall` and `IconLarge` are for an icon alone.
+- **A slider has none.** They are added where most applications need them.
 
 #### The gallery
 
@@ -4594,13 +4623,19 @@ rule colours a swatch in it (32,047 to 32,348).
 
 #### Button and slider as built
 
-2026-12-26, for step 10a. `slider(..)` and `button(..)` of
-`scenery_ui_components` are those of `scenery_ui_primitives` with a class,
-so there is one type of each, with all its methods.
+2026-12-26, for step 10a, in [the shape above](#reusable-components).
 
-- **A slider's settings and parts are one `Slider`.** As a node it lays
-  itself out; taking its `root()` and the rest instead is laying it out by
-  hand. Settings come first: changing one after a part was made panics.
+- **`Slider`, `SliderTrack` and `SliderThumb` are the primitive's types.**
+  The track makes `::slider-fill`, or `::slider-segment(n)` for several
+  thumbs, then the marks of `.ticks(..)`, then has what is put in it. A
+  thumb that is left out isn't there; the keys still work, as they are the
+  slider's if it has one.
+- **A thumb sets the first number that has none.** They come and go with
+  `show`, and one that comes back takes the number that is free. More of
+  them than numbers is a panic.
+- **What is said for a value** without a label is `thumb_aria_value_text`,
+  a function of the value; `aria_value_text`, which any node has, is one
+  text.
 - **What it is set to** is a number or an array, `f64` or `f32`
   (`SliderValue`), so how many thumbs there are is known while compiling.
   One thumb has none of what several need: no segments, no names for
@@ -4651,10 +4686,10 @@ so there is one type of each, with all its methods.
   `--slider-thumb-room` set to how long one is, each takes that much: with
   `N` of them in a track `L` long, a fraction `p` is at `p(L - Nr)`, past the
   room of the thumbs before. So any number lie side by side, all within the
-  track, as browsers keep their one thumb. It is 0 unless set, so
-  sliders laid out as Bits UI's are as they were. The theme's
-  `slider::side_by_side` sets it, and squares corners that meet by
-  `:state(joined-start)` and `:state(joined-end)`. Ticks go where the thumbs
+  track, as browsers keep their one thumb. It is 0 in the primitive. The
+  component sets it to its thumb's size, and squares corners that meet by
+  `:state(joined-start)` and `:state(joined-end)`; an application that wants
+  them to cover each other sets it to `0px`. Ticks go where the thumbs
   before and after a value meet. One thumb takes no room yet.
 - **A thumb changes its colour when used,** and has nothing drawn around it
   but the outline of keyboard focus: a ring would cross the thumb next to
@@ -4671,11 +4706,8 @@ so there is one type of each, with all its methods.
   `content_box_size`, which is what a browser's `ResizeObserver` calls
   `contentBoxSize`. It costs what doesn't ask at most 0.09% (a pointer's
   move, 10,173 instructions to 10,182, against `ba7ac34`).
-- **The theme places a thumb's label by `anchor()` and `translate`,** not
-  `position-area` or `anchor-center`. CSS keeps what those place within the
-  box it is in, which is the slider, so a label would leave its thumb at
-  the slider's ends. CSS's `unsafe anchor-center` would do, and isn't taken
-  yet.
+- **A thumb's label is placed by its thumb's edges** (`bottom: 100%`), being
+  in it, so nothing is anchored and it can go past the slider's ends.
 - **A slider that goes up** is in `:state(vertical)`, as CSS has nothing to
   tell by.
 
@@ -4692,6 +4724,50 @@ the `ui` harness from -0.4% to +0.9%, the most being 149 more for changing
 the colour of a node with a transition on its opacity (16,456 to 16,605);
 building its movie +0.2%, and replacing a thousand rows +0.15%. The
 `ui_lists` harness is at most +0.06%.
+
+#### Context as built
+
+2026-12-26. What a control of several parts needs, for anyone's own:
+
+```rust
+fn tabs() -> Div {
+    div().provide_context(Tabs { chosen: RwSignal::new(0) })
+}
+
+fn tab(number: u32) -> Div {
+    div().with_context(move |tabs: Option<Tabs>, tab| {
+        let chosen = tabs.expect("a tab is in tabs").chosen;
+        div()
+            .aria_selected(move || chosen.get() == number)
+            .on_click(move |_| chosen.set(number))
+            .merge(tab)
+    })
+}
+```
+
+- **`provide_context` gives a value to all in a node,** and `with_context`
+  finishes a node with it when that is put in a tree. Rust builds a child
+  before what it goes in, so a part can't ask for it any sooner. It is
+  called once; what follows a signal does as ever.
+- **`merge` puts what a user set over a component's own.** Classes are kept
+  in that order, the component's first, so that a user's layered rules win
+  too; styles, `aria_`, flags and states give way; handlers of both are
+  called, the component's first.
+- **It is found through the tree,** from the node up, nearest first. So it
+  is right for what [`show`](#reactivity-as-built) and `each` add later,
+  needs nothing kept for the nodes between, and goes with its node.
+- **Not by `reactive_graph`'s owners,** which have a context too: it is for
+  `Send` values, and our regions' owners have no parent. Giving them one
+  would leave a weak reference in it for each row ever built.
+- **It adds no node,** and nothing in the tree for those that don't use it.
+  A builder is four bytes larger, for which flags it was given. Nodes are now linked to their parent before their children
+  are built rather than after, for those to look up through.
+
+Instructions against `bdf946c`, over harnesses that use none of it: building
+the `ui` harness's movie +0.09% (18,128,143 to 18,144,567), replacing a
+thousand rows +0.08%, and the rest from -0.08% to +0.01%, with every idle
+frame, paint, scroll, pointer and typing case the same. The
+`ui_lists` harness is at most +0.05%.
 
 #### Text boxes as built
 
