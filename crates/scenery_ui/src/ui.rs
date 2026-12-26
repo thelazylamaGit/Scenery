@@ -41,6 +41,7 @@ mod change;
 mod clock;
 mod component;
 mod focus;
+mod focusgroup;
 mod frame;
 mod hit;
 mod input;
@@ -117,6 +118,10 @@ pub struct Ui {
     /// Whether any node has had a class, or a sheet added a `:root`, with
     /// rules in `@starting-style`.
     uses_starting: bool,
+    /// Whether any node was ever a label, or a focusgroup: if not, input
+    /// needn't look for them.
+    uses_labels: bool,
+    uses_focusgroups: bool,
     /// The thread that reads sheets again, if there is one.
     #[cfg(feature = "hot-reload")]
     reloader: Option<reload::Reloader>,
@@ -294,6 +299,8 @@ impl Ui {
             tag_sheets: Vec::new(),
             uses_media: false,
             uses_starting: false,
+            uses_labels: false,
+            uses_focusgroups: false,
             #[cfg(feature = "hot-reload")]
             reloader: None,
             inherited: Vec::new(),
@@ -908,9 +915,12 @@ impl Ui {
         } else {
             Flags::DIRTY | Flags::DIRTY_BELOW
         };
+        self.uses_labels |= state.contains(Flags::LABEL);
         let mut node = Node::new(kind, flags | state);
         if access.is_checked() {
             node.insert_flags(Flags::CHECKED);
+        } else if access.is_indeterminate() {
+            node.insert_flags(Flags::INDETERMINATE);
         }
         let div = matches!(kind, Kind::Div).then_some(Tag::Div);
         node.tag = tag.or(div);

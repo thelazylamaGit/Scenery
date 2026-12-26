@@ -66,6 +66,7 @@ impl Ui {
             if !event.repeat {
                 self.escape(window);
             }
+        } else if self.move_in_focusgroup(window, &event.key) {
         } else if let Some(step) = Step::of_key(&event.key, shift)
             && !(space && clicks)
         {
@@ -189,6 +190,7 @@ impl Ui {
         {
             node.insert_flags(Flags::FOCUS);
             self.windows[window].navigate_from = Some(id);
+            self.remember_in_focusgroup(id);
             #[cfg(feature = "reactive")]
             self.ask_lists();
             self.show_focus(id, visible);
@@ -225,7 +227,8 @@ impl Ui {
     /// one before, round from the last to the first: within the nearest
     /// [focus scope](crate::NodeBuilder::focus_scope), an open dialog, or the
     /// whole window. With nothing focused it starts from what was last
-    /// pressed or focused, as browsers do.
+    /// pressed or focused, as browsers do. It stops at a
+    /// [focusgroup](crate::NodeBuilder::focusgroup) once.
     fn move_focus(&mut self, window: usize, backwards: bool) {
         let state = &self.windows[window];
         let modal = self.modal(window);
@@ -248,8 +251,28 @@ impl Ui {
         // Whether `from` itself takes part, and how many come before it.
         let (mut start, mut at_start) = (0, false);
         let mut order = Vec::new();
+        // Where to stop in each focusgroup: only once, and to leave the one
+        // that has focus, where that is.
+        let mut stops: Vec<(NodeId, Option<NodeId>)> = Vec::new();
+        if let Some(focus) = self.windows[window].focus
+            && let Some(group) = self.focusgroup_of(focus)
+        {
+            stops.push((group, Some(focus)));
+        }
         for id in self.tab_order(window, top) {
-            let focusable = self.focus_allowed(id);
+            let mut focusable = self.focus_allowed(id);
+            if focusable && let Some(group) = self.focusgroup_of(id) {
+                let known = stops.iter().find(|(of, _)| *of == group);
+                let stop = match known {
+                    Some(&(_, stop)) => stop,
+                    None => {
+                        let stop = self.focusgroup_stop(group);
+                        stops.push((group, stop));
+                        stop
+                    }
+                };
+                focusable = stop == Some(id);
+            }
             if Some(id) == from {
                 start = order.len();
                 at_start = focusable;

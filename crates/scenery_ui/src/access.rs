@@ -4,7 +4,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-use accesskit::{Action, ActionData, Node, Orientation, Role};
+use accesskit::{
+    Action, ActionData, Node, Orientation, Role, Toggled,
+};
 use kurbo::Size;
 
 use crate::node::NodeId;
@@ -25,7 +27,7 @@ use crate::popup::PopoverTargetAction;
 pub struct Access {
     pub(crate) role: Option<Role>,
     pub(crate) label: Option<Arc<str>>,
-    pub(crate) toggled: Option<bool>,
+    pub(crate) toggled: Option<Toggled>,
     pub(crate) selected: Option<bool>,
     /// Boxed, as few nodes have any.
     more: Option<Box<More>>,
@@ -160,9 +162,11 @@ impl Access {
         self
     }
 
-    /// Whether it is ticked, or on; or if it is a button, pressed.
-    pub fn toggled(mut self, toggled: bool) -> Self {
-        self.toggled = Some(toggled);
+    /// Whether it is ticked, or on; or if it is a button, pressed. A
+    /// `bool`, or [`Toggled::Mixed`] for what stands for several of which
+    /// only some are.
+    pub fn toggled(mut self, toggled: impl Into<Toggled>) -> Self {
+        self.toggled = Some(toggled.into());
         self
     }
 
@@ -242,7 +246,14 @@ impl Access {
             self.role,
             Some(Role::CheckBox | Role::RadioButton | Role::Switch)
         );
-        can_be && self.toggled == Some(true)
+        can_be && self.toggled == Some(Toggled::True)
+    }
+
+    /// Whether it is CSS's `:indeterminate`: a checkbox neither on nor
+    /// off.
+    pub(crate) fn is_indeterminate(&self) -> bool {
+        self.role == Some(Role::CheckBox)
+            && self.toggled == Some(Toggled::Mixed)
     }
 
     pub(crate) fn is_empty(&self) -> bool {

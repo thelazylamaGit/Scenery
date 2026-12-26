@@ -4,11 +4,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use kurbo::Size;
+use kurbo::{Point, Size};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Styled, px};
 use scenery_ui::{
-    Div, IntoNode, Label, NodeBuilder, NodeId, NodeRef,
+    Div, Flags, IntoNode, Label, NodeBuilder, NodeId, NodeRef,
     ParentBuilder, RwSignal, div, label, show, text_input,
 };
 
@@ -130,4 +130,77 @@ fn a_label_may_go_as_it_is_clicked() {
     h.click(words);
     h.frame();
     assert!(!h.ui().contains(row));
+}
+
+mod css {
+    scenery_ui::css!(
+        ".control { width: 20px; height: 20px }
+         .control:hover { height: 30px }
+         .control:active { height: 40px }"
+    );
+}
+
+#[test]
+fn a_control_is_hovered_and_active_with_its_label() {
+    let named = NodeRef::new();
+    let control = || div().class(css::control).focusable(true);
+    let (mut h, all) = mount(
+        div()
+            .child(label().child(square()).child(control()))
+            .child(label().label_for(named).child(square()))
+            .child(div().child(control().node_ref(named))),
+    );
+    let inner = child(&h, all, 0);
+    let (words, inside) = (child(&h, inner, 0), child(&h, inner, 1));
+    let elsewhere = child(&h, child(&h, all, 1), 0);
+    let around = child(&h, all, 2);
+    let outside = child(&h, around, 0);
+    let mut heights = |point: Option<NodeId>, down: bool| {
+        let at = point.map_or(Point::new(190.0, 190.0), |id| {
+            h.rect(id).center()
+        });
+        h.move_to(at);
+        if down {
+            h.press();
+        }
+        h.frame();
+        let heights = [inside, outside].map(|id| h.rect(id).height());
+        if down {
+            h.release();
+        }
+        heights
+    };
+    assert_eq!(heights(None, false), [20.0, 20.0]);
+    assert_eq!(heights(Some(words), false), [30.0, 20.0]);
+    assert_eq!(heights(Some(words), true), [40.0, 20.0]);
+    assert_eq!(heights(Some(elsewhere), false), [20.0, 30.0]);
+    // From its label onto it: what it is in is hovered now too.
+    assert_eq!(heights(Some(outside), false), [20.0, 30.0]);
+    assert!(h.ui().flags(around).unwrap().contains(Flags::HOVER));
+    h.move_to(Point::new(190.0, 190.0));
+    h.frame();
+    for id in [around, outside, inside] {
+        assert!(!h.ui().flags(id).unwrap().contains(Flags::HOVER));
+    }
+}
+
+#[test]
+fn what_a_label_hovered_may_go() {
+    let shown = RwSignal::new(true);
+    let named = NodeRef::new();
+    let (mut h, all) = mount(
+        div().child(label().label_for(named).child(square())).child(
+            div().child(show(
+                move || shown.get(),
+                move || square().focusable(true).node_ref(named),
+            )),
+        ),
+    );
+    let words = child(&h, child(&h, all, 0), 0);
+    let around = child(&h, all, 1);
+    h.move_to(h.rect(words).center());
+    assert!(h.ui().flags(around).unwrap().contains(Flags::HOVER));
+    shown.set(false);
+    h.frame();
+    assert!(!h.ui().flags(around).unwrap().contains(Flags::HOVER));
 }

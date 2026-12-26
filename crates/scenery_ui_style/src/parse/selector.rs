@@ -725,6 +725,7 @@ fn pseudo_class(name: &str) -> Option<State> {
         "interest-source" => State::INTEREST_SOURCE,
         "interest-target" => State::INTEREST_TARGET,
         "checked" => State::CHECKED,
+        "indeterminate" => State::INDETERMINATE,
         _ => return None,
     })
 }

@@ -213,7 +213,14 @@ impl Ui {
             self.interests.sources_changed();
         }
         if before.is_checked() != after.is_checked() {
-            self.set_checked(id, after.is_checked());
+            self.set_state_of(id, Flags::CHECKED, after.is_checked());
+        }
+        if before.is_indeterminate() != after.is_indeterminate() {
+            self.set_state_of(
+                id,
+                Flags::INDETERMINATE,
+                after.is_indeterminate(),
+            );
         }
         self.label_changed(id);
         self.access[slot] =
@@ -223,16 +230,17 @@ impl Ui {
         true
     }
 
-    fn set_checked(&self, id: NodeId, checked: bool) {
+    /// Puts `id` in the state `flag`, or takes it out.
+    fn set_state_of(&self, id: NodeId, flag: Flags, on: bool) {
         let Some(node) = self.nodes.get(id.0) else {
             return;
         };
-        if checked {
-            node.insert_flags(Flags::CHECKED);
+        if on {
+            node.insert_flags(flag);
         } else {
-            node.remove_flags(Flags::CHECKED);
+            node.remove_flags(flag);
         }
-        self.states_changed(id, Flags::CHECKED);
+        self.states_changed(id, flag);
     }
 
     /// Marks what `id`'s role no longer being `before` changes: text in
@@ -530,7 +538,7 @@ impl Ui {
         }
         if let Some(access) = declared {
             if let Some(toggled) = access.toggled {
-                node.set_toggled(toggled.into());
+                node.set_toggled(toggled);
             }
             if let Some(selected) = access.selected {
                 node.set_selected(selected);

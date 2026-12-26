@@ -11,6 +11,7 @@ use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use accesskit::Toggled;
 use reactive_graph::owner::Owner;
 use scenery_ui_style::{Declaration, Follow};
 
@@ -50,7 +51,7 @@ pub(crate) enum Bound {
     State(&'static str, Box<dyn Fn() -> bool>),
     Disabled(Box<dyn Fn() -> bool>),
     Label(Box<dyn Fn() -> Arc<str>>),
-    Toggled(Box<dyn Fn() -> bool>),
+    Toggled(Box<dyn Fn() -> Toggled>),
     Selected(Box<dyn Fn() -> bool>),
     /// A number it tells assistive technology.
     Range(RangePart, Box<dyn Fn() -> f64>),

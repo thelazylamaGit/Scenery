@@ -11,6 +11,7 @@ use super::cascade::Declared;
 use super::{NodeId, Ui};
 use crate::element::Extra;
 use crate::flags::Flags;
+use crate::focusgroup::Focusgroup;
 use crate::style::{Class, Stylesheet};
 
 /// What only components' roots and parts have.
@@ -24,10 +25,13 @@ pub(super) struct Component {
     names: &'static [&'static str],
     /// What `:state()` finds it in.
     states: Vec<&'static str>,
+    /// If the arrow keys go through what is in it, how, and what of that
+    /// had focus last.
+    pub(super) focusgroup: Option<(Focusgroup, Option<NodeId>)>,
 }
 
 impl Declared {
-    fn component_mut(&mut self) -> &mut Component {
+    pub(super) fn component_mut(&mut self) -> &mut Component {
         self.component.get_or_insert_default()
     }
 
@@ -121,12 +125,18 @@ impl Ui {
 
     /// Gives `id`, just made, what its builder has that few do.
     pub(super) fn add_extra(&mut self, id: NodeId, extra: Extra) {
-        if !extra.part_names.is_empty() || !extra.states.is_empty() {
+        self.uses_focusgroups |= extra.focusgroup.is_some();
+        if !extra.part_names.is_empty()
+            || !extra.states.is_empty()
+            || extra.focusgroup.is_some()
+        {
             let declared =
                 self.declared[id.slot()].get_or_insert_default();
             let component = declared.component_mut();
             component.names = extra.part_names;
             component.states = extra.states;
+            component.focusgroup =
+                extra.focusgroup.map(|kind| (kind, None));
         }
         #[cfg(feature = "reactive")]
         {

@@ -663,6 +663,15 @@ macro_rules! properties {
                 self.when(State::DISABLED, change)
             }
 
+            /// Styles it while it is a checkbox that is neither on nor
+            /// off: `:indeterminate`.
+            fn indeterminate(
+                self,
+                change: impl FnOnce(Style) -> Style,
+            ) -> Self {
+                self.when(State::INDETERMINATE, change)
+            }
+
             /// Styles it while it is a checkbox, a radio button or a switch
             /// that is on: `:checked`.
             fn checked(

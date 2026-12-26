@@ -44,6 +44,8 @@ impl State {
     pub const INTEREST_TARGET: Self = Self(1 << 11);
     /// `:checked`.
     pub const CHECKED: Self = Self(1 << 12);
+    /// `:indeterminate`.
+    pub const INDETERMINATE: Self = Self(1 << 13);
 
     /// The state as bits.
     #[must_use]

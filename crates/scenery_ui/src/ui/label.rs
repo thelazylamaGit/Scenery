@@ -44,6 +44,20 @@ impl Ui {
         }
     }
 
+    /// The control of the label that `at` is in, or is, if any: it is
+    /// `:hover` and `:active` with its label, as in HTML.
+    pub(super) fn labelled_around(
+        &self,
+        at: Option<NodeId>,
+    ) -> Option<NodeId> {
+        if !self.uses_labels {
+            return None;
+        }
+        let label = std::iter::successors(at, |&id| self.parent(id))
+            .find(|&id| self.has(id, Flags::LABEL))?;
+        self.labelled(label)
+    }
+
     /// Uses the control of the label that `target`, which was clicked, is
     /// in, as HTML does: gives it focus and clicks it. A click on
     /// something in the label that can have focus itself is for that.

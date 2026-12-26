@@ -90,6 +90,7 @@ fn state(flags: Flags) -> State {
         (Flags::INTEREST_SOURCE, State::INTEREST_SOURCE),
         (Flags::INTEREST_TARGET, State::INTEREST_TARGET),
         (Flags::CHECKED, State::CHECKED),
+        (Flags::INDETERMINATE, State::INDETERMINATE),
     ]
     .into_iter()
     .filter(|&(flag, _)| flags.contains(flag))

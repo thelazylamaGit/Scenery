@@ -58,6 +58,10 @@ pub(super) struct Pointer {
     /// The node its primary button went down on:
     /// [`ACTIVE`](Flags::ACTIVE) is set on it and its ancestors.
     pressed: Option<NodeId>,
+    /// The controls of the labels those two are in, which are in the same
+    /// state.
+    hover_labelled: Option<NodeId>,
+    pressed_labelled: Option<NodeId>,
     /// The node its events go to, wherever it is.
     pub(super) captured: Option<NodeId>,
     /// Whether the capture is the one every touch makes, rather than
@@ -667,6 +671,8 @@ impl Ui {
                 hover: None,
                 over_bar: None,
                 pressed: None,
+                hover_labelled: None,
+                pressed_labelled: None,
                 captured: None,
                 implicit: false,
             }),
@@ -1208,6 +1214,7 @@ impl Ui {
     /// node it left and entered.
     fn set_hover(&mut self, key: PointerKey, over: Option<NodeId>) {
         self.hover_bar(key, over);
+        let labelled = self.labelled_around(over);
         let Some(pointer) = self.pointer_mut(key) else {
             return;
         };
@@ -1215,9 +1222,12 @@ impl Ui {
         if before == over {
             return;
         }
+        let was_labelled =
+            std::mem::replace(&mut pointer.hover_labelled, labelled);
         let info = pointer.info;
         self.interests.attention_moved();
         self.move_state(Flags::HOVER, before, over);
+        self.move_state(Flags::HOVER, was_labelled, labelled);
         // Children leave before their parents, and enter after them, as
         // the W3C's.
         let mut left = Vec::new();
@@ -1260,11 +1270,17 @@ impl Ui {
     }
 
     fn set_pressed(&mut self, key: PointerKey, id: Option<NodeId>) {
+        let labelled = self.labelled_around(id);
         let Some(pointer) = self.pointer_mut(key) else {
             return;
         };
         let before = std::mem::replace(&mut pointer.pressed, id);
+        let was_labelled = std::mem::replace(
+            &mut pointer.pressed_labelled,
+            labelled,
+        );
         self.move_state(Flags::ACTIVE, before, id);
+        self.move_state(Flags::ACTIVE, was_labelled, labelled);
     }
 
     /// Makes `id`, if any, the focused node Space is held on.
@@ -1308,7 +1324,12 @@ impl Ui {
     fn holds_state(&self, flag: Flags, id: NodeId) -> bool {
         let hover = flag == Flags::HOVER;
         self.input.pointers.iter().any(|p| {
-            self.is_below(if hover { p.hover } else { p.pressed }, id)
+            let (at, labelled) = if hover {
+                (p.hover, p.hover_labelled)
+            } else {
+                (p.pressed, p.pressed_labelled)
+            };
+            self.is_below(at, id) || self.is_below(labelled, id)
         }) || (!hover && self.is_below(self.input.armed, id))
     }
 
@@ -1443,6 +1464,17 @@ impl Ui {
             }
             if self.is_below(pressed, top) {
                 self.input.pointers[at].pressed = None;
+                self.move_state(Flags::ACTIVE, pressed, None);
+            }
+            let pointer = &mut self.input.pointers[at];
+            let hover = pointer.hover_labelled;
+            let pressed = pointer.pressed_labelled;
+            if self.is_below(hover, top) {
+                self.input.pointers[at].hover_labelled = None;
+                self.move_state(Flags::HOVER, hover, None);
+            }
+            if self.is_below(pressed, top) {
+                self.input.pointers[at].pressed_labelled = None;
                 self.move_state(Flags::ACTIVE, pressed, None);
             }
             if !moving && self.is_below(captured, top) {

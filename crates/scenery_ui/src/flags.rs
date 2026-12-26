@@ -113,7 +113,10 @@ impl Flags {
     /// Its widget drew in the text's colour.
     pub(crate) const DRAWS_COLOR: Self = Self(1 << 29);
 
-    const NAMES: [(Self, &'static str); 30] = [
+    /// It is a checkbox neither on nor off: CSS's `:indeterminate`.
+    pub const INDETERMINATE: Self = Self(1 << 30);
+
+    const NAMES: [(Self, &'static str); 31] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -144,6 +147,7 @@ impl Flags {
         (Self::CHECKED, "CHECKED"),
         (Self::LABEL, "LABEL"),
         (Self::DRAWS_COLOR, "DRAWS_COLOR"),
+        (Self::INDETERMINATE, "INDETERMINATE"),
     ];
 
     /// The flags as bits.

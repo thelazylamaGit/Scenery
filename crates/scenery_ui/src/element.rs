@@ -8,7 +8,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use accesskit::{Orientation, Role};
+use accesskit::{Orientation, Role, Toggled};
 use scenery_render::DisplayList;
 #[cfg(feature = "reactive")]
 use scenery_ui_style::Part;
@@ -31,6 +31,7 @@ use crate::event::{
 #[cfg(feature = "text-input")]
 use crate::field::Field;
 use crate::flags::Flags;
+use crate::focusgroup::Focusgroup;
 #[cfg(feature = "reactive")]
 use crate::popup::PopoverTargetAction;
 use crate::popup::{ClosedBy, Kind, Popover, Popup};
@@ -90,6 +91,8 @@ pub(crate) struct Extra {
     pub(crate) part_names: &'static [&'static str],
     /// What `:state()` finds it in.
     pub(crate) states: Vec<&'static str>,
+    /// How the arrow keys go through what is in it.
+    pub(crate) focusgroup: Option<Focusgroup>,
     /// What those in it can ask for.
     #[cfg(feature = "reactive")]
     pub(crate) contexts: Vec<Box<dyn Any>>,
@@ -111,6 +114,7 @@ impl Extra {
         if !over.part_names.is_empty() {
             self.part_names = over.part_names;
         }
+        self.focusgroup = over.focusgroup.or(self.focusgroup);
         self.states.retain(|state| !over.states.contains(state));
         self.states.extend(over.states);
     }
@@ -268,7 +272,7 @@ impl Base {
         self.access.label = Some(label.fixed);
     }
 
-    fn set_toggled(&mut self, toggled: Condition) {
+    fn set_toggled(&mut self, toggled: Tristate) {
         #[cfg(feature = "reactive")]
         {
             self.bindings.retain(|b| !matches!(b, Bound::Toggled(_)));
@@ -277,7 +281,7 @@ impl Base {
                 return;
             }
         }
-        self.access.toggled = Some(toggled.holds);
+        self.access.toggled = Some(toggled.fixed);
     }
 
     fn set_selected(&mut self, selected: Condition) {
@@ -494,6 +498,52 @@ impl<F: Fn() -> bool + 'static> From<F> for Condition {
         Self {
             holds: false,
             follows: Some(Box::new(holds)),
+        }
+    }
+}
+
+/// Whether something is on, off, or partly each: a `bool` or a
+/// [`Toggled`], or with the `reactive` feature a closure that returns one,
+/// called again when a signal it read changes. ARIA's "tristate".
+pub struct Tristate {
+    /// What it is, unless it follows a closure.
+    fixed: Toggled,
+    #[cfg(feature = "reactive")]
+    follows: Option<Box<dyn Fn() -> Toggled>>,
+}
+
+impl fmt::Debug for Tristate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        #[cfg(feature = "reactive")]
+        if self.follows.is_some() {
+            return f.write_str("a closure");
+        }
+        self.fixed.fmt(f)
+    }
+}
+
+impl From<Toggled> for Tristate {
+    fn from(fixed: Toggled) -> Self {
+        Self {
+            fixed,
+            #[cfg(feature = "reactive")]
+            follows: None,
+        }
+    }
+}
+
+impl From<bool> for Tristate {
+    fn from(on: bool) -> Self {
+        Toggled::from(on).into()
+    }
+}
+
+#[cfg(feature = "reactive")]
+impl<V: Into<Toggled>, F: Fn() -> V + 'static> From<F> for Tristate {
+    fn from(on: F) -> Self {
+        Self {
+            fixed: Toggled::False,
+            follows: Some(Box::new(move || on().into())),
         }
     }
 }
@@ -905,6 +955,30 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
+    /// This node, whose arrow keys go through what can have focus in it, and
+    /// which Tab stops at once: HTML's proposed `focusgroup`. Tab comes back
+    /// to what had focus last.
+    ///
+    /// It is a [`role`](Self::role) by its kind, unless it has another. What
+    /// is in a popover in it, or in another group, isn't of it.
+    ///
+    /// ```
+    /// use scenery_ui::{Focusgroup, NodeBuilder, ParentBuilder, div};
+    ///
+    /// let button = || div().focusable(true).on_click(|_| ());
+    /// let tools = div()
+    ///     .focusgroup(Focusgroup::Toolbar)
+    ///     .aria_label("Drawing")
+    ///     .child([button().child("Pen"), button().child("Eraser")]);
+    /// # let _ = tools;
+    /// ```
+    fn focusgroup(mut self, kind: Focusgroup) -> Self {
+        let base = self.base_mut();
+        base.access.role.get_or_insert(kind.role());
+        base.extra.get_or_insert_default().focusgroup = Some(kind);
+        self
+    }
+
     /// This node, keeping Tab among the nodes in it once one has
     /// focus, or not (as by default). A [`dialog`] does without
     /// it.
@@ -959,11 +1033,14 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// not: for one whose [`role`](Self::role) is a checkbox, a radio
     /// button or a switch. A button that stays pressed has
     /// [`aria_pressed`](Self::aria_pressed) instead. Takes a `bool`, or a
-    /// closure, called again when a signal it read changes.
+    /// closure, called again when a signal it read changes; or
+    /// [`Toggled::Mixed`] for a checkbox that stands for several of which
+    /// only some are ticked.
     ///
     /// With such a role, a stylesheet finds it as `:checked` while it is
-    /// on, as it is what those are here.
-    fn aria_checked(mut self, checked: impl Into<Condition>) -> Self {
+    /// on, and a mixed one as `:indeterminate`, as it is what those are
+    /// here.
+    fn aria_checked(mut self, checked: impl Into<Tristate>) -> Self {
         self.base_mut().set_toggled(checked.into());
         self
     }
@@ -972,14 +1049,15 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// not, and so to be one that stays so: ARIA's `aria-pressed`. It
     /// looks the same: give it a class or a [`state`](Self::state) for
     /// that. Takes what [`aria_checked`](Self::aria_checked) does.
-    fn aria_pressed(mut self, pressed: impl Into<Condition>) -> Self {
+    fn aria_pressed(mut self, pressed: impl Into<Tristate>) -> Self {
         self.base_mut().set_toggled(pressed.into());
         self
     }
 
     /// This node, told to assistive technology to be the chosen
-    /// one of several, or not: for a tab or an option. Takes
-    /// what [`aria_checked`](Self::aria_checked) does.
+    /// one of several, or not: for a tab or an option. Takes a
+    /// `bool`, or a closure, called again when a signal it read
+    /// changes.
     fn aria_selected(
         mut self,
         selected: impl Into<Condition>,

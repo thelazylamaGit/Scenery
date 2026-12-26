@@ -88,6 +88,7 @@ mod event;
 #[cfg(feature = "text-input")]
 mod field;
 mod flags;
+mod focusgroup;
 pub mod harness;
 mod layout;
 mod node;
@@ -147,15 +148,15 @@ pub use access::{Access, AccessCx, AccessEvent};
 /// The crate whose words for what nodes are to assistive technology
 /// [`Access`] and [`AccessCx`] use.
 pub use accesskit;
-pub use accesskit::{Orientation, Role};
+pub use accesskit::{Orientation, Role, Toggled};
 pub use bindable::{Bindable, IntoBindable};
 #[cfg(feature = "reactive")]
 pub use bindable::{Binding, bind, bind_with};
 pub use element::{
     Base, Child, Condition, Content, Custom, Dialog, Div, Element,
     IntoChild, IntoChildren, IntoNode, Label, NodeBuilder, Number,
-    ParentBuilder, Surface, Text, canvas, custom, dialog, div, h1,
-    h2, h3, h4, h5, h6, hr, label, li, p, surface, text, ul,
+    ParentBuilder, Surface, Text, Tristate, canvas, custom, dialog,
+    div, h1, h2, h3, h4, h5, h6, hr, label, li, p, surface, text, ul,
 };
 #[cfg(feature = "text-input")]
 pub use element::{TextInput, text_input};
@@ -165,6 +166,7 @@ pub use event::{
     TextEvent,
 };
 pub use flags::Flags;
+pub use focusgroup::Focusgroup;
 pub use node::{NodeId, NodeKind};
 pub use paint::{Damage, SurfaceSlot};
 pub use popup::{ClosedBy, Popover, PopoverTargetAction};
