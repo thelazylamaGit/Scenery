@@ -64,7 +64,10 @@ fn themes(chosen: RwSignal<Theme>) -> Div {
                 .role(Role::RadioButton)
                 .aria_checked(is_chosen)
                 .focusable(true)
-                .on_click(move |_| chosen.set(theme))
+                .on_click(move |cx| {
+                    chosen.set(theme);
+                    cx.skip_transitions();
+                })
                 .child(name)
         }))
 }
