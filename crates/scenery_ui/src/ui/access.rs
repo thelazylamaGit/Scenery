@@ -501,11 +501,13 @@ impl Ui {
             return node;
         }
 
-        let mut tip = self
-            .interest_of(id)
-            .filter(|&target| self.is_plain(target))
-            .map(|target| self.words_in(target))
-            .filter(|words| !words.is_empty());
+        let mut tip = match self.interest_of(id) {
+            Some(target) => {
+                self.is_plain(target).then(|| self.words_in(target))
+            }
+            None => self.tooltip_text(id).map(String::from),
+        }
+        .filter(|words| !words.is_empty());
         // What went isn't told of, nor what another window has.
         let near = |&id: &NodeId| {
             self.contains(id) && {
@@ -542,15 +544,15 @@ impl Ui {
                 node.set_label(name);
             }
         }
+        if let Some(tip) = tip {
+            node.set_description(tip);
+        }
         if let Some(access) = declared {
             if let Some(toggled) = access.toggled {
                 node.set_toggled(toggled);
             }
             if let Some(selected) = access.selected {
                 node.set_selected(selected);
-            }
-            if let Some(tip) = tip {
-                node.set_description(tip);
             }
             if let Some(range) = access.range() {
                 let hears = self.handlers[slot]

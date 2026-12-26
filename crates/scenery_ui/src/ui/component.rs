@@ -126,6 +126,9 @@ impl Ui {
     /// Gives `id`, just made, what its builder has that few do.
     pub(super) fn add_extra(&mut self, id: NodeId, extra: Extra) {
         self.uses_focusgroups |= extra.focusgroup.is_some();
+        if let Some(tooltip) = extra.tooltip {
+            self.add_tooltip(id, tooltip);
+        }
         if !extra.part_names.is_empty()
             || !extra.states.is_empty()
             || extra.focusgroup.is_some()

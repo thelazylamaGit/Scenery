@@ -40,7 +40,7 @@ use crate::reactive::{
     NodeRef,
     binding::{Bound, Relation},
     context::Finish,
-    region::Contents,
+    region::{Contents, remade},
 };
 use crate::style::{Class, Style, Styled};
 use crate::widget::{PaintCx, Widget};
@@ -93,6 +93,8 @@ pub(crate) struct Extra {
     pub(crate) states: Vec<&'static str>,
     /// How the arrow keys go through what is in it.
     pub(crate) focusgroup: Option<Focusgroup>,
+    /// What shows while it has interest.
+    pub(crate) tooltip: Option<Tooltip>,
     /// What those in it can ask for.
     #[cfg(feature = "reactive")]
     pub(crate) contexts: Vec<Box<dyn Any>>,
@@ -115,6 +117,7 @@ impl Extra {
             self.part_names = over.part_names;
         }
         self.focusgroup = over.focusgroup.or(self.focusgroup);
+        self.tooltip = over.tooltip.or(self.tooltip.take());
         self.states.retain(|state| !over.states.contains(state));
         self.states.extend(over.states);
     }
@@ -414,6 +417,56 @@ impl fmt::Debug for Content {
     }
 }
 
+/// What a [`tooltip`](NodeBuilder::tooltip) shows: a string, or with the
+/// `reactive` feature a closure that makes nodes, called when it shows and
+/// again when a signal it read changes.
+pub struct Tooltip(TooltipContent);
+
+enum TooltipContent {
+    Text(Arc<str>),
+    #[cfg(feature = "reactive")]
+    Made(Rc<dyn Fn() -> Child>),
+}
+
+impl Tooltip {
+    /// What it says, if it is a string.
+    pub(crate) fn text(&self) -> Option<&str> {
+        match &self.0 {
+            TooltipContent::Text(text) => Some(text),
+            #[cfg(feature = "reactive")]
+            TooltipContent::Made(_) => None,
+        }
+    }
+
+    /// What goes in its node.
+    pub(crate) fn make(&self) -> Child {
+        match &self.0 {
+            TooltipContent::Text(content) => {
+                text(Arc::clone(content)).into_child()
+            }
+            #[cfg(feature = "reactive")]
+            TooltipContent::Made(make) => remade(Rc::clone(make)),
+        }
+    }
+}
+
+impl fmt::Debug for Tooltip {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.text() {
+            Some(text) => text.fmt(f),
+            None => f.write_str("a closure"),
+        }
+    }
+}
+
+#[cfg(feature = "reactive")]
+impl<C: IntoChild, F: Fn() -> C + 'static> From<F> for Tooltip {
+    fn from(make: F) -> Self {
+        let make = move || make().into_child();
+        Self(TooltipContent::Made(Rc::new(make)))
+    }
+}
+
 macro_rules! strings {
     ($($from:ty),+) => {$(
         impl From<$from> for Content {
@@ -423,6 +476,12 @@ macro_rules! strings {
                     #[cfg(feature = "reactive")]
                     follows: None,
                 }
+            }
+        }
+
+        impl From<$from> for Tooltip {
+            fn from(text: $from) -> Self {
+                Self(TooltipContent::Text(text.into()))
             }
         }
 
@@ -1156,10 +1215,63 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
+    /// This node, with a tooltip: what shows by it while the pointer
+    /// rests on it or the keyboard has it, or a touch is held on it.
+    ///
+    /// It is a string, or with the `reactive` feature a closure that
+    /// makes any nodes, called when it shows and again when a signal
+    /// it read changes.
+    ///
+    /// It comes and goes as [`interest_for`](Self::interest_for) says,
+    /// which goes over it if a node has both: that is for a popover of
+    /// your own. A stylesheet has its look as `::tooltip`, for all of
+    /// them, or that of a class's nodes. By default it is bare, over
+    /// this node, or under where there is no room. The delays are
+    /// this node's, which `[interestfor]` finds.
+    ///
+    /// Assistive technology is told what it says as this node's
+    /// description, or its name if it has no other: a string always,
+    /// and what a closure makes while it shows. So a node with only an
+    /// icon and a closure is to have an
+    /// [`aria_label`](Self::aria_label).
+    ///
+    /// ```
+    /// use scenery_ui::{NodeBuilder, ParentBuilder, div};
+    /// mod css {
+    ///     scenery_ui::css!(
+    ///         "[interestfor] { interest-delay-start: 500ms; }
+    ///          /* The next shows at once while another does. */
+    ///          .tools:has(:interest-source) [interestfor] {
+    ///            interest-delay-start: 0s;
+    ///          }
+    ///          ::tooltip { background: black; margin: 8px; }
+    ///          .delete::tooltip { background: darkred; }"
+    ///     );
+    /// }
+    ///
+    /// let button = || div().focusable(true).on_click(|_| ());
+    /// let tools = div()
+    ///     .class(css::tools)
+    ///     .child(button().child("Save").tooltip("Ctrl+S"))
+    ///     .child(
+    ///         button()
+    ///             .class(css::delete)
+    ///             .child("Delete")
+    ///             .tooltip(|| div().child(["For good", "Del"])),
+    ///     );
+    /// # let _ = tools;
+    /// ```
+    fn tooltip(mut self, tooltip: impl Into<Tooltip>) -> Self {
+        let extra = self.base_mut().extra.get_or_insert_default();
+        extra.tooltip = Some(tooltip.into());
+        self
+    }
+
     /// This node, opening the popover `target` while the pointer
     /// rests on it or the keyboard has it, or a touch is held on
-    /// it: the web's `interestfor`. For tooltips, and menus that
-    /// open as they are pointed at.
+    /// it: the web's `interestfor`. For menus that open as they are
+    /// pointed at, cards, and tooltips that [`tooltip`](Self::tooltip)
+    /// doesn't do.
     ///
     /// It opens after the style's
     /// [`interest_delay_start`](crate::style::Styled::interest_delay_start),

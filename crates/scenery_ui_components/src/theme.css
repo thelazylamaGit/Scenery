@@ -44,3 +44,35 @@
     --ring: #0b7a68;
   }
 }
+
+@layer components {
+  /* What any node's `tooltip` shows in. */
+  ::tooltip {
+    max-width: 280px;
+    /* Its gap to what it is of, whichever side it is on. */
+    margin: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 4px 12px #00000040;
+    font-size: 12px;
+    user-select: none;
+    opacity: 0;
+    transition:
+      opacity 120ms,
+      display 120ms allow-discrete,
+      overlay 120ms allow-discrete;
+  }
+
+  ::tooltip:popover-open {
+    opacity: 1;
+  }
+
+  @starting-style {
+    ::tooltip:popover-open {
+      opacity: 0;
+    }
+  }
+}

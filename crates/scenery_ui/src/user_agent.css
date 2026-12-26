@@ -94,3 +94,12 @@ dialog {
 dialog:modal {
     display: block;
 }
+
+/* Over what it is of, or under where there is no room. */
+::tooltip {
+    inset: auto;
+    margin: 0;
+    overflow: visible;
+    position-area: top;
+    position-try-fallbacks: flip-block;
+}

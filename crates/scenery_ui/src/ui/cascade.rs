@@ -15,7 +15,7 @@ use scenery_ui_style::{
 use super::component::Component;
 use super::{NodeId, Ui, WindowId, top};
 use crate::flags::Flags;
-use crate::node::{Node, past_markers};
+use crate::node::{Node, first_that};
 use crate::style::{Class, Style, Stylesheet};
 
 /// What a node is styled with itself.
@@ -321,12 +321,15 @@ impl Ui {
         if node.is_root {
             return state | State::ROOT;
         }
-        let before = |n: &Node| n.prev_sibling;
-        if past_markers(&self.nodes, before(node), before).is_none() {
+        let alone = |step: fn(&Node) -> Option<NodeId>| {
+            let sibling = Node::is_sibling;
+            first_that(&self.nodes, sibling, step(node), step)
+                .is_none()
+        };
+        if alone(|n| n.prev_sibling) {
             state |= State::FIRST_CHILD;
         }
-        let after = |n: &Node| n.next_sibling;
-        if past_markers(&self.nodes, after(node), after).is_none() {
+        if alone(|n| n.next_sibling) {
             state |= State::LAST_CHILD;
         }
         state
@@ -839,11 +842,15 @@ impl Ui {
         let Some(parent) = self.nodes.get(parent.0) else {
             return [None; 2];
         };
-        let first = parent.first_child;
-        let last = parent.last_child;
+        let (first, last) = (parent.first_child, parent.last_child);
+        let sibling = Node::is_sibling;
         [
-            past_markers(&self.nodes, first, |n| n.next_sibling),
-            past_markers(&self.nodes, last, |n| n.prev_sibling),
+            first_that(&self.nodes, sibling, first, |n| {
+                n.next_sibling
+            }),
+            first_that(&self.nodes, sibling, last, |n| {
+                n.prev_sibling
+            }),
         ]
     }
 

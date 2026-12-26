@@ -62,6 +62,7 @@ mod rows;
 mod scroll;
 mod scrollbar;
 mod timeout;
+mod tooltip;
 mod top;
 mod user_agent {
     crate::include_css!("user_agent.css");
@@ -201,6 +202,7 @@ pub struct Ui {
     anchors: anchor::Anchors,
     /// What shows while the pointer or keyboard is on something.
     interests: interest::Interests,
+    tooltips: tooltip::Tooltips,
     /// What happens after a while.
     timeouts: timeout::Timeouts,
     /// Text fields, and what is selected.
@@ -346,6 +348,7 @@ impl Ui {
             top: top::TopLayer::default(),
             anchors: anchor::Anchors::default(),
             interests: interest::Interests::default(),
+            tooltips: tooltip::Tooltips::default(),
             timeouts: timeout::Timeouts::default(),
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),
@@ -1032,6 +1035,7 @@ impl Ui {
             return Err(TreeError::Root);
         }
         let parent = node.parent;
+        self.remove_tooltip(id);
         let refocus = self.forget_popups(id);
         self.let_go(id, false);
         let ends = parent.map(|parent| self.ends(parent));
@@ -1121,6 +1125,7 @@ impl Ui {
         child: NodeId,
         before: Option<NodeId>,
     ) {
+        self.remove_tooltip(child);
         let old = self.node_mut(child).parent;
         let old_ends = old.map(|old| self.ends(old));
         let ends = self.ends(parent);

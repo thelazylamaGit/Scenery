@@ -186,6 +186,11 @@ impl Access {
         self.relate(|related| related.controls = Some(node))
     }
 
+    /// What shows while the pointer or the keyboard is on it.
+    pub(crate) fn interest_for(self, node: Option<NodeId>) -> Self {
+        self.relate(|related| related.interest = node)
+    }
+
     /// The number it is set to, or shows: a slider's, say.
     pub fn value_now(self, now: f64) -> Self {
         self.change(|more| more.range.now = Some(now))

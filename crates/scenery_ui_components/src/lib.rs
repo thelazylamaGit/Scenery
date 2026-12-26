@@ -29,7 +29,8 @@ pub use toggle::{Toggle, ToggleVariant};
 pub use zoom_indicator::ZoomIndicator;
 
 /// The colours and sizes every control goes by, as variables under
-/// [shadcn](https://ui.shadcn.com/docs/theming)'s names.
+/// [shadcn](https://ui.shadcn.com/docs/theming)'s names, and the look of
+/// any node's [`tooltip`](scenery_ui::NodeBuilder::tooltip).
 ///
 /// Add its sheet to the window. It is dark, and what has the class
 /// [`light`](theme::light) is light, with all in it:

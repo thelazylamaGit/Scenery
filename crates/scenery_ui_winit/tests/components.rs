@@ -1,10 +1,12 @@
 //! The components example, used without a window.
 
+use std::time::Duration;
+
 use kurbo::{Point, Size, Vec2};
 use peniko::Color;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Part, Styled, px};
-use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, Ui};
+use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, Tag, Ui};
 use scenery_ui_components::{Radio, RadioGroup, theme};
 
 #[path = "../examples/components/app.rs"]
@@ -242,6 +244,66 @@ fn worst_dot(radius: f64) -> (f64, String) {
     worst
 }
 
+/// The tooltip there is, if any, and what it says.
+fn tooltip(gallery: &Gallery) -> Option<(NodeId, String)> {
+    let ui = gallery.ui();
+    let mut nodes = ui.descendants(gallery.harness.root());
+    let id = nodes.find(|&id| ui.tag(id) == Some(Tag::Tooltip))?;
+    let words = ui.descendants(id).filter_map(|id| ui.text(id));
+    Some((id, words.collect()))
+}
+
+/// The middle of the gallery's buttons to play, stop and loop.
+fn transport(gallery: &Gallery) -> [Point; 3] {
+    let about = gallery.find("One waits, and the next to it doesn't");
+    let case = gallery.ui().parent(about).expect("it is in a case");
+    let row = gallery.ui().children(case).nth(1).expect("its row");
+    let buttons: Vec<_> = gallery.ui().children(row).collect();
+    let [play, stop, repeat] = buttons[..] else {
+        panic!("{} buttons", buttons.len());
+    };
+    [play, stop, repeat].map(|id| gallery.harness.rect(id).center())
+}
+
+#[test]
+fn the_next_tooltip_of_a_row_shows_at_once() {
+    let mut gallery = Gallery::new();
+    let [play, stop, _] = transport(&gallery);
+    let says = |g: &Gallery| tooltip(g).map(|(_, words)| words);
+    let wait = |g: &mut Gallery, ms| {
+        g.harness.wait(Duration::from_millis(ms));
+    };
+    gallery.harness.move_to(play);
+    wait(&mut gallery, 0);
+    assert_eq!(says(&gallery), None);
+    wait(&mut gallery, 250);
+    assert_eq!(says(&gallery).as_deref(), Some("Play"));
+    gallery.harness.press();
+    gallery.harness.release();
+    wait(&mut gallery, 0);
+    assert_eq!(says(&gallery).as_deref(), Some("Pause"));
+
+    gallery.harness.move_to(stop);
+    gallery.harness.settle();
+    assert_eq!(says(&gallery).as_deref(), Some("Stop"));
+}
+
+#[test]
+fn a_tooltip_has_the_themes_look_and_a_class_can_change_it() {
+    let mut gallery = Gallery::new();
+    for (words, theirs) in [
+        ("Export", Color::from_rgb8(0x1a, 0x1d, 0x26)),
+        ("Delete", Color::from_rgb8(0xe5, 0x48, 0x4d)),
+    ] {
+        let button = gallery.find(words);
+        let at = gallery.harness.rect(button).center();
+        gallery.harness.move_to(at);
+        gallery.harness.settle();
+        let (id, _) = tooltip(&gallery).expect("it shows");
+        assert_eq!(gallery.background(id), Some(theirs), "{words}");
+    }
+}
+
 /// For looking at the gallery without a window: writes it to
 /// `target/gallery-dark.png` and the like.
 ///
@@ -263,6 +325,25 @@ fn draw_every_theme() {
         let name = theme.to_lowercase();
         let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
             .with_file_name(format!("gallery-{name}.png"));
+        pixels::draw(&gallery.harness).save(path).unwrap();
+    }
+}
+
+/// As [`draw_every_theme`], each of its tooltips: `target/tooltip-0.png`
+/// and on.
+#[test]
+#[ignore = "only to look at"]
+fn draw_tooltips() {
+    let mut gallery = Gallery::new();
+    let words = ["Export", "Delete"].map(|words| {
+        gallery.harness.rect(gallery.find(words)).center()
+    });
+    let all = transport(&gallery).into_iter().chain(words);
+    for (index, at) in all.enumerate() {
+        gallery.harness.move_to(at);
+        gallery.harness.settle();
+        let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .with_file_name(format!("tooltip-{index}.png"));
         pixels::draw(&gallery.harness).save(path).unwrap();
     }
 }

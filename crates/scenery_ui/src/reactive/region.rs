@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::Hash;
+use std::rc::Rc;
 
 use reactive_graph::owner::Owner;
 
@@ -190,6 +191,40 @@ impl Contents for Shown {
             _ => self.show.fallback.as_ref(),
         };
         self.node = make.map(|make| ui.put_in(at, at, make));
+    }
+
+    fn list(&self, into: &mut Vec<NodeId>) {
+        into.extend(self.node);
+    }
+}
+
+/// What `make` makes, made again when a signal it read changes.
+pub(crate) fn remade(make: Rc<dyn Fn() -> Child>) -> Child {
+    Child::region(Box::new(Remade { make, node: None }))
+}
+
+/// What [`remade`] puts in the tree.
+struct Remade {
+    make: Rc<dyn Fn() -> Child>,
+    node: Option<NodeId>,
+}
+
+impl Contents for Remade {
+    fn update(
+        &mut self,
+        tracked: &Tracked<RegionName>,
+        ui: &mut Ui,
+        at: NodeId,
+    ) {
+        let owner = Owner::default();
+        let Some(child) = owner.with(|| tracked.run(&*self.make))
+        else {
+            return;
+        };
+        if let Some(node) = self.node.take() {
+            ui.take_out(node);
+        }
+        self.node = Some(ui.put_in_owned(at, at, owner, child));
     }
 
     fn list(&self, into: &mut Vec<NodeId>) {
@@ -589,10 +624,22 @@ impl Ui {
         next: NodeId,
         make: impl FnOnce() -> Child,
     ) -> NodeId {
-        let parent = self.parent(at).expect("a marker has a parent");
         let owner = Owner::default();
+        let child = owner.with(make);
+        self.put_in_owned(at, next, owner, child)
+    }
+
+    /// As [`put_in`](Self::put_in), what is already made, in `owner`.
+    fn put_in_owned(
+        &mut self,
+        at: NodeId,
+        next: NodeId,
+        owner: Owner,
+        child: Child,
+    ) -> NodeId {
+        let parent = self.parent(at).expect("a marker has a parent");
         let id = owner
-            .with(|| self.insert_child(parent, make(), Some(next)));
+            .with(|| self.insert_child(parent, child, Some(next)));
         self.bindings.of(id).owner = Some(owner);
         id
     }

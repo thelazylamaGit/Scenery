@@ -145,6 +145,13 @@ impl Node {
         matches!(self.kind, Kind::Marker)
     }
 
+    /// Whether CSS counts it among its siblings: a tooltip is beside a node
+    /// but a part of it.
+    #[inline]
+    pub(crate) fn is_sibling(&self) -> bool {
+        !self.is_marker() && self.tag != Some(Tag::Tooltip)
+    }
+
     pub(crate) fn flags(&self) -> Flags {
         Flags::from_bits(self.flags.load(Ordering::Relaxed))
     }
@@ -164,17 +171,17 @@ impl Node {
     }
 }
 
-/// The node at `at`, or if it is a marker, the first that isn't in the
-/// direction of `step`.
+/// The first node that `is` picks, from `at` in the direction of `step`.
 #[inline]
-pub(crate) fn past_markers(
+pub(crate) fn first_that(
     nodes: &Arena<Node>,
+    is: impl Fn(&Node) -> bool,
     mut at: Option<NodeId>,
     step: impl Fn(&Node) -> Option<NodeId>,
 ) -> Option<NodeId> {
     while let Some(id) = at {
         let node = nodes.get(id.0).expect("linked nodes are live");
-        if !node.is_marker() {
+        if is(node) {
             break;
         }
         at = step(node);

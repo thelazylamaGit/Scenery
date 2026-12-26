@@ -26,6 +26,9 @@ const LOOP: Icon = Icon::new(
 )
 .stroke(2.0);
 
+const PLAY: Icon = Icon::new("M7 4l13 8-13 8z");
+const STOP: Icon = Icon::new("M6 6h12v12H6z");
+
 /// The theme everything is in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Theme {
@@ -53,6 +56,7 @@ pub fn components_app() -> impl IntoNode {
         .child(on_or_off())
         .child(separators())
         .child(sliders())
+        .child(tooltips())
         .child(ZoomIndicator::new())
 }
 
@@ -324,6 +328,55 @@ fn sliders() -> Div {
         )
         .child(own_look())
         .child(levels())
+}
+
+fn tooltips() -> Div {
+    let button = |icon| {
+        Button::new(icon)
+            .variant(ButtonVariant::Outline)
+            .size(ButtonSize::Icon)
+    };
+    let playing = RwSignal::new(false);
+    let transport = row()
+        .class(css::transport)
+        .child(
+            button(PLAY)
+                .aria_label("Play or pause")
+                .tooltip(
+                    move || {
+                        if playing.get() { "Pause" } else { "Play" }
+                    },
+                )
+                .on_click(move |_| playing.update(|on| *on = !*on)),
+        )
+        .child(button(STOP).tooltip("Stop"))
+        .child(button(LOOP).tooltip("Loop"));
+    section("Tooltip")
+        .child(
+            case("One waits, and the next to it doesn't")
+                .child(transport),
+        )
+        .child(
+            case("Anything in it, and a look of its own").child(
+                row()
+                    .child(
+                        Button::new("Export")
+                            .variant(ButtonVariant::Secondary)
+                            .tooltip(|| {
+                                row().child("Export the video").child(
+                                    text("Ctrl+E")
+                                        .class(css::shortcut),
+                                )
+                            }),
+                    )
+                    .child(
+                        Button::new("Delete")
+                            .variant(ButtonVariant::Destructive)
+                            .class(css::delete)
+                            .tooltip("This can't be undone"),
+                    ),
+            ),
+        )
 }
 
 /// One thumb, and what is told of a drag.

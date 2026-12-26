@@ -215,6 +215,7 @@ impl Ui {
         #[cfg(feature = "reactive")]
         self.follow_signals();
         self.open_wanted();
+        self.remove_hidden_tooltips();
         if self.is_dirty() {
             #[cfg(feature = "devtools")]
             if REPORT {
@@ -860,6 +861,7 @@ impl Ui {
         }
         self.forget_relations();
         if !removed.is_empty() {
+            self.forget_tooltips();
             self.interests.attention_moved();
         }
         // Once nothing that was in them is left to look at.

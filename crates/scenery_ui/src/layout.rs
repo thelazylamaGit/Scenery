@@ -40,7 +40,7 @@ use scenery_text::FontSystem;
 use crate::arena::Arena;
 #[cfg(feature = "text-input")]
 use crate::field::Field;
-use crate::node::{Kind, Node, NodeId, past_markers};
+use crate::node::{Kind, Node, NodeId, first_that};
 use crate::style::{
     Align, BoxStyle, Calc, ContentSize, Dimension, Display, Edges,
     FlexDirection, FlexWrap, Justify, Overflow, Position,
@@ -693,11 +693,12 @@ impl<'a> Tree<'a> {
     #[inline]
     fn first_child(&self, node: &Node) -> Option<NodeId> {
         match node.kind {
-            Kind::Div => {
-                past_markers(self.nodes, node.first_child, |n| {
-                    n.next_sibling
-                })
-            }
+            Kind::Div => first_that(
+                self.nodes,
+                |n| !n.is_marker(),
+                node.first_child,
+                |n| n.next_sibling,
+            ),
             Kind::Text(_)
             | Kind::Custom(_)
             | Kind::Surface

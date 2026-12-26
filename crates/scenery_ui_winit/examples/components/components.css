@@ -244,3 +244,20 @@
 .inner {
   margin-left: 24px;
 }
+
+.transport:has(:interest-source) [interestfor] {
+  interest-delay-start: 0s;
+}
+
+.shortcut {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.delete::tooltip {
+  position-area: right;
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}

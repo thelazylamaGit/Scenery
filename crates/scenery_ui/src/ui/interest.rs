@@ -131,9 +131,10 @@ impl Ui {
 
     /// Whether interest in `id` shows something: CSS's `[interestfor]`.
     pub(super) fn has_interest_for(&self, id: NodeId) -> bool {
-        self.access[id.slot()]
-            .as_deref()
-            .is_some_and(|access| access.related().interest.is_some())
+        self.has_tooltip(id)
+            || self.access[id.slot()].as_deref().is_some_and(
+                |access| access.related().interest.is_some(),
+            )
     }
 
     /// Lists the sources `at` is on: itself and what it is in, up to what
@@ -142,7 +143,10 @@ impl Ui {
     fn sources_at(&self, at: Option<NodeId>, out: &mut Vec<NodeId>) {
         let mut at = at.filter(|&id| self.contains(id));
         while let Some(id) = at {
-            if self.interest_of(id).is_some() && !out.contains(&id) {
+            if (self.interest_of(id).is_some()
+                || self.has_tooltip(id))
+                && !out.contains(&id)
+            {
                 out.push(id);
             }
             if self.is_on_top(id) {
@@ -332,7 +336,10 @@ impl Ui {
         if !self.contains(source) {
             return;
         }
-        let Some(target) = self.interest_of(source) else {
+        let Some(target) = self
+            .interest_of(source)
+            .or_else(|| self.make_tooltip(source))
+        else {
             return;
         };
         let shown = &mut self.interests.shown;
