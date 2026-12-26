@@ -4618,8 +4618,9 @@ so there is one type of each, with all its methods.
   no whole number of steps away can't be reached.
 - **Thumbs never pass each other,** so "Start" stays the start. Of those
   that cover each other, the one that can go the way of the drag is
-  dragged, as only the topmost can be pressed. Of those side by side it is
-  always the one pressed.
+  dragged, as only the topmost can be pressed. Whether they do is asked of
+  where they are, not of how the slider is styled; any other thumb is the
+  one dragged once it is pressed.
 - **A thumb taken off its middle doesn't jump.** A press elsewhere brings
   the nearest there.
 - **A value past the ends** is shown at the end and left as it is, until a

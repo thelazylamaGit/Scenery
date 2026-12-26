@@ -121,7 +121,7 @@ impl<V: SliderValue> Model<V> {
                 if drag.pointer == update.pointer.pointer_id
                     && let Some(along) = self.along(cx)
                 {
-                    self.drag_to(cx, drag, along.way);
+                    self.drag_to(cx, drag, along);
                 }
             }
             PointerEvent::Up(release)
@@ -239,11 +239,11 @@ impl<V: SliderValue> Model<V> {
             start: along.way,
             base,
             from,
-            settled: along.has_room(),
+            moved: false,
         };
         self.hold(cx, drag, focus);
         if pressed.is_none() {
-            self.drag_to(cx, drag, along.way);
+            self.drag_to(cx, drag, along);
         }
     }
 
@@ -272,10 +272,10 @@ impl<V: SliderValue> Model<V> {
         &self,
         cx: &mut EventCx<'_>,
         mut drag: Drag<V>,
-        way: f64,
+        along: Pointer,
     ) {
         let span = self.span();
-        let by = (way - drag.start) * span.length();
+        let by = (along.way - drag.start) * span.length();
         let mut thumb = match drag.held {
             Held::Thumb(at) => at,
             Held::Interval(at) => {
@@ -284,28 +284,25 @@ impl<V: SliderValue> Model<V> {
             }
         };
         let to = span.min + drag.base * span.length() + by;
-        if Self::SEVERAL && !drag.settled {
-            // Of thumbs that cover each other, the one that can go that way.
-            let value = self.value.get();
-            let from = value.number(thumb);
-            let mut there =
-                (0..V::COUNT).filter(|&at| value.number(at) == from);
-            let other = if to < from {
-                there.next()
-            } else {
-                there.next_back()
+        let from = self.value.get().number(thumb);
+        if Self::SEVERAL && !drag.moved && to != from {
+            // Of thumbs that cover each other only the topmost can be
+            // pressed, so it is the one that can go that way.
+            let middle = |at| along.fraction(at) - self.fraction(at);
+            let mut there = (0..V::COUNT)
+                .filter(|&at| middle(at) == middle(thumb));
+            let meant = match to < from {
+                true => there.next(),
+                false => there.next_back(),
             };
-            if let Some(other) = other
-                && other != thumb
-                && to != from
-            {
-                thumb = other;
+            if let Some(meant) = meant.filter(|&at| at != thumb) {
+                thumb = meant;
                 drag.held = Held::Thumb(thumb);
                 self.hold(cx, drag, thumb);
             }
         }
         if self.set(cx, thumb, to) {
-            drag.settled = true;
+            drag.moved = true;
             self.drag.set(Some(drag));
         }
     }

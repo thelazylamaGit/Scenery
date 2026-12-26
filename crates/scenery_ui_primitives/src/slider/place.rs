@@ -111,11 +111,6 @@ impl Pointer {
         is.way.is_finite().then_some(is)
     }
 
-    /// Whether thumbs take room, and so never cover each other.
-    pub(super) fn has_room(self) -> bool {
-        self.room > 0.0
-    }
-
     /// The fraction at which thumb `at` would have its middle here; past
     /// the ends less than 0, or more than 1.
     pub(super) fn fraction(self, at: usize) -> f64 {
