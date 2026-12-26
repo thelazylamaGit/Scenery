@@ -20,7 +20,7 @@ impl<V: SliderValue> Model<V> {
     /// whether that is something else than it was.
     fn set(&self, cx: &mut EventCx<'_>, at: usize, to: f64) -> bool {
         let was = self.settings.value.get();
-        let room = self.room(&was, at);
+        let room = self.reach(&was, at);
         let Some(to) =
             self.settings.step.nearest(to, self.span(), room)
         else {
@@ -30,6 +30,9 @@ impl<V: SliderValue> Model<V> {
         if is.number(at) == was.number(at) {
             return false;
         }
+        let Some(is) = self.push(is, at, at) else {
+            return false;
+        };
         self.tell(cx, is);
         true
     }
@@ -46,8 +49,8 @@ impl<V: SliderValue> Model<V> {
     ) -> bool {
         let was = self.settings.value.get();
         let room = Span {
-            min: self.room(&was, at).min,
-            max: self.room(&was, at + 1).max,
+            min: self.reach(&was, at).min,
+            max: self.reach(&was, at + 1).max,
         };
         let ends = (from.number(at), from.number(at + 1));
         let Some((start, end)) =
@@ -60,6 +63,9 @@ impl<V: SliderValue> Model<V> {
         {
             return false;
         }
+        let Some(is) = self.push(is, at, at + 1) else {
+            return false;
+        };
         self.tell(cx, is);
         true
     }

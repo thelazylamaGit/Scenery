@@ -11,6 +11,20 @@ use super::value::{SliderValue, Step, Tick};
 type Listener<V> = Box<dyn FnMut(&mut EventCx<'_>, V)>;
 type Words = Box<dyn Fn(f64) -> String>;
 
+/// What a thumb does to the next when it is moved up to it, or to the
+/// [least gap](SliderBuilder::step_between) from it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ThumbCollision {
+    /// Pushes it along, and that one the next. They stay where they were
+    /// pushed to.
+    #[default]
+    Push,
+    /// Stops there, so that nobody changes one number by another: for the
+    /// ends of a clip, say.
+    Stop,
+}
+
 /// What a slider that sets a `V` is told by [`SliderBuilder`]'s methods.
 pub struct SliderSettings<V: SliderValue> {
     pub(super) value: Binding<V>,
@@ -19,6 +33,7 @@ pub struct SliderSettings<V: SliderValue> {
     pub(super) step: Step,
     /// The least between two thumbs.
     pub(super) gap: f64,
+    pub(super) collision: ThumbCollision,
     pub(super) orientation: Orientation,
     /// What assistive technology calls the thumbs.
     pub(super) names: Vec<Arc<str>>,
@@ -37,6 +52,7 @@ impl<V: SliderValue> SliderSettings<V> {
             max: None,
             step: Step::default(),
             gap: 0.0,
+            collision: ThumbCollision::default(),
             orientation: Orientation::Horizontal,
             names: Vec::new(),
             ticks: Vec::new(),
@@ -55,6 +71,7 @@ impl<V: SliderValue> fmt::Debug for SliderSettings<V> {
             .field("max", &self.max)
             .field("step", &self.step)
             .field("step_between", &self.gap)
+            .field("thumb_collision", &self.collision)
             .field("orientation", &self.orientation)
             .finish_non_exhaustive()
     }
@@ -103,6 +120,14 @@ pub trait SliderBuilder: Sized {
     /// they can have the same value, but never pass each other.
     fn step_between(mut self, gap: f64) -> Self {
         self.settings_mut().gap = gap.max(0.0);
+        self
+    }
+
+    /// This slider, whose thumbs [push](ThumbCollision::Push) each other
+    /// along, as they do by default, or [stop](ThumbCollision::Stop). It is
+    /// the same for a drag, keys and assistive technology.
+    fn thumb_collision(mut self, collision: ThumbCollision) -> Self {
+        self.settings_mut().collision = collision;
         self
     }
 

@@ -1,14 +1,14 @@
 //! The gallery's nodes and state, apart from its window so that tests can
 //! use them without one.
 
-use scenery_ui::style::{Styled, px, var};
+use scenery_ui::style::{Styled, var};
 use scenery_ui::{
     Div, EventCx, IntoNode, NodeBuilder, Orientation, ParentBuilder,
     Role, RwSignal, bind, div, text,
 };
 use scenery_ui_components::{
     Button, ButtonSize, ButtonVariant, Slider, SliderBuilder, Step,
-    theme,
+    ThumbCollision, theme,
 };
 use scenery_ui_primitives::{
     self as primitives, SliderThumb, SliderTrack,
@@ -203,10 +203,10 @@ fn volume() -> Div {
         })
 }
 
-/// Two thumbs that stay apart, with ticks and labels.
+/// Two thumbs that stop short of each other, with ticks and labels.
 fn trim() -> Div {
     let trim = RwSignal::new([2.0, 7.5]);
-    case("Two, at least 1 apart, with labels and ticks").child(
+    case("Two that stop 1 apart, with labels and ticks").child(
         Slider::new(bind(trim))
             .class(css::ticked)
             .aria_label("Trim")
@@ -214,6 +214,7 @@ fn trim() -> Div {
             .max(10.0)
             .step(0.1)
             .step_between(1.0)
+            .thumb_collision(ThumbCollision::Stop)
             .thumb_label(|value| format!("{value:.1}s"))
             .ticks([(0.0, "0s"), (5.0, "5s"), (10.0, "10s")]),
     )
@@ -248,7 +249,7 @@ fn three() -> Div {
 fn beside() -> Div {
     let round = RwSignal::new([25.0, 60.0]);
     let thin = RwSignal::new([50.0, 50.0]);
-    case("Side by side: drag between them for both")
+    case("Two that push each other: drag between them for both")
         .child(Slider::new(bind(round)).aria_label("Round"))
         .child(
             Slider::new(bind(thin))
@@ -257,31 +258,20 @@ fn beside() -> Div {
         )
 }
 
-/// The primitive's parts, with a look and a label of this example's.
+/// The primitive's parts, with what it sets written in its track.
 fn own_look() -> Div {
     let value = RwSignal::new(40.0);
-    let heights: [i32; 12] =
-        [8, 14, 20, 12, 18, 9, 16, 21, 11, 15, 7, 13];
-    let wave = heights.map(|height| {
-        div().class(css::beat).height(px(height.into()))
-    });
-    let label = div()
-        .class(css::bubble)
+    let words = div()
+        .class(css::words)
+        .child("Opacity")
         .child(move || format!("{}%", value.get()));
     case("The primitive's parts, with no look but this example's")
         .child(
             primitives::Slider::new(bind(value))
                 .class(css::bare)
-                .aria_label("Bare")
-                .child(
-                    SliderTrack::new()
-                        .child(div().class(css::wave).child(wave)),
-                )
-                .child(
-                    SliderThumb::new()
-                        .class(css::handle)
-                        .child(label),
-                ),
+                .aria_label("Opacity")
+                .child(SliderTrack::new().child(words))
+                .child(SliderThumb::new()),
         )
 }
 

@@ -196,8 +196,11 @@ impl Span {
         }
     }
 
-    fn holds(self, value: f64) -> bool {
-        (self.min..=self.max).contains(&value)
+    /// Whether `value` is in it, but for what adding fractions, or an `f32`,
+    /// is off by: 0.2 and a gap of 0.1 have room for 0.3.
+    pub(super) fn holds(self, value: f64) -> bool {
+        let off = value.abs() * 2.0 * f64::from(f32::EPSILON);
+        (self.min - off..=self.max + off).contains(&value)
     }
 }
 
@@ -224,6 +227,7 @@ impl Step {
                     .map(at)
                     .into_iter()
                     .find(|&value| within.holds(value))
+                    .map(|value| value.clamp(whole.min, whole.max))
             }
             Self::By(_) | Self::Any => Some(to),
             Self::Stops(stops) => stops

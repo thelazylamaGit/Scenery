@@ -31,5 +31,6 @@ mod slider;
 pub use button::Button;
 pub use slider::{
     IntoSliderValue, Slider, SliderBuilder, SliderSettings,
-    SliderThumb, SliderTrack, SliderValue, Step, Tick,
+    SliderThumb, SliderTrack, SliderValue, Step, ThumbCollision,
+    Tick,
 };

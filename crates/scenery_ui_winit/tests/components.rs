@@ -144,7 +144,8 @@ fn a_thumbs_label_stays_with_it_at_the_sliders_end() {
 fn thumbs_side_by_side_meet_at_the_value_they_share() {
     let gallery = Gallery::new();
     let ui = gallery.ui();
-    let words = "Side by side: drag between them for both";
+    let words =
+        "Two that push each other: drag between them for both";
     let case = ui.parent(gallery.find(words)).unwrap();
     // The second of the two sliders there.
     let parts = ui.descendants(case).filter_map(|id| ui.part(id));

@@ -12,7 +12,7 @@ mod slider;
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use scenery_ui_primitives::{
     IntoSliderValue, SliderBuilder, SliderSettings, SliderValue,
-    Step, Tick,
+    Step, ThumbCollision, Tick,
 };
 pub use slider::Slider;
 

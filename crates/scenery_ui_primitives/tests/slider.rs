@@ -17,7 +17,7 @@ use scenery_ui::{
 };
 use scenery_ui_primitives::{
     Slider, SliderBuilder, SliderThumb, SliderTrack, SliderValue,
-    Step,
+    Step, ThumbCollision,
 };
 
 /// As many thumbs, each 10 pixels wide.
@@ -229,8 +229,11 @@ fn a_width_between_two_pixels_is_no_room_for_thumbs() {
 #[test]
 fn thumbs_never_pass_each_other() {
     let value = RwSignal::new([20.0, 60.0]);
-    let mut b =
-        Bench::new(|| Slider::new(bind(value)).step_between(5.0));
+    let mut b = Bench::new(|| {
+        Slider::new(bind(value))
+            .step_between(5.0)
+            .thumb_collision(ThumbCollision::Stop)
+    });
     b.press(20.0);
     b.drag(90.0);
     assert_eq!(value.get(), [55.0, 60.0]);
@@ -416,6 +419,7 @@ fn each_of_several_thumbs_is_told_as_a_slider() {
         Slider::new(bind(value))
             .aria_label("Trim")
             .step_between(10.0)
+            .thumb_collision(ThumbCollision::Stop)
     });
     assert_eq!(b.told("Trim").1.role(), Role::Group);
     let (_, node) = b.told("Minimum");
@@ -490,8 +494,11 @@ fn a_press_between_two_thumbs_moves_both() {
 #[test]
 fn an_interval_stops_at_its_neighbours_with_its_gap() {
     let value = RwSignal::new([10.0, 30.0, 50.0, 90.0]);
-    let mut b =
-        Bench::new(|| Slider::new(bind(value)).step_between(5.0));
+    let mut b = Bench::new(|| {
+        Slider::new(bind(value))
+            .step_between(5.0)
+            .thumb_collision(ThumbCollision::Stop)
+    });
     b.press(40.0);
     b.drag(99.0);
     assert_eq!(value.get(), [10.0, 65.0, 85.0, 90.0]);
@@ -613,9 +620,13 @@ fn the_side_a_press_would_bring_a_thumb_to_is_told() {
 }
 
 /// Three thumbs, each 10 of the 100 pixels, which leaves 70 for values.
-fn roomy(value: RwSignal<[f64; 3]>) -> Bench {
+fn roomy(
+    value: RwSignal<[f64; 3]>,
+    collision: ThumbCollision,
+) -> Bench {
     Bench::new(|| {
         Slider::new(bind(value))
+            .thumb_collision(collision)
             .set_var(var("slider-thumb-room"), px(10.0))
             .ticks([0.0, 50.0, 100.0])
     })
@@ -624,7 +635,7 @@ fn roomy(value: RwSignal<[f64; 3]>) -> Bench {
 #[test]
 fn thumbs_with_room_lie_side_by_side_within_the_track() {
     let value = RwSignal::new([0.0, 0.0, 0.0]);
-    let mut b = roomy(value);
+    let mut b = roomy(value, ThumbCollision::Push);
     let thumbs = |b: &Bench| {
         [1, 2, 3].map(|n| {
             let thumb = b.h.rect(b.thumb(n));
@@ -653,7 +664,7 @@ fn thumbs_with_room_lie_side_by_side_within_the_track() {
 #[test]
 fn thumbs_with_room_go_where_they_are_dragged() {
     let value = RwSignal::new([30.0, 50.0, 100.0]);
-    let mut b = roomy(value);
+    let mut b = roomy(value, ThumbCollision::Push);
     // A press brings the middle of a thumb: its value 10 is at 5 + 7.
     b.press(12.0);
     assert_eq!(value.get(), [10.0, 50.0, 100.0]);
@@ -675,7 +686,7 @@ fn thumbs_with_room_go_where_they_are_dragged() {
 #[test]
 fn a_thumb_with_room_is_the_one_dragged_whichever_way() {
     let value = RwSignal::new([50.0; 3]);
-    let mut b = roomy(value);
+    let mut b = roomy(value, ThumbCollision::Stop);
     // The last can't go back past the others, which stay where they are.
     b.press(60.0);
     b.drag(40.0);
@@ -900,4 +911,107 @@ fn what_a_user_sets_stays() {
     assert!(*heard.borrow() > 0);
     b.drag(30.0);
     assert_eq!(value.get(), [30.0, 60.0], "and it is still dragged");
+}
+
+#[test]
+fn a_thumb_pushes_the_others_and_leaves_them_there() {
+    let value = RwSignal::new([10.0, 40.0, 60.0]);
+    let mut b =
+        Bench::new(|| Slider::new(bind(value)).step_between(5.0));
+    b.press(10.0);
+    b.drag(30.0);
+    assert_eq!(value.get(), [30.0, 40.0, 60.0], "not there yet");
+    b.drag(50.0);
+    assert_eq!(value.get(), [50.0, 55.0, 60.0]);
+    b.drag(70.0);
+    assert_eq!(value.get(), [70.0, 75.0, 80.0]);
+    b.drag(20.0);
+    assert_eq!(value.get(), [20.0, 75.0, 80.0], "they stay");
+    b.drag(150.0);
+    assert_eq!(value.get(), [90.0, 95.0, 100.0], "to the end");
+    b.h.release();
+    // And the other way.
+    b.press(100.0);
+    b.drag(0.0);
+    assert_eq!(value.get(), [0.0, 5.0, 10.0]);
+}
+
+#[test]
+fn thumbs_that_start_side_by_side_do_not_stick() {
+    let value = RwSignal::new([50.0; 3]);
+    let mut b = roomy(value, ThumbCollision::Push);
+    // The last: 10 values are 7 pixels.
+    b.press(60.0);
+    b.drag(46.0);
+    assert_eq!(value.get(), [30.0; 3]);
+    b.drag(67.0);
+    assert_eq!(value.get(), [30.0, 30.0, 60.0]);
+}
+
+#[test]
+fn what_is_between_two_thumbs_pushes_too() {
+    let value = RwSignal::new([10.0, 30.0, 50.0, 90.0]);
+    let mut b = Bench::new(|| Slider::new(bind(value)));
+    b.press(40.0);
+    b.drag(65.0);
+    assert_eq!(value.get(), [10.0, 55.0, 75.0, 90.0]);
+    b.drag(85.0);
+    assert_eq!(value.get(), [10.0, 75.0, 95.0, 95.0]);
+    b.drag(0.0);
+    assert_eq!(value.get(), [0.0, 0.0, 20.0, 95.0]);
+}
+
+#[test]
+fn keys_and_assistive_technology_push_too() {
+    let value = RwSignal::new([49.0, 50.0]);
+    let mut b = Bench::new(|| Slider::new(bind(value)));
+    let start = b.thumb(1);
+    assert!(b.h.ui_mut().focus(start));
+    b.key(NamedKey::ArrowRight);
+    b.key(NamedKey::ArrowRight);
+    assert_eq!(value.get(), [51.0, 51.0]);
+    b.key(NamedKey::ArrowLeft);
+    assert_eq!(value.get(), [50.0, 51.0]);
+    let (_, node) = b.told("Minimum");
+    assert_eq!(node.max_numeric_value(), Some(100.0));
+    let to = ActionData::NumericValue(70.0);
+    b.ask("Minimum", Action::SetValue, Some(to));
+    assert_eq!(value.get(), [70.0, 70.0]);
+}
+
+#[test]
+fn a_pushed_thumb_goes_to_a_stop() {
+    let value = RwSignal::new([0.0, 30.0]);
+    let stops = [0.0, 10.0, 30.0, 60.0, 100.0];
+    let mut b = Bench::new(|| {
+        Slider::new(bind(value)).step(stops).step_between(20.0)
+    });
+    b.press(0.0);
+    b.drag(29.0);
+    assert_eq!(value.get(), [30.0, 60.0]);
+    b.drag(100.0);
+    assert_eq!(value.get(), [60.0, 100.0]);
+}
+
+/// 0.2 and 0.1 are a little more than 0.3, and an `f32` is off by more.
+#[test]
+fn fractions_that_are_the_gap_apart_are_not_pushed() {
+    let double = RwSignal::new([0.1, 0.3]);
+    let mut b = Bench::new(|| {
+        let slider = Slider::new(bind(double));
+        slider.max(1.0).step(0.1).step_between(0.1)
+    });
+    b.press(10.0);
+    b.drag(20.0);
+    assert_eq!(double.get(), [0.2, 0.3]);
+    let single = RwSignal::new([0.2_f32, 0.4]);
+    let mut b = Bench::new(|| {
+        let slider = Slider::new(bind(single));
+        slider.max(1.0).step(0.1).step_between(0.1)
+    });
+    b.press(20.0);
+    b.drag(30.0);
+    assert_eq!(single.get(), [0.3, 0.4]);
+    b.drag(60.0);
+    assert_eq!(single.get(), [0.6, 0.7]);
 }

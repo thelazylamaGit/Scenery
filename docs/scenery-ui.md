@@ -4651,6 +4651,13 @@ rule colours a swatch in it (32,047 to 32,348).
   `Step::Any`; Page Up and Page Down a tenth or a step, whichever is more;
   Home and End to the ends. Steps count from the least, and a most that is
   no whole number of steps away can't be reached.
+- **A thumb pushes the next along** (`ThumbCollision::Push`), and that one
+  the one after, keeping the least gap, until they are at the end. Pushed
+  thumbs stay where they were pushed to: they don't come back with the drag,
+  nor stick to a thumb they began it beside. With `ThumbCollision::Stop` a
+  thumb stops there instead, which suits the ends of a clip, where moving
+  one shouldn't change the other. Keys, assistive technology and dragging
+  what lies between two do the same.
 - **Thumbs never pass each other,** so "Start" stays the start. Of those
   that cover each other, the one that can go the way of the drag is
   dragged, as only the topmost can be pressed. Whether they do is asked of
@@ -4663,8 +4670,8 @@ rule colours a swatch in it (32,047 to 32,348).
 - **`:state(active)`** counts focus only where it shows
   (`:focus-visible`), so a label goes when the pointer lets go.
 - **What lies between two thumbs is dragged as one,** and takes both along,
-  as far apart as they were. They stop at a neighbour, at the least gap from
-  it, or at the end; stops keep as many of them between the two. A press
+  as far apart as they were, up to the end or as `thumb_collision` has it
+  at a neighbour; stops keep as many of them between the two. A press
   anywhere else brings the nearest thumb. Open UI's
   [`<rangegroup>`](https://open-ui.org/components/enhanced-range-input.explainer/)
   has an attribute for this, `interaction="range"`, where a press outside
