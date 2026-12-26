@@ -114,3 +114,53 @@ fn a_thumbs_label_is_beside_it() {
     assert_eq!(label.x1, thumb.x0 - 8.0, "to the left, going up");
     assert!((label.center().y - thumb.center().y).abs() <= 1.0);
 }
+
+#[test]
+fn a_thumbs_label_stays_with_it_at_the_sliders_end() {
+    let mut gallery = Gallery::new();
+    let label = gallery.ui().parent(gallery.find("7.5s")).unwrap();
+    let slider = gallery.ui().part(label).unwrap().0;
+    let last = Some((slider, Part::SliderThumb(2)));
+    let mut parts = gallery.ui().descendants(slider);
+    let thumb =
+        parts.find(|&id| gallery.ui().part(id) == last).unwrap();
+    drop(parts);
+    let from = gallery.harness.rect(thumb).center();
+    gallery.harness.move_to(from);
+    gallery.harness.press();
+    gallery.harness.move_to((from.x + 400.0, from.y));
+    gallery.harness.settle();
+    gallery.find("10.0s");
+    let harness = &gallery.harness;
+    let (label, thumb) = (harness.rect(label), harness.rect(thumb));
+    assert!(
+        label.x1 > harness.rect(slider).x1,
+        "past the slider's end"
+    );
+    assert!((label.center().x - thumb.center().x).abs() <= 1.0);
+}
+
+#[test]
+fn thumbs_side_by_side_meet_at_the_value_they_share() {
+    let gallery = Gallery::new();
+    let ui = gallery.ui();
+    let words = "Side by side: drag between them for both";
+    let case = ui.parent(gallery.find(words)).unwrap();
+    // The second of the two sliders there.
+    let parts = ui.descendants(case).filter_map(|id| ui.part(id));
+    let thin = parts
+        .filter(|part| part.1 == Part::SliderTrack)
+        .last()
+        .unwrap()
+        .0;
+    let thumb = |n| {
+        let part = Some((thin, Part::SliderThumb(n)));
+        let mut parts = ui.descendants(thin);
+        gallery
+            .harness
+            .rect(parts.find(|&id| ui.part(id) == part).unwrap())
+    };
+    let middle = gallery.harness.rect(thin).center().x;
+    assert_eq!(thumb(1).x1, thumb(2).x0);
+    assert!((thumb(1).x1 - middle).abs() <= 1.0);
+}

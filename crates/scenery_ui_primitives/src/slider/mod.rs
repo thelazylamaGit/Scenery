@@ -46,9 +46,20 @@ mod css {
 /// | `::slider-tick`, `::slider-tick-label` | What [`ticks`](Self::ticks) adds |
 /// | `::part(thumb-label)` | What [`thumb_label`](Self::thumb_label) adds |
 ///
-/// A thumb and its label are in `:state(active)` while the thumb is
-/// pointed at, dragged, or focused by the keyboard. A slider that goes up is
-/// in `:state(vertical)`.
+/// These say how they are being used:
+///
+/// | State | Of | When |
+/// | --- | --- | --- |
+/// | `:state(target)` | thumbs, segments | A press where the pointer is would move it |
+/// | `:state(dragging)` | thumbs, segments | It is being moved |
+/// | `:state(active)` | thumbs, their labels | The thumb is pointed at, moved, or focused by the keyboard |
+/// | `:state(joined)` | thumbs | One next to it has the same value |
+/// | `:state(vertical)` | the slider | It goes up |
+///
+/// A press between two thumbs takes both, and what is between them keeps its
+/// length; Shift with the arrow keys moves them so too. A press anywhere else
+/// brings the nearest thumb. All of the slider's own box hears it, so its
+/// `height` or `padding` is how far from the track a press can be.
 ///
 /// To lay out the parts otherwise, or to put something in them, take them
 /// one by one. Whatever they are put in, a thumb goes by the
@@ -133,27 +144,48 @@ struct Model<V> {
     pressed: Cell<Option<usize>>,
 }
 
-/// Which thumbs are being used, and how.
+/// What a press takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    Thumb(usize),
+    /// This thumb and the next, with what is between them.
+    Interval(usize),
+}
+
+impl Held {
+    fn moves(self, thumb: usize) -> bool {
+        match self {
+            Self::Thumb(at) => at == thumb,
+            Self::Interval(at) => at == thumb || at + 1 == thumb,
+        }
+    }
+}
+
+/// Which parts are being used, and how.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Active {
+    /// The thumb the pointer is over.
     hovered: Option<usize>,
     focused: Option<usize>,
-    dragged: Option<usize>,
+    /// What a press would take, while nothing is.
+    target: Option<Held>,
+    dragged: Option<Held>,
 }
 
 impl Active {
     fn holds(self, at: usize) -> bool {
-        [self.hovered, self.focused, self.dragged].contains(&Some(at))
+        [self.hovered, self.focused].contains(&Some(at))
+            || self.dragged.is_some_and(|held| held.moves(at))
     }
 }
 
-/// A thumb being dragged.
+/// Something being dragged.
 #[derive(Clone, Copy)]
 struct Drag<V> {
     pointer: Option<PointerId>,
-    thumb: usize,
+    held: Held,
     /// How far along from the thumb's middle it was taken, as part of the
-    /// whole.
+    /// whole. For an interval, how far along that was.
     off: f64,
     /// What the slider was before.
     from: V,
@@ -237,12 +269,16 @@ impl<V: SliderValue> Slider<V> {
     /// by the thumb. Assistive technology says it for the value too.
     ///
     /// The label has the thumb as its anchor, so a stylesheet says where
-    /// it goes, and when it shows:
+    /// it goes, and when it shows. This has it above the thumb wherever
+    /// that is; `justify-self: anchor-center` would keep it within the
+    /// slider's ends instead:
     ///
     /// ```css
     /// .trim::part(thumb-label) {
     ///   bottom: anchor(top);
-    ///   justify-self: anchor-center;
+    ///   left: anchor(center);
+    ///   translate: -50%;
+    ///   white-space: nowrap;
     ///   visibility: hidden;
     /// }
     /// .trim::part(thumb-label):state(active) { visibility: visible; }
@@ -358,8 +394,18 @@ impl<V: SliderValue> Slider<V> {
             if Model::<V>::SEVERAL { V::COUNT + 1 } else { 0 };
         (0..count).map(move |at| {
             let part = Part::SliderSegment(numbered(at));
-            let between = (1..V::COUNT).contains(&at);
-            model.stretch(part, at).state("interval", between)
+            let segment = model.stretch(part, at);
+            if !(1..V::COUNT).contains(&at) {
+                return segment;
+            }
+            let held = Some(Held::Interval(at - 1));
+            let active = model.active;
+            segment
+                .state("interval", true)
+                .state("target", move || active.get().target == held)
+                .state("dragging", move || {
+                    active.get().dragged == held
+                })
         })
     }
 
@@ -457,6 +503,16 @@ impl<V: SliderValue> Model<V> {
         }
     }
 
+    /// Whether a thumb next to `at` has the same value.
+    fn is_joined(&self, at: usize) -> bool {
+        let value = self.value.get();
+        let same = |other: usize| {
+            other < V::COUNT
+                && value.number(other) == value.number(at)
+        };
+        same(at + 1) || at.checked_sub(1).is_some_and(same)
+    }
+
     /// What thumb `at` can be set to: up to its neighbours, or the gap from
     /// them.
     fn room(&self, value: &V, at: usize) -> Span {
@@ -538,11 +594,46 @@ impl<V: SliderValue> Model<V> {
         if is.number(at) == was.number(at) {
             return false;
         }
+        self.tell(cx, is);
+        true
+    }
+
+    /// Moves thumb `at` and the next by `by` from where they were in
+    /// `from`, or as near as they can go as far apart. Returns whether that
+    /// is somewhere else than they were.
+    fn shift(
+        &self,
+        cx: &mut EventCx<'_>,
+        at: usize,
+        from: &V,
+        by: f64,
+    ) -> bool {
+        let was = self.value.get();
+        let room = Span {
+            min: self.room(&was, at).min,
+            max: self.room(&was, at + 1).max,
+        };
+        let ends = (from.number(at), from.number(at + 1));
+        let Some((start, end)) =
+            self.step.shift(ends, by, self.span(), room)
+        else {
+            return false;
+        };
+        let is = was.with(at, start).with(at + 1, end);
+        if [at, at + 1].iter().all(|&i| is.number(i) == was.number(i))
+        {
+            return false;
+        }
+        self.tell(cx, is);
+        true
+    }
+
+    /// Sets it to `is`, as a person did.
+    fn tell(&self, cx: &mut EventCx<'_>, is: V) {
         self.value.set(is);
         for f in self.changed.borrow_mut().iter_mut() {
             f(cx, is);
         }
-        true
     }
 
     fn commit(&self, cx: &mut EventCx<'_>) {
@@ -575,8 +666,15 @@ impl<V: SliderValue> Model<V> {
                     self.take(cx, press.pointer.pointer_id, pressed);
                 }
             }
+            PointerEvent::Leave(_) => self.aim(None),
             PointerEvent::Move(update) => {
                 let Some(drag) = self.drag.get() else {
+                    // A finger that isn't pressing points at nothing.
+                    if update.pointer.pointer_type
+                        != PointerType::Touch
+                    {
+                        self.aim(self.along(cx));
+                    }
                     return;
                 };
                 if drag.pointer == update.pointer.pointer_id
@@ -587,6 +685,7 @@ impl<V: SliderValue> Model<V> {
             }
             PointerEvent::Up(release) if is_primary(release) => {
                 self.let_go(cx, release.pointer.pointer_id);
+                self.aim(self.points(cx, release));
             }
             PointerEvent::Cancel(pointer) => {
                 self.let_go(cx, pointer.pointer_id);
@@ -607,8 +706,58 @@ impl<V: SliderValue> Model<V> {
         along.is_finite().then_some(along)
     }
 
-    /// Starts to drag the thumb that was `pressed`, or else brings the
-    /// nearest to the pointer first.
+    /// How far along the slider a mouse or pen just let go is, if it is
+    /// still over it.
+    fn points(
+        &self,
+        cx: &EventCx<'_>,
+        release: &PointerButtonEvent,
+    ) -> Option<f64> {
+        let hovers =
+            release.pointer.pointer_type != PointerType::Touch;
+        let over = cx.size().to_rect().contains(cx.point()?);
+        self.along(cx).filter(|_| hovers && over)
+    }
+
+    /// What a press `along` takes, `on` a thumb or not.
+    fn at(&self, along: f64, on: Option<usize>) -> Held {
+        if let Some(on) = on {
+            return Held::Thumb(on);
+        }
+        let places = || (0..V::COUNT).map(|at| (at, self.place(at)));
+        let between = places().zip(places().skip(1)).find(
+            |((_, start), (_, end))| *start < along && along < *end,
+        );
+        if let Some(((at, _), _)) = between {
+            return Held::Interval(at);
+        }
+        let far = |place: f64| (place - along).abs();
+        let nearest = places().reduce(|a, b| {
+            // Of those at one place, the one that can come.
+            let ties = far(a.1) == far(b.1);
+            if far(b.1) < far(a.1) || (ties && along > b.1) {
+                b
+            } else {
+                a
+            }
+        });
+        Held::Thumb(nearest.map_or(0, |(at, _)| at))
+    }
+
+    /// Notes what a press `along` would take; `None` if the pointer isn't
+    /// over the slider.
+    fn aim(&self, along: Option<f64>) {
+        if self.drag.get().is_some() {
+            return;
+        }
+        note(self.active, |a| {
+            a.target = along.map(|along| self.at(along, a.hovered));
+        });
+    }
+
+    /// Starts to drag what is there: the thumb that was `pressed`, the
+    /// interval between two, or else the nearest thumb, which it brings to
+    /// the pointer first.
     fn take(
         &self,
         cx: &mut EventCx<'_>,
@@ -619,39 +768,51 @@ impl<V: SliderValue> Model<V> {
             return;
         };
         let from = self.value.get();
-        let far = |at: &usize| (self.place(*at) - along).abs();
-        let nearest =
-            || (0..V::COUNT).min_by(|a, b| far(a).total_cmp(&far(b)));
-        let Some(thumb) = pressed.or_else(nearest) else {
-            return;
-        };
+        let held = self.at(along, pressed);
         cx.capture_pointer();
-        let off = match pressed {
+        let off = match (held, pressed) {
+            (Held::Interval(_), _) => along,
             // It doesn't jump to have its middle under the pointer.
-            Some(at) => along - self.place(at),
-            None => 0.0,
+            (_, Some(at)) => along - self.place(at),
+            _ => 0.0,
         };
         let drag = Drag {
             pointer,
-            thumb,
+            held,
             off,
             from,
             moved: false,
         };
-        self.hold(cx, drag);
+        let focus = match held {
+            Held::Thumb(at) => at,
+            // The nearer, for the keys to go on from.
+            Held::Interval(at) => {
+                let middle =
+                    f64::midpoint(self.place(at), self.place(at + 1));
+                at + usize::from(along > middle)
+            }
+        };
+        self.hold(cx, drag, focus);
         if pressed.is_none() {
             self.drag_to(cx, drag, along);
         }
     }
 
-    /// Notes what is dragged, and gives it focus.
-    fn hold(&self, cx: &mut EventCx<'_>, drag: Drag<V>) {
+    /// Notes what is dragged, and gives thumb `focus` the keyboard's.
+    fn hold(
+        &self,
+        cx: &mut EventCx<'_>,
+        drag: Drag<V>,
+        focus: usize,
+    ) {
         self.drag.set(Some(drag));
-        note(self.active, |a| a.dragged = Some(drag.thumb));
+        note(self.active, |a| {
+            a.target = None;
+            a.dragged = Some(drag.held);
+        });
         // One thumb has the slider's, which it is given for being pressed.
         if Self::SEVERAL
-            && let Some(thumb) =
-                self.thumbs[drag.thumb].get_untracked()
+            && let Some(thumb) = self.thumbs[focus].get_untracked()
         {
             cx.prevent_default();
             cx.focus(thumb);
@@ -665,27 +826,36 @@ impl<V: SliderValue> Model<V> {
         along: f64,
     ) {
         let span = self.span();
-        let to = span.min + (along - drag.off) * span.length();
+        let by = (along - drag.off) * span.length();
+        let mut thumb = match drag.held {
+            Held::Thumb(at) => at,
+            Held::Interval(at) => {
+                self.shift(cx, at, &drag.from, by);
+                return;
+            }
+        };
+        let to = span.min + by;
         if Self::SEVERAL && !drag.moved {
             // Of thumbs at the same place, the one that can go that way.
             let value = self.value.get();
-            let from = value.number(drag.thumb);
+            let from = value.number(thumb);
             let mut there =
                 (0..V::COUNT).filter(|&at| value.number(at) == from);
-            let thumb = if to < from {
+            let other = if to < from {
                 there.next()
             } else {
                 there.next_back()
             };
-            if let Some(thumb) = thumb
-                && thumb != drag.thumb
+            if let Some(other) = other
+                && other != thumb
                 && to != from
             {
-                drag.thumb = thumb;
-                self.hold(cx, drag);
+                thumb = other;
+                drag.held = Held::Thumb(thumb);
+                self.hold(cx, drag, thumb);
             }
         }
-        if self.set(cx, drag.thumb, to) {
+        if self.set(cx, thumb, to) {
             drag.moved = true;
             self.drag.set(Some(drag));
         }
@@ -727,31 +897,54 @@ impl<V: SliderValue> Model<V> {
             return;
         }
         let span = self.span();
-        let along = |up, stride| {
-            let from = self.value.get().number(at);
-            let from = from.clamp(span.min, span.max);
-            self.step.along(from, up, stride, span)
-        };
         let to = match event.key {
             Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => {
-                along(true, Stride::One)
+                Err((true, Stride::One))
             }
             Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => {
-                along(false, Stride::One)
+                Err((false, Stride::One))
             }
-            Key::Named(NamedKey::PageUp) => along(true, Stride::Page),
+            Key::Named(NamedKey::PageUp) => Err((true, Stride::Page)),
             Key::Named(NamedKey::PageDown) => {
-                along(false, Stride::Page)
+                Err((false, Stride::Page))
             }
-            Key::Named(NamedKey::Home) => span.min,
-            Key::Named(NamedKey::End) => span.max,
+            Key::Named(NamedKey::Home) => Ok(span.min),
+            Key::Named(NamedKey::End) => Ok(span.max),
             _ => return,
         };
         // Else what it is in would scroll.
         cx.prevent_default();
-        if self.set(cx, at, to) {
+        let changed = match to {
+            Ok(end) => self.set(cx, at, end),
+            Err((up, stride)) => {
+                let value = self.value.get();
+                let along = |at| {
+                    let from = value.number(at);
+                    let from = from.clamp(span.min, span.max);
+                    self.step.along(from, up, stride, span)
+                };
+                let shifts =
+                    event.modifiers.contains(Modifiers::SHIFT);
+                match Self::interval_of(at, up).filter(|_| shifts) {
+                    Some(first) => {
+                        let by = along(first) - value.number(first);
+                        self.shift(cx, first, &value, by)
+                    }
+                    None => self.set(cx, at, along(at)),
+                }
+            }
+        };
+        if changed {
             self.commit(cx);
         }
+    }
+
+    /// The first thumb of the interval thumb `at` is an end of: the one on
+    /// the way `up` or down, or else the other.
+    fn interval_of(at: usize, up: bool) -> Option<usize> {
+        let on = (at + 1 < V::COUNT).then_some(at);
+        let back = at.checked_sub(1);
+        if up { on.or(back) } else { back.or(on) }
     }
 
     /// Does what assistive technology asks of number `at`.
@@ -843,13 +1036,22 @@ impl<V: SliderValue> Model<V> {
                 place.place(at)
             })
             .state("active", move || active.get().holds(at))
+            .state("target", move || {
+                active.get().target.is_some_and(|it| it.moves(at))
+            })
+            .state("dragging", move || {
+                active.get().dragged.is_some_and(|it| it.moves(at))
+            })
             .on_pointer(move |_, event| hears.point_at(at, event));
         let thumb = match self.thumbs.get(at) {
             Some(&named) => thumb.node_ref(named),
             None => thumb,
         };
         if Self::SEVERAL {
-            self.control(thumb, at).aria_label(self.name(at))
+            let model = Rc::clone(self);
+            self.control(thumb, at)
+                .aria_label(self.name(at))
+                .state("joined", move || model.is_joined(at))
         } else {
             thumb
         }

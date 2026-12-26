@@ -162,6 +162,7 @@ fn sliders() -> Div {
         .child(trim())
         .child(speed())
         .child(three())
+        .child(beside())
         .child(case("Disabled").child(
             slider(30.0).aria_label("Disabled").set_disabled(true),
         ))
@@ -224,6 +225,23 @@ fn three() -> Div {
             .aria_label("Shares")
             .step(Step::Any),
     )
+}
+
+/// Two thumbs that can meet, and be moved as one by what is between them.
+fn beside() -> Div {
+    let round = RwSignal::new([25.0, 60.0]);
+    let thin = RwSignal::new([50.0, 50.0]);
+    case("Side by side: drag between them for both")
+        .child(
+            slider(bind(round))
+                .class(slider::side_by_side)
+                .aria_label("Round"),
+        )
+        .child(
+            slider(bind(thin))
+                .class([slider::side_by_side, css::thin])
+                .aria_label("Thin"),
+        )
 }
 
 /// The primitive, styled by its parts.

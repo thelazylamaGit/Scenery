@@ -4613,9 +4613,32 @@ so there is one type of each, with all its methods.
   person changes it. HTML would change it.
 - **`:state(active)`** counts focus only where it shows
   (`:focus-visible`), so a label goes when the pointer lets go.
-- **The theme places a thumb's label with `anchor()`,** not `position-area`.
-  CSS keeps what `position-area` places within the box it is in where it
-  can, and that is the slider, no bigger than its thumb.
+- **What lies between two thumbs is dragged as one,** and takes both along,
+  as far apart as they were. They stop at a neighbour, at the least gap from
+  it, or at the end; stops keep as many of them between the two. A press
+  anywhere else brings the nearest thumb. Open UI's
+  [`<rangegroup>`](https://open-ui.org/components/enhanced-range-input.explainer/)
+  has an attribute for this, `interaction="range"`, where a press outside
+  moves the nearest interval; here both are to hand with nothing to set. The
+  keys are its prototype's: Shift with an arrow or a Page key moves the
+  interval beside the thumb, on the side it goes to if there is one.
+- **What a press would do can be seen before it.** `:state(target)` is the
+  thumb a press here would bring, or the interval it would take and both
+  its thumbs. `:state(dragging)` is what is being dragged. Neither is in a
+  standard, and `:hover` can't tell: the pointer is on the track, not on the
+  thumb. Moving the pointer restyles only parts whose state changes.
+- **What can be pressed is the slider's own box,** so its `height` or
+  `padding` says how far from the track that is. The theme has 20px around a
+  track of 4px, and `cursor: pointer`.
+- **Thumbs at one place cover each other,** unless the slider has the class
+  `slider::side_by_side`. It is only CSS: of two thumbs, the first ends at
+  its value and the second starts there. While they share one, both are in
+  `:state(joined)`, for corners to be squared.
+- **The theme places a thumb's label by `anchor()` and `translate`,** not
+  `position-area` or `anchor-center`. CSS keeps what those place within the
+  box it is in, which is the slider, so a label would leave its thumb at
+  the slider's ends. CSS's `unsafe anchor-center` would do, and isn't taken
+  yet.
 - **A slider that goes up** is in `:state(vertical)`, as CSS has nothing to
   tell by.
 

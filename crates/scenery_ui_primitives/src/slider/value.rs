@@ -234,6 +234,46 @@ impl Step {
         }
     }
 
+    /// Where the two values `from` go if moved by about `by`: to values
+    /// this allows, `within` some part of the slider's `whole`, and as far
+    /// apart as they are, if there are any. Of stops, that is as many of
+    /// them apart.
+    pub(super) fn shift(
+        &self,
+        from: (f64, f64),
+        by: f64,
+        whole: Span,
+        within: Span,
+    ) -> Option<(f64, f64)> {
+        let (start, end) = from;
+        let to = start + by;
+        if let Self::Stops(stops) = self {
+            let far = |stop: f64, from: f64| (stop - from).abs();
+            let nearest = |from: f64| {
+                (0..stops.len()).min_by(|&a, &b| {
+                    far(stops[a], from)
+                        .total_cmp(&far(stops[b], from))
+                })
+            };
+            let apart = nearest(end)?.saturating_sub(nearest(start)?);
+            return stops
+                .iter()
+                .zip(stops.iter().skip(apart))
+                .map(|(&a, &b)| (a, b))
+                .filter(|&(a, b)| within.holds(a) && within.holds(b))
+                .min_by(|a, b| {
+                    far(a.0, to).total_cmp(&far(b.0, to))
+                });
+        }
+        let length = end - start;
+        let room = Span {
+            min: within.min,
+            max: tidy(within.max - length, length, within.max),
+        };
+        let start = self.nearest(to, whole, room)?;
+        Some((start, tidy(start + length, length, start)))
+    }
+
     /// Where a key takes `from`, towards the most or the least; perhaps
     /// not one of its values. As far as in Chrome.
     pub(super) fn along(

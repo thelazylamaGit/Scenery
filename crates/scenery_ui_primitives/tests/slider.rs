@@ -10,7 +10,7 @@ use scenery_ui::accesskit::{
 };
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Area, Part, Styled, pct, px};
-use scenery_ui::ui_events::keyboard::{Key, NamedKey};
+use scenery_ui::ui_events::keyboard::{Key, Modifiers, NamedKey};
 use scenery_ui::{
     Input, IntoNode, NodeBuilder, NodeId, Orientation, ParentBuilder,
     Role, RwSignal, bind, div,
@@ -417,4 +417,163 @@ fn it_fits_where_it_is_put() {
     h.frame();
     let root = h.ui().children(around).next().unwrap();
     assert_eq!(h.rect(root).width(), 100.0);
+}
+
+/// Where `part` of `b` is in `state`.
+fn is(b: &Bench, part: Part, state: &str) -> bool {
+    b.h.ui().has_state(b.part(part), state)
+}
+
+#[test]
+fn a_press_between_two_thumbs_moves_both() {
+    let value = RwSignal::new([20.0, 50.0]);
+    let done = Rc::new(RefCell::new(Vec::new()));
+    let mut b = Bench::new(|| {
+        let done = Rc::clone(&done);
+        slider(bind(value))
+            .on_commit(move |_, v| done.borrow_mut().push(v))
+    });
+    b.press(30.0);
+    assert_eq!(value.get(), [20.0, 50.0], "it doesn't jump");
+    assert!(is(&b, Part::SliderSegment(2), "dragging"));
+    assert!(is(&b, Part::SliderThumb(1), "dragging"));
+    assert!(is(&b, Part::SliderThumb(2), "dragging"));
+    assert!(!is(&b, Part::SliderSegment(2), "target"));
+    b.drag(45.0);
+    assert_eq!(value.get(), [35.0, 65.0]);
+    b.drag(190.0);
+    assert_eq!(value.get(), [70.0, 100.0], "as far as both can go");
+    b.drag(0.0);
+    assert_eq!(value.get(), [0.0, 30.0]);
+    b.drag(35.0);
+    assert!(done.borrow().is_empty());
+    b.h.release();
+    b.h.frame();
+    assert_eq!(*done.borrow(), [[25.0, 55.0]]);
+    assert!(!is(&b, Part::SliderSegment(2), "dragging"));
+    assert!(is(&b, Part::SliderSegment(2), "target"));
+}
+
+#[test]
+fn an_interval_stops_at_its_neighbours_with_its_gap() {
+    let value = RwSignal::new([10.0, 30.0, 50.0, 90.0]);
+    let mut b = Bench::new(|| slider(bind(value)).step_between(5.0));
+    b.press(40.0);
+    b.drag(99.0);
+    assert_eq!(value.get(), [10.0, 65.0, 85.0, 90.0]);
+    b.drag(1.0);
+    assert_eq!(value.get(), [10.0, 15.0, 35.0, 90.0]);
+}
+
+#[test]
+fn an_interval_of_stops_keeps_how_many_are_in_it() {
+    let value = RwSignal::new([30.0, 60.0]);
+    let stops = [0.0, 10.0, 30.0, 60.0, 100.0];
+    let mut b = Bench::new(|| slider(bind(value)).step(stops));
+    b.press(45.0);
+    b.drag(72.0);
+    assert_eq!(value.get(), [60.0, 100.0]);
+    b.drag(26.0);
+    assert_eq!(value.get(), [10.0, 30.0]);
+}
+
+/// Its length isn't a whole number of steps, nor of binary fractions.
+#[test]
+fn an_interval_keeps_its_length_to_the_end() {
+    let value = RwSignal::new([0.1, 0.4]);
+    let mut b = Bench::new(|| slider(bind(value)).max(1.0).step(0.1));
+    b.press(20.0);
+    b.drag(150.0);
+    assert_eq!(value.get(), [0.7, 1.0]);
+    b.drag(40.0);
+    assert_eq!(value.get(), [0.3, 0.6]);
+}
+
+#[test]
+fn shift_and_an_arrow_move_the_interval() {
+    let value = RwSignal::new([20.0, 50.0]);
+    let mut b = Bench::new(|| slider(bind(value)));
+    b.press(20.0);
+    b.h.release();
+    let mut press = |key| {
+        b.h.hold(Modifiers::SHIFT);
+        b.h.key(Key::Named(key));
+        b.h.frame();
+        value.get()
+    };
+    assert_eq!(press(NamedKey::ArrowRight), [21.0, 51.0]);
+    // It has none before it, so the one after goes.
+    assert_eq!(press(NamedKey::ArrowLeft), [20.0, 50.0]);
+    assert_eq!(press(NamedKey::PageUp), [30.0, 60.0]);
+}
+
+#[test]
+fn what_a_press_would_move_is_told_first() {
+    let value = RwSignal::new([30.0, 60.0]);
+    let mut b = Bench::new(|| slider(bind(value)));
+    let targets = |b: &Bench| {
+        [
+            Part::SliderThumb(1),
+            Part::SliderSegment(2),
+            Part::SliderThumb(2),
+        ]
+        .map(|part| is(b, part, "target"))
+    };
+    assert_eq!(targets(&b), [false; 3]);
+    for (x, expected) in [
+        (10.0, [true, false, false]),
+        (30.0, [true, false, false]),
+        (45.0, [true, true, true]),
+        (58.0, [false, false, true]),
+        (80.0, [false, false, true]),
+    ] {
+        b.drag(x);
+        assert_eq!(targets(&b), expected, "at {x}");
+    }
+    b.press(80.0);
+    assert_eq!(targets(&b), [false; 3], "it is moving");
+    assert!(is(&b, Part::SliderThumb(2), "dragging"));
+    // Let go outside it.
+    b.h.move_to((90.0, 150.0));
+    b.h.release();
+    b.h.frame();
+    assert_eq!(targets(&b), [false; 3]);
+    b.drag(10.0);
+    b.h.move_to((90.0, 150.0));
+    b.h.frame();
+    assert_eq!(targets(&b), [false; 3]);
+}
+
+#[test]
+fn one_thumb_is_what_a_press_anywhere_would_move() {
+    let mut b = Bench::new(|| slider(bind(RwSignal::new(50.0))));
+    let thumb = Part::SliderThumb(1);
+    b.drag(10.0);
+    assert!(is(&b, thumb, "target"));
+    assert!(!is(&b, thumb, "active"), "its label stays hidden");
+    b.press(10.0);
+    assert!(is(&b, thumb, "dragging"));
+}
+
+#[test]
+fn thumbs_at_one_value_are_joined() {
+    let value = RwSignal::new([30.0, 60.0, 60.0]);
+    let mut b = Bench::new(|| slider(bind(value)));
+    let joined = |b: &Bench| {
+        [1, 2, 3].map(|n| is(b, Part::SliderThumb(n), "joined"))
+    };
+    assert_eq!(joined(&b), [false, true, true]);
+    value.set([30.0, 30.0, 60.0]);
+    b.h.frame();
+    assert_eq!(joined(&b), [true, true, false]);
+    // From beyond them, the one that can come does.
+    value.set([60.0, 60.0, 60.0]);
+    b.h.frame();
+    b.press(80.0);
+    assert_eq!(value.get(), [60.0, 60.0, 80.0]);
+    b.h.release();
+    value.set([60.0, 60.0, 60.0]);
+    b.h.frame();
+    b.press(20.0);
+    assert_eq!(value.get(), [20.0, 60.0, 60.0]);
 }
