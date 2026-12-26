@@ -5,8 +5,8 @@ use super::{
     Align, Display, FlexDirection, FlexWrap, FontStyle,
     FontVariantNumeric, Jump, Justify, Overflow, PointerEvents,
     Position, PositionTryOrder, ScrollbarWidth, TextAlign,
-    TextOverflow, TransitionBehavior, UserSelect, Visibility,
-    WhiteSpace,
+    TextBoxEdge, TextBoxTrim, TextOverflow, TransitionBehavior,
+    UserSelect, Visibility, WhiteSpace,
 };
 
 /// A type that is one of a few words.
@@ -35,6 +35,19 @@ macro_rules! words {
         #[cfg(feature = "parse")]
         crate::parse::reads_words!($ty);
     )+};
+}
+
+/// Two words, the second of which can be left out: read by
+/// [`parse`](super::parse) itself.
+impl Word for TextBoxEdge {
+    const WORDS: &'static [(&'static str, Self)] = &[
+        ("auto", Self::Auto),
+        ("text alphabetic", Self::TextAlphabetic),
+        ("cap", Self::Cap),
+        ("cap alphabetic", Self::CapAlphabetic),
+        ("ex", Self::Ex),
+        ("ex alphabetic", Self::ExAlphabetic),
+    ];
 }
 
 words! {
@@ -87,6 +100,12 @@ words! {
         "most-block-size" => MostHeight,
     }
     TextOverflow { "clip" => Clip, "ellipsis" => Ellipsis }
+    TextBoxTrim {
+        "none" => None,
+        "trim-start" => TrimStart,
+        "trim-end" => TrimEnd,
+        "trim-both" => TrimBoth,
+    }
     ScrollbarWidth { "auto" => Auto, "thin" => Thin, "none" => None }
     Visibility { "visible" => Visible, "hidden" => Hidden }
     UserSelect { "text" => Text, "none" => None }

@@ -14,7 +14,7 @@ use super::transition::set_field;
 use super::transition::{box_needs, recolours_scrollbars, set_text};
 use crate::flags::Flags;
 use crate::node::{Kind, NodeId};
-use crate::style::{BoxStyle, Display, Position};
+use crate::style::{BoxStyle, Display, Position, TextBoxTrim};
 
 /// Whether a line of text in a node styled `style` ends with an ellipsis
 /// where it doesn't fit. A flex container's text is an item of its own,
@@ -179,6 +179,10 @@ impl Ui {
         }
         let ends_text =
             boxed.has_ellipsis() || ends_text_in_it(parent_box);
+        let trim = match boxed.text_box_trim {
+            TextBoxTrim::None => parent_box.text_box_trim,
+            own => own,
+        };
         // Without a transition, only one that ran has anything to stop.
         if boxed.transition.is_some()
             || !self.motions.is_idle()
@@ -220,6 +224,7 @@ impl Ui {
             });
             if lends
                 || ends_text_in_it(was) != ends_text_in_it(&boxed)
+                || was.text_box_trim != boxed.text_box_trim
             {
                 passes_on |= Uses::BOX;
             }
@@ -256,10 +261,14 @@ impl Ui {
             self.nodes.get(id.0).map(|n| n.kind)
             && let Some(text) = self.texts.get_mut(key)
         {
-            // Its parent's box says whether it ends in an ellipsis.
+            // Its parent's box says whether it ends in an ellipsis, and
+            // what is trimmed off it.
             self.uses[slot] |= Uses::BOX;
             if text.set_ellipsis(ends_text) {
                 needs |= Flags::PAINT;
+            }
+            if text.set_trim(trim) {
+                needs |= Flags::LAYOUT | Flags::PAINT;
             }
         }
         needs |= self.pass_on(id, inherited);

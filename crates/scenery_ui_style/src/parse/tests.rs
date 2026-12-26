@@ -15,12 +15,12 @@ use crate::{
     Position, PositionAnchor, PositionArea, PositionTries,
     PositionTryOrder, PositionVisibility, Properties, Property,
     RadialExtent, ScrollbarWidth, Shadow, Style, StyleBase, Styled,
-    Tailwind, Time, Transition, TransitionBehavior, UserSelect,
-    Value, Visibility, anchor, anchor_size, auto, clamp,
-    conic_gradient, current_color, deg, em, fit_content, flip_block,
-    flip_inline, flip_start, linear_gradient, max, max_content, min,
-    min_content, ms, pct, position_try, px, radial_gradient, stop,
-    var,
+    Tailwind, TextBoxEdge, TextBoxTrim, Time, Transition,
+    TransitionBehavior, UserSelect, Value, Visibility, anchor,
+    anchor_size, auto, clamp, conic_gradient, current_color, deg, em,
+    fit_content, flip_block, flip_inline, flip_start,
+    linear_gradient, max, max_content, min, min_content, ms, pct,
+    position_try, px, radial_gradient, stop, var,
 };
 
 /// The declarations of `.a { css }`.
@@ -257,6 +257,34 @@ fn css_and_rust_say_the_same() {
              white-space: nowrap",
             Style::new().truncate(),
         ),
+        ("text-box: trim-both cap alphabetic", {
+            Style::new().text_box(
+                TextBoxTrim::TrimBoth,
+                TextBoxEdge::CapAlphabetic,
+            )
+        }),
+        ("text-box: ex text trim-end", {
+            Style::new()
+                .text_box(TextBoxTrim::TrimEnd, TextBoxEdge::Ex)
+        }),
+        ("text-box: cap", {
+            Style::new()
+                .text_box(TextBoxTrim::TrimBoth, TextBoxEdge::Cap)
+        }),
+        ("text-box: trim-start", {
+            Style::new()
+                .text_box(TextBoxTrim::TrimStart, TextBoxEdge::Auto)
+        }),
+        ("text-box: normal", {
+            Style::new()
+                .text_box(TextBoxTrim::None, TextBoxEdge::Auto)
+        }),
+        ("text-box-trim: none; text-box-edge: text alphabetic", {
+            Style::new().text_box(
+                TextBoxTrim::None,
+                TextBoxEdge::TextAlphabetic,
+            )
+        }),
         ("user-select: none", {
             Style::new().user_select(UserSelect::None)
         }),
@@ -836,6 +864,11 @@ fn what_isnt_supported_says_so() {
         ),
         (".a { outline: 1px red }", "`outline` needs its style"),
         (".a { cursor: hand }", "isn't a cursor"),
+        (
+            ".a { text-box-edge: ideographic }",
+            "`ideographic` isn't supported here",
+        ),
+        (".a { text-box: trim-both wide }", "didn't expect `wide`"),
         (".a { z-index: 1.5 }", "didn't expect"),
         (".a { position: sticky }", "`sticky` isn't supported"),
         (".a { color: #ggg }", "isn't a colour"),

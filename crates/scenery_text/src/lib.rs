@@ -18,7 +18,8 @@ use std::{fmt, ops::Range, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub use paragraph::{
-    Affinity, Paragraph, ParagraphGlyph, ParagraphRun, TextPosition,
+    Affinity, LetterLines, Paragraph, ParagraphGlyph, ParagraphRun,
+    TextPosition,
 };
 
 /// Continuous weight; the resolved font determines its available range/faces.

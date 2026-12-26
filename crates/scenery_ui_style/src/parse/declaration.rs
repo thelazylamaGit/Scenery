@@ -2,17 +2,17 @@
 
 use cssparser::Parser;
 
-use super::value::{Css, put, variable, widen};
+use super::value::{Css, keyword, put, variable, widen};
 use super::{Failure, anchor, fail, gradient, transition};
 use crate::property::{Declaration, parse_property, property};
 use crate::{
     Align, ColorValue, ContentSize, Extent, InterestDelay, Keyword,
-    Length, Overflow, Value, VarValue,
+    Length, Overflow, TextBoxEdge, TextBoxTrim, Value, VarValue,
 };
 
 /// The names CSS has that the table of properties doesn't: shorthands
 /// for several.
-const SHORTHANDS: [&str; 26] = [
+const SHORTHANDS: [&str; 27] = [
     "background",
     "border",
     "border-bottom",
@@ -38,6 +38,7 @@ const SHORTHANDS: [&str; 26] = [
     "padding-inline",
     "position-try",
     "scrollbar-color",
+    "text-box",
     "transition",
 ];
 
@@ -246,6 +247,10 @@ fn read<'i>(
                 D::ScrollbarTrackColor(track),
             ]);
         }
+        "text-box" => {
+            let (trim, edge) = text_box(input)?;
+            out.extend([D::TextBoxTrim(trim), D::TextBoxEdge(edge)]);
+        }
         "flex" => flex(input, out)?,
         "interest-delay" => {
             let [start, end] = two(input, |i| {
@@ -362,6 +367,40 @@ fn two<'i, T: Clone>(
     let a = read(input)?;
     let b = or_next(input, &read, &a)?;
     Ok([a, b])
+}
+
+/// Reads `text-box`: what to trim and to what, in either order.
+fn text_box<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<(Value<TextBoxTrim>, Value<TextBoxEdge>), Failure<'i>> {
+    let normal =
+        input.try_parse(|i| i.expect_ident_matching("normal"));
+    if normal.is_ok() {
+        return Ok((
+            Value::Is(TextBoxTrim::None),
+            Value::Is(TextBoxEdge::Auto),
+        ));
+    }
+    if let Some(keyword) = keyword(input) {
+        return Ok((
+            Value::Keyword(keyword),
+            Value::Keyword(keyword),
+        ));
+    }
+    let trim = |input: &mut Parser<'i, '_>| {
+        input.try_parse(TextBoxTrim::parse).ok()
+    };
+    let first = trim(input);
+    let edge = match first {
+        Some(_) => input.try_parse(TextBoxEdge::parse).ok(),
+        None => Some(TextBoxEdge::parse(input)?),
+    };
+    // Left out, it isn't what it is unless set.
+    let trim = first.or_else(|| trim(input));
+    Ok((
+        Value::Is(trim.unwrap_or(TextBoxTrim::TrimBoth)),
+        Value::Is(edge.unwrap_or_default()),
+    ))
 }
 
 /// Reads one to four values for four places, as CSS spreads them: the

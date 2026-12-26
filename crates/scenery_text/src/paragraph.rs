@@ -93,6 +93,22 @@ pub struct Paragraph {
     compound: Vec<Range<usize>>,
 }
 
+/// Where the parts of a line's letters are, down from the top of the text:
+/// from [`Paragraph::letter_lines`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LetterLines {
+    /// The top of the font's tallest letters.
+    pub ascent: f64,
+    /// The top of its capitals; the ascent if the font doesn't say.
+    pub capitals: f64,
+    /// The top of its "x"; the ascent if the font doesn't say.
+    pub x: f64,
+    /// What letters stand on.
+    pub baseline: f64,
+    /// The bottom of those that go below that.
+    pub descent: f64,
+}
+
 impl Paragraph {
     /// Breaks `layout`, just shaped from `source`, to `width`.
     pub(crate) fn new(
@@ -180,6 +196,29 @@ impl Paragraph {
                 f64::from(at.offset + width),
                 f64::from(at.block_max_coord),
             )
+        })
+    }
+
+    /// Where the parts of line `line`'s letters are, down from the top of
+    /// the text, going by the font the line starts in. `None` past the
+    /// last line.
+    #[must_use]
+    pub fn letter_lines(&self, line: usize) -> Option<LetterLines> {
+        let line = self.layout.get(line)?;
+        let at = line.metrics();
+        let font = line.runs().next().map(|run| *run.metrics());
+        let above = |height: Option<f32>| {
+            f64::from(at.baseline - height.unwrap_or(at.ascent))
+        };
+        Some(LetterLines {
+            ascent: above(font.map(|font| font.ascent)),
+            capitals: above(font.and_then(|font| font.cap_height)),
+            x: above(font.and_then(|font| font.x_height)),
+            baseline: at.baseline.into(),
+            descent: f64::from(
+                at.baseline
+                    + font.map_or(at.descent, |font| font.descent),
+            ),
         })
     }
 

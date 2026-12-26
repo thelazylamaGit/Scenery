@@ -176,6 +176,8 @@ discrete!(
     super::FlexWrap,
     super::Overflow,
     super::TextOverflow,
+    super::TextBoxTrim,
+    super::TextBoxEdge,
     super::ScrollbarWidth,
     super::TextAlign,
     super::WhiteSpace,

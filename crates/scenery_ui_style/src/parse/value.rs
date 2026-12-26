@@ -13,8 +13,8 @@ use crate::calc::CalcUnit;
 use crate::word::Word;
 use crate::{
     Angle, ColorValue, Cursor, Easing, Extent, FontFamily, Keyword,
-    Length, Shadow, Shadows, Time, Translate, Value, Var, VarValue,
-    ZIndex,
+    Length, Shadow, Shadows, TextBoxEdge, Time, Translate, Value,
+    Var, VarValue, ZIndex,
 };
 
 pub(super) type Parsed<'i, T> = Result<T, Failure<'i>>;
@@ -422,6 +422,39 @@ impl Css for Cursor {
                 put!(out, "Cursor::Icon(CursorIcon::{icon:?})");
             }
         }
+    }
+}
+
+impl Css for TextBoxEdge {
+    fn parse<'i>(input: &mut Parser<'i, '_>) -> Parsed<'i, Self> {
+        let at = input.current_source_location();
+        let over = input.expect_ident_cloned()?.to_ascii_lowercase();
+        if over == "auto" {
+            return Ok(Self::Auto);
+        }
+        let mut under =
+            |word| input.try_parse(|i| i.expect_ident_matching(word));
+        // Left out, it is `text`.
+        let alphabetic = under("alphabetic").is_ok();
+        if !alphabetic {
+            let _ = under("text");
+        }
+        match (over.as_str(), alphabetic) {
+            ("text", false) => Ok(Self::Auto),
+            ("text", true) => Ok(Self::TextAlphabetic),
+            ("cap", false) => Ok(Self::Cap),
+            ("cap", true) => Ok(Self::CapAlphabetic),
+            ("ex", false) => Ok(Self::Ex),
+            ("ex", true) => Ok(Self::ExAlphabetic),
+            _ => Err(at.new_custom_error(format!(
+                "`{over}` isn't supported here; it takes `auto`, or \
+                 `text`, `cap` or `ex` and then `text` or `alphabetic`"
+            ))),
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        put!(out, "TextBoxEdge::{self:?}");
     }
 }
 

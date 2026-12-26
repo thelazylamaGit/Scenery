@@ -384,6 +384,41 @@ pub enum TextOverflow {
     Ellipsis,
 }
 
+/// Which space above and below text its box leaves out, as CSS's
+/// `text-box-trim`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextBoxTrim {
+    /// None: each line is as tall as its `line-height`.
+    #[default]
+    None,
+    /// What is above its first line.
+    TrimStart,
+    /// What is below its last line.
+    TrimEnd,
+    /// Both.
+    TrimBoth,
+}
+
+/// What `text-box-trim` trims to, over the text and under it, as CSS's
+/// `text-box-edge`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextBoxEdge {
+    /// The font's ascent and descent, so only what `line-height` adds goes.
+    #[default]
+    Auto,
+    /// The ascent and the baseline.
+    TextAlphabetic,
+    /// The top of capitals, and the descent.
+    Cap,
+    /// The top of capitals and the baseline: what makes capitals and
+    /// digits look centred.
+    CapAlphabetic,
+    /// The top of an "x", and the descent.
+    Ex,
+    /// The top of an "x" and the baseline.
+    ExAlphabetic,
+}
+
 /// Whether a node shows, as CSS's `visibility`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Visibility {
@@ -540,6 +575,8 @@ pub struct BoxStyle {
     /// How a line of text that doesn't fit ends, if `overflow` cuts it
     /// off.
     pub text_overflow: TextOverflow,
+    /// Which space above and below text in it is left out.
+    pub text_box_trim: TextBoxTrim,
     /// How wide its scrollbars are, if it has any.
     pub scrollbar_width: ScrollbarWidth,
     /// How long after its content stops moving its scrollbars match
@@ -604,6 +641,7 @@ impl BoxStyle {
         overflow_x: Overflow::Visible,
         overflow_y: Overflow::Visible,
         text_overflow: TextOverflow::Clip,
+        text_box_trim: TextBoxTrim::None,
         scrollbar_width: ScrollbarWidth::Auto,
         scrollbar_idle: 0.8,
         translate: None,
@@ -734,6 +772,8 @@ pub struct TextStyle {
     pub text_align: TextAlign,
     /// Whether lines wrap.
     pub white_space: WhiteSpace,
+    /// What `text-box-trim` trims it to.
+    pub text_box_edge: TextBoxEdge,
     /// The text's colour.
     pub color: Color,
     /// The colour of a scrollbar's thumb in it, the part that moves;
@@ -765,6 +805,7 @@ impl Default for TextStyle {
             tabular_nums: false,
             text_align: TextAlign::Start,
             white_space: WhiteSpace::Normal,
+            text_box_edge: TextBoxEdge::Auto,
             color: Color::BLACK,
             scrollbar_thumb_color: None,
             scrollbar_track_color: None,

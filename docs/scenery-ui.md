@@ -4633,6 +4633,35 @@ the colour of a node with a transition on its opacity (16,456 to 16,605);
 building its movie +0.2%, and replacing a thousand rows +0.15%. The
 `ui_lists` harness is at most +0.06%.
 
+#### Text boxes as built
+
+2026-12-26, for centring a button's words.
+[`text-box`](https://drafts.csswg.org/css-inline-3/#leading-trim),
+`text-box-trim` and `text-box-edge` cut a line's box down to its letters.
+A font's line has more room above its capitals than below its baseline, or
+less, so centring lines doesn't centre letters: in Segoe UI at 13px,
+capitals are 0.8px too low, in browsers as well. The theme's buttons have
+`text-box: trim-both cap alphabetic`.
+
+A sign such as `+` is where its font has it, still 0.8px low in Segoe UI:
+the property goes by the font's measures, not by what is written. An icon
+is exact.
+
+Every keyword is taken but `ideographic` and `ideographic-ink`, whose
+measures aren't read from fonts. Where it otherwise differs from CSS:
+
+- Text directly in a flex box is trimmed by that box's `text-box-trim`. In
+  CSS it is in an anonymous box that the property doesn't reach, so a
+  button needs a `span`, or to be a block.
+- A box trims the text directly in it, each piece by itself. CSS trims the
+  first and last lines in a block, however deep they are.
+- The measures are of the font the line starts in, where CSS has the first
+  font of the list.
+
+Instructions against `5e79260`, over harnesses that don't use it: from -0.9%
+to +0.2%, the most being 28 more for a frame that changes one colour (14,781
+to 14,809).
+
 #### Translate as built
 
 Built 2026-12-26, alone, ahead of the rest of

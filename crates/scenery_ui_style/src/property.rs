@@ -34,8 +34,8 @@ use super::value::{
 use super::{
     Align, BoxStyle, Cursor, Display, FlexDirection, FlexWrap,
     Justify, Overflow, PointerEvents, Position, Presence,
-    ScrollbarWidth, TextAlign, TextOverflow, TextStyle, UserSelect,
-    Visibility, WhiteSpace,
+    ScrollbarWidth, TextAlign, TextBoxEdge, TextBoxTrim,
+    TextOverflow, TextStyle, UserSelect, Visibility, WhiteSpace,
 };
 
 /// Writes one property's value where it goes: into the box style, or a
@@ -457,6 +457,18 @@ macro_rules! properties {
                 self
             }
 
+            /// Sets which space above and below its text is left out, and
+            /// what to trim to: CSS's `text-box`.
+            /// `text_box(TextBoxTrim::TrimBoth, TextBoxEdge::CapAlphabetic)`
+            /// has capitals and digits centred where the box is.
+            fn text_box<T, U>(
+                self,
+                trim: impl IntoProp<Self, One<TextBoxTrim>, T>,
+                edge: impl IntoProp<Self, One<TextBoxEdge>, U>,
+            ) -> Self {
+                self.text_box_trim(trim).text_box_edge(edge)
+            }
+
             /// Sets the colours of its scrollbars, and those of all in
             /// it: their thumbs, which move, and the tracks they move
             /// along. CSS's `scrollbar-color`.
@@ -841,6 +853,15 @@ properties! {
     /// [`overflow_x`](Styled::overflow_x) must cut it off, and
     /// [`white_space`](Styled::white_space) keep it on one line.
     text_overflow TextOverflow: TextOverflow => boxed text_overflow;
+    /// Which space above and below text its box leaves out, so that
+    /// centring it centres its letters. Trimmed to what
+    /// [`text_box_edge`](Styled::text_box_edge) says; set both at once
+    /// with [`text_box`](Styled::text_box).
+    ///
+    /// It is for the node's own text, or text directly in it: also in a
+    /// flex container, where CSS would have an element around the text.
+    /// It doesn't go through to the text of a node in it.
+    text_box_trim TextBoxTrim: TextBoxTrim => boxed text_box_trim;
     /// How wide its scrollbars are; `ScrollbarWidth::None` hides them,
     /// and it scrolls all the same.
     scrollbar_width ScrollbarWidth: ScrollbarWidth
@@ -907,6 +928,9 @@ properties! {
     text_align TextAlign: TextAlign => text text_align;
     /// Whether lines of text wrap.
     white_space WhiteSpace: WhiteSpace => text white_space;
+    /// Which parts of its letters
+    /// [`text_box_trim`](Styled::text_box_trim) trims text in it to.
+    text_box_edge TextBoxEdge: TextBoxEdge => text text_box_edge;
     /// Which properties move to a new value rather than jump. Set all
     /// there is to a transition at once with
     /// [`transition`](Styled::transition).

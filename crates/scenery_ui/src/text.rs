@@ -15,7 +15,9 @@ use scenery_render::{
 use scenery_text::TextPosition;
 use scenery_text::{FontStyle, FontSystem, LayoutStyle, Paragraph};
 
-use crate::style::{TextAlign, TextStyle, WhiteSpace};
+use crate::style::{
+    TextAlign, TextBoxEdge, TextBoxTrim, TextStyle, WhiteSpace,
+};
 
 /// How much wider than the box a line may be and still count as
 /// fitting: layout works in `f32`, so a box sized to the text can come
@@ -34,6 +36,8 @@ pub(crate) struct TextData {
     layout: LayoutStyle,
     /// Whether one line that doesn't fit ends with an ellipsis.
     ellipsis: bool,
+    /// Which space above and below it its box leaves out.
+    trim: TextBoxTrim,
     /// `content` in that style, once it has been needed.
     shaped: Option<Shaped>,
     /// The width it was last painted in.
@@ -72,6 +76,7 @@ impl TextData {
             style,
             layout,
             ellipsis: false,
+            trim: TextBoxTrim::None,
             shaped: None,
             drawn_width: None,
         }
@@ -105,8 +110,10 @@ impl TextData {
         }
         let layout = layout_style(style);
         let reshape = layout != self.layout;
-        let relayout =
-            reshape || style.white_space != self.style.white_space;
+        let relayout = reshape
+            || style.white_space != self.style.white_space
+            || (self.trim != TextBoxTrim::None
+                && style.text_box_edge != self.style.text_box_edge);
         self.style = Arc::clone(style);
         if reshape {
             self.layout = layout;
@@ -121,6 +128,12 @@ impl TextData {
         std::mem::replace(&mut self.ellipsis, ellipsis) != ellipsis
     }
 
+    /// Sets which space above and below it its box leaves out. Returns
+    /// whether that is new.
+    pub(crate) fn set_trim(&mut self, trim: TextBoxTrim) -> bool {
+        std::mem::replace(&mut self.trim, trim) != trim
+    }
+
     fn wraps(&self) -> bool {
         self.style.white_space == WhiteSpace::Normal
     }
@@ -133,13 +146,14 @@ impl TextData {
         width: Width,
     ) -> Size {
         let wraps = self.wraps();
+        let (trim, edge) = (self.trim, self.style.text_box_edge);
         let shaped = Shaped::keep(
             &mut self.shaped,
             fonts,
             &self.content,
             &self.layout,
         );
-        match width {
+        let mut size = match width {
             Width::MinContent if wraps => shaped.min_content(),
             Width::Definite(width)
                 if wraps && !shaped.fits_one_line(width) =>
@@ -147,7 +161,14 @@ impl TextData {
                 shaped.wrapped_to(Some(width)).size()
             }
             _ => shaped.one_line,
+        };
+        if trim != TextBoxTrim::None {
+            // Any line is as far from its own top and bottom, so however
+            // it is wrapped now will do.
+            let (over, under) = trimmed(&shaped.text, trim, edge);
+            size.height = (size.height - over - under).max(0.0);
         }
+        size
     }
 
     /// Paints the text in its content box, in the node's space, with
@@ -218,6 +239,7 @@ impl TextData {
         let width = content.width();
         let align = self.style.text_align;
         let (wraps, ellipsis) = (self.wraps(), self.ellipsis);
+        let (trim, edge) = (self.trim, self.style.text_box_edge);
         let shaped = Shaped::keep(
             &mut self.shaped,
             fonts,
@@ -249,9 +271,51 @@ impl TextData {
             TextAlign::Center => spare / 2.0,
             TextAlign::End => spare,
         };
-        let at = content.origin().to_vec2() + Vec2::new(shift, 0.0);
+        let over = match trim {
+            TextBoxTrim::None => 0.0,
+            _ => trimmed(text, trim, edge).0,
+        };
+        let at = content.origin().to_vec2() + Vec2::new(shift, -over);
         (text, at, kept)
     }
+}
+
+/// How much `trim` takes off `text` above its first line and below its last,
+/// down to `edge` of their letters.
+fn trimmed(
+    text: &Paragraph,
+    trim: TextBoxTrim,
+    edge: TextBoxEdge,
+) -> (f64, f64) {
+    use TextBoxEdge as E;
+    let over = || {
+        text.letter_lines(0).map(|line| match edge {
+            E::Auto | E::TextAlphabetic => line.ascent,
+            E::Cap | E::CapAlphabetic => line.capitals,
+            E::Ex | E::ExAlphabetic => line.x,
+        })
+    };
+    let under = || {
+        let last = text.line_count().checked_sub(1)?;
+        let line = text.letter_lines(last)?;
+        let to = match edge {
+            E::Auto | E::Cap | E::Ex => line.descent,
+            E::TextAlphabetic
+            | E::CapAlphabetic
+            | E::ExAlphabetic => line.baseline,
+        };
+        Some(text.size().height - to)
+    };
+    let (start, end) = match trim {
+        TextBoxTrim::None => (false, false),
+        TextBoxTrim::TrimStart => (true, false),
+        TextBoxTrim::TrimEnd => (false, true),
+        TextBoxTrim::TrimBoth => (true, true),
+    };
+    (
+        start.then(over).flatten().unwrap_or(0.0),
+        end.then(under).flatten().unwrap_or(0.0),
+    )
 }
 
 /// Paints `text`'s glyphs in `color`.

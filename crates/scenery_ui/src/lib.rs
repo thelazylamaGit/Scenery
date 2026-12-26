@@ -127,14 +127,14 @@ pub mod style {
         PositionVisibility, Presence, Properties, Property,
         RadialExtent, RadialGradient, RadialShape, ScrollbarWidth,
         Shadow, Shadows, Side, Steps, Stop, StopPosition, Style,
-        Styled, Stylesheet, Tailwind, TextAlign, TextOverflow,
-        TextStyle, Time, Transition, TransitionBehavior, Translate,
-        TryOption, UserSelect, Value, Var, VarValue, Visibility,
-        WhiteSpace, ZIndex, anchor, anchor_size, auto, clamp,
-        conic_gradient, current_color, deg, em, fit_content,
-        flip_block, flip_inline, flip_start, linear_gradient, max,
-        max_content, min, min_content, ms, pct, position_try, px,
-        radial_gradient, rem, stop, var,
+        Styled, Stylesheet, Tailwind, TextAlign, TextBoxEdge,
+        TextBoxTrim, TextOverflow, TextStyle, Time, Transition,
+        TransitionBehavior, Translate, TryOption, UserSelect, Value,
+        Var, VarValue, Visibility, WhiteSpace, ZIndex, anchor,
+        anchor_size, auto, clamp, conic_gradient, current_color, deg,
+        em, fit_content, flip_block, flip_inline, flip_start,
+        linear_gradient, max, max_content, min, min_content, ms, pct,
+        position_try, px, radial_gradient, rem, stop, var,
     };
 }
 mod space;
