@@ -16,7 +16,7 @@ use cssparser::{
 use crate::property::Declaration;
 use crate::sheet::{Media, PseudoElement};
 use crate::tag::Named;
-use crate::{AnchorName, Extent, Length, Value};
+use crate::{AnchorName, Length};
 
 mod anchor;
 mod calc;
@@ -318,16 +318,6 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
         input: &mut Parser<'i, 't>,
     ) -> Result<(), Failure<'i>> {
         let mut body = Body {
-            thick: selectors.iter().all(|(s, _)| {
-                matches!(
-                    s.pseudo,
-                    Some((
-                        PseudoElement::Scrollbar
-                            | PseudoElement::ScrollbarThumb,
-                        _
-                    ))
-                )
-            }),
             in_starting: self.starting,
             declarations: Vec::new(),
             starting: Vec::new(),
@@ -587,8 +577,6 @@ fn parse_reduced_motion<'i>(
 
 /// What is between a rule's braces.
 struct Body {
-    /// Whether all it styles has a `thickness`.
-    thick: bool,
     /// Whether it is in `@starting-style`, which then can't be in it.
     in_starting: bool,
     declarations: Vec<Declaration>,
@@ -606,34 +594,12 @@ impl<'i> DeclarationParser<'i> for Body {
         input: &mut Parser<'i, 't>,
         start: &ParserState,
     ) -> Result<(), Failure<'i>> {
-        if self.thick && name.eq_ignore_ascii_case("thickness") {
-            // Reuse width's interpolation without accepting percentages
-            // or auto. A painted part has no containing layout box.
-            let length = signed::<Value<Length>>(&name, input)?;
-            self.declarations.push(Declaration::Width(
-                match length {
-                    Value::Is(px) => Value::Is(Extent::Length(px)),
-                    Value::Var(var, fallback) => {
-                        Value::Var(var, fallback.map(Extent::Length))
-                    }
-                    // Lengths fall back on others as calculations.
-                    Value::VarOr(..) => return Err(fail(input, "")),
-                    Value::Calc(calc) => Value::Calc(calc),
-                    Value::Keyword(keyword) => {
-                        Value::Keyword(keyword)
-                    }
-                },
-            ));
-        } else {
-            if !declaration::is_supported(&name) {
-                return Err(start
-                    .source_location()
-                    .new_custom_error(declaration::unsupported(
-                        &name,
-                    )));
-            }
-            declaration::parse(&name, input, &mut self.declarations)?;
+        if !declaration::is_supported(&name) {
+            return Err(start
+                .source_location()
+                .new_custom_error(declaration::unsupported(&name)));
         }
+        declaration::parse(&name, input, &mut self.declarations)?;
         input.skip_whitespace();
         let at = input.current_source_location();
         if input.try_parse(cssparser::parse_important).is_ok() {
@@ -687,7 +653,6 @@ impl<'i> AtRuleParser<'i> for Body {
         input: &mut Parser<'i, 't>,
     ) -> Result<(), Failure<'i>> {
         let mut body = Self {
-            thick: self.thick,
             in_starting: true,
             declarations: Vec::new(),
             starting: Vec::new(),

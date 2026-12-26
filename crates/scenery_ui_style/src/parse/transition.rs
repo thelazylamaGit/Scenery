@@ -265,7 +265,6 @@ fn named_properties(name: &str) -> Option<Properties> {
             [P::PositionTryOrder, P::PositionTryFallbacks].into()
         }
         "overlay" => P::Overlay.into(),
-        "thickness" => P::Width.into(),
         "scrollbar-color" => {
             [P::ScrollbarThumbColor, P::ScrollbarTrackColor].into()
         }

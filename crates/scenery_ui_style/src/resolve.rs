@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::animate::AnimatedValue;
 use super::property::{Declaration, Properties, Property, Style};
 use super::sheet::{Rule, State};
-use super::transition::Declared;
+use super::transition::{Declared, Time};
 use super::uses::{Noted, Uses};
 use super::value::{
     Context, Keyword, Specified, Value, Var, VarValue,
@@ -48,6 +48,20 @@ impl Inherited {
         &self,
     ) -> impl Iterator<Item = (Var, VarValue)> + '_ {
         self.vars.0.iter().cloned()
+    }
+
+    /// The time `var` holds here, in seconds; `None` if it isn't set, or
+    /// holds something else.
+    #[must_use]
+    pub fn time(&self, var: Var) -> Option<f64> {
+        let cx = Context {
+            font_size: self.text.font_size,
+            color: self.text.color,
+            vars: &self.vars,
+            uses: Noted::new(),
+            calculated: Cell::new(false),
+        };
+        cx.part::<Time>(&Value::Var(var, None))
     }
 
     /// What differs in `after` for the nodes in this one.

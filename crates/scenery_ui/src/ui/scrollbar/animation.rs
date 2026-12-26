@@ -9,8 +9,8 @@ use super::super::{
 };
 use super::{Axis, Instance, NodeId, ScrollbarWidth, Ui, WIDEST};
 use crate::style::{
-    AnimatedValue, BoxStyle, Dimension, Display, Property as P,
-    Visibility,
+    AnimatedValue, BoxStyle, Dimension, Display, Property as P, Var,
+    Visibility, var,
 };
 use hashbrown::HashMap;
 use kurbo::{RoundedRectRadii, Vec2};
@@ -20,8 +20,13 @@ use scenery_ui_style::{
 };
 use std::time::Duration;
 
-/// The shortest `scrollbar-idle` can be: it keeps consecutive wheel or
-/// touchpad updates in one scrolling state.
+/// How long after its content stops moving a box's bars still match
+/// `:scrolling`, if it holds a time.
+const IDLE: Var = var("scrollbar-idle");
+/// As long as that is unless set.
+const DEFAULT_IDLE: Duration = Duration::from_millis(800);
+/// The shortest it can be: it keeps consecutive wheel or touchpad
+/// updates in one scrolling state.
 const QUIET: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,8 +120,9 @@ impl Parts<'_> {
         })
     }
 
-    fn width(&mut self, part: Part) -> Option<&mut f64> {
-        match part {
+    /// How thick `key` is, if that is its own to say.
+    fn thickness(&mut self, key: Target) -> Option<&mut f64> {
+        match key.part {
             Part::Scrollbar => Some(&mut self.look.strip),
             Part::ScrollbarThumb => Some(&mut self.look.thickness),
             _ => None,
@@ -128,10 +134,14 @@ impl Parts<'_> {
         if let Some(paint) = self.paint(key) {
             *paint = style.into();
         }
-        if let (Some(width), Dimension::Px(px)) =
-            (self.width(key.part), &style.width)
+        let size = match thickness_of(key) {
+            P::Height => &style.height,
+            _ => &style.width,
+        };
+        if let (Some(thickness), Dimension::Px(px)) =
+            (self.thickness(key), size)
         {
-            *width = *px;
+            *thickness = *px;
         }
     }
 
@@ -143,10 +153,23 @@ impl Parts<'_> {
             style.background_color = paint.background;
             style.border_radius = paint.radius;
         }
-        if let Some(width) = self.width(key.part) {
-            style.width = Dimension::Px(*width);
+        if let Some(thickness) = self.thickness(key) {
+            let size = Dimension::Px(*thickness);
+            match thickness_of(key) {
+                P::Height => style.height = size,
+                _ => style.width = size,
+            }
         }
         style
+    }
+}
+
+/// The property that says how thick `key` is: the one across its bar, as
+/// for `::-webkit-scrollbar`.
+fn thickness_of(key: Target) -> P {
+    match Instance::from(key.instance).axis {
+        Axis::Across => P::Height,
+        Axis::Down => P::Width,
     }
 }
 
@@ -381,10 +404,12 @@ impl Ui {
             if !self.contains(key.0) {
                 continue;
             }
-            let idle = self.shown_box(key.0.slot()).scrollbar_idle;
+            let idle = self.inherited[key.0.slot()].time(IDLE);
             // For good, if a program asks for more than a duration holds.
-            let idle = Duration::try_from_secs_f64(idle.max(0.0))
-                .unwrap_or(Duration::MAX);
+            let idle = idle.map_or(DEFAULT_IDLE, |idle| {
+                Duration::try_from_secs_f64(idle.max(0.0))
+                    .unwrap_or(Duration::MAX)
+            });
             let ends = now.saturating_add(idle.max(QUIET));
             let bars = &mut self.bars;
             if let Some((_, until)) =
@@ -740,10 +765,9 @@ impl Ui {
             from.background_color.get_or_insert(fallback);
             style.background_color.get_or_insert(fallback);
         }
-        let wide = before.width(key.part).is_some();
-        for property in
-            PAINT.iter().copied().chain(wide.then_some(P::Width))
-        {
+        let thickness =
+            before.thickness(key).map(|_| thickness_of(key));
+        for property in PAINT.iter().copied().chain(thickness) {
             // None of these is of the text.
             let text = &self.inherited[key.node.slot()].text;
             let values = (

@@ -3357,9 +3357,12 @@ its own default classes without adding them to the application tree.
 generational ID, the part by name and the instance by a small index
 (0 across, 1 down, plus 2 for the arrow at the end). Its transitions share the node transition code for
 easing, delays, interruption and reversal. `Moves::Pseudo` exposes the
-part, instance and property to devtools. Thumb thickness uses the width
-interpolator on both axes. The thumb grows inward from
-its outer margin. The strip is as wide as the thickness of
+part, instance and property to devtools. A vertical bar and its thumb are as thick as
+their `width`, horizontal ones as their `height`, as for
+`::-webkit-scrollbar`: names that editors know, where one of our own would
+need a file to tell them in every project. The size along the bar is
+ignored, as is one that isn't a length. The thumb grows inward from
+its outer margin. The strip is as thick as
 `::scrollbar`, or the thumb and its margin if they are wider. `margin: auto` centres
 the thumb in it, for a strip with a background. A wider vertical strip also shortens the
 horizontal track at their shared corner.
@@ -3367,8 +3370,10 @@ Position, length and compression past an edge follow the existing
 scroll geometry directly.
 
 Part state settles after layout and pointer reconciliation. Content
-movement keeps that axis in `:scrolling` until `scrollbar-idle` (800 ms,
-at least 100 ms) after the last of it.
+movement keeps that axis in `:scrolling` until `--scrollbar-idle` (800 ms
+unless set, at least 100 ms) after the last of it. CSS has no such property,
+and a variable is read as one is: nothing animates it, and it can be set
+once on `:root`. One that holds no time counts as unset.
 
 Rust reports states and the stylesheet decides what they look like. No
 code reveals or fades a bar, nor picks a transition by which way one runs:

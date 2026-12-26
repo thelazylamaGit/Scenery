@@ -768,17 +768,18 @@ mod tests {
     mod css {
         crate::css!(
             r#"
-            .large::scrollbar-thumb { thickness: 16px; margin-right: 5px; }
+            .large::scrollbar-thumb { width: 16px; height: 16px; margin-right: 5px; }
             .custom { --ink: #ff0000; }
             .shown::scrollbar { opacity: 1; visibility: visible; }
             .custom::scrollbar { opacity: 1; visibility: visible; transition: none; }
             .custom::scrollbar-thumb {
-                thickness: 3px;
+                width: 3px;
+                height: 3px;
                 background: var(--ink);
-                transition: thickness 200ms linear, background 200ms linear;
+                transition: width 200ms linear, height 200ms linear, background 200ms linear;
             }
-            .custom::scrollbar-thumb:hover { thickness: 9px; background: #0000ff; }
-            .custom::scrollbar-thumb:active { thickness: 10px; }
+            .custom::scrollbar-thumb:hover { width: 9px; height: 9px; background: #0000ff; }
+            .custom::scrollbar-thumb:active { width: 10px; height: 10px; }
             .custom::scrollbar-thumb:horizontal { background: #00ff00; }
             .custom::scrollbar-track { background: #000000; opacity: 0.5; }
             .custom::scrollbar-track:vertical:scrolling { background: #ffffff; }
@@ -792,8 +793,8 @@ mod tests {
         mod vars {
             crate::css!(".panel { --handle: 3px; } .large { --handle: 7px; }
                 .list::scrollbar { opacity: 1; visibility: visible; }
-                .panel .list::scrollbar-thumb { thickness: var(--handle); }
-                .list::scrollbar-thumb:hover { thickness: 10px; }");
+                .panel .list::scrollbar-thumb { width: var(--handle); height: var(--handle); }
+                .list::scrollbar-thumb:hover { width: 10px; height: 10px; }");
         }
         let mut h = Harness::new();
         let root = h.root();
@@ -865,6 +866,43 @@ mod tests {
     }
 
     #[test]
+    fn each_bar_takes_the_size_across_it() {
+        mod rules {
+            crate::css!(
+                ".sized::scrollbar { opacity: 1; visibility: visible; }
+                .sized::scrollbar-thumb {
+                    width: 4px;
+                    height: 10px;
+                    transition: height 100ms linear;
+                }
+                .grown::scrollbar-thumb { width: 6px; height: 20px; }"
+            );
+        }
+        let mut h = Harness::new();
+        let id = list(&mut h);
+        h.ui_mut()
+            .mount(id, div().width(px(100.0)).height(px(20.0)))
+            .unwrap();
+        h.ui_mut().set_class(id, rules::sized, true);
+        h.settle();
+        let sizes = |h: &Harness| {
+            let [across, down] = drawn(h, id).thumbs;
+            (
+                across.unwrap().shape.rect().height(),
+                down.unwrap().shape.rect().width(),
+            )
+        };
+        assert_eq!(sizes(&h), (10.0, 4.0));
+        // Only the height is told to move.
+        h.ui_mut().set_class(id, rules::grown, true);
+        h.frame();
+        h.wait(Duration::from_millis(50));
+        assert_eq!(sizes(&h), (15.0, 6.0));
+        h.settle();
+        assert_eq!(sizes(&h), (20.0, 6.0));
+    }
+
+    #[test]
     fn scroll_during_hover_reveals_without_waiting() {
         let mut h = Harness::new();
         let id = list(&mut h);
@@ -886,7 +924,7 @@ mod tests {
             crate::css!("
                 .slow::scrollbar { visibility: visible; transition: opacity 200ms linear 500ms; }
                 .slow::scrollbar:hover { opacity: 1; transition: opacity 100ms linear; }
-                .slow::scrollbar-thumb { transition: thickness 100ms linear 200ms; }
+                .slow::scrollbar-thumb { transition: width 100ms linear 200ms, height 100ms linear 200ms; }
             ");
         }
         let mut h = Harness::new();
@@ -954,7 +992,7 @@ mod tests {
         mod wide {
             crate::css!(
                 ".visible::scrollbar { opacity: 1; visibility: visible; transition: none; }
-                .wide::scrollbar-thumb { thickness: 16px; }"
+                .wide::scrollbar-thumb { width: 16px; height: 16px; }"
             );
         }
         let mut h = Harness::new();
@@ -995,7 +1033,7 @@ mod tests {
     fn an_auto_margin_centres_the_thumb_as_it_grows() {
         mod rules {
             crate::css!(
-                ".mid::scrollbar { opacity: 1; visibility: visible; thickness: 15px; }
+                ".mid::scrollbar { opacity: 1; visibility: visible; width: 15px; height: 15px; }
                 .mid::scrollbar-thumb { margin: auto; }"
             );
         }
@@ -1127,11 +1165,12 @@ mod tests {
         assert_eq!(alpha(&h, id), 0.0);
         assert_eq!(h.ui().next_frame(), None);
 
-        // As long as the container says.
+        // As long as the variable says, here from further out.
         mod rules {
-            crate::css!(".brief { scrollbar-idle: 200ms; }");
+            crate::css!(".brief { --scrollbar-idle: 200ms; }");
         }
-        h.ui_mut().set_class(id, rules::brief, true);
+        let root = h.root();
+        h.ui_mut().set_class(root, rules::brief, true);
         h.ui_mut().scroll_to(id, Vec2::new(0.0, 20.0));
         h.frame();
         h.wait(ms(100));

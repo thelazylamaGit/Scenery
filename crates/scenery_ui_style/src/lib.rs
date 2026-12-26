@@ -595,9 +595,6 @@ pub struct BoxStyle {
     pub text_box_trim: TextBoxTrim,
     /// How wide its scrollbars are, if it has any.
     pub scrollbar_width: ScrollbarWidth,
-    /// How long after its content stops moving its scrollbars match
-    /// `:scrolling`, in seconds.
-    pub scrollbar_idle: f64,
     /// How far it is moved from where it was laid out, with all in it.
     pub translate: Option<Arc<BoxTranslate>>,
     /// How much of it and all in it shows, from 0 to 1.
@@ -661,7 +658,6 @@ impl BoxStyle {
         text_overflow: TextOverflow::Clip,
         text_box_trim: TextBoxTrim::None,
         scrollbar_width: ScrollbarWidth::Auto,
-        scrollbar_idle: 0.8,
         translate: None,
         opacity: 1.0,
         box_shadow: None,

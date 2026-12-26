@@ -152,16 +152,17 @@ For a small change, set these on the container:
 - `scrollbar-width: thin` for the smaller preset, or `none` for no bars.
   It picks defaults, so any size a style gives a part wins over it.
 - `scrollbar-color: #888 transparent` for the thumb and the track.
-- `scrollbar-idle: 2s` for how long after the content stops its bars still
-  match `:scrolling`. It is at least 100 ms.
+- `--scrollbar-idle: 2s` for how long after the content stops its bars
+  still match `:scrolling`: 800 ms unless set, and at least 100 ms. As a
+  variable it reaches all inside, so on `:root` it is for every bar.
 
 For more, style the parts:
 
 | Part | What it is | Takes, besides `opacity` and `transition` |
 | --- | --- | --- |
-| `::scrollbar` | the whole strip | `background`, `border-radius`, `thickness`, `visibility` |
+| `::scrollbar` | the whole strip | `background`, `border-radius`, `width`, `height`, `visibility` |
 | `::scrollbar-track` | what the thumb moves over | `background`, `border-radius` |
-| `::scrollbar-thumb` | what is dragged | `background`, `border-radius`, `thickness`, `margin` |
+| `::scrollbar-thumb` | what is dragged | `background`, `border-radius`, `width`, `height`, `margin` |
 | `::scrollbar-button` | the arrows at the ends | `background`, `border-radius`, `color`, `display` |
 
 A part takes `:hover` and `:active` of its own, and `:scrolling`,
@@ -173,7 +174,7 @@ This shows the thumb on scrolling. Hovering the bar then fades in a
 background and arrows:
 
 ```css
-.panel::scrollbar { thickness: 14px; }
+.panel::scrollbar { width: 14px; height: 14px; }
 .panel::scrollbar:hover { background: #80808030; }
 .panel::scrollbar-thumb { margin: auto; }
 
@@ -204,8 +205,11 @@ An application's rule goes over every built-in one, whatever their
 states. So one that sets `opacity` on `::scrollbar` also sets it for
 `:scrolling` and `:hover`.
 
-- **`thickness`** is a length across either axis. The thumb grows inward
-  from its margin at the right or bottom edge, and widens the strip if it
+- **`width`** is how thick a vertical bar or its thumb is, and
+  **`height`** a horizontal one, as for `::-webkit-scrollbar`. Only a
+  length works, not `auto` or a percentage. Set both, and
+  name both in a `transition`, as each bar ignores the other's. The thumb
+  grows inward from its margin at the right or bottom edge, and widens the strip if it
   is wider. `margin: auto` centres it instead, whatever its size.
 - **The arrows** are as long as the strip is wide, and always have their
   room, so the thumb doesn't move as they fade in. A bar too short for

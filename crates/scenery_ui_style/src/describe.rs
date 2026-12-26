@@ -95,7 +95,6 @@ impl Describe for f64 {
             | Property::Opacity
             | Property::FontWeight
             | Property::LineHeight => "",
-            Property::ScrollbarIdle => "s",
             _ => "px",
         });
     }

@@ -782,7 +782,6 @@ fn what_isnt_supported_says_so() {
         (".a { min-width: fit-content }", "didn't expect"),
         (".a::scrollbar-thumb::scrollbar {}", "only a scrollbar's"),
         (".a::scrollbar::scrollbar {}", "only a scrollbar's"),
-        (".a::scrollbar-track { thickness: 1px }", "isn't supported"),
         (".a::scrollbar:focus {}", "unknown scrollbar state"),
         (".a { thickness: 10px }", "isn't supported"),
         (".a:has(.b .c) {}", "classes and states of one node"),

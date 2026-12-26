@@ -312,11 +312,11 @@ struct LayoutKey {
 }
 
 /// The rest of a style, as bits: its enums packed in one word, then its
-/// `z-index`, 6 colours of 2, 4 radii and 6 numbers; and its gradients,
+/// `z-index`, 6 colours of 2, 4 radii and 5 numbers; and its gradients,
 /// shadows, transitions and anchors, which few have.
 #[derive(PartialEq)]
 struct PaintKey {
-    words: [u64; 1 + 1 + 6 * 2 + 4 + 6],
+    words: [u64; 1 + 1 + 6 * 2 + 4 + 5],
     gradients: Option<Arc<[BoxGradient]>>,
     shadows: Option<Arc<[BoxShadow]>>,
     transitions: Option<Arc<[BoxTransition]>>,
@@ -447,7 +447,6 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         text_overflow,
         text_box_trim,
         scrollbar_width,
-        scrollbar_idle,
         translate,
         opacity,
         box_shadow,
@@ -545,7 +544,6 @@ fn keys(style: &BoxStyle) -> (LayoutKey, PaintKey) {
         *opacity,
         *outline_width,
         *outline_offset,
-        *scrollbar_idle,
         interest_delay_start.unwrap_or_default(),
         interest_delay_end.unwrap_or_default(),
     ] {

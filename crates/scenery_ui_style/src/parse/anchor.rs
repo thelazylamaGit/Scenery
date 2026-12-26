@@ -473,7 +473,6 @@ impl Reader {
         input: &mut Parser<'_, '_>,
     ) -> Vec<Declaration> {
         let mut body = Body {
-            thick: false,
             // Neither can be in it.
             in_starting: true,
             declarations: Vec::new(),
