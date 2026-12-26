@@ -104,7 +104,7 @@ impl Flags {
     /// Another shows interest in it: CSS's `:interest-target`.
     pub const INTEREST_TARGET: Self = Self(1 << 26);
 
-    /// It is ticked, or on: CSS's `:checked`.
+    /// It is a checkbox or the like, and on: CSS's `:checked`.
     pub const CHECKED: Self = Self(1 << 27);
 
     /// It names a control, which a click on it uses: HTML's `label`.

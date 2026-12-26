@@ -212,8 +212,8 @@ impl Ui {
         if before.related().interest != after.related().interest {
             self.interests.sources_changed();
         }
-        if before.toggled != after.toggled {
-            self.set_checked(id, after.toggled == Some(true));
+        if before.is_checked() != after.is_checked() {
+            self.set_checked(id, after.is_checked());
         }
         self.label_changed(id);
         self.access[slot] =
@@ -227,14 +227,12 @@ impl Ui {
         let Some(node) = self.nodes.get(id.0) else {
             return;
         };
-        let before = if checked {
-            node.insert_flags(Flags::CHECKED)
+        if checked {
+            node.insert_flags(Flags::CHECKED);
         } else {
-            node.remove_flags(Flags::CHECKED)
-        };
-        if before.contains(Flags::CHECKED) != checked {
-            self.states_changed(id, Flags::CHECKED);
+            node.remove_flags(Flags::CHECKED);
         }
+        self.states_changed(id, Flags::CHECKED);
     }
 
     /// Marks what `id`'s role no longer being `before` changes: text in

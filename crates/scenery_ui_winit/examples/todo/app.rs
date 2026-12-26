@@ -90,7 +90,7 @@ pub fn todo_app() -> impl IntoNode {
     let tab = move |label: &'static str, to| {
         button(label, css::tab)
             .class_if(move || filter.get() == to, css::selected)
-            .set_checked(move || filter.get() == to)
+            .aria_pressed(move || filter.get() == to)
             .on_click(move |_| filter.set(to))
     };
 
@@ -192,7 +192,7 @@ fn row(todo: Todo, todos: RwSignal<Vec<Todo>>) -> impl IntoNode {
                 .focusable(true)
                 .role(Role::CheckBox)
                 .aria_label(title.clone())
-                .set_checked(move || done.get())
+                .aria_checked(move || done.get())
                 .child(div().class(css::mark))
                 .on_click(move |_| {
                     done.update(|done| *done = !*done)

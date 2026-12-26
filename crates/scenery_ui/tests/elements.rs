@@ -5,8 +5,8 @@ use kurbo::Size;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::Stylesheet;
 use scenery_ui::{
-    Div, NodeBuilder, NodeId, ParentBuilder, RwSignal, Tag, dialog,
-    div, h1, h2, li, p, text, text_input, ul,
+    Div, NodeBuilder, NodeId, ParentBuilder, Role, RwSignal, Tag,
+    dialog, div, h1, h2, li, p, text, text_input, ul,
 };
 
 /// A window with `sheets` added.
@@ -185,7 +185,9 @@ fn checked_is_found_while_it_is() {
     let on = RwSignal::new(true);
     let mark = div().class(sheet::mark);
     let node = div().class(sheet::tick).child(mark);
-    let id = h.mount(node.set_checked(move || on.get()));
+    let id = h.mount(
+        node.role(Role::Switch).aria_checked(move || on.get()),
+    );
     let mark = h.ui().children(id).next().unwrap();
     h.frame();
     assert_eq!(heights(&h, [id, mark]), [20.0, 5.0]);
@@ -195,7 +197,11 @@ fn checked_is_found_while_it_is() {
     h.ui_mut().set_access(id, |access| access.toggled(true));
     h.frame();
     assert_eq!(heights(&h, [id, mark]), [20.0, 5.0]);
-    let always = h.mount(div().class(sheet::tick).set_checked(true));
+    let tick =
+        |role| div().class(sheet::tick).role(role).aria_checked(true);
+    let always = h.mount(tick(Role::CheckBox));
+    // A button is pressed, not checked.
+    let pressed = h.mount(tick(Role::Button));
     h.frame();
-    assert_eq!(heights(&h, [always]), [20.0]);
+    assert_eq!(heights(&h, [always, pressed]), [20.0, 10.0]);
 }

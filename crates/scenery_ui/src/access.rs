@@ -160,7 +160,7 @@ impl Access {
         self
     }
 
-    /// Whether it is ticked, or on: also CSS's `:checked`.
+    /// Whether it is ticked, or on; or if it is a button, pressed.
     pub fn toggled(mut self, toggled: bool) -> Self {
         self.toggled = Some(toggled);
         self
@@ -234,6 +234,15 @@ impl Access {
         change(&mut more);
         self.more = (*more != More::default()).then_some(more);
         self
+    }
+
+    /// Whether it is CSS's `:checked`: on, and of those that can be.
+    pub(crate) fn is_checked(&self) -> bool {
+        let can_be = matches!(
+            self.role,
+            Some(Role::CheckBox | Role::RadioButton | Role::Switch)
+        );
+        can_be && self.toggled == Some(true)
     }
 
     pub(crate) fn is_empty(&self) -> bool {

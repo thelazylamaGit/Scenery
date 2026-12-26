@@ -955,18 +955,31 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
-    /// This node, ticked or on, or not: for a checkbox, a switch or a
-    /// button that stays pressed. A stylesheet finds it with `:checked`
-    /// while it is, and assistive technology is told either way. Takes a
-    /// `bool`, or a closure, called again when a signal it read changes.
-    fn set_checked(mut self, checked: impl Into<Condition>) -> Self {
+    /// This node, told to assistive technology to be ticked or on, or
+    /// not: for one whose [`role`](Self::role) is a checkbox, a radio
+    /// button or a switch. A button that stays pressed has
+    /// [`aria_pressed`](Self::aria_pressed) instead. Takes a `bool`, or a
+    /// closure, called again when a signal it read changes.
+    ///
+    /// With such a role, a stylesheet finds it as `:checked` while it is
+    /// on, as it is what those are here.
+    fn aria_checked(mut self, checked: impl Into<Condition>) -> Self {
         self.base_mut().set_toggled(checked.into());
+        self
+    }
+
+    /// This node, a button, told to assistive technology to be pressed or
+    /// not, and so to be one that stays so: ARIA's `aria-pressed`. It
+    /// looks the same: give it a class or a [`state`](Self::state) for
+    /// that. Takes what [`aria_checked`](Self::aria_checked) does.
+    fn aria_pressed(mut self, pressed: impl Into<Condition>) -> Self {
+        self.base_mut().set_toggled(pressed.into());
         self
     }
 
     /// This node, told to assistive technology to be the chosen
     /// one of several, or not: for a tab or an option. Takes
-    /// what [`set_checked`](Self::set_checked) does.
+    /// what [`aria_checked`](Self::aria_checked) does.
     fn aria_selected(
         mut self,
         selected: impl Into<Condition>,

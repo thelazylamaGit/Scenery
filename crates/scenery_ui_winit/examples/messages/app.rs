@@ -158,7 +158,7 @@ fn row(
                 .child(text(format!("#{id}")).class(css::number))
                 .child(
                     small("Star")
-                        .set_checked(move || starred.get())
+                        .aria_pressed(move || starred.get())
                         .on_click(move |_| {
                             starred.update(|on| *on = !*on);
                         }),

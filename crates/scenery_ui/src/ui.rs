@@ -909,7 +909,7 @@ impl Ui {
             Flags::DIRTY | Flags::DIRTY_BELOW
         };
         let mut node = Node::new(kind, flags | state);
-        if access.toggled == Some(true) {
+        if access.is_checked() {
             node.insert_flags(Flags::CHECKED);
         }
         let div = matches!(kind, Kind::Div).then_some(Tag::Div);

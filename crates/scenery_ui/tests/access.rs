@@ -165,7 +165,7 @@ fn nodes_are_what_they_do_and_say() {
             .child(
                 button()
                     .role(Role::CheckBox)
-                    .set_checked(true)
+                    .aria_checked(true)
                     .child("Loop"),
             )
             .child(
@@ -470,7 +470,7 @@ fn only_what_changed_is_sent() {
     let mut reader =
         Reader::new(
             div()
-                .child(button().set_checked(move || on.get()).child(
+                .child(button().aria_pressed(move || on.get()).child(
                     move || if on.get() { "On" } else { "Off" },
                 ))
                 .child((0..50).map(|n| format!("Row {n}"))),
