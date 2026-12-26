@@ -695,8 +695,8 @@ goes back.
   zoomed it. The web has only `resize` for it. It is told once for each
   change, to every node that has it, so nothing keeps a list of them.
 - **`ZoomIndicator`**, of the styled components, shows it in the corner for
-  two seconds after each change, and a click on it puts it back. It isn't
-  there at 100%. An application adds one itself, as it goes by the theme. It
+  two seconds after each change, and a click on it puts it back. It fades in
+  and out, but goes at once at 100%, which it never says. An application adds one itself, as it goes by the theme. It
   isn't zoomed: its letters are 13 px divided by the zoom, and the rest of
   it is in `em`.
 - **What goes over a box and must stay in its middle shares its edges.**
@@ -2449,7 +2449,7 @@ Button::new(PLAY).tooltip("Play")
 Button::new(EXPORT).tooltip(|| div().child("Export").child(shortcut("Ctrl+E")))
 
 // In here, only the first one waits.
-div().tooltip_group("transport").child(play).child(repeat)
+div().interest_group("transport").child(play).child(repeat)
 ```
 
 ```css
@@ -2467,21 +2467,30 @@ div().tooltip_group("transport").child(play).child(repeat)
 
 - **A control stores the text, or a closure that makes nodes,** which runs
   as it shows. It has no node for it until then.
-- **A window has one node for them,** made for the first and used again. It
-  makes a second only while the last is still animating out, so none is cut
-  short.
+- **A window shares its nodes for them.** One that opens takes a node that
+  isn't in use, or a new one if all are open or animating out. So there is
+  one until two overlap or one takes over from another, which is before the
+  frame knows whether the old one animates. At most two are kept unused.
 - **It is a `Popover::Hint`** in the top layer, and a part of the control
   that shows it, so it is styled from that and inherits from it. What a
   closure makes goes in it, with its own styles.
 - **It is anchored to its control** by the default styles: above, or below
   where that doesn't fit. The gap is a margin.
 - **Hover, focus, long presses, delays and Escape** are
-  [interest](#interest-as-built)'s code. `interest_for` stays as the
-  standard has it, for hover cards and the like.
-- **`tooltip_group(id)`,** on a control or what it is in, the nearest
-  counting, only has the next of the same id skip `interest-delay-start`
-  while one shows. It changes no animation: every transition is written in
-  a stylesheet.
+  [interest](#interest-as-built)'s code. The delays are its properties, on
+  the control. `[interestfor]`, a selector to add, is for every control with
+  a tooltip or an `interest_for`, as they aren't inherited.
+- **`interest_group(id)`,** of ours, on a control or what it is in, the
+  nearest counting, is for whatever interest opens and not only tooltips.
+  While one of the same id shows, or for 300 ms after, the next skips
+  `interest-delay-start`. Without a group, interest is as the standard has
+  it.
+- **`:state(switching)`** is on the old and the new one as the next of a
+  group takes over. Both animate as ever, each in its own place, unless a
+  stylesheet says otherwise: `::tooltip:state(switching)
+  { transition: none; }`.
+- **All else is a popover of one's own** with `interest_for`. There is no
+  primitive or component of a tooltip.
 - **A screen reader** is told the text as the control's description, or its
   name if it has no other, as with `title`; also while it is closed. What is
   seen is never taken from an `aria_` name.

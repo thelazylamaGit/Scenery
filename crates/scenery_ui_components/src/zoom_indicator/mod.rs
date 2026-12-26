@@ -64,6 +64,10 @@ impl ZoomIndicator {
                 .popover(Popover::Manual)
                 .role(Role::Status)
                 .class(css::zoom_indicator)
+                .class_if(
+                    move || percent(zoom.get()) == 100.0,
+                    css::unzoomed,
+                )
                 .font_size(move || px(FONT_SIZE / zoom.get()))
                 .on_zoom(move |cx, to| {
                     zoom.set(to);

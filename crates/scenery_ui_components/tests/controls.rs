@@ -268,10 +268,14 @@ fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
     h.click(reset);
     h.frame();
     assert_eq!(h.ui().zoom(h.window()), 1.0);
-    go_on(&mut h, 300);
-    assert!(!shows(&h, indicator), "though it is pointed at");
-    set_zoom(&mut h, 1.1);
-    set_zoom(&mut h, 1.0);
-    go_on(&mut h, 300);
-    assert!(!shows(&h, indicator), "nothing to put back");
+    assert!(!shows(&h, indicator), "at once, though pointed at");
+    h.move_to((1.0, 190.0));
+    // While it fades in, shows, and fades out.
+    for shown_for in [50, 500, 2_100] {
+        set_zoom(&mut h, 1.1);
+        go_on(&mut h, shown_for);
+        assert!(shows(&h, indicator), "after {shown_for} ms");
+        set_zoom(&mut h, 1.0);
+        assert!(!shows(&h, indicator), "after {shown_for} ms");
+    }
 }

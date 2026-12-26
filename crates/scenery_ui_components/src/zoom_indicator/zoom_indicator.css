@@ -22,6 +22,11 @@
     }
   }
 
+  /* It goes at once, or it would be seen to say 100%. */
+  .zoom_indicator.unzoomed {
+    transition: none;
+  }
+
   .reset {
     padding: 0.5em 0.8em;
     border: 0.08em solid var(--border);
