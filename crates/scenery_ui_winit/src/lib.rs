@@ -27,6 +27,10 @@
 //! asks for one after another. It opens one window. Pointers, keys and
 //! focus reach the nodes; dragged files don't yet.
 //!
+//! Ctrl and `+`, `-` or the wheel zoom the window, and Ctrl and `0` puts it
+//! back, as in a browser; Cmd on macOS. An application can too, with
+//! [`Ui::set_zoom`](scenery_ui::Ui::set_zoom).
+//!
 //! With the `text-input` feature, on by default, there are fields to type
 //! into, by input methods too, and text can be selected. With the
 //! `clipboard` feature, also on by default, it can be copied and pasted.

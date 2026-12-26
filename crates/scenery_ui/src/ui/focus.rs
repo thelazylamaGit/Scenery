@@ -49,7 +49,11 @@ impl Ui {
             }
             return (target, reply);
         }
-        if reply.default_prevented || chorded {
+        if reply.default_prevented {
+            return (target, reply);
+        }
+        if chorded {
+            self.zoom_by_key(window, event);
             return (target, reply);
         }
         let shift = event.modifiers.contains(Modifiers::SHIFT);

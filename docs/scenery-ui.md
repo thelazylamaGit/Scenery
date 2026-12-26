@@ -671,6 +671,29 @@ for the atlas.
 - **Shortcuts:** key handlers on any node, bubbling as pointer events do;
   the root's catch application-wide keys (the editor's J/K/L map).
 
+#### Zoom
+
+Built 2026-12-27, as a browser's: Ctrl (Cmd on macOS) with `+`, `-` or the
+wheel steps through Chrome's levels, a quarter to 5 times, and with `0`
+goes back.
+
+- **It is the window's scale,** which layout, painting, input and assistive
+  technology already went by, for displays of other scales. `Ui` holds what
+  the host gave (`set_viewport`) and the zoom apart, and works with the two
+  as one, so a window drawn at twice the zoom is the same as on a display
+  of twice the scale. `Ui::viewport` is as zoomed: hosts turn the UI's
+  coordinates into the window's by it, not by the display's scale.
+- **`Ui` does it, not the host,** as an input's default action beside
+  scrolling, which it takes the place of with Ctrl held. So any host has
+  it, and a timeline that zooms itself prevents it. The developer tools'
+  panel is a `Ui` of its own, and zooms apart from the application.
+- **Each level lays out and draws the whole window.** It isn't for
+  animating.
+- **Left out** until something needs them: CSS's `zoom` on one node, which
+  layout would have to know of; pinching, which magnifies without laying
+  out; and remembering the zoom, which an application can with `Ui::zoom`
+  and `Ui::set_zoom`.
+
 ### Reactivity
 
 Designed 2026-12-21 for step 5, and [built](#reactivity-as-built). Behind the `reactive` feature, wrapping `reactive_graph` (the engine under Leptos and zgui) with

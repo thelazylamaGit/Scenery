@@ -82,7 +82,7 @@ impl Screen {
     }
 
     /// The nodes what is typed goes to, their window, and how far that is
-    /// from this one's top left, in logical pixels.
+    /// from this one's top left, in physical pixels.
     #[cfg(feature = "text-input")]
     pub(crate) fn typing(&self) -> (&Ui, WindowId, Vec2) {
         #[cfg(feature = "devtools")]

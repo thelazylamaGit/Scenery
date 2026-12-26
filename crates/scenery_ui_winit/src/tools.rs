@@ -396,12 +396,12 @@ impl Tools {
     }
 
     /// The panel's nodes, their window, and how far it is moved in
-    /// logical pixels, if what is typed goes there.
+    /// physical pixels, if what is typed goes there.
     #[cfg(feature = "text-input")]
     pub(crate) fn typing(&self) -> Option<(&Ui, WindowId, Vec2)> {
-        let offset = self.offset() / self.window.1;
-        self.has_keys
-            .then(|| (self.tools.ui(), self.tools.panel(), offset))
+        self.has_keys.then(|| {
+            (self.tools.ui(), self.tools.panel(), self.offset())
+        })
     }
 
     /// Readies the tools' frame for `now`, after `ui`'s.

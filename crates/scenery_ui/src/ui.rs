@@ -67,6 +67,7 @@ mod select;
 pub(crate) mod transition;
 #[cfg(feature = "text-input")]
 mod typing;
+mod zoom;
 
 use cascade::Declared;
 pub(crate) use hit::EMPTY;
@@ -202,9 +203,14 @@ struct Window {
     top: Vec<top::Entry>,
     /// The space they are in.
     space: u32,
+    /// The drawing area and scale its host gave, before the zoom.
+    given: (Size, f64),
+    zoom: f64,
+    /// How much of the next level of zoom the wheel has turned.
+    part_level: f64,
     /// The drawing area, in logical pixels.
     size: Size,
-    /// Physical pixels per logical pixel.
+    /// Physical pixels per logical pixel, the zoom included.
     scale: f64,
     /// What changed in the last frame.
     damage: Damage,
@@ -331,11 +337,15 @@ impl Ui {
     pub fn add_window(&mut self) -> WindowId {
         let content = self.add_root();
         let space = self.spaces.add_window(self.windows.len() as u32);
+        let size = Size::new(800.0, 600.0);
         self.windows.push(Window {
             content,
             top: Vec::new(),
             space,
-            size: Size::new(800.0, 600.0),
+            given: (size, 1.0),
+            zoom: 1.0,
+            part_level: 0.0,
+            size,
             scale: 1.0,
             damage: Damage::default(),
             pending: Damage::default(),
@@ -411,8 +421,9 @@ impl Ui {
     }
 
     /// Sets `window`'s drawing area: `size` in logical pixels, drawn at
-    /// `scale_factor` physical pixels per logical one. Its root fills it,
-    /// and the next frame lays it out again and damages all of it.
+    /// `scale_factor` physical pixels per logical one, both before any
+    /// [zoom](Self::set_zoom). Its root fills it, and the next frame lays
+    /// it out again and damages all of it.
     ///
     /// # Panics
     ///
@@ -423,28 +434,14 @@ impl Ui {
         size: Size,
         scale_factor: f64,
     ) {
-        let state = self.window_mut(window);
-        let rescaled = state.scale != scale_factor;
-        if state.size == size && !rescaled {
-            return;
-        }
-        let before = std::mem::replace(&mut state.size, size);
-        state.scale = scale_factor;
-        state.pending.add(Rect::from_origin_size((0.0, 0.0), size));
-        let root = state.content;
-        // The scale is told to assistive technology by the root.
-        self.mark(
-            root,
-            Flags::STYLE | Flags::LAYOUT | Flags::ACCESSIBILITY,
-        );
-        // Every edge snaps to a new grid at a new scale.
-        if rescaled {
-            self.mark_subtree(root, Flags::TRANSFORM);
-        }
-        self.width_changed(window, before.width, size.width);
+        let index = self.window_index(window);
+        self.windows[index].given = (size, scale_factor);
+        self.fit_viewport(index);
     }
 
-    /// `window`'s drawing area in logical pixels, and its scale factor.
+    /// `window`'s drawing area in logical pixels, and how many physical
+    /// ones each is: with its [zoom](Self::zoom), as its nodes are laid out
+    /// and drawn.
     ///
     /// # Panics
     ///

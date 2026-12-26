@@ -20,7 +20,7 @@ use super::hit::Find;
 use super::pseudo::Target;
 use super::scroll::{Gesture, Step};
 use super::scrollbar::{Axis, Part as BarPart};
-use super::{Ui, WindowId};
+use super::{Ui, WindowId, zoom};
 use crate::event::{
     CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
     Outcome, Payload, Phase, Requests, ScrollPhase,
@@ -140,8 +140,8 @@ pub(super) struct Delivery<'a> {
 impl Ui {
     /// Sends `input` to `window`'s nodes: finds its target, runs the
     /// handlers on its way, then does what the event does by itself
-    /// (focuses what was pressed, clicks, moves focus on Tab) unless a
-    /// handler [prevented](EventCx::prevent_default) it.
+    /// (focuses what was pressed, clicks, moves focus on Tab,
+    /// [zooms](Self::set_zoom)) unless a handler [prevented](EventCx::prevent_default) it.
     ///
     /// Pointer events go to the node under the pointer, or the one that
     /// [captured](EventCx::capture_pointer) it; keys and text to the
@@ -665,6 +665,22 @@ impl Ui {
         key
     }
 
+    /// Has the pointers in `window` be where they are on the display, its
+    /// logical pixels being `by` times as many.
+    pub(super) fn rescale_pointers(
+        &mut self,
+        window: usize,
+        by: f64,
+    ) {
+        for pointer in &mut self.input.pointers {
+            if pointer.window == window {
+                pointer.point =
+                    (pointer.point.to_vec2() * by).to_point();
+                pointer.tested = 0;
+            }
+        }
+    }
+
     /// The node under pointer `key`, tested again only if it or any node
     /// moved. Inside the window that is at least the content root.
     fn under(&mut self, key: PointerKey) -> Option<NodeId> {
@@ -973,6 +989,15 @@ impl Ui {
         let target = under.and_then(|id| self.enabled(id));
         let reply =
             self.send_pointer(key, target, Payload::Pointer(event));
+        // Its end still ends a gesture that began as a scroll.
+        if zoom::zooms(scroll.state.modifiers)
+            && phase != ScrollPhase::Ended
+        {
+            if !reply.default_prevented {
+                self.zoom_by_wheel(window, &scroll.delta, phase);
+            }
+            return (target, reply);
+        }
         // What is disabled still scrolls what it is in.
         if !reply.default_prevented
             && let Some(from) = under.filter(|&id| self.contains(id))

@@ -3,7 +3,7 @@
 
 use kurbo::Rect;
 use scenery_ui::{NodeId, TextEvent};
-use winit::dpi::{LogicalPosition, LogicalSize};
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::Ime;
 use winit::window::Window;
 
@@ -13,7 +13,7 @@ use crate::screen::Screen;
 /// where, for them to place their candidates beside.
 #[derive(Default)]
 pub(crate) struct InputMethod {
-    /// The node with the caret, and where that is.
+    /// The node with the caret, and where that is, in physical pixels.
     at: Option<(NodeId, Rect)>,
 }
 
@@ -26,7 +26,11 @@ impl InputMethod {
     ) {
         let (ui, id, offset) = screen.typing();
         let at = ui.focused(id).zip(ui.caret(id));
-        let at = at.map(|(node, caret)| (node, caret + offset));
+        // Not the display's scale, which the window may be zoomed from.
+        let (_, scale) = ui.viewport(id);
+        let at = at.map(|(node, caret)| {
+            (node, caret.scale_from_origin(scale) + offset)
+        });
         if at == self.at {
             return;
         }
@@ -43,8 +47,8 @@ impl InputMethod {
         }
         if let Some((_, caret)) = at {
             window.set_ime_cursor_area(
-                LogicalPosition::new(caret.x0, caret.y0),
-                LogicalSize::new(caret.width(), caret.height()),
+                PhysicalPosition::new(caret.x0, caret.y0),
+                PhysicalSize::new(caret.width(), caret.height()),
             );
         }
         self.at = at;
