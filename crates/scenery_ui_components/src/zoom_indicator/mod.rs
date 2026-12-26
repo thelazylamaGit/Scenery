@@ -17,7 +17,7 @@ mod css {
 }
 
 /// How long it shows after the last change.
-const SHOWN_FOR: Duration = Duration::from_secs(2);
+const SHOWN_FOR: Duration = Duration::from_secs(1);
 
 /// How large its letters are, however far the window is zoomed.
 const FONT_SIZE: f64 = 13.0;
