@@ -239,7 +239,7 @@ impl<V: SliderValue> Model<V> {
             start: along.way,
             base,
             from,
-            moved: false,
+            settled: along.has_room(),
         };
         self.hold(cx, drag, focus);
         if pressed.is_none() {
@@ -284,8 +284,8 @@ impl<V: SliderValue> Model<V> {
             }
         };
         let to = span.min + drag.base * span.length() + by;
-        if Self::SEVERAL && !drag.moved {
-            // Of thumbs at the same place, the one that can go that way.
+        if Self::SEVERAL && !drag.settled {
+            // Of thumbs that cover each other, the one that can go that way.
             let value = self.value.get();
             let from = value.number(thumb);
             let mut there =
@@ -305,7 +305,7 @@ impl<V: SliderValue> Model<V> {
             }
         }
         if self.set(cx, thumb, to) {
-            drag.moved = true;
+            drag.settled = true;
             self.drag.set(Some(drag));
         }
     }

@@ -4616,8 +4616,10 @@ so there is one type of each, with all its methods.
   `Step::Any`; Page Up and Page Down a tenth or a step, whichever is more;
   Home and End to the ends. Steps count from the least, and a most that is
   no whole number of steps away can't be reached.
-- **Thumbs never pass each other,** so "Start" stays the start. Of those at
-  one place, the one that can go the way of the drag is dragged.
+- **Thumbs never pass each other,** so "Start" stays the start. Of those
+  that cover each other, the one that can go the way of the drag is
+  dragged, as only the topmost can be pressed. Of those side by side it is
+  always the one pressed.
 - **A thumb taken off its middle doesn't jump.** A press elsewhere brings
   the nearest there.
 - **A value past the ends** is shown at the end and left as it is, until a

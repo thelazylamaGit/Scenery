@@ -272,6 +272,7 @@ fn levels() -> Div {
             .child(level("High", 80.0))
             .child(
                 slider(bind(range))
+                    .class(slider::side_by_side)
                     .aria_label("Range")
                     .orientation(Orientation::Vertical)
                     .ticks([0.0, 25.0, 50.0, 75.0, 100.0]),

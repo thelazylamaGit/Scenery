@@ -194,6 +194,32 @@ fn keys_step_as_in_chrome() {
 }
 
 #[test]
+fn a_width_between_two_pixels_is_no_room_for_thumbs() {
+    for width in [100.2, 100.4, 100.6, 100.8] {
+        let value = RwSignal::new([100.0, 100.0]);
+        let mut h = Harness::new();
+        h.resize(Size::new(200.0, 200.0));
+        let top = h.root();
+        let make = || {
+            let s = slider(bind(value));
+            let root = s.root().width(px(width)).height(px(10.0));
+            let thumb = |t: scenery_ui::Div| {
+                t.width(px(10.0)).height(px(10.0))
+            };
+            root.child(s.track()).child(s.thumbs().map(thumb))
+        };
+        h.ui_mut().mount_view(top, make).unwrap();
+        h.frame();
+        // On the last thumb, over the first: whichever can go does.
+        h.move_to((width, 5.0));
+        h.press();
+        h.move_to((70.0, 5.0));
+        assert_eq!(value.get()[1], 100.0, "at {width}");
+        assert!(value.get()[0] < 75.0, "at {width}");
+    }
+}
+
+#[test]
 fn thumbs_never_pass_each_other() {
     let value = RwSignal::new([20.0, 60.0]);
     let mut b = Bench::new(|| slider(bind(value)).step_between(5.0));
@@ -635,6 +661,25 @@ fn thumbs_with_room_go_where_they_are_dragged() {
     b.press(40.0);
     b.drag(47.0);
     assert_eq!(value.get(), [30.0, 70.0, 100.0]);
+}
+
+#[test]
+fn a_thumb_with_room_is_the_one_dragged_whichever_way() {
+    let value = RwSignal::new([50.0; 3]);
+    let mut b = roomy(value);
+    // The last can't go back past the others, which stay where they are.
+    b.press(60.0);
+    b.drag(40.0);
+    assert_eq!(value.get(), [50.0; 3]);
+    b.drag(67.0);
+    assert_eq!(value.get(), [50.0, 50.0, 60.0]);
+    b.drag(40.0);
+    assert_eq!(value.get(), [50.0; 3]);
+    b.h.release();
+    // Nor does the first hand over to the last.
+    b.press(40.0);
+    b.drag(60.0);
+    assert_eq!(value.get(), [50.0; 3]);
 }
 
 #[test]

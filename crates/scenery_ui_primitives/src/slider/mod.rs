@@ -205,7 +205,9 @@ struct Drag<V> {
     base: f64,
     /// What the slider was before.
     from: V,
-    moved: bool,
+    /// Whether it stays this thumb. One that others cover may not be the
+    /// one meant, which only shows by the way it is first dragged.
+    settled: bool,
 }
 
 impl<V: SliderValue> Slider<V> {

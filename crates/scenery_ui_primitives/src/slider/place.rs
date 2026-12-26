@@ -97,12 +97,23 @@ impl Pointer {
         free: f64,
         thumbs: usize,
     ) -> Option<Self> {
-        let room = (length - free) / thumbs as f64;
+        // Less than a pixel is only one of them having been rounded.
+        let taken = length - free;
+        let (taken, free) = match taken < 1.0 {
+            true => (0.0, length),
+            false => (taken, free),
+        };
+        let room = taken / thumbs as f64;
         let is = Self {
             way: at / free,
             room: room / free,
         };
         is.way.is_finite().then_some(is)
+    }
+
+    /// Whether thumbs take room, and so never cover each other.
+    pub(super) fn has_room(self) -> bool {
+        self.room > 0.0
     }
 
     /// The fraction at which thumb `at` would have its middle here; past
