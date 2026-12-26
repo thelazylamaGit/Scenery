@@ -1,0 +1,16 @@
+@layer components {
+  .toggle {
+    --button-hover: var(--muted);
+    --button-foreground: var(--muted-foreground);
+  }
+
+  .toggle:hover {
+    --button-foreground: var(--foreground);
+  }
+
+  .toggle:state(on) {
+    --button: var(--accent);
+    --button-hover: var(--accent);
+    --button-foreground: var(--accent-foreground);
+  }
+}

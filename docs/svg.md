@@ -1,7 +1,7 @@
 # SVG
 
-Status: proposed 2026-12-19, and extended to the UI 2026-12-27; nothing is
-implemented. One small crate reads a file into shapes, and three things
+Status: proposed 2026-12-19, and extended to the UI 2026-12-27. The UI's
+[`Icon`](#icon) is built; nothing else is. One small crate reads a file into shapes, and three things
 use them:
 
 | Crate | An SVG is |
@@ -48,6 +48,12 @@ times. It has an outline, the square that was drawn in (24 by 24, unless
 `.view_box(..)` says otherwise) and whether it is filled or stroked, which
 a string alone wouldn't say. It is always the text's colour. `kurbo` reads
 the outline, so a program with only icons does without `usvg`.
+
+Built 2026-12-27, in `scenery_ui_primitives`. It is as large as the
+letters beside it unless a class gives a size, and assistive technology
+isn't told of it unless it has an `aria_label`. A string that isn't a path
+panics when the icon is put in the tree. Holes are by the non-zero rule
+only, until [fill rules](#gaps-to-close) are there.
 
 ### `svg(..)`
 
@@ -107,9 +113,9 @@ Svg::with_view_box(..)
 .country:hover { fill: var(--primary); }
 ```
 
-This is a later step, and changes nothing about a whole picture. It needs CSS's `fill`,
-`stroke` and `stroke-width`, and a pointer to hit a shape's outline rather
-than its box. A node for each shape costs more than one for the picture,
+This is a later step, and changes nothing about a whole picture. It needs
+CSS's `fill`, `stroke` and `stroke-width`, and a pointer to hit a shape's
+outline rather than its box. A node for each shape costs more than one for the picture,
 so use it for shapes that have a class, a state or a handler.
 
 ### What drawing one costs
@@ -238,7 +244,7 @@ time go through `scenery_2d::svg::Svg::parse` and handle the error.
 | SVG feature | Today | Work |
 | --- | --- | --- |
 | `fill-rule="evenodd"`, `clip-rule` | Fills and clips are non-zero only | A fill rule in `Paint` and for clips, and on `Path`. Vello supports even-odd. Many icons with holes need it. |
-| `currentColor` | A widget's `PaintCx` has its size and fonts | The node's text colour too. |
+| `currentColor` | A widget's `PaintCx::color()` is its node's text colour, and has it painted again when that changes | Telling which of a file's paints it was. |
 | `stroke-dasharray` | Only `Line` dashes | Dashes on `Path`. |
 | Gradient strokes | `StrokePaint` takes one colour | A gradient `Fill` for strokes. Gradient fills already work and carry their own transform. |
 | `<text>` | — | Start with `usvg`'s `text` feature off. Later, convert text to paths with `fontdb`, or map it to `scenery_text`. |

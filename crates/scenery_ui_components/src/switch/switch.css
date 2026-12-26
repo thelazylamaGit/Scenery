@@ -1,0 +1,45 @@
+@layer components {
+  .switch {
+    flex-shrink: 0;
+    width: 32px;
+    height: 18px;
+  }
+
+  .switch::slider-track {
+    border-radius: 999px;
+    background: var(--input);
+    transition: background-color 120ms;
+  }
+
+  .switch:checked::slider-track {
+    background: var(--primary);
+  }
+
+  /* It moves by `translate`, as its place can't be faded between. */
+  .switch::slider-thumb {
+    top: 2px;
+    left: 2px;
+    right: auto;
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--background);
+    transition: translate 120ms;
+  }
+
+  .switch:checked::slider-thumb {
+    left: 2px;
+    right: auto;
+    translate: 14px;
+  }
+
+  .switch:focus-visible {
+    border-radius: 999px;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .switch:disabled {
+    opacity: 0.5;
+  }
+}

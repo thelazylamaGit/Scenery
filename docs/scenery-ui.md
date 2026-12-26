@@ -2168,8 +2168,7 @@ Agreed 2026-12-26, before building step 10a.
   `NodeBuilder`, whose docs show one.
 - **What only assistive technology is told starts with `aria_`,** under
   ARIA's names: `aria_label`, `aria_selected`, `aria_value_text`. What
-  doesn't is seen, or changes how something behaves, as `set_disabled` and
-  `set_checked`, which CSS finds as `:disabled` and `:checked`. `role`
+  doesn't is seen, or changes how something behaves, as `set_disabled`. `role`
   keeps HTML's name.
 - **Where names and behaviour come from,** in this order: CSS and HTML,
   where they have it and it isn't more trouble than it is worth here; Bits
@@ -2275,21 +2274,25 @@ where the web has nothing; there Bits UI is the one to follow.
 | Control | Parts | States |
 | --- | --- | --- |
 | [Slider](#slider) | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track; `::slider-segment(n)`, `::slider-tick`, `::slider-tick-label` | `:disabled`, `:active` |
-| Switch | the slider's | `:checked` |
+| Switch | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track | `:checked` |
 | Checkbox, radio | `::checkmark` | `:checked` |
 | Select | `::picker(select)`, `::picker-icon`, `selectedcontent` | `:open` |
 | Its options | `::checkmark` | `:checked` |
 | Number field | `::field-content`, `::step-control`, `::step-up`, `::step-down` | |
 | Text field | `::placeholder`, `::field-content`, `::clear-icon` | |
 | Colour field | `::color-swatch` | |
-| Toggle, radio items of a menu | | `:checked` |
+| Items of a menu that are on or off | `::part(checkmark)` | `:state(checked)` |
+| Toggle | | `:state(on)` |
 
 - **They are plain nodes,** as those of `::part()` are, matched by the
   control they are of. The names are fixed, so a misspelt one is a compile
   error, unlike a part's.
-- **`:checked` on a toggle or menu item** goes further than the web, where
-  it is for checkboxes, radios and options, and a toggle button has
-  `aria-pressed`. One state for "on" needs no attribute selectors.
+- **`:checked` is for what it is on the web** (changed 2026-12-27; it was
+  to be a toggle's too): checkboxes, radio buttons and options, and by the
+  draft of CSS's form controls, switches (`<input type="checkbox" switch>`).
+  It finds what has such a role and `aria_checked`. A toggle is a button,
+  as in HTML: it has `aria_pressed`, and its own `:state(on)`, where other
+  libraries have `data-state="on"`.
 - **There is no `appearance: base-select`** (or `base`). It is how a page
   gives up the system's control for one CSS can style, and ours are always
   that. `appearance` is an error, as any property we haven't.
@@ -2676,11 +2679,11 @@ What the editor uses comes first.
 
 | When | Primitives | For |
 | --- | --- | --- |
-| 10a | the theme, button, toggle, icon, label, separator, slider | The transport and the volume |
+| 10a | the theme, button, toggle, checkbox, switch, icon, label, separator, slider | The transport and the volume |
 | 10b | popover, tooltip, moving through a list, menu with radio items, select | The volume, why it is disabled, the speeds; the select for every application |
 | 10c | colour area, channel slider, field and swatch | The dev tools' colours |
 | 10d | [number field, number tweak, vector field](#number-fields) | An inspector's values |
-| As an inspector needs them | checkbox, switch, tabs, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
+| As an inspector needs them | tabs, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
 
 A slider needed nodes to give a number to a screen reader (built
 2026-12-26). It also needed `translate`, built on its own ahead of the rest of
@@ -2924,15 +2927,16 @@ is measured (below) before the next.
   and [interest](#interest-as-built), for tooltips and submenus.
 - [ ] 10. **[Reusable components](#reusable-components)** (2,000–3,000), in
   two crates, primitives and what has a look:
-  - [ ] 10a. In this order: the `aria_` names, the builders' traits and
+  - [x] 10a. In this order: the `aria_` names, the builders' traits and
     `translate` ([decided](#types-traits-and-names)); `@layer`, `:not()`,
     `:is()`, `:state()`, `::part()` and the slider's parts
     ([the web's names](#the-webs-names-first),
     [customising](#customising)); the two crates, the theme and [the
     gallery](#the-gallery); button and [slider](#slider), with several
-    thumbs, ticks and labels; then toggle, icon (the
-    editor's paths), label and separator. Built up to the slider
-    (2026-12-26); toggle, icon, label and separator are left.
+    thumbs, ticks and labels; then toggle, icon, label and separator,
+    with checkbox and switch
+    ([as built](#toggle-checkbox-switch-separator-and-icon-as-built)).
+    Built 2026-12-27.
   - [ ] 10b. Popover, tooltip and menu with a look, on 8 and 9, then
     [select](#select). Arrow keys, typing to a match and the pointer's way
     across to a submenu come with the menu.
@@ -4727,6 +4731,46 @@ Instructions against the commit before, over the `ui` harness, which has no
 components: from -0.5% to +0.2%, and +0.9% for the pointer onto a row whose
 rule colours a swatch in it (32,047 to 32,348).
 
+#### Toggle, checkbox, switch, separator and icon as built
+
+2026-12-27, for step 10a.
+
+```rust
+Toggle::new(bind(looping)).aria_label("Loop").child(LOOP)
+label().child(Checkbox::new(bind(snap))).child("Snap to the beat")
+Switch::new(move || muted.get()).on_change(move |_, on| muted.set(on))
+```
+
+| | Role | Is on by | In a stylesheet | Keys |
+| --- | --- | --- | --- | --- |
+| `Toggle` | button | `aria_pressed` | `:state(on)` | Space, Enter |
+| `Checkbox` | checkbox | `aria_checked` | `:checked` | Space |
+| `Switch` | switch | `aria_checked` | `:checked` | Space |
+
+- **Each takes a value, a closure or a binding** (`bind`, `bind_with`), as
+  a slider does, and tells `on_change` what a person did. With a closure it
+  is only ever as that says.
+- **Enter does nothing to a checkbox or switch,** as with HTML's. ARIA
+  leaves it to the control for a switch.
+- **A toggle's words stay the same** whether it is on or not, as a screen
+  reader is told that too. A button whose words change, such as Play and
+  Pause, is a `Button`.
+- **The styled toggle has the button's sizes,** and two looks: with an
+  outline and without.
+- **The separator's primitive is HTML's `hr()`,** so the styled one is the
+  only type.
+- **[`Icon`](svg.md#icon) is a primitive,** as it has no look but the
+  text's colour. The styled crate gives it again.
+
+An icon is drawn again when its text's colour changes, and other widgets
+aren't: one that asks its `PaintCx` for the colour is marked. Neither that
+nor labels cost other nodes anything to speak of: at most 0.7% more
+instructions over the `ui` harness.
+
+Not there yet: a checkbox that is neither on nor off (`:indeterminate`),
+which wants a value of three states, and radio buttons, which come with
+moving through a list.
+
 #### Button and slider as built
 
 2026-12-26, for step 10a, in [the shape above](#reusable-components).
@@ -5157,7 +5201,7 @@ to the platform.
 - **What a node is** follows from what it does, so most need nothing
   said: text is a label, what is both focusable and clickable a button,
   and a plain div is left out while what is in it isn't. The builders add
-  `.role(..)`, `.aria_label(..)`, `.set_checked(..)` and `.aria_selected(..)`; all but
+  `.role(..)`, `.aria_label(..)`, `.aria_checked(..)` and `.aria_selected(..)`; all but
   the role also take closures. `Ui::set_access` changes a node already
   made.
 - **Names:** buttons, checkboxes, tabs, headings and the like are called
@@ -5234,8 +5278,8 @@ and are now [alongside the steps](#alongside-the-steps).
    setting its panes' flex basis; small on the MVP core. Then [container
    queries](#container-queries-planned) (500–800), so a panel's content
    follows its width, and `@container anchored(..)` with them.
-2. **Inspector widgets,** as [components](#reusable-components): checkbox,
-   switch, tabs, curve editor.
+2. **Inspector widgets,** as [components](#reusable-components): tabs,
+   curve editor.
 3. **Context menus,** on the popover.
 4. **Trees and tables,** virtualized.
 5. **Multiple windows,** then **docking:** a layout of splits and tabs,

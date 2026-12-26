@@ -7,14 +7,22 @@
 //! without a look, in `scenery_ui_primitives`.
 
 mod button;
+mod checkbox;
+mod separator;
 mod slider;
+mod switch;
+mod toggle;
 
 pub use button::{Button, ButtonSize, ButtonVariant};
+pub use checkbox::Checkbox;
 pub use scenery_ui_primitives::{
-    IntoSliderValue, SliderBuilder, SliderSettings, SliderValue,
-    Step, ThumbCollision, Tick,
+    Icon, IntoSliderValue, SliderBuilder, SliderSettings,
+    SliderValue, Step, ThumbCollision, Tick,
 };
+pub use separator::Separator;
 pub use slider::Slider;
+pub use switch::Switch;
+pub use toggle::{Toggle, ToggleVariant};
 
 /// The colours and sizes every control goes by, as variables under
 /// [shadcn](https://ui.shadcn.com/docs/theming)'s names.

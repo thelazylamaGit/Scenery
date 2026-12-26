@@ -43,7 +43,8 @@
 ///   them. `::slider-track`, `::slider-fill`, `::slider-thumb`,
 ///   `::slider-segment`, `::slider-tick` and `::slider-tick-label` are a
 ///   slider's; `::slider-thumb(2)` and `::slider-segment(1)` are one of
-///   several, from 1. `::part(name)` is one a component
+///   several, from 1. `::checkmark` is a checkbox's, and a switch has
+///   the slider's track, fill and thumb. `::part(name)` is one a component
 ///   [names itself](crate::NodeBuilder::part_of).
 /// - **Scrollbar parts** on a class or root: `::scrollbar` (thickness
 ///   and visibility), `::scrollbar-thumb` (thickness and outer margin),

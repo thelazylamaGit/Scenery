@@ -4,11 +4,12 @@
 use scenery_ui::style::{Styled, var};
 use scenery_ui::{
     Div, EventCx, IntoNode, NodeBuilder, Orientation, ParentBuilder,
-    Role, RwSignal, bind, div, h1, h2, text,
+    Role, RwSignal, bind, div, h1, h2, label, text,
 };
 use scenery_ui_components::{
-    Button, ButtonSize, ButtonVariant, Slider, SliderBuilder, Step,
-    ThumbCollision, theme,
+    Button, ButtonSize, ButtonVariant, Checkbox, Icon, Separator,
+    Slider, SliderBuilder, Step, Switch, ThumbCollision, Toggle,
+    ToggleVariant, theme,
 };
 use scenery_ui_primitives::{
     self as primitives, SliderThumb, SliderTrack,
@@ -17,6 +18,12 @@ use scenery_ui_primitives::{
 pub mod css {
     scenery_ui::include_css!("components.css");
 }
+
+const PLUS: Icon = Icon::new("M12 5v14M5 12h14").stroke(2.0);
+const LOOP: Icon = Icon::new(
+    "M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3",
+)
+.stroke(2.0);
 
 /// The theme everything is in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,6 +49,8 @@ pub fn components_app() -> impl IntoNode {
         )
         .child(palette())
         .child(buttons())
+        .child(on_or_off())
+        .child(separators())
         .child(sliders())
 }
 
@@ -62,7 +71,7 @@ fn themes(chosen: RwSignal<Theme>) -> Div {
                 .class(css::choice)
                 .class_if(is_chosen, css::chosen)
                 .role(Role::RadioButton)
-                .set_checked(is_chosen)
+                .aria_checked(is_chosen)
                 .focusable(true)
                 .on_click(move |cx| {
                     chosen.set(theme);
@@ -132,7 +141,7 @@ fn buttons() -> Div {
         ("Add a large one", ButtonSize::IconLarge),
     ];
     let icons = row().child(icons.map(|(name, size)| {
-        Button::new("+")
+        Button::new(PLUS)
             .variant(ButtonVariant::Outline)
             .size(size)
             .aria_label(name)
@@ -164,6 +173,86 @@ fn buttons() -> Div {
                         .child("Plain"),
                 ),
         )
+}
+
+/// What stays as it is clicked to be.
+fn on_or_off() -> Div {
+    let looping = RwSignal::new(true);
+    let toggle = |variant, size| {
+        Toggle::new(bind(looping)).variant(variant).size(size)
+    };
+    let toggles = row()
+        .child(
+            toggle(ToggleVariant::Default, ButtonSize::Default)
+                .child("Loop"),
+        )
+        .child(
+            toggle(ToggleVariant::Outline, ButtonSize::Default)
+                .child([LOOP.into_element(), "Loop".into_element()]),
+        )
+        .child(
+            toggle(ToggleVariant::Outline, ButtonSize::Icon)
+                .aria_label("Loop")
+                .child(LOOP),
+        );
+    let (snapping, muted) =
+        (RwSignal::new(true), RwSignal::new(false));
+    let option = || label().class(css::option);
+    section("Toggle, checkbox and switch")
+        .child(
+            case(
+                "Toggles: buttons that stay pressed, all of one loop",
+            )
+            .child(toggles),
+        )
+        .child(
+            case("Checkboxes, each in its label")
+                .child(
+                    option()
+                        .child(Checkbox::new(bind(snapping)))
+                        .child("Snap to the beat"),
+                )
+                .child(
+                    option()
+                        .child(Checkbox::new(true).set_disabled(true))
+                        .child("Disabled"),
+                ),
+        )
+        .child(
+            case("Switches, each in its label")
+                .child(
+                    option()
+                        .child(Switch::new(bind(muted)))
+                        .child("Mute"),
+                )
+                .child(
+                    option()
+                        .child(Switch::new(true).set_disabled(true))
+                        .child("Disabled"),
+                )
+                .child(move || {
+                    let sound =
+                        if muted.get() { "off" } else { "on" };
+                    format!("The sound is {sound}")
+                }),
+        )
+}
+
+fn separators() -> Div {
+    let down = || Separator::new().orientation(Orientation::Vertical);
+    section("Separator").child(
+        case("Across, and between things side by side")
+            .child("Above")
+            .child(Separator::new())
+            .child(
+                row()
+                    .child("Cut")
+                    .child(down())
+                    .child("Copy")
+                    .child(down())
+                    .child("Paste"),
+            ),
+    )
 }
 
 fn sliders() -> Div {

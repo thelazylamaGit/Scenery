@@ -26,11 +26,20 @@
 //! They use nothing of `scenery_ui` that an application couldn't.
 
 mod button;
+mod checkbox;
+mod icon;
+mod on_off;
 mod slider;
+mod switch;
+mod toggle;
 
 pub use button::Button;
+pub use checkbox::Checkbox;
+pub use icon::Icon;
 pub use slider::{
     IntoSliderValue, Slider, SliderBuilder, SliderSettings,
     SliderThumb, SliderTrack, SliderValue, Step, ThumbCollision,
     Tick,
 };
+pub use switch::Switch;
+pub use toggle::Toggle;

@@ -6,10 +6,14 @@ use std::rc::Rc;
 use kurbo::Size;
 use peniko::Color;
 use scenery_ui::harness::Harness;
-use scenery_ui::style::Part;
-use scenery_ui::{IntoNode, NodeBuilder, NodeId, RwSignal, bind};
+use scenery_ui::style::{Display, FlexDirection, Part, Styled, px};
+use scenery_ui::{
+    IntoNode, NodeBuilder, NodeId, Orientation, ParentBuilder,
+    RwSignal, bind, div,
+};
 use scenery_ui_components::{
-    Button, ButtonSize, ButtonVariant, Slider, theme,
+    Button, ButtonSize, ButtonVariant, Checkbox, Separator, Slider,
+    Switch, Toggle, theme,
 };
 
 mod css {
@@ -118,4 +122,73 @@ fn a_slider_writes_a_label_in_each_thumb() {
         .collect();
     let thumbs = [1, 2].map(Part::SliderThumb);
     assert_eq!(labels, thumbs, "each in its own");
+}
+
+#[test]
+fn a_toggle_looks_like_a_button_until_it_is_on() {
+    let on = RwSignal::new(false);
+    let (mut h, toggle) =
+        show(|| Toggle::new(bind(on)).size(ButtonSize::Icon));
+    let size = h.rect(toggle).size();
+    assert_eq!(size, Size::new(32.0, 32.0));
+    let off = background(&h, toggle);
+    on.set(true);
+    h.settle();
+    assert_ne!(background(&h, toggle), off);
+
+    let (mut h, mine) =
+        show(|| Toggle::new(bind(on)).class(css::mine));
+    h.settle();
+    let color = Color::from_rgb8(0x12, 0x34, 0x56);
+    assert_eq!(
+        background(&h, mine),
+        Some(color),
+        "over `:state(on)`"
+    );
+}
+
+#[test]
+fn a_separator_is_as_long_as_what_it_is_in() {
+    let line = |orientation| {
+        let (h, row) = show(move || {
+            div()
+                .display(Display::Flex)
+                .flex_direction(match orientation {
+                    Orientation::Vertical => FlexDirection::Row,
+                    Orientation::Horizontal => FlexDirection::Column,
+                })
+                .width(px(100.0))
+                .height(px(50.0))
+                .child(Separator::new().orientation(orientation))
+        });
+        h.rect(h.ui().children(row).next().unwrap()).size()
+    };
+    assert_eq!(line(Orientation::Horizontal), Size::new(100.0, 1.0));
+    assert_eq!(line(Orientation::Vertical), Size::new(1.0, 50.0));
+}
+
+#[test]
+fn a_switchs_thumb_slides_and_a_checkbox_is_filled() {
+    let on = RwSignal::new(false);
+    let (mut h, switch) = show(|| Switch::new(bind(on)));
+    let is_thumb = |h: &Harness, id| {
+        h.ui()
+            .part(id)
+            .is_some_and(|(_, part)| part.is(Part::SliderThumb(0)))
+    };
+    let thumb = h
+        .ui()
+        .descendants(switch)
+        .find(|&id| is_thumb(&h, id))
+        .unwrap();
+    assert_eq!(h.rect(thumb).x0, 2.0);
+    on.set(true);
+    h.settle();
+    assert_eq!(h.rect(thumb).x1, h.rect(switch).x1 - 2.0);
+
+    let (mut h, checkbox) = show(|| Checkbox::new(bind(on)));
+    let ticked = background(&h, checkbox);
+    on.set(false);
+    h.settle();
+    assert_ne!(background(&h, checkbox), ticked);
 }

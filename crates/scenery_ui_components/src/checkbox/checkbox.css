@@ -1,0 +1,30 @@
+@layer components {
+  .checkbox {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) / 2);
+    color: var(--primary-foreground);
+    transition: background-color 120ms, border-color 120ms;
+  }
+
+  .checkbox:checked {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+
+  .checkbox:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .checkbox:disabled {
+    opacity: 0.5;
+  }
+
+  .tick {
+    width: 14px;
+    height: 14px;
+  }
+}

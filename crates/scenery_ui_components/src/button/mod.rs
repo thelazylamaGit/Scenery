@@ -74,6 +74,16 @@ impl ButtonSize {
     }
 }
 
+/// The classes of a button that looks as `variant` and is `size`.
+pub(crate) fn looks(
+    variant: ButtonVariant,
+    size: ButtonSize,
+) -> impl Iterator<Item = Class> {
+    [Some(css::button), variant.class(), size.class()]
+        .into_iter()
+        .flatten()
+}
+
 /// HTML's `button`, with the theme's look.
 ///
 /// It behaves as [`scenery_ui_primitives::Button`], which it is made of.
@@ -155,15 +165,9 @@ impl ParentBuilder for Button {
 
 impl IntoNode for Button {
     fn into_element(self) -> Element {
-        let looks = [self.variant.class(), self.size.class()];
         // Before the user's classes, which so go over them.
-        looks
-            .into_iter()
-            .flatten()
-            .fold(
-                primitives::Button::new().class(css::button),
-                NodeBuilder::class,
-            )
+        primitives::Button::new()
+            .class(looks(self.variant, self.size))
             .merge(self.node)
             .into_element()
     }

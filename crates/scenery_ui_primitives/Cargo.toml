@@ -6,10 +6,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+kurbo = "0.13"
+scenery_render = { workspace = true }
 scenery_ui = { workspace = true, features = ["reactive"] }
 
 [dev-dependencies]
-kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

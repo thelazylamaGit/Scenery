@@ -110,6 +110,14 @@
   font-size: 12px;
 }
 
+/* All of it is to be clicked, up to the end of its words. */
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

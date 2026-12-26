@@ -630,6 +630,7 @@ fn pseudo_element<'i>(
         token => return Err(at.new_unexpected_token_error(token)),
     };
     let part = match name.to_ascii_lowercase().as_str() {
+        "checkmark" => Some(Part::Checkmark),
         "slider-track" => Some(Part::SliderTrack),
         "slider-fill" => Some(Part::SliderFill),
         "slider-thumb" => Some(Part::SliderThumb(0)),

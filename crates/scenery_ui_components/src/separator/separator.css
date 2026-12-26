@@ -1,0 +1,13 @@
+@layer components {
+  .separator {
+    flex-shrink: 0;
+    align-self: stretch;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .vertical {
+    width: 1px;
+    height: auto;
+  }
+}

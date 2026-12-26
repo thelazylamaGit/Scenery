@@ -27,6 +27,8 @@ pub enum Part {
     SliderTick,
     /// `::slider-tick-label`: the text of one.
     SliderTickLabel,
+    /// `::checkmark`: what shows in a checkbox that is ticked.
+    Checkmark,
     /// `::part(name)`: one of the component's own.
     Named(&'static str),
 }
@@ -67,6 +69,7 @@ impl fmt::Display for Part {
             Self::SliderTickLabel => {
                 f.write_str("::slider-tick-label")
             }
+            Self::Checkmark => f.write_str("::checkmark"),
             Self::Named(name) => write!(f, "::part({name})"),
         }
     }
