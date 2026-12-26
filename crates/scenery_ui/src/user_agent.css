@@ -5,7 +5,10 @@
 
 /* Hidden, a bar lets the pointer through to what is under it, so only
    scrolling reveals it. Its visibility lasts as long as its fade, so
-   until that ends the pointer can catch it and bring it back. */
+   until that ends the pointer can catch it and bring it back.
+
+   `width` is how thick a vertical bar or its thumb is, `height` a
+   horizontal one. Each bar ignores the other. */
 .overlay::scrollbar {
     width: 12px;
     height: 12px;
