@@ -832,6 +832,7 @@ impl Ui {
                 }),
                 pointer: None,
                 point: None,
+                captured: None,
             }),
         };
         (Some(id), reply)

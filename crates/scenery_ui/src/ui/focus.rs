@@ -213,6 +213,7 @@ impl Ui {
             payload: Payload::Focus(event),
             pointer: None,
             point: None,
+            captured: None,
         });
     }
 

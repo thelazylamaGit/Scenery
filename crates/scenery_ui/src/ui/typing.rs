@@ -317,6 +317,7 @@ impl Ui {
             payload,
             pointer: None,
             point: None,
+            captured: None,
         };
         self.deliver(id, Phase::Target, &delivery, requests);
     }

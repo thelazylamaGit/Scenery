@@ -200,17 +200,13 @@ fn pad() -> Div {
                 .child("Press or drag anywhere here"),
         )
         .on_pointer(move |cx, event| {
-            let pressed = match event {
-                PointerEvent::Down(_) => {
-                    cx.capture_pointer();
-                    true
+            match event {
+                PointerEvent::Down(_) => cx.capture_pointer(),
+                PointerEvent::Move(_) if cx.has_pointer_capture() => {
                 }
-                PointerEvent::Move(update) => {
-                    !update.current.buttons.is_empty()
-                }
-                _ => false,
-            };
-            if pressed && let Some(point) = cx.point() {
+                _ => return,
+            }
+            if let Some(point) = cx.point() {
                 to(point.x, point.y, cx.size());
             }
         })

@@ -676,6 +676,8 @@ pub struct EventCx<'a> {
     pub(crate) phase: Phase,
     /// In the window.
     pub(crate) point: Option<Point>,
+    /// What has captured the pointer.
+    pub(crate) captured: Option<NodeId>,
     pub(crate) modifiers: Modifiers,
 }
 
@@ -765,6 +767,31 @@ impl EventCx<'_> {
     /// is down or a touch lasts. If the node loses the pointer before
     /// that, to another node or with the window's focus, it gets a
     /// [`Cancel`](PointerEvent::Cancel).
+    ///
+    /// To drag, take the pointer when it is pressed and follow it while
+    /// you [have it](Self::has_pointer_capture), as on the web:
+    ///
+    /// ```
+    /// use scenery_ui::ui_events::pointer::{PointerButton, PointerEvent};
+    /// use scenery_ui::{NodeBuilder, RwSignal, div};
+    ///
+    /// let at = RwSignal::new(0.0);
+    /// let strip = div().on_pointer(move |cx, event| {
+    ///     match event {
+    ///         PointerEvent::Down(press)
+    ///             if press.button == Some(PointerButton::Primary) =>
+    ///         {
+    ///             cx.capture_pointer();
+    ///         }
+    ///         PointerEvent::Move(_) if cx.has_pointer_capture() => {}
+    ///         _ => return,
+    ///     }
+    ///     if let Some(point) = cx.point() {
+    ///         at.set((point.x / cx.size().width).clamp(0.0, 1.0));
+    ///     }
+    /// });
+    /// # let _ = strip;
+    /// ```
     pub fn capture_pointer(&mut self) {
         self.requests.pointer = Some(CaptureRequest::Take(self.node));
     }
@@ -773,6 +800,21 @@ impl EventCx<'_> {
     pub fn release_pointer(&mut self) {
         self.requests.pointer =
             Some(CaptureRequest::Release(self.node));
+    }
+
+    /// Whether this node has the pointer of this event: it
+    /// [asked for it](Self::capture_pointer), or a touch began on it. As
+    /// the web's `hasPointerCapture`, true from the moment it is asked for
+    /// and still while the pointer goes up.
+    #[must_use]
+    pub fn has_pointer_capture(&self) -> bool {
+        match self.requests.pointer {
+            Some(CaptureRequest::Take(id)) => id == self.node,
+            Some(CaptureRequest::Release(id)) if id == self.node => {
+                false
+            }
+            _ => self.captured == Some(self.node),
+        }
     }
 
     /// Moves focus to `id`, as [`Ui::focus`] does.

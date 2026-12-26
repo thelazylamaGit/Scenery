@@ -17,8 +17,8 @@ use scenery_ui::ui_events::keyboard::{
     Key, KeyboardEvent, Modifiers, NamedKey,
 };
 use scenery_ui::ui_events::pointer::{
-    PointerButtonEvent, PointerEvent, PointerId, PointerInfo,
-    PointerState, PointerType,
+    PointerButton, PointerButtonEvent, PointerEvent, PointerId,
+    PointerInfo, PointerState, PointerType,
 };
 use scenery_ui::{
     Div, DragData, DragEvent, DragKind, EventCx, Flags, FocusEvent,
@@ -738,6 +738,61 @@ fn touch(kind: &str, id: u64, x: f64, y: f64) -> PointerEvent {
         "down" => PointerEvent::Down(event),
         _ => PointerEvent::Up(event),
     }
+}
+
+#[test]
+fn a_finger_has_the_primary_button() {
+    let mut h = Harness::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let see = Rc::clone(&seen);
+    h.mount(sized(10.0, 10.0).on_pointer(move |cx, event| {
+        if let PointerEvent::Down(e) | PointerEvent::Up(e) = event {
+            // And what it touches has it, unasked.
+            see.borrow_mut()
+                .push((e.button, cx.has_pointer_capture()));
+        }
+    }));
+    h.frame();
+    h.input(touch("down", 1, 5.0, 5.0));
+    h.input(touch("up", 1, 50.0, 5.0));
+    assert_eq!(
+        seen.take(),
+        [(Some(PointerButton::Primary), true); 2]
+    );
+}
+
+#[test]
+fn a_node_knows_whether_it_has_the_pointer() {
+    let mut h = Harness::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let see = Rc::clone(&seen);
+    let inside = Rc::clone(&seen);
+    h.mount(
+        sized(20.0, 20.0)
+            .on_pointer(move |cx, event| {
+                if let PointerEvent::Down(_) = event {
+                    cx.capture_pointer();
+                }
+                see.borrow_mut().push(cx.has_pointer_capture());
+            })
+            .child(sized(10.0, 10.0).on_pointer(move |cx, _| {
+                assert!(!cx.has_pointer_capture(), "its parent does");
+                inside.borrow_mut().push(false);
+            })),
+    );
+    h.frame();
+    h.move_to((15.0, 15.0));
+    seen.take();
+    h.move_to((16.0, 15.0));
+    assert_eq!(seen.take(), [false], "not pressed");
+    h.press();
+    assert_eq!(seen.take(), [true], "at once");
+    h.move_to((5.0, 5.0));
+    assert_eq!(seen.take(), [true], "over what is in it");
+    h.release();
+    assert!(seen.take()[0], "until it is up");
+    h.move_to((16.0, 16.0));
+    assert!(!seen.take().contains(&true));
 }
 
 #[test]

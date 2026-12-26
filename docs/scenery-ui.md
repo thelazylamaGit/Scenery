@@ -2067,6 +2067,16 @@ timeline, should need only the first.
   nothing of the control's own.
 - **A component doesn't say where it is.** A colour picker is only its body,
   put in line or in a popover by who uses it.
+- **They aren't the only way.** A primitive is made of what any node can
+  do, so an application that wants a slider of another kind writes one from
+  `div`s with the same events. What a primitive needs that others would
+  goes into `scenery_ui`, under the web's name; what is only its own stays
+  private, so that its API is its settings and parts.
+- **Behaviour to use again is a function** that takes a node and returns it
+  with handlers on it, or a closure to give to `on_pointer`. A node can have
+  many of each handler. Svelte has attachments for this as its markup can't
+  call functions; Rust needs nothing for it (looked at 2026-12-26). What is
+  to end with the node goes in `on_cleanup`.
 - **Copying isn't needed.** shadcn's components are copied into an
   application to be changed. A class, a variable or the primitives do here.
 
@@ -2230,7 +2240,8 @@ slider(bind(trim)) // [f64; 2]
   so a property still in draft is worth avoiding.
 - **Circular sliders** come later. They need `offset-path`, and dragging
   that goes by angle. So that they can be added, how a point becomes a
-  value is to be something the primitive can be given.
+  value is to be something the primitive can be given: all of that is in
+  `place.rs`. Wavy ones are the same, along another path.
 
 #### Select
 
@@ -4645,6 +4656,12 @@ so there is one type of each, with all its methods.
 - **A thumb changes its colour when used,** and has nothing drawn around it
   but the outline of keyboard focus: a ring would cross the thumb next to
   it, or need the order they are painted in to change.
+- **Dragging is the web's:** `capture_pointer` when pressed, then moves
+  while `has_pointer_capture`. The latter was missing, and a touch had no
+  button, where the W3C gives it the primary one; so each control that is
+  dragged had code of its own for both. Now
+  `press.button == Some(PointerButton::Primary)` is right for all. It adds
+  18 instructions to a pointer's move (7,889 to 7,907, against `2ed23f7`).
 - **All of where things are is in one file,** `place.rs`: a value's place in
   CSS's `calc()`, and a pointer's value. For the latter it has to know how
   much of the track is left, which only layout does: `EventCx` got

@@ -321,6 +321,7 @@ impl Ui {
                 payload: Payload::Scroll(ScrollEvent { offset, end }),
                 pointer: None,
                 point: None,
+                captured: None,
             });
         }
     }

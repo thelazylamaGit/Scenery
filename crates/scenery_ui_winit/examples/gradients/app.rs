@@ -10,7 +10,7 @@ use scenery_ui::style::{
 };
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{
-    Div, EventCx, Flags, IntoNode, NodeBuilder, ParentBuilder, Role,
+    Div, EventCx, IntoNode, NodeBuilder, ParentBuilder, Role,
     RwSignal, div, text,
 };
 
@@ -143,8 +143,7 @@ fn hues() -> Div {
         match event {
             // Followed past the strip's ends until it is let go.
             PointerEvent::Down(_) => cx.capture_pointer(),
-            PointerEvent::Move(_)
-                if cx.flags().contains(Flags::ACTIVE) => {}
+            PointerEvent::Move(_) if cx.has_pointer_capture() => {}
             _ => return,
         }
         if let Some(point) = cx.point() {

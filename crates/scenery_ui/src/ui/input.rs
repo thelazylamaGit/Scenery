@@ -12,8 +12,8 @@ use std::time::Duration;
 use kurbo::{Point, Rect};
 use ui_events::keyboard::Modifiers;
 use ui_events::pointer::{
-    PointerButton, PointerEvent, PointerId, PointerInfo,
-    PointerScrollEvent, PointerState, PointerType,
+    PointerButton, PointerButtonEvent, PointerEvent, PointerId,
+    PointerInfo, PointerScrollEvent, PointerState, PointerType,
 };
 
 use super::hit::Find;
@@ -133,6 +133,8 @@ pub(super) struct Delivery<'a> {
     /// The pointer it is from, and where that is in the window.
     pub(super) pointer: Option<PointerKey>,
     pub(super) point: Option<Point>,
+    /// What has captured that pointer.
+    pub(super) captured: Option<NodeId>,
 }
 
 impl Ui {
@@ -161,6 +163,8 @@ impl Ui {
         let window = self.window_index(window);
         let (target, reply) = match input {
             Input::Pointer(event) => {
+                let touched = touch_button(event);
+                let event = touched.as_ref().unwrap_or(event);
                 self.pointer_input(window, event)
             }
             Input::Scroll(scroll, phase) => {
@@ -440,6 +444,7 @@ impl Ui {
             payload,
             pointer: None,
             point: None,
+            captured: None,
         })
     }
 
@@ -478,6 +483,7 @@ impl Ui {
             target: delivery.target,
             phase,
             point: delivery.point,
+            captured: delivery.captured,
             modifiers: self.input.modifiers,
         };
         let call = || {
@@ -556,6 +562,7 @@ impl Ui {
                 payload,
                 pointer: None,
                 point: None,
+                captured: None,
             }),
             None => Reply::default(),
         }
@@ -568,15 +575,30 @@ impl Ui {
         target: Option<NodeId>,
         payload: Payload<'_>,
     ) -> Reply {
-        let point = self.pointer(key).map(|p| p.point);
         match target {
-            Some(target) => self.dispatch(&Delivery {
-                target,
-                payload,
-                pointer: Some(key),
-                point,
-            }),
+            Some(target) => {
+                let delivery =
+                    self.pointer_delivery(key, target, payload);
+                self.dispatch(&delivery)
+            }
             None => Reply::default(),
+        }
+    }
+
+    /// One of pointer `key`'s events, for `target`.
+    fn pointer_delivery<'a>(
+        &self,
+        key: PointerKey,
+        target: NodeId,
+        payload: Payload<'a>,
+    ) -> Delivery<'a> {
+        let pointer = self.pointer(key);
+        Delivery {
+            target,
+            payload,
+            pointer: Some(key),
+            point: pointer.map(|p| p.point),
+            captured: pointer.and_then(|p| p.captured),
         }
     }
 
@@ -748,7 +770,8 @@ impl Ui {
             PointerEvent::Down(press) => {
                 let key =
                     self.locate(window, &press.pointer, &press.state);
-                let primary = is_primary(press.button, press.pointer);
+                let primary =
+                    press.button == Some(PointerButton::Primary);
                 self.press(window, key, primary, payload)
             }
             PointerEvent::Up(release) => {
@@ -758,7 +781,7 @@ impl Ui {
                     &release.state,
                 );
                 let primary =
-                    is_primary(release.button, release.pointer);
+                    release.button == Some(PointerButton::Primary);
                 let last = release.state.buttons.is_empty();
                 let end = self.aim(key);
                 if let Some(point) =
@@ -1178,13 +1201,10 @@ impl Ui {
                 if self.enabled(target) != Some(target) {
                     continue;
                 }
-                let point = self.pointer(key).map(|p| p.point);
-                self.dispatch_alone(&Delivery {
-                    target,
-                    payload: Payload::Pointer(&event),
-                    pointer: Some(key),
-                    point,
-                });
+                let payload = Payload::Pointer(&event);
+                let delivery =
+                    self.pointer_delivery(key, target, payload);
+                self.dispatch_alone(&delivery);
             }
         }
     }
@@ -1321,6 +1341,7 @@ impl Ui {
             payload: Payload::Drag(&event),
             pointer: None,
             point: Some(event.position),
+            captured: None,
         })
     }
 
@@ -1448,14 +1469,25 @@ impl Ui {
     }
 }
 
-/// Whether a press is one that clicks: the primary button's, or a touch,
-/// which adapters give no button.
-fn is_primary(
-    button: Option<PointerButton>,
-    info: PointerInfo,
-) -> bool {
-    match button {
-        Some(button) => button == PointerButton::Primary,
-        None => info.pointer_type == PointerType::Touch,
+/// `event`, if it is a finger coming down or going up, with the button the
+/// W3C has for that: the primary one. Adapters give it none.
+fn touch_button(event: &PointerEvent) -> Option<PointerEvent> {
+    let with = |event: &PointerButtonEvent| {
+        let touch = event.pointer.pointer_type == PointerType::Touch;
+        (touch && event.button.is_none()).then(|| {
+            PointerButtonEvent {
+                button: Some(PointerButton::Primary),
+                ..event.clone()
+            }
+        })
+    };
+    match event {
+        PointerEvent::Down(press) => {
+            with(press).map(PointerEvent::Down)
+        }
+        PointerEvent::Up(release) => {
+            with(release).map(PointerEvent::Up)
+        }
+        _ => None,
     }
 }

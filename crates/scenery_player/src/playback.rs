@@ -18,9 +18,7 @@ use scenery_ui::accesskit::{self, Action, ActionData, Node};
 use scenery_ui::ui_events::keyboard::{
     Code, KeyState, KeyboardEvent,
 };
-use scenery_ui::ui_events::pointer::{
-    PointerButton, PointerButtonEvent, PointerEvent, PointerType,
-};
+use scenery_ui::ui_events::pointer::{PointerButton, PointerEvent};
 use scenery_ui::{
     AccessCx, AccessEvent, EventCx, PaintCx, Role, Widget,
 };
@@ -311,14 +309,6 @@ impl PlaybackControls {
     }
 }
 
-/// Whether `press` is of the mouse's main button, or a touch.
-fn is_primary(press: &PointerButtonEvent) -> bool {
-    match press.button {
-        Some(button) => button == PointerButton::Primary,
-        None => press.pointer.pointer_type == PointerType::Touch,
-    }
-}
-
 impl Widget for PlaybackControls {
     fn pointer(
         &mut self,
@@ -329,7 +319,9 @@ impl Widget for PlaybackControls {
             return;
         };
         match event {
-            PointerEvent::Down(press) if is_primary(press) => {
+            PointerEvent::Down(press)
+                if press.button == Some(PointerButton::Primary) =>
+            {
                 if point.x < Self::BUTTON {
                     self.clock.toggle();
                 } else {
@@ -342,7 +334,9 @@ impl Widget for PlaybackControls {
             PointerEvent::Move(_) if self.dragging => {
                 self.seek_x(point.x, cx.size());
             }
-            PointerEvent::Up(press) if is_primary(press) => {
+            PointerEvent::Up(press)
+                if press.button == Some(PointerButton::Primary) =>
+            {
                 self.dragging = false;
                 return;
             }
