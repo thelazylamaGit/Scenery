@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use kurbo::Size;
 use peniko::Color;
@@ -13,7 +14,7 @@ use scenery_ui::{
 };
 use scenery_ui_components::{
     Button, ButtonSize, ButtonVariant, Checkbox, Separator, Slider,
-    Switch, Toggle, theme,
+    Switch, Toggle, ZoomIndicator, theme,
 };
 
 mod css {
@@ -191,4 +192,83 @@ fn a_switchs_thumb_slides_and_a_checkbox_is_filled() {
     on.set(false);
     h.settle();
     assert_ne!(background(&h, checkbox), ticked);
+}
+
+/// A window with an indicator in it, and the indicator.
+fn zoomable() -> (Harness, NodeId) {
+    let (h, app) = show(|| div().child(ZoomIndicator::new()));
+    let indicator = h.ui().children(app).next().unwrap();
+    (h, indicator)
+}
+
+fn set_zoom(h: &mut Harness, zoom: f64) {
+    let window = h.window();
+    h.ui_mut().set_zoom(window, zoom);
+    h.frame();
+}
+
+/// Goes on by `ms`, a frame at a time, as a window that is drawn does.
+fn go_on(h: &mut Harness, ms: u64) {
+    for _ in 0..ms / 10 {
+        h.wait(Duration::from_millis(10));
+    }
+}
+
+fn shows(h: &Harness, id: NodeId) -> bool {
+    h.ui().style(id).unwrap().display != Display::None
+}
+
+fn says(h: &Harness, id: NodeId) -> String {
+    let ui = h.ui();
+    ui.descendants(id)
+        .find_map(|id| ui.text(id))
+        .unwrap()
+        .into()
+}
+
+#[test]
+fn a_zoom_shows_for_a_while() {
+    let (mut h, indicator) = zoomable();
+    assert!(!shows(&h, indicator), "nothing was zoomed yet");
+    set_zoom(&mut h, 1.1);
+    assert!(shows(&h, indicator));
+    assert_eq!(says(&h, indicator), "110%");
+    go_on(&mut h, 1_500);
+    set_zoom(&mut h, 1.0 / 3.0);
+    assert_eq!(says(&h, indicator), "33%");
+    go_on(&mut h, 1_500);
+    assert!(shows(&h, indicator), "it counts from the last change");
+    go_on(&mut h, 1_000);
+    assert!(!shows(&h, indicator));
+    assert_eq!(h.ui().next_frame(), None, "the window can sleep");
+}
+
+#[test]
+fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
+    let (mut h, indicator) = zoomable();
+    let mut sizes = Vec::new();
+    for zoom in [0.25, 5.0, 2.0] {
+        set_zoom(&mut h, zoom);
+        go_on(&mut h, 200);
+        sizes.push(h.rect(indicator).size() * zoom);
+    }
+    for size in &sizes {
+        let by = *size - sizes[0];
+        assert!(
+            by.width.abs().max(by.height.abs()) < 2.0,
+            "{sizes:?}"
+        );
+    }
+    let reset = h.ui().children(indicator).nth(1).unwrap();
+    let on_it = h.rect(reset).center();
+    h.move_to(on_it);
+    go_on(&mut h, 5_000);
+    assert!(shows(&h, indicator), "it stays while pointed at");
+    h.click(reset);
+    h.frame();
+    assert_eq!(h.ui().zoom(h.window()), 1.0);
+    assert_eq!(says(&h, indicator), "100%");
+    h.move_to((1.0, 190.0));
+    go_on(&mut h, 2_500);
+    assert!(!shows(&h, indicator));
 }

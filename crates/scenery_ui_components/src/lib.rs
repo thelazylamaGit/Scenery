@@ -13,6 +13,7 @@ mod separator;
 mod slider;
 mod switch;
 mod toggle;
+mod zoom_indicator;
 
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use checkbox::Checkbox;
@@ -25,6 +26,7 @@ pub use separator::Separator;
 pub use slider::Slider;
 pub use switch::Switch;
 pub use toggle::{Toggle, ToggleVariant};
+pub use zoom_indicator::ZoomIndicator;
 
 /// The colours and sizes every control goes by, as variables under
 /// [shadcn](https://ui.shadcn.com/docs/theming)'s names.

@@ -1,9 +1,12 @@
 //! Zooming a window, by a program, the keys and the wheel.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use kurbo::{Rect, Size, Vec2};
 use peniko::Color;
 use scenery_ui::harness::Harness;
-use scenery_ui::style::{Overflow, Styled, pct, px};
+use scenery_ui::style::{Display, Overflow, Styled, pct, px};
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{Key, Modifiers};
 use scenery_ui::{
@@ -208,4 +211,33 @@ fn a_pointer_that_stays_is_over_what_moved_under_it() {
     assert!(hovered(&h, second));
     set_zoom(&mut h, 2.0);
     assert!(hovered(&h, first) && !hovered(&h, second));
+}
+
+#[test]
+fn every_node_that_asks_is_told_of_a_change_once() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let hear = |name: &'static str| {
+        let told = told.clone();
+        div().on_zoom(move |cx, zoom| {
+            told.borrow_mut().push((name, zoom, cx.window()));
+        })
+    };
+    let (mut h, _) = showing(
+        hear("outer").child(hear("inner").display(Display::None)),
+    );
+    let window = h.window();
+    set_zoom(&mut h, 1.5);
+    set_zoom(&mut h, 1.5);
+    let once = [("outer", 1.5, window), ("inner", 1.5, window)];
+    assert_eq!(*told.borrow(), once);
+    // Another size isn't another zoom.
+    h.resize(Size::new(300.0, 300.0));
+    h.frame();
+    assert_eq!(told.borrow().len(), 2);
+    h.hold(COMMAND);
+    press(&mut h, "0");
+    assert_eq!(
+        told.borrow()[2..],
+        [("outer", 1.0, window), ("inner", 1.0, window)]
+    );
 }

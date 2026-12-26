@@ -187,6 +187,7 @@ impl Ui {
 
         self.repeat_bar_press();
         self.follow_interest();
+        self.run_timeouts();
 
         #[cfg(feature = "hot-reload")]
         self.reload();
@@ -263,7 +264,7 @@ impl Ui {
     /// A time no later than the last frame's means as soon as the display
     /// can show it: something changed, or moves. A later one is when a
     /// text field's caret next blinks, a transition's delay ends, or a
-    /// tooltip is due.
+    /// tooltip or [timeout](Self::set_timeout) is due.
     #[must_use]
     pub fn next_frame(&self) -> Option<Duration> {
         if self.has_work() {
@@ -275,6 +276,7 @@ impl Ui {
             .chain(self.next_bar_change())
             .chain(self.next_bar_press())
             .chain(self.interests.next())
+            .chain(self.timeouts.next())
             .min();
         #[cfg(feature = "text-input")]
         let moves = moves.into_iter().chain(self.next_typing()).min();
@@ -296,6 +298,7 @@ impl Ui {
             || self.bars.pending()
             || self.top.is_waiting()
             || self.interests.is_waiting()
+            || self.timeouts.is_waiting()
             || self.fonts.revision() != self.font_revision
             || self.windows.iter().any(|w| !w.pending.is_empty())
             || self.access_waiting()

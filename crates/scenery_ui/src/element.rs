@@ -1327,6 +1327,16 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
+    /// Calls `f` when this node's window was zoomed, with how far it
+    /// is now: see [`Handlers::on_zoom`].
+    fn on_zoom(
+        mut self,
+        f: impl FnMut(&mut EventCx<'_>, f64) + 'static,
+    ) -> Self {
+        self.base_mut().hear(|h| h.on_zoom(f));
+        self
+    }
+
     /// Calls `f` when assistive technology asks something of this
     /// node, such as to raise its number: see
     /// [`Handlers::on_access`].

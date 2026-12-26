@@ -24,7 +24,7 @@ use crate::layout::{LayoutState, content_box};
 use crate::node::{Node, NodeId};
 use crate::paint::Place;
 use crate::space::Spaces;
-use crate::ui::{Ui, mark};
+use crate::ui::{Ui, WindowId, mark};
 
 /// Something that happened in a window, for [`Ui::input`].
 #[derive(Clone, Debug)]
@@ -270,12 +270,15 @@ pub(crate) enum Payload<'a> {
     /// The popover or dialog opened, or closed.
     Toggle(bool),
     Interest(InterestEvent),
+    /// The window is now zoomed this far.
+    Zoom(f64),
     /// A person asks for the dialog to close.
     Cancel,
 }
 
 type Callback<E> = Box<dyn FnMut(&mut EventCx<'_>, &E)>;
 type ToggleCallback = Box<dyn FnMut(&mut EventCx<'_>, bool)>;
+type ZoomCallback = Box<dyn FnMut(&mut EventCx<'_>, f64)>;
 #[cfg(feature = "text-input")]
 type TextCallback = Box<dyn FnMut(&mut EventCx<'_>, &str)>;
 
@@ -294,6 +297,7 @@ enum Handler {
     #[cfg(feature = "text-input")]
     Submit(TextCallback),
     Toggle(ToggleCallback),
+    Zoom(ZoomCallback),
     Cancel(Box<dyn FnMut(&mut EventCx<'_>)>),
 }
 
@@ -315,6 +319,7 @@ impl Handler {
             #[cfg(feature = "text-input")]
             Self::Submit(_) => "submit",
             Self::Toggle(_) => "toggle",
+            Self::Zoom(_) => "zoom",
             Self::Cancel(_) => "cancel",
         }
     }
@@ -467,6 +472,16 @@ impl Handlers {
         self.with(false, Handler::Interest(Box::new(f)))
     }
 
+    /// Calls `f` when the node's window was [zoomed](crate::Ui::set_zoom),
+    /// by a person or the program, with how far it is now: 1 for as large
+    /// as it is without. Every node that has this is told, wherever it is.
+    pub fn on_zoom(
+        self,
+        f: impl FnMut(&mut EventCx<'_>, f64) + 'static,
+    ) -> Self {
+        self.with(false, Handler::Zoom(Box::new(f)))
+    }
+
     /// Calls `f` when assistive technology asks something of the node that
     /// it doesn't do by itself: to raise its number, say. Clicks, focus and
     /// scrolling are done as if by hand.
@@ -558,6 +573,13 @@ impl Handlers {
             .any(|l| matches!(l.handler, Handler::Scroll(_)))
     }
 
+    /// Whether anything is told of zooming.
+    pub(crate) fn hears_zooms(&self) -> bool {
+        self.listeners
+            .iter()
+            .any(|l| matches!(l.handler, Handler::Zoom(_)))
+    }
+
     /// What each is told of, and whether on the way down.
     #[cfg(feature = "devtools")]
     pub(crate) fn names(
@@ -601,6 +623,9 @@ impl Handlers {
                 | (Handler::Cancel(f), Payload::Cancel) => f(cx),
                 (Handler::Toggle(f), Payload::Toggle(open)) => {
                     f(cx, open);
+                }
+                (Handler::Zoom(f), Payload::Zoom(zoom)) => {
+                    f(cx, zoom);
                 }
                 (Handler::Key(f), Payload::Key(e)) => f(cx, e),
                 (Handler::Text(f), Payload::Text(e)) => f(cx, e),
@@ -696,6 +721,16 @@ impl EventCx<'_> {
     #[must_use]
     pub fn target(&self) -> NodeId {
         self.target
+    }
+
+    /// The window this node is in.
+    #[must_use]
+    pub fn window(&self) -> WindowId {
+        let parent = |id: &NodeId| self.nodes.get(id.0)?.parent;
+        let root = std::iter::successors(Some(self.node), parent)
+            .last()
+            .expect("the node itself is the first");
+        WindowId(root)
     }
 
     /// Which part of its journey the event is on.

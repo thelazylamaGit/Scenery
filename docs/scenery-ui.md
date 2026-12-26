@@ -689,10 +689,26 @@ goes back.
   panel is a `Ui` of its own, and zooms apart from the application.
 - **Each level lays out and draws the whole window.** It isn't for
   animating.
+- **`on_zoom`** tells a node how far its window is zoomed now, whoever
+  zoomed it. The web has only `resize` for it. It is told once for each
+  change, to every node that has it, so nothing keeps a list of them.
+- **`ZoomIndicator`**, of the styled components, shows it in the corner for
+  two seconds after each change, with a button that puts it back, as
+  browsers do. An application adds one itself, as it goes by the theme. It
+  isn't zoomed: its letters are 13 px divided by the zoom, and the rest of
+  it is in `em`.
 - **Left out** until something needs them: CSS's `zoom` on one node, which
   layout would have to know of; pinching, which magnifies without laying
   out; and remembering the zoom, which an application can with `Ui::zoom`
   and `Ui::set_zoom`.
+
+#### Timeouts
+
+`Ui::set_timeout(delay, f)` and `Ui::clear_timeout(id)` are the web's, with
+the closure last. A handler sets one in `cx.defer`. They run in a frame, and
+`Ui::next_frame` has the host wake for them. The time starts with the next
+frame, as the last one may have been long ago: a window sleeps while
+nothing changes.
 
 ### Reactivity
 

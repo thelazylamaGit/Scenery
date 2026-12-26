@@ -60,6 +60,7 @@ mod restyle;
 mod rows;
 mod scroll;
 mod scrollbar;
+mod timeout;
 mod top;
 mod user_agent {
     crate::include_css!("user_agent.css");
@@ -77,6 +78,7 @@ pub(crate) use hit::EMPTY;
 pub use reload::ReloadError;
 #[cfg(feature = "reactive")]
 pub(crate) use rows::{Placed, Seen};
+pub use timeout::TimeoutId;
 #[cfg(feature = "text-input")]
 pub use typing::ClipboardRequest;
 
@@ -196,6 +198,8 @@ pub struct Ui {
     anchors: anchor::Anchors,
     /// What shows while the pointer or keyboard is on something.
     interests: interest::Interests,
+    /// What happens after a while.
+    timeouts: timeout::Timeouts,
     /// Text fields, and what is selected.
     #[cfg(feature = "text-input")]
     typing: typing::Typing,
@@ -203,7 +207,7 @@ pub struct Ui {
 
 /// A window of a [`Ui`], from [`Ui::add_window`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct WindowId(NodeId);
+pub struct WindowId(pub(crate) NodeId);
 
 struct Window {
     content: NodeId,
@@ -338,6 +342,7 @@ impl Ui {
             top: top::TopLayer::default(),
             anchors: anchor::Anchors::default(),
             interests: interest::Interests::default(),
+            timeouts: timeout::Timeouts::default(),
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),
         }

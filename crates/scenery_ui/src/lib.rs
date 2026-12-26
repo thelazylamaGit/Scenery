@@ -183,7 +183,7 @@ pub use scenery_ui_style::{AsNode, Tag};
 pub use ui::ClipboardRequest;
 #[cfg(feature = "hot-reload")]
 pub use ui::ReloadError;
-pub use ui::{TreeError, Ui, WindowId};
+pub use ui::{TimeoutId, TreeError, Ui, WindowId};
 /// The crate whose pointer and keyboard events [`Input`] carries.
 pub use ui_events;
 /// What the macros write refers to. Nothing here is for programs to use.

@@ -1,0 +1,46 @@
+/* All in `em`, as its letters are kept the same size at any zoom. */
+@layer components {
+  .zoom_indicator {
+    inset: 1em 1em auto auto;
+    margin: 0;
+    align-items: center;
+    gap: 0.8em;
+    padding: 0.5em 0.5em 0.5em 1em;
+    border: 0.08em solid var(--border);
+    border-radius: 0.8em;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 0.6em 1.8em #00000040;
+    opacity: 0;
+    transition:
+      opacity 160ms,
+      display 160ms allow-discrete,
+      overlay 160ms allow-discrete;
+  }
+
+  /* Only here, or it would show while closed. */
+  .zoom_indicator:popover-open {
+    display: flex;
+    opacity: 1;
+  }
+
+  @starting-style {
+    .zoom_indicator:popover-open {
+      opacity: 0;
+    }
+  }
+
+  /* As wide for each zoom, so the button stays where it is. */
+  .percent {
+    width: 3em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .zoom_indicator .reset {
+    height: 2em;
+    padding: 0 0.8em;
+    border-width: 0.08em;
+    border-radius: 0.5em;
+    font-size: 1em;
+  }
+}

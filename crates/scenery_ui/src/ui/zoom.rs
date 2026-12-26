@@ -5,8 +5,9 @@ use ui_events::ScrollDelta;
 use ui_events::keyboard::{Key, KeyboardEvent, Modifiers};
 
 use super::{Ui, WindowId};
-use crate::event::ScrollPhase;
+use crate::event::{Handlers, Payload, ScrollPhase};
 use crate::flags::Flags;
+use crate::node::NodeId;
 
 /// What the keys and the wheel step through: Chrome's.
 const LEVELS: [f64; 17] = [
@@ -85,8 +86,27 @@ impl Ui {
     pub fn set_zoom(&mut self, window: WindowId, zoom: f64) {
         assert!(!zoom.is_nan(), "a zoom is a number");
         let index = self.window_index(window);
-        self.windows[index].zoom = zoom.clamp(LEAST, MOST);
+        let zoom = zoom.clamp(LEAST, MOST);
+        let before =
+            std::mem::replace(&mut self.windows[index].zoom, zoom);
         self.fit_viewport(index);
+        if before != zoom {
+            self.tell_of_zoom(window, zoom);
+        }
+    }
+
+    /// Tells what listens in `window` that it is zoomed by `zoom` now.
+    fn tell_of_zoom(&mut self, window: WindowId, zoom: f64) {
+        // Looked for each time, as the next frame lays all of them out.
+        let hears = |id: &NodeId| {
+            let handlers = self.handlers[id.slot()].as_deref();
+            handlers.is_some_and(Handlers::hears_zooms)
+        };
+        let listening: Vec<NodeId> =
+            self.descendants(window.0).filter(hears).collect();
+        for id in listening {
+            self.dispatch_alone_to(id, Payload::Zoom(zoom));
+        }
     }
 
     /// Has a window's drawing area be what its host gave, zoomed. If that

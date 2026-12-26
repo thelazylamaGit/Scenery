@@ -10,7 +10,7 @@ use scenery_ui::{
 use scenery_ui_components::{
     Button, ButtonSize, ButtonVariant, Checkbox, Icon, Radio,
     RadioGroup, Separator, Slider, SliderBuilder, Step, Switch,
-    ThumbCollision, Toggle, ToggleVariant, theme,
+    ThumbCollision, Toggle, ToggleVariant, ZoomIndicator, theme,
 };
 use scenery_ui_primitives::{
     self as primitives, SliderThumb, SliderTrack,
@@ -53,6 +53,7 @@ pub fn components_app() -> impl IntoNode {
         .child(on_or_off())
         .child(separators())
         .child(sliders())
+        .child(ZoomIndicator::new())
 }
 
 /// Chooses the theme.
