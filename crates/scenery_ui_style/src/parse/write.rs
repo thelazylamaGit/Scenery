@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::selector::ParsedCompound;
 use super::value::{Css, put};
-use super::{ParsedRule, ParsedSheet, is_state};
+use super::{ParsedRule, ParsedSheet, is_state, is_tag};
 #[cfg(feature = "replace")]
 use crate::property::Declaration;
 #[cfg(all(feature = "replace", feature = "devtools"))]
@@ -15,6 +15,7 @@ use crate::sheet::{
     ClassInfo, Compound, Contents, PartRule, Reread, Rule,
 };
 use crate::sheet::{Media, State, UNLAYERED};
+use crate::tag::Tag;
 
 /// The name of every sheet's own static.
 const SHEET: &str = "STYLESHEET";
@@ -70,6 +71,7 @@ impl Filed {
             starting,
         } = self;
         ClassInfo {
+            tag: Tag::from_numbered(&name),
             name: name.leak(),
             rules: rules.leak(),
             states,
@@ -97,9 +99,11 @@ impl Filed {
             inside_states,
             starting,
         } = self;
+        put!(out, "ClassInfo {{ name: {name:?}, tag: ");
+        write_tag(Tag::from_numbered(name), out);
         put!(
             out,
-            "ClassInfo {{ name: {name:?}, rules: &{rules:?}, \
+            ", rules: &{rules:?}, \
              states: State::from_bits({}), parts: &{parts:?}, \
              root_states: State::from_bits({}), \
              part_states: State::from_bits({}), nested: {nested}, \
@@ -134,7 +138,7 @@ impl ParsedSheet {
         let mut out = String::new();
         let mut names = HashMap::from([(String::from(SHEET), None)]);
         for (index, class) in self.classes.iter().enumerate() {
-            if is_state(&class.name) {
+            if is_state(&class.name) || is_tag(&class.name) {
                 continue;
             }
             // Written raw, as a class may be a keyword, such as `.type`.
@@ -165,9 +169,27 @@ impl ParsedSheet {
         Ok(out)
     }
 
-    /// Whether what is number `index` is a class, and not a `:state()`.
+    /// Whether what is number `index` is a class, and not a `:state()` or
+    /// an element.
     pub(super) fn is_class(&self, index: u16) -> bool {
+        self.is_filed(index)
+            && !is_tag(&self.classes[usize::from(index)].name)
+    }
+
+    /// Whether rules can be found by what is number `index`: a class or an
+    /// element.
+    pub(super) fn is_filed(&self, index: u16) -> bool {
         !is_state(&self.classes[usize::from(index)].name)
+    }
+
+    /// The elements named, each with its number.
+    fn tags(&self) -> Vec<(Tag, u16)> {
+        let names = (0..).zip(&self.classes);
+        names
+            .filter_map(|(index, class)| {
+                Some((Tag::from_numbered(&class.name)?, index))
+            })
+            .collect()
     }
 
     /// What is filed under each class, and under `:root`.
@@ -177,8 +199,16 @@ impl ParsedSheet {
             self.classes.iter().map(|_| Filed::default()).collect();
         for (index, rule) in (0..).zip(&self.rules) {
             let selector = &rule.selector;
-            let mut classes = selector.subject.classes.iter();
-            let under = classes.rfind(|class| self.is_class(**class));
+            let classes = &selector.subject.classes;
+            // A class first, as fewer nodes have it.
+            let under = classes
+                .iter()
+                .rfind(|class| self.is_class(**class))
+                .or_else(|| {
+                    classes
+                        .iter()
+                        .find(|class| self.is_filed(**class))
+                });
             let Some(&under) = under else {
                 root.add(index, rule);
                 continue;
@@ -237,6 +267,10 @@ impl ParsedSheet {
             filed.write(&class.name, out);
             out.push(',');
         }
+        out.push_str("], tags: &[");
+        for (tag, index) in self.tags() {
+            put!(out, "(Tag::{tag:?}, {index}),");
+        }
         out.push_str("], rules: &[");
         let layers = self.layers.places();
         for rule in &self.rules {
@@ -269,6 +303,7 @@ impl ParsedSheet {
     #[cfg(feature = "replace")]
     pub(crate) fn leak(self) -> Reread {
         let (filed, root) = self.filed();
+        let tags = self.tags();
         let classes: Vec<_> = self
             .classes
             .into_iter()
@@ -299,6 +334,7 @@ impl ParsedSheet {
         Reread {
             contents: Contents {
                 classes: classes.leak(),
+                tags: tags.leak(),
                 rules: rules.leak(),
                 root: Box::leak(Box::new(root.leak(String::new()))),
             },
@@ -419,6 +455,13 @@ impl ParsedCompound {
             self.not_classes,
             self.not_state.bits(),
         );
+    }
+}
+
+fn write_tag(tag: Option<Tag>, out: &mut String) {
+    match tag {
+        Some(tag) => put!(out, "Some(Tag::{tag:?})"),
+        None => out.push_str("None"),
     }
 }
 

@@ -13,14 +13,15 @@ use kurbo::{Insets, Rect, Shape, Vec2};
 use scenery_render::Item;
 use scenery_ui_style::{Declaration, Part, State, Written};
 
-use super::Ui;
 use super::cascade::Matched;
 pub use super::change::SetPropertyError;
 pub use super::motion::{MotionKind, Moves};
 pub use super::report::{FrameReport, Pass};
+use super::{Ui, user_agent};
+use crate::Tag;
 use crate::flags::Flags;
 use crate::node::{NodeId, NodeKind};
-use crate::style::{AnimatedValue, Property, Stylesheet, Var};
+use crate::style::{AnimatedValue, Class, Property, Stylesheet, Var};
 
 /// A value a [`Ui`] is moving on its own, from [`Ui::motions`].
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +68,8 @@ pub struct TreeNode {
     pub depth: usize,
     /// What it is.
     pub kind: NodeKind,
+    /// Which element it is, unless it is text or draws itself.
+    pub tag: Option<Tag>,
     /// The name of its widget, if it is a custom node.
     pub name: Option<&'static str>,
     /// What it says, if it is text.
@@ -278,6 +281,7 @@ impl Ui {
             id,
             depth,
             kind: self.kind(id)?,
+            tag: self.tag(id),
             name: self.widget_name(id),
             text: self.text(id).map(Into::into),
             classes: self
@@ -462,8 +466,9 @@ impl Ui {
             let root = self.part(id).map(|(root, _)| root);
             let classes = std::iter::once(id)
                 .chain(root)
-                .flat_map(|id| self.classes(id))
-                .map(|c| c.sheet());
+                .flat_map(|id| self.filed_under(id))
+                .map(Class::sheet)
+                .chain([&user_agent::STYLESHEET]);
             let sheet = self
                 .sheets
                 .iter()
@@ -602,6 +607,7 @@ impl fmt::Display for TreeNode {
         /// More of a text than tells it from others is in the way.
         const MOST: usize = 40;
         f.write_str(match self.kind {
+            _ if let Some(tag) = self.tag => tag.name(),
             NodeKind::Div => "div",
             NodeKind::Text => "text",
             NodeKind::Custom => "custom",

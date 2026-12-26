@@ -45,7 +45,7 @@ impl Shown {
         Some(Self {
             boxes,
             words: [
-                name(node.kind, node.name).to_owned(),
+                name(&node).to_owned(),
                 dotted(&node),
                 format!(
                     "{} × {}",

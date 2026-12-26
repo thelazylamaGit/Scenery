@@ -1,6 +1,7 @@
 //! Reading selectors. `:is()` and `:not()` are worked out here: a
 //! selector with them is kept as the plain ones that together match what
-//! it does, so that a running program only looks for classes and states.
+//! it does, so that a running program only looks for elements, classes and
+//! states.
 
 use std::mem;
 use std::ops::AddAssign;
@@ -10,6 +11,7 @@ use cssparser::{CowRcStr, Parser, ToCss, Token};
 use super::{Failure, Reader, fail};
 use crate::part::Part;
 use crate::sheet::{PartState, PseudoElement, Relation, State};
+use crate::tag::Tag;
 
 /// The most plain selectors one may stand for. Each is a rule of its own.
 const MOST: usize = 64;
@@ -102,7 +104,7 @@ impl ParsedCompound {
 pub(super) struct Specificity {
     /// Classes and pseudo-classes.
     pub(super) classes: usize,
-    /// Pseudo-elements.
+    /// Elements and pseudo-elements.
     pub(super) elements: usize,
 }
 
@@ -173,6 +175,27 @@ impl Reading {
         *asked = both;
         few(asked.len(), input)
     }
+}
+
+/// Reads the name of an element, if that is next.
+fn element_name<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<Option<Tag>, Failure<'i>> {
+    let before = input.state();
+    let at = input.current_source_location();
+    let Ok(Token::Ident(name)) = input.next_including_whitespace()
+    else {
+        input.reset(&before);
+        return Ok(None);
+    };
+    let tag = Tag::named(name).ok_or_else(|| {
+        let all = Tag::ALL.map(|tag| format!("`{tag}`")).join(", ");
+        at.new_custom_error(format!(
+            "`{name}` isn't an element here; {all} are, and a class \
+             starts with a dot"
+        ))
+    })?;
+    Ok(Some(tag))
 }
 
 fn few<'i>(
@@ -289,7 +312,7 @@ impl Reader {
             let only = |own: &ParsedCompound| {
                 let mut classes =
                     own.classes.iter().chain(&own.not_classes);
-                !classes.any(|class| self.sheet.is_class(*class))
+                !classes.any(|class| self.sheet.is_filed(*class))
                     && !(own.state | own.not_state).intersects(
                         State::ROOT
                             | State::FIRST_CHILD
@@ -303,8 +326,8 @@ impl Reader {
                 ));
             }
         }
-        // Rules are looked up by a node's classes. Only a window's root
-        // has others, and it is no component.
+        // Rules are looked up by a node's classes and element. Only a
+        // window's root has others, and it is no component.
         let is_root = part.part.is_none()
             && part.any.iter().all(|compound| {
                 compound.state.contains(State::ROOT)
@@ -312,21 +335,22 @@ impl Reader {
             });
         if !is_root && !self.names_classes(&part) {
             return Err(start.new_custom_error(
-                "each part of a selector must name a class, and with \
-                 `:is()`, whichever of it matches",
+                "each part of a selector must name a class or an \
+                 element, and with `:is()`, whichever of it matches",
             ));
         }
         Ok(part)
     }
 
-    /// Whether `part` names a class, whichever way it matches.
+    /// Whether `part` names a class or an element, whichever way it
+    /// matches.
     fn names_classes(&self, part: &Reading) -> bool {
         part.any.iter().all(|compound| self.names_class(compound))
     }
 
     fn names_class(&self, compound: &ParsedCompound) -> bool {
         let mut classes = compound.classes.iter();
-        classes.any(|class| self.sheet.is_class(*class))
+        classes.any(|class| self.sheet.is_filed(*class))
     }
 
     fn simple_selectors<'i>(
@@ -339,6 +363,12 @@ impl Reader {
             pseudo: None,
             specificity: Specificity::default(),
         };
+        // Only first, as what follows would run into its name.
+        if let Some(tag) = element_name(input)? {
+            let tag = self.sheet.class(&tag.numbered());
+            part.and(&[ParsedCompound::class(tag)], input)?;
+            part.specificity += Specificity::ELEMENT;
+        }
         loop {
             let before = input.state();
             let at = input.current_source_location();
@@ -382,8 +412,9 @@ impl Reader {
                 }
                 Ok(token) => {
                     return Err(at.new_custom_error(format!(
-                        "`{}` isn't supported in a selector, which \
-                         is made of classes, states, spaces and `>`",
+                        "`{}` isn't supported here in a selector, \
+                         which is made of elements, classes, states, \
+                         spaces and `>`",
                         token.to_css_string()
                     )));
                 }

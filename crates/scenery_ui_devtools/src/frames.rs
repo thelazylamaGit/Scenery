@@ -132,10 +132,7 @@ impl Frame {
             for &id in ids {
                 let words = app.inspect_node(id).map_or_else(
                     || "since removed".to_owned(),
-                    |node| {
-                        name(node.kind, node.name).to_owned()
-                            + &dotted(&node)
-                    },
+                    |node| name(&node).to_owned() + &dotted(&node),
                 );
                 all.entry(words.into()).or_default().push(id);
             }

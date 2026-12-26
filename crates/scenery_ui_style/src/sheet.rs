@@ -8,6 +8,7 @@ use std::ptr;
 
 use super::part::Part;
 use super::property::Declaration;
+use super::tag::Tag;
 
 /// What CSS's pseudo-classes say of a node.
 #[doc(hidden)]
@@ -92,7 +93,7 @@ impl BitOrAssign for State {
 /// The CSS that `include_css!` or `css!` read while compiling.
 ///
 /// Its classes work without it being added anywhere. Adding it to a `Ui`
-/// applies its `:root` rules.
+/// applies its rules that name no class, such as `:root` and `h1`.
 pub struct Stylesheet {
     compiled: Contents,
     /// The file it is from, if it isn't written in Rust.
@@ -148,6 +149,9 @@ pub struct Reread {
 pub struct Contents {
     /// Its classes, by [`Class::index`].
     pub classes: &'static [ClassInfo],
+    /// The elements its selectors name, each with its number among the
+    /// classes.
+    pub tags: &'static [(Tag, u16)],
     /// Its rules, in order.
     pub rules: &'static [Rule],
     /// What the `:root` rules that name no class are filed under.
@@ -218,6 +222,22 @@ impl Stylesheet {
     pub fn class_count(&self) -> u16 {
         // The parser refuses more.
         self.contents().classes.len() as u16
+    }
+
+    /// The elements its selectors name, each with its number.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn tags(&self) -> &'static [(Tag, u16)] {
+        self.contents().tags
+    }
+
+    /// What its rules for `tag` are filed under, if it has any.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn tagged(&'static self, tag: Tag) -> Option<Class> {
+        let mut tags = self.tags().iter();
+        let &(_, index) = tags.find(|(named, _)| *named == tag)?;
+        Some(Class::new(self, index))
     }
 
     /// Its rules, in order.
@@ -329,8 +349,9 @@ impl fmt::Debug for Stylesheet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let classes = self.contents().classes;
         let names = classes.iter().map(|class| class.name);
-        // Those of a state aren't classes.
-        let names = names.filter(|name| !name.starts_with(':'));
+        // Those of a state or an element aren't classes.
+        let names =
+            names.filter(|name| !name.starts_with([':', '<']));
         f.debug_set().entries(names).finish()
     }
 }
@@ -352,6 +373,14 @@ impl Class {
     #[must_use]
     pub const fn new(sheet: &'static Stylesheet, index: u16) -> Self {
         Self { sheet, index }
+    }
+
+    /// Whether it is one, and not a `:state()` or an element, which are
+    /// numbered along with them.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_class(self) -> bool {
+        !self.name().starts_with([':', '<'])
     }
 
     /// Its name in CSS, without the dot.
@@ -397,13 +426,16 @@ impl IntoIterator for Class {
     }
 }
 
-/// What a sheet says of one class, or of a `:state()`, which is numbered
-/// along with them under a name such as `:state(active)`.
+/// What a sheet says of one class, or of a `:state()` or an element, which
+/// are numbered along with them under names such as `:state(active)` and
+/// `<h1>`.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct ClassInfo {
     /// Its name in CSS.
     pub name: &'static str,
+    /// The element it is, if it is one and no class.
+    pub tag: Option<Tag>,
     /// The rules filed under it, in order: each rule is under the last
     /// class its selector's last part names.
     pub rules: &'static [u16],
@@ -528,7 +560,7 @@ pub struct PartRule {
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
 pub struct Compound {
-    /// The classes it names.
+    /// The classes it names, and the element.
     pub classes: &'static [u16],
     /// The states it names.
     pub state: State,

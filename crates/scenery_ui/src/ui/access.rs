@@ -21,6 +21,7 @@ use kurbo::Vec2;
 
 use super::input::{Delivery, Reply};
 use super::{Ui, WindowId};
+use crate::Tag;
 use crate::access::{
     Access, AccessCx, AccessEvent, Range, named_by_content,
 };
@@ -107,6 +108,31 @@ fn say_range(range: &Range, node: &mut Node) {
     if let Some(orientation) = *orientation {
         node.set_orientation(orientation);
     }
+}
+
+/// What a node that is the element `tag` is, as HTML has it, unless what
+/// it does says more.
+fn role_of(tag: Tag) -> Option<Role> {
+    Some(match tag {
+        Tag::Button => Role::Button,
+        Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => {
+            Role::Heading
+        }
+        Tag::Hr => Role::Splitter,
+        Tag::Label => Role::Label,
+        Tag::Li => Role::ListItem,
+        Tag::P => Role::Paragraph,
+        Tag::Ul => Role::List,
+        // What makes a dialog or a field one says so.
+        _ => return None,
+    })
+}
+
+/// Which level of heading `tag` is, AccessKit's first being 0.
+fn level_of(tag: Tag) -> Option<usize> {
+    let headings =
+        [Tag::H1, Tag::H2, Tag::H3, Tag::H4, Tag::H5, Tag::H6];
+    headings.iter().position(|heading| *heading == tag)
 }
 
 impl Ui {
@@ -237,6 +263,9 @@ impl Ui {
         if self.is_hint(id) {
             return Role::Tooltip;
         }
+        if let Some(role) = node.tag.and_then(role_of) {
+            return role;
+        }
         if node.flags().contains(Flags::FOCUSABLE)
             && self.is_clickable(id)
         {
@@ -366,6 +395,11 @@ impl Ui {
         }
 
         let mut node = Node::new(role);
+        if role == Role::Heading
+            && let Some(level) = self.tag(id).and_then(level_of)
+        {
+            node.set_level(level);
+        }
         // Every space is its window's, moved only by scrolling, and a
         // container that scrolls moves what is in it by its transform:
         // scrolling then changes one node, not every one in it. Its

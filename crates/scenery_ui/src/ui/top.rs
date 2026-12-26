@@ -773,17 +773,17 @@ impl Ui {
             return;
         };
         let flags = node.flags();
-        let class = if flags.contains(Flags::POPOVER) {
-            user_agent::popover
-        } else if flags.contains(Flags::DIALOG) {
-            user_agent::dialog
-        } else {
-            return;
-        };
-        for &index in class.info().rules {
-            let rule = &class.sheet().rules()[usize::from(index)];
-            if state.contains(rule.subject.state) {
-                matched.push((u64::from(index), rule));
+        let sheet = &user_agent::STYLESHEET;
+        let popover = flags
+            .contains(Flags::POPOVER)
+            .then_some(user_agent::popover);
+        let element = node.tag.and_then(|tag| sheet.tagged(tag));
+        for class in popover.into_iter().chain(element) {
+            for &index in class.info().rules {
+                let rule = &sheet.rules()[usize::from(index)];
+                if state.contains(rule.subject.state) {
+                    matched.push((u64::from(index), rule));
+                }
             }
         }
     }

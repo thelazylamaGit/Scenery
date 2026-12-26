@@ -22,7 +22,7 @@ use scenery_ui::{
     AccessCx, AccessEvent, Div, Element, EventCx, Handlers, Input,
     IntoNode, NodeBuilder, NodeId, Orientation, ParentBuilder,
     Popover, Role, RwSignal, Ui, Widget, WindowId, bind, canvas,
-    custom, dialog, div, text,
+    custom, dialog, div, h1, h3, hr, li, p, text, ul,
 };
 #[cfg(feature = "text-input")]
 use scenery_ui::{TextEvent, TextInput, text_input};
@@ -192,6 +192,29 @@ Window focused
   Label \"Not a button\"
 "
     );
+}
+
+#[test]
+fn elements_are_what_html_has_them_be() {
+    let reader = Reader::new(
+        div()
+            .child(h1().child("Clips"))
+            .child(h3().child("Recent"))
+            .child(hr())
+            .child(ul().child(li().child("Intro")))
+            .child(p().child("Two in all."))
+            // Said, it goes over the element's.
+            .child(h1().role(Role::Tab).child("All")),
+    );
+    let node = |name| reader.find(name);
+    let told = |name| (node(name).role(), node(name).data().level());
+    assert_eq!(told("Clips"), (Role::Heading, Some(0)));
+    assert_eq!(told("Recent"), (Role::Heading, Some(2)));
+    assert_eq!(told("All"), (Role::Tab, None));
+    let all = reader.read();
+    for role in ["Splitter", "List", "ListItem", "Paragraph"] {
+        assert!(all.contains(role), "no {role} in {all}");
+    }
 }
 
 #[test]

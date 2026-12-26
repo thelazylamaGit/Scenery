@@ -11,7 +11,7 @@ use scenery_render::DisplayList;
 use scenery_text::FontSystem;
 #[cfg(feature = "reactive")]
 use scenery_ui_style::Declaration;
-use scenery_ui_style::{Difference, Inherited, Uses};
+use scenery_ui_style::{Difference, Inherited, Tag, Uses};
 
 use crate::access::Access;
 use crate::arena::Arena;
@@ -105,8 +105,10 @@ pub struct Ui {
     styles: Vec<StyleId>,
     /// What each node was styled with, by slot; `None` if nothing.
     declared: Vec<Option<Box<Declared>>>,
-    /// The sheets whose `:root` rules apply.
+    /// The sheets added, whose rules that name no class apply.
     sheets: Vec<&'static Stylesheet>,
+    /// The sheets in use, added or not, that name elements.
+    tag_sheets: Vec<&'static Stylesheet>,
     /// Whether the user asked for less motion.
     reduced_motion: bool,
     /// Whether any node has had a class with rules in an `@media`.
@@ -288,6 +290,7 @@ impl Ui {
             declared: Vec::new(),
             sheets: Vec::new(),
             reduced_motion: false,
+            tag_sheets: Vec::new(),
             uses_media: false,
             uses_starting: false,
             #[cfg(feature = "hot-reload")]
@@ -603,6 +606,14 @@ impl Ui {
         self.nodes.get(id.0)?.kind.public()
     }
 
+    /// Which HTML element `id` is, if it's live: `None` for text, and
+    /// for what draws itself unless it was given one with
+    /// [`tag`](crate::NodeBuilder::tag).
+    #[must_use]
+    pub fn tag(&self, id: NodeId) -> Option<Tag> {
+        self.nodes.get(id.0)?.tag
+    }
+
     /// `id`'s flags, if it's live.
     #[must_use]
     pub fn flags(&self, id: NodeId) -> Option<Flags> {
@@ -868,6 +879,7 @@ impl Ui {
                     handlers,
                     flags: state,
                     access,
+                    tag,
                     popup,
                     extra,
                     #[cfg(feature = "reactive")]
@@ -895,7 +907,9 @@ impl Ui {
         } else {
             Flags::DIRTY | Flags::DIRTY_BELOW
         };
-        let node = Node::new(kind, flags | state);
+        let mut node = Node::new(kind, flags | state);
+        let div = matches!(kind, Kind::Div).then_some(Tag::Div);
+        node.tag = tag.or(div);
         let id = NodeId(self.nodes.insert(node));
         self.reset_columns(id, style, classes);
         self.link(parent, id, before);

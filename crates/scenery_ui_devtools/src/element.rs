@@ -369,11 +369,8 @@ impl Section for ElementSection {
                             div()
                                 .class(css::heading)
                                 .child(
-                                    heading(|r| {
-                                        name(r.node.kind, r.node.name)
-                                            .into()
-                                    })
-                                    .class(css::name),
+                                    heading(|r| name(&r.node).into())
+                                        .class(css::name),
                                 )
                                 .child(
                                     heading(|r| dotted(&r.node))

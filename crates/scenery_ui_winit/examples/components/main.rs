@@ -16,5 +16,6 @@ fn main() -> Result<(), Error> {
     Window::new("Components", (860.0, 700.0))
         .min_size((420.0, 300.0))
         .stylesheet(&theme::STYLESHEET)
+        .stylesheet(&app::css::STYLESHEET)
         .run(app::components_app)
 }

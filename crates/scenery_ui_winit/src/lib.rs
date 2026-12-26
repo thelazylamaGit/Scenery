@@ -157,7 +157,8 @@ impl Window {
         self
     }
 
-    /// Apply the `:root` rules of `sheet`, such as a theme's variables:
+    /// Apply the rules of `sheet` that name no class, such as a theme's
+    /// variables on `:root`, or how every `h1` looks:
     /// see [`Ui::add_stylesheet`](scenery_ui::Ui::add_stylesheet).
     #[must_use]
     pub fn stylesheet(mut self, sheet: &'static Stylesheet) -> Self {

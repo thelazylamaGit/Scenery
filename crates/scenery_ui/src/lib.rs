@@ -154,8 +154,8 @@ pub use bindable::{Binding, bind, bind_with};
 pub use element::{
     Base, Child, Condition, Content, Custom, Dialog, Div, Element,
     IntoChild, IntoChildren, IntoNode, NodeBuilder, Number,
-    ParentBuilder, Surface, Text, canvas, custom, dialog, div,
-    surface, text,
+    ParentBuilder, Surface, Text, canvas, custom, dialog, div, h1,
+    h2, h3, h4, h5, h6, hr, li, p, surface, text, ul,
 };
 #[cfg(feature = "text-input")]
 pub use element::{TextInput, text_input};
@@ -176,7 +176,7 @@ pub use reactive::{
 /// The crate of the [`FontSystem`](scenery_text::FontSystem) text is set
 /// with.
 pub use scenery_text;
-pub use scenery_ui_style::AsNode;
+pub use scenery_ui_style::{AsNode, Tag};
 #[cfg(feature = "text-input")]
 pub use ui::ClipboardRequest;
 #[cfg(feature = "hot-reload")]

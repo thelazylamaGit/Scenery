@@ -2,7 +2,7 @@
 
 use scenery_ui::{
     AsNode, Base, Child, Div, Element, IntoNode, NodeBuilder,
-    ParentBuilder, Role, div,
+    ParentBuilder, Tag, div,
 };
 
 /// HTML's `button`, showing what is put in it: text, an icon, or both.
@@ -29,7 +29,7 @@ pub struct Button(Div);
 impl Button {
     /// A button with nothing in it yet.
     pub fn new() -> Self {
-        Self(div().role(Role::Button).focusable(true))
+        Self(div().tag(Tag::Button).focusable(true))
     }
 }
 

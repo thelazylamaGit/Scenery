@@ -2144,8 +2144,8 @@ Agreed 2026-12-26, before building step 10a.
   `Slider` has `.step(..)` and nothing else does. It sets its role, focus
   and keys, so nobody writes `.role(Role::Slider)`. What the tree stores
   stays a few kinds of node (box, text, field, custom, surface), as they
-  are all layout and painting tell apart. Types for lists or headings come
-  when something needs them.
+  are all layout and painting tell apart. Headings and lists are `Div`s
+  with a [tag](#elements-as-built).
 - **What every builder has is a trait,** `NodeBuilder` (classes, handlers,
   what is told to assistive technology), with `Styled` as before; holding
   children is another, `ParentBuilder`. A trait rather than a macro
@@ -2168,6 +2168,55 @@ Agreed 2026-12-26, before building step 10a.
   where they have it and it isn't more trouble than it is worth here; Bits
   UI, for what they lack; then our own. The web is followed for what it
   settles, not for its own sake: where Rust can be simpler, it is.
+
+#### Elements as built
+
+Agreed and built 2026-12-27.
+
+```rust
+use scenery_ui::{div, h1, li, ul};
+
+div()
+    .child(h1().child("Settings"))
+    .child(ul().child(li().child("Audio")).child(li().child("Video")))
+```
+
+```css
+/* base.css */
+@layer base {
+  h1 { font-size: 26px; }
+  li:hover { background: var(--accent); }
+}
+```
+
+```rust
+Window::new("Settings", (860.0, 700.0))
+    .stylesheet(&theme::STYLESHEET)
+    .stylesheet(&base::STYLESHEET)
+```
+
+- **A node's `Tag` says which HTML element it is.** It is one byte, and
+  no other kind of node: `h1()` is `div().tag(Tag::H1)`. From it come the
+  name CSS selects it by, the role assistive technology is told (with a
+  heading's level) and the name devtools show. A node with none of its own
+  is a `div`; text is none, as on the web.
+- **`.role(..)` goes over the tag's role** and changes nothing else, as in
+  HTML. A tag is for what HTML has an element for, and a role for the
+  rest: a slider is a `div` with a role.
+- **The elements are a fixed list** (`Tag`), so `buton {}` is an error at
+  compile time that lists them. A component is no element: it has a class.
+  To add an element, add it to `Tag`, with its role in `ui/access.rs`.
+- **They have no look by default,** unlike a browser's: no bullets, bold or
+  margins. What does have rules is in `user_agent.css`, under everything:
+  `dialog {}`, for its place and size. Devtools show those rules too.
+- **Rules for elements are an application's base styles.** They apply once
+  the sheet is added, as `:root`'s do, and then to every such element, a
+  component's too. A class is more specific and wins; in `@layer base` the
+  rules also go under those a component has in a layer. A rule that names
+  a class as well (`.card h1`) needs no adding.
+- **Components are selected by class inside the library,** never by
+  element, so what an application's elements look like is up to it.
+- **`svg` is to be an element too:** planned in [svg.md](svg.md#in-the-ui).
 
 #### The web's names first
 
@@ -4500,8 +4549,8 @@ div().class(css::button).class(on.then_some(css::selected))
 - **A class belongs to its sheet,** as in CSS modules: two files' `.row`
   are different. Sheets have no order of their own, so between two, the
   one whose class the node was given later wins.
-- **`:root` rules apply once the sheet is added** with
-  `Ui::add_stylesheet`; classes need no adding. A theme is a class on the
+- **Rules that name no class (`:root`, `h1`) apply once the sheet is
+  added** with `Ui::add_stylesheet`; classes need no adding. A theme is a class on the
   root that sets the variables again.
 - **Restyling** (`ui/cascade.rs`): a class or state that changes marks the
   node if its own rules ask about it, and those in it only if some rule

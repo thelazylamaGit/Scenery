@@ -167,7 +167,7 @@ impl Ui {
         }
         self.mark(id, Flags::STYLE);
         self.mark_parts(id);
-        for &class in self.classes(id) {
+        for class in self.filed_under(id) {
             let sheet = class.sheet();
             let asked = (0..sheet.class_count())
                 .map(|index| Class::new(sheet, index))
@@ -239,8 +239,7 @@ impl Ui {
         state: State,
     ) -> bool {
         self.part_at(id.slot()).is_some_and(|(root, _)| {
-            self.classes(root)
-                .iter()
+            self.filed_under(root)
                 .any(|c| c.info().part_states.intersects(state))
         })
     }

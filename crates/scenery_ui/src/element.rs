@@ -12,7 +12,7 @@ use accesskit::{Orientation, Role};
 use scenery_render::DisplayList;
 #[cfg(feature = "reactive")]
 use scenery_ui_style::Part;
-use scenery_ui_style::{AsNode, Declaration, StyleBase};
+use scenery_ui_style::{AsNode, Declaration, StyleBase, Tag};
 #[cfg(feature = "reactive")]
 use scenery_ui_style::{Follow, Node};
 use ui_events::keyboard::KeyboardEvent;
@@ -66,6 +66,8 @@ pub struct Base {
     /// Which of those were said, on or off, to go over another's.
     pub(crate) said: Flags,
     pub(crate) access: Access,
+    /// The element it is, if not what its kind is.
+    pub(crate) tag: Option<Tag>,
     /// How it opens over the others, if it does.
     pub(crate) popup: Option<Popup>,
     /// What few nodes have, apart so that the rest are small.
@@ -177,6 +179,7 @@ impl Base {
         self.said |= over.said;
         self.access =
             std::mem::take(&mut self.access).merge(over.access);
+        self.tag = over.tag.or(self.tag);
         self.popup = over.popup.or(self.popup);
         match (&mut self.extra, over.extra) {
             (Some(extra), Some(over)) => extra.merge(*over),
@@ -923,6 +926,18 @@ pub trait NodeBuilder: Styled<Base = Base> {
         self
     }
 
+    /// This node, as the HTML element `tag` rather than a `div`: what a
+    /// stylesheet's `button { .. }` finds, developer tools call it, and
+    /// it is to assistive technology unless it has a
+    /// [`role`](Self::role).
+    ///
+    /// It gives the node nothing that the element does, so use what makes
+    /// one if there is that, such as [`h1`](crate::h1).
+    fn tag(mut self, tag: Tag) -> Self {
+        self.base_mut().tag = Some(tag);
+        self
+    }
+
     /// This node, told to assistive technology to be a `role`:
     /// a [`Role::CheckBox`], say. One that doesn't say has one
     /// by what it is: see [`Access`].
@@ -1636,6 +1651,7 @@ impl TextInput {
     /// otherwise, and scrolls if that is less.
     pub fn multiline(mut self) -> Self {
         self.lines = Lines::Many;
+        self.base.tag = Some(Tag::Textarea);
         self
     }
 
@@ -1754,12 +1770,95 @@ pub fn div() -> Div {
 /// }
 /// ```
 pub fn dialog() -> Dialog {
-    let mut base = Base::default();
+    let mut base = Base {
+        tag: Some(Tag::Dialog),
+        ..Base::default()
+    };
     base.set_popup(Kind::Dialog(ClosedBy::default()));
     Dialog {
         base,
         children: Vec::new(),
     }
+}
+
+/// A heading of the first level, as HTML's `h1`: what a window is about.
+///
+/// It has no look of its own. A stylesheet's `h1 { .. }` gives all of
+/// them one.
+pub fn h1() -> Div {
+    div().tag(Tag::H1)
+}
+
+/// A heading of the second level, as HTML's `h2`.
+///
+/// It has no look of its own. A stylesheet's `h2 { .. }` gives all of
+/// them one.
+pub fn h2() -> Div {
+    div().tag(Tag::H2)
+}
+
+/// A heading of the third level, as HTML's `h3`.
+///
+/// It has no look of its own. A stylesheet's `h3 { .. }` gives all of
+/// them one.
+pub fn h3() -> Div {
+    div().tag(Tag::H3)
+}
+
+/// A heading of the fourth level, as HTML's `h4`.
+///
+/// It has no look of its own. A stylesheet's `h4 { .. }` gives all of
+/// them one.
+pub fn h4() -> Div {
+    div().tag(Tag::H4)
+}
+
+/// A heading of the fifth level, as HTML's `h5`.
+///
+/// It has no look of its own. A stylesheet's `h5 { .. }` gives all of
+/// them one.
+pub fn h5() -> Div {
+    div().tag(Tag::H5)
+}
+
+/// A heading of the sixth level, as HTML's `h6`.
+///
+/// It has no look of its own. A stylesheet's `h6 { .. }` gives all of
+/// them one.
+pub fn h6() -> Div {
+    div().tag(Tag::H6)
+}
+
+/// A line between two things, as HTML's `hr`.
+///
+/// It has no look of its own. A stylesheet's `hr { .. }` gives all of
+/// them one.
+pub fn hr() -> Div {
+    div().tag(Tag::Hr)
+}
+
+/// An item of a [`ul`], as HTML's `li`, without a bullet.
+///
+/// It has no look of its own. A stylesheet's `li { .. }` gives all of
+/// them one.
+pub fn li() -> Div {
+    div().tag(Tag::Li)
+}
+
+/// A paragraph, as HTML's `p`.
+///
+/// It has no look of its own. A stylesheet's `p { .. }` gives all of
+/// them one.
+pub fn p() -> Div {
+    div().tag(Tag::P)
+}
+
+/// A list of [`li`]s, as HTML's `ul`.
+///
+/// It has no look of its own. A stylesheet's `ul { .. }` gives all of
+/// them one.
+pub fn ul() -> Div {
+    div().tag(Tag::Ul)
 }
 
 /// A run of text showing `content`: a string, or a closure that returns
@@ -1805,6 +1904,7 @@ pub fn text(content: impl Into<Content>) -> Text {
 pub fn text_input() -> TextInput {
     let base = Base {
         flags: Flags::FOCUSABLE,
+        tag: Some(Tag::Input),
         ..Base::default()
     };
     TextInput {

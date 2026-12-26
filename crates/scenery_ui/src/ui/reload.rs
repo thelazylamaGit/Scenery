@@ -314,9 +314,11 @@ mod tests {
     fn compiled(path: &Path, css: &str) -> &'static Stylesheet {
         const NOTHING: Contents = Contents {
             classes: &[],
+            tags: &[],
             rules: &[],
             root: &ClassInfo {
                 name: "",
+                tag: None,
                 rules: &[],
                 states: State::NONE,
                 parts: &[],

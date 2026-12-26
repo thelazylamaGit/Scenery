@@ -38,6 +38,7 @@ mod property;
 mod resolve;
 mod shadow;
 mod sheet;
+mod tag;
 mod tailwind;
 mod transition;
 mod translate;
@@ -97,6 +98,7 @@ pub use sheet::{
     PartState, PseudoElement, Relation, Rule, State, UNLAYERED,
     Viewing, Written,
 };
+pub use tag::Tag;
 pub use tailwind::Tailwind;
 pub use transition::{
     BoxTransition, Easing, List, Time, Transition,

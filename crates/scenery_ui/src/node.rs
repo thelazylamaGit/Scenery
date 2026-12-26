@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use scenery_ui_style::Tag;
+
 use crate::arena::{Arena, Key};
 #[cfg(feature = "text-input")]
 use crate::field::Field;
@@ -112,6 +114,8 @@ pub(crate) struct Node {
     pub(crate) prev_sibling: Option<NodeId>,
     pub(crate) next_sibling: Option<NodeId>,
     pub(crate) kind: Kind,
+    /// The element it is, unless it is text or draws itself.
+    pub(crate) tag: Option<Tag>,
     /// Atomic so a pass holding the tree shared, on any thread, can mark
     /// work. Relaxed throughout: the frame's passes run one after another,
     /// and that ordering is what readers rely on.
@@ -129,6 +133,7 @@ impl Node {
             prev_sibling: None,
             next_sibling: None,
             kind,
+            tag: None,
             flags: AtomicU32::new(flags.bits()),
             is_root: false,
         }

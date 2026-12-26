@@ -749,7 +749,7 @@ fn every_mistake_is_reported_where_it_is() {
         errors(
             ".a {\n  colr: red;\n  width: 4;\n  padding: -1px;\n\
              \x20 display: grid;\n  width: 1px 2px;\n}\n\
-             button { color: red }"
+             bouton { color: red }"
         ),
         [
             "2:3: the property `colr` isn't supported",
@@ -758,8 +758,10 @@ fn every_mistake_is_reported_where_it_is() {
             "5:12: `grid` isn't supported here; it takes `block`, \
              `flex`, `none`",
             "6:14: didn't expect `2px`",
-            "8:1: `button` isn't supported in a selector, which is \
-             made of classes, states, spaces and `>`",
+            "8:1: `bouton` isn't an element here; `button`, \
+             `dialog`, `div`, `h1`, `h2`, `h3`, `h4`, `h5`, `h6`, \
+             `hr`, `input`, `label`, `li`, `p`, `textarea`, `ul` \
+             are, and a class starts with a dot",
         ]
     );
 }
@@ -782,6 +784,9 @@ fn what_isnt_supported_says_so() {
         (".a:has(.b) {}", "`:has()` isn't supported"),
         (".a:is(.b .c) {}", "classes and states of one node"),
         (".a:not(.b::backdrop) {}", "classes and states of one node"),
+        (".a* {}", "`*` isn't supported here in a selector"),
+        (":hover {}", "must name a class or an element"),
+        (".a::part(b):is(li) {}", "only states can follow"),
         (".a:is() {}", "a selector is missing here"),
         (".a:not(.b,) {}", "a selector is missing here"),
         (":not(.a) {}", "must name a class"),
@@ -968,6 +973,34 @@ fn selectors_are_read_from_the_inside_out() {
     );
     assert_eq!(row.state, State::HOVER);
     assert!(other.selector.around.is_empty());
+}
+
+#[test]
+fn an_element_is_numbered_as_a_class_is() {
+    let sheet = ParsedSheet::parse(
+        "h1.big, H1 {} .row li:not(.big, p):hover {}",
+    )
+    .expect("it is right");
+    let names: Vec<_> =
+        sheet.classes.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["<h1>", "big", "row", "<li>", "<p>"]);
+    let (filed, root) = sheet.filed();
+    let rules: Vec<_> = filed.iter().map(|f| &f.rules[..]).collect();
+    // By its class, if it has one.
+    assert_eq!(rules, [&[1][..], &[0], &[], &[2], &[]]);
+    assert!(root.rules.is_empty());
+    assert_eq!(filed[2].inside, [3]);
+    let specificity = sheet.rules.iter().map(|rule| {
+        let all = rule.selector.specificity;
+        (all.classes, all.elements)
+    });
+    let specificity: Vec<_> = specificity.collect();
+    assert_eq!(specificity, [(1, 1), (0, 1), (3, 1)]);
+    let written = sheet.write(None, ("", 0)).expect("it is written");
+    assert!(
+        written.contains("(Tag::H1, 0),(Tag::Li, 3),(Tag::P, 4)")
+    );
+    assert_eq!(written.matches("pub const").count(), 2);
 }
 
 #[test]

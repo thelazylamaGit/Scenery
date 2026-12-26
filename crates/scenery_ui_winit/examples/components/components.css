@@ -1,3 +1,15 @@
+/* What elements look like wherever they are, those in components too. In a
+   layer, so that any class goes over it. */
+@layer base {
+  h1 {
+    font-size: 26px;
+  }
+
+  h2 {
+    font-size: 15px;
+  }
+}
+
 .app {
   display: flex;
   flex-direction: column;
@@ -35,10 +47,6 @@
   justify-content: space-between;
 }
 
-.title {
-  font-size: 26px;
-}
-
 .themes {
   display: flex;
   gap: 2px;
@@ -73,9 +81,9 @@
   gap: 12px;
 }
 
-.heading {
+/* A line of its own. */
+.section > h2 {
   width: 100%;
-  font-size: 15px;
 }
 
 .swatch {

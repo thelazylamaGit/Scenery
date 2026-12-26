@@ -14,6 +14,7 @@ use ui_events::pointer::{
     PointerUpdate,
 };
 
+use crate::Tag;
 use crate::element::IntoNode;
 use crate::event::{Input, Outcome, ScrollPhase};
 use crate::node::{NodeId, NodeKind};
@@ -301,7 +302,8 @@ impl Harness {
         let indent = depth * 2;
         let _ = match self.ui.kind(id) {
             Some(NodeKind::Div) => {
-                writeln!(out, "{:indent$}div", "")
+                let tag = self.ui.tag(id).unwrap_or(Tag::Div);
+                writeln!(out, "{:indent$}{tag}", "")
             }
             Some(NodeKind::Text) => {
                 let text = self.ui.text(id).unwrap_or_default();

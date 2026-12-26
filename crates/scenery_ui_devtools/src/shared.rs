@@ -56,15 +56,15 @@ impl Shared {
     }
 }
 
-/// What a node of `kind` is called, whose widget is `widget`.
-pub(crate) fn name(
-    kind: NodeKind,
-    widget: Option<&'static str>,
-) -> &'static str {
-    match kind {
+/// What `node` is called: its element, or what draws it.
+pub(crate) fn name(node: &TreeNode) -> &'static str {
+    if let Some(tag) = node.tag {
+        return tag.name();
+    }
+    match node.kind {
         NodeKind::Div => "div",
         NodeKind::Text => "text",
-        NodeKind::Custom => widget.unwrap_or("custom"),
+        NodeKind::Custom => node.name.unwrap_or("custom"),
         NodeKind::Surface => "surface",
         NodeKind::Field => "field",
     }

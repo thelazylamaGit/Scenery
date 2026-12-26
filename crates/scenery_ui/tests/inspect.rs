@@ -9,7 +9,9 @@ use scenery_ui::devtools::{
 };
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Styled, px};
-use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, div, text};
+use scenery_ui::{
+    NodeBuilder, NodeId, ParentBuilder, dialog, div, h1, text,
+};
 
 const BEFORE: u32 = line!();
 mod css {
@@ -387,6 +389,27 @@ fn a_property_is_changed_where_it_is_set() {
 }
 
 #[cfg(feature = "reactive")]
+#[test]
+fn what_browsers_style_says_so() {
+    let mut h = Harness::new();
+    let asks = h.mount(dialog());
+    let title = h.mount(h1());
+    h.ui_mut().show_popover(asks);
+    h.frame();
+    let report = h.ui().inspect(asks).expect("it is live");
+    let position = &property(&report, "position").settings[0];
+    let Source::Rule { selector, file, .. } = &position.source else {
+        panic!("a rule sets it");
+    };
+    assert_eq!(*selector, "dialog");
+    assert!(
+        file.ends_with("user_agent.css") || file.ends_with("ui.rs")
+    );
+    let line = |id| h.ui().inspect(id).unwrap().node.to_string();
+    assert!(line(asks).starts_with("dialog "));
+    assert!(line(title).starts_with("h1 "));
+}
+
 #[test]
 fn a_part_is_named_and_its_rules_are_found() {
     use scenery_ui::NodeRef;

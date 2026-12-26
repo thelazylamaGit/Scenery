@@ -1,7 +1,7 @@
-/* Framework defaults, before application rules. The internal classes
-   select the overlay scrollbar and its scrollbar-width preset, and what
-   opens over a window. Later rules win here, whatever their
-   selectors. */
+/* What browsers call the user-agent stylesheet: how elements are before
+   any other rule. The internal classes select the overlay scrollbar and
+   its scrollbar-width preset, and a popover, which is no element. Later
+   rules win here, whatever their selectors. */
 
 /* Hidden, a bar lets the pointer through to what is under it, so only
    scrolling reveals it. Its visibility lasts as long as its fade, so
@@ -75,7 +75,7 @@
 /* As HTML's standard has them, but for the border, padding and colours it
    gives them, as nothing else here has a look by default. */
 .popover,
-.dialog {
+dialog {
     display: none;
     position: fixed;
     inset: 0;
@@ -85,12 +85,12 @@
     overflow: auto;
 }
 
-.dialog {
+dialog {
     max-width: calc(100% - 6px - 2em);
     max-height: calc(100% - 6px - 2em);
 }
 
 .popover:popover-open,
-.dialog:modal {
+dialog:modal {
     display: block;
 }

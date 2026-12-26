@@ -4,7 +4,7 @@
 use scenery_ui::style::{Styled, var};
 use scenery_ui::{
     Div, EventCx, IntoNode, NodeBuilder, Orientation, ParentBuilder,
-    Role, RwSignal, bind, div, text,
+    Role, RwSignal, bind, div, h1, h2, text,
 };
 use scenery_ui_components::{
     Button, ButtonSize, ButtonVariant, Slider, SliderBuilder, Step,
@@ -14,7 +14,7 @@ use scenery_ui_primitives::{
     self as primitives, SliderThumb, SliderTrack,
 };
 
-mod css {
+pub mod css {
     scenery_ui::include_css!("components.css");
 }
 
@@ -37,11 +37,7 @@ pub fn components_app() -> impl IntoNode {
         .child(
             div()
                 .class(css::bar)
-                .child(
-                    text("Components")
-                        .class(css::title)
-                        .role(Role::Heading),
-                )
+                .child(h1().child("Components"))
                 .child(themes(chosen)),
         )
         .child(palette())
@@ -95,9 +91,7 @@ fn palette() -> Div {
 
 /// A part of the gallery, called `name`.
 fn section(name: &'static str) -> Div {
-    div()
-        .class(css::section)
-        .child(text(name).class(css::heading).role(Role::Heading))
+    div().class(css::section).child(h2().child(name))
 }
 
 /// A control, or a few alike, over what `about` them is shown.

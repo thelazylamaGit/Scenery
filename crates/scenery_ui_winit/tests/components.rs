@@ -21,6 +21,7 @@ impl Gallery {
         // All of it, so that a pointer reaches everything.
         harness.resize(Size::new(860.0, 1_400.0));
         harness.ui_mut().add_stylesheet(&theme::STYLESHEET);
+        harness.ui_mut().add_stylesheet(&app::css::STYLESHEET);
         let root = harness.root();
         let app = harness
             .ui_mut()
