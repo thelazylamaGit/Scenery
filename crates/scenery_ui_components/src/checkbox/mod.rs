@@ -11,6 +11,7 @@ mod css {
 }
 
 const TICK: Icon = Icon::new("M5 12.5l4.5 4.5L19 7.5").stroke(3.0);
+const DASH: Icon = Icon::new("M6 12h12").stroke(3.0);
 
 /// HTML's `<input type="checkbox">`, with the theme's look.
 ///
@@ -28,7 +29,8 @@ const TICK: Icon = Icon::new("M5 12.5l4.5 4.5L19 7.5").stroke(3.0);
 /// # let _ = row;
 /// ```
 ///
-/// Another look is a class with rules for `:checked` and `::checkmark`.
+/// Another look is a class with rules for `:checked`,
+/// `:indeterminate` and `::checkmark`.
 #[derive(Debug)]
 #[must_use]
 pub struct Checkbox(primitives::Checkbox);
@@ -41,10 +43,21 @@ impl Checkbox {
     pub fn new<M>(checked: impl IntoBindable<bool, M>) -> Self {
         let checkbox = primitives::Checkbox::new(checked);
         Self(
-            checkbox
-                .class(css::checkbox)
-                .child(TICK.class(css::tick)),
+            checkbox.class(css::checkbox).child([
+                TICK.class(css::tick),
+                DASH.class(css::dash),
+            ]),
         )
+    }
+
+    /// This checkbox, showing that it is neither ticked nor not, for one
+    /// that stands for several. See
+    /// [the primitive's](primitives::Checkbox::indeterminate).
+    pub fn indeterminate<M>(
+        self,
+        indeterminate: impl IntoBindable<bool, M>,
+    ) -> Self {
+        Self(self.0.indeterminate(indeterminate))
     }
 
     /// Calls `f` when a person ticks it or unticks it, with which. What a

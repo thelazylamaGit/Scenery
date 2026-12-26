@@ -2,8 +2,9 @@
 
 use scenery_ui::style::Part;
 use scenery_ui::{
-    AsNode, Base, Child, Element, EventCx, IntoBindable, IntoNode,
-    NodeBuilder, NodeRef, ParentBuilder, Role, div,
+    AsNode, Base, Binding, Child, Element, EventCx, IntoBindable,
+    IntoNode, NodeBuilder, NodeRef, ParentBuilder, Role, Toggled,
+    div,
 };
 
 use crate::on_off::{OnOff, without_enter};
@@ -36,7 +37,10 @@ mod css {
 /// ```
 #[derive(Debug)]
 #[must_use]
-pub struct Checkbox(OnOff);
+pub struct Checkbox {
+    on_off: OnOff,
+    indeterminate: Option<Binding<bool>>,
+}
 
 impl Checkbox {
     /// A checkbox that is `checked` or not: a `bool` to start with, a
@@ -46,16 +50,55 @@ impl Checkbox {
     /// With a closure it is only ever as that says, so a click shows once
     /// [`on_change`](Self::on_change) has made it so.
     pub fn new<M>(checked: impl IntoBindable<bool, M>) -> Self {
-        Self(OnOff::new(checked.into_bindable()))
+        Self {
+            on_off: OnOff::new(checked.into_bindable()),
+            indeterminate: None,
+        }
+    }
+
+    /// This checkbox, showing that it is neither ticked nor not, or
+    /// not showing that: HTML's `indeterminate`. For one that stands for
+    /// several, of which some are ticked. Takes what [`new`](Self::new)
+    /// does.
+    ///
+    /// A stylesheet then finds it as `:indeterminate`, and not as
+    /// `:checked`. It shows `::checkmark` too. Whether it is `checked` is
+    /// apart from this, and is what a click turns round, as in HTML. That
+    /// also sets a binding given here to `false`.
+    ///
+    /// ```
+    /// use scenery_ui::{RwSignal, bind_with};
+    /// use scenery_ui_primitives::Checkbox;
+    ///
+    /// let (bold, italic) = (RwSignal::new(true), RwSignal::new(false));
+    /// let all = bind_with(
+    ///     move || bold.get() && italic.get(),
+    ///     move |on| {
+    ///         bold.set(on);
+    ///         italic.set(on);
+    ///     },
+    /// );
+    /// let checkbox = Checkbox::new(all)
+    ///     .indeterminate(move || bold.get() != italic.get());
+    /// # let _ = checkbox;
+    /// ```
+    pub fn indeterminate<M>(
+        mut self,
+        indeterminate: impl IntoBindable<bool, M>,
+    ) -> Self {
+        self.indeterminate =
+            Some(indeterminate.into_bindable().into_binding());
+        self
     }
 
     /// Calls `f` when a person ticks it or unticks it, with which. What a
     /// program sets isn't told. A binding has been set by then.
     pub fn on_change(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
-        Self(self.0.on_change(f))
+        self.on_off = self.on_off.on_change(f);
+        self
     }
 }
 
@@ -63,13 +106,13 @@ impl AsNode for Checkbox {
     type Node = Base;
 
     fn node_mut(&mut self) -> &mut Base {
-        self.0.node.node_mut()
+        self.on_off.node.node_mut()
     }
 }
 
 impl ParentBuilder for Checkbox {
     fn children_mut(&mut self) -> &mut Vec<Child> {
-        self.0.node.children_mut()
+        self.on_off.node.children_mut()
     }
 }
 
@@ -80,13 +123,22 @@ impl IntoNode for Checkbox {
             .class(css::checkmark)
             .part_of(root, Part::Checkmark)
             .child(std::mem::take(self.children_mut()));
-        self.0.into_element(|checked| {
-            without_enter(div())
+        let mixed = self.indeterminate;
+        self.on_off.into_element(|checked| {
+            let node = without_enter(div())
                 .class(css::checkbox)
                 .node_ref(root)
                 .role(Role::CheckBox)
-                .aria_checked(move || checked.get())
-                .child(mark)
+                .child(mark);
+            let Some(mixed) = mixed else {
+                return node.aria_checked(move || checked.get());
+            };
+            let shown = mixed.clone();
+            node.aria_checked(move || match shown.get() {
+                true => Toggled::Mixed,
+                false => checked.get().into(),
+            })
+            .on_click(move |_| mixed.set(false))
         })
     }
 }

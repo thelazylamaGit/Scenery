@@ -3,13 +3,14 @@
 
 use scenery_ui::style::{Styled, var};
 use scenery_ui::{
-    Div, EventCx, IntoNode, NodeBuilder, Orientation, ParentBuilder,
-    Role, RwSignal, bind, div, h1, h2, label, text,
+    Div, EventCx, Focusgroup, IntoNode, NodeBuilder, Orientation,
+    ParentBuilder, Role, RwSignal, bind, bind_with, div, h1, h2,
+    label, text,
 };
 use scenery_ui_components::{
-    Button, ButtonSize, ButtonVariant, Checkbox, Icon, Separator,
-    Slider, SliderBuilder, Step, Switch, ThumbCollision, Toggle,
-    ToggleVariant, theme,
+    Button, ButtonSize, ButtonVariant, Checkbox, Icon, Radio,
+    RadioGroup, Separator, Slider, SliderBuilder, Step, Switch,
+    ThumbCollision, Toggle, ToggleVariant, theme,
 };
 use scenery_ui_primitives::{
     self as primitives, SliderThumb, SliderTrack,
@@ -63,7 +64,7 @@ fn themes(chosen: RwSignal<Theme>) -> Div {
     ];
     div()
         .class(css::themes)
-        .role(Role::RadioGroup)
+        .focusgroup(Focusgroup::Radiogroup)
         .aria_label("Theme")
         .child(choices.map(|(name, theme)| {
             let is_chosen = move || chosen.get() == theme;
@@ -198,7 +199,7 @@ fn on_or_off() -> Div {
     let (snapping, muted) =
         (RwSignal::new(true), RwSignal::new(false));
     let option = || label().class(css::option);
-    section("Toggle, checkbox and switch")
+    section("Toggle, checkbox, switch and radio")
         .child(
             case(
                 "Toggles: buttons that stay pressed, all of one loop",
@@ -218,6 +219,8 @@ fn on_or_off() -> Div {
                         .child("Disabled"),
                 ),
         )
+        .child(all_or_some())
+        .child(speeds())
         .child(
             case("Switches, each in its label")
                 .child(
@@ -236,6 +239,55 @@ fn on_or_off() -> Div {
                     format!("The sound is {sound}")
                 }),
         )
+}
+
+/// A checkbox that stands for two others.
+fn all_or_some() -> Div {
+    let tracks = [
+        ("Picture", RwSignal::new(true)),
+        ("Sound", RwSignal::new(false)),
+    ];
+    let on = move || tracks.iter().filter(|(_, on)| on.get()).count();
+    let all = bind_with(
+        move || on() == tracks.len(),
+        move |to| tracks.iter().for_each(|(_, on)| on.set(to)),
+    );
+    let option = || label().class(css::option);
+    case("One for several, of which some are on")
+        .child(
+            option()
+                .child(Checkbox::new(all).indeterminate(move || {
+                    (1..tracks.len()).contains(&on())
+                }))
+                .child("Export all"),
+        )
+        .child(tracks.map(|(name, on)| {
+            option()
+                .class(css::inner)
+                .child(Checkbox::new(bind(on)))
+                .child(name)
+        }))
+}
+
+fn speeds() -> Div {
+    let speed = RwSignal::new(1.0);
+    let option = |name, radio: Radio<f64>| {
+        label().class(css::option).child(radio).child(name)
+    };
+    case("Radio buttons: one of several, by arrow keys too")
+        .child(
+            RadioGroup::new(bind(speed))
+                .class(css::options)
+                .aria_label("Speed")
+                .child(option("Half", Radio::new(0.5)))
+                .child(option("Normal", Radio::new(1.0)))
+                .child(option("Double", Radio::new(2.0)))
+                .child(option(
+                    "Disabled",
+                    Radio::new(4.0).set_disabled(true),
+                )),
+        )
+        .child(move || format!("Plays at {}×", speed.get()))
 }
 
 fn separators() -> Div {

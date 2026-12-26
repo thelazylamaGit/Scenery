@@ -1,4 +1,4 @@
-//! What toggles, checkboxes and switches do with clicks, keys and what
+//! What toggles, checkboxes, switches and radio buttons do with clicks, keys and what
 //! they are bound to, and how icons are drawn.
 
 use std::cell::RefCell;
@@ -15,12 +15,15 @@ use scenery_ui::{
     IntoNode, NodeBuilder, NodeId, ParentBuilder, Role, RwSignal,
     bind, bind_with, div, label,
 };
-use scenery_ui_primitives::{Checkbox, Icon, Switch, Toggle};
+use scenery_ui_primitives::{
+    Checkbox, Icon, Radio, RadioGroup, Switch, Toggle,
+};
 
 mod css {
     scenery_ui::css!(
         ".control { width: 40px; height: 10px }
          .control:checked, .control:state(on) { height: 20px }
+         .control:indeterminate { height: 30px }
          .control::checkmark { height: 5px }
          .control::slider-thumb { width: 8px; height: 8px }"
     );
@@ -244,4 +247,109 @@ fn an_icon_fits_its_box_in_the_colour_of_the_text() {
 #[should_panic(expected = "an icon's path isn't an SVG path")]
 fn a_path_that_isnt_one_says_so() {
     let _ = Icon::new("play").into_element();
+}
+
+#[test]
+fn a_checkbox_may_be_neither_until_it_is_clicked() {
+    let (on, mixed) = (RwSignal::new(true), RwSignal::new(true));
+    let (mut h, id) = show(|| {
+        Checkbox::new(bind(on))
+            .indeterminate(bind(mixed))
+            .class(css::control)
+            .child(Icon::new("M0 0h24v24z"))
+    });
+    assert_eq!(h.rect(id).height(), 30.0, "not :checked");
+    assert_eq!(shapes(&h).len(), 1);
+    assert_eq!(
+        told(&mut h, Role::CheckBox).toggled(),
+        Some(Toggled::Mixed)
+    );
+    h.click(id);
+    h.frame();
+    assert_eq!((on.get(), mixed.get()), (false, false));
+    assert_eq!(h.rect(id).height(), 10.0);
+    assert_eq!(shapes(&h).len(), 0);
+}
+
+#[test]
+fn a_checkbox_can_stand_for_several() {
+    let [a, b] = [true, false].map(RwSignal::new);
+    let (mut h, id) = show(|| {
+        let set = move |on| {
+            a.set(on);
+            b.set(on);
+        };
+        Checkbox::new(bind_with(move || a.get() && b.get(), set))
+            .indeterminate(move || a.get() != b.get())
+            .class(css::control)
+    });
+    let mut click = || {
+        h.click(id);
+        h.frame();
+        (a.get(), b.get(), h.rect(id).height())
+    };
+    assert_eq!(click(), (true, true, 20.0));
+    assert_eq!(click(), (false, false, 10.0));
+}
+
+#[test]
+fn a_radio_button_is_chosen_by_a_click_its_label_and_the_arrows() {
+    let chosen = RwSignal::new('b');
+    let told_of = Rc::new(RefCell::new(Vec::new()));
+    let heard = Rc::clone(&told_of);
+    let (mut h, group) = show(|| {
+        let radio = |value| Radio::new(value).class(css::control);
+        RadioGroup::new(bind(chosen))
+            .on_change(move |_, value| {
+                heard.borrow_mut().push(*value)
+            })
+            .child(radio('a'))
+            .child(radio('b'))
+            .child(radio('x').set_disabled(true))
+            .child(
+                label()
+                    .child(radio('c'))
+                    .child(div().width(px(50.0)).height(px(10.0))),
+            )
+    });
+    let nodes: Vec<_> = h.ui().children(group).collect();
+    let last: Vec<_> = h.ui().children(nodes[3]).collect();
+    let radios = [nodes[0], nodes[1], last[0]];
+    let heights = |h: &mut Harness| {
+        h.frame();
+        radios.map(|id| h.rect(id).height())
+    };
+    assert_eq!(heights(&mut h), [10.0, 20.0, 10.0]);
+    h.click(last[1]);
+    assert_eq!(heights(&mut h), [10.0, 10.0, 20.0]);
+    h.click(radios[0]);
+    h.click(radios[0]);
+    assert_eq!(*told_of.borrow(), ['c', 'a']);
+
+    // Tab goes to what is chosen, though another had focus last.
+    let window = h.window();
+    let focused = |h: &Harness| h.ui().focused(window);
+    h.ui_mut().blur(window);
+    chosen.set('b');
+    h.frame();
+    h.ui_mut().focus(radios[0]);
+    h.key(Key::Named(NamedKey::Tab));
+    h.ui_mut().blur(window);
+    h.key(Key::Named(NamedKey::Tab));
+    assert_eq!(focused(&h), Some(radios[1]));
+    // Past the disabled one, and round.
+    h.key(Key::Named(NamedKey::ArrowDown));
+    assert_eq!((focused(&h), chosen.get()), (Some(radios[2]), 'c'));
+    h.key(Key::Named(NamedKey::ArrowRight));
+    assert_eq!((focused(&h), chosen.get()), (Some(radios[0]), 'a'));
+    h.key(Key::Named(NamedKey::ArrowUp));
+    assert_eq!((focused(&h), chosen.get()), (Some(radios[2]), 'c'));
+    let radio = told(&mut h, Role::RadioGroup);
+    assert_eq!(radio.role(), Role::RadioGroup);
+}
+
+#[test]
+#[should_panic(expected = "a radio button is in a group")]
+fn a_radio_button_needs_a_group_of_its_type() {
+    show(|| RadioGroup::new(1).child(Radio::new("one")));
 }

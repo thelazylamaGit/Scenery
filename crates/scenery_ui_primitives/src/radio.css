@@ -1,0 +1,11 @@
+/* Only what a radio button needs to work. It is in a layer, so any rule of
+   an application goes over it. */
+@layer primitives {
+  .checkmark {
+    visibility: hidden;
+  }
+
+  .radio:checked .checkmark {
+    visibility: visible;
+  }
+}

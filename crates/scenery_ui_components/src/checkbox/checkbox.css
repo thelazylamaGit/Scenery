@@ -9,7 +9,12 @@
     transition: background-color 120ms, border-color 120ms;
   }
 
-  .checkbox:checked {
+  .checkbox:hover:not(:disabled) {
+    border-color: var(--muted-foreground);
+  }
+
+  .checkbox:checked,
+  .checkbox:indeterminate {
     border-color: var(--primary);
     background: var(--primary);
   }
@@ -23,8 +28,18 @@
     opacity: 0.5;
   }
 
-  .tick {
+  .tick,
+  .dash {
     width: 14px;
     height: 14px;
+  }
+
+  .dash,
+  .checkbox:indeterminate .tick {
+    display: none;
+  }
+
+  .checkbox:indeterminate .dash {
+    display: block;
   }
 }

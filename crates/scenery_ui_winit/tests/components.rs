@@ -9,6 +9,8 @@ use scenery_ui_components::theme;
 
 #[path = "../examples/components/app.rs"]
 mod app;
+#[path = "../../scenery_ui/tests/support/pixels.rs"]
+mod pixels;
 
 struct Gallery {
     harness: Harness,
@@ -19,7 +21,7 @@ impl Gallery {
     fn new() -> Self {
         let mut harness = Harness::new();
         // All of it, so that a pointer reaches everything.
-        harness.resize(Size::new(860.0, 1_400.0));
+        harness.resize(Size::new(860.0, 2_400.0));
         harness.ui_mut().add_stylesheet(&theme::STYLESHEET);
         harness.ui_mut().add_stylesheet(&app::css::STYLESHEET);
         let root = harness.root();
@@ -165,4 +167,29 @@ fn thumbs_side_by_side_meet_at_the_value_they_share() {
     let middle = gallery.harness.rect(thin).center().x;
     assert_eq!(thumb(1).x1, thumb(2).x0);
     assert!((thumb(1).x1 - middle).abs() <= 1.0);
+}
+
+/// For looking at the gallery without a window: writes it to
+/// `target/gallery-dark.png` and the like.
+///
+/// ```sh
+/// cargo test -p scenery_ui_winit --test components -- --ignored
+/// ```
+#[test]
+#[ignore = "writes images to look at"]
+fn draw_every_theme() {
+    let mut gallery = Gallery::new();
+    // As a label being pointed at shows.
+    for theme in ["Dark", "Light", "Violet"] {
+        let choice = gallery.find(theme);
+        gallery.harness.click(choice);
+        let words = gallery.find("Half");
+        let words = gallery.harness.rect(words).center();
+        gallery.harness.move_to(words);
+        gallery.harness.settle();
+        let name = theme.to_lowercase();
+        let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .with_file_name(format!("gallery-{name}.png"));
+        pixels::draw(&gallery.harness).save(path).unwrap();
+    }
 }

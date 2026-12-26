@@ -68,7 +68,8 @@ impl fmt::Debug for OnOff {
     }
 }
 
-/// `node`, which Space clicks but Enter doesn't, as with HTML's checkboxes.
+/// `node`, which Space clicks but Enter doesn't, as with HTML's checkboxes and
+/// radio buttons.
 pub(crate) fn without_enter(node: Div) -> Div {
     node.focusable(true).on_key(|cx, event| {
         if event.state == KeyState::Down

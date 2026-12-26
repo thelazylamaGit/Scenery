@@ -5,7 +5,8 @@
     visibility: hidden;
   }
 
-  .checkbox:checked .checkmark {
+  .checkbox:checked .checkmark,
+  .checkbox:indeterminate .checkmark {
     visibility: visible;
   }
 }

@@ -63,6 +63,8 @@ arboard = { workspace = true, optional = true, features = ["wayland-data-control
 zbus = { version = "5.19", optional = true }
 
 [dev-dependencies]
+png = "0.18"
+scenery_render_vello_cpu = { workspace = true }
 scenery_ui_components = { workspace = true }
 scenery_ui_primitives = { workspace = true }
 

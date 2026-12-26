@@ -8,6 +8,7 @@
 
 mod button;
 mod checkbox;
+mod radio;
 mod separator;
 mod slider;
 mod switch;
@@ -15,9 +16,10 @@ mod toggle;
 
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use checkbox::Checkbox;
+pub use radio::Radio;
 pub use scenery_ui_primitives::{
-    Icon, IntoSliderValue, SliderBuilder, SliderSettings,
-    SliderValue, Step, ThumbCollision, Tick,
+    Icon, IntoChoice, IntoSliderValue, RadioGroup, SliderBuilder,
+    SliderSettings, SliderValue, Step, ThumbCollision, Tick,
 };
 pub use separator::Separator;
 pub use slider::Slider;
