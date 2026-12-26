@@ -97,21 +97,32 @@ README), so changes to them build here without pushing.
 
 ## Verification
 
+Check what a change can affect, and no more: the crates it touches, and
+those that use what it changed. For a slider, say:
+
 ```sh
-cargo fmt -- --check  # `--all` would also walk patched checkouts
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --all-targets
-cargo test --workspace --doc
-# Every audio backend, the hosts' audio feature and the examples in zgui:
-cargo clippy --workspace --all-features --all-targets -- -D warnings
-cargo test --workspace --all-features --all-targets
+P="-p scenery_ui_primitives -p scenery_ui_components -p scenery_ui_winit"
+cargo fmt $P -- --check  # `--all` would also walk patched checkouts
+cargo clippy $P --all-targets -- -D warnings
+cargo test $P  # doc tests included
+cargo doc $P --no-deps  # when doc comments changed
+```
+
+Don't run again what passed on the same code. Add a crate's features only
+if the change touches code behind them (`--all-features`), and for
+`scenery_audio`, or what `scenery_motiongfx` does with it, each backend:
+
+```sh
 cargo test -p scenery_audio -p scenery_motiongfx --no-default-features --all-targets
 for F in fundsp rustysynth symphonia cpal; do
   cargo test -p scenery_audio --no-default-features --features $F --all-targets
   cargo test -p scenery_motiongfx --no-default-features --features $F --all-targets
 done
-cargo doc --workspace --all-features --no-deps
 ```
+
+The whole workspace (`--workspace`) is for a change that reaches most of it:
+the public API of a crate that many use, a shared dependency or the
+toolchain.
 
 A change that needs a MotionGfx core change is verified in both
 repositories (the fork's AGENTS.md). A large feature gets an example app that shows it
