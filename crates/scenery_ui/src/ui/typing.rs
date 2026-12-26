@@ -13,7 +13,7 @@ use scenery_render::Sink;
 use scenery_text::FontSystem;
 use ui_events::keyboard::{KeyState, KeyboardEvent};
 
-use super::frame::{Painting, content_box};
+use super::frame::Painting;
 use super::input::Delivery;
 use super::scroll::{clamp, nearest};
 use super::select::{Selected, TextDrag};
@@ -28,6 +28,7 @@ use crate::event::{
 };
 use crate::field::{Field, FieldPaint};
 use crate::flags::Flags;
+use crate::layout::content_box;
 use crate::node::{Kind, NodeId};
 use crate::paint::{push_clip, snap};
 use crate::style::{BoxStyle, TextAlign};

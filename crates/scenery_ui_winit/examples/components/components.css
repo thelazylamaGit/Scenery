@@ -132,42 +132,43 @@
   margin-bottom: 22px;
 }
 
+.shares::slider-segment {
+  background: currentcolor;
+}
+
 .shares::slider-segment(1) {
-  background: #e5484d;
+  color: #e5484d;
 }
 
 .shares::slider-segment(2) {
-  background: #f5a623;
+  color: #f5a623;
 }
 
 .shares::slider-segment(3) {
-  background: #30a46c;
+  color: #30a46c;
 }
 
 .shares::slider-segment(4) {
-  background: #3e63dd;
-}
-
-.shares::slider-thumb {
-  width: 6px;
-  border: none;
-  border-radius: 2px;
-  background: var(--foreground);
+  color: #3e63dd;
 }
 
 .thin {
   --slider-track: 6px;
+  --slider-thumb-width: 6px;
+  --slider-thumb-radius: 2px;
 }
 
 .thin::slider-thumb {
-  width: 6px;
   border: none;
-  border-radius: 2px;
   background: var(--foreground);
 }
 
-.thin::slider-thumb:state(joined) {
-  border-radius: 0;
+.thin::slider-thumb:state(target) {
+  background: var(--muted-foreground);
+}
+
+.thin::slider-thumb:state(dragging) {
+  background: var(--primary);
 }
 
 /* Pointer and track as an application would have them. */

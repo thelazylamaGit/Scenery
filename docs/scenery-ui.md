@@ -4624,16 +4624,33 @@ so there is one type of each, with all its methods.
   interval beside the thumb, on the side it goes to if there is one.
 - **What a press would do can be seen before it.** `:state(target)` is the
   thumb a press here would bring, or the interval it would take and both
-  its thumbs. `:state(dragging)` is what is being dragged. Neither is in a
-  standard, and `:hover` can't tell: the pointer is on the track, not on the
-  thumb. Moving the pointer restyles only parts whose state changes.
-- **What can be pressed is the slider's own box,** so its `height` or
-  `padding` says how far from the track that is. The theme has 20px around a
-  track of 4px, and `cursor: pointer`.
-- **Thumbs at one place cover each other,** unless the slider has the class
-  `slider::side_by_side`. It is only CSS: of two thumbs, the first ends at
-  its value and the second starts there. While they share one, both are in
-  `:state(joined)`, for corners to be squared.
+  its thumbs. It is also the segment pointed at before the first thumb or
+  after the last, so one side of the track can light up; a slider with one
+  thumb has no segments, so there it is the track. `:state(dragging)` is
+  what is being dragged. Neither is in a standard, and `:hover` can't tell:
+  the pointer is in the slider's box, seldom on the thin track itself.
+- **What can be pressed is the slider's own box,** so its `height` says how
+  far from the track that is. The theme has 20px around a track of 4px, and
+  `cursor: pointer`.
+- **Thumbs can take room of the track.** Centred on their values, those at
+  one value cover each other, and those at the ends hang over them. With
+  `--slider-thumb-room` set to how long one is, each takes that much: with
+  `N` of them in a track `L` long, a fraction `p` is at `p(L - Nr)`, past the
+  room of the thumbs before. So any number lie side by side, all within the
+  track, as browsers keep their one thumb. It is 0 unless set, so
+  sliders laid out as Bits UI's are as they were. The theme's
+  `slider::side_by_side` sets it, and squares corners that meet by
+  `:state(joined-start)` and `:state(joined-end)`. Ticks go where the thumbs
+  before and after a value meet. One thumb takes no room yet.
+- **A thumb changes its colour when used,** and has nothing drawn around it
+  but the outline of keyboard focus: a ring would cross the thumb next to
+  it, or need the order they are painted in to change.
+- **All of where things are is in one file,** `place.rs`: a value's place in
+  CSS's `calc()`, and a pointer's value. For the latter it has to know how
+  much of the track is left, which only layout does: `EventCx` got
+  `content_box_size`, which is what a browser's `ResizeObserver` calls
+  `contentBoxSize`. It costs what doesn't ask at most 0.09% (a pointer's
+  move, 10,173 instructions to 10,182, against `ba7ac34`).
 - **The theme places a thumb's label by `anchor()` and `translate`,** not
   `position-area` or `anchor-center`. CSS keeps what those place within the
   box it is in, which is the slider, so a label would leave its thumb at

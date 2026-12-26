@@ -20,6 +20,7 @@ use ui_events::pointer::{PointerEvent, PointerScrollEvent};
 use crate::access::AccessEvent;
 use crate::arena::Arena;
 use crate::flags::Flags;
+use crate::layout::{LayoutState, content_box};
 use crate::node::{Node, NodeId};
 use crate::paint::Place;
 use crate::space::Spaces;
@@ -666,6 +667,7 @@ pub struct EventCx<'a> {
     pub(crate) nodes: &'a Arena<Node>,
     pub(crate) places: &'a [Place],
     pub(crate) spaces: &'a Spaces,
+    pub(crate) layout: &'a LayoutState,
     /// Areas widgets asked to be drawn again, in their own space.
     pub(crate) partial: &'a mut Vec<(NodeId, Rect)>,
     pub(crate) requests: &'a mut Requests,
@@ -721,6 +723,15 @@ impl EventCx<'_> {
     #[must_use]
     pub fn size(&self) -> Size {
         self.place().rect.size()
+    }
+
+    /// The size of `id`'s content box, which is what is within its
+    /// padding: the `contentBoxSize` a browser's `ResizeObserver` gives.
+    /// `None` if it was removed.
+    #[must_use]
+    pub fn content_box_size(&self, id: NodeId) -> Option<Size> {
+        self.nodes.get(id.0)?;
+        Some(content_box(self.layout.get(id.slot())).size())
     }
 
     /// The modifier keys held.

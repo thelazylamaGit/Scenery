@@ -3,7 +3,6 @@
 use std::collections::BinaryHeap;
 use std::time::Duration;
 
-use cephal::Layout;
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use scenery_render::{DisplayList, Mask, Paint, Sink};
 use scenery_ui_style::Uses;
@@ -15,7 +14,9 @@ use super::report::Pass;
 use super::scrollbar::Shape;
 use super::transition::Showing;
 use crate::flags::Flags;
-use crate::layout::{Changes, Dirty, Inputs, LayoutState};
+use crate::layout::{
+    Changes, Dirty, Inputs, LayoutState, content_box,
+};
 use crate::node::{Kind, Node, NodeId};
 use crate::paint::{
     Place, SurfaceSlot, paint_outline, push_clip, record_box,
@@ -1234,17 +1235,4 @@ impl Ui {
             false => (0, translate.is_some()),
         }
     }
-}
-
-/// Where the content of a box is in it.
-pub(super) fn content_box(layout: &Layout) -> Rect {
-    let (border, padding) = (&layout.border, &layout.padding);
-    let left = f64::from(border.left + padding.left);
-    let top = f64::from(border.top + padding.top);
-    let right = f64::from(border.right + padding.right);
-    let bottom = f64::from(border.bottom + padding.bottom);
-    let width = f64::from(layout.size.width) - left - right;
-    let height = f64::from(layout.size.height) - top - bottom;
-    let size = Size::new(width.max(0.0), height.max(0.0));
-    Rect::from_origin_size((left, top), size)
 }

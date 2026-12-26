@@ -9,7 +9,7 @@ use scenery_ui::accesskit::{
     TreeId,
 };
 use scenery_ui::harness::Harness;
-use scenery_ui::style::{Area, Part, Styled, pct, px};
+use scenery_ui::style::{Area, Part, Styled, pct, px, var};
 use scenery_ui::ui_events::keyboard::{Key, Modifiers, NamedKey};
 use scenery_ui::{
     Input, IntoNode, NodeBuilder, NodeId, Orientation, ParentBuilder,
@@ -551,21 +551,135 @@ fn one_thumb_is_what_a_press_anywhere_would_move() {
     b.drag(10.0);
     assert!(is(&b, thumb, "target"));
     assert!(!is(&b, thumb, "active"), "its label stays hidden");
+    assert!(
+        is(&b, Part::SliderTrack, "target"),
+        "it would come there"
+    );
     b.press(10.0);
     assert!(is(&b, thumb, "dragging"));
+    assert!(!is(&b, Part::SliderTrack, "target"));
+}
+
+#[test]
+fn the_side_a_press_would_bring_a_thumb_to_is_told() {
+    let mut b = Bench::new(|| {
+        slider(bind(RwSignal::new([20.0, 50.0, 80.0])))
+    });
+    let mut at = |x: f64| {
+        b.drag(x);
+        [1, 2, 3, 4]
+            .map(|n| is(&b, Part::SliderSegment(n), "target"))
+            .iter()
+            .position(|&is| is)
+    };
+    let found = [5.0, 35.0, 65.0, 95.0, 50.0].map(&mut at);
+    // Over a thumb it is only that.
+    assert_eq!(found, [Some(0), Some(1), Some(2), Some(3), None]);
+}
+
+/// Three thumbs, each 10 of the 100 pixels, which leaves 70 for values.
+fn roomy(value: RwSignal<[f64; 3]>) -> Bench {
+    Bench::new(|| {
+        slider(bind(value))
+            .set_var(var("slider-thumb-room"), px(10.0))
+            .ticks([0.0, 50.0, 100.0])
+    })
+}
+
+#[test]
+fn thumbs_with_room_lie_side_by_side_within_the_track() {
+    let value = RwSignal::new([0.0, 0.0, 0.0]);
+    let mut b = roomy(value);
+    let thumbs = |b: &Bench| {
+        [1, 2, 3].map(|n| {
+            let thumb = b.h.rect(b.thumb(n));
+            (thumb.x0, thumb.x1)
+        })
+    };
+    let from =
+        |x: f64| [0.0, 10.0, 20.0].map(|i| (x + i, x + i + 10.0));
+    assert_eq!(thumbs(&b), from(0.0));
+    value.set([50.0; 3]);
+    b.h.frame();
+    assert_eq!(thumbs(&b), from(35.0));
+    value.set([100.0; 3]);
+    b.h.frame();
+    assert_eq!(thumbs(&b), from(70.0));
+    // The track is as long as ever, and its segments fill it.
+    let across = |part| {
+        let part = b.h.rect(b.part(part));
+        (part.x0, part.x1)
+    };
+    assert_eq!(across(Part::SliderTrack), (0.0, 100.0));
+    assert_eq!(across(Part::SliderSegment(1)), (0.0, 75.0));
+    assert_eq!(across(Part::SliderSegment(4)), (95.0, 100.0));
+}
+
+#[test]
+fn thumbs_with_room_go_where_they_are_dragged() {
+    let value = RwSignal::new([30.0, 50.0, 100.0]);
+    let mut b = roomy(value);
+    // A press brings the middle of a thumb: its value 10 is at 5 + 7.
+    b.press(12.0);
+    assert_eq!(value.get(), [10.0, 50.0, 100.0]);
+    assert_eq!(b.middle(1), 12.0);
+    b.drag(19.0);
+    assert_eq!(value.get(), [20.0, 50.0, 100.0]);
+    b.h.release();
+    // Taken off its middle, it moves as far as the pointer does.
+    b.press(53.0);
+    b.drag(60.0);
+    assert_eq!(value.get(), [20.0, 60.0, 100.0]);
+    b.h.release();
+    // And so does what is between two.
+    b.press(40.0);
+    b.drag(47.0);
+    assert_eq!(value.get(), [30.0, 70.0, 100.0]);
+}
+
+#[test]
+fn thumbs_with_room_go_up_too() {
+    let value = RwSignal::new([40.0, 100.0]);
+    let mut h = Harness::new();
+    let top = h.root();
+    let root = h.ui_mut().mount_view(top, || {
+        slider(bind(value))
+            .orientation(Orientation::Vertical)
+            .set_var(var("slider-thumb-room"), px(10.0))
+            .width(px(10.0))
+            .height(px(100.0))
+    });
+    let root = root.unwrap();
+    h.frame();
+    let ui = h.ui();
+    let mut parts = ui.descendants(root);
+    let last = Some((root, Part::SliderThumb(2)));
+    let last = parts.find(|&id| ui.part(id) == last).unwrap();
+    drop(parts);
+    assert_eq!(h.rect(last).center().y, 5.0, "inside the top");
+    h.move_to((5.0, 83.0));
+    h.press();
+    h.frame();
+    // 100 - 83 is 17, of which 5 are before the first one's middle.
+    assert_eq!(value.get(), [15.0, 100.0]);
 }
 
 #[test]
 fn thumbs_at_one_value_are_joined() {
     let value = RwSignal::new([30.0, 60.0, 60.0]);
     let mut b = Bench::new(|| slider(bind(value)));
+    // Each with the one before it, and the one after.
     let joined = |b: &Bench| {
-        [1, 2, 3].map(|n| is(b, Part::SliderThumb(n), "joined"))
+        [1, 2, 3].map(|n| {
+            ["joined-start", "joined-end"]
+                .map(|state| is(b, Part::SliderThumb(n), state))
+        })
     };
-    assert_eq!(joined(&b), [false, true, true]);
+    let (no, yes) = (false, true);
+    assert_eq!(joined(&b), [[no, no], [no, yes], [yes, no]]);
     value.set([30.0, 30.0, 60.0]);
     b.h.frame();
-    assert_eq!(joined(&b), [true, true, false]);
+    assert_eq!(joined(&b), [[no, yes], [yes, no], [no, no]]);
     // From beyond them, the one that can come does.
     value.set([60.0, 60.0, 60.0]);
     b.h.frame();

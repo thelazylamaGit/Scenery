@@ -329,6 +329,23 @@ fn points_are_in_the_nodes_own_space_at_any_scale() {
 }
 
 #[test]
+fn a_content_box_is_what_padding_leaves() {
+    let mut h = Harness::new();
+    let seen = Rc::new(RefCell::new(None));
+    let see = Rc::clone(&seen);
+    h.mount(
+        sized(50.0, 40.0).padding((px(5.0), px(10.0))).on_pointer(
+            move |cx, _| {
+                *see.borrow_mut() = cx.content_box_size(cx.node());
+            },
+        ),
+    );
+    h.frame();
+    h.move_to((25.0, 13.0));
+    assert_eq!(seen.take(), Some(Size::new(30.0, 30.0)));
+}
+
+#[test]
 fn deferred_changes_wait_until_the_event_has_passed() {
     let mut h = Harness::new();
     let log = Log::default();

@@ -221,13 +221,13 @@ fn three() -> Div {
     let shares = RwSignal::new([20.0, 45.0, 80.0]);
     case("Three, a colour for each segment").child(
         slider(bind(shares))
-            .class(css::shares)
+            .class([slider::side_by_side, css::thin, css::shares])
             .aria_label("Shares")
             .step(Step::Any),
     )
 }
 
-/// Two thumbs that can meet, and be moved as one by what is between them.
+/// Thumbs that can meet, and be moved as one by what is between them.
 fn beside() -> Div {
     let round = RwSignal::new([25.0, 60.0]);
     let thin = RwSignal::new([50.0, 50.0]);

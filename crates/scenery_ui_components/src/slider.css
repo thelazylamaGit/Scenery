@@ -27,7 +27,7 @@
     transition: box-shadow 120ms;
   }
 
-  .slider:hover:not(:disabled)::slider-track {
+  .slider::slider-track:state(target) {
     box-shadow: 0 0 0 1px var(--input);
   }
 
@@ -36,33 +36,46 @@
     height: 100%;
   }
 
-  .slider::slider-fill,
-  .slider::slider-segment:state(interval) {
+  .slider::slider-fill {
     border-radius: 999px;
     background: var(--primary);
+  }
+
+  /* Their colour is `color`, for what shows that they are used to follow. */
+  .slider::slider-segment {
+    border-radius: 999px;
+    color: var(--input);
     transition: box-shadow 120ms;
+  }
+
+  .slider::slider-segment:state(interval) {
+    background: currentcolor;
+    color: var(--primary);
   }
 
   .slider::slider-segment:state(target) {
-    box-shadow: 0 0 0 1px var(--primary);
+    box-shadow: 0 0 0 1px currentcolor;
   }
 
   .slider::slider-segment:state(dragging) {
-    box-shadow: 0 0 0 2px var(--primary);
+    box-shadow: 0 0 0 2px currentcolor;
   }
 
   .slider::slider-thumb {
-    width: var(--slider-thumb, 16px);
-    height: var(--slider-thumb, 16px);
+    width: var(--slider-thumb-width, 16px);
+    height: var(--slider-thumb-height, 16px);
     border: 2px solid var(--primary);
-    border-radius: 999px;
+    border-radius: var(--slider-thumb-radius, 999px);
     background: var(--background);
-    transition: box-shadow 120ms;
+    transition: background-color 120ms;
   }
 
-  .slider::slider-thumb:state(target),
-  .slider::slider-thumb:state(active) {
-    box-shadow: 0 0 0 4px var(--accent);
+  .slider::slider-thumb:state(target) {
+    background: var(--accent);
+  }
+
+  .slider::slider-thumb:state(dragging) {
+    background: var(--primary);
   }
 
   .slider:focus-visible::slider-thumb,
@@ -130,41 +143,32 @@
     left: calc(100% + 9px);
   }
 
-  /* Two thumbs that meet at a value rather than cover each other: the first
-     ends at its value, and the second starts there. */
-  .side_by_side:not(:state(vertical))::slider-thumb(1) {
-    translate: -100% -50%;
+  /* Thumbs that meet at a value rather than cover each other. */
+  .side_by_side {
+    --slider-thumb-room: var(--slider-thumb-width, 16px);
   }
 
-  .side_by_side:not(:state(vertical))::slider-thumb(2) {
-    translate: 0 -50%;
+  .side_by_side:state(vertical) {
+    --slider-thumb-room: var(--slider-thumb-height, 16px);
   }
 
-  .side_by_side:state(vertical)::slider-thumb(1) {
-    translate: -50% 100%;
-  }
-
-  .side_by_side:state(vertical)::slider-thumb(2) {
-    translate: -50% 0;
-  }
-
-  .side_by_side:not(:state(vertical))::slider-thumb(1):state(joined) {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-  }
-
-  .side_by_side:not(:state(vertical))::slider-thumb(2):state(joined) {
+  .side_by_side:not(:state(vertical))::slider-thumb:state(joined-start) {
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
   }
 
-  .side_by_side:state(vertical)::slider-thumb(1):state(joined) {
-    border-top-left-radius: 0;
+  .side_by_side:not(:state(vertical))::slider-thumb:state(joined-end) {
     border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
   }
 
-  .side_by_side:state(vertical)::slider-thumb(2):state(joined) {
+  .side_by_side:state(vertical)::slider-thumb:state(joined-start) {
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
+  }
+
+  .side_by_side:state(vertical)::slider-thumb:state(joined-end) {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
   }
 }

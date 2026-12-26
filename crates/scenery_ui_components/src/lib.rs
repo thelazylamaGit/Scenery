@@ -73,25 +73,25 @@ pub mod button {
 }
 
 /// The classes of a [`slider()`]: `slider`, which it has, and
-/// `side_by_side`, for one with two thumbs that can have the same value.
-/// They meet at it then, rather than cover each other: the first ends at its
-/// value, and the second starts there.
+/// `side_by_side`, for one whose thumbs can have the same value. They lie
+/// next to each other then, rather than cover each other, and stay within
+/// the track.
 ///
 /// Its colours are its parts', so another look is rules for those:
 ///
 /// ```css
 /// .loud::slider-fill { background: var(--destructive); }
 ///
-/// /* The pointer is over the slider. */
-/// .loud:hover::slider-track { background: var(--muted); }
-///
 /// /* What a press would move, and what is being moved. */
 /// .loud::slider-thumb:state(target) { background: white; }
 /// .loud::slider-segment:state(dragging) { background: white; }
 /// ```
 ///
-/// `--slider-thumb`, on the slider, is how large its thumbs are, and
-/// `--slider-track` how thick its track is. How far from the track it can be
+/// Segments are drawn in their `color`, and thicken in it when used.
+///
+/// `--slider-thumb-width`, `--slider-thumb-height` and
+/// `--slider-thumb-radius`, on the slider, are its thumbs' shape, and
+/// `--slider-track` is how thick its track is. How far from the track it can be
 /// pressed is its own `height`, or its `width` if it goes up.
 pub mod slider {
     scenery_ui::include_css!("slider.css");

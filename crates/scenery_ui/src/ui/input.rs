@@ -471,6 +471,7 @@ impl Ui {
             nodes: &self.nodes,
             places: &self.places,
             spaces: &self.spaces,
+            layout: &self.layout,
             partial: &mut self.partial,
             requests,
             node: id,

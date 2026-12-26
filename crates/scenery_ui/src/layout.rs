@@ -34,7 +34,7 @@ use cephal::{
     AvailableSpace, CacheAccess, Layout, LayoutTree, NodeCache,
     NodeId as EngineId, Point, Size as CSize, Style,
 };
-use kurbo::Size;
+use kurbo::{Rect, Size};
 use scenery_text::FontSystem;
 
 use crate::arena::Arena;
@@ -1059,4 +1059,17 @@ impl Incremental for Tree<'_> {
     fn set_flags(&mut self, node: EngineId, flags: u8) {
         self.entry_mut(node).flags = flags;
     }
+}
+
+/// Where the content of a box is in it.
+pub(crate) fn content_box(layout: &Layout) -> Rect {
+    let (border, padding) = (&layout.border, &layout.padding);
+    let left = f64::from(border.left + padding.left);
+    let top = f64::from(border.top + padding.top);
+    let right = f64::from(border.right + padding.right);
+    let bottom = f64::from(border.bottom + padding.bottom);
+    let width = f64::from(layout.size.width) - left - right;
+    let height = f64::from(layout.size.height) - top - bottom;
+    let size = Size::new(width.max(0.0), height.max(0.0));
+    Rect::from_origin_size((left, top), size)
 }

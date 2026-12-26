@@ -97,7 +97,7 @@ impl Ui {
             return true;
         };
         let content =
-            super::frame::content_box(self.layout.get(id.slot()));
+            crate::layout::content_box(self.layout.get(id.slot()));
         let origin = self.window_rect(id).origin().to_vec2();
         let point = self.pointer(key).map(|it| it.point - origin);
         let (Some(point), Some(text)) =
@@ -271,7 +271,7 @@ impl Ui {
                 Some((at, field.editor.around(at, unit)))
             }
             Kind::Text(text) => {
-                let content = super::frame::content_box(
+                let content = crate::layout::content_box(
                     self.layout.get(id.slot()),
                 );
                 let origin = self.window_rect(id).origin().to_vec2();
