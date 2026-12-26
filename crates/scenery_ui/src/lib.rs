@@ -176,6 +176,7 @@ pub use reactive::{
 /// The crate of the [`FontSystem`](scenery_text::FontSystem) text is set
 /// with.
 pub use scenery_text;
+pub use scenery_ui_style::AsNode;
 #[cfg(feature = "text-input")]
 pub use ui::ClipboardRequest;
 #[cfg(feature = "hot-reload")]

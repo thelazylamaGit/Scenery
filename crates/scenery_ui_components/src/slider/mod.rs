@@ -2,10 +2,9 @@
 
 use std::rc::Rc;
 
-use scenery_ui::style::Styled;
 use scenery_ui::{
-    Base, Binding, Div, Element, IntoNode, NodeBuilder, NodeRef,
-    ParentBuilder, Role, div, text,
+    AsNode, Base, Binding, Div, Element, IntoNode, NodeBuilder,
+    NodeRef, ParentBuilder, Role, div, text,
 };
 use scenery_ui_primitives::{
     self as primitives, IntoSliderValue, SliderBuilder,
@@ -129,11 +128,11 @@ impl<V: SliderValue> SliderBuilder for Slider<V> {
     }
 }
 
-impl<V: SliderValue> Styled for Slider<V> {
-    type Base = Base;
+impl<V: SliderValue> AsNode for Slider<V> {
+    type Node = Base;
 
-    fn base_mut(&mut self) -> &mut Base {
-        self.slider.base_mut()
+    fn node_mut(&mut self) -> &mut Base {
+        self.slider.node_mut()
     }
 }
 

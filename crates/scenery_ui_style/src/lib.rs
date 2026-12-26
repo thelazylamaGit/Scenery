@@ -79,9 +79,11 @@ pub use part::Part;
 #[doc(hidden)]
 pub use prop::{BackgroundParts, CustomProperty, One, Sides};
 pub use prop::{Fixed, Follows, IntoProp};
+pub use property::{
+    AsNode, Properties, Property, Style, StyleBase, Styled,
+};
 #[doc(hidden)]
 pub use property::{Declaration, Difference};
-pub use property::{Properties, Property, Style, StyleBase, Styled};
 #[doc(hidden)]
 pub use resolve::{Cascade, Inherited, Resolved};
 pub use shadow::{BoxShadow, Shadow, Shadows};

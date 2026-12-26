@@ -404,7 +404,9 @@ macro_rules! properties {
             unreachable!("`{name}` is checked before its value is read")
         }
 
-        /// Anything with a [`Style`]: the style itself, and the builders.
+        /// Anything with a [`Style`]: the style itself, and every node.
+        ///
+        /// A type of your own gets this from [`AsNode`].
         ///
         /// Each method sets the CSS property of the same name. Setting
         /// one again replaces it.
@@ -1171,6 +1173,29 @@ impl StyleBase for Style {
 
     fn declare(&mut self, declaration: Declaration) {
         self.insert(State::NONE, declaration);
+    }
+}
+
+/// Anything that is one node: each kind of builder, and a control made on
+/// one.
+///
+/// Saying which node a type is gives it every method of a node:
+/// [`Styled`]'s, for CSS's properties, [`Tailwind`](crate::Tailwind)'s,
+/// and `scenery_ui`'s `NodeBuilder`, for classes, handlers and what
+/// assistive technology is told.
+pub trait AsNode: Sized {
+    /// What those methods change.
+    type Node: StyleBase;
+
+    /// The node.
+    fn node_mut(&mut self) -> &mut Self::Node;
+}
+
+impl<T: AsNode> Styled for T {
+    type Base = T::Node;
+
+    fn base_mut(&mut self) -> &mut T::Node {
+        self.node_mut()
     }
 }
 

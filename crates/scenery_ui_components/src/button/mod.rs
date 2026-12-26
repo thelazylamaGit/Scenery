@@ -1,9 +1,9 @@
 //! A button with a look.
 
-use scenery_ui::style::{Class, Styled};
+use scenery_ui::style::Class;
 use scenery_ui::{
-    Base, Child, Div, Element, IntoChildren, IntoNode, NodeBuilder,
-    ParentBuilder, div,
+    AsNode, Base, Child, Div, Element, IntoChildren, IntoNode,
+    NodeBuilder, ParentBuilder, div,
 };
 use scenery_ui_primitives as primitives;
 
@@ -139,11 +139,11 @@ impl Button {
     }
 }
 
-impl Styled for Button {
-    type Base = Base;
+impl AsNode for Button {
+    type Node = Base;
 
-    fn base_mut(&mut self) -> &mut Base {
-        self.node.base_mut()
+    fn node_mut(&mut self) -> &mut Base {
+        self.node.node_mut()
     }
 }
 

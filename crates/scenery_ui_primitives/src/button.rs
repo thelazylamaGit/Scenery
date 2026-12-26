@@ -1,9 +1,8 @@
 //! What does something when it is clicked.
 
-use scenery_ui::style::Styled;
 use scenery_ui::{
-    Base, Child, Div, Element, IntoNode, NodeBuilder, ParentBuilder,
-    Role, div,
+    AsNode, Base, Child, Div, Element, IntoNode, NodeBuilder,
+    ParentBuilder, Role, div,
 };
 
 /// HTML's `button`, showing what is put in it: text, an icon, or both.
@@ -40,11 +39,11 @@ impl Default for Button {
     }
 }
 
-impl Styled for Button {
-    type Base = Base;
+impl AsNode for Button {
+    type Node = Base;
 
-    fn base_mut(&mut self) -> &mut Base {
-        self.0.base_mut()
+    fn node_mut(&mut self) -> &mut Base {
+        self.0.node_mut()
     }
 }
 

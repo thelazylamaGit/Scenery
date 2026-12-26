@@ -26,8 +26,9 @@ use std::sync::Arc;
 use scenery_ui::style::{Class, Part, Styled};
 use scenery_ui::ui_events::pointer::PointerId;
 use scenery_ui::{
-    Base, Child, Div, Element, FocusEvent, IntoNode, NodeBuilder,
-    NodeRef, Orientation, ParentBuilder, Role, RwSignal, div, text,
+    AsNode, Base, Child, Div, Element, FocusEvent, IntoNode,
+    NodeBuilder, NodeRef, Orientation, ParentBuilder, Role, RwSignal,
+    div, text,
 };
 
 use parts::{InSlider, Shared};
@@ -149,11 +150,11 @@ impl<V: SliderValue> SliderBuilder for Slider<V> {
     }
 }
 
-impl<V: SliderValue> Styled for Slider<V> {
-    type Base = Base;
+impl<V: SliderValue> AsNode for Slider<V> {
+    type Node = Base;
 
-    fn base_mut(&mut self) -> &mut Base {
-        self.node.base_mut()
+    fn node_mut(&mut self) -> &mut Base {
+        self.node.node_mut()
     }
 }
 

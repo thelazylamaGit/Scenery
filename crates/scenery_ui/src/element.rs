@@ -12,7 +12,7 @@ use accesskit::{Orientation, Role};
 use scenery_render::DisplayList;
 #[cfg(feature = "reactive")]
 use scenery_ui_style::Part;
-use scenery_ui_style::{Declaration, StyleBase};
+use scenery_ui_style::{AsNode, Declaration, StyleBase};
 #[cfg(feature = "reactive")]
 use scenery_ui_style::{Follow, Node};
 use ui_events::keyboard::KeyboardEvent;
@@ -704,19 +704,22 @@ impl IntoNode for Element {
 /// The style, handlers and state every node has, whatever kind it is.
 ///
 /// Every builder has these. A component made on a builder has them too,
-/// with [`Styled`]'s, once it says which builder:
+/// with [`Styled`]'s and [`Tailwind`](crate::style::Tailwind)'s, once
+/// [`AsNode`] says which node it is:
 ///
 /// ```
 /// use scenery_ui::style::{Styled, px};
-/// use scenery_ui::{Base, Div, Element, IntoNode, NodeBuilder, div};
+/// use scenery_ui::{
+///     AsNode, Base, Div, Element, IntoNode, NodeBuilder, div,
+/// };
 ///
 /// struct Badge(Div);
 ///
-/// impl Styled for Badge {
-///     type Base = Base;
+/// impl AsNode for Badge {
+///     type Node = Base;
 ///
-///     fn base_mut(&mut self) -> &mut Base {
-///         self.0.base_mut()
+///     fn node_mut(&mut self) -> &mut Base {
+///         self.0.node_mut()
 ///     }
 /// }
 ///
@@ -728,6 +731,25 @@ impl IntoNode for Element {
 ///
 /// let badge = Badge(div()).aria_label("3 new").border_radius(px(4.0));
 /// # let _ = badge;
+/// ```
+///
+/// Methods of your own can go on every node the same way:
+///
+/// ```
+/// use scenery_ui::style::{Styled, px};
+/// use scenery_ui::{NodeBuilder, div};
+///
+/// trait Card: NodeBuilder {
+///     /// Looks like a card.
+///     fn card(self) -> Self {
+///         self.padding(px(12.0)).border_radius(px(8.0))
+///     }
+/// }
+///
+/// impl<T: NodeBuilder> Card for T {}
+///
+/// let panel = div().card().aria_label("Export");
+/// # let _ = panel;
 /// ```
 pub trait NodeBuilder: Styled<Base = Base> {
     /// This node with all `style` sets, over what it had. For
@@ -1284,10 +1306,10 @@ pub trait ParentBuilder: Sized {
 macro_rules! made_on_base {
     ($($(#[$cfg:meta])? $builder:ty),+ $(,)?) => {$(
         $(#[$cfg])?
-        impl Styled for $builder {
-            type Base = Base;
+        impl AsNode for $builder {
+            type Node = Base;
 
-            fn base_mut(&mut self) -> &mut Base {
+            fn node_mut(&mut self) -> &mut Base {
                 &mut self.base
             }
         }

@@ -4,9 +4,8 @@
 use std::panic::Location;
 use std::rc::Rc;
 
-use scenery_ui::style::Styled;
 use scenery_ui::{
-    Base, Child, Div, Element, IntoNode, ParentBuilder, div,
+    AsNode, Base, Child, Div, Element, IntoNode, ParentBuilder, div,
 };
 
 /// What a slider does for its parts, whatever it sets.
@@ -89,11 +88,11 @@ impl SliderTrack {
     }
 }
 
-impl Styled for SliderTrack {
-    type Base = Base;
+impl AsNode for SliderTrack {
+    type Node = Base;
 
-    fn base_mut(&mut self) -> &mut Base {
-        self.0.node.base_mut()
+    fn node_mut(&mut self) -> &mut Base {
+        self.0.node.node_mut()
     }
 }
 
@@ -170,11 +169,11 @@ impl SliderThumb {
     }
 }
 
-impl Styled for SliderThumb {
-    type Base = Base;
+impl AsNode for SliderThumb {
+    type Node = Base;
 
-    fn base_mut(&mut self) -> &mut Base {
-        self.0.node.base_mut()
+    fn node_mut(&mut self) -> &mut Base {
+        self.0.node.node_mut()
     }
 }
 

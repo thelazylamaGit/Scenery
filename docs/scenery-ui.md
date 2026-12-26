@@ -2125,10 +2125,18 @@ Agreed 2026-12-26, before building step 10a.
   when something needs them.
 - **What every builder has is a trait,** `NodeBuilder` (classes, handlers,
   what is told to assistive technology), with `Styled` as before; holding
-  children is another, `ParentBuilder`. A control of another crate gets
-  them by saying which builder it is made on. A trait rather than a macro
+  children is another, `ParentBuilder`. A trait rather than a macro
   writing the methods on each type: it is defined once, and a function can
   take any control.
+- **A type says which node it is, once, with `AsNode`,** and has `Styled`,
+  `Tailwind` and `NodeBuilder` from it. A type that takes children writes
+  `ParentBuilder` too, as not all do. `AsNode` is in `scenery_ui_style`,
+  beside `Styled`: Rust lets only the crate of a trait implement it for
+  every type of a kind. `Style` is no node, so it has `Styled` alone. Most
+  components need none of this: a function that returns a `Div` will do. A
+  type is for what has settings of its own.
+- **Methods of an application's own** go on every node with a trait over
+  `NodeBuilder`, whose docs show one.
 - **What only assistive technology is told starts with `aria_`,** under
   ARIA's names: `aria_label`, `aria_checked`, `aria_value_text`. What
   doesn't is seen, or changes how something behaves. `role` keeps HTML's
