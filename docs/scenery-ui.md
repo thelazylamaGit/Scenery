@@ -695,8 +695,8 @@ goes back.
   zoomed it. The web has only `resize` for it. It is told once for each
   change, to every node that has it, so nothing keeps a list of them.
 - **`ZoomIndicator`**, of the styled components, shows it in the corner for
-  two seconds after each change, with a button that puts it back, as
-  browsers do. An application adds one itself, as it goes by the theme. It
+  two seconds after each change, and a click on it puts it back. It isn't
+  there at 100%. An application adds one itself, as it goes by the theme. It
   isn't zoomed: its letters are 13 px divided by the zoom, and the rest of
   it is in `em`.
 - **What goes over a box and must stay in its middle shares its edges.**

@@ -10,7 +10,7 @@ use scenery_ui::{
     ParentBuilder, Popover, Role, RwSignal, TimeoutId, Ui, div, text,
 };
 
-use crate::{Button, ButtonVariant};
+use scenery_ui_primitives::Button;
 
 mod css {
     scenery_ui::include_css!("zoom_indicator.css");
@@ -22,8 +22,8 @@ const SHOWN_FOR: Duration = Duration::from_secs(2);
 /// How large its letters are, however far the window is zoomed.
 const FONT_SIZE: f64 = 13.0;
 
-/// How far the window is zoomed, with a button that puts it back: as
-/// browsers have it, in the corner for a while each time the zoom changes.
+/// How far the window is zoomed, in the corner for a while each time that
+/// changes. A click on it puts the zoom back, so it isn't there at 100%.
 ///
 /// Put one anywhere in a window, and [`Ui::set_zoom`], by a person or the
 /// program, opens it. It goes after two seconds, or once the pointer has
@@ -49,14 +49,16 @@ impl ZoomIndicator {
     pub fn new() -> Self {
         let zoom = RwSignal::new(1.0);
         let closing = Rc::new(Cell::new(None));
-        let reset = Button::new("Reset")
-            .variant(ButtonVariant::Secondary)
+        let reset = Button::new()
             .class(css::reset)
+            .aria_label(move || {
+                format!("Zoomed to {}%, reset", percent(zoom.get()))
+            })
             .on_click(|cx| {
                 let window = cx.window();
                 cx.defer(move |ui| ui.set_zoom(window, 1.0));
-            });
-        let percent = move || format!("{:.0}%", zoom.get() * 100.0);
+            })
+            .child(text(move || format!("{}%", percent(zoom.get()))));
         Self(
             div()
                 .popover(Popover::Manual)
@@ -67,14 +69,21 @@ impl ZoomIndicator {
                     zoom.set(to);
                     let (id, closing) = (cx.node(), closing.clone());
                     cx.defer(move |ui| {
-                        ui.show_popover(id);
-                        close_later(ui, id, closing);
+                        if percent(to) == 100.0 {
+                            ui.hide_popover(id);
+                        } else {
+                            ui.show_popover(id);
+                            close_later(ui, id, closing);
+                        }
                     });
                 })
-                .child(text(percent).class(css::percent))
                 .child(reset),
         )
     }
+}
+
+fn percent(zoom: f64) -> f64 {
+    (zoom * 100.0).round()
 }
 
 impl Default for ZoomIndicator {

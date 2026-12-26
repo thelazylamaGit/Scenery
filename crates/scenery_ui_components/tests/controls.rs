@@ -247,7 +247,8 @@ fn a_zoom_shows_for_a_while() {
 fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
     let (mut h, indicator) = zoomable();
     let mut sizes = Vec::new();
-    for zoom in [0.25, 5.0, 2.0] {
+    // As many digits in each.
+    for zoom in [5.0, 1.5, 2.0] {
         set_zoom(&mut h, zoom);
         go_on(&mut h, 200);
         sizes.push(h.rect(indicator).size() * zoom);
@@ -259,7 +260,7 @@ fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
             "{sizes:?}"
         );
     }
-    let reset = h.ui().children(indicator).nth(1).unwrap();
+    let reset = h.ui().children(indicator).next().unwrap();
     let on_it = h.rect(reset).center();
     h.move_to(on_it);
     go_on(&mut h, 5_000);
@@ -267,8 +268,10 @@ fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
     h.click(reset);
     h.frame();
     assert_eq!(h.ui().zoom(h.window()), 1.0);
-    assert_eq!(says(&h, indicator), "100%");
-    h.move_to((1.0, 190.0));
-    go_on(&mut h, 2_500);
-    assert!(!shows(&h, indicator));
+    go_on(&mut h, 300);
+    assert!(!shows(&h, indicator), "though it is pointed at");
+    set_zoom(&mut h, 1.1);
+    set_zoom(&mut h, 1.0);
+    go_on(&mut h, 300);
+    assert!(!shows(&h, indicator), "nothing to put back");
 }

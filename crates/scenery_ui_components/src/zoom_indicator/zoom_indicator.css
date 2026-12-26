@@ -3,14 +3,8 @@
   .zoom_indicator {
     inset: 1em 1em auto auto;
     margin: 0;
-    align-items: center;
-    gap: 0.8em;
-    padding: 0.5em 0.5em 0.5em 1em;
-    border: 0.08em solid var(--border);
-    border-radius: 0.8em;
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: 0 0.6em 1.8em #00000040;
+    /* A popover scrolls, which would cut the shadow off. */
+    overflow: visible;
     opacity: 0;
     transition:
       opacity 160ms,
@@ -18,9 +12,7 @@
       overlay 160ms allow-discrete;
   }
 
-  /* Only here, or it would show while closed. */
   .zoom_indicator:popover-open {
-    display: flex;
     opacity: 1;
   }
 
@@ -30,17 +22,24 @@
     }
   }
 
-  /* As wide for each zoom, so the button stays where it is. */
-  .percent {
-    width: 3em;
+  .reset {
+    padding: 0.5em 0.8em;
+    border: 0.08em solid var(--border);
+    border-radius: 0.6em;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 0.3em 0.9em #00000040;
     font-variant-numeric: tabular-nums;
+    user-select: none;
+    transition: background-color 120ms;
   }
 
-  .zoom_indicator .reset {
-    height: 2em;
-    padding: 0 0.8em;
-    border-width: 0.08em;
-    border-radius: 0.5em;
-    font-size: 1em;
+  .reset:hover {
+    background: var(--accent);
+  }
+
+  .reset:focus-visible {
+    outline: 0.15em solid var(--ring);
+    outline-offset: 0.15em;
   }
 }
