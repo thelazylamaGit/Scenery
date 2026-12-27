@@ -83,12 +83,12 @@ impl Ui {
         parent: NodeId,
     ) -> Element {
         while let ElementKind::Div = element.kind
-            && let Some(extra) = &mut element.base.extra
+            && let Some(extra) = &mut element.props.extra
             && !extra.finishes.is_empty()
         {
             let finishes = std::mem::take(&mut extra.finishes);
             let div = Div {
-                base: element.base,
+                props: element.props,
                 children: element.children,
             };
             let finished =

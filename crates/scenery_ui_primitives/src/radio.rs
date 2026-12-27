@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use scenery_ui::style::Part;
 use scenery_ui::{
-    AsNode, Base, Binding, Child, Div, Element, EventCx, Focusgroup,
-    IntoNode, NodeBuilder, NodeRef, ParentBuilder, Role, RwSignal,
-    bind, bind_with, div,
+    AsNode, Binding, Child, Div, Element, EventCx, Focusgroup,
+    IntoNode, NodeBuilder, NodeProps, NodeRef, ParentBuilder, Role,
+    RwSignal, bind, bind_with, div,
 };
 
 use crate::on_off::without_enter;
@@ -173,10 +173,10 @@ impl<T> fmt::Debug for RadioGroup<T> {
 }
 
 impl<T> AsNode for RadioGroup<T> {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.node.props_mut()
     }
 }
 
@@ -227,10 +227,10 @@ impl<T: Clone + PartialEq + 'static> Radio<T> {
 }
 
 impl<T> AsNode for Radio<T> {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.node.props_mut()
     }
 }
 

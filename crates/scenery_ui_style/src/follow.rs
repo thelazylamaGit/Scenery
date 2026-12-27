@@ -6,7 +6,7 @@ use super::prop::{
     BackgroundParts, CustomProperty, Declares, Follows, IntoProp,
     One, Sides,
 };
-use super::property::{Declaration, Properties, StyleBase, Styled};
+use super::property::{Declaration, Properties, StyleTarget, Styled};
 use super::value::{Keyword, Value, Var, VarValue};
 
 /// Which properties a kind is of.
@@ -47,7 +47,7 @@ impl Kind for CustomProperty {
 
 impl<S, K, V, F> IntoProp<S, K, Follows> for F
 where
-    S: Styled<Base: Node>,
+    S: Styled<Target: FollowTarget>,
     K: Kind + 'static,
     V: Declares<K>,
     F: Fn() -> V + 'static,
@@ -55,7 +55,7 @@ where
     fn set(self, on: &mut S, kind: K) {
         let mut sets = SetBy::default();
         kind.each(|declaration| sets.add(declaration));
-        on.base_mut().follow(Follow {
+        on.target_mut().follow(Follow {
             sets,
             run: Box::new(move |set| self().declare(&kind, set)),
         });
@@ -65,7 +65,7 @@ where
 /// What can have properties that follow signals: what the builders of
 /// nodes are made on.
 #[doc(hidden)]
-pub trait Node: StyleBase {
+pub trait FollowTarget: StyleTarget {
     /// Has the node's properties follow `follow`, rather than anything
     /// that set them before.
     fn follow(&mut self, follow: Follow);

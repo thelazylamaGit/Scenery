@@ -65,7 +65,7 @@ pub use calc::{Calc, clamp, max, min};
 pub use calc::{CalcOp, CalcUnit};
 #[cfg(feature = "reactive")]
 #[doc(hidden)]
-pub use follow::{Follow, Node};
+pub use follow::{Follow, FollowTarget};
 pub use gradient::{
     BoxGradient, ColorStop, ColorStops, ConicGradient, Corner,
     Direction, Gradient, Gradients, IntoRadialSize, IntoStop,
@@ -81,7 +81,7 @@ pub use part::Part;
 pub use prop::{BackgroundParts, CustomProperty, One, Sides};
 pub use prop::{Fixed, Follows, IntoProp};
 pub use property::{
-    AsNode, Properties, Property, Style, StyleBase, Styled,
+    AsNode, Properties, Property, Style, StyleTarget, Styled,
 };
 #[doc(hidden)]
 pub use property::{Declaration, Difference};

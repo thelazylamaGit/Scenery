@@ -1,8 +1,8 @@
 //! A line between two things.
 
 use scenery_ui::{
-    AsNode, Base, Div, Element, IntoNode, NodeBuilder, Orientation,
-    ParentBuilder, div, hr,
+    AsNode, Div, Element, IntoNode, NodeBuilder, NodeProps,
+    Orientation, ParentBuilder, div, hr,
 };
 
 mod css {
@@ -52,10 +52,10 @@ impl Default for Separator {
 }
 
 impl AsNode for Separator {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.node.props_mut()
     }
 }
 

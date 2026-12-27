@@ -2225,7 +2225,9 @@ Agreed 2026-12-26, before building step 10a.
   beside `Styled`: Rust lets only the crate of a trait implement it for
   every type of a kind. `Style` is no node, so it has `Styled` alone. Most
   components need none of this: a function that returns a `Div` will do. A
-  type is for what has settings of its own.
+  type is for what has settings of its own. It keeps the node it is made on
+  in a named field (`node: Div`), and hands on that node's `NodeProps`: the
+  style, classes, handlers and accessibility every kind of node has.
 - **Methods of an application's own** go on every node with a trait over
   `NodeBuilder`, whose docs show one.
 - **What only assistive technology is told starts with `aria_`,** under

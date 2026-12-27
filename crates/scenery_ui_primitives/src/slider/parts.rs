@@ -5,7 +5,8 @@ use std::panic::Location;
 use std::rc::Rc;
 
 use scenery_ui::{
-    AsNode, Base, Child, Div, Element, IntoNode, ParentBuilder, div,
+    AsNode, Child, Div, Element, IntoNode, NodeProps, ParentBuilder,
+    div,
 };
 
 /// What a slider does for its parts, whatever it sets.
@@ -74,7 +75,9 @@ impl SliderPart {
 /// When put in a tree, if it isn't in a slider.
 #[derive(Debug)]
 #[must_use]
-pub struct SliderTrack(SliderPart);
+pub struct SliderTrack {
+    part: SliderPart,
+}
 
 impl SliderTrack {
     /// A track for the slider it is put in.
@@ -84,27 +87,29 @@ impl SliderTrack {
         reason = "a default would name no caller in its panic"
     )]
     pub fn new() -> Self {
-        Self(SliderPart::new())
+        Self {
+            part: SliderPart::new(),
+        }
     }
 }
 
 impl AsNode for SliderTrack {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.0.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.part.node.props_mut()
     }
 }
 
 impl ParentBuilder for SliderTrack {
     fn children_mut(&mut self) -> &mut Vec<Child> {
-        self.0.node.children_mut()
+        self.part.node.children_mut()
     }
 }
 
 impl IntoNode for SliderTrack {
     fn into_element(self) -> Element {
-        self.0
+        self.part
             .into_element("SliderTrack", |slider, _| slider.track())
     }
 }
@@ -155,7 +160,9 @@ impl IntoNode for SliderTrack {
 /// numbers has a thumb.
 #[derive(Debug)]
 #[must_use]
-pub struct SliderThumb(SliderPart);
+pub struct SliderThumb {
+    part: SliderPart,
+}
 
 impl SliderThumb {
     /// A thumb for the slider it is put in.
@@ -165,27 +172,29 @@ impl SliderThumb {
         reason = "a default would name no caller in its panic"
     )]
     pub fn new() -> Self {
-        Self(SliderPart::new())
+        Self {
+            part: SliderPart::new(),
+        }
     }
 }
 
 impl AsNode for SliderThumb {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.0.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.part.node.props_mut()
     }
 }
 
 impl ParentBuilder for SliderThumb {
     fn children_mut(&mut self) -> &mut Vec<Child> {
-        self.0.node.children_mut()
+        self.part.node.children_mut()
     }
 }
 
 impl IntoNode for SliderThumb {
     fn into_element(self) -> Element {
-        self.0.into_element("SliderThumb", |slider, made_at| {
+        self.part.into_element("SliderThumb", |slider, made_at| {
             slider.thumb(made_at)
         })
     }

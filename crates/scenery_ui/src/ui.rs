@@ -16,7 +16,7 @@ use scenery_ui_style::{Difference, Inherited, Tag, Uses};
 use crate::access::Access;
 use crate::arena::Arena;
 use crate::element::{
-    Base, Child, ChildKind, Element, ElementKind, IntoNode,
+    Child, ChildKind, Element, ElementKind, IntoNode, NodeProps,
 };
 use crate::event::Handlers;
 use crate::flags::Flags;
@@ -917,8 +917,8 @@ impl Ui {
         let element = self.finish(element, parent);
         let Element {
             kind,
-            base:
-                Base {
+            props:
+                NodeProps {
                     style,
                     classes,
                     handlers,

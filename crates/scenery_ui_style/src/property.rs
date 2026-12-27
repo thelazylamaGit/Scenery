@@ -416,12 +416,12 @@ macro_rules! properties {
         /// signal it read changes, and only that property is worked out
         /// again: see [`IntoProp`].
         pub trait Styled: Sized {
-            /// What the methods change: a [`Style`], or what every
-            /// builder of a node is made on.
-            type Base: StyleBase;
+            /// What the methods change: a [`Style`], or the properties
+            /// of a node.
+            type Target: StyleTarget;
 
             /// What the methods change.
-            fn base_mut(&mut self) -> &mut Self::Base;
+            fn target_mut(&mut self) -> &mut Self::Target;
 
             $(
                 $(#[$doc])*
@@ -492,7 +492,7 @@ macro_rules! properties {
             ) -> Self {
                 let all = Transition::declare(transitions.as_ref());
                 for declaration in all {
-                    self.base_mut().declare(declaration);
+                    self.target_mut().declare(declaration);
                 }
                 self
             }
@@ -720,7 +720,7 @@ macro_rules! properties {
                 change: impl FnOnce(Style) -> Style,
             ) -> Self {
                 let added = change(Style::new());
-                self.base_mut().style_mut().merge_when(state, added);
+                self.target_mut().style_mut().merge_when(state, added);
                 self
             }
         }
@@ -1177,7 +1177,7 @@ pub struct Style {
 
 /// What [`Styled`]'s methods change.
 #[doc(hidden)]
-pub trait StyleBase {
+pub trait StyleTarget {
     /// The style itself.
     fn style_mut(&mut self) -> &mut Style;
 
@@ -1185,7 +1185,7 @@ pub trait StyleBase {
     fn declare(&mut self, declaration: Declaration);
 }
 
-impl StyleBase for Style {
+impl StyleTarget for Style {
     fn style_mut(&mut self) -> &mut Style {
         self
     }
@@ -1203,25 +1203,25 @@ impl StyleBase for Style {
 /// and `scenery_ui`'s `NodeBuilder`, for classes, handlers and what
 /// assistive technology is told.
 pub trait AsNode: Sized {
-    /// What those methods change.
-    type Node: StyleBase;
+    /// What those methods change: `scenery_ui`'s `NodeProps`.
+    type Props: StyleTarget;
 
-    /// The node.
-    fn node_mut(&mut self) -> &mut Self::Node;
+    /// The properties of the node.
+    fn props_mut(&mut self) -> &mut Self::Props;
 }
 
 impl<T: AsNode> Styled for T {
-    type Base = T::Node;
+    type Target = T::Props;
 
-    fn base_mut(&mut self) -> &mut T::Node {
-        self.node_mut()
+    fn target_mut(&mut self) -> &mut T::Props {
+        self.props_mut()
     }
 }
 
 impl Styled for Style {
-    type Base = Self;
+    type Target = Self;
 
-    fn base_mut(&mut self) -> &mut Self {
+    fn target_mut(&mut self) -> &mut Self {
         self
     }
 }

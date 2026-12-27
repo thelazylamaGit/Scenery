@@ -100,17 +100,19 @@ impl Bound {
 }
 
 impl Bound {
-    /// Whether a node that says `access` and the flags `said`, and is in
+    /// Whether a node that says `access` and sets `explicit_flags`, and is in
     /// `states`, fixes what this sets.
     pub(crate) fn is_fixed_by(
         &self,
         access: &Access,
-        said: Flags,
+        explicit_flags: Flags,
         states: &[&'static str],
     ) -> bool {
         match self {
             Self::State(name, _) => states.contains(name),
-            Self::Disabled(_) => said.contains(Flags::DISABLED),
+            Self::Disabled(_) => {
+                explicit_flags.contains(Flags::DISABLED)
+            }
             Self::Label(_) => access.label.is_some(),
             Self::Toggled(_) => access.toggled.is_some(),
             Self::Selected(_) => access.selected.is_some(),

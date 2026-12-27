@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use scenery_ui_style::{IntoProp, Node, One, Styled};
+use scenery_ui_style::{FollowTarget, IntoProp, One, Styled};
 
 use super::RwSignal;
 use crate::node::NodeId;
@@ -117,7 +117,7 @@ pub struct Named(());
 
 impl<S> IntoProp<S, One<PositionAnchor>, Named> for NodeRef
 where
-    S: Styled<Base: Node>,
+    S: Styled<Target: FollowTarget>,
 {
     fn set(self, on: &mut S, kind: One<PositionAnchor>) {
         IntoProp::set(move || PositionAnchor::from(self), on, kind);

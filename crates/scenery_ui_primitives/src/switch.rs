@@ -2,8 +2,8 @@
 
 use scenery_ui::style::Part;
 use scenery_ui::{
-    AsNode, Base, Element, EventCx, IntoBindable, IntoNode,
-    NodeBuilder, NodeRef, ParentBuilder, Role, div,
+    AsNode, Element, EventCx, IntoBindable, IntoNode, NodeBuilder,
+    NodeProps, NodeRef, ParentBuilder, Role, div,
 };
 
 use crate::on_off::{OnOff, without_enter};
@@ -33,7 +33,9 @@ mod css {
 /// ```
 #[derive(Debug)]
 #[must_use]
-pub struct Switch(OnOff);
+pub struct Switch {
+    on_off: OnOff,
+}
 
 impl Switch {
     /// A switch that is `on` or not: a `bool` to start with, a closure that
@@ -43,30 +45,33 @@ impl Switch {
     /// With a closure it is only ever as that says, so a click shows once
     /// [`on_change`](Self::on_change) has made it so.
     pub fn new<M>(on: impl IntoBindable<bool, M>) -> Self {
-        Self(OnOff::new(on.into_bindable()))
+        Self {
+            on_off: OnOff::new(on.into_bindable()),
+        }
     }
 
     /// Calls `f` when a person turns it on or off, with which. What a
     /// program sets isn't told. A binding has been set by then.
     pub fn on_change(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
-        Self(self.0.on_change(f))
+        self.on_off = self.on_off.on_change(f);
+        self
     }
 }
 
 impl AsNode for Switch {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.0.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.on_off.node.props_mut()
     }
 }
 
 impl IntoNode for Switch {
     fn into_element(self) -> Element {
-        self.0.into_element(|on| {
+        self.on_off.into_element(|on| {
             let root = NodeRef::new();
             let part =
                 |class, part| div().class(class).part_of(root, part);

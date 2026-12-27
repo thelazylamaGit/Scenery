@@ -1,7 +1,7 @@
 //! What does something when it is clicked.
 
 use scenery_ui::{
-    AsNode, Base, Child, Div, Element, IntoNode, NodeBuilder,
+    AsNode, Child, Div, Element, IntoNode, NodeBuilder, NodeProps,
     ParentBuilder, Tag, div,
 };
 
@@ -24,12 +24,16 @@ use scenery_ui::{
 /// ```
 #[derive(Debug)]
 #[must_use]
-pub struct Button(Div);
+pub struct Button {
+    node: Div,
+}
 
 impl Button {
     /// A button with nothing in it yet.
     pub fn new() -> Self {
-        Self(div().tag(Tag::Button).focusable(true))
+        Self {
+            node: div().tag(Tag::Button).focusable(true),
+        }
     }
 }
 
@@ -40,21 +44,21 @@ impl Default for Button {
 }
 
 impl AsNode for Button {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.0.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.node.props_mut()
     }
 }
 
 impl ParentBuilder for Button {
     fn children_mut(&mut self) -> &mut Vec<Child> {
-        self.0.children_mut()
+        self.node.children_mut()
     }
 }
 
 impl IntoNode for Button {
     fn into_element(self) -> Element {
-        self.0.into_element()
+        self.node.into_element()
     }
 }

@@ -2,8 +2,8 @@
 
 use scenery_ui::style::Part;
 use scenery_ui::{
-    AsNode, Base, Binding, Child, Element, EventCx, IntoBindable,
-    IntoNode, NodeBuilder, NodeRef, ParentBuilder, Role, Toggled,
+    AsNode, Binding, Child, Element, EventCx, IntoBindable, IntoNode,
+    NodeBuilder, NodeProps, NodeRef, ParentBuilder, Role, Toggled,
     div,
 };
 
@@ -103,10 +103,10 @@ impl Checkbox {
 }
 
 impl AsNode for Checkbox {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.on_off.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.on_off.node.props_mut()
     }
 }
 

@@ -26,8 +26,8 @@ use std::sync::Arc;
 use scenery_ui::style::{Class, Part, Styled};
 use scenery_ui::ui_events::pointer::PointerId;
 use scenery_ui::{
-    AsNode, Base, Child, Div, Element, FocusEvent, IntoNode,
-    NodeBuilder, NodeRef, Orientation, ParentBuilder, Role, RwSignal,
+    AsNode, Child, Div, Element, FocusEvent, IntoNode, NodeBuilder,
+    NodeProps, NodeRef, Orientation, ParentBuilder, Role, RwSignal,
     div, text,
 };
 
@@ -151,10 +151,10 @@ impl<V: SliderValue> SliderBuilder for Slider<V> {
 }
 
 impl<V: SliderValue> AsNode for Slider<V> {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.node.props_mut()
     }
 }
 
@@ -283,25 +283,32 @@ impl<V: SliderValue> Model<V> {
     /// `node`, which sets number `at` by keys, and for assistive
     /// technology.
     fn control(self: &Rc<Self>, node: Div, at: usize) -> Div {
-        let says = || Rc::clone(self);
-        let (least, most, now) = (says(), says(), says());
-        let (keys, asks) = (says(), says());
+        let model = || Rc::clone(self);
+        let (min_model, max_model, now_model) =
+            (model(), model(), model());
+        let (key_model, access_model) = (model(), model());
         let active = self.active;
         let node = node
             .role(Role::Slider)
             .focusable(true)
             .aria_orientation(self.settings.orientation)
             .aria_value_min(move || {
-                least.reach(&least.settings.value.get(), at).min
+                min_model
+                    .reach(&min_model.settings.value.get(), at)
+                    .min
             })
             .aria_value_max(move || {
-                most.reach(&most.settings.value.get(), at).max
+                max_model
+                    .reach(&max_model.settings.value.get(), at)
+                    .max
             })
             .aria_value_now(move || {
-                now.settings.value.get().number(at)
+                now_model.settings.value.get().number(at)
             })
-            .on_key(move |cx, event| keys.key(cx, at, event))
-            .on_access(move |cx, asked| asks.asked(cx, at, asked))
+            .on_key(move |cx, event| key_model.key(cx, at, event))
+            .on_access(move |cx, asked| {
+                access_model.asked(cx, at, asked)
+            })
             .on_focus(move |_, event| {
                 let shown = matches!(
                     event,
@@ -312,11 +319,14 @@ impl<V: SliderValue> Model<V> {
         if self.settings.thumb_aria_value_text.is_none() {
             return node;
         }
-        let model = says();
+        let model = model();
         node.aria_value_text(move || {
             let value = model.settings.value.get().number(at);
-            let said = model.settings.thumb_aria_value_text.as_ref();
-            said.map_or_else(String::new, |said| said(value))
+            let value_text =
+                model.settings.thumb_aria_value_text.as_ref();
+            value_text.map_or_else(String::new, |value_text| {
+                value_text(value)
+            })
         })
     }
 }
@@ -375,14 +385,14 @@ impl<V: SliderValue> Model<V> {
 
     /// The slider itself, for the rest to go in.
     fn root(self: &Rc<Self>) -> Div {
-        let hears = Rc::clone(self);
+        let model = Rc::clone(self);
         let shared: Rc<dyn Shared> = Rc::<Self>::clone(self);
         let root = div()
             .class(css::root)
             .node_ref(self.root)
             .provide_context(InSlider(shared))
             .state("vertical", self.is_vertical())
-            .on_pointer(move |cx, event| hears.point(cx, event));
+            .on_pointer(move |cx, event| model.point(cx, event));
         if Self::SEVERAL {
             return root.role(Role::Group);
         }
@@ -456,7 +466,8 @@ impl<V: SliderValue> Shared for Model<V> {
                 V::COUNT
             );
         };
-        let (place, hears) = (Rc::clone(&self), Rc::clone(&self));
+        let (place_model, pointer_model) =
+            (Rc::clone(&self), Rc::clone(&self));
         let active = self.active;
         // The one before it may have gone while it was used.
         note(active, |a| {
@@ -466,7 +477,7 @@ impl<V: SliderValue> Shared for Model<V> {
         let part = Part::SliderThumb(numbered(at));
         let thumb = self
             .placed(self.part(part, css::thumb), move || {
-                place.place(at)
+                place_model.place(at)
             })
             .node_ref(self.thumbs[at])
             .state("active", move || active.get().holds(at))
@@ -476,7 +487,9 @@ impl<V: SliderValue> Shared for Model<V> {
             .state("dragging", move || {
                 active.get().dragged.is_some_and(|it| it.moves(at))
             })
-            .on_pointer(move |_, event| hears.point_at(at, event));
+            .on_pointer(move |_, event| {
+                pointer_model.point_at(at, event)
+            });
         if !Self::SEVERAL {
             return thumb;
         }

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use scenery_ui::{
-    AsNode, Base, Binding, Div, Element, IntoNode, NodeBuilder,
+    AsNode, Binding, Div, Element, IntoNode, NodeBuilder, NodeProps,
     NodeRef, ParentBuilder, Role, div, text,
 };
 use scenery_ui_primitives::{
@@ -114,9 +114,9 @@ impl<V: SliderValue> Slider<V> {
     ) -> Self {
         let label: Rc<dyn Fn(f64) -> String> =
             Rc::new(move |value| label(value).into());
-        let said = Rc::clone(&label);
+        let value_text = Rc::clone(&label);
         self.label = Some(Label(label));
-        self.thumb_aria_value_text(move |value| said(value))
+        self.thumb_aria_value_text(move |value| value_text(value))
     }
 }
 
@@ -129,10 +129,10 @@ impl<V: SliderValue> SliderBuilder for Slider<V> {
 }
 
 impl<V: SliderValue> AsNode for Slider<V> {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.slider.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.slider.props_mut()
     }
 }
 

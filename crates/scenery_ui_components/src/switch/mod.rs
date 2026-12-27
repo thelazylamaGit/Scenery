@@ -1,8 +1,8 @@
 //! A switch with a look.
 
 use scenery_ui::{
-    AsNode, Base, Element, EventCx, IntoBindable, IntoNode,
-    NodeBuilder,
+    AsNode, Element, EventCx, IntoBindable, IntoNode, NodeBuilder,
+    NodeProps,
 };
 use scenery_ui_primitives as primitives;
 
@@ -28,36 +28,41 @@ mod css {
 /// `::slider-thumb`.
 #[derive(Debug)]
 #[must_use]
-pub struct Switch(primitives::Switch);
+pub struct Switch {
+    switch: primitives::Switch,
+}
 
 impl Switch {
     /// A switch that is `on` or not: a `bool` to start with, a closure that
     /// returns one, or a binding: `Switch::new(bind(muted))`. See
     /// [the primitive's](primitives::Switch::new).
     pub fn new<M>(on: impl IntoBindable<bool, M>) -> Self {
-        Self(primitives::Switch::new(on).class(css::switch))
+        Self {
+            switch: primitives::Switch::new(on).class(css::switch),
+        }
     }
 
     /// Calls `f` when a person turns it on or off, with which. What a
     /// program sets isn't told. A binding has been set by then.
     pub fn on_change(
-        self,
+        mut self,
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
-        Self(self.0.on_change(f))
+        self.switch = self.switch.on_change(f);
+        self
     }
 }
 
 impl AsNode for Switch {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.0.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.switch.props_mut()
     }
 }
 
 impl IntoNode for Switch {
     fn into_element(self) -> Element {
-        self.0.into_element()
+        self.switch.into_element()
     }
 }

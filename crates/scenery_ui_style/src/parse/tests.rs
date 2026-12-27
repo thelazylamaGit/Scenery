@@ -15,7 +15,7 @@ use crate::{
     Gradients, InterestDelay, IntoValue, Jump, Keyword, Overflow,
     Position, PositionAnchor, PositionArea, PositionTries,
     PositionTryOrder, PositionVisibility, Properties, Property,
-    RadialExtent, ScrollbarWidth, Shadow, Style, StyleBase, Styled,
+    RadialExtent, ScrollbarWidth, Shadow, Style, StyleTarget, Styled,
     Tailwind, TextBoxEdge, TextBoxTrim, Time, Transition,
     TransitionBehavior, UserSelect, Value, Visibility, anchor,
     anchor_size, auto, clamp, conic_gradient, current_color, deg, em,

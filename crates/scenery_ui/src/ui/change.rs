@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::fmt;
 
-use scenery_ui_style::{ParsedSheet, StyleBase};
+use scenery_ui_style::{ParsedSheet, StyleTarget};
 
 use super::Ui;
 use super::inspect::Source;

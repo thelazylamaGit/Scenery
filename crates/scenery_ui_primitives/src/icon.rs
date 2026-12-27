@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use scenery_render::{DisplayList, Paint, Sink, StrokePaint};
 use scenery_ui::{
-    AsNode, Base, Element, IntoNode, NodeBuilder, PaintCx, Widget,
-    custom, div,
+    AsNode, Element, IntoNode, NodeBuilder, NodeProps, PaintCx,
+    Widget, custom, div,
 };
 
 mod css {
@@ -43,7 +43,7 @@ pub struct Icon {
     /// How thick its lines are, if it isn't filled.
     stroke: Option<f64>,
     /// Its node, once something of it is set: a constant can't have one.
-    base: Option<Base>,
+    props: Option<NodeProps>,
 }
 
 impl Icon {
@@ -54,7 +54,7 @@ impl Icon {
             path,
             view_box: [0.0, 0.0, 24.0, 24.0],
             stroke: None,
-            base: None,
+            props: None,
         }
     }
 
@@ -80,8 +80,8 @@ impl Icon {
 }
 
 /// What every icon's node has.
-fn base() -> Base {
-    std::mem::take(div().class(css::icon).node_mut())
+fn default_props() -> NodeProps {
+    std::mem::take(div().class(css::icon).props_mut())
 }
 
 impl fmt::Debug for Icon {
@@ -95,10 +95,10 @@ impl fmt::Debug for Icon {
 }
 
 impl AsNode for Icon {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.base.get_or_insert_with(base)
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.props.get_or_insert_with(default_props)
     }
 }
 
@@ -124,7 +124,7 @@ impl IntoNode for Icon {
                     .with_join(Join::Round)
             }),
         });
-        *node.node_mut() = self.base.unwrap_or_else(base);
+        *node.props_mut() = self.props.unwrap_or_else(default_props);
         node.into_element()
     }
 }

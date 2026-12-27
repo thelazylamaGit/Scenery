@@ -2,8 +2,8 @@
 
 use scenery_ui::style::Class;
 use scenery_ui::{
-    AsNode, Base, Child, Div, Element, IntoChildren, IntoNode,
-    NodeBuilder, ParentBuilder, div,
+    AsNode, Child, Div, Element, IntoChildren, IntoNode, NodeBuilder,
+    NodeProps, ParentBuilder, div,
 };
 use scenery_ui_primitives as primitives;
 
@@ -150,10 +150,10 @@ impl Button {
 }
 
 impl AsNode for Button {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.node.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.node.props_mut()
     }
 }
 

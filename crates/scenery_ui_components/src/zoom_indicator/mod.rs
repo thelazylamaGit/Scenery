@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use scenery_ui::style::{Styled, px};
 use scenery_ui::{
-    AsNode, Base, Div, Element, Flags, IntoNode, NodeBuilder, NodeId,
-    ParentBuilder, Popover, Role, RwSignal, TimeoutId, Ui, div, text,
+    AsNode, Div, Element, Flags, IntoNode, NodeBuilder, NodeId,
+    NodeProps, ParentBuilder, Popover, Role, RwSignal, TimeoutId, Ui,
+    div, text,
 };
 
 use scenery_ui_primitives::Button;
@@ -42,7 +43,9 @@ const FONT_SIZE: f64 = 13.0;
 /// another look in it too.
 #[derive(Debug)]
 #[must_use]
-pub struct ZoomIndicator(Div);
+pub struct ZoomIndicator {
+    node: Div,
+}
 
 impl ZoomIndicator {
     /// One that shows when the window it is in is next zoomed.
@@ -59,30 +62,29 @@ impl ZoomIndicator {
                 cx.defer(move |ui| ui.set_zoom(window, 1.0));
             })
             .child(text(move || format!("{}%", percent(zoom.get()))));
-        Self(
-            div()
-                .popover(Popover::Manual)
-                .role(Role::Status)
-                .class(css::zoom_indicator)
-                .class_if(
-                    move || percent(zoom.get()) == 100.0,
-                    css::unzoomed,
-                )
-                .font_size(move || px(FONT_SIZE / zoom.get()))
-                .on_zoom(move |cx, to| {
-                    zoom.set(to);
-                    let (id, closing) = (cx.node(), closing.clone());
-                    cx.defer(move |ui| {
-                        if percent(to) == 100.0 {
-                            ui.hide_popover(id);
-                        } else {
-                            ui.show_popover(id);
-                            close_later(ui, id, closing);
-                        }
-                    });
-                })
-                .child(reset),
-        )
+        let node = div()
+            .popover(Popover::Manual)
+            .role(Role::Status)
+            .class(css::zoom_indicator)
+            .class_if(
+                move || percent(zoom.get()) == 100.0,
+                css::unzoomed,
+            )
+            .font_size(move || px(FONT_SIZE / zoom.get()))
+            .on_zoom(move |cx, to| {
+                zoom.set(to);
+                let (id, closing) = (cx.node(), closing.clone());
+                cx.defer(move |ui| {
+                    if percent(to) == 100.0 {
+                        ui.hide_popover(id);
+                    } else {
+                        ui.show_popover(id);
+                        close_later(ui, id, closing);
+                    }
+                });
+            })
+            .child(reset);
+        Self { node }
     }
 }
 
@@ -119,15 +121,15 @@ fn close_later(
 }
 
 impl AsNode for ZoomIndicator {
-    type Node = Base;
+    type Props = NodeProps;
 
-    fn node_mut(&mut self) -> &mut Base {
-        self.0.node_mut()
+    fn props_mut(&mut self) -> &mut NodeProps {
+        self.node.props_mut()
     }
 }
 
 impl IntoNode for ZoomIndicator {
     fn into_element(self) -> Element {
-        self.0.into_element()
+        self.node.into_element()
     }
 }

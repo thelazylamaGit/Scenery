@@ -12,9 +12,9 @@ use accesskit::{Orientation, Role, Toggled};
 use scenery_render::DisplayList;
 #[cfg(feature = "reactive")]
 use scenery_ui_style::Part;
-use scenery_ui_style::{AsNode, Declaration, StyleBase, Tag};
+use scenery_ui_style::{AsNode, Declaration, StyleTarget, Tag};
 #[cfg(feature = "reactive")]
-use scenery_ui_style::{Follow, Node};
+use scenery_ui_style::{Follow, FollowTarget};
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
@@ -51,21 +51,24 @@ use crate::{bindable::Binding, reactive::untrack};
 /// builders make, and what [`Ui::mount`](crate::Ui::mount) puts in.
 pub struct Element {
     pub(crate) kind: ElementKind,
-    pub(crate) base: Base,
+    pub(crate) props: NodeProps,
     pub(crate) children: Vec<Child>,
 }
 
-/// What a description of any kind of node holds, which the methods of
-/// [`Styled`] and [`NodeBuilder`] change.
+/// The properties every kind of node has: its style, classes, handlers and
+/// what assistive technology is told.
+///
+/// The methods of [`Styled`] and [`NodeBuilder`] change these. A control
+/// made on a node gives them out with [`AsNode`].
 #[derive(Debug, Default)]
-pub struct Base {
+pub struct NodeProps {
     pub(crate) style: Style,
     pub(crate) classes: Vec<Class>,
     pub(crate) handlers: Handlers,
     /// State it starts with: focusable, a focus scope, disabled.
     pub(crate) flags: Flags,
-    /// Which of those were said, on or off, to go over another's.
-    pub(crate) said: Flags,
+    /// Which of those were set, on or off, to go over another's.
+    pub(crate) explicit_flags: Flags,
     pub(crate) access: Access,
     /// The element it is, if not what its kind is.
     pub(crate) tag: Option<Tag>,
@@ -123,7 +126,7 @@ impl Extra {
     }
 }
 
-impl StyleBase for Base {
+impl StyleTarget for NodeProps {
     fn style_mut(&mut self) -> &mut Style {
         &mut self.style
     }
@@ -136,20 +139,23 @@ impl StyleBase for Base {
 }
 
 #[cfg(feature = "reactive")]
-impl Node for Base {
+impl FollowTarget for NodeProps {
     fn follow(&mut self, follow: Follow) {
         self.bindings.retain_mut(|b| b.leave_to(&follow));
         self.bindings.push(Bound::Style(follow));
     }
 }
 
-impl Base {
+impl NodeProps {
     /// Has `add` add to its handlers.
-    fn hear(&mut self, add: impl FnOnce(Handlers) -> Handlers) {
+    fn add_handler(
+        &mut self,
+        add: impl FnOnce(Handlers) -> Handlers,
+    ) {
         self.handlers = add(std::mem::take(&mut self.handlers));
     }
 
-    fn merge(&mut self, style: Style) {
+    fn merge_style(&mut self, style: Style) {
         #[cfg(feature = "reactive")]
         for declaration in style.declarations() {
             self.bindings
@@ -159,18 +165,21 @@ impl Base {
     }
 
     /// Has all that `over` sets go over this.
-    fn merge_base(&mut self, over: Self) {
-        self.merge(over.style);
+    fn merge(&mut self, over: Self) {
+        self.merge_style(over.style);
         #[cfg(feature = "reactive")]
         {
             let states =
                 over.extra.as_ref().map_or(&[][..], |e| &e.states);
             self.bindings.retain_mut(|mine| {
-                !mine.is_fixed_by(&over.access, over.said, states)
-                    && over
-                        .bindings
-                        .iter()
-                        .all(|bound| mine.leave_to_bound(bound))
+                !mine.is_fixed_by(
+                    &over.access,
+                    over.explicit_flags,
+                    states,
+                ) && over
+                    .bindings
+                    .iter()
+                    .all(|bound| mine.leave_to_bound(bound))
             });
             if over.popup.is_some() {
                 self.bindings
@@ -182,8 +191,9 @@ impl Base {
             self.add_class(class);
         }
         self.handlers.append(over.handlers);
-        self.flags = self.flags.difference(over.said) | over.flags;
-        self.said |= over.said;
+        self.flags =
+            self.flags.difference(over.explicit_flags) | over.flags;
+        self.explicit_flags |= over.explicit_flags;
         self.access =
             std::mem::take(&mut self.access).merge(over.access);
         self.tag = over.tag.or(self.tag);
@@ -361,7 +371,7 @@ impl Base {
     fn bind_open(&mut self, binding: Binding<bool>) {
         let Binding { get, set } = binding;
         let kept = Rc::clone(&get);
-        let hears = Handlers::new().on_toggle(move |cx, open| {
+        let handlers = Handlers::new().on_toggle(move |cx, open| {
             if untrack(|| kept()) == open {
                 return;
             }
@@ -374,7 +384,7 @@ impl Base {
             }
         });
         // First, so that other handlers find it set.
-        let others = std::mem::replace(&mut self.handlers, hears);
+        let others = std::mem::replace(&mut self.handlers, handlers);
         self.handlers.append(others);
         self.bindings.push(Bound::Open(get));
     }
@@ -389,7 +399,7 @@ impl Base {
     }
 
     fn set_flag(&mut self, flag: Flags, on: bool) {
-        self.said |= flag;
+        self.explicit_flags |= flag;
         self.flags = if on {
             self.flags | flag
         } else {
@@ -822,26 +832,30 @@ impl IntoNode for Element {
 /// ```
 /// use scenery_ui::style::{Styled, px};
 /// use scenery_ui::{
-///     AsNode, Base, Div, Element, IntoNode, NodeBuilder, div,
+///     AsNode, Div, Element, IntoNode, NodeBuilder, NodeProps, div,
 /// };
 ///
-/// struct Badge(Div);
+/// struct Badge {
+///     node: Div,
+/// }
 ///
 /// impl AsNode for Badge {
-///     type Node = Base;
+///     type Props = NodeProps;
 ///
-///     fn node_mut(&mut self) -> &mut Base {
-///         self.0.node_mut()
+///     fn props_mut(&mut self) -> &mut NodeProps {
+///         self.node.props_mut()
 ///     }
 /// }
 ///
 /// impl IntoNode for Badge {
 ///     fn into_element(self) -> Element {
-///         self.0.into_element()
+///         self.node.into_element()
 ///     }
 /// }
 ///
-/// let badge = Badge(div()).aria_label("3 new").border_radius(px(4.0));
+/// let badge = Badge { node: div() }
+///     .aria_label("3 new")
+///     .border_radius(px(4.0));
 /// # let _ = badge;
 /// ```
 ///
@@ -863,12 +877,12 @@ impl IntoNode for Element {
 /// let panel = div().card().aria_label("Export");
 /// # let _ = panel;
 /// ```
-pub trait NodeBuilder: Styled<Base = Base> {
+pub trait NodeBuilder: Styled<Target = NodeProps> {
     /// This node with all `style` sets, over what it had. For
     /// single properties, use [`Styled`]'s methods on the
     /// builder itself.
     fn style(mut self, style: Style) -> Self {
-        self.base_mut().merge(style);
+        self.target_mut().merge_style(style);
         self
     }
 
@@ -898,7 +912,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         classes: impl IntoIterator<Item = Class>,
     ) -> Self {
         for class in classes {
-            self.base_mut().add_class(class);
+            self.target_mut().add_class(class);
         }
         self
     }
@@ -912,7 +926,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         condition: impl Into<Condition>,
         class: Class,
     ) -> Self {
-        self.base_mut().add_class_if(condition.into(), class);
+        self.target_mut().add_class_if(condition.into(), class);
         self
     }
 
@@ -939,7 +953,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         name: &'static str,
         on: impl Into<Condition>,
     ) -> Self {
-        self.base_mut().set_state(name, on.into());
+        self.target_mut().set_state(name, on.into());
         self
     }
 
@@ -977,7 +991,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         root: NodeRef,
         part: impl Into<Part>,
     ) -> Self {
-        let extra = self.base_mut().extra.get_or_insert_default();
+        let extra = self.target_mut().extra.get_or_insert_default();
         extra.part_of = Some((root, part.into()));
         self
     }
@@ -991,7 +1005,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// reported on standard error, as it is misspelt or on the wrong
     /// component.
     fn parts(mut self, names: &'static [&'static str]) -> Self {
-        let extra = self.base_mut().extra.get_or_insert_default();
+        let extra = self.target_mut().extra.get_or_insert_default();
         extra.part_names = names;
         self
     }
@@ -1000,7 +1014,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// default): reached with Tab, in the tree's order, and by
     /// pressing it.
     fn focusable(mut self, focusable: bool) -> Self {
-        self.base_mut().set_flag(Flags::FOCUSABLE, focusable);
+        self.target_mut().set_flag(Flags::FOCUSABLE, focusable);
         self
     }
 
@@ -1010,7 +1024,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// first node in it that can have it, and a popover leaves
     /// it where it is.
     fn autofocus(mut self, autofocus: bool) -> Self {
-        self.base_mut().set_flag(Flags::AUTOFOCUS, autofocus);
+        self.target_mut().set_flag(Flags::AUTOFOCUS, autofocus);
         self
     }
 
@@ -1032,9 +1046,9 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// # let _ = tools;
     /// ```
     fn focusgroup(mut self, kind: Focusgroup) -> Self {
-        let base = self.base_mut();
-        base.access.role.get_or_insert(kind.role());
-        base.extra.get_or_insert_default().focusgroup = Some(kind);
+        let props = self.target_mut();
+        props.access.role.get_or_insert(kind.role());
+        props.extra.get_or_insert_default().focusgroup = Some(kind);
         self
     }
 
@@ -1042,7 +1056,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// focus, or not (as by default). A [`dialog`] does without
     /// it.
     fn focus_scope(mut self, scope: bool) -> Self {
-        self.base_mut().set_flag(Flags::FOCUS_SCOPE, scope);
+        self.target_mut().set_flag(Flags::FOCUS_SCOPE, scope);
         self
     }
 
@@ -1055,7 +1069,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         disabled: impl Into<Condition>,
     ) -> Self {
-        self.base_mut().set_disabled(disabled.into());
+        self.target_mut().set_disabled(disabled.into());
         self
     }
 
@@ -1067,7 +1081,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// It gives the node nothing that the element does, so use what makes
     /// one if there is that, such as [`h1`](crate::h1).
     fn tag(mut self, tag: Tag) -> Self {
-        self.base_mut().tag = Some(tag);
+        self.target_mut().tag = Some(tag);
         self
     }
 
@@ -1075,7 +1089,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// a [`Role::CheckBox`], say. One that doesn't say has one
     /// by what it is: see [`Access`].
     fn role(mut self, role: Role) -> Self {
-        self.base_mut().access.role = Some(role);
+        self.target_mut().access.role = Some(role);
         self
     }
 
@@ -1084,7 +1098,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// icon, say. Takes a string, or a closure that returns
     /// one, called again when a signal it read changes.
     fn aria_label(mut self, label: impl Into<Content>) -> Self {
-        self.base_mut().set_label(label.into());
+        self.target_mut().set_label(label.into());
         self
     }
 
@@ -1100,7 +1114,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// on, and a mixed one as `:indeterminate`, as it is what those are
     /// here.
     fn aria_checked(mut self, checked: impl Into<Tristate>) -> Self {
-        self.base_mut().set_toggled(checked.into());
+        self.target_mut().set_toggled(checked.into());
         self
     }
 
@@ -1109,7 +1123,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// looks the same: give it a class or a [`state`](Self::state) for
     /// that. Takes what [`aria_checked`](Self::aria_checked) does.
     fn aria_pressed(mut self, pressed: impl Into<Tristate>) -> Self {
-        self.base_mut().set_toggled(pressed.into());
+        self.target_mut().set_toggled(pressed.into());
         self
     }
 
@@ -1121,7 +1135,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         selected: impl Into<Condition>,
     ) -> Self {
-        self.base_mut().set_selected(selected.into());
+        self.target_mut().set_selected(selected.into());
         self
     }
 
@@ -1133,21 +1147,21 @@ pub trait NodeBuilder: Styled<Base = Base> {
     ///
     /// With [`on_access`](Self::on_access) it can be changed too.
     fn aria_value_now(mut self, now: impl Into<Number>) -> Self {
-        self.base_mut().set_range(RangePart::Now, now.into());
+        self.target_mut().set_range(RangePart::Now, now.into());
         self
     }
 
     /// This node, whose [number](Self::aria_value_now) can't be less
     /// than `min`. Takes what that does.
     fn aria_value_min(mut self, min: impl Into<Number>) -> Self {
-        self.base_mut().set_range(RangePart::Min, min.into());
+        self.target_mut().set_range(RangePart::Min, min.into());
         self
     }
 
     /// This node, whose [number](Self::aria_value_now) can't be more
     /// than `max`. Takes what that does.
     fn aria_value_max(mut self, max: impl Into<Number>) -> Self {
-        self.base_mut().set_range(RangePart::Max, max.into());
+        self.target_mut().set_range(RangePart::Max, max.into());
         self
     }
 
@@ -1155,15 +1169,15 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// [number](Self::aria_value_now), such as "3 seconds". Takes what
     /// [`aria_label`](Self::aria_label) does.
     fn aria_value_text(mut self, text: impl Into<Content>) -> Self {
-        self.base_mut().set_value_text(text.into());
+        self.target_mut().set_value_text(text.into());
         self
     }
 
     /// This node, told to assistive technology to go across or up and
     /// down.
     fn aria_orientation(mut self, orientation: Orientation) -> Self {
-        let access = std::mem::take(&mut self.base_mut().access);
-        self.base_mut().access = access.orientation(orientation);
+        let access = std::mem::take(&mut self.target_mut().access);
+        self.target_mut().access = access.orientation(orientation);
         self
     }
 
@@ -1197,7 +1211,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// ```
     #[cfg(feature = "reactive")]
     fn popover_target(mut self, popover: NodeRef) -> Self {
-        self.base_mut().relate(Relation::Opens, popover);
+        self.target_mut().relate(Relation::Opens, popover);
         self
     }
 
@@ -1209,8 +1223,8 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         action: PopoverTargetAction,
     ) -> Self {
-        let base = self.base_mut();
-        base.access = std::mem::take(&mut base.access)
+        let props = self.target_mut();
+        props.access = std::mem::take(&mut props.access)
             .relate(|related| related.action = action);
         self
     }
@@ -1262,7 +1276,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// # let _ = tools;
     /// ```
     fn tooltip(mut self, tooltip: impl Into<Tooltip>) -> Self {
-        let extra = self.base_mut().extra.get_or_insert_default();
+        let extra = self.target_mut().extra.get_or_insert_default();
         extra.tooltip = Some(tooltip.into());
         self
     }
@@ -1314,7 +1328,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// ```
     #[cfg(feature = "reactive")]
     fn interest_for(mut self, target: NodeRef) -> Self {
-        self.base_mut().relate(Relation::Interest, target);
+        self.target_mut().relate(Relation::Interest, target);
         self
     }
 
@@ -1323,7 +1337,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// `aria-labelledby`.
     #[cfg(feature = "reactive")]
     fn aria_labelled_by(mut self, title: NodeRef) -> Self {
-        self.base_mut().relate(Relation::LabelledBy, title);
+        self.target_mut().relate(Relation::LabelledBy, title);
         self
     }
 
@@ -1332,7 +1346,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// `aria-controls`.
     #[cfg(feature = "reactive")]
     fn aria_controls(mut self, node: NodeRef) -> Self {
-        self.base_mut().relate(Relation::Controls, node);
+        self.target_mut().relate(Relation::Controls, node);
         self
     }
 
@@ -1340,7 +1354,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
     /// besides any others that name it.
     #[cfg(feature = "reactive")]
     fn node_ref(mut self, node_ref: NodeRef) -> Self {
-        let extra = self.base_mut().extra.get_or_insert_default();
+        let extra = self.target_mut().extra.get_or_insert_default();
         extra.refs.push(node_ref);
         self
     }
@@ -1351,7 +1365,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_click(f));
+        self.target_mut().add_handler(|h| h.on_click(f));
         self
     }
 
@@ -1362,7 +1376,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &PointerEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_pointer(f));
+        self.target_mut().add_handler(|h| h.on_pointer(f));
         self
     }
 
@@ -1373,7 +1387,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &PointerEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_pointer_capture(f));
+        self.target_mut().add_handler(|h| h.on_pointer_capture(f));
         self
     }
 
@@ -1384,7 +1398,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &KeyboardEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_key(f));
+        self.target_mut().add_handler(|h| h.on_key(f));
         self
     }
 
@@ -1394,7 +1408,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &KeyboardEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_key_capture(f));
+        self.target_mut().add_handler(|h| h.on_key_capture(f));
         self
     }
 
@@ -1404,7 +1418,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &TextEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_text(f));
+        self.target_mut().add_handler(|h| h.on_text(f));
         self
     }
 
@@ -1415,7 +1429,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &DragEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_drag(f));
+        self.target_mut().add_handler(|h| h.on_drag(f));
         self
     }
 
@@ -1425,7 +1439,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &FocusEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_focus(f));
+        self.target_mut().add_handler(|h| h.on_focus(f));
         self
     }
 
@@ -1435,7 +1449,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &InterestEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_interest(f));
+        self.target_mut().add_handler(|h| h.on_interest(f));
         self
     }
 
@@ -1445,7 +1459,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, f64) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_zoom(f));
+        self.target_mut().add_handler(|h| h.on_zoom(f));
         self
     }
 
@@ -1456,7 +1470,7 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &AccessEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_access(f));
+        self.target_mut().add_handler(|h| h.on_access(f));
         self
     }
 
@@ -1466,12 +1480,12 @@ pub trait NodeBuilder: Styled<Base = Base> {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &ScrollEvent) + 'static,
     ) -> Self {
-        self.base_mut().hear(|h| h.on_scroll(f));
+        self.target_mut().add_handler(|h| h.on_scroll(f));
         self
     }
 }
 
-impl<T: Styled<Base = Base>> NodeBuilder for T {}
+impl<T: Styled<Target = NodeProps>> NodeBuilder for T {}
 
 /// A builder of a node that others go in.
 pub trait ParentBuilder: Sized {
@@ -1523,27 +1537,27 @@ pub trait ParentBuilder: Sized {
     where
         Self: NodeBuilder,
     {
-        self.base_mut().merge_base(over.base);
+        self.target_mut().merge(over.props);
         self.children_mut().extend(over.children);
         self
     }
 }
 
-/// Has builders be made on their `base`.
-macro_rules! made_on_base {
+/// Has builders say that their node is their `props`.
+macro_rules! holds_props {
     ($($(#[$cfg:meta])? $builder:ty),+ $(,)?) => {$(
         $(#[$cfg])?
         impl AsNode for $builder {
-            type Node = Base;
+            type Props = NodeProps;
 
-            fn node_mut(&mut self) -> &mut Base {
-                &mut self.base
+            fn props_mut(&mut self) -> &mut NodeProps {
+                &mut self.props
             }
         }
     )+};
 }
 
-made_on_base!(
+holds_props!(
     Div,
     Dialog,
     Label,
@@ -1558,7 +1572,7 @@ made_on_base!(
 #[derive(Debug, Default)]
 #[must_use]
 pub struct Div {
-    pub(crate) base: Base,
+    pub(crate) props: NodeProps,
     pub(crate) children: Vec<Child>,
 }
 
@@ -1576,7 +1590,7 @@ impl Div {
     /// [`open`](Self::open) a signal, or
     /// [`Ui::show_popover`](crate::Ui::show_popover) anything.
     pub fn popover(mut self, popover: Popover) -> Self {
-        self.base.set_popup(Kind::Popover(popover));
+        self.props.set_popup(Kind::Popover(popover));
         self
     }
 
@@ -1591,7 +1605,7 @@ impl Div {
         mut self,
         open: impl IntoBindable<bool, M>,
     ) -> Self {
-        self.base.set_open(open.into_bindable().0);
+        self.props.set_open(open.into_bindable().0);
         self
     }
 
@@ -1601,7 +1615,7 @@ impl Div {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
-        self.base.hear(|h| h.on_toggle(f));
+        self.props.add_handler(|h| h.on_toggle(f));
         self
     }
 
@@ -1613,7 +1627,7 @@ impl Div {
     /// puts them together needn't pass anything from one to the other.
     #[cfg(feature = "reactive")]
     pub fn provide_context<T: 'static>(mut self, context: T) -> Self {
-        let extra = self.base.extra.get_or_insert_default();
+        let extra = self.props.extra.get_or_insert_default();
         extra.contexts.push(Box::new(context));
         self
     }
@@ -1668,7 +1682,7 @@ impl Div {
         mut self,
         finish: impl FnOnce(Option<T>, Self) -> Self + 'static,
     ) -> Self {
-        let extra = self.base.extra.get_or_insert_default();
+        let extra = self.props.extra.get_or_insert_default();
         extra.finishes.push(Finish::new(finish));
         self
     }
@@ -1684,7 +1698,7 @@ impl IntoNode for Div {
     fn into_element(self) -> Element {
         Element {
             kind: ElementKind::Div,
-            base: self.base,
+            props: self.props,
             children: self.children,
         }
     }
@@ -1695,7 +1709,7 @@ impl IntoNode for Div {
 #[derive(Debug)]
 #[must_use]
 pub struct Dialog {
-    base: Base,
+    props: NodeProps,
     children: Vec<Child>,
 }
 
@@ -1708,7 +1722,7 @@ impl Dialog {
         mut self,
         open: impl IntoBindable<bool, M>,
     ) -> Self {
-        self.base.set_open(open.into_bindable().0);
+        self.props.set_open(open.into_bindable().0);
         self
     }
 
@@ -1718,7 +1732,7 @@ impl Dialog {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, bool) + 'static,
     ) -> Self {
-        self.base.hear(|h| h.on_toggle(f));
+        self.props.add_handler(|h| h.on_toggle(f));
         self
     }
 
@@ -1729,14 +1743,14 @@ impl Dialog {
         mut self,
         f: impl FnMut(&mut EventCx<'_>) + 'static,
     ) -> Self {
-        self.base.hear(|h| h.on_cancel(f));
+        self.props.add_handler(|h| h.on_cancel(f));
         self
     }
 
     /// This dialog, closed by a person with `closed_by`:
     /// [`ClosedBy::CloseRequest`] if it doesn't say.
     pub fn closed_by(mut self, closed_by: ClosedBy) -> Self {
-        self.base.set_popup(Kind::Dialog(closed_by));
+        self.props.set_popup(Kind::Dialog(closed_by));
         self
     }
 }
@@ -1751,7 +1765,7 @@ impl IntoNode for Dialog {
     fn into_element(self) -> Element {
         Element {
             kind: ElementKind::Div,
-            base: self.base,
+            props: self.props,
             children: self.children,
         }
     }
@@ -1762,20 +1776,20 @@ impl IntoNode for Dialog {
 #[must_use]
 pub struct Text {
     content: Content,
-    base: Base,
+    props: NodeProps,
 }
 
 impl IntoNode for Text {
     fn into_element(self) -> Element {
-        let Self { content, base } = self;
+        let Self { content, props } = self;
         #[cfg(feature = "reactive")]
-        let base = match content.follows {
-            Some(follows) => base.bound(Bound::Text(follows)),
-            None => base,
+        let props = match content.follows {
+            Some(follows) => props.bound(Bound::Text(follows)),
+            None => props,
         };
         Element {
             kind: ElementKind::Text(content.fixed),
-            base,
+            props,
             children: Vec::new(),
         }
     }
@@ -1785,7 +1799,7 @@ impl IntoNode for Text {
 #[must_use]
 pub struct Custom {
     widget: Box<dyn Widget>,
-    base: Base,
+    props: NodeProps,
 }
 
 impl fmt::Debug for Custom {
@@ -1800,7 +1814,7 @@ impl IntoNode for Custom {
     fn into_element(self) -> Element {
         Element {
             kind: ElementKind::Custom(self.widget),
-            base: self.base,
+            props: self.props,
             children: Vec::new(),
         }
     }
@@ -1810,14 +1824,14 @@ impl IntoNode for Custom {
 #[derive(Debug, Default)]
 #[must_use]
 pub struct Surface {
-    base: Base,
+    props: NodeProps,
 }
 
 impl IntoNode for Surface {
     fn into_element(self) -> Element {
         Element {
             kind: ElementKind::Surface,
-            base: self.base,
+            props: self.props,
             children: Vec::new(),
         }
     }
@@ -1827,7 +1841,7 @@ impl IntoNode for Surface {
 #[derive(Debug)]
 #[must_use]
 pub struct Label {
-    base: Base,
+    props: NodeProps,
     children: Vec<Child>,
 }
 
@@ -1849,7 +1863,7 @@ impl Label {
     /// ```
     #[cfg(feature = "reactive")]
     pub fn label_for(mut self, control: NodeRef) -> Self {
-        self.base.relate(Relation::Labels, control);
+        self.props.relate(Relation::Labels, control);
         self
     }
 }
@@ -1864,7 +1878,7 @@ impl IntoNode for Label {
     fn into_element(self) -> Element {
         Element {
             kind: ElementKind::Div,
-            base: self.base,
+            props: self.props,
             children: self.children,
         }
     }
@@ -1878,7 +1892,7 @@ pub struct TextInput {
     value: Bindable<String>,
     placeholder: Arc<str>,
     lines: Lines,
-    base: Base,
+    props: NodeProps,
 }
 
 #[cfg(feature = "text-input")]
@@ -1911,7 +1925,7 @@ impl TextInput {
     /// otherwise, and scrolls if that is less.
     pub fn multiline(mut self) -> Self {
         self.lines = Lines::Many;
-        self.base.tag = Some(Tag::Textarea);
+        self.props.tag = Some(Tag::Textarea);
         self
     }
 
@@ -1922,7 +1936,7 @@ impl TextInput {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &str) + 'static,
     ) -> Self {
-        self.base.hear(|h| h.on_change(f));
+        self.props.add_handler(|h| h.on_change(f));
         self
     }
 
@@ -1933,7 +1947,7 @@ impl TextInput {
         mut self,
         f: impl FnMut(&mut EventCx<'_>, &str) + 'static,
     ) -> Self {
-        self.base.hear(|h| h.on_submit(f));
+        self.props.add_handler(|h| h.on_submit(f));
         self
     }
 }
@@ -1945,33 +1959,38 @@ impl IntoNode for TextInput {
             value: Bindable(value),
             placeholder,
             lines,
-            base,
+            props,
         } = self;
         let mut field = Box::new(Field::new(lines, &placeholder));
-        let base = match value {
+        let props = match value {
             Source::Fixed(value) => {
                 field.editor.set_text(&value);
-                base
+                props
             }
             #[cfg(feature = "reactive")]
-            Source::Follows(value) => base.bound(Bound::Value(value)),
+            Source::Follows(value) => {
+                props.bound(Bound::Value(value))
+            }
             #[cfg(feature = "reactive")]
-            Source::Bound(binding) => bind_value(base, binding),
+            Source::Bound(binding) => bind_value(props, binding),
         };
         Element {
             kind: ElementKind::Field(field),
-            base,
+            props,
             children: Vec::new(),
         }
     }
 }
 
-/// `base`, of a field whose text and `binding` stay the same.
+/// `props`, of a field whose text and `binding` stay the same.
 #[cfg(all(feature = "text-input", feature = "reactive"))]
-fn bind_value(mut base: Base, binding: Binding<String>) -> Base {
+fn bind_value(
+    mut props: NodeProps,
+    binding: Binding<String>,
+) -> NodeProps {
     let Binding { get, set } = binding;
     let (kept, left) = (Rc::clone(&get), Rc::clone(&get));
-    let hears = Handlers::new()
+    let handlers = Handlers::new()
         .on_change(move |cx, typed| {
             set(typed.to_owned());
             let kept = untrack(|| kept());
@@ -1988,9 +2007,9 @@ fn bind_value(mut base: Base, binding: Binding<String>) -> Base {
             }
         });
     // First, so that other handlers find it set.
-    let others = std::mem::replace(&mut base.handlers, hears);
-    base.handlers.append(others);
-    base.bound(Bound::Typed(get))
+    let others = std::mem::replace(&mut props.handlers, handlers);
+    props.handlers.append(others);
+    props.bound(Bound::Typed(get))
 }
 
 /// An empty box to put other nodes in.
@@ -2030,13 +2049,13 @@ pub fn div() -> Div {
 /// }
 /// ```
 pub fn dialog() -> Dialog {
-    let mut base = Base {
+    let mut props = NodeProps {
         tag: Some(Tag::Dialog),
-        ..Base::default()
+        ..NodeProps::default()
     };
-    base.set_popup(Kind::Dialog(ClosedBy::default()));
+    props.set_popup(Kind::Dialog(ClosedBy::default()));
     Dialog {
-        base,
+        props,
         children: Vec::new(),
     }
 }
@@ -2115,13 +2134,13 @@ pub fn hr() -> Div {
 /// anything else in it that can is for that alone. Put a control of
 /// several parts, such as a slider with two thumbs, beside it instead.
 pub fn label() -> Label {
-    let mut base = Base {
+    let mut props = NodeProps {
         tag: Some(Tag::Label),
-        ..Base::default()
+        ..NodeProps::default()
     };
-    base.set_flag(Flags::LABEL, true);
+    props.set_flag(Flags::LABEL, true);
     Label {
-        base,
+        props,
         children: Vec::new(),
     }
 }
@@ -2155,7 +2174,7 @@ pub fn ul() -> Div {
 pub fn text(content: impl Into<Content>) -> Text {
     Text {
         content: content.into(),
-        base: Base::default(),
+        props: NodeProps::default(),
     }
 }
 
@@ -2191,16 +2210,16 @@ pub fn text(content: impl Into<Content>) -> Text {
 /// Or keep it in a signal with `value(bind(signal))`.
 #[cfg(feature = "text-input")]
 pub fn text_input() -> TextInput {
-    let base = Base {
+    let props = NodeProps {
         flags: Flags::FOCUSABLE,
         tag: Some(Tag::Input),
-        ..Base::default()
+        ..NodeProps::default()
     };
     TextInput {
         value: Bindable(Source::Fixed(String::new())),
         placeholder: Arc::default(),
         lines: Lines::One,
-        base,
+        props,
     }
 }
 
@@ -2208,7 +2227,7 @@ pub fn text_input() -> TextInput {
 pub fn custom(widget: impl Widget) -> Custom {
     Custom {
         widget: Box::new(widget),
-        base: Base::default(),
+        props: NodeProps::default(),
     }
 }
 
