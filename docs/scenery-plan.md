@@ -48,7 +48,7 @@ instructions to build them.
 | Macros | None that hide design. Kinds, fields and capabilities are ordinary traits and types. A `macro_rules!` may later remove purely mechanical repetition, written after the hand-written version exists. |
 | Canvas and UI | Separate worlds, pipelines and reactivity, each optimised for its workload. They share only policy-free libraries (text, rendering, windowing and input, audio, easing and springs). See "Canvas and UI". |
 | UI authoring | A builder API first. Later a Svelte-like component DSL (markup, Rust in place of `<script>`, scoped styles) that compiles to the builder API. |
-| GUI, now and later | Now: zgui for GUI (the editor), showing the canvas through `zgui-wgpu`'s surface element. Later: our own `scenery_ui`, Stylo-free, taking much from zgui's design, reusing Scenery's shared crates and driven by the custom DSL. See "Relation to zgui". |
+| GUI, now and later | Now: our own `scenery_ui`, Stylo-free, taking much from zgui's design and reusing Scenery's shared crates. It replaced zgui, which the editor used until 2026-12-28. Later: the custom DSL drives it. See "Relation to zgui". |
 | Rendering | `scenery_render`: our own wgpu renderer with instanced pipelines for simple shapes (rects, rounded rects, circles, rings, borders, capped lines, box shadows, atlas glyphs) and Vello as one pipeline for general paths, dashed and joined strokes, and SVGs. Static vector content is rasterised once into an atlas. A display-list interface, as `zgui-render` has. It replaces `vello_motiongfx`. Instanced becomes the default once measurement and image comparison confirm it; a Vello-only mode stays as the reference, fallback and benchmark baseline. |
 | `scene.add` | Kept: immediate and typed (unlike Bevy's deferred, untyped `spawn`). |
 | Layout | Optional, per subtree, using [cephal](https://crates.io/crates/cephal) (zgui's engine) directly over the node table, through its `LayoutTree`/`CacheAccess`/`Incremental` traits. No abstraction over several engines: users write a small layout vocabulary of ours (`row`, `gap`, `align`, …) that one module converts to cephal styles. Layout and animation compose through separate transform layers. |
@@ -100,8 +100,6 @@ Integration
                        Interpolation markers (absorbs peniko_motiongfx),
                        timeline sound events, playback module,
                        features: text, audio, layout, player (window)
-  zgui_editor          zgui UI on scenery_motiongfx; shows the canvas
-                       through zgui-wgpu's surface element
 
 Unchanged and outside this work: bevy_motiongfx (in the fork)
 ```
@@ -590,8 +588,8 @@ side anything:
 - `motiongfx_interp`'s easing and springs (`no_std`, no timeline) for UI
   transitions.
 - cephal, run by each world over its own tree through cephal's tree
-  traits. zgui uses it too, so the editor and the canvas share one layout
-  behaviour.
+  traits. `scenery_ui` uses it too, so the UI and the canvas share one
+  layout behaviour.
 
 Both worlds have hierarchies; they differ in how the tree is stored and
 updated, not in whether it exists.
@@ -687,9 +685,9 @@ time, not a starting point.
 
 Decided order:
 
-1. **Until now:** the canvas side (`scenery_2d`, `scenery_render`,
+1. **First:** the canvas side (`scenery_2d`, `scenery_render`,
    `scenery_motiongfx`) was built first, with zgui for the GUI:
-   `zgui_editor` shows the canvas in a zgui window.
+   `zgui_editor` showed the canvas in a zgui window.
 2. **Now (revised 2026-12-18):** our own `scenery_ui`, built with the
    player as its first user, designed in [scenery-ui.md](scenery-ui.md).
    It takes zgui's runtime discipline (frame requests, animation tiers,
@@ -697,8 +695,8 @@ Decided order:
    widget tree and passes, GPUI's Tailwind-style API and Floem's
    fine-grained signals; it has no DOM and no cascade, and paints through
    `scenery_render`, so every backend, the CPU included, draws it. The
-   player reaches the editor's features on it, and `zgui_editor` and the
-   zgui fork are then removed. The builder API comes first, the DSL after.
+   player has had the editor's features on it since 2026-12-28, when
+   `zgui_editor` was removed and with it all use of the zgui fork. The builder API comes first, the DSL after.
 
 Why not zgui for motion graphics as well: every animated object would be a
 document element carrying records built for parallel selector matching and
@@ -783,8 +781,8 @@ the work twice.
 Status, checked against each phase's exit criteria on 2026-12-05, is in
 the tables. Phases 1–7 and 5b are done; 6 was completed by the
 repository split rather than as its own step: `scenery_text`,
-`scenery_audio`, `scenery_player`, `scenery_2d`, `scenery_render` and
-`zgui_editor` depend on no MotionGfx crate (`scenery_render`'s
+`scenery_audio`, `scenery_player`, `scenery_2d` and `scenery_render`
+depend on no MotionGfx crate (`scenery_render`'s
 `independence` test checks the manifests), `FontWeight`'s interpolation
 lives in `scenery_motiongfx`, and `scenery_player` keeps playback in its
 own module. Phase 8's storage and Text are built; its remaining exit
@@ -818,14 +816,13 @@ evaluates.
 | 15 | Not started | Cameras on the timeline: switch the active camera at a point in time, and animate the view from one camera to another | `scenery_2d`, integration | A switch lands exactly on its time when seeking either way; a transition blends position, rotation and zoom; `camera_zoom` uses both |
 | 16 | Not started | A world-position source: read an object's position in world space, through its parents, as a binding or animation input | `scenery_2d`, integration | Follows parents' transforms; matches `update`'s world transforms; bindings that read it rerun when an ancestor moves |
 | later | Not started | World serialisation and `motiongfx_scene` rework | | Separate plans |
-| UI | Designed in [scenery-ui.md](scenery-ui.md) | `scenery_ui`, with the player at the editor's features on it; the DSL after | `scenery_ui`, player | Editor parity on every backend; `zgui_editor` and the zgui fork removed |
+| UI | Editor parity done, 2026-12-28; the DSL not started ([scenery-ui.md](scenery-ui.md)) | `scenery_ui`, with the player at the editor's features on it; the DSL after | `scenery_ui`, player | Editor parity on every backend; `zgui_editor` removed |
 
 Phases 9–11 are done: the examples author with `scenery_motiongfx::canvas`
 on `scenery_2d` and `motiongfx_2d` is removed (measurements in
 [scenery-integration.md](scenery-integration.md)); `scenery_text` has no
 MotionGfx dependency; `scenery_player` is the winit host, with playback
-apart from the window, and `zgui_editor` draws through
-`scenery_render_wgpu`. Phase 12 is partial: the dependency guard holds and
+apart from the window. Phase 12 is partial: the dependency guard holds and
 the top-level docs no longer name removed crates, but every example still
 lives in `scenery_examples`, which depends on MotionGfx, so there is no
 Scenery-only simulation yet. Phase 13 is done: `handle.set_active(..)`

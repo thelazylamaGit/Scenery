@@ -60,13 +60,6 @@ contextual zoom into 2007 and a return to the overview. The example uses the
 standard font; it loads no system fonts. Running highs are prepared once,
 and follow lowers to two timeline actions rather than one action per sample.
 
-With the `zgui` feature, the examples that open `Window` run in the
-[zgui editor](../../crates/zgui_editor/README.md) instead of the winit preview:
-
-```sh
-cargo run -p scenery_examples --example sorting --features zgui
-```
-
 The preview draws with the backend its feature names: `wgpu` (default),
 `vello`, `vello_gpu` or `vello_cpu`. On the CPU, with no GPU needed:
 

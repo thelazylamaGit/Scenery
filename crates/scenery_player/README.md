@@ -81,5 +81,5 @@ At the natural end of a single play, the last notes ring out. If no device
 can be opened, the preview runs silently and prints why to stderr. The
 sound itself (scheduling, voices, the device stream) lives in
 `scenery_audio`; this crate only connects its `Player` to the clock. Other hosts
-driving the same `Playback` clock (such as `zgui_editor`) use the public
+driving the same `Playback` clock use the public
 `audio::AudioSync` for the same behaviour.

@@ -59,7 +59,7 @@ A `Movie` is what a player shows: a duration, a background colour,
 different, and `paint(view, sink)`, which draws it there. A time must give
 the same picture however it was reached. `View` fits a canvas (centred on the origin, y up)
 into a viewport; `screen_transform(camera)` gives the matching transform.
-`scenery_player` and `zgui_editor` play any movie.
+`scenery_player` plays any movie.
 
 No `scenery_*` crate may depend on a MotionGfx crate; a test in this crate
 checks the workspace's manifests.

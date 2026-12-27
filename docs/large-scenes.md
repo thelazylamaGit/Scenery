@@ -277,8 +277,7 @@ one check. This matters for particle-heavy scenes more than for sorting.
   uploaded, so a static batch is uploaded once and then just drawn.
 - Shapes narrower than a pixel draw at partial coverage, so 80 bars in one
   pixel blend roughly into their average without special handling.
-- It draws into a device and target given by the caller. The editor
-  renders on zgui's device, as it does with Vello today.
+- It draws into a device and target given by the caller.
 - Blending and edges must match Vello's, so a shape looks the same
   whichever path draws it. This is checked visually side by side.
 
@@ -344,7 +343,7 @@ Everything compiled is plain data, or a reference to a named function:
 | `motiongfx_audio` | `Param<u8>` pitch in note templates; nothing else, since events arrive as today | 4 |
 | `wgpu_motiongfx` (new) | instanced simple shapes, persistent buffers, uploads of changed ranges | 3 |
 | `vello_motiongfx` | draw Batches (phase 2); compose with the instanced pass; cache static encodings | 2, 3 |
-| `scenery_player`, `zgui_editor` | pass device, encoder and targets; editor rows for streams | 3, 8 |
+| `scenery_player` | pass device, encoder and targets; timeline rows for streams | 3, 8 |
 | `motiongfx_scene` | templates, streams, Batches, named functions, expression nodes | 8 |
 | examples | sorting rewrite (phase 4); particles example (phase 6) | 4, 6 |
 

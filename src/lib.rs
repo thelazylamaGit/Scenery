@@ -1,5 +1,4 @@
-//! Author 2D animations with [canvas] and preview them with the player
-//! (default) or editor (enable the `editor` feature).
+//! Author 2D animations with [canvas] and preview them with the player.
 //!
 //! The player draws with the backend its feature names: `wgpu` (default),
 //! `vello`, `vello_gpu`, or `vello_cpu` for no GPU at all. Disable default

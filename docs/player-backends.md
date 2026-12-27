@@ -94,8 +94,8 @@ at the frame boundary is enough.
 kurbo and peniko, and its backends draw into what the caller gives them (a
 wgpu texture on the caller's device, pixels in memory). Making devices,
 windows and pixels reach a screen is windowing, which `scenery_render`
-would need winit, wgpu and softbuffer for, and which other hosts (the zgui
-editor draws into a zgui surface) do their own way.
+would need winit, wgpu and softbuffer for, and which other hosts may do
+their own way.
 
 **Not the start of `scenery_ui`.** `scenery_ui` is the future retained UI
 framework ([the plan](scenery-plan.md)). What it, or another host, could
@@ -245,10 +245,10 @@ demonstrated Vello rather than Scenery.
 
 ### 5. The editor on the CPU
 
-Superseded (2026-12-18): the player gains the editor's features on
+Superseded (2026-12-18): the player has the editor's features on
 `scenery_ui` ([scenery-ui.md](scenery-ui.md)), which paints through
-`scenery_render` and so runs on every backend; `zgui_editor` is then
-removed. Kept for the record:
+`scenery_render` and so runs on every backend, and `zgui_editor` was
+removed on 2026-12-28. Kept for the record:
 
 `zgui_editor` is GPU-only: zgui draws its interface with wgpu, and the
 preview draws with `scenery_render_wgpu` into a zgui surface. Building it

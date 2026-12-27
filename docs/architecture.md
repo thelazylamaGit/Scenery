@@ -26,45 +26,33 @@ independence test keeps every other crate free of MotionGfx, except for
 | [`scenery_ui`](../crates/scenery_ui/README.md) | A retained UI framework: nodes, CSS styles, layout, input and signals, painted into any sink. Opens no window. See [scenery-ui.md](scenery-ui.md). |
 | [`scenery_ui_winit`](../crates/scenery_ui_winit/README.md) | Opens a winit window on a `scenery_ui` interface: event loop, resize/DPI handling, pacing, cursors, input. |
 | [`scenery_ui_devtools`](../crates/scenery_ui_devtools/README.md) | Developer tools for `scenery_ui`, built with it, for a host to draw beside and over a window. In `scenery_ui_winit` with its `devtools` feature. |
-| [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on the zgui fork by path, from the checkout next to this one. The MotionGfx examples use it with their `zgui` feature. |
 
-The two hosts have different jobs. `scenery_player` is the
-lightweight player: it is what a distributed single animation and the
-everyday example runs use, so it stays small in binary size and compile
-time; its window and controls are `scenery_ui` nodes. `zgui_editor` is
-the start of a larger editor and may grow its own playback model; it depends
-on the player crate, never the other way round, so editor work costs the
-player nothing.
+`scenery_player` is what a movie is viewed in: a distributed single animation
+and the everyday example runs use it, so it stays small in binary size and
+compile time. Its window and controls are `scenery_ui` nodes. A larger editor
+would be an application of its own, built on the player's clock and controls:
+see [the plan](scenery-ui.md#mvp-the-player-at-editor-parity). There was one
+until 2026-12-28, `zgui_editor`, on the zgui framework; the player has its
+features now.
 
 ## Preview startup
 
-Both hosts spend most of their startup building Vello's ~30 compute
-pipelines. Measured on this Windows machine with the `sorting` example,
+With the `vello` backend, the player spends most of its startup building
+Vello's ~30 compute pipelines. Measured on this Windows machine with the `sorting` example,
 release build, three runs each (November 2026):
 
 | | DX12, one thread | DX12, Vello's default threads | Vulkan (warm), one thread | Vulkan (warm), default threads |
 | --- | --- | --- | --- | --- |
 | Winit player: `vello::Renderer::new` | 3.6–4.5 s | 1.42–1.50 s | 17 ms | 6.5–7.8 ms |
-| Editor: first preview frame | 5.5–6.8 s | 3.4–3.5 s | 0.37 s | 0.37 s |
 
-The editor's "one thread" column is its own second Vello renderer; the
-other column is zgui's shared renderer, which uses Vello's default threads.
 A cold Vulkan driver cache added about 0.8 s to the first run.
 
 DX12 is slow because wgpu's DX12 backend compiles each shader with FXC, the
 compiler every Windows machine has; DXC is much faster but is a separate
-`dxcompiler.dll`. Vulkan drivers cache compiled pipelines between runs. So:
+`dxcompiler.dll`. Vulkan drivers cache compiled pipelines between runs. So the
+player tries Vulkan first, and lets Vello compile its pipelines on several
+threads (`num_init_threads: None`, Vello's default).
 
-- both hosts let Vello compile its pipelines on several threads
-  (`num_init_threads: None`, Vello's default);
-- the editor draws its preview with `scenery_render_wgpu`, borrowing the
-  Vello renderer zgui keeps for each device (`SurfaceRenderCx::with_vello`)
-  rather than making a second one, so Vello compiles once per device and
-  its fixed buffers exist once;
-- the zgui fork tries Vulkan before DX12 on Windows.
-
-The editor's remaining DX12 time before the first frame, about 2 s, is
-spent before the preview first renders: zgui opening its window and device
-and preparing its own pipelines. It hasn't been broken down further. Precompiled shaders (wgpu's passthrough shaders) would avoid FXC but
+Precompiled shaders (wgpu's passthrough shaders) would avoid FXC but
 don't yet support bind groups on DX12, which Vello's shaders rely on.
 

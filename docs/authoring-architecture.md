@@ -65,15 +65,6 @@ culling to bindings. See [measurements](chart-retained-performance.md).
 | [`scenery_present`](../crates/scenery_present/README.md) | Shows display lists in any window with `raw-window-handle`'s handles, with any backend: surfaces, the GPU device and pipeline cache, or a CPU pixel buffer. |
 | [`scenery_ui`](../crates/scenery_ui/README.md) | A retained UI framework: nodes, CSS styles, layout, input and signals, painted into any sink. Opens no window. See [scenery-ui.md](scenery-ui.md). |
 | [`scenery_ui_winit`](../crates/scenery_ui_winit/README.md) | Opens a winit window on a `scenery_ui` interface: event loop, resize/DPI handling, pacing, cursors, input. |
-| [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on the zgui fork by path, from the checkout next to this one. The examples use it with their `zgui` feature. |
-
-The two hosts have different jobs. `scenery_player` is the
-lightweight player: it is what a distributed single animation and the
-everyday example runs use, so it stays small in binary size and compile
-time; its window and controls are `scenery_ui` nodes. `zgui_editor` is
-the start of a larger editor and may grow its own playback model; it depends
-on the player crate, never the other way round, so editor work costs the
-player nothing.
 | [`motiongfx_scene`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_scene/README.md) | Serializable scene/timeline documents, named registries and compilation into core actions. Distinct from live `scenery_motiongfx::Scene<M>`; not currently a dependency of native authoring. |
 | [`bevy_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/bevy_motiongfx/README.md) | Separate Bevy integration, a member of the fork's workspace (with `bevy_examples`) but built only when a change touches it. The Vello/Winit authoring path does not require Bevy. |
 | [`velyst_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/velyst_motiongfx/README.md) | Existing Bevy/Velyst/Typst integration, excluded from the fork's workspace pending dependency compatibility. Not yet the text implementation for this Vello host. |

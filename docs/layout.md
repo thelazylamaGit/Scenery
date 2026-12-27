@@ -62,8 +62,8 @@ host-owned tree through traits. cephal is chosen because:
   dirty nodes deepest first and stops climbing when an answer doesn't
   change (Taffy clears caches up to the root), and `Tree::changed()` lists
   the nodes that moved.
-- `zgui_editor` already uses it, so the editor builds one layout crate,
-  not two, and lays out the same way as the canvas.
+- `scenery_ui` uses it too, so the player builds one layout crate, not
+  two, and lays out the same way as the canvas.
 - It tests incremental layout against cold layout bit for bit, which
   seeking relies on.
 
@@ -78,7 +78,7 @@ our columns, and text is measured from our `Text` directly. A mirror (a
 `cephal::Tree` of the laid-out nodes) was the alternative: less code,
 since cephal's own tree does the bookkeeping, but a second copy of the
 structure to keep in sync and results to copy out. zgui drives cephal
-the same way over its box tree, as `scenery_ui` would over its document.
+the same way over its box tree, and `scenery_ui` over its nodes.
 
 cephal's scheduler, layout entry points and `StyleTable` are public. Two
 things its own `Tree` does privately are done simply here:

@@ -35,7 +35,7 @@ in 7b can only come from the new pipelines.
 | `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else drawn with `vello_gpu` straight into the target |
 | `scenery_atlas` | `Atlas`: images packed into one page per texture kind, grown and evicted; its `glyph` module rasterises glyphs with swash. No wgpu |
 | `scenery_2d` | `Painter`: paints a `World` into any sink, with the caches that needs (visible path ranges, triangle outlines); `scenery_motiongfx::canvas::Painter` updates a compiled scene's world and paints it |
-| hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`) |
+| hosts (`scenery_player`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`) |
 
 The sink and the display list don't depend on Vello, so `scenery_2d`
 (objects and geometry) depends only on `scenery_render`'s data types, not on
@@ -146,7 +146,7 @@ Painter ──paint──▶ impl Sink ─┬─ scenery_render_vello::Recorder 
 - `DisplayList` records a frame for backends that need all of it before
   drawing (ordering, batching). Reading it back is crate-private.
 - `gpu::Renderer` owns the frame and borrows a Vello renderer for what its
-  pipelines don't draw, so the editor can lend zgui's. Internally:
+  pipelines don't draw, so a host can lend its own. Internally:
   display list → plan (ordered batches; pure, tested without a GPU) →
   upload → passes.
 
@@ -217,7 +217,7 @@ Painter ──paint──▶ impl Sink ─┬─ scenery_render_vello::Recorder 
    anything an item overlaps), so content that doesn't overlap shares a
    run and labels between bars don't split the frame into many Vello
    passes.
-4. **The editor**, lending zgui's Vello renderer. Done: the fork's
+4. **The editor** (removed 2026-12-28), lending zgui's Vello renderer. Done: the fork's
    `SurfaceRenderCx::with_vello` lends it for a closure (`render_vello` is
    now built on it), and the preview draws with `scenery_render_wgpu`.
 5. **Measure and decide the default.** CPU instruction counts (WSL) for

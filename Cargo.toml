@@ -24,11 +24,10 @@ vello_cpu_multithreading = ["vello_cpu", "scenery_player/vello_cpu_multithreadin
 # Draw the player's frames into PNG files, with no window or GPU
 # (`SCENERY_CAPTURE`; see scenery_player).
 capture = ["player", "scenery_player/capture"]
-editor = ["wgpu", "dep:zgui_editor"]
 math = ["scenery_motiongfx/math"]
 layout = ["scenery_motiongfx/layout"]
 time = ["scenery_motiongfx/time"]
-audio = ["scenery_motiongfx/audio", "scenery_player?/audio", "zgui_editor?/audio"]
+audio = ["scenery_motiongfx/audio", "scenery_player?/audio"]
 fundsp = ["audio", "scenery_motiongfx/fundsp"]
 rustysynth = ["audio", "scenery_motiongfx/rustysynth"]
 symphonia = ["audio", "scenery_motiongfx/symphonia"]
@@ -39,7 +38,6 @@ scenery_motiongfx.workspace = true
 scenery_render.workspace = true
 scenery_chart.workspace = true
 scenery_player = { workspace = true, optional = true }
-zgui_editor = { workspace = true, optional = true }
 
 [lints]
 workspace = true
@@ -78,7 +76,6 @@ scenery_ui_winit = { version = "0.1.0", path = "crates/scenery_ui_winit", defaul
 scenery_ui_style = { version = "0.1.0", path = "crates/scenery_ui_style" }
 scenery_ui_primitives = { version = "0.1.0", path = "crates/scenery_ui_primitives" }
 scenery_ui_components = { version = "0.1.0", path = "crates/scenery_ui_components" }
-zgui_editor = { version = "0.1.0", path = "crates/zgui_editor" }
 
 # MotionGfx authoring on Scenery
 scenery_motiongfx = { version = "0.1.0", path = "crates/scenery_motiongfx" }
@@ -90,17 +87,7 @@ motiongfx = { path = "../voxell/motiongfx/crates/motiongfx", default-features = 
 motiongfx_interp = { path = "../voxell/motiongfx/crates/motiongfx_interp" }
 peniko_motiongfx = { path = "../voxell/motiongfx/crates/peniko_motiongfx", default-features = false }
 
-# zgui, from the fork checkout next to this one
-# (github.com/thelazylamaGit/zgui, `motiongfx` branch), which adds the
-# `SurfaceRenderer` hooks the editor uses.
-zgui = { path = "../zgui/crates/zgui" }
-zgui-ui = { path = "../zgui/crates/zgui-ui" }
-zgui-ui-icons = { path = "../zgui/crates/zgui-ui-icons" }
-zgui-ui-primitives = { path = "../zgui/crates/zgui-ui-primitives" }
-zgui-platform-headless = { path = "../zgui/crates/zgui-platform-headless" }
-zgui-ui-tokens = { path = "../zgui/crates/zgui-ui-tokens" }
-
-# layout (the version zgui uses, so the editor builds one)
+# layout
 cephal = { version = "0.2", default-features = false }
 
 # LaTeX layout with source ranges for selections

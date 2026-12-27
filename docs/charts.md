@@ -403,7 +403,7 @@ needs 7; 11 needs everything.
 ## Later
 
 Band and point scales with bar builders, legends, pie and donut charts
-(the wedge geometry exists), scene controls in `zgui_editor`.
+(the wedge geometry exists), scene controls in an editor.
 
 A clip from a node's own shape, as Motion Canvas's `clip` on a `Rect`
 and CSS's `overflow: hidden` clip: a rectangle's children clipped to its

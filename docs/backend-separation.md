@@ -15,7 +15,7 @@ current APIs, rationale and future options.
 | Display list and Vello command recording | `scenery_render` |
 | Painting sampled objects into a sink, and its caches | `scenery_2d` (`Painter`); `scenery_motiongfx::canvas` (`Painter` updates and paints a compiled scene; `PaintedScene` is the scene as a `Movie`) |
 | What a player shows: duration, background, painting at a time | `scenery_render` (`Movie`, `View`) |
-| Native window/surface/clock/controls, for any `Movie` | `scenery_player`, `zgui_editor` |
+| Native window/surface/clock/controls, for any `Movie` | `scenery_player` |
 | Serialized documents, named registries and compilation | Existing `motiongfx_scene`, distinct from live authoring |
 
 No new state crate, timeline, ECS, 3D engine, scripting VM or compositor was
@@ -162,7 +162,7 @@ way, from this repository to MotionGfx:
 
 | Scenery | MotionGfx fork |
 | --- | --- |
-| `scenery_text`, `scenery_2d`, `scenery_audio`, `scenery_render`, `scenery_render_vello`, `scenery_render_vello_common`, `scenery_render_vello_cpu`, `scenery_render_vello_gpu`, `scenery_render_wgpu`, `scenery_present`, `scenery_ui`, `scenery_ui_winit`, `scenery_player`, `zgui_editor`, `scenery_motiongfx`, `motiongfx_2d`, `scenery_examples` | `motiongfx`, `motiongfx_interp`, `peniko_motiongfx`, `motiongfx_scene`, the Bevy crates |
+| `scenery_text`, `scenery_2d`, `scenery_audio`, `scenery_render`, `scenery_render_vello`, `scenery_render_vello_common`, `scenery_render_vello_cpu`, `scenery_render_vello_gpu`, `scenery_render_wgpu`, `scenery_present`, `scenery_ui`, `scenery_ui_winit`, `scenery_player`, `scenery_motiongfx`, `motiongfx_2d`, `scenery_examples` | `motiongfx`, `motiongfx_interp`, `peniko_motiongfx`, `motiongfx_scene`, the Bevy crates |
 
 The fork carries only core changes, each offerable upstream. Only the
 crates named for MotionGfx and the examples depend on it;

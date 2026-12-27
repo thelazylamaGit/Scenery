@@ -1,20 +1,10 @@
 #[cfg(feature = "audio")]
 use scenery_motiongfx::audio::score;
 use scenery_motiongfx::canvas::{CompiledScene, PaintedScene};
-use scenery_player::PlaybackMode;
+use scenery_player::{PlaybackMode, Window as Host};
 
-#[cfg(not(feature = "editor"))]
-use scenery_player::Window as Host;
-#[cfg(feature = "editor")]
-use zgui_editor::Window as Host;
-
-/// What a failed [`Window::run`] returns, for the host this build uses.
-#[cfg(not(feature = "editor"))]
+/// What a failed [`Window::run`] returns.
 pub type RunError = scenery_player::Error;
-
-/// What a failed [`Window::run`] returns, for the host this build uses.
-#[cfg(feature = "editor")]
-pub type RunError = zgui_editor::Error;
 
 /// A window that plays a compiled scene, with its sound if asked.
 #[derive(Debug)]

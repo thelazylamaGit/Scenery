@@ -23,8 +23,6 @@ capture = ["scenery/capture"]
 a11y = ["scenery/a11y"]
 # The examples' windows have a timeline that zooms, not only a slider.
 timeline = ["scenery/timeline"]
-# Open the examples in the zgui editor instead of the winit preview.
-zgui = ["scenery/editor"]
 
 [dependencies]
 scenery = { path = "../..", default-features = false, features = ["fundsp", "layout", "time"] }

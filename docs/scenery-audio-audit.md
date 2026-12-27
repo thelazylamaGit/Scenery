@@ -93,7 +93,7 @@ new direct-trigger API has not been implemented or validated yet.
 `motiongfx_2d::CompiledScene`, extracts a score, opens output and translates
 `PlaybackState`/`PlaybackMode` into advance/stop commands for pauses, seeks,
 loop wraps, ping-pong turns, speed and volume. This belongs in
-`scenery_motiongfx`'s audio/player integration. `zgui_editor` reuses it through
+`scenery_motiongfx`'s audio/player integration. `zgui_editor` (removed 2026-12-28) reuses it through
 the existing host and must move to that integration as well. The independent
 native player must not inherit those MotionGfx types.
 

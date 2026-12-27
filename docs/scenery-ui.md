@@ -1,11 +1,10 @@
 # Scenery UI
 
-**Status: designed 2026-12-18; steps 1 to 6 of the
-[MVP](#steps) are built (2026-12-22).** `scenery_ui` is Scenery's
-retained UI framework. Its first user is
-[`scenery_player`](../crates/scenery_player/README.md), which grows the
-features of [`zgui_editor`](../crates/zgui_editor/README.md) on it; the
-editor and the zgui fork are then removed. This replaces the
+**Status: designed 2026-12-18; the [MVP](#steps)'s player is at editor
+parity (2026-12-28).** `scenery_ui` is Scenery's retained UI framework. Its
+first user is [`scenery_player`](../crates/scenery_player/README.md), which
+has the features of `zgui_editor` on it. That editor, on the
+[zgui](https://github.com/zortax/zgui) framework, is removed. This replaced the
 "zgui now, `scenery_ui` later" order in [scenery-plan.md](scenery-plan.md)
 and the editor-on-the-CPU step in [player-backends.md](player-backends.md).
 
@@ -2894,8 +2893,7 @@ out of the framework. The `Widget` trait gets, in step 3 unless noted:
 - **Shared services:** the text layout cache, style tokens and theme
   colours, so drawn content matches the rest.
 
-The editor's track is two canvases and nodes in `zgui_editor`; the player's
-is [two widgets](#the-timeline-as-built).
+The editor's track was two canvases and nodes; the player's is [two widgets](#the-timeline-as-built).
 
 ### The DSL, later
 
@@ -2906,8 +2904,8 @@ with scoped styles parsed at build time into the same `Style` values.
 
 ## MVP: the player at editor parity
 
-The editor's features, from its [README](../crates/zgui_editor/README.md),
-are the acceptance list:
+The features of `zgui_editor`, which this replaced, were the acceptance
+list:
 
 - Transport buttons (start, previous frame, play/pause, next frame, end);
   an `MM:SS:FF` timecode and frame counter at 60 fps.
@@ -3168,8 +3166,9 @@ is measured (below) before the next.
   [the player](#mvp-the-player-at-editor-parity); a widget for the marks and
   one for the playhead, on [what is kept of the
   editor](#what-is-kept-of-the-editor); its interaction tests ported.
-- [ ] 13. **Remove `zgui_editor`** and the zgui fork, and the facade's
-  `editor` feature with it; docs updated.
+- [x] 13. **Remove `zgui_editor`** (done 2026-12-28), and with it the
+  facade's `editor` feature, the examples' `zgui` and the dependency on the
+  zgui fork.
 
 About 13,000–20,000 lines in all, most of it the framework rather than
 the editor.
@@ -5148,7 +5147,7 @@ the loop was started by a message.
 
 #### Against zgui
 
-Measured 2026-12-28, before `zgui_editor` goes: the CPU's part of one frame,
+Measured 2026-12-28, just before `zgui_editor` was removed: the CPU's part of one frame,
 up to the list of what to draw, with no window and nothing drawn. Medians of
 300 in microseconds, release builds, in the same process where both have the
 same tree: rows of a label, a swatch, a value and a spacer, under the same
@@ -5549,8 +5548,7 @@ design, or was settled while building:
   closure once for all it sets.
 - **`reactive_graph` without its `effects` feature:** we run effects
   ourselves, so need no executor. The feature would also print a warning
-  for each signal a handler reads, in debug builds. `zgui` turns it on for
-  any program built with both, until the editor has moved.
+  for each signal a handler reads, in debug builds.
 - **`set_text` and `set_disabled`** now do nothing when nothing differs.
 
 A signal that one node's colour follows costs 15,537 instructions a frame
