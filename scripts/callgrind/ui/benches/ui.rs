@@ -607,6 +607,45 @@ fn resize_frame(mut editor: Editor) -> Editor {
     black_box(editor)
 }
 
+/// The tree with a labelled box among its rows, styled by `style`. It is
+/// the editor's `swatch`.
+fn framed_over(style: fn(Style) -> Style) -> Editor {
+    framed_with_box(div().style(style(Style::new())).child("Over"))
+}
+
+/// The tree with an empty box over its rows, as a slider's thumb is.
+fn framed_thumb() -> Editor {
+    let thumb = div().absolute().width(px(12.0)).height(px(12.0));
+    framed_with_box(thumb.left(px(4.0)))
+}
+
+fn framed_with_box(over: Div) -> Editor {
+    let mut editor = framed();
+    let row = editor.ui.parent(editor.swatch).unwrap();
+    let list = editor.ui.parent(row).unwrap();
+    editor.ui.set_style(list, Tailwind::relative);
+    editor.swatch = editor.ui.mount(list, over).unwrap();
+    editor.ui.frame(Duration::ZERO);
+    editor
+}
+
+// One of 101 boxes moved or stretched: out of the flow, by its offset in
+// the flow, and by its margin, which moves what follows it.
+#[library_benchmark]
+#[bench::absolute(framed_over(|s| s.absolute().left(px(4.0))), |s| s.left(px(8.0)))]
+#[bench::thumb(framed_thumb(), |s| s.left(px(8.0)))]
+#[bench::stretched(framed_over(|s| s.absolute().width(px(40.0))), |s| s.width(px(80.0)))]
+#[bench::relative(framed_over(|s| s.relative().left(px(4.0))), |s| s.left(px(8.0)))]
+#[bench::margin(framed_over(|s| s.margin_left(px(4.0))), |s| s.margin_left(px(8.0)))]
+fn move_frame(
+    mut editor: Editor,
+    to: fn(Style) -> Style,
+) -> Editor {
+    editor.ui.set_style(editor.swatch, to);
+    editor.ui.frame(Duration::ZERO);
+    black_box(editor)
+}
+
 fn painted() -> (Editor, DisplayList) {
     let editor = framed();
     let mut list = DisplayList::new();
@@ -1075,7 +1114,7 @@ library_benchmark_group!(
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame, widget_frame,
         playhead_frame,
-        signal_frame, transition_frame, list_frame, resize_frame, paint, paint_long,
+        signal_frame, transition_frame, list_frame, resize_frame, move_frame, paint, paint_long,
         scroll_frame, glide_frame, scrollbar_hover, scrollbar_fade,
         hit_editor, hit_wide, pointer_move,
         type_frame, blink_frame, select_frame, select_page_frame,

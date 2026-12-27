@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use kurbo::{Rect, Size};
+use kurbo::{Rect, Size, Vec2};
 use peniko::Color;
 use scenery_render::{DisplayList, Item};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
-    Display, Overflow, Position, Style, Styled, Tailwind, auto, pct,
-    px,
+    Align, Display, Overflow, Position, Style, Styled, Tailwind,
+    auto, pct, px,
 };
 use scenery_ui::{Div, NodeBuilder, NodeId, ParentBuilder, Ui, div};
 
@@ -205,6 +205,34 @@ fn again(
     node.child(ui.children(id).map(|id| again(ui, id, styles)))
 }
 
+/// How far what is in `id` scrolls, if it does.
+fn reach(h: &mut Harness, id: NodeId) -> Option<Vec2> {
+    h.ui_mut().scroll_to(id, Vec2::new(1e6, 1e6));
+    let reach = h.ui().scroll_offset(id);
+    h.ui_mut().scroll_to(id, Vec2::ZERO);
+    reach
+}
+
+/// `style` with one of its properties `n` pixels, or some other value.
+fn nudged(style: Style, property: usize, n: f64) -> Style {
+    match property {
+        0 | 1 => style.left(px(n)),
+        2 => style.top(px(n)),
+        3 => style.right(px(n)),
+        4 => style.left(auto()),
+        5 => style.bottom(auto()),
+        6 => style.left(pct(n)),
+        7 => style.left(pct(n) + px(3.0)),
+        8 => style.width(px(n.max(0.0))),
+        9 => style.align_self(Align::End),
+        10 => style.align_self(Align::Start),
+        11 => style.flex_grow(n.max(0.0)),
+        12 => style.translate((px(n), px(0.0))),
+        13 => style.top(pct(n)),
+        _ => style.margin_left(px(n)),
+    }
+}
+
 /// Laying out only what changed puts every box where laying out
 /// everything does, however boxes change what they are placed against.
 #[test]
@@ -228,6 +256,9 @@ fn incremental_layout_equals_laying_out_afresh() {
             }
             if next(6) == 0 {
                 style = style.display(Display::None);
+            }
+            if next(4) == 0 {
+                style = style.overflow(Overflow::Scroll);
             }
             style = match next(6) {
                 0 => style.position(Position::Relative),
@@ -254,12 +285,12 @@ fn incremental_layout_equals_laying_out_afresh() {
     let mut styles = HashMap::new();
     let top = h.mount(div());
     styles.insert(top, Style::new());
-    for round in 0..600 {
+    for round in 0..1_500 {
         for _ in 0..=next(3) {
             let nodes: Vec<_> = h.ui().descendants(top).collect();
             let a = nodes[next(nodes.len())];
             let b = nodes[next(nodes.len())];
-            match next(8) {
+            match next(12) {
                 0..=2 => {
                     let style = random_style();
                     let node = div().style(style.clone());
@@ -270,6 +301,13 @@ fn incremental_layout_equals_laying_out_afresh() {
                 3 => drop(h.ui_mut().append(a, b)),
                 4 if nodes.len() > 25 && a != top => {
                     h.ui_mut().remove(a).unwrap();
+                }
+                8.. if a != top => {
+                    let n = next(50) as f64 - 10.0;
+                    let style =
+                        nudged(styles[&a].clone(), next(15), n);
+                    h.ui_mut().set_style(a, |_| style.clone());
+                    styles.insert(a, style);
                 }
                 _ if a != top => {
                     let style = random_style();
@@ -285,11 +323,18 @@ fn incremental_layout_equals_laying_out_afresh() {
         fresh.frame();
         let pairs =
             h.ui().descendants(top).zip(fresh.ui().descendants(copy));
+        let pairs: Vec<_> = pairs.collect();
         for (a, b) in pairs {
             assert_eq!(
                 h.rect(a),
                 fresh.rect(b),
                 "round {round}, {:?}",
+                styles[&a]
+            );
+            assert_eq!(
+                reach(&mut h, a),
+                reach(&mut fresh, b),
+                "round {round}, {:?} scrolls as far",
                 styles[&a]
             );
         }

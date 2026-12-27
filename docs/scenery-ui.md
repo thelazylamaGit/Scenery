@@ -3119,22 +3119,9 @@ is measured (below) before the next.
   today's controls rebuilt, with the speed and volume popovers and the plain
   slider for a track; the editor's clock (direction, speed, shuttle, tempo)
   [written anew](#what-is-kept-of-the-editor) in the player, with its keys.
-- [ ] After the player: **moving an `absolute` box without laying out what
-  it is in.** Nothing around such a box depends on where it is, so when only
-  its `inset` changes, it is to be placed again from the size its containing
-  block has, and laid out itself only if its own size changed. Firefox has
-  the same shortcut for a box whose size stays the same. It is for every
-  slider (a thumb only moves; a fill changes size, but has nothing in it),
-  and for whatever else is dragged or moved by `left` and `top`.
-  - It lays out as now where more follows from the place: how far a
-    container scrolls, what is anchored to the box, and an `inset` that goes
-    to or from `auto` on both sides, which takes the box's place in the flow.
-  - The slider isn't to do this by itself. Drawn as one widget, it would
-    lose its `::slider-thumb` and the like, and with them styles, hits and
-    labels in the thumb; moved by a `translate` in pixels, it would need its
-    width, which is known a frame late when it is resized.
-  - Measure first: layout is 9 µs of a playing frame of the player's controls
-    (23 µs), which two texts are part of.
+- [x] After the player: **laying out only what a change of style reaches**
+  (built 2026-12-28; [below](#what-a-change-of-style-lays-out)), first planned
+  for `absolute` boxes alone.
 - [x] Before 13: **[the system colour scheme](#the-system-as-built)** (built
   2026-12-28): a `prefers-color-scheme` media query, a `system` class in the
   components' theme, and `Window::theme` for the player.
@@ -4596,9 +4583,9 @@ frames.
 - **Layout** (`layout.rs`): cephal's `LayoutTree`, `CacheAccess` and
   `Incremental` over the arena, keys passed as cephal's IDs unchanged.
   Views are containers; text, custom and movie nodes are leaves (text
-  and empty boxes as `LeafIgnoringHeight`). A changed style marks the node
-  and its parent, a changed size or content the node, children changed
-  the parent, as cephal's own tree does; the scheduler takes it from
+  and empty boxes as `LeafIgnoringHeight`). A changed style marks [what it
+  reaches](#what-a-change-of-style-lays-out), a changed size or content the
+  node, children changed the parent, as cephal's own tree does; the scheduler takes it from
   there. Each window's two roots fill its viewport.
 - **Styles:** computed `BoxStyle` (every node) and `TextStyle` (text
   nodes, the per-node text slot), set directly for now; step 4 computes
@@ -5144,6 +5131,48 @@ Frames in a second, on a display of 160 Hz:
 
 64 is as often as Windows' timers run. No drag by a real mouse was measured:
 the loop was started by a message.
+
+#### What a change of style lays out
+
+Built 2026-12-28 (`Stale` in `layout.rs`). A changed style had the node and its
+parent laid out again. Now it goes by who reads what changed, as in cephal's
+own tree:
+
+| Changed | Laid out again |
+| --- | --- |
+| `inset` of an `absolute` or `fixed` box | Its containing block's step that places such boxes |
+| Anything else of one, but its alignment and `position` | That, and the box |
+| `inset` in the flow (`relative`), `align-self`, `flex-grow`, `-shrink` | Its parent |
+| All else | The box and its parent |
+
+- **The rules are cephal's,** but not its code: it has them in its ready-made
+  tree (`Tree::set_style`), private, and we lay out our own nodes. zgui
+  doesn't have them. Were they public, `Stale::between` could go.
+- **What isn't known is laid out.** A property that cephal adds counts as one
+  that the box itself reads, until it is listed.
+- **Whether a container scrolls further** follows by itself: cephal gathers how
+  far its content reaches after placing it.
+- **`scenery_2d` keeps the simple rule:** nothing in it sets an `inset`. Its
+  objects move by their own position, or by a shift after layout.
+
+Instructions for a frame, of 101 boxes in a block, one of which changes
+(`move_frame`):
+
+| | Before | After |
+| --- | --- | --- |
+| `left` of an `absolute` box | 307,420 | 26,911 |
+| The same of an empty one, as a slider's thumb | 297,601 | 23,264 |
+| `width` of one | 309,292 | 34,771 |
+| `left` of a `relative` box | 303,969 | 298,081 |
+| `margin-left` in the flow | 306,353 | 306,868 |
+
+Comparing the styles costs a moving `width` 427 instructions a frame (1.7%), and
+building a tree 0.2%.
+
+A `relative` box still has its parent place all of its children, from sizes it
+has. Browsers shift the box alone. That would need the parent's reach gathered
+again without placing them, which cephal does but doesn't let others ask for.
+`translate` moves a box without layout.
 
 #### Against zgui
 

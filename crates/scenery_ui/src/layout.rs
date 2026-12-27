@@ -18,7 +18,7 @@ use cephal::compute::plan::StylePlan;
 use cephal::compute::{
     compute_child_layout, compute_root_layout_incremental,
 };
-use cephal::schedule::{Incremental, Scheduler};
+use cephal::schedule::{DIRTY, Incremental, OOF_PASS, Scheduler};
 use cephal::style::CalcId;
 use cephal::style::{
     AlignContent, AlignItems, Dimension as CDimension,
@@ -174,9 +174,9 @@ impl LayoutState {
             changed,
         } in dirty
         {
-            let Some(node) = nodes.get(id.0) else {
+            if nodes.get(id.0).is_none() {
                 continue;
-            };
+            }
             let slot = id.slot();
             if restyled {
                 let own = styles[slot];
@@ -213,26 +213,36 @@ impl LayoutState {
                     .boxed(slot)
                     .unwrap_or_else(|| tree.store.get(own));
                 let entry = &mut tree.entries[slot];
-                let unplaced = (boxed.display == Display::None
-                    || !boxed.is_anchored())
-                    && entry.placed.take().is_some();
+                let unplaced = if boxed.display == Display::None
+                    || !boxed.is_anchored()
+                {
+                    entry.placed.take()
+                } else {
+                    None
+                };
                 let before =
                     std::mem::replace(&mut entry.style, style);
-                let moves = unplaced
-                    || moving.is_some()
-                    || entry.moving.is_some();
-                entry.moving = moving;
+                let moved =
+                    std::mem::replace(&mut entry.moving, moving);
+                let was = unplaced.as_deref().or(moved.as_deref());
+                let stale = if entry.placed.is_some() {
+                    // Its anchors still say what layout reads, and are
+                    // yet to say it of the new style.
+                    Stale::All
+                } else if before == style
+                    && was.is_none()
+                    && entry.moving.is_none()
+                {
+                    Stale::Nothing
+                } else {
+                    tree.stale(engine_id(id), was, before)
+                };
                 tree.store.release_layout(before);
-                if before != style || moves {
-                    // As cephal's own tree does for an edit it can't
-                    // narrow down: the node, and the container placing
-                    // it.
-                    if let Some(parent) = node.parent {
-                        self.scheduler
-                            .mark(&mut tree, engine_id(parent));
-                    }
-                    self.scheduler.mark(&mut tree, engine_id(id));
-                }
+                stale.mark(
+                    &mut self.scheduler,
+                    &mut tree,
+                    engine_id(id),
+                );
             }
             if changed {
                 self.scheduler.mark(&mut tree, engine_id(id));
@@ -262,42 +272,12 @@ impl LayoutState {
                 tree.entry_mut(node).placed = laid;
                 continue;
             }
-            let was = tree.laid(node);
-            let (before, needed) =
-                (was.engine.clone(), was.dependency);
-            tree.entry_mut(node).placed = laid;
-            let is = tree.laid(node);
-            let aligned = before.align_self != is.engine.align_self
-                || before.justify_self != is.engine.justify_self;
-            // Only its containing block reads where it goes, so its own
-            // layouts stand.
-            let inside = needed != is.dependency
-                || before
-                    != Style {
-                        inset: before.inset,
-                        align_self: before.align_self,
-                        justify_self: before.justify_self,
-                        ..is.engine.clone()
-                    };
-            if inside {
-                tree.cache_mut(node).clear();
-            }
-            // Where it would be in the flow goes by how it is aligned.
-            let in_flow =
-                |start: &LengthPercentageAuto,
-                 end: &LengthPercentageAuto| {
-                    start.is_auto() && end.is_auto()
-                };
-            let inset = &tree.laid(node).engine.inset;
-            if aligned
-                && (in_flow(&inset.left, &inset.right)
-                    || in_flow(&inset.top, &inset.bottom))
-                && let Some(parent) = Incremental::parent(&tree, node)
-            {
-                self.scheduler.mark(&mut tree, parent);
-            }
-            let block = tree.containing_block(node);
-            self.scheduler.mark_containing_block(&mut tree, block);
+            let entry = tree.entry_mut(node);
+            let placed = std::mem::replace(&mut entry.placed, laid);
+            let entry = tree.entry(node);
+            let was = placed.as_deref().or(entry.moving.as_deref());
+            let stale = tree.stale(node, was, entry.style);
+            stale.mark(&mut self.scheduler, &mut tree, node);
         }
         lay_out(&mut self.scheduler, &mut tree, roots);
     }
@@ -408,6 +388,7 @@ impl CalcOwner {
 }
 
 /// A length that only layout can finish: it has a percentage in it.
+#[derive(PartialEq)]
 pub(crate) struct Calculated {
     calc: Arc<Calc>,
     /// The least it can be: a size is never negative.
@@ -617,6 +598,104 @@ fn justify(justify: Justify) -> AlignContent {
     }
 }
 
+/// What a change to what layout reads of a node's style has laid out again.
+///
+/// These are the rules of cephal's own tree (`Tree::set_style`), which it
+/// doesn't offer to others. They follow from who reads each property. The
+/// rest of what a change reaches, cephal's scheduler finds by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stale {
+    Nothing,
+    /// Where its parent puts it, or records that it would be in the flow.
+    /// The node's own layout stands.
+    Parent,
+    /// Where its containing block puts it, out of the flow. The node's own
+    /// layout stands, and so does all that is in the flow.
+    Place,
+    /// Its own layout, out of the flow, and so its place too.
+    OutOfFlow,
+    /// Its own layout and its parent's.
+    All,
+}
+
+impl Stale {
+    /// What a node with a parent has laid out again, once layout reads `is`
+    /// where it read `was`.
+    fn between(was: &Laid, is: &Laid) -> Self {
+        let (before, after) = (&was.engine, &is.engine);
+        // Styles of one owner name their calculations alike, whatever is
+        // in them. Those of two never do, so `engine` tells them apart.
+        let recalculated =
+            was.owner == is.owner && was.calcs != is.calcs;
+        if before == after && !recalculated {
+            return Self::Nothing;
+        }
+        // Only what places the node reads these. A property that cephal
+        // adds is taken to be read by the node, until it is listed here.
+        let inside = recalculated
+            || was.dependency != is.dependency
+            || *before
+                != Style {
+                    inset: before.inset,
+                    align_self: before.align_self,
+                    justify_self: before.justify_self,
+                    flex_grow: before.flex_grow,
+                    flex_shrink: before.flex_shrink,
+                    flex_basis: before.flex_basis,
+                    grid_row: before.grid_row,
+                    grid_column: before.grid_column,
+                    ..after.clone()
+                };
+        // Its parent records where it would be in the flow, which goes by
+        // how it is aligned.
+        let stays_out = before.position.is_out_of_flow()
+            && before.position == after.position
+            && !before.generates_no_box()
+            && !after.generates_no_box()
+            && before.align_self == after.align_self
+            && before.justify_self == after.justify_self
+            && before.direction == after.direction
+            && before.grid_row == after.grid_row
+            && before.grid_column == after.grid_column;
+        match (inside, stays_out) {
+            (false, false) => Self::Parent,
+            (false, true) => Self::Place,
+            (true, true) => Self::OutOfFlow,
+            (true, false) => Self::All,
+        }
+    }
+
+    /// Has `scheduler` lay it out again for `node`.
+    fn mark(
+        self,
+        scheduler: &mut Scheduler,
+        tree: &mut Tree<'_>,
+        node: EngineId,
+    ) {
+        match self {
+            Self::Nothing => {}
+            Self::Place | Self::OutOfFlow => {
+                if self == Self::OutOfFlow {
+                    // Rather than marked: its containing block asks it
+                    // anew, so its old answers aren't worked out first.
+                    tree.cache_mut(node).clear();
+                }
+                let block = tree.containing_block(node);
+                scheduler.mark_containing_block(tree, block);
+            }
+            Self::Parent | Self::All => {
+                if let Some(parent) = Incremental::parent(tree, node)
+                {
+                    scheduler.mark(tree, parent);
+                }
+                if self == Self::All {
+                    scheduler.mark(tree, node);
+                }
+            }
+        }
+    }
+}
+
 /// The trees as cephal walks them: divs hold children; text, custom and
 /// surface nodes are leaves.
 struct Tree<'a> {
@@ -687,6 +766,26 @@ impl<'a> Tree<'a> {
     #[inline]
     fn entry_mut(&mut self, id: EngineId) -> &mut LaidOut {
         &mut self.entries[node_id(id).slot()]
+    }
+
+    /// What `node` has laid out again, now that layout doesn't read `was`,
+    /// which was its own, or else `style`.
+    fn stale(
+        &self,
+        node: EngineId,
+        was: Option<&Laid>,
+        style: LayoutId,
+    ) -> Stale {
+        let Some(parent) = Incremental::parent(self, node) else {
+            return Stale::All;
+        };
+        // Its parent is to lay out all it has anyway, as that of a new node
+        // is, so there is little to win by looking closer.
+        if self.flags(parent) & (DIRTY | OOF_PASS) == DIRTY {
+            return Stale::All;
+        }
+        let was = was.unwrap_or_else(|| self.store.layout(style));
+        Stale::between(was, self.laid(node))
     }
 
     /// Whether cephal sees `node`'s children: only a div's.

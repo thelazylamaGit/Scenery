@@ -86,8 +86,9 @@ things its own `Tree` does privately are done simply here:
 - **What a style edit invalidates.** cephal's tree marks only the parent
   for placement-only edits (`flex-grow`, `align-self`); the adapter marks
   the node and its parent for every edit, which is always correct and
-  costs a little more work. Ask cephal to make the classification public
-  (and the per-node query bits), then use it.
+  costs a little more work. `scenery_ui` has the narrower rules
+  ([as built](scenery-ui.md#what-a-change-of-style-lays-out)). Here only
+  `grow`, `shrink` and `align_self` would gain by them.
 - **Change tracking:** the adapter compares each stored result with the
   new one as it is written.
 

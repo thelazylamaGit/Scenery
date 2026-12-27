@@ -161,8 +161,9 @@ pub(crate) struct Laid {
     pub(crate) plan: Option<StylePlan>,
     /// The algorithm a container with this style runs.
     pub(crate) container: NodeKind,
-    /// The calculations `engine` names.
+    /// The calculations `engine` names, by `owner`.
     pub(crate) calcs: Vec<Calculated>,
+    pub(crate) owner: CalcOwner,
 }
 
 impl Laid {
@@ -175,6 +176,7 @@ impl Laid {
             container: NodeKind::of_container(&engine),
             engine,
             calcs,
+            owner,
         }
     }
 }

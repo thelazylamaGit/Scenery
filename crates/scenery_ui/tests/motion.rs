@@ -12,8 +12,8 @@ use scenery_ui::devtools::{FrameReport, MotionKind, Moves};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
     AnimatedValue, ColorScheme, Display, Easing, Overflow, Property,
-    ScrollbarWidth, Styled, Transition, Visibility, ms as style_ms,
-    pct, px,
+    ScrollbarWidth, Styled, Tailwind, Transition, Visibility,
+    ms as style_ms, pct, px,
 };
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, div};
@@ -485,6 +485,29 @@ fn a_width_lays_out_on_its_way() {
     assert_eq!(h.rect(id).width(), 100.0);
     h.wait(ms(10));
     assert!(did(&h).did_nothing_again());
+}
+
+/// Each frame's place is another calculation in the same property.
+#[test]
+fn a_place_between_a_percentage_and_pixels_moves_on_its_way() {
+    let moves = Transition::new(Property::Left, style_ms(100.0));
+    let (mut h, id) = at_corner(
+        div()
+            .absolute()
+            .width(px(10.0))
+            .height(px(10.0))
+            .left(pct(0.0) + px(10.0))
+            .transition([moves.easing(Easing::LINEAR)]),
+    );
+    let whole = h.rect(h.root()).width();
+    h.ui_mut().set_style(id, |s| s.left(pct(100.0) + px(-10.0)));
+    h.frame();
+    // Not by halves: in the middle it is a percentage alone.
+    for fifth in 1..=5 {
+        h.wait(ms(20));
+        let moved = f64::from(fifth) / 5.0 * (whole - 20.0);
+        assert_near(h.rect(id).x0, 10.0 + moved);
+    }
 }
 
 #[test]
