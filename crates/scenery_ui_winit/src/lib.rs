@@ -35,8 +35,9 @@
 //! into, by input methods too, and text can be selected. With the
 //! `clipboard` feature, also on by default, it can be copied and pasted.
 //!
-//! Stylesheets' `prefers-reduced-motion` follows the system's setting on
-//! Windows and macOS, and with the `a11y` feature on Linux.
+//! Stylesheets' `prefers-reduced-motion` and `prefers-color-scheme` follow
+//! the system's settings on Windows and macOS, and with the `a11y` feature
+//! on Linux. [`Window::color_scheme`] has a window keep to light or dark.
 //!
 //! With the `system-fonts` feature, on by default, text is set in the
 //! system's font unless `font-family` says otherwise, and the system's
@@ -65,16 +66,18 @@ mod error;
 mod host;
 #[cfg(target_os = "macos")]
 mod macos;
-mod reduced_motion;
+mod preferences;
 mod screen;
 #[cfg(feature = "devtools")]
 mod tools;
 #[cfg(feature = "text-input")]
 mod typing;
+#[cfg(windows)]
+mod windows;
 
 use kurbo::Size;
 use scenery_ui::IntoNode;
-use scenery_ui::style::Stylesheet;
+use scenery_ui::style::{ColorScheme, Stylesheet};
 use winit::event_loop::EventLoop;
 
 pub use app::{App, Next};
@@ -91,6 +94,7 @@ pub struct Window {
     size: Size,
     min_size: Size,
     backend: Backend,
+    color_scheme: Option<ColorScheme>,
     sheets: Vec<&'static Stylesheet>,
     fonts: Vec<&'static [u8]>,
 }
@@ -121,6 +125,7 @@ impl Window {
             size: Size::new(width, height),
             min_size: Size::ZERO,
             backend: Backend::default(),
+            color_scheme: None,
             sheets: Vec::new(),
             fonts: Vec::new(),
         }
@@ -154,6 +159,15 @@ impl Window {
     #[must_use]
     pub fn backend(mut self, backend: Backend) -> Self {
         self.backend = backend;
+        self
+    }
+
+    /// Keep to `scheme`, whatever the user prefers: in the window's title
+    /// bar, and as what `prefers-color-scheme` says to stylesheets. Both
+    /// follow the system otherwise.
+    #[must_use]
+    pub fn color_scheme(mut self, scheme: ColorScheme) -> Self {
+        self.color_scheme = Some(scheme);
         self
     }
 

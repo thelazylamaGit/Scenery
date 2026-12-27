@@ -20,6 +20,10 @@ pub trait App {
     /// passed since the last one if that asked for [this](Next::Frame),
     /// and no time otherwise. Returns what the next one waits for.
     ///
+    /// While the window can't be seen, minimised say, an app that asks for
+    /// this frame after frame still has it called, for its time and sound to
+    /// go on. Nothing is painted.
+    ///
     /// Mark what changed, a [surface](scenery_ui::surface) included, for
     /// it to be drawn again: [`Ui::mark_dirty`].
     fn frame(&mut self, ui: &mut Ui, elapsed: Duration) -> Next {

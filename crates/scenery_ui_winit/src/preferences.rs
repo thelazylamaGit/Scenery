@@ -1,7 +1,11 @@
-//! Whether the user asked their system for less motion, for stylesheets'
-//! `prefers-reduced-motion`.
+//! What the user asked their system for that stylesheets ask about: less
+//! motion, by `prefers-reduced-motion`, and light colours or dark ones, by
+//! `prefers-color-scheme`.
 //!
-//! | System | Setting | Told of changes by |
+//! Colours are winit's to tell of on Windows and macOS. Elsewhere they come
+//! from the settings portal's `color-scheme`, as motion does:
+//!
+//! | System | Setting for less motion | Told of changes by |
 //! |---|---|---|
 //! | Windows | Animation effects, off | `WM_SETTINGCHANGE` |
 //! | macOS | Reduce motion | `NSWorkspace`'s notification |
@@ -11,35 +15,20 @@
 //! come before its answer. It needs the `a11y` feature, which already
 //! speaks D-Bus. Elsewhere, no one is taken to ask for less.
 
-pub(crate) use platform::{now, watch};
+pub(crate) use platform::{reduced_motion, watch};
 
 #[cfg(windows)]
 mod platform {
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::{
-        HWND, LPARAM, LRESULT, WPARAM,
-    };
-    use windows_sys::Win32::UI::Shell::{
-        DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass,
-    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
-        WM_NCDESTROY, WM_SETTINGCHANGE,
     };
-    use winit::event_loop::EventLoopProxy;
-    use winit::raw_window_handle::{
-        HasWindowHandle, RawWindowHandle,
-    };
-    use winit::window::Window;
 
-    use crate::host::Wake;
-
-    /// Tells this subclass of the window from others with its procedure.
-    const ID: usize = 1;
+    pub(crate) use crate::windows::watch;
 
     /// Whether the user asks for less motion now.
-    pub(crate) fn now() -> bool {
+    pub(crate) fn reduced_motion() -> bool {
         // A Win32 `BOOL`.
         let mut animates = 1_i32;
         // SAFETY: this parameter writes one `BOOL`, which `animates` is.
@@ -52,65 +41,6 @@ mod platform {
             )
         };
         read != 0 && animates == 0
-    }
-
-    /// Wakes the event loop each time that may have changed, for as long
-    /// as `window` lives. winit hands on no message of a setting's.
-    pub(crate) fn watch(window: &Window, wake: EventLoopProxy<Wake>) {
-        let Ok(handle) = window.window_handle() else {
-            return;
-        };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-            return;
-        };
-        let wake = Box::into_raw(Box::new(wake));
-        // SAFETY: the window is live and this thread's, as winit makes
-        // and hands it out here. `procedure` gets `wake` for as long as it
-        // is installed, and frees it when the window goes.
-        let installed = unsafe {
-            SetWindowSubclass(
-                handle.hwnd.get() as HWND,
-                Some(procedure),
-                ID,
-                wake as usize,
-            )
-        };
-        if installed == 0 {
-            // SAFETY: made by `Box::into_raw` above, and given to no one.
-            drop(unsafe { Box::from_raw(wake) });
-        }
-    }
-
-    /// Sees the window's messages before winit, and hands all of them on.
-    unsafe extern "system" fn procedure(
-        window: HWND,
-        message: u32,
-        wide: WPARAM,
-        long: LPARAM,
-        _: usize,
-        wake: usize,
-    ) -> LRESULT {
-        let wake = wake as *mut EventLoopProxy<Wake>;
-        match message {
-            WM_SETTINGCHANGE => {
-                // SAFETY: `watch` gave it, and only the window's last
-                // message, below, frees it.
-                let wake = unsafe { &*wake };
-                // Fails only once the event loop is gone.
-                let _ = wake.send_event(Wake::ReducedMotion(now()));
-            }
-            WM_NCDESTROY => {
-                // SAFETY: the subclass is the one `watch` installed. With
-                // it gone nothing else has `wake`, which is a box's.
-                unsafe {
-                    RemoveWindowSubclass(window, Some(procedure), ID);
-                    drop(Box::from_raw(wake));
-                }
-            }
-            _ => {}
-        }
-        // SAFETY: a subclass procedure hands on what it was given.
-        unsafe { DefSubclassProc(window, message, wide, long) }
     }
 }
 
@@ -130,7 +60,7 @@ mod platform {
     use crate::host::Wake;
 
     /// Whether the user asks for less motion now.
-    pub(crate) fn now() -> bool {
+    pub(crate) fn reduced_motion() -> bool {
         NSWorkspace::sharedWorkspace()
             .accessibilityDisplayShouldReduceMotion()
     }
@@ -139,7 +69,8 @@ mod platform {
     pub(crate) fn watch(_: &Window, wake: EventLoopProxy<Wake>) {
         let told = RcBlock::new(move |_: NonNull<NSNotification>| {
             // Fails only once the event loop is gone.
-            let _ = wake.send_event(Wake::ReducedMotion(now()));
+            let _ = wake
+                .send_event(Wake::ReducedMotion(reduced_motion()));
         });
         let center =
             NSWorkspace::sharedWorkspace().notificationCenter();
@@ -160,8 +91,9 @@ mod platform {
 
 #[cfg(all(unix, not(target_os = "macos"), feature = "a11y"))]
 mod platform {
-    use std::thread;
+    use std::{mem, thread};
 
+    use scenery_ui::style::ColorScheme;
     use winit::event_loop::EventLoopProxy;
     use winit::window::Window;
     use zbus::blocking::{Connection, Proxy};
@@ -169,9 +101,12 @@ mod platform {
 
     use crate::host::Wake;
 
+    /// Where the portal has the user's preferences for looks.
+    const APPEARANCE: &str = "org.freedesktop.appearance";
+
     /// Whether the user asks for less motion now: not known until the
     /// portal answers.
-    pub(crate) fn now() -> bool {
+    pub(crate) fn reduced_motion() -> bool {
         false
     }
 
@@ -180,7 +115,7 @@ mod platform {
     pub(crate) fn watch(_: &Window, wake: EventLoopProxy<Wake>) {
         // Without a portal, or a thread, the user is taken not to ask.
         let _ = thread::Builder::new()
-            .name("reduced-motion".into())
+            .name("preferences".into())
             .spawn(move || follow(&wake));
     }
 
@@ -194,16 +129,20 @@ mod platform {
         )?;
         // Before the first reading, so that no change falls between.
         let changes = settings.receive_signal("SettingChanged")?;
-        let mut told = false;
+        let mut told = (false, ColorScheme::default());
         let mut tell = || {
-            let reduced = read(&settings);
+            let (reduced, scheme) =
+                (reduces_motion(&settings), color_scheme(&settings));
+            let was = mem::replace(&mut told, (reduced, scheme));
             // Fails only once the event loop is gone.
-            let heard = reduced == told
+            (reduced == was.0
                 || wake
                     .send_event(Wake::ReducedMotion(reduced))
-                    .is_ok();
-            told = reduced;
-            heard
+                    .is_ok())
+                && (scheme == was.1
+                    || wake
+                        .send_event(Wake::ColorScheme(scheme))
+                        .is_ok())
         };
         if tell() {
             // Of every setting; they change seldom.
@@ -216,23 +155,40 @@ mod platform {
         Ok(())
     }
 
-    fn read(settings: &Proxy<'_>) -> bool {
-        // `ReadOne` replaces it, but older portals have only this.
-        let get = |namespace: &str, key: &str| {
-            settings
-                .call::<_, _, OwnedValue>("Read", &(namespace, key))
-                .ok()
-        };
-        let asks =
-            get("org.freedesktop.appearance", "reduced-motion");
-        if let Some(asks) = asks {
+    fn reduces_motion(settings: &Proxy<'_>) -> bool {
+        if let Some(asks) =
+            read(settings, APPEARANCE, "reduced-motion")
+        {
             return *innermost(&asks) == Value::U32(1);
         }
         // From before the portal had a key for it.
-        get("org.gnome.desktop.interface", "enable-animations")
-            .is_some_and(|animates| {
-                *innermost(&animates) == Value::Bool(false)
-            })
+        read(
+            settings,
+            "org.gnome.desktop.interface",
+            "enable-animations",
+        )
+        .is_some_and(|animates| {
+            *innermost(&animates) == Value::Bool(false)
+        })
+    }
+
+    fn color_scheme(settings: &Proxy<'_>) -> ColorScheme {
+        // 2 is light, and 0 no preference.
+        match read(settings, APPEARANCE, "color-scheme") {
+            Some(asks) if *innermost(&asks) == Value::U32(1) => {
+                ColorScheme::Dark
+            }
+            _ => ColorScheme::Light,
+        }
+    }
+
+    fn read(
+        settings: &Proxy<'_>,
+        namespace: &str,
+        key: &str,
+    ) -> Option<OwnedValue> {
+        // `ReadOne` replaces it, but older portals have only this.
+        settings.call("Read", &(namespace, key)).ok()
     }
 
     /// What is in `value`, which `Read` puts in one variant more than it
@@ -270,7 +226,7 @@ mod platform {
     use crate::host::Wake;
 
     /// Whether the user asks for less motion now: not known here.
-    pub(crate) fn now() -> bool {
+    pub(crate) fn reduced_motion() -> bool {
         false
     }
 

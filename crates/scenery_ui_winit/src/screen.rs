@@ -183,6 +183,11 @@ impl Screen {
         }
     }
 
+    /// Whether the app asked for another frame at once, for time to pass.
+    pub(crate) fn is_moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
     /// Forgets when the last frame was: no time passes until the next.
     pub(crate) fn stop_time(&mut self) {
         self.moving = None;

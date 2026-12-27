@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use scenery_present::{Frame, Presenter};
 use scenery_ui::scenery_text::FontSystem;
-use scenery_ui::style::CursorIcon;
+use scenery_ui::style::{ColorScheme, CursorIcon};
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{Input, ScrollPhase, Ui};
 use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
@@ -17,7 +17,7 @@ use winit::event::{
 use winit::event_loop::{
     ActiveEventLoop, ControlFlow, EventLoopProxy,
 };
-use winit::window::Window as WinitWindow;
+use winit::window::{Theme, Window as WinitWindow};
 
 use crate::cadence::Cadence;
 use crate::screen::Screen;
@@ -35,6 +35,13 @@ pub(crate) enum Wake {
         expect(dead_code, reason = "nothing tells of it there")
     )]
     ReducedMotion(bool),
+    /// So was which colours the user prefers. winit tells of it elsewhere.
+    #[cfg(all(unix, not(target_os = "macos"), feature = "a11y"))]
+    ColorScheme(ColorScheme),
+    /// Windows has the thread in a loop of its own, in which nothing else
+    /// tells that something is due (see `windows.rs`).
+    #[cfg(windows)]
+    Held,
     /// A stylesheet was read again.
     #[cfg(feature = "hot-reload")]
     Reloaded,
@@ -113,7 +120,7 @@ impl<A: App> Host<A> {
         for sheet in &options.sheets {
             ui.add_stylesheet(sheet);
         }
-        let reduced = crate::reduced_motion::now();
+        let reduced = crate::preferences::reduced_motion();
         let settle_in = |ui: &mut Ui| {
             // The system moves the content on after a touchpad's fingers
             // lift, sending it as scrolls, which the gesture follows.
@@ -124,6 +131,9 @@ impl<A: App> Host<A> {
         };
         // Before the application's nodes, which may set them otherwise.
         settle_in(&mut ui);
+        if let Some(scheme) = options.color_scheme {
+            ui.set_color_scheme(scheme);
+        }
         #[cfg_attr(
             not(feature = "devtools"),
             expect(unused_mut, reason = "only the tools change it")
@@ -235,6 +245,12 @@ impl<A: App> Host<A> {
                         min.width, min.height,
                     ))
                     .with_title(&self.options.title)
+                    .with_theme(self.options.color_scheme.map(
+                        |scheme| match scheme {
+                            ColorScheme::Light => Theme::Light,
+                            ColorScheme::Dark => Theme::Dark,
+                        },
+                    ))
                     // Until its first frame is drawn: opening the GPU
                     // takes long enough to see a blank window.
                     .with_visible(false);
@@ -242,15 +258,15 @@ impl<A: App> Host<A> {
                     Arc::new(event_loop.create_window(attributes)?);
                 #[cfg(target_os = "macos")]
                 crate::macos::install();
-                crate::reduced_motion::watch(
-                    &window,
-                    self.wake.clone(),
-                );
+                crate::preferences::watch(&window, self.wake.clone());
                 #[cfg(feature = "a11y")]
                 self.access.open(event_loop, &window);
                 window
             }
         };
+        if let Some(theme) = window.theme() {
+            self.prefer(theme);
+        }
         self.presenter.open(window.clone())?;
         self.window = WindowState::Active(window.clone());
         self.resized(window.scale_factor());
@@ -259,6 +275,16 @@ impl<A: App> Host<A> {
         window.set_visible(true);
         self.request_redraw();
         Ok(())
+    }
+
+    /// The user prefers `theme`, unless the window keeps to one.
+    fn prefer(&mut self, theme: Theme) {
+        if self.options.color_scheme.is_none() {
+            self.screen.ui.set_color_scheme(match theme {
+                Theme::Light => ColorScheme::Light,
+                Theme::Dark => ColorScheme::Dark,
+            });
+        }
     }
 
     /// Lays the nodes out for the window's size, at `scale`.
@@ -305,6 +331,15 @@ impl<A: App> Host<A> {
         Ok(())
     }
 
+    /// Draws a frame, and sees to the next.
+    fn draw(&mut self, event_loop: &ActiveEventLoop) {
+        let started = Instant::now();
+        match self.render() {
+            Ok(()) => self.pace(event_loop, started),
+            Err(error) => self.fail(event_loop, error),
+        }
+    }
+
     /// Asks for the next frame after one that began at `started`, when
     /// it's due: as soon as the display can show it if something changed
     /// or moves, later if that is when something is due, or not at all.
@@ -335,15 +370,41 @@ impl<A: App> Host<A> {
             self.request_redraw();
             return;
         }
-        let refresh = window
-            .current_monitor()
-            .and_then(|monitor| monitor.refresh_rate_millihertz())
-            .unwrap_or(REFRESH);
-        let interval = Duration::from_secs_f64(
-            1000.0 / f64::from(refresh.max(1)),
-        );
+        let interval = refresh_interval(window);
         let due = self.cadence.advance(started, interval);
         event_loop.set_control_flow(ControlFlow::WaitUntil(due));
+    }
+
+    /// Does what waited for now: draws a frame, or has only the app's time
+    /// pass if no one would see it.
+    fn due(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::Wait);
+        if self.seen() {
+            self.request_redraw();
+        } else {
+            self.pass_time(event_loop);
+        }
+    }
+
+    /// Has time pass for the app if it is moving in a window that can't be
+    /// seen: it may be playing sound. What this changes is drawn once it can
+    /// be, as all of the window then is.
+    fn pass_time(&mut self, event_loop: &ActiveEventLoop) {
+        let WindowState::Active(window) = &self.window else {
+            return;
+        };
+        if self.seen() || !self.screen.is_moving() {
+            return;
+        }
+        let now = Instant::now();
+        self.screen.frame(&mut self.app, now);
+        if self.screen.is_moving() {
+            let interval = refresh_interval(window);
+            let due = self.cadence.advance(now, interval);
+            event_loop.set_control_flow(ControlFlow::WaitUntil(due));
+        } else {
+            self.cadence.park();
+        }
     }
 
     /// Asks for a frame after something outside one changed the nodes,
@@ -446,8 +507,7 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
     ) {
         // The next frame is due; see `pace`.
         if let StartCause::ResumeTimeReached { .. } = cause {
-            event_loop.set_control_flow(ControlFlow::Wait);
-            self.request_redraw();
+            self.due(event_loop);
         }
     }
 
@@ -480,6 +540,33 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
                 #[cfg(feature = "devtools")]
                 self.screen.tools_ui().set_reduced_motion(reduced);
             }
+            #[cfg(all(
+                unix,
+                not(target_os = "macos"),
+                feature = "a11y"
+            ))]
+            Wake::ColorScheme(scheme) => {
+                if self.options.color_scheme.is_none() {
+                    self.screen.ui.set_color_scheme(scheme);
+                }
+            }
+            #[cfg(windows)]
+            Wake::Held => {
+                let waited = match event_loop.control_flow() {
+                    ControlFlow::WaitUntil(due) => {
+                        due <= Instant::now()
+                    }
+                    _ => self.redraw_asked,
+                };
+                // At once: a redraw asked for may not come, as with a menu
+                // open.
+                if waited && self.seen() {
+                    self.redraw_asked = false;
+                    event_loop.set_control_flow(ControlFlow::Wait);
+                    self.draw(event_loop);
+                }
+                return;
+            }
             // The frame reads it.
             #[cfg(feature = "hot-reload")]
             Wake::Reloaded => {}
@@ -509,14 +596,10 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
         }
         match event {
             WindowEvent::RedrawRequested => {
-                let started = Instant::now();
                 if !std::mem::take(&mut self.redraw_asked) {
                     self.show_all = true;
                 }
-                match self.render() {
-                    Ok(()) => self.pace(event_loop, started),
-                    Err(error) => self.fail(event_loop, error),
-                }
+                self.draw(event_loop);
             }
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(_) => {
@@ -530,6 +613,11 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
                     return;
                 }
                 self.request_redraw();
+                self.pass_time(event_loop);
+            }
+            WindowEvent::ThemeChanged(theme) => {
+                self.prefer(theme);
+                self.changed(event_loop);
             }
             WindowEvent::ScaleFactorChanged {
                 scale_factor, ..
@@ -543,6 +631,7 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
                     self.show_all = true;
                     self.request_redraw();
                 }
+                self.pass_time(event_loop);
             }
             event => {
                 self.send(&event);
@@ -550,6 +639,15 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
             }
         }
     }
+}
+
+/// How long the display `window` is on shows each frame.
+fn refresh_interval(window: &WinitWindow) -> Duration {
+    let refresh = window
+        .current_monitor()
+        .and_then(|monitor| monitor.refresh_rate_millihertz())
+        .unwrap_or(REFRESH);
+    Duration::from_secs_f64(1000.0 / f64::from(refresh.max(1)))
 }
 
 /// Where a scroll by `delta` is in a gesture, from winit's `phase`.
