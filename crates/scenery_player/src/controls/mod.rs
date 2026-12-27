@@ -15,8 +15,8 @@ use std::time::Duration;
 use scenery_ui::style::{Styled, px};
 use scenery_ui::ui_events::pointer::{PointerButton, PointerEvent};
 use scenery_ui::{
-    Content, Div, IntoChildren, IntoNode, NodeBuilder, ParentBuilder,
-    Role, RwSignal, Text, bind_with, div, show, text,
+    Content, Div, IntoChildren, IntoNode, Memo, NodeBuilder,
+    ParentBuilder, Role, RwSignal, Text, bind_with, div, show, text,
 };
 use scenery_ui_components::{
     Button, ButtonSize, ButtonVariant, Slider, SliderBuilder, Step,
@@ -97,11 +97,11 @@ impl Controls {
             clock.state().duration.as_secs_f64()
         });
         // Said once a second while it plays, not at each frame.
-        let said = move || {
+        let said = Memo::new(move |_| {
             let state = self.state();
             let now = state.time.as_secs_f64();
             if state.playing { now.floor() } else { now }
-        };
+        });
         let time = Slider::new(bind_with(
             move || self.state().time.as_secs_f64(),
             move |to: f64| {
@@ -111,9 +111,9 @@ impl Controls {
         .aria_label("Time")
         .max(end)
         .step(Step::Any)
-        .aria_value_now(said)
+        .aria_value_now(move || said.get())
         .aria_value_text(move || {
-            format!("{:.2} of {end:.2} seconds", said())
+            format!("{:.2} of {end:.2} seconds", said.get())
         });
         div()
             .class(css::track)
@@ -146,14 +146,16 @@ impl Controls {
     }
 
     fn transport(self) -> Div {
+        // A display may draw several times in one.
+        let frame = Memo::new(move |_| frame_of(self.state().time));
         let bar = div()
             .class(css::transport)
             .role(Role::Toolbar)
             .aria_label("Playback")
             .child(self.buttons())
-            .child(self.time())
+            .child(self.time(frame))
             .child(div().class(css::spacer))
-            .child(self.frames())
+            .child(self.frames(frame))
             .child(speed::control(self.clock));
         #[cfg(feature = "audio")]
         let bar = bar.child(self.volume.map(Volume::control));
@@ -163,7 +165,8 @@ impl Controls {
     /// To the start, a frame back, play or pause, a frame on, to the end.
     fn buttons(self) -> Div {
         let clock = self.clock;
-        let playing = move || self.state().playing;
+        let playing = Memo::new(move |_| self.state().playing);
+        let playing = move || playing.get();
         let play =
             show(playing, || icons::PAUSE).fallback(|| icons::PLAY);
         let play = Button::new(play)
@@ -217,28 +220,28 @@ impl Controls {
     }
 
     /// The timecode, of the time and of all of it.
-    fn time(self) -> Div {
-        let end = self.clock.with_untracked(Playback::state).duration;
+    fn time(self, frame: Memo<u64>) -> Div {
         div()
             .class(css::time)
-            .child(unsaid(move || timecode(self.state().time)))
+            .child(unsaid(move || timecode(frame.get())))
             .child(
-                unsaid(format!("/ {}", timecode(end)))
+                unsaid(format!("/ {}", timecode(self.last_frame())))
                     .class(css::total),
             )
     }
 
     /// `frame 74 / 300 · 60 fps`.
-    fn frames(self) -> Text {
-        let frames = move || {
-            let state = self.state();
-            format!(
-                "frame {} / {} · {FPS} fps",
-                frame_of(state.time),
-                frame_of(state.duration)
-            )
-        };
-        unsaid(frames).class(css::frames)
+    fn frames(self, frame: Memo<u64>) -> Text {
+        let last = self.last_frame();
+        unsaid(move || {
+            format!("frame {} / {last} · {FPS} fps", frame.get())
+        })
+        .class(css::frames)
+    }
+
+    fn last_frame(self) -> u64 {
+        let state = self.clock.with_untracked(Playback::state);
+        frame_of(state.duration)
     }
 }
 

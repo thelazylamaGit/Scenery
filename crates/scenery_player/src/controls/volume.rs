@@ -53,10 +53,7 @@ impl Volume {
     /// The amplitude to play at. Loudness follows amplitude roughly as a
     /// cube root, so cubing makes equal steps of the slider sound equal.
     pub(crate) fn gain(self) -> f32 {
-        if self.muted.get_untracked() {
-            return 0.0;
-        }
-        (self.level.get_untracked() / 100.0).powi(3) as f32
+        (self.heard() / 100.0).powi(3) as f32
     }
 
     /// Mute, or unmute back to the level it had.

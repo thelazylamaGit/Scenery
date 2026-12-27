@@ -23,6 +23,8 @@ use crate::controls::{self, Controls};
 #[cfg(feature = "audio")]
 use crate::controls::{Device, Volume};
 use crate::{Playback, PlaybackConfig, PlaybackMode};
+#[cfg(feature = "audio")]
+use scenery_ui::Effect;
 
 /// Plays `movie`, scaled from its canvas to fit the window, with controls
 /// below it.
@@ -65,10 +67,8 @@ impl Sound {
             return;
         };
         let clock = controls.clock.get_untracked();
+        // Part of how far the sound goes in this frame, as the time is.
         sync.set_speed(clock.speed());
-        if let Some(volume) = controls.volume {
-            sync.set_volume(volume.gain());
-        }
         sync.update(before, clock.state());
     }
 }
@@ -115,10 +115,16 @@ impl<M: Movie> Player<M> {
         let mut controls = Controls::new(config);
         #[cfg(feature = "audio")]
         if let Some(sound) = &self.sound {
-            controls.volume = Some(Volume::new(match sound {
-                Sound::Playing(_) => Device::Open,
-                Sound::NoDevice => Device::Missing,
-            }));
+            controls.volume = Some(match sound {
+                Sound::Playing(sync) => {
+                    let volume = Volume::new(Device::Open);
+                    let master = sync.master_gain();
+                    // Runs when it changes, whatever changed it.
+                    Effect::new(move || master.set(volume.gain()));
+                    volume
+                }
+                Sound::NoDevice => Volume::new(Device::Missing),
+            });
         }
         controls
     }

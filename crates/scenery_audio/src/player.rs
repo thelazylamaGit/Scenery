@@ -1,5 +1,5 @@
 //! Starting a score's sounds as a host's play clock moves.
-use crate::{Controller, Mixer, Score, SoundEvent};
+use crate::{Controller, MasterGain, Mixer, Score, SoundEvent};
 use std::time::Duration;
 
 const LATENCY: Duration = Duration::from_millis(30);
@@ -127,6 +127,12 @@ impl Player {
     /// Sets master gain, clamped to 0..1 and ramped over at most 10 ms.
     pub fn set_volume(&mut self, gain: f32) {
         self.controller.set_volume(gain);
+    }
+
+    /// The master gain, for a volume control to hold.
+    #[must_use]
+    pub fn master_gain(&self) -> MasterGain {
+        self.controller.master_gain()
     }
 
     /// Fades out voices and resets the playback anchor after a pause or seek.

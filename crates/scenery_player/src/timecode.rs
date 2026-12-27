@@ -16,12 +16,10 @@ pub(crate) fn frame_of(time: Duration) -> u64 {
     (time.as_secs_f64() * f64::from(FPS)).round() as u64
 }
 
-/// `MM:SS:FF`, with frames at [`FPS`].
-pub(crate) fn timecode(time: Duration) -> String {
-    let (seconds, frame) = {
-        let (frames, fps) = (frame_of(time), u64::from(FPS));
-        (frames / fps, frames % fps)
-    };
+/// `MM:SS:FF` for the frame `frame`, at [`FPS`].
+pub(crate) fn timecode(frame: u64) -> String {
+    let fps = u64::from(FPS);
+    let (seconds, frame) = (frame / fps, frame % fps);
     format!("{:02}:{:02}:{frame:02}", seconds / 60, seconds % 60)
 }
 
@@ -31,13 +29,10 @@ mod tests {
 
     #[test]
     fn timecode_counts_minutes_seconds_and_frames() {
-        assert_eq!(timecode(Duration::ZERO), "00:00:00");
-        assert_eq!(
-            timecode(Duration::from_millis(61_500)),
-            "01:01:30"
-        );
+        assert_eq!(timecode(0), "00:00:00");
+        assert_eq!(timecode(61 * 60 + 30), "01:01:30");
         // The last frame of a second, not the next second.
-        assert_eq!(timecode(FRAME * 59), "00:00:59");
+        assert_eq!(timecode(59), "00:00:59");
     }
 
     #[test]

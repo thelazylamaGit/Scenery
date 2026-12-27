@@ -15,6 +15,45 @@ enum Command {
     StopAll,
 }
 
+/// The volume of everything a [`Mixer`] plays, to change from anywhere: a
+/// volume control needs only this, and not the [`Controller`]. Its copies
+/// all set the same one.
+///
+/// ```
+/// use scenery_audio::{Controller, Sample};
+/// let tone = Sample::mono(48_000, vec![0.25; 48_000]);
+/// let (mut controller, mut mixer) = Controller::new(48_000);
+/// let gain = controller.master_gain();
+/// controller.play(&tone.sound())?;
+/// gain.set(0.0);
+/// let mut out = [0.0; 4_800];
+/// mixer.render(&mut out);
+/// assert_eq!(out[4_799], 0.0);
+/// # Ok::<(), scenery_audio::PlayError>(())
+/// ```
+#[derive(Clone, Debug)]
+pub struct MasterGain(Arc<AtomicU32>);
+
+impl MasterGain {
+    fn new() -> Self {
+        Self(Arc::new(AtomicU32::new(1.0_f32.to_bits())))
+    }
+
+    /// Sets it, clamped to 0..1 and ramped over at most 10 ms.
+    pub fn set(&self, gain: f32) {
+        let gain = if gain.is_nan() {
+            0.0
+        } else {
+            gain.clamp(0.0, 1.0)
+        };
+        self.0.store(gain.to_bits(), Ordering::Relaxed);
+    }
+
+    fn get(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+}
+
 /// Submits sounds from the host thread to a paired [`Mixer`].
 /// Voice construction and finished-voice collection happen here, outside
 /// the audio callback. A simulation can call [`play`](Self::play) directly.
@@ -24,7 +63,7 @@ pub struct Controller {
     finished: rtrb::Consumer<Voice>,
     rendered: Arc<AtomicU64>,
     stop_pending: bool,
-    volume: Arc<AtomicU32>,
+    volume: MasterGain,
 }
 
 impl Controller {
@@ -53,14 +92,14 @@ impl Controller {
         let (commands, receive) = rtrb::RingBuffer::new(QUEUE);
         let (send_back, finished) = rtrb::RingBuffer::new(QUEUE);
         let rendered = Arc::new(AtomicU64::new(0));
-        let volume = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
+        let volume = MasterGain::new();
         let controller = Self {
             sample_rate,
             commands,
             finished,
             rendered: Arc::clone(&rendered),
             stop_pending: false,
-            volume: Arc::clone(&volume),
+            volume: volume.clone(),
         };
         let mixer = Mixer {
             engine: Engine::new(),
@@ -159,12 +198,13 @@ impl Controller {
 
     /// Sets master gain, clamped to 0..1 and ramped over at most 10 ms.
     pub fn set_volume(&mut self, gain: f32) {
-        let gain = if gain.is_nan() {
-            0.0
-        } else {
-            gain.clamp(0.0, 1.0)
-        };
-        self.volume.store(gain.to_bits(), Ordering::Relaxed);
+        self.volume.set(gain);
+    }
+
+    /// The master gain, for a volume control to hold.
+    #[must_use]
+    pub fn master_gain(&self) -> MasterGain {
+        self.volume.clone()
     }
 }
 
@@ -220,7 +260,7 @@ pub struct Mixer {
     commands: rtrb::Consumer<Command>,
     finished: rtrb::Producer<Voice>,
     rendered: Arc<AtomicU64>,
-    volume: Arc<AtomicU32>,
+    volume: MasterGain,
     /// The master gain right now, ramping towards `volume`.
     gain: f32,
     /// How far the gain moves per frame.
@@ -251,8 +291,7 @@ impl Mixer {
             }
         }
         self.engine.render(out, &mut discard);
-        let target =
-            f32::from_bits(self.volume.load(Ordering::Relaxed));
+        let target = self.volume.get();
         if self.gain != target || target != 1.0 {
             for [left, right] in out.as_chunks_mut::<2>().0 {
                 self.gain +=

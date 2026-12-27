@@ -2,8 +2,8 @@
 //! speed, a step more or less beside it, and the usual ones at a press.
 
 use scenery_ui::{
-    Div, NodeBuilder, NodeRef, ParentBuilder, RwSignal, bind_with,
-    div, text,
+    Div, Memo, NodeBuilder, NodeRef, ParentBuilder, RwSignal,
+    bind_with, div, text,
 };
 use scenery_ui_components::{
     Button, ButtonSize, ButtonVariant, Icon, PopoverContent, Slider,
@@ -19,7 +19,9 @@ const STEP: f64 = 0.05;
 const PRESETS: [f64; 5] = [0.25, 0.5, 1.0, 1.5, 2.0];
 
 pub(super) fn control(clock: RwSignal<Playback>) -> Div {
-    let speed = move || clock.with(Playback::speed);
+    // The clock changes at every frame, and this seldom.
+    let speed = Memo::new(move |_| clock.with(Playback::speed));
+    let speed = move || speed.get();
     let set = move |to| clock.update(|clock| clock.set_speed(to));
     let step = move |icon: Icon, name: &'static str, by: f64| {
         Button::new(icon)

@@ -37,7 +37,7 @@ mod sound;
 #[cfg(feature = "rustysynth")]
 mod soundfont;
 
-pub use controller::{Controller, Mixer, PlayError};
+pub use controller::{Controller, MasterGain, Mixer, PlayError};
 /// The fundsp version used for synthesizer graphs.
 #[cfg(feature = "fundsp")]
 pub use fundsp;

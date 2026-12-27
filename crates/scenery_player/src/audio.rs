@@ -3,7 +3,9 @@
 //! or change of direction.
 
 use crate::{PlaybackMode, PlaybackState};
-use scenery_audio::{AudioOutput, OutputError, Player, Score};
+use scenery_audio::{
+    AudioOutput, MasterGain, OutputError, Player, Score,
+};
 use std::time::Duration;
 
 /// The scene's audio output and what the clock did on the last tick.
@@ -66,6 +68,12 @@ impl AudioSync {
     /// [`Player::set_volume`].
     pub fn set_volume(&mut self, gain: f32) {
         self.player.set_volume(gain);
+    }
+
+    /// The volume of the whole mix, for a volume control to hold.
+    #[must_use]
+    pub fn master_gain(&self) -> MasterGain {
+        self.player.master_gain()
     }
 
     /// The clock moved from `before` to `after` in one tick. `before` is

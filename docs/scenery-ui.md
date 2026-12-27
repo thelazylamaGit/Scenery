@@ -5025,8 +5025,11 @@ Built 2026-12-28, in `scenery_player`'s `controls/`.
 
 - **One signal holds the clock,** a `Playback` that is plain data. Buttons,
   sliders and keys change it, text follows it, and `Player::frame` advances
-  it and then gives the sound its speed and volume. The controls know nothing
-  of the player or its window, for the timeline and an editor to use.
+  it, then the sound by as much. The controls know nothing of the player or
+  its window, for the timeline and an editor to use.
+- **What changes seldom is read through a memo:** the speed, whether it
+  plays. The clock changes at every frame, and each closure that reads it
+  then runs. The volume is an effect, which runs only when it is changed.
 - **Keys that play win over what has the keyboard:** Space, J, K, L and M are
   heard on the way down from the window's root. So Space doesn't press the
   button last clicked; Enter does. Arrows, Home and End are heard on the way
@@ -5037,8 +5040,11 @@ Built 2026-12-28, in `scenery_player`'s `controls/`.
 - **Whatever stops playback ends the shuttle too,** reaching an end included,
   so the speed shown is the one it will next play at.
 
-A playing frame of the controls takes 27 µs, for 6 µs drawn by hand: its
-effects, styles and layout. That is 0.2% of a frame at 60 Hz. The
+A playing frame of the controls takes 23 µs, for 6 µs when they were one
+widget drawn by hand, which had no nodes to lay out. About 9 µs is layout,
+with two texts laid out again, and 9 µs the closures and what they set. That
+is 0.14% of a frame at 60 Hz, without drawing the pixels, which wasn't
+measured: fewer change than the whole strip that did before. The
 `moving_square` example is 0.39 MB (2.3%) larger. Both are release builds.
 
 #### Variables in widgets as built
