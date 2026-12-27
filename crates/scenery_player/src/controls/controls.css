@@ -1,0 +1,165 @@
+/* A slider over a row of buttons and readouts. Colours are the theme's. */
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  font-family: "Fira Sans";
+  font-size: 13px;
+}
+
+.track {
+  flex-shrink: 0;
+  /* The thumb hangs over the ends by half of it. */
+  padding: 8px 20px 0;
+  --slider-thumb-width: 14px;
+  --slider-thumb-height: 14px;
+}
+
+.transport {
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+/* Nothing here wraps: what doesn't fit is left out below the widths at the
+   end, least needed first. */
+.buttons {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon-button {
+  font-size: 18px;
+}
+
+.play {
+  margin: 0 4px;
+  font-size: 24px;
+}
+
+.time {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  gap: 8px;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  /* So that both stand on one line, whatever their sizes. */
+  text-box: trim-both cap alphabetic;
+}
+
+.total {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.frames {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.speed {
+  min-width: 48px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Time isn't passing as it does outside. */
+.changed {
+  color: #f5a623;
+}
+
+.panel {
+  position-area: top;
+}
+
+/* Only `display` goes in these two, or it would show while closed. */
+.volume-panel:popover-open,
+.speed-panel:popover-open {
+  display: flex;
+}
+
+.volume-panel {
+  position-area: top span-left;
+  align-items: center;
+  gap: 10px;
+  width: 240px;
+}
+
+.percent {
+  flex-shrink: 0;
+  width: 36px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.speed-panel {
+  flex-direction: column;
+  gap: 14px;
+  width: 290px;
+  padding: 16px;
+}
+
+.speed-now {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.preset {
+  flex: 1;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.preset:state(on) {
+  --button: var(--primary);
+  --button-hover: var(--primary);
+  --button-foreground: var(--primary-foreground);
+}
+
+@media (max-width: 720px) {
+  .frames {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .total {
+    display: none;
+  }
+}
+
+@media (max-width: 440px) {
+  .jump {
+    display: none;
+  }
+
+  .transport {
+    gap: 6px;
+    padding: 0 8px;
+  }
+}

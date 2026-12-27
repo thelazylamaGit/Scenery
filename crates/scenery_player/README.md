@@ -21,9 +21,10 @@ Duration comes from the track,
 including waits; the current preview requires a nonzero duration.
 
 The window is laid out as a `scenery_ui` tree: the movie is painted into
-a surface node, clipped to its box, above the controls, a custom widget
-that holds the clock. On the CPU only what changed since the last frame is
-copied to the window.
+a surface node, clipped to its box, above the controls, which are
+`scenery_ui_components` and share one clock. On the CPU only what changed
+since the last frame is copied to the window, and a movie in which nothing
+changed isn't drawn again.
 
 With the `capture` feature, `Window::capture(movie, times, scale, dir)`
 draws the whole window (movie, layout and controls, through the same
@@ -34,9 +35,18 @@ two thirds and the end, or at `SCENERY_CAPTURE_TIMES` (seconds, `0,1.5`),
 `SCENERY_CAPTURE_SCALE` physical pixels to the logical one (default 1).
 Without the feature, `run` refuses rather than opening a window.
 
-The existing play/pause and scrub controls are shared with all examples:
-Space toggles playback, the bottom bar supports click/drag seeking, arrows
-step by 250ms, and Home/End seek to the endpoints. Seeking pauses playback.
+The controls have a slider for the time, buttons to play and to step, the
+time as `MM:SS:FF`, a speed from 0.1x to 4x and, for a movie with sound, a
+volume. Narrow windows leave out what matters least. Seeking pauses.
+
+| Key | |
+| --- | --- |
+| Space, K | Play or pause |
+| L, J | Play forwards or backwards; again, faster: 2x, 4x, 8x |
+| K held, with L or J | Step a frame |
+| Right, Left | Step a frame, or a second with Shift |
+| Home, End | Go to the start or the end |
+| M | Mute |
 
 With the `a11y` feature, on by default, screen readers can play, pause and
 seek.

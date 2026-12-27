@@ -4364,6 +4364,7 @@ dependencies = [
  "scenery_render_vello_cpu",
  "scenery_text",
  "scenery_ui",
+ "scenery_ui_components",
  "scenery_ui_winit",
 ]
 

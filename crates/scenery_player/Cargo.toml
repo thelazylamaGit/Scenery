@@ -32,15 +32,21 @@ capture = ["dep:scenery_render_vello_cpu", "dep:png"]
 scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
 scenery_render_vello_cpu = { workspace = true, optional = true }
-# Lays out the controls' label, in Fira Sans.
+# Holds Fira Sans, which the controls are set in.
 scenery_text = { workspace = true }
 # Lays the window out and shows the movie in it.
 scenery_ui = { workspace = true }
+scenery_ui_components = { workspace = true }
 # Opens the window.
 scenery_ui_winit = { workspace = true }
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 png = { version = "0.18", optional = true }
+
+[dev-dependencies]
+# The controls, drawn to look at.
+png = "0.18"
+scenery_render_vello_cpu = { workspace = true }
 
 [lints]
 workspace = true

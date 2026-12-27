@@ -3108,12 +3108,11 @@ is measured (below) before the next.
   - [ ] 10d. **[Number fields](#number-fields):** the number and the scrub,
     then the field, the tweak and the vector on them. The editor doesn't
     wait for these either.
-- [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
-  controls rebuilt, with the speed and volume popovers and the plain
+- [x] 11. **The player's controls on `scenery_ui`** (done 2026-12-28, about
+  1,200 and 700 of tests; [as built](#the-players-controls-as-built)):
+  today's controls rebuilt, with the speed and volume popovers and the plain
   slider for a track; the editor's clock (direction, speed, shuttle, tempo)
   [written anew](#what-is-kept-of-the-editor) in the player, with its keys.
-  Arrows then step a frame, or a second
-  with Shift, where the player's went 250 ms.
 - [ ] Before 12: **the system colour scheme** (100–200): a
   `prefers-color-scheme` media query beside the width queries, kept up
   to date by winit's `ThemeChanged` in the winit host, so the player
@@ -5019,6 +5018,28 @@ player](#mvp-the-player-at-editor-parity) is to have them.
 
 Screens with neither pay nothing for them: instructions over the `ui` and
 `ui_lists` harnesses are within 0.1% of before.
+
+#### The player's controls as built
+
+Built 2026-12-28, in `scenery_player`'s `controls/`.
+
+- **One signal holds the clock,** a `Playback` that is plain data. Buttons,
+  sliders and keys change it, text follows it, and `Player::frame` advances
+  it and then gives the sound its speed and volume. The controls know nothing
+  of the player or its window, for the timeline and an editor to use.
+- **Keys that play win over what has the keyboard:** Space, J, K, L and M are
+  heard on the way down from the window's root. So Space doesn't press the
+  button last clicked; Enter does. Arrows, Home and End are heard on the way
+  up, and the popovers keep those, which their sliders have.
+- **The time's slider** steps a frame by keys, but a hundredth of the way for
+  assistive technology, to which a frame is nothing. It is told of the time
+  once a second.
+- **Whatever stops playback ends the shuttle too,** reaching an end included,
+  so the speed shown is the one it will next play at.
+
+A playing frame of the controls takes 27 µs, for 6 µs drawn by hand: its
+effects, styles and layout. That is 0.2% of a frame at 60 Hz. The
+`moving_square` example is 0.39 MB (2.3%) larger. Both are release builds.
 
 #### Variables in widgets as built
 

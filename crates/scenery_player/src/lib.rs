@@ -48,8 +48,10 @@ use scenery_render::Movie;
 pub mod audio;
 #[cfg(feature = "capture")]
 mod capture;
+mod controls;
 pub mod playback;
 mod player;
+mod timecode;
 
 pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
@@ -57,6 +59,8 @@ pub use playback::{
 pub use scenery_ui_winit::Backend;
 
 use player::Player;
+#[cfg(feature = "audio")]
+use player::Sound;
 
 /// The environment variable that makes [`Window::run`] draw frames into
 /// PNG files in the directory it names instead of opening a window: see
@@ -174,13 +178,19 @@ impl Window {
         let mut player =
             Player::new(movie, self.canvas, self.playback_mode);
         #[cfg(feature = "audio")]
-        player.set_audio(self.score.and_then(|score| {
-            audio::AudioSync::open(score, self.playback_mode)
-                .unwrap_or_else(|error| {
+        if let Some(score) = self.score {
+            match audio::AudioSync::open(score, self.playback_mode) {
+                Ok(Some(sync)) => {
+                    player.set_sound(Sound::Playing(Box::new(sync)));
+                }
+                // The score has nothing in it.
+                Ok(None) => {}
+                Err(error) => {
                     eprintln!("playing without sound: {error}");
-                    None
-                })
-        }));
+                    player.set_sound(Sound::NoDevice);
+                }
+            }
+        }
         Ok(window.run_app(player)?)
     }
 }

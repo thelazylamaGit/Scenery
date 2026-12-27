@@ -12,7 +12,6 @@ use scenery_ui::Ui;
 use scenery_ui_winit::App;
 
 use crate::Error;
-use crate::playback::Command;
 use crate::player::Player;
 
 /// Draws a window on `player`, `size` logical pixels big and `scale`
@@ -53,7 +52,7 @@ pub(crate) fn capture(
 
     let mut written = Vec::with_capacity(times.len());
     for (index, &time) in times.iter().enumerate() {
-        player.send(&mut ui, Command::Seek(time));
+        player.seek(time);
         player.frame(&mut ui, Duration::ZERO);
         // The controls as they settle: seeks go back, the UI's time
         // doesn't, so none of it passes.
