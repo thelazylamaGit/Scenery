@@ -40,8 +40,8 @@
 ///   component [has of its own](crate::NodeBuilder::state).
 /// - **Parts of a component,** by a class of its root:
 ///   `.volume::slider-thumb`, `.ink::part(area)`, and their states after
-///   them. `::slider-track`, `::slider-fill`, `::slider-thumb`,
-///   `::slider-segment`, `::slider-tick` and `::slider-tick-label` are a
+///   them. `::slider-track`, `::slider-fill`,
+///   `::slider-fill-over`, `::slider-thumb`, `::slider-segment`, `::slider-tick` and `::slider-tick-label` are a
 ///   slider's; `::slider-thumb(2)` and `::slider-segment(1)` are one of
 ///   several, from 1. `::checkmark` is a checkbox's, and a switch has
 ///   the slider's track, fill and thumb. `::part(name)` is one a component

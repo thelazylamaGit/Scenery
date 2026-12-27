@@ -271,6 +271,7 @@ fn only_several_thumbs_have_segments() {
     let b =
         Bench::new(|| Slider::new(bind(RwSignal::new([20.0, 60.0]))));
     assert!(!b.has(Part::SliderFill));
+    assert!(!b.has(Part::SliderFillOver));
     assert!(!b.has(Part::SliderSegment(4)));
     for (number, from, to, between) in [
         (1, 0.0, 20.0, false),
@@ -593,13 +594,59 @@ fn one_thumb_is_what_a_press_anywhere_would_move() {
     b.drag(10.0);
     assert!(is(&b, thumb, "target"));
     assert!(!is(&b, thumb, "active"), "its label stays hidden");
-    assert!(
-        is(&b, Part::SliderTrack, "target"),
-        "it would come there"
-    );
     b.press(10.0);
     assert!(is(&b, thumb, "dragging"));
-    assert!(!is(&b, Part::SliderTrack, "target"));
+    assert!(!is(&b, thumb, "target"));
+}
+
+/// Whether the filled part of the track is a press's target, and the rest.
+fn sides(b: &Bench) -> [bool; 2] {
+    [Part::SliderFill, Part::SliderFillOver]
+        .map(|part| is(b, part, "target"))
+}
+
+#[test]
+fn with_one_thumb_only_the_side_pointed_at_is_told() {
+    let mut b = Bench::new(|| Slider::new(bind(RwSignal::new(50.0))));
+    let [fill, rest] = [Part::SliderFill, Part::SliderFillOver]
+        .map(|part| b.h.rect(b.part(part)));
+    assert_eq!((fill.x0, fill.x1), (0.0, 50.0));
+    assert_eq!((rest.x0, rest.x1), (50.0, 100.0));
+    for (x, expected) in [
+        (10.0, [true, false]),
+        (50.0, [false, false]),
+        (90.0, [false, true]),
+    ] {
+        b.drag(x);
+        assert_eq!(sides(&b), expected, "at {x}");
+    }
+    b.press(90.0);
+    assert_eq!(sides(&b), [false; 2], "it is moving");
+}
+
+#[test]
+fn a_thumb_let_go_under_the_pointer_is_what_is_pointed_at() {
+    let mut b = Bench::new(|| Slider::new(bind(RwSignal::new(50.0))));
+    // On the thumb, on the thumb off its middle, and on the track, which
+    // brings the thumb.
+    for x in [50.0, 52.0, 20.0] {
+        b.press(x);
+        b.h.release();
+        b.h.frame();
+        assert_eq!(sides(&b), [false; 2], "at {x}");
+        assert!(is(&b, Part::SliderThumb(1), "target"), "at {x}");
+        b.drag(90.0);
+        assert_eq!(sides(&b), [false, true], "after {x}");
+        b.drag(50.0);
+    }
+    let value = RwSignal::new([30.0, 60.0]);
+    let mut b = Bench::new(|| Slider::new(bind(value)));
+    b.press(32.0);
+    b.h.release();
+    b.h.frame();
+    assert!(!is(&b, Part::SliderSegment(2), "target"));
+    assert!(!is(&b, Part::SliderThumb(2), "target"));
+    assert!(is(&b, Part::SliderThumb(1), "target"));
 }
 
 #[test]
@@ -805,6 +852,7 @@ fn what_is_in_a_track_is_over_what_the_slider_puts_there() {
         [
             Part::SliderTrack,
             Part::SliderFill,
+            Part::SliderFillOver,
             Part::SliderTick,
             Part::SliderTick,
             Part::SliderTickLabel,

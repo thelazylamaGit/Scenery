@@ -93,7 +93,17 @@ impl<V: SliderValue> Model<V> {
     pub(super) fn point_at(&self, at: usize, event: &PointerEvent) {
         match event {
             PointerEvent::Enter(_) => {
-                note(self.active, |a| a.hovered = Some(at));
+                let drags = self.drag.get().is_some();
+                note(self.active, |a| {
+                    a.hovered = Some(at);
+                    // After a drag this comes once the slider has heard
+                    // of the release, when it took the pointer to be on
+                    // the track, and no move need follow.
+                    if !drags {
+                        a.aimed = None;
+                        a.target = Some(Held::Thumb(at));
+                    }
+                });
             }
             PointerEvent::Leave(_) => note(self.active, |a| {
                 a.hovered.take_if(|hovered| *hovered == at);

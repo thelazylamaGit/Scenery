@@ -78,6 +78,7 @@ mod css {
 /// | --- | --- |
 /// | `::slider-track` | What the thumbs go along |
 /// | `::slider-fill` | From the track's start to the thumb, if there is one thumb |
+/// | `::slider-fill-over` | The rest of the track then |
 /// | `::slider-segment(n)` | With several, from one to the next, counted from 1: the first is before the first thumb. Those between two thumbs are in `:state(interval)` |
 /// | `::slider-thumb(n)` | What is dragged |
 /// | `::slider-tick`, `::slider-tick-label` | What [`ticks`](SliderBuilder::ticks) adds to the track |
@@ -86,7 +87,7 @@ mod css {
 ///
 /// | State | Of | When |
 /// | --- | --- | --- |
-/// | `:state(target)` | thumbs, segments | A press where the pointer is would move it. A segment before the first thumb or after the last, or the track if there is one thumb, would have the thumb come there |
+/// | `:state(target)` | thumbs, segments, the two fills | A press where the pointer is would move it. A segment before the first thumb or after the last, or either fill, would have the thumb come there |
 /// | `:state(dragging)` | thumbs, segments | It is being moved |
 /// | `:state(active)` | thumbs | It is pointed at, moved, or focused by the keyboard |
 /// | `:state(joined-start)`, `:state(joined-end)` | thumbs | The one before it, or after it, has the same value |
@@ -364,6 +365,9 @@ impl<V: SliderValue> Model<V> {
     fn stretch(self: &Rc<Self>, part: Part, at: usize) -> Div {
         let (from, to) = (Rc::clone(self), Rc::clone(self));
         let part = self.part(part, css::span);
+        let active = self.active;
+        let part = part
+            .state("target", move || active.get().aimed == Some(at));
         let part = self.placed(part, move || {
             let before = at.checked_sub(1);
             before.map_or(Place::START, |before| from.place(before))
@@ -403,9 +407,7 @@ impl<V: SliderValue> Model<V> {
     fn segment(self: &Rc<Self>, at: usize) -> Div {
         let part = Part::SliderSegment(numbered(at));
         let active = self.active;
-        let segment = self
-            .stretch(part, at)
-            .state("target", move || active.get().aimed == Some(at));
+        let segment = self.stretch(part, at);
         if !(1..V::COUNT).contains(&at) {
             return segment;
         }
@@ -438,10 +440,9 @@ impl<V: SliderValue> Shared for Model<V> {
                 track.padding_left(room()).padding_right(room())
             }
         } else {
-            let active = self.active;
             track
-                .state("target", move || active.get().aimed.is_some())
                 .child(self.stretch(Part::SliderFill, 0))
+                .child(self.stretch(Part::SliderFillOver, 1))
         };
         let ticks = &self.settings.ticks;
         let marks = (0..ticks.len())

@@ -18,6 +18,8 @@ pub enum Part {
     SliderTrack,
     /// `::slider-fill`: what of the track is filled.
     SliderFill,
+    /// `::slider-fill-over`: the rest of the track.
+    SliderFillOver,
     /// `::slider-thumb`: what is dragged.
     SliderThumb(u16),
     /// `::slider-segment`: a stretch of the track between its ends and
@@ -64,6 +66,7 @@ impl fmt::Display for Part {
         match self {
             Self::SliderTrack => f.write_str("::slider-track"),
             Self::SliderFill => f.write_str("::slider-fill"),
+            Self::SliderFillOver => f.write_str("::slider-fill-over"),
             Self::SliderThumb(n) => write!(f, "::slider-thumb({n})"),
             Self::SliderSegment(n) => {
                 write!(f, "::slider-segment({n})")

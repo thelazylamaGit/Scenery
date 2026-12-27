@@ -2338,7 +2338,7 @@ where the web has nothing; there Bits UI is the one to follow.
 
 | Control | Parts | States |
 | --- | --- | --- |
-| [Slider](#slider) | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track; `::slider-segment(n)`, `::slider-tick`, `::slider-tick-label` | `:disabled`, `:active` |
+| [Slider](#slider) | `::slider-track`, with `::slider-fill` and `::slider-fill-over` in it, and `::slider-thumb` beside the track; `::slider-segment(n)`, `::slider-tick`, `::slider-tick-label` | `:disabled`, `:active` |
 | Switch | `::slider-track`, with `::slider-fill` in it, and `::slider-thumb` beside the track | `:checked` |
 | Checkbox, radio | `::checkmark` | `:checked`; a checkbox `:indeterminate` too |
 | Select | `::picker(select)`, `::picker-icon`, `selectedcontent` | `:open` |
@@ -2411,8 +2411,10 @@ Slider::new(bind(trim)) // [f64; 2]
   word for them, so that one rule colours them however many there are, as
   Bits UI's one range does. The CSS working group
   resolved on 2026-02-19 to add `::slider-fill-under`, another name for it,
-  and `::slider-fill-over`, for the rest of the track. Neither is taken:
-  the rest is the track showing.
+  and `::slider-fill-over`, for the rest of the track, which the draft
+  doesn't have yet. The second is taken since 2026-12-27, so that each side
+  can show that it is pointed at. The component gives it no background of
+  its own: the track shows through it.
 - **A thumb is centred on its value** by `translate: -50%`, so it hangs
   over the track's ends by half its size, for which the component's style
   leaves room. Browsers keep it inside, which takes knowing its size, as do
@@ -4949,7 +4951,8 @@ to 10,348).
 2026-12-26, for step 10a, in [the shape above](#reusable-components).
 
 - **`Slider`, `SliderTrack` and `SliderThumb` are the primitive's types.**
-  The track makes `::slider-fill`, or `::slider-segment(n)` for several
+  The track makes `::slider-fill` and `::slider-fill-over`, or
+  `::slider-segment(n)` for several
   thumbs, then the marks of `.ticks(..)`, then has what is put in it. A
   thumb that is left out isn't there; the keys still work, as they are the
   slider's if it has one.
@@ -5004,8 +5007,9 @@ to 10,348).
 - **What a press would do can be seen before it.** `:state(target)` is the
   thumb a press here would bring, or the interval it would take and both
   its thumbs. It is also the segment pointed at before the first thumb or
-  after the last, so one side of the track can light up; a slider with one
-  thumb has no segments, so there it is the track. `:state(dragging)` is
+  after the last, so one side of the track can light up; with one thumb it
+  is `::slider-fill` or `::slider-fill-over`. On a thumb it is only the
+  thumb. `:state(dragging)` is
   what is being dragged. Neither is in a standard, and `:hover` can't tell:
   the pointer is in the slider's box, seldom on the thin track itself.
 - **What can be pressed is the slider's own box,** so its `height` says how

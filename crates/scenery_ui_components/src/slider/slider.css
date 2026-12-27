@@ -27,11 +27,6 @@
     height: var(--slider-track, 4px);
     border-radius: 999px;
     background: var(--input);
-    transition: box-shadow 120ms;
-  }
-
-  .slider::slider-track:state(target) {
-    box-shadow: 0 0 0 1px var(--input);
   }
 
   .slider:state(vertical)::slider-track {
@@ -42,6 +37,21 @@
   .slider::slider-fill {
     border-radius: 999px;
     background: var(--primary);
+    transition: box-shadow 120ms;
+  }
+
+  .slider::slider-fill:state(target) {
+    box-shadow: 0 0 0 1px var(--primary);
+  }
+
+  /* The track shows through it. */
+  .slider::slider-fill-over {
+    border-radius: 999px;
+    transition: box-shadow 120ms;
+  }
+
+  .slider::slider-fill-over:state(target) {
+    box-shadow: 0 0 0 1px var(--input);
   }
 
   /* Their colour is `color`, for what shows that they are used to follow. */

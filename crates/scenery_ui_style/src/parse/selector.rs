@@ -748,6 +748,7 @@ fn pseudo_element<'i>(
         "tooltip" => Some(Part::Tooltip),
         "slider-track" => Some(Part::SliderTrack),
         "slider-fill" => Some(Part::SliderFill),
+        "slider-fill-over" => Some(Part::SliderFillOver),
         "slider-thumb" => Some(Part::SliderThumb(0)),
         "slider-segment" => Some(Part::SliderSegment(0)),
         "slider-tick" => Some(Part::SliderTick),

@@ -66,8 +66,9 @@ impl SliderPart {
 
 /// What a [`Slider`](super::Slider)'s thumbs go along.
 ///
-/// It makes what a browser would: `::slider-fill`, or with several thumbs
-/// each `::slider-segment(n)`, then the marks of the slider's
+/// It makes what a browser would: `::slider-fill` and
+/// `::slider-fill-over`, or with several thumbs each
+/// `::slider-segment(n)`, then the marks of the slider's
 /// [`ticks`](super::SliderBuilder::ticks). What is put in it is over those.
 ///
 /// # Panics
