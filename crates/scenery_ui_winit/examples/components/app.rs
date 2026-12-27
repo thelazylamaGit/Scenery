@@ -472,6 +472,7 @@ fn levels() -> Div {
     let level = |name, start| {
         let level = RwSignal::new(start);
         Slider::new(bind(level))
+            .class(css::level)
             .aria_label(name)
             .orientation(Orientation::Vertical)
             .thumb_label(|value| value.to_string())
@@ -485,6 +486,7 @@ fn levels() -> Div {
             .child(level("High", 80.0))
             .child(
                 Slider::new(bind(range))
+                    .class(css::level)
                     .aria_label("Range")
                     .orientation(Orientation::Vertical)
                     .ticks([0.0, 25.0, 50.0, 75.0, 100.0]),

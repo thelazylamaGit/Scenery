@@ -230,8 +230,12 @@
 
 .levels {
   gap: 44px;
-  height: 140px;
   padding: 8px 30px;
+}
+
+/* On each, so that what they are in grows when they wrap. */
+.level {
+  height: 120px;
 }
 
 .options {
