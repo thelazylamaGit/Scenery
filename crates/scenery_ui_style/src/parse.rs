@@ -14,7 +14,7 @@ use cssparser::{
 };
 
 use crate::property::Declaration;
-use crate::sheet::Media;
+use crate::sheet::{ColorScheme, Media};
 use crate::tag::Named;
 use crate::{AnchorName, Length};
 
@@ -517,11 +517,22 @@ fn parse_media<'i>(
                 media.reduced_motion = Some(reduced);
                 return Ok(());
             }
+            if name.eq_ignore_ascii_case("prefers-color-scheme") {
+                let scheme = parse_color_scheme(input)?;
+                if media.color_scheme.is_some_and(|was| was != scheme)
+                {
+                    // Nor are these.
+                    media.max_width = f64::NEG_INFINITY;
+                }
+                media.color_scheme = Some(scheme);
+                return Ok(());
+            }
             let is_min = name.eq_ignore_ascii_case("min-width");
             if !is_min && !name.eq_ignore_ascii_case("max-width") {
                 return Err(at.new_custom_error(format!(
                     "`{name}` isn't supported; `min-width`, \
-                     `max-width` and `prefers-reduced-motion` are"
+                     `max-width`, `prefers-reduced-motion` and \
+                     `prefers-color-scheme` are"
                 )));
             }
             input.expect_colon()?;
@@ -560,6 +571,25 @@ fn parse_reduced_motion<'i>(
         Err(at.new_custom_error(format!(
             "`prefers-reduced-motion` is `reduce` or \
              `no-preference`, not `{value}`"
+        )))
+    }
+}
+
+/// Reads what follows `prefers-color-scheme`.
+fn parse_color_scheme<'i>(
+    input: &mut Parser<'i, '_>,
+) -> Result<ColorScheme, Failure<'i>> {
+    input.expect_colon()?;
+    let at = input.current_source_location();
+    let value = input.expect_ident_cloned()?;
+    if value.eq_ignore_ascii_case("light") {
+        Ok(ColorScheme::Light)
+    } else if value.eq_ignore_ascii_case("dark") {
+        Ok(ColorScheme::Dark)
+    } else {
+        Err(at.new_custom_error(format!(
+            "`prefers-color-scheme` is `light` or `dark`, not \
+             `{value}`"
         )))
     }
 }

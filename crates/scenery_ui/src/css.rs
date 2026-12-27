@@ -51,8 +51,9 @@
 ///   [`ScrollbarStyle`](crate::ScrollbarStyle) lists. `::-webkit-scrollbar`
 ///   and its parts aren't supported.
 /// - **`@media`** with `min-width` and `max-width`, of the window, and
-///   `prefers-reduced-motion`, which the host
-///   [tells](crate::Ui::set_reduced_motion).
+///   `prefers-reduced-motion` and `prefers-color-scheme`, which the host
+///   tells ([one](crate::Ui::set_reduced_motion),
+///   [the other](crate::Ui::set_color_scheme)).
 /// - **`@layer`**, named or not, one in another, and `@layer base, look;`
 ///   to give their order. Each belongs to its sheet.
 /// - **`@starting-style`**, around rules or in one: what a node's

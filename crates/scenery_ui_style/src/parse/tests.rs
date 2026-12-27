@@ -8,7 +8,9 @@ use crate::BackgroundClip;
 use crate::Part;
 use crate::Translate;
 use crate::anchor::Tried;
-use crate::sheet::{PseudoElement, Relation, State, Viewing};
+use crate::sheet::{
+    ColorScheme, PseudoElement, Relation, State, Viewing,
+};
 use crate::{
     Align, AnchorName, AnchorNames, AnchorScope, AnchorSide,
     AnchorSize, Area, Corner, Cursor, CursorIcon, Easing, Gradient,
@@ -1107,6 +1109,7 @@ fn media_asks_whether_the_user_wants_less_motion() {
             media.matches(Viewing {
                 width: 500.0,
                 reduced_motion,
+                color_scheme: ColorScheme::Light,
             })
         })
     };
@@ -1120,6 +1123,36 @@ fn media_asks_whether_the_user_wants_less_motion() {
     assert_eq!(holds(&format!("{reduce} and {any}")), [false; 2]);
     let wrong = "@media (prefers-reduced-motion: less) { .a {} }";
     assert!(ParsedSheet::parse(wrong).is_err());
+}
+
+#[test]
+fn media_asks_which_colours_the_user_prefers() {
+    let holds = |query: &str| {
+        let sheet = ParsedSheet::parse(&format!(
+            "@media {query} {{ .a {{}} }}"
+        ));
+        let media = sheet.expect("it is right").rules[0].media;
+        [ColorScheme::Light, ColorScheme::Dark].map(|color_scheme| {
+            media.matches(Viewing {
+                width: 500.0,
+                reduced_motion: false,
+                color_scheme,
+            })
+        })
+    };
+    let light = "(prefers-color-scheme: light)";
+    let dark = "(prefers-color-scheme: dark)";
+    assert_eq!(holds(light), [true, false]);
+    assert_eq!(holds(dark), [false, true]);
+    let wide = format!("{dark} and (min-width: 400px)");
+    assert_eq!(holds(&wide), [false, true]);
+    assert_eq!(holds(&format!("{light} and {dark}")), [false; 2]);
+    for wrong in
+        ["(prefers-color-scheme: sepia)", "(prefers-color-scheme)"]
+    {
+        let css = format!("@media {wrong} {{ .a {{}} }}");
+        assert!(ParsedSheet::parse(&css).is_err(), "{wrong}");
+    }
 }
 
 #[test]

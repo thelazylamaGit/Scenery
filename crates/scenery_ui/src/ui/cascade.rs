@@ -5,8 +5,6 @@
 //! for it on a node around them, so a node looks at few rules, and a
 //! change reaches only nodes some rule connects to it.
 
-use std::mem;
-
 use scenery_ui_style::{
     ClassInfo, Compound, Media, Named, Part, Properties,
     PseudoElement, Relation, Rule, State, UNLAYERED, Viewing,
@@ -16,7 +14,7 @@ use super::component::Component;
 use super::{NodeId, Ui, WindowId, top};
 use crate::flags::Flags;
 use crate::node::{Node, first_that};
-use crate::style::{Class, Style, Stylesheet};
+use crate::style::{Class, ColorScheme, Style, Stylesheet};
 
 /// What a node is styled with itself.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -621,9 +619,15 @@ impl Ui {
         } else {
             self.width_around(id)
         };
+        self.viewed(width)
+    }
+
+    /// How a window `width` wide is seen.
+    fn viewed(&self, width: f64) -> Viewing {
         Viewing {
             width,
             reduced_motion: self.reduced_motion,
+            color_scheme: self.color_scheme,
         }
     }
 
@@ -764,28 +768,13 @@ impl Ui {
     /// ui.set_reduced_motion(true);
     /// ```
     pub fn set_reduced_motion(&mut self, reduced: bool) {
-        let before = mem::replace(&mut self.reduced_motion, reduced);
-        if before == reduced {
+        if self.reduced_motion == reduced {
             return;
         }
+        let before = self.viewed(0.0);
+        self.reduced_motion = reduced;
         self.bars.refresh_all();
-        // The `:root` rules.
-        if self.sheets.iter().any(|sheet| sheet.root().media) {
-            for root in self.roots() {
-                self.mark(root, Flags::STYLE);
-            }
-        }
-        for window in &self.windows {
-            let seen = |reduced_motion| Viewing {
-                width: window.size.width,
-                reduced_motion,
-            };
-            self.viewing_changed(
-                window.content,
-                seen(before),
-                seen(reduced),
-            );
-        }
+        self.preference_changed(before);
     }
 
     /// Whether the user asked for less motion, as
@@ -795,6 +784,62 @@ impl Ui {
         self.reduced_motion
     }
 
+    /// Says which colours the user prefers, as
+    /// `@media (prefers-color-scheme)` asks about: light ones, until this
+    /// says otherwise.
+    ///
+    /// Nothing else changes: it is the stylesheets' to have other colours.
+    ///
+    /// ```
+    /// use scenery_ui::Ui;
+    /// use scenery_ui::style::ColorScheme;
+    ///
+    /// mod css {
+    ///     scenery_ui::css!(
+    ///         ".card { background: white; }
+    ///          @media (prefers-color-scheme: dark) {
+    ///            .card { background: black; }
+    ///          }"
+    ///     );
+    /// }
+    ///
+    /// let mut ui = Ui::new();
+    /// ui.set_color_scheme(ColorScheme::Dark);
+    /// ```
+    pub fn set_color_scheme(&mut self, scheme: ColorScheme) {
+        if self.color_scheme != scheme {
+            let before = self.viewed(0.0);
+            self.color_scheme = scheme;
+            self.preference_changed(before);
+        }
+    }
+
+    /// Which colours the user prefers, as
+    /// [`set_color_scheme`](Self::set_color_scheme) was last told.
+    #[must_use]
+    pub fn color_scheme(&self) -> ColorScheme {
+        self.color_scheme
+    }
+
+    /// Marks what the user now preferring otherwise restyles, in every
+    /// window: they were seen as `before`, whatever their widths.
+    fn preference_changed(&self, before: Viewing) {
+        // The `:root` rules.
+        if self.sheets.iter().any(|sheet| sheet.root().media) {
+            for root in self.roots() {
+                self.mark(root, Flags::STYLE);
+            }
+        }
+        for window in &self.windows {
+            let width = window.size.width;
+            self.viewing_changed(
+                window.content,
+                Viewing { width, ..before },
+                self.viewed(width),
+            );
+        }
+    }
+
     /// Marks what `window` going from one width to another restyles.
     pub(super) fn width_changed(
         &self,
@@ -802,12 +847,12 @@ impl Ui {
         before: f64,
         after: f64,
     ) {
-        let seen = |width| Viewing {
-            width,
-            reduced_motion: self.reduced_motion,
-        };
         let root = self.content(window);
-        self.viewing_changed(root, seen(before), seen(after));
+        self.viewing_changed(
+            root,
+            self.viewed(before),
+            self.viewed(after),
+        );
     }
 
     /// Marks what the window of `root` being seen otherwise restyles.

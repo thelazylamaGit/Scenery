@@ -27,7 +27,9 @@ use crate::popup::Popup;
 #[cfg(feature = "reactive")]
 use crate::reactive::binding::Bindings;
 use crate::space::Spaces;
-use crate::style::{BoxStyle, Class, Style, Stylesheet, TextStyle};
+use crate::style::{
+    BoxStyle, Class, ColorScheme, Style, Stylesheet, TextStyle,
+};
 use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
 use crate::widget::{Held, Widget};
@@ -122,6 +124,8 @@ pub struct Ui {
     has: has::Has,
     /// Whether the user asked for less motion.
     reduced_motion: bool,
+    /// The colours the user prefers.
+    color_scheme: ColorScheme,
     /// Whether any node has had a class with rules in an `@media`.
     uses_media: bool,
     /// Whether any node has had a class, or a sheet added a `:root`, with
@@ -311,6 +315,7 @@ impl Ui {
             declared: Vec::new(),
             sheets: Vec::new(),
             reduced_motion: false,
+            color_scheme: ColorScheme::default(),
             named_sheets: Vec::new(),
             has: has::Has::default(),
             uses_media: false,

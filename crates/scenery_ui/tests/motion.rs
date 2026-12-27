@@ -11,7 +11,7 @@ use peniko::Color;
 use scenery_ui::devtools::{FrameReport, MotionKind, Moves};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
-    AnimatedValue, Display, Easing, Overflow, Property,
+    AnimatedValue, ColorScheme, Display, Easing, Overflow, Property,
     ScrollbarWidth, Styled, Transition, Visibility, ms as style_ms,
     pct, px,
 };
@@ -723,6 +723,41 @@ fn a_stylesheet_answers_a_wish_for_less_motion() {
     h.frame();
     assert_eq!(motions(&h), 2);
     assert_eq!(h.rect(inside).width(), 10.0);
+}
+
+mod schemes {
+    scenery_ui::css!(
+        ":root { --ink: white; }
+         .fixed { background: white; }
+         .rule { background: white; }
+         .follows { background: var(--ink); }
+         @media (prefers-color-scheme: dark) {
+            :root { --ink: black; }
+            .rule { background: black; }
+         }"
+    );
+}
+
+#[test]
+fn stylesheets_follow_the_colours_the_user_prefers() {
+    let mut h = Harness::new();
+    h.ui_mut().add_stylesheet(&schemes::STYLESHEET);
+    let ids = [schemes::fixed, schemes::follows, schemes::rule]
+        .map(|class| h.mount(div().class(class).height(px(5.0))));
+    let shown = |h: &mut Harness| {
+        h.frame();
+        ids.map(|id| background(h, id))
+    };
+    let (white, black) = ([1.0; 4], [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(h.ui().color_scheme(), ColorScheme::Light);
+    assert_eq!(shown(&mut h), [white, white, white]);
+    h.ui_mut().set_color_scheme(ColorScheme::Dark);
+    assert_eq!(shown(&mut h), [white, black, black]);
+    // Told again, nothing is to do.
+    h.ui_mut().set_color_scheme(ColorScheme::Dark);
+    assert_eq!(h.ui().next_frame(), None);
+    h.ui_mut().set_color_scheme(ColorScheme::Light);
+    assert_eq!(shown(&mut h), [white, white, white]);
 }
 
 #[test]

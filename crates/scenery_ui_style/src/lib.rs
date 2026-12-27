@@ -91,7 +91,7 @@ pub use shadow::{BoxShadow, Shadow, Shadows};
 #[cfg(feature = "replace")]
 #[doc(hidden)]
 pub use sheet::Reread;
-pub use sheet::{Class, Stylesheet};
+pub use sheet::{Class, ColorScheme, Stylesheet};
 #[doc(hidden)]
 pub use sheet::{
     ClassInfo, Compound, Contents, Media, Origin, PartRule,

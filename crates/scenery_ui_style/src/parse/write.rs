@@ -467,7 +467,14 @@ impl ParsedRule {
             out.push_str(", max_width: ");
             self.media.max_width.write(out);
             let motion = self.media.reduced_motion;
-            put!(out, ", reduced_motion: {motion:?} }}");
+            put!(out, ", reduced_motion: {motion:?}");
+            match self.media.color_scheme {
+                Some(scheme) => put!(
+                    out,
+                    ", color_scheme: Some(ColorScheme::{scheme:?}) }}"
+                ),
+                None => out.push_str(", color_scheme: None }"),
+            }
         }
         put!(out, ", declarations: &SETS_{} }}", self.block);
     }

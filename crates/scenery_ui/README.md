@@ -98,7 +98,8 @@ Step 7a, transitions:
   and `display` in a `transition` with `allow-discrete` keeps one that is
   going away until its transition ends (step 7b).
 - `@media (prefers-reduced-motion: reduce)` applies once a host says so by
-  `Ui::set_reduced_motion`.
+  `Ui::set_reduced_motion`, and `(prefers-color-scheme: dark)` by
+  `Ui::set_color_scheme`.
 - The `devtools` feature, for development, says what is moving
   (`Ui::motions`), and slows or pauses the UI's motion
   (`Ui::set_motion_rate`).

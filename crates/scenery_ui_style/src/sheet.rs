@@ -565,6 +565,20 @@ pub struct Media {
     /// Only where the user asked for less motion, or only where they
     /// didn't.
     pub reduced_motion: Option<bool>,
+    /// Only where the user prefers this.
+    pub color_scheme: Option<ColorScheme>,
+}
+
+/// Whether what is shown is dark on light or light on dark, as
+/// `@media (prefers-color-scheme: dark)` asks about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ColorScheme {
+    /// Dark on light, which is also what no preference is taken for, as in
+    /// CSS.
+    #[default]
+    Light,
+    /// Light on dark.
+    Dark,
 }
 
 /// What an `@media` asks about, as it is for a window.
@@ -575,6 +589,8 @@ pub struct Viewing {
     pub width: f64,
     /// Whether the user asked for less motion.
     pub reduced_motion: bool,
+    /// What the user prefers.
+    pub color_scheme: ColorScheme,
 }
 
 impl Media {
@@ -583,6 +599,7 @@ impl Media {
         min_width: 0.0,
         max_width: f64::INFINITY,
         reduced_motion: None,
+        color_scheme: None,
     };
 
     /// Whether a window seen as `viewing` is in it.
@@ -592,5 +609,8 @@ impl Media {
             && self
                 .reduced_motion
                 .is_none_or(|asked| asked == viewing.reduced_motion)
+            && self
+                .color_scheme
+                .is_none_or(|asked| asked == viewing.color_scheme)
     }
 }
