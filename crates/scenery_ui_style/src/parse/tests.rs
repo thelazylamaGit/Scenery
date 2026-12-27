@@ -1351,6 +1351,7 @@ fn layers_go_in_the_order_they_are_first_named() {
     );
 }
 
+#[cfg(feature = "devtools")]
 #[test]
 fn a_position_to_try_goes_by_its_layer() {
     let sheet = ParsedSheet::parse(
