@@ -5163,8 +5163,10 @@ The two applications, playing at 1,200 px wide: 86 µs a frame in
 `zgui_editor` and 24 µs in the player (92 and 26 zoomed in). `moving_square`
 is 37.4 MB with the editor and 17.6 MB with the player. Four seconds after
 opening, the editor has used 660 to 1,160 ms of the CPU and the player 360 to
-420. **The player reserves more memory,** 360 to 370 MB for 200 to 220, though
-the working sets are alike (147 to 181 MB, and 159 to 200). Why isn't known.
+420. Both reserve about as much memory, the player 194 MB and the editor 197 to
+219, and their working sets are alike (147 to 181 MB, and 159 to 200). The
+player reserved 360 to 370 until 2026-12-28, by wgpu's default block sizes (see
+[GPU.md](../crates/scenery_present/GPU.md)).
 
 zgui does more for that: all of CSS through Stylo, grid, filters and
 animations among it. This says nothing of drawing on the GPU, nor of what

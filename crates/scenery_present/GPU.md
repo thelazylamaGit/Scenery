@@ -45,6 +45,28 @@ on setting up DX12 and GL, which then went unused.
   in the measurements above.
 - **The order itself:** change `backend_tiers` in [src/device.rs](src/device.rs).
 
+## Memory blocks
+
+wgpu takes memory from the driver in blocks and hands out parts of them. Its
+default starts with a block of 128 MiB for the GPU and one of 64 for the CPU,
+which count as the process's own memory though most stay unused. `memory_hints`
+in [src/device.rs](src/device.rs) starts them at 8 and 4 MiB, and each new
+block doubles, up to 256 and 128 MiB. What doesn't fit a block gets its own.
+
+Measured 2026-12-28 on the machine above, release builds on Vulkan, after four
+or five seconds of playing (private bytes, which count what is reserved, where
+the table above has the working set):
+
+| Example | wgpu's default | Now |
+|---|---|---|
+| `moving_square` | 358 MB | 194 MB (8 to 32 MiB blocks) |
+| `simulations` | 357–373 MB | 196 MB |
+| `text_animation` | 358–375 MB | 195 MB |
+
+The working set stayed at 147 MB. Playing took 52 to 99 ms of the CPU a second
+with these blocks and 52 to 130 with the default, two runs of each for the last
+two examples: no difference beyond the noise.
+
 ## Pipeline cache (Vulkan only)
 
 Each renderer builds its pipelines on the first frame that needs it:

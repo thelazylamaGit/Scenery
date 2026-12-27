@@ -78,6 +78,7 @@ impl Gpu {
             adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("scenery"),
                 required_features: adapter.features() & wanted,
+                memory_hints: memory_hints(),
                 ..Default::default()
             }),
         )
@@ -87,6 +88,17 @@ impl Gpu {
             device,
             queue,
         })
+    }
+}
+
+/// Has wgpu reserve memory in blocks that start at 8 MiB for the GPU and 4
+/// for the CPU, and double up to its usual sizes as more is used.
+///
+/// Its default starts with 128 and 64, most of which a movie and its
+/// controls leave unused.
+fn memory_hints() -> wgpu::MemoryHints {
+    wgpu::MemoryHints::Manual {
+        suballocated_device_memory_block_size: (8 << 20)..(256 << 20),
     }
 }
 
