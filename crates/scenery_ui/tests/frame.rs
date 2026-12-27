@@ -1,19 +1,22 @@
 //! A frame's passes through the public API: layout, places, recordings,
 //! damage and painting a window.
 
-use kurbo::{Affine, Rect, Size};
+use kurbo::{Affine, Point, Rect, Size};
 use peniko::Color;
 use scenery_render::{DisplayList, Item, Paint, RoundedBox, Sink};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 use scenery_ui::harness::Harness;
+use scenery_ui::scenery_text::FIRA_SANS;
 use scenery_ui::style::{
     Align, Display, FlexDirection, Overflow, Styled, Tailwind,
     WhiteSpace, pct, px,
 };
 use scenery_ui::{
     Available, Flags, MeasureCx, PaintCx, ParentBuilder, Space, Ui,
-    Widget, custom, div, surface, text,
+    Widget, canvas, custom, div, surface, text,
 };
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
@@ -560,4 +563,58 @@ fn what_draws_past_a_box_out_of_view_is_painted() {
     let child = Rect::new(-30.0, 0.0, 20.0, 10.0);
     let whole = Rect::new(0.0, 0.0, 100.0, 100.0);
     assert_eq!(painted_in(&h, &[whole]).0, [child]);
+}
+
+#[test]
+fn a_widgets_text_is_in_its_nodes_style_and_follows_it() {
+    let mut h = Harness::new();
+    let widths = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&widths);
+    let label = canvas(move |cx, list| {
+        let text = cx.layout_text("3s");
+        cx.paint_text(list, &text, Point::ZERO);
+        seen.borrow_mut().push(text.size().width);
+    });
+    let label = h.mount(
+        label.width(px(50.0)).height(px(20.0)).font_size(px(10.0)),
+    );
+    let node = h.mount(text("3s").font_size(px(10.0)).absolute());
+    h.frame();
+    // A node's box is in whole pixels.
+    let width = widths.take()[0].round();
+    assert_eq!(width, h.rect(node).width());
+    assert_eq!(glyphs(&h), 4);
+
+    h.ui_mut().set_style(label, |s| s.font_size(px(20.0)));
+    h.frame();
+    assert_eq!(widths.take().len(), 1);
+    h.ui_mut().fonts_mut().register_font(FIRA_SANS[0]);
+    h.frame();
+    assert_eq!(widths.take().len(), 1);
+    // Nothing of its text.
+    h.ui_mut().set_style(label, |s| s.opacity(0.5));
+    h.frame();
+    assert_eq!(widths.take().len(), 0);
+}
+
+#[test]
+fn a_widget_that_draws_by_the_scale_does_so_again_at_another() {
+    let mut h = Harness::new();
+    let scales = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&scales);
+    let hairline = canvas(move |cx, _| {
+        seen.borrow_mut().push(cx.scale_factor());
+    });
+    h.mount(hairline.width(px(50.0)).height(px(20.0)));
+    let plain = Rc::new(Cell::new(0));
+    let count = Rc::clone(&plain);
+    let other = canvas(move |_, _| count.set(count.get() + 1));
+    h.mount(other.width(px(50.0)).height(px(20.0)));
+    h.frame();
+    let window = h.window();
+    let (size, _) = h.ui().viewport(window);
+    h.ui_mut().set_viewport(window, size, 1.5);
+    h.frame();
+    assert_eq!(scales.take(), [1.0, 1.5]);
+    assert_eq!(plain.get(), 1, "it is only drawn larger");
 }

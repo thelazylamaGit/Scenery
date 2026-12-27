@@ -7,7 +7,7 @@ use ui_events::keyboard::{Key, KeyboardEvent, Modifiers};
 use super::{Ui, WindowId};
 use crate::event::{Handlers, Payload, ScrollPhase};
 use crate::flags::Flags;
-use crate::node::NodeId;
+use crate::node::{Kind, NodeId};
 
 /// What the keys and the wheel step through: Chrome's.
 const LEVELS: [f64; 17] = [
@@ -131,10 +131,27 @@ impl Ui {
         if before.1 != scale {
             // Every edge snaps to a new grid at a new scale.
             self.mark_subtree(root, Flags::TRANSFORM);
+            self.mark_scaled(root);
             self.rescale_pointers(index, before.1 / scale);
         }
         let Size { width, .. } = before.0;
         self.width_changed(WindowId(root), width, size.width);
+    }
+
+    /// Marks the widgets under `root` that draw by the scale to be painted
+    /// again.
+    fn mark_scaled(&self, root: NodeId) {
+        for id in self.descendants(root) {
+            if let Some(node) = self.nodes.get(id.0)
+                && let Kind::Custom(key) = node.kind
+                && self
+                    .widgets
+                    .get(key)
+                    .is_some_and(|w| w.reads_scale)
+            {
+                self.mark(id, Flags::PAINT);
+            }
+        }
     }
 
     /// Does what `event`, the press of a key, asks of the zoom, if it is

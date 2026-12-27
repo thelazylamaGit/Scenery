@@ -253,6 +253,12 @@ impl ShownStyles {
         self.by_slot.get_mut(slot)?.as_deref_mut()
     }
 
+    /// The text style shown in `slot`, if not its target.
+    #[inline]
+    pub(crate) fn text(&self, slot: usize) -> Option<&TextStyle> {
+        self.get(slot).map(|shown| &*shown.text)
+    }
+
     /// The box style shown in `slot`, if not its target.
     #[inline]
     pub(crate) fn boxed(&self, slot: usize) -> Option<&BoxStyle> {
@@ -1092,9 +1098,12 @@ impl Ui {
                 set_field(self.typing.fields.get_mut(key), was, text)
             }
             Some(Kind::Custom(key)) => {
-                if was.color != text.color
-                    && self.reads(key).intersects(Uses::COLOR)
-                {
+                let reads = self.reads(key);
+                let recolours = was.color != text.color
+                    && reads.intersects(Uses::COLOR);
+                let resets =
+                    reads.intersects(Uses::TEXT) && was != text;
+                if recolours || resets {
                     Flags::PAINT
                 } else {
                     Flags::NONE

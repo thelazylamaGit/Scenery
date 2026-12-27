@@ -2,16 +2,17 @@
 
 use std::any::Any;
 
-use kurbo::{Point, Rect, Size};
+use kurbo::{Affine, Point, Rect, Size};
 use peniko::Color;
 use scenery_render::DisplayList;
-use scenery_text::FontSystem;
-use scenery_ui_style::{Inherited, Uses, Var};
+use scenery_text::{FontSystem, Paragraph};
+use scenery_ui_style::{Inherited, TextStyle, Uses, Var};
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
 use crate::access::{AccessCx, AccessEvent};
 use crate::event::{DragEvent, EventCx, FocusEvent, TextEvent};
+use crate::text::{layout_style, paint_glyphs};
 
 /// A node that draws and behaves by its own code, for what boxes and text
 /// can't express (a timeline's track, a curve editor). Made with
@@ -134,6 +135,8 @@ pub(crate) struct Held {
     /// What it asked of its node's style when it last painted, and so is
     /// painted again for.
     pub(crate) reads: Uses,
+    /// Whether it asked for the scale factor, too.
+    pub(crate) reads_scale: bool,
 }
 
 impl Held {
@@ -141,6 +144,7 @@ impl Held {
         Self {
             widget,
             reads: Uses::NONE,
+            reads_scale: false,
         }
     }
 }
@@ -192,11 +196,15 @@ impl std::fmt::Debug for MeasureCx<'_> {
 pub struct PaintCx<'a> {
     pub(crate) size: Size,
     pub(crate) fonts: &'a mut FontSystem,
-    pub(crate) color: Color,
+    pub(crate) scale_factor: f64,
+    /// What its node's text is set in.
+    pub(crate) text: &'a TextStyle,
     /// What its node passes on, which holds its variables.
     pub(crate) inherited: &'a Inherited,
     /// What was asked of its style.
     pub(crate) reads: Uses,
+    /// Whether the scale factor was asked for.
+    pub(crate) reads_scale: bool,
 }
 
 impl PaintCx<'_> {
@@ -205,7 +213,7 @@ impl PaintCx<'_> {
     #[must_use]
     pub fn color(&mut self) -> Color {
         self.reads |= Uses::COLOR;
-        self.color
+        self.text.color
     }
 
     /// The colour the custom property `var` holds for its node; `None` if
@@ -247,7 +255,60 @@ impl PaintCx<'_> {
         self.size
     }
 
-    /// The fonts, to lay out text the widget paints.
+    /// How many physical pixels a logical one is, zoom included, for lines
+    /// as thin as the display has, on its pixels: the web's
+    /// `devicePixelRatio`. A widget that asks for it is painted again when
+    /// it changes.
+    ///
+    /// Its box starts on a whole physical pixel, so what is a whole number
+    /// of them from there is on one too.
+    #[must_use]
+    pub fn scale_factor(&mut self) -> f64 {
+        self.reads_scale = true;
+        self.scale_factor
+    }
+
+    /// Lays out `text` on one line, in the font its node's style gives, to
+    /// be [painted](Self::paint_text) where there is room for it. A widget
+    /// that does this is painted again when the style changes, or the fonts
+    /// do.
+    ///
+    /// ```
+    /// use kurbo::Point;
+    /// use scenery_ui::canvas;
+    ///
+    /// // At the end of its box.
+    /// let label = canvas(|cx, list| {
+    ///     let text = cx.layout_text("3s");
+    ///     let x = cx.size().width - text.size().width;
+    ///     cx.paint_text(list, &text, Point::new(x, 0.0));
+    /// });
+    /// # let _ = label;
+    /// ```
+    #[must_use]
+    pub fn layout_text(&mut self, text: &str) -> Paragraph {
+        self.reads |= Uses::TEXT;
+        self.fonts.paragraph(text, &layout_style(self.text))
+    }
+
+    /// Paints `text` in the [text's colour](Self::color), its top left
+    /// corner at `at`.
+    pub fn paint_text(
+        &mut self,
+        list: &mut DisplayList,
+        text: &Paragraph,
+        at: Point,
+    ) {
+        let color = self.color();
+        paint_glyphs(
+            text,
+            Affine::translate(at.to_vec2()),
+            color,
+            list,
+        );
+    }
+
+    /// The fonts, to lay out text in a style of the widget's own.
     pub fn fonts(&mut self) -> &mut FontSystem {
         self.fonts
     }

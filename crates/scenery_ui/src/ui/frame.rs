@@ -353,18 +353,19 @@ impl Ui {
         passed!(DrawList);
     }
 
-    /// Marks every node that shows text of its own to be measured and drawn again, as after
-    /// the fonts changed.
+    /// Marks every node that shows text of its own to be measured and drawn
+    /// again, and every widget that draws some, as after the fonts changed.
     fn mark_texts(&mut self) {
         let mut texts = std::mem::take(&mut self.scratch);
         texts.extend(
             self.nodes
                 .iter()
-                .filter(|(_, node)| {
-                    !matches!(
-                        node.kind,
-                        Kind::Div | Kind::Surface | Kind::Custom(_)
-                    )
+                .filter(|(_, node)| match node.kind {
+                    Kind::Div | Kind::Surface => false,
+                    Kind::Custom(key) => {
+                        self.reads(key).intersects(Uses::TEXT)
+                    }
+                    _ => true,
                 })
                 .map(|(key, _)| NodeId(key)),
         );
@@ -757,7 +758,6 @@ impl Ui {
             let selected = 0..0;
             let presence = self.inherited[slot].presence;
             let shows = presence.visibility == Visibility::Visible;
-            let color = self.shown_text(slot).color;
             list.clear();
             let mut ink = Rect::ZERO;
             let mut draws = false;
@@ -790,15 +790,21 @@ impl Ui {
                             "a live custom node has its widget",
                         );
                         sized = true;
+                        let inherited = &self.inherited[slot];
+                        let shown = self.shown.text(slot);
+                        let window = self.spaces.window(space);
                         let mut cx = PaintCx {
                             size,
                             fonts: &mut self.fonts,
-                            color,
-                            inherited: &self.inherited[slot],
+                            scale_factor: self.windows[window].scale,
+                            text: shown.unwrap_or(&inherited.text),
+                            inherited,
                             reads: Uses::NONE,
+                            reads_scale: false,
                         };
                         held.widget.paint(&mut cx, list);
                         held.reads = cx.reads;
+                        held.reads_scale = cx.reads_scale;
                     }
                     Kind::Div | Kind::Marker => {}
                     // Its text is painted as the window is.
