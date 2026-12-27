@@ -7,7 +7,7 @@ use super::super::{
     pseudo::{Sample, Target},
     user_agent,
 };
-use super::{Axis, Instance, NodeId, ScrollbarWidth, Ui, WIDEST};
+use super::{Axis, Instance, NodeId, ScrollbarWidth, Ui};
 use crate::style::{
     AnimatedValue, BoxStyle, Dimension, Display, Property as P, Var,
     Visibility, var,
@@ -134,12 +134,8 @@ impl Parts<'_> {
         if let Some(paint) = self.paint(key) {
             *paint = style.into();
         }
-        let size = match thickness_of(key) {
-            P::Height => &style.height,
-            _ => &style.width,
-        };
         if let (Some(thickness), Dimension::Px(px)) =
-            (self.thickness(key), size)
+            (self.thickness(key), Across::of(key, style).size)
         {
             *thickness = *px;
         }
@@ -155,21 +151,44 @@ impl Parts<'_> {
         }
         if let Some(thickness) = self.thickness(key) {
             let size = Dimension::Px(*thickness);
-            match thickness_of(key) {
-                P::Height => style.height = size,
-                _ => style.width = size,
-            }
+            set_size(key, &mut style, size);
         }
         style
     }
 }
 
-/// The property that says how thick `key` is: the one across its bar, as
-/// for `::-webkit-scrollbar`.
-fn thickness_of(key: Target) -> P {
+/// What a style says of a part across its bar, which is how thick it is:
+/// `width` for a vertical bar and `height` for a horizontal one, as for
+/// `::-webkit-scrollbar`.
+struct Across<'a> {
+    property: P,
+    size: &'a Dimension,
+    /// The margins toward the content, and toward the edge.
+    margins: [&'a Dimension; 2],
+}
+
+impl<'a> Across<'a> {
+    fn of(key: Target, style: &'a BoxStyle) -> Self {
+        let margin = &style.margin;
+        match Instance::from(key.instance).axis {
+            Axis::Across => Self {
+                property: P::Height,
+                size: &style.height,
+                margins: [&margin.top, &margin.bottom],
+            },
+            Axis::Down => Self {
+                property: P::Width,
+                size: &style.width,
+                margins: [&margin.left, &margin.right],
+            },
+        }
+    }
+}
+
+fn set_size(key: Target, style: &mut BoxStyle, size: Dimension) {
     match Instance::from(key.instance).axis {
-        Axis::Across => P::Height,
-        Axis::Down => P::Width,
+        Axis::Across => style.height = size,
+        Axis::Down => style.width = size,
     }
 }
 
@@ -197,7 +216,7 @@ impl Animated {
         let base = Paint::from(&BoxStyle::INITIAL);
         let bare = Appearance {
             bar: base,
-            strip: WIDEST,
+            strip: 0.0,
             visible: true,
             thickness: 0.0,
             gap: Some(0.0),
@@ -209,6 +228,28 @@ impl Animated {
             shown: bare,
             buttons: None,
         }
+    }
+
+    /// Makes how thick `style` has `key` a length, so that it can move
+    /// from and to any. A thumb's is of its strip, which it fills if
+    /// `auto`, as in CSS. The strip's own is of nothing: unless it is a
+    /// length, it is as wide as its thumb needs.
+    fn settle_size(&self, key: Target, style: &mut BoxStyle) {
+        let Across { size, margins, .. } = Across::of(key, style);
+        let strip = self.target.strip;
+        let px = match (key.part, size) {
+            (_, Dimension::Px(px)) => *px,
+            (Part::ScrollbarThumb, size) => {
+                size.at(strip).unwrap_or_else(|| {
+                    margins
+                        .iter()
+                        .filter_map(|margin| margin.at(strip))
+                        .fold(strip, |left, margin| left - margin)
+                })
+            }
+            _ => 0.0,
+        };
+        set_size(key, style, Dimension::Px(px.max(0.0)));
     }
 
     /// Takes what only `key`'s kind of part has from its `style` and what
@@ -226,17 +267,9 @@ impl Animated {
                 self.shown.visible = self.target.visible;
             }
             Part::ScrollbarThumb => {
-                let margin = match Instance::from(key.instance).axis {
-                    Axis::Down => &style.margin.right,
-                    Axis::Across => &style.margin.bottom,
-                };
-                self.target.gap = match margin {
-                    Dimension::Auto | Dimension::Content(_) => None,
-                    Dimension::Px(px) => Some(px.max(0.0)),
-                    Dimension::Percent(_) | Dimension::Calc(_) => {
-                        Some(0.0)
-                    }
-                };
+                let [_, edge] = Across::of(key, style).margins;
+                self.target.gap =
+                    edge.at(self.target.strip).map(|px| px.max(0.0));
                 self.shown.gap = self.target.gap;
             }
             Part::ScrollbarButton => {
@@ -340,6 +373,15 @@ impl Bars {
     ) -> Option<&[Button; 2]> {
         let bar = self.live.get(&(id, axis))?;
         bar.buttons.as_ref().map(|b| &b.shown)
+    }
+
+    /// How far in from the edge `id`'s bar along `axis` goes.
+    pub(super) fn reach(
+        &self,
+        id: NodeId,
+        axis: Axis,
+    ) -> Option<f64> {
+        self.shown(id, axis).map(Appearance::reach)
     }
 
     pub(super) fn shown(
@@ -615,6 +657,7 @@ impl Ui {
             if owner.visibility == Visibility::Hidden {
                 inherited.presence.visibility = Visibility::Hidden;
             }
+            next.settle_size(key, &mut style);
             next.read_own(key, &style, &inherited);
             next.target().read(key, &style);
             if let Some(previous) = &mut previous {
@@ -765,8 +808,9 @@ impl Ui {
             from.background_color.get_or_insert(fallback);
             style.background_color.get_or_insert(fallback);
         }
-        let thickness =
-            before.thickness(key).map(|_| thickness_of(key));
+        let thickness = before
+            .thickness(key)
+            .map(|_| Across::of(key, style).property);
         for property in PAINT.iter().copied().chain(thickness) {
             // None of these is of the text.
             let text = &self.inherited[key.node.slot()].text;

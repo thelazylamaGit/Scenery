@@ -23,9 +23,6 @@ use crate::style::ScrollbarWidth;
 /// zgui's.
 const MIN_THUMB: f64 = 20.0;
 
-/// The wider of the two built-in strips, for a bar not styled yet.
-const WIDEST: f64 = 12.0;
-
 /// Half how wide an arrow is, of the length of its button: a little over
 /// half of that in all, so there is room around it.
 const ARROW_HALF_WIDTH: f64 = 0.28;
@@ -183,7 +180,7 @@ impl Bar {
         let (first, last) = self.span();
         Some(if along < first + self.arrows {
             Part::Button { after: false }
-        } else if along >= last - self.arrows && self.arrows > 0.0 {
+        } else if along >= last - self.arrows {
             Part::Button { after: true }
         } else if along < start {
             Part::Track { after: false }
@@ -305,38 +302,38 @@ impl Bar {
     }
 }
 
+/// The strip along `axis` at the edge of `port`, `breadth` across.
+fn strip(port: Rect, axis: Axis, breadth: f64) -> Rect {
+    match axis {
+        Axis::Across => Rect {
+            y0: (port.y1 - breadth).max(port.y0),
+            ..port
+        },
+        Axis::Down => Rect {
+            x0: (port.x1 - breadth).max(port.x0),
+            ..port
+        },
+    }
+}
+
 impl Ui {
     /// The bars `id` shows, in its space: across, then down. An axis has
     /// one if a person can scroll it there, there is something to
     /// scroll, and its style doesn't hide them.
     pub(super) fn scrollbars(&self, id: NodeId) -> [Option<Bar>; 2] {
-        let style = self.store.get(self.styles[id.slot()]);
-        let axes = (
-            style.overflow_x.user_scrolls(),
-            style.overflow_y.user_scrolls(),
-        );
-        if axes == (false, false) {
-            return [None, None];
-        }
-        if self.look(id).is_none() {
+        let [across, down] = self.scrolled_axes(id);
+        if !(across || down) || self.look(id).is_none() {
             return [None, None];
         }
         let range = self.scroll_range(id);
-        let across = axes.0 && range.x > 0.0;
-        let down = axes.1 && range.y > 0.0;
+        let across = across && range.x > 0.0;
+        let down = down && range.y > 0.0;
         let port = self.scrollport(id);
         let offset = self.scroll_offset(id).unwrap_or_default();
         let stretch = self.drawn_stretch(id);
         // The whole strip even for a slim thumb. A thumb that is wider
         // must also be grabbable across its full width.
-        let breadth = |axis| {
-            self.bars.shown(id, axis).map_or(WIDEST, |s| s.reach())
-        };
-        let right = if down {
-            breadth(Axis::Down).min(port.width().max(0.0))
-        } else {
-            0.0
-        };
+        let breadth = |axis| self.bars.reach(id, axis).unwrap_or(0.0);
         let bar = |axis,
                    track: Rect,
                    shown: f64,
@@ -391,12 +388,14 @@ impl Ui {
         };
         [
             across.then(|| {
-                let track = Rect::new(
-                    port.x0,
-                    (port.y1 - breadth(Axis::Across)).max(port.y0),
-                    port.x1 - right,
-                    port.y1,
-                );
+                let mut track =
+                    strip(port, Axis::Across, breadth(Axis::Across));
+                // The corner is the other's.
+                if down {
+                    track.x1 =
+                        strip(port, Axis::Down, breadth(Axis::Down))
+                            .x0;
+                }
                 bar(
                     Axis::Across,
                     track,
@@ -407,12 +406,8 @@ impl Ui {
                 )
             }),
             down.then(|| {
-                let track = Rect::new(
-                    port.x1 - right,
-                    port.y0,
-                    port.x1,
-                    port.y1,
-                );
+                let track =
+                    strip(port, Axis::Down, breadth(Axis::Down));
                 bar(
                     Axis::Down,
                     track,
@@ -425,11 +420,19 @@ impl Ui {
         ]
     }
 
+    /// Whether the style of `id` lets a person scroll what is in it
+    /// across, and down.
+    fn scrolled_axes(&self, id: NodeId) -> [bool; 2] {
+        let style = self.store.get(self.styles[id.slot()]);
+        [
+            style.overflow_x.user_scrolls(),
+            style.overflow_y.user_scrolls(),
+        ]
+    }
+
     /// Whether the style of `id` lets a person scroll what is in it.
     pub(super) fn is_scrolled_by_people(&self, id: NodeId) -> bool {
-        let style = self.store.get(self.styles[id.slot()]);
-        style.overflow_x.user_scrolls()
-            || style.overflow_y.user_scrolls()
+        self.scrolled_axes(id).contains(&true)
     }
 
     /// How `id`'s bars look, if it shows any.
@@ -511,27 +514,14 @@ impl Ui {
         }
     }
 
-    /// Damages where `id`'s bars are or may have been: the strips at
-    /// the ends of each axis a person can scroll, whether there is
-    /// anything to scroll there now or not.
+    /// Damages the strips `id`'s bars are in. One with nothing left to
+    /// scroll is still there until its owner is refreshed.
     pub(super) fn damage_scrollbars(&mut self, id: NodeId) {
-        let style = self.store.get(self.styles[id.slot()]);
-        let axes = (
-            style.overflow_x.user_scrolls(),
-            style.overflow_y.user_scrolls(),
-        );
-        if axes == (false, false) {
-            return;
-        }
-        let breadth = |axis| {
-            self.bars
-                .shown(id, axis)
-                .map_or(WIDEST, |s| WIDEST.max(s.reach()))
-        };
+        let reach = |axis| self.bars.reach(id, axis);
         self.damage_strips(
             id,
-            axes.0.then(|| breadth(Axis::Across)),
-            axes.1.then(|| breadth(Axis::Down)),
+            reach(Axis::Across),
+            reach(Axis::Down),
         );
     }
 
@@ -542,20 +532,16 @@ impl Ui {
         old: Option<f64>,
         new: Option<f64>,
     ) {
-        let width = WIDEST
-            .max(old.unwrap_or_default())
-            .max(new.unwrap_or_default());
+        let width =
+            old.unwrap_or_default().max(new.unwrap_or_default());
         match axis {
             Axis::Across => self.damage_strips(id, Some(width), None),
             Axis::Down => {
                 // Only a change to the corner can move the other thumb.
-                let bottom = if old != new {
-                    self.bars
-                        .shown(id, Axis::Across)
-                        .map(|s| WIDEST.max(s.reach()))
-                } else {
-                    None
-                };
+                let bottom = self
+                    .bars
+                    .reach(id, Axis::Across)
+                    .filter(|_| old != new);
                 self.damage_strips(id, bottom, Some(width));
             }
         }
@@ -589,7 +575,7 @@ impl Ui {
         before: Option<Rect>,
         reach: Option<f64>,
     ) {
-        let now = self.bars.shown(id, axis).map(|s| s.reach());
+        let now = self.bars.reach(id, axis);
         if reach != now {
             // The other bar makes room for this one.
             return self.damage_bar_change(id, axis, reach, now);
@@ -612,22 +598,10 @@ impl Ui {
         let port = self.scrollport(id);
         let space = self.places[id.slot()].space;
         if let Some(width) = bottom {
-            let strip = Rect::new(
-                port.x0,
-                (port.y1 - width).max(port.y0),
-                port.x1,
-                port.y1,
-            );
-            self.damage_in(space, strip);
+            self.damage_in(space, strip(port, Axis::Across, width));
         }
         if let Some(width) = right {
-            let strip = Rect::new(
-                (port.x1 - width).max(port.x0),
-                port.y0,
-                port.x1,
-                port.y1,
-            );
-            self.damage_in(space, strip);
+            self.damage_in(space, strip(port, Axis::Down, width));
         }
     }
 
@@ -641,10 +615,8 @@ impl Ui {
         let mut at = under;
         while let Some(id) = at {
             at = self.outer(id);
-            let style = self.store.get(self.styles[id.slot()]);
-            if !style.overflow_x.user_scrolls()
-                && !style.overflow_y.user_scrolls()
-            {
+            let [across, down] = self.scrolled_axes(id);
+            if !(across || down) {
                 continue;
             }
             let place = &self.places[id.slot()];
@@ -659,9 +631,8 @@ impl Ui {
                 })
             };
             if !port.contains(inside)
-                || !(style.overflow_y.user_scrolls()
-                    && near(Axis::Down, port.x1 - inside.x)
-                    || style.overflow_x.user_scrolls()
+                || !(down && near(Axis::Down, port.x1 - inside.x)
+                    || across
                         && near(Axis::Across, port.y1 - inside.y))
             {
                 continue;
@@ -900,6 +871,45 @@ mod tests {
         assert_eq!(sizes(&h), (15.0, 6.0));
         h.settle();
         assert_eq!(sizes(&h), (20.0, 6.0));
+    }
+
+    #[test]
+    fn sizes_come_to_the_same_whatever_was_there() {
+        mod rules {
+            crate::css!(
+                ".on::scrollbar { opacity: 1; visibility: visible; }
+                .still::scrollbar-thumb { transition: none; }
+                .half::scrollbar-thumb { width: 50%; }
+                .third::scrollbar-thumb { width: calc(25% + 1px); }
+                .fill::scrollbar-thumb { width: auto; }
+                .fit::scrollbar { width: auto; }"
+            );
+        }
+        for still in [false, true] {
+            // The strip is 12 px, and the thumb's margins 3 px.
+            for (class, thumb, strip) in [
+                (rules::half, 6.0, 12.0),
+                (rules::third, 4.0, 12.0),
+                (rules::fill, 6.0, 12.0),
+                (rules::fit, 6.0, 9.0),
+            ] {
+                let mut h = Harness::new();
+                let id = list(&mut h);
+                h.ui_mut().set_class(id, rules::on, true);
+                h.ui_mut().set_class(id, css::large, true);
+                h.settle();
+                h.ui_mut().set_class(id, rules::still, still);
+                h.ui_mut().set_class(id, css::large, false);
+                h.ui_mut().set_class(id, class, true);
+                h.settle();
+                let down = drawn(&h, id).thumbs[1].unwrap();
+                assert_eq!(
+                    (down.shape.rect().width(), down.area.width()),
+                    (thumb, strip),
+                    "{class:?}, {still}"
+                );
+            }
+        }
     }
 
     #[test]

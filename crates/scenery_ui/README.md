@@ -208,8 +208,9 @@ states. So one that sets `opacity` on `::scrollbar` also sets it for
 `:scrolling` and `:hover`.
 
 - **`width`** is how thick a vertical bar or its thumb is, and
-  **`height`** a horizontal one, as for `::-webkit-scrollbar`. Only a
-  length works, not `auto` or a percentage. Set both, and
+  **`height`** a horizontal one, as for `::-webkit-scrollbar`. A
+  thumb's percentage is of its bar, which it fills between its margins if
+  `auto`; a bar is as thick as its thumb needs if `auto`. Set both, and
   name both in a `transition`, as each bar ignores the other's. The thumb
   grows inward from its margin at the right or bottom edge, and widens the strip if it
   is wider. `margin: auto` centres it instead, whatever its size.

@@ -3364,7 +3364,8 @@ part, instance and property to devtools. A vertical bar and its thumb are as thi
 their `width`, horizontal ones as their `height`, as for
 `::-webkit-scrollbar`: names that editors know, where one of our own would
 need a file to tell them in every project. The size along the bar is
-ignored, as is one that isn't a length. The thumb grows inward from
+ignored. A size is made a length before anything reads it, so a percentage
+or `auto` transitions as a length does. The thumb grows inward from
 its outer margin. The strip is as thick as
 `::scrollbar`, or the thumb and its margin if they are wider. `margin: auto` centres
 the thumb in it, for a strip with a background. A wider vertical strip also shortens the

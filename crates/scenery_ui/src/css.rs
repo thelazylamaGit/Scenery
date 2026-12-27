@@ -53,7 +53,7 @@
 ///   `:hover`, `:active`, `:scrolling`, `:vertical` and `:horizontal`.
 ///   `::scrollbar:hover::scrollbar-thumb` is a part by the state of its
 ///   bar. A vertical bar takes its size from `width`, a horizontal one
-///   from `height`, which only lengths have a meaning for.
+///   from `height`; a thumb's percentage is of its bar.
 /// - **`@media`** with `min-width` and `max-width`, of the window, and
 ///   `prefers-reduced-motion`, which the host
 ///   [tells](crate::Ui::set_reduced_motion).
