@@ -16,7 +16,10 @@
     /* Centres its letters, not the lines they are on. */
     text-box: trim-both cap alphabetic;
     user-select: none;
-    transition: background-color 120ms, opacity 120ms;
+    cursor: pointer;
+    transition:
+      background-color 120ms,
+      opacity 120ms;
   }
 
   /* Without a colour of its own to go to, it fades. */
