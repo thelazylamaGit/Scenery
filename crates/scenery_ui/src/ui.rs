@@ -209,6 +209,8 @@ pub struct Ui {
     tooltips: tooltip::Tooltips,
     /// What happens after a while.
     timeouts: timeout::Timeouts,
+    /// What is being typed to find an option by.
+    typed: Option<focusgroup::Typed>,
     /// Text fields, and what is selected.
     #[cfg(feature = "text-input")]
     typing: typing::Typing,
@@ -355,6 +357,7 @@ impl Ui {
             interests: interest::Interests::default(),
             tooltips: tooltip::Tooltips::default(),
             timeouts: timeout::Timeouts::default(),
+            typed: None,
             #[cfg(feature = "text-input")]
             typing: typing::Typing::default(),
         }

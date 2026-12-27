@@ -77,7 +77,7 @@ impl Flags {
     /// What is in it was scrolled, all of it together.
     pub(crate) const SCROLL: Self = Self(1 << 18);
 
-    /// It is an open popover or dialog.
+    /// It is an open popover or dialog, or a select whose picker is open.
     pub const OPEN: Self = Self(1 << 19);
 
     /// It is over everything in its window: open, or closed and still on
@@ -104,7 +104,8 @@ impl Flags {
     /// Another shows interest in it: CSS's `:interest-target`.
     pub const INTEREST_TARGET: Self = Self(1 << 26);
 
-    /// It is a checkbox or the like, and on: CSS's `:checked`.
+    /// It is a checkbox or the like, and on, or a chosen option: CSS's
+    /// `:checked`.
     pub const CHECKED: Self = Self(1 << 27);
 
     /// It names a control, which a click on it uses: HTML's `label`.

@@ -15,6 +15,12 @@ pub enum Focusgroup {
     /// and clicks the one it comes to, as HTML's do. Tab goes to the one
     /// that is [checked](crate::NodeBuilder::aria_checked), if one is.
     Radiogroup,
+    /// Options in a list. Up and Down go through them and stop at the ends,
+    /// which Home and End go to, and typing goes to the next that starts
+    /// with what is typed. None is chosen by that. Tab goes to the one that
+    /// is [selected](crate::NodeBuilder::aria_selected), if one is, and so
+    /// does focus when a popover that is such a group opens.
+    Listbox,
 }
 
 impl Focusgroup {
@@ -23,6 +29,7 @@ impl Focusgroup {
         match self {
             Self::Toolbar => Role::Toolbar,
             Self::Radiogroup => Role::RadioGroup,
+            Self::Listbox => Role::ListBox,
         }
     }
 }

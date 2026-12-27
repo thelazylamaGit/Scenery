@@ -66,7 +66,9 @@ impl Ui {
             if !event.repeat {
                 self.escape(window);
             }
-        } else if self.move_in_focusgroup(window, &event.key) {
+        } else if self.move_in_focusgroup(window, &event.key)
+            || self.type_in_focusgroup(window, &event.key)
+        {
         } else if let Some(step) = Step::of_key(&event.key, shift)
             && !(space && clicks)
         {

@@ -764,8 +764,9 @@ fn every_mistake_is_reported_where_it_is() {
             "6:14: didn't expect `2px`",
             "8:1: `bouton` isn't an element here; `button`, \
              `dialog`, `div`, `h1`, `h2`, `h3`, `h4`, `h5`, `h6`, \
-             `hr`, `input`, `label`, `li`, `p`, `textarea`, `ul` \
-             are, and a class starts with a dot",
+             `hr`, `input`, `label`, `li`, `option`, `p`, `select`, \
+             `selectedcontent`, `textarea`, `ul` are, and a class \
+             starts with a dot",
         ]
     );
 }
@@ -801,6 +802,8 @@ fn what_isnt_supported_says_so() {
         (".a::backdrop:not(:hover) {}", "what isn't a node"),
         (".a::part(b c) {}", "a node is one part"),
         (".a::part() {}", "missing before the end"),
+        (".a::picker(dialog) {}", "only a select has a picker"),
+        (".a::picker {}", "unknown pseudo-element"),
         (".a::slider-thumb(0) {}", "counts from 1"),
         (".a::slider-track(1) {}", "`::slider-track()` isn't"),
         (".a::slider-thumb:first-child {}", "only states can follow"),
@@ -1440,6 +1443,30 @@ fn a_tooltip_alone_is_found_as_an_element_is() {
     ] {
         assert!(ParsedSheet::parse(wrong).is_err(), "{wrong}");
     }
+}
+
+#[test]
+fn a_selects_names_are_read() {
+    let sheet = ParsedSheet::parse(
+        ".a::picker(select):popover-open {}
+         .a:open::picker-icon {}
+         .a option:checked::checkmark {}
+         .a selectedcontent {}",
+    )
+    .expect("they are the web's");
+    let parts = sheet.rules.iter().map(|rule| {
+        let part = rule.selector.part.as_ref();
+        part.map(|(part, _)| *part)
+    });
+    assert_eq!(
+        parts.collect::<Vec<_>>(),
+        [
+            Some(Part::Picker),
+            Some(Part::PickerIcon),
+            Some(Part::Checkmark),
+            None
+        ]
+    );
 }
 
 #[test]

@@ -29,8 +29,13 @@ pub enum Part {
     SliderTick,
     /// `::slider-tick-label`: the text of one.
     SliderTickLabel,
-    /// `::checkmark`: what shows in a checkbox that is ticked.
+    /// `::checkmark`: what shows in a checkbox that is ticked, or by the
+    /// option of a select that is chosen.
     Checkmark,
+    /// `::picker(select)`: what opens from a select, with its options.
+    Picker,
+    /// `::picker-icon`: what in a select's button says that it opens.
+    PickerIcon,
     /// `::tooltip`: what shows while a control has interest, from its
     /// `tooltip`. Any node may have one, and it is in the node's parent.
     Tooltip,
@@ -76,6 +81,8 @@ impl fmt::Display for Part {
                 f.write_str("::slider-tick-label")
             }
             Self::Checkmark => f.write_str("::checkmark"),
+            Self::Picker => f.write_str("::picker(select)"),
+            Self::PickerIcon => f.write_str("::picker-icon"),
             Self::Tooltip => f.write_str("::tooltip"),
             Self::Named(name) => write!(f, "::part({name})"),
         }

@@ -722,6 +722,7 @@ fn pseudo_element<'i>(
     };
     let part = match name.to_ascii_lowercase().as_str() {
         "checkmark" => Some(Part::Checkmark),
+        "picker-icon" => Some(Part::PickerIcon),
         "tooltip" => Some(Part::Tooltip),
         "slider-track" => Some(Part::SliderTrack),
         "slider-fill" => Some(Part::SliderFill),
@@ -762,6 +763,17 @@ fn part_of<'i>(
         // Read while compiling, or into a sheet that is never freed.
         return Ok(Part::Named(String::from(&*part).leak()));
     }
+    if name.eq_ignore_ascii_case("picker") {
+        let at = input.current_source_location();
+        let of = input.expect_ident_cloned()?;
+        if !of.eq_ignore_ascii_case("select") || !input.is_exhausted()
+        {
+            return Err(at.new_custom_error(
+                "only a select has a picker: `::picker(select)`",
+            ));
+        }
+        return Ok(Part::Picker);
+    }
     let part = if name.eq_ignore_ascii_case("slider-thumb") {
         Part::SliderThumb
     } else if name.eq_ignore_ascii_case("slider-segment") {
@@ -771,7 +783,7 @@ fn part_of<'i>(
             input,
             format!(
                 "`::{name}()` isn't supported; `::part()`, \
-                 `::slider-thumb()` and `::slider-segment()` are"
+                 `::picker()`, `::slider-thumb()` and `::slider-segment()` are"
             ),
         ));
     };

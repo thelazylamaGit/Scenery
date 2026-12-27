@@ -120,7 +120,9 @@ fn role_of(tag: Tag) -> Option<Role> {
         Tag::Hr => Role::Splitter,
         Tag::Label => Role::Label,
         Tag::Li => Role::ListItem,
+        Tag::Option => Role::ListBoxOption,
         Tag::P => Role::Paragraph,
+        Tag::Select => Role::ComboBox,
         Tag::Ul => Role::List,
         // What makes a dialog or a field one says so.
         _ => return None,
@@ -236,7 +238,12 @@ impl Ui {
     }
 
     /// Puts `id` in the state `flag`, or takes it out.
-    fn set_state_of(&self, id: NodeId, flag: Flags, on: bool) {
+    pub(super) fn set_state_of(
+        &self,
+        id: NodeId,
+        flag: Flags,
+        on: bool,
+    ) {
         let Some(node) = self.nodes.get(id.0) else {
             return;
         };
@@ -311,21 +318,30 @@ impl Ui {
         }
     }
 
-    /// The node that text in `id`'s place is the name of, if any: the
-    /// nearest that says anything, if that is called by its content.
+    /// The node that text in `id`'s place is the name of, or for a select
+    /// the value, if any: the nearest that says anything, if that goes by
+    /// its content.
     fn named_around(&self, id: NodeId) -> Option<NodeId> {
         let mut at = self.outer(id);
         while let Some(id) = at {
             match self.role(id) {
                 Role::GenericContainer => at = self.outer(id),
-                role => return named_by_content(role).then_some(id),
+                role => {
+                    let is_told = named_by_content(role)
+                        || self.tag(id) == Some(Tag::Select);
+                    return is_told.then_some(id);
+                }
             }
         }
         None
     }
 
     /// What `id`, which is a `role`, is called.
-    fn access_name(&self, id: NodeId, role: Role) -> Option<String> {
+    pub(super) fn access_name(
+        &self,
+        id: NodeId,
+        role: Role,
+    ) -> Option<String> {
         let label = self
             .declared_access(id)
             .and_then(|access| access.label.as_deref())
@@ -545,6 +561,11 @@ impl Ui {
         }
         if let Some(tip) = tip {
             node.set_description(tip);
+        }
+        if self.tag(id) == Some(Tag::Select) {
+            // What its button shows. Its options are in the top layer or
+            // hidden.
+            node.set_value(self.words_in(id));
         }
         if let Some(access) = declared {
             if let Some(toggled) = access.toggled {

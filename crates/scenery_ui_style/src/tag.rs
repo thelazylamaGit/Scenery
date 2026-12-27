@@ -37,8 +37,15 @@ pub enum Tag {
     Label,
     /// An item of a list.
     Li,
+    /// One of the things to choose from in a select.
+    Option,
     /// A paragraph.
     P,
+    /// What shows one of several things, and opens a list to choose
+    /// another.
+    Select,
+    /// What of the chosen option a select's button shows.
+    Selectedcontent,
     /// A field for many lines of text.
     Textarea,
     /// What a control's `tooltip` shows in, which HTML has no element for:
@@ -51,7 +58,7 @@ pub enum Tag {
 impl Tag {
     /// Those a stylesheet can name as elements.
     #[cfg(feature = "parse")]
-    pub(crate) const ALL: [Self; 16] = [
+    pub(crate) const ALL: [Self; 19] = [
         Self::Button,
         Self::Dialog,
         Self::Div,
@@ -65,7 +72,10 @@ impl Tag {
         Self::Input,
         Self::Label,
         Self::Li,
+        Self::Option,
         Self::P,
+        Self::Select,
+        Self::Selectedcontent,
         Self::Textarea,
         Self::Ul,
     ];
@@ -87,7 +97,10 @@ impl Tag {
             Self::Input => "input",
             Self::Label => "label",
             Self::Li => "li",
+            Self::Option => "option",
             Self::P => "p",
+            Self::Select => "select",
+            Self::Selectedcontent => "selectedcontent",
             Self::Textarea => "textarea",
             Self::Tooltip => "::tooltip",
             Self::Ul => "ul",

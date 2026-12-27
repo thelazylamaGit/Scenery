@@ -245,8 +245,12 @@ impl Access {
         self
     }
 
-    /// Whether it is CSS's `:checked`: on, and of those that can be.
+    /// Whether it is CSS's `:checked`: on, and of those that can be, or
+    /// a chosen option.
     pub(crate) fn is_checked(&self) -> bool {
+        if self.role == Some(Role::ListBoxOption) {
+            return self.selected == Some(true);
+        }
         let can_be = matches!(
             self.role,
             Some(Role::CheckBox | Role::RadioButton | Role::Switch)

@@ -332,7 +332,8 @@ pub trait NodeBuilder: Styled<Target = NodeProps> {
     /// This node, told to assistive technology to be the chosen
     /// one of several, or not: for a tab or an option. Takes a
     /// `bool`, or a closure, called again when a signal it read
-    /// changes.
+    /// changes. A stylesheet finds one whose [`role`](Self::role) is an
+    /// option as `:checked` while it is.
     fn aria_selected(
         mut self,
         selected: impl Into<Condition>,

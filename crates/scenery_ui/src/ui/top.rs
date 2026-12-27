@@ -23,7 +23,7 @@ use crate::popup::{ClosedBy, Kind, Popover, PopoverTargetAction};
 use crate::style::{
     AnimatedValue, BoxStyle, Position, Property, TransitionBehavior,
 };
-use scenery_ui_style::{Named, State};
+use scenery_ui_style::{Named, State, Tag};
 
 /// How many times in one frame opening or closing something may have a
 /// handler ask for more. Past it the rest wait for the next frame, so two
@@ -81,6 +81,9 @@ impl TopLayer {
 pub(super) fn state(flags: Flags) -> State {
     if !flags.contains(Flags::OPEN) {
         State::NONE
+    } else if !flags.intersects(Flags::DIALOG | Flags::POPOVER) {
+        // A select, which its picker being open makes so.
+        State::OPEN
     } else if flags.contains(Flags::DIALOG) {
         State::OPEN | State::MODAL
     } else {
@@ -101,6 +104,17 @@ impl Ui {
     /// which also moves focus into it, if it takes it.
     pub fn show_popover(&mut self, id: NodeId) -> bool {
         self.open_popup(id, None, true)
+    }
+
+    /// Opens the popover or dialog `id` as [`show_popover`](Self::show_popover)
+    /// does, from `source`: what it is placed beside, as if a click on that
+    /// had opened it. HTML's `showPopover({ source })`.
+    pub fn show_popover_from(
+        &mut self,
+        id: NodeId,
+        source: NodeId,
+    ) -> bool {
+        self.open_popup(id, Some(source), true)
     }
 
     /// Closes the popover or dialog `id`, and those opened from it, and
@@ -457,6 +471,17 @@ impl Ui {
                     .contains(&Some(id))
             }) {
                 self.mark(related, Flags::ACCESSIBILITY);
+                if self.tag(related) == Some(Tag::Select)
+                    && access.is_some_and(|a| {
+                        a.related().popover == Some(id)
+                    })
+                {
+                    self.set_state_of(
+                        related,
+                        Flags::OPEN,
+                        self.is_open(id),
+                    );
+                }
             }
         }
         self.top_layer_changed(window);
@@ -698,6 +723,10 @@ impl Ui {
                 .filter(|&id| self.focus_allowed(id))
                 .collect();
             let to = can.iter().copied().find(asks).or_else(|| {
+                // As a select has it: on what is chosen.
+                if self.is_listbox(id) {
+                    return self.focusgroup_stop(id);
+                }
                 // A menu that opens leaves focus where it is.
                 self.is_dialog(id).then(|| can.first().copied())?
             });

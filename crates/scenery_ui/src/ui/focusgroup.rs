@@ -1,12 +1,27 @@
 //! Focus going through a [`Focusgroup`] by arrow keys, and Tab stopping at
 //! it once.
 
+use std::time::Duration;
+
 use ui_events::keyboard::{Key, NamedKey};
 
 use super::Ui;
+use super::timeout::TimeoutId;
 use crate::flags::Flags;
 use crate::focusgroup::Focusgroup;
 use crate::node::NodeId;
+
+/// How long after a letter the next still goes on from it.
+const TYPING_PAUSE: Duration = Duration::from_secs(1);
+
+/// What is being typed to find something in a group by.
+pub(super) struct Typed {
+    group: NodeId,
+    /// In lower case.
+    text: String,
+    /// What forgets it.
+    timeout: TimeoutId,
+}
 
 /// Where a key goes in a group.
 #[derive(Clone, Copy)]
@@ -23,19 +38,34 @@ impl Focusgroup {
             return None;
         };
         Some(match (self, key) {
-            (_, NamedKey::ArrowRight)
-            | (Self::Radiogroup, NamedKey::ArrowDown) => To::Next,
-            (_, NamedKey::ArrowLeft)
-            | (Self::Radiogroup, NamedKey::ArrowUp) => To::Previous,
-            (Self::Toolbar, NamedKey::Home) => To::First,
-            (Self::Toolbar, NamedKey::End) => To::Last,
+            (
+                Self::Toolbar | Self::Radiogroup,
+                NamedKey::ArrowRight,
+            )
+            | (
+                Self::Radiogroup | Self::Listbox,
+                NamedKey::ArrowDown,
+            ) => To::Next,
+            (
+                Self::Toolbar | Self::Radiogroup,
+                NamedKey::ArrowLeft,
+            )
+            | (Self::Radiogroup | Self::Listbox, NamedKey::ArrowUp) => {
+                To::Previous
+            }
+            (Self::Toolbar | Self::Listbox, NamedKey::Home) => {
+                To::First
+            }
+            (Self::Toolbar | Self::Listbox, NamedKey::End) => {
+                To::Last
+            }
             _ => return None,
         })
     }
 
     const fn wraps(self) -> bool {
         match self {
-            Self::Toolbar => false,
+            Self::Toolbar | Self::Listbox => false,
             Self::Radiogroup => true,
         }
     }
@@ -48,6 +78,12 @@ impl Ui {
     ) -> Option<(Focusgroup, Option<NodeId>)> {
         let declared = self.declared[id.slot()].as_ref()?;
         declared.component.as_ref()?.focusgroup
+    }
+
+    /// Whether `id` is a list of options.
+    pub(super) fn is_listbox(&self, id: NodeId) -> bool {
+        self.focusgroup(id)
+            .is_some_and(|(kind, _)| kind == Focusgroup::Listbox)
     }
 
     /// The group that `id` is in, if any: the nearest around it, but none
@@ -94,6 +130,8 @@ impl Ui {
         match kind {
             Focusgroup::Radiogroup => checked().or(last),
             Focusgroup::Toolbar => last,
+            // Where it was left says nothing of what is chosen.
+            Focusgroup::Listbox => checked(),
         }
         .or_else(|| items.first().copied())
     }
@@ -159,6 +197,78 @@ impl Ui {
             if kind == Focusgroup::Radiogroup && self.contains(next) {
                 self.click(next);
             }
+        }
+        true
+    }
+
+    /// Moves focus in `window` to the next option that starts with what is
+    /// being typed, if `key` goes on with that. Returns whether it does.
+    ///
+    /// One letter again and again goes through those that start with it.
+    pub(super) fn type_in_focusgroup(
+        &mut self,
+        window: usize,
+        key: &Key,
+    ) -> bool {
+        let Key::Character(typed) = key else {
+            return false;
+        };
+        let Some(focus) = self.windows[window].focus else {
+            return false;
+        };
+        let Some(group) = self.focusgroup_of(focus) else {
+            return false;
+        };
+        if !self.is_listbox(group) {
+            return false;
+        }
+        let before = self.typed.take();
+        if let Some(before) = &before {
+            self.clear_timeout(before.timeout);
+        }
+        let before = before.filter(|before| before.group == group);
+        // At first a space chooses.
+        if before.is_none() && typed == " " {
+            return false;
+        }
+        let mut text = before.map_or_else(String::new, |b| b.text);
+        text.push_str(&typed.to_lowercase());
+        let timeout =
+            self.set_timeout(TYPING_PAUSE, |ui| ui.typed = None);
+
+        let first = text.chars().next();
+        let same = text.chars().all(|c| Some(c) == first);
+        let sought = match first {
+            Some(first) if same => first.to_string(),
+            _ => text.clone(),
+        };
+        self.typed = Some(Typed {
+            group,
+            text,
+            timeout,
+        });
+        let items = self.focusgroup_items(group);
+        let Some(at) = items.iter().position(|&id| id == focus)
+        else {
+            return true;
+        };
+        // More of a word may still be what has focus; its first letter is
+        // for the next.
+        let start = at + usize::from(same);
+        let found = items
+            .iter()
+            .cycle()
+            .skip(start)
+            .take(items.len())
+            .copied()
+            .find(|&id| {
+                self.access_name(id, self.role(id)).is_some_and(
+                    |name| name.to_lowercase().starts_with(&sought),
+                )
+            });
+        if let Some(found) = found {
+            self.set_focus(window, Some(found), true);
+            self.scroll_into_view(found);
         }
         true
     }
