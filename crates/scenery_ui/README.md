@@ -178,12 +178,17 @@ CSS goes over that, for one box or all of them:
 | CSS | What it sets | Unless set |
 | --- | --- | --- |
 | `scrollbar-width` | `auto`, `thin`, or `none` for no bars | `auto` |
-| `scrollbar-color` | the thumb and the track, hovered or not | grey, and clear |
+| `scrollbar-color` | the thumb and the track | grey, and clear |
+| `--scrollbar-thumb-color-hover` | the thumb under the pointer | as `scrollbar-color` |
+| `--scrollbar-track-color-hover` | the track under the pointer | as `scrollbar-color` |
 | `--scrollbar-thumb-width` | how thick the thumb is | 6px, or 4px if `thin` |
 | `--scrollbar-thumb-width-hover` | how thick it is under the pointer | 2px more |
 | `--scrollbar-margin` | from the thumb to the box's edge | 3px, or 2px if `thin` |
 | `--scrollbar-radius` | the thumb's corners | a capsule |
 | `--scrollbar-idle` | how long a bar stays, at least 100ms | 800ms |
+
+For themes, set these to the theme's own variables, such as
+`--scrollbar-thumb-color-hover: var(--text)`.
 
 All but `scrollbar-width` are inherited, so they reach the scrollable
 boxes in that one too, and a variable goes over the sizes of `thin`.

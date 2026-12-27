@@ -3325,8 +3325,8 @@ bars' colours; hit testing is unchanged.
 
 How bars look and when they show is a plain struct, `ScrollbarStyle`, that
 the application sets for the whole `Ui`. CSS goes over it for a box:
-`scrollbar-width` and `scrollbar-color`, which are standard, and five
-variables for sizes and the time a bar stays. See
+`scrollbar-width` and `scrollbar-color`, which are standard, and
+variables for sizes, colours under the pointer and the time a bar stays. See
 [the README](../crates/scenery_ui/README.md#styling-overlay-scrollbars).
 
 Until 2026-12-27 bars were made of `::scrollbar` and three more
@@ -3337,9 +3337,9 @@ can't: a transition for each property, a look for each axis, one for a
 thumb that is dragged apart from hovered, and arrows in a colour of their
 own.
 
-**What CSS doesn't set.** When bars show, their arrows and their colours
-under the pointer are only in Rust. Variables are cheap to add, as they
-parse and inherit already: one that is a length is a line in `bar_size`.
+**What CSS doesn't set.** Whether bars always show, how long they fade and
+whether they have arrows are only in Rust. Variables are cheap to add, as they
+parse and inherit already: one that is a length is a line in `bar_look`.
 What a bar reads is noted among what its box uses, so changing a variable
 styles that box again, and its bars.
 

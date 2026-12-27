@@ -388,22 +388,37 @@ impl Ui {
             != ScrollbarWidth::None
     }
 
-    /// The colours of the thumb and the track of a bar of `id`, `hover` of
-    /// the way to its look under the pointer.
-    fn bar_colors(&self, id: NodeId, hover: f64) -> [Color; 2] {
-        let text = self.shown_text(id.slot());
-        let ScrollbarStyle {
-            normal,
-            hover: pointed,
-            ..
-        } = &self.scrollbar_style;
+    /// The colours of the thumb and the track of a bar of `id`. Under the
+    /// pointer they are those CSS has for that, or else for all of the time.
+    fn bar_colors(&self, id: NodeId, shown: &Shown) -> [Color; 2] {
+        // `scrollbar-color` is inherited, and so kept with the text's style.
+        let inherited = self.shown_text(id.slot());
+        let ScrollbarStyle { normal, hover, .. } =
+            &self.scrollbar_style;
+        let [thumb, track] = shown.hover_colors;
+        let part = |set: Option<Color>,
+                    on_hover: Option<Color>,
+                    from,
+                    to| {
+            mix(
+                set.unwrap_or(from),
+                on_hover.or(set).unwrap_or(to),
+                shown.hover,
+            )
+        };
         [
-            text.scrollbar_thumb_color.unwrap_or_else(|| {
-                mix(normal.thumb, pointed.thumb, hover)
-            }),
-            text.scrollbar_track_color.unwrap_or_else(|| {
-                mix(normal.track, pointed.track, hover)
-            }),
+            part(
+                inherited.scrollbar_thumb_color,
+                thumb,
+                normal.thumb,
+                hover.thumb,
+            ),
+            part(
+                inherited.scrollbar_track_color,
+                track,
+                normal.track,
+                hover.track,
+            ),
         ]
     }
 
@@ -433,7 +448,7 @@ impl Ui {
             let area = bar.track;
             let opacity = shown.opacity as f32;
             let [thumb, track] = self
-                .bar_colors(id, shown.hover)
+                .bar_colors(id, shown)
                 .map(|color| color.multiply_alpha(opacity));
             draw(Shape::Track(area), area, track);
             draw(Shape::Thumb(bar.drawn_thumb(shown)), area, thumb);
@@ -495,7 +510,7 @@ impl Ui {
         let bar = self.scrollbars(id)[axis as usize]?;
         let shown = self.bars.shown(id, axis)?;
         let thumb = bar.drawn_thumb(shown).rect();
-        let [_, track] = self.bar_colors(id, shown.hover);
+        let [_, track] = self.bar_colors(id, shown);
         Some(if bar.arrows > 0.0 || track.components[3] > 0.0 {
             thumb.union(bar.track)
         } else {
@@ -923,6 +938,48 @@ mod tests {
     fn alpha(h: &Harness, id: NodeId) -> f32 {
         let thumb = drawn(h, id).thumbs[1];
         thumb.map_or(0.0, |s| s.color.components[3]) * 255.0 / 150.0
+    }
+
+    #[test]
+    fn a_theme_sets_the_colours_under_the_pointer() {
+        mod themes {
+            crate::css!(
+                ".dark { --ink: #ffffff; --back: #000000; }
+                .light { --ink: #000000; --back: #ffffff; }
+                .list {
+                    scrollbar-color: #ff0000 transparent;
+                    --scrollbar-thumb-color-hover: var(--ink);
+                    --scrollbar-track-color-hover: var(--back);
+                }"
+            );
+        }
+        let mut h = Harness::new();
+        let (root, window) = (h.root(), h.window());
+        let id = list(&mut h);
+        h.ui_mut().set_scrollbar_style(always());
+        h.ui_mut().set_class(root, themes::dark, true);
+        h.settle();
+        let colors = |h: &Harness| {
+            let shapes = drawn(h, id);
+            [shapes.thumbs, shapes.tracks]
+                .map(|[_, down]| down.map(|part| part.color))
+        };
+        let red = Color::from_rgb8(255, 0, 0);
+        h.move_to((44.0, 35.0));
+        h.ui_mut().set_class(id, themes::list, true);
+        h.settle();
+        let (white, black) = (Some(Color::WHITE), Some(Color::BLACK));
+        assert_eq!(colors(&h), [white, black]);
+        // The theme changes while it is hovered, and is drawn again.
+        h.ui_mut().set_class(root, themes::light, true);
+        h.frame();
+        assert_eq!(colors(&h), [black, white]);
+        let strip = bars(&h, id)[1].unwrap().track;
+        let damage = h.ui().damage(window).bounds().unwrap();
+        assert_eq!(damage.intersect(strip), strip);
+        h.move_to((20.0, 35.0));
+        h.settle();
+        assert_eq!(colors(&h), [Some(red), None]);
     }
 
     #[test]

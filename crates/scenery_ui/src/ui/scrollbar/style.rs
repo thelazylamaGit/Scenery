@@ -12,8 +12,9 @@ use peniko::Color;
 /// that moves and widens under the pointer.
 ///
 /// CSS changes these for one box and all in it: `scrollbar-color`, and the
-/// variables `--scrollbar-thumb-width`, `--scrollbar-thumb-width-hover`,
-/// `--scrollbar-margin`, `--scrollbar-radius` and `--scrollbar-idle`.
+/// variables `--scrollbar-thumb-color-hover`,
+/// `--scrollbar-track-color-hover`, `--scrollbar-thumb-width`,
+/// `--scrollbar-thumb-width-hover`, `--scrollbar-margin`, `--scrollbar-radius` and `--scrollbar-idle`.
 /// `scrollbar-width` picks between [`auto`](Self::auto),
 /// [`thin`](Self::thin) and no bars, for one box alone.
 ///

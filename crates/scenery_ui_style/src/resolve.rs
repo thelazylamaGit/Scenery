@@ -4,13 +4,16 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
+use peniko::Color;
+
 use super::animate::AnimatedValue;
 use super::property::{Declaration, Properties, Property, Style};
 use super::sheet::{Rule, State};
 use super::transition::{Declared, Time};
 use super::uses::{Noted, Uses};
 use super::value::{
-    Context, Keyword, Length, Specified, Value, Var, VarValue,
+    ColorValue, Context, Keyword, Length, Specified, Value, Var,
+    VarValue,
 };
 use super::{Anchoring, BoxStyle, Overflow, Presence, TextStyle};
 
@@ -65,6 +68,16 @@ impl Inherited {
         let length = cx.part::<Length>(&Value::Var(var, None));
         *uses |= cx.uses.get();
         length
+    }
+
+    /// The colour `var` holds here; `None` if it isn't set, or holds
+    /// something else. Adds what that depends on to `uses`.
+    #[must_use]
+    pub fn color(&self, var: Var, uses: &mut Uses) -> Option<Color> {
+        let cx = self.context();
+        let color = cx.part::<ColorValue>(&Value::Var(var, None));
+        *uses |= cx.uses.get();
+        color
     }
 
     fn context(&self) -> Context<'_> {

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use hashbrown::HashMap;
 use kurbo::Vec2;
+use peniko::Color;
 
 use super::{
     Axis, NodeId, Over, ScrollbarSize, ScrollbarStyle,
@@ -19,6 +20,8 @@ use scenery_ui_style::Uses;
 
 const THUMB_WIDTH: Var = var("scrollbar-thumb-width");
 const THUMB_WIDTH_HOVER: Var = var("scrollbar-thumb-width-hover");
+const THUMB_COLOR_HOVER: Var = var("scrollbar-thumb-color-hover");
+const TRACK_COLOR_HOVER: Var = var("scrollbar-track-color-hover");
 const MARGIN: Var = var("scrollbar-margin");
 const RADIUS: Var = var("scrollbar-radius");
 const IDLE: Var = var("scrollbar-idle");
@@ -98,6 +101,9 @@ impl Fade {
 pub(super) struct Shown {
     size: ScrollbarSize,
     pub radius: f64,
+    /// The colours of the thumb and the track under the pointer, where CSS
+    /// sets them.
+    pub hover_colors: [Option<Color>; 2],
     /// How much of it shows, of 1.
     pub opacity: f64,
     /// How far it is to its look under the pointer, of 1.
@@ -322,8 +328,12 @@ impl Ui {
         .max(QUIET)
     }
 
-    /// The size and radius of `id`'s bars.
-    fn bar_size(&mut self, id: NodeId) -> (ScrollbarSize, f64) {
+    /// The size and radius of `id`'s bars, and the colours CSS gives the
+    /// thumb and the track under the pointer.
+    fn bar_look(
+        &mut self,
+        id: NodeId,
+    ) -> (ScrollbarSize, f64, [Option<Color>; 2]) {
         let slot = id.slot();
         let style = &self.scrollbar_style;
         let width = self.shown_box(slot).scrollbar_width;
@@ -345,9 +355,11 @@ impl Ui {
             margin: length(MARGIN).unwrap_or(base.margin).max(0.0),
         };
         let radius = length(RADIUS).unwrap_or(style.radius).max(0.0);
+        let hover_colors = [THUMB_COLOR_HOVER, TRACK_COLOR_HOVER]
+            .map(|var| inherited.color(var, &mut uses));
         // Has it styled again, and so its bars, when those change.
         self.uses[slot] |= uses;
-        (size, radius)
+        (size, radius, hover_colors)
     }
 
     /// Has `id`'s bar along `axis` show what it does at `now`. Returns
@@ -361,7 +373,7 @@ impl Ui {
         if !self.contains(id) || !self.showed(id) {
             return false;
         }
-        let (size, radius) = self.bar_size(id);
+        let (size, radius, hover_colors) = self.bar_look(id);
         let previous = self.bars.live.get(&(id, axis)).copied();
         let mut stays_until =
             previous.map_or(Duration::ZERO, |bar| bar.stays_until);
@@ -418,6 +430,7 @@ impl Ui {
         let shown = Shown {
             size,
             radius,
+            hover_colors,
             opacity: opacity.value(now),
             hover: hover.value(now),
             // All through a fade the pointer can catch it.
