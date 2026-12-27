@@ -6,6 +6,7 @@ use scenery_ui::accesskit::{
 };
 use scenery_ui::harness::Harness;
 use scenery_ui::style::ColorScheme;
+use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{
     Code, Key, KeyState, KeyboardEvent, Modifiers, NamedKey,
 };
@@ -427,6 +428,22 @@ fn it_plays_on_without_the_keyboard() {
     test.player.window_focus(test.harness.ui_mut(), false);
     test.frame(100);
     assert_eq!(test.at(), (200, true));
+}
+
+#[test]
+fn the_window_does_not_zoom() {
+    let mut test = Test::new();
+    let command = if cfg!(target_os = "macos") {
+        Modifiers::META
+    } else {
+        Modifiers::CONTROL
+    };
+    test.harness.hold(command);
+    test.harness.key(Key::Character("+".into()));
+    test.harness.move_to((200.0, 50.0));
+    test.harness.scroll(ScrollDelta::LineDelta(0.0, 1.0));
+    let window = test.harness.window();
+    assert_eq!(test.harness.ui().zoom(window), 1.0);
 }
 
 #[test]

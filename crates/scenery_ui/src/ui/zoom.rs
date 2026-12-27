@@ -68,7 +68,8 @@ impl Ui {
     ///
     /// Users zoom with Ctrl (Cmd on macOS) and `+`, `-` or the wheel, and
     /// go back to 1 with `0`. A handler that wants one of those for itself
-    /// [prevents](crate::EventCx::prevent_default) it.
+    /// [prevents](crate::EventCx::prevent_default) it, and
+    /// [`set_user_zoom`](Self::set_user_zoom) has none of them zoom.
     ///
     /// ```
     /// use scenery_ui::Ui;
@@ -93,6 +94,34 @@ impl Ui {
         if before != zoom {
             self.tell_of_zoom(window, zoom);
         }
+    }
+
+    /// Whether users can zoom `window` with the keys and the wheel, as they
+    /// can unless told otherwise. [`set_zoom`](Self::set_zoom) zooms it
+    /// either way.
+    ///
+    /// Without it, the wheel scrolls with Ctrl held as it does without. For
+    /// an application whose window has one size, as a video player's, or
+    /// that has its own controls for the zoom.
+    ///
+    /// # Panics
+    ///
+    /// If `window` is from another `Ui`.
+    pub fn set_user_zoom(&mut self, window: WindowId, zooms: bool) {
+        let index = self.window_index(window);
+        self.windows[index].user_zoom = zooms;
+    }
+
+    /// Whether a key or the wheel zooms `window` with `held` held. Alt with
+    /// it types on some keyboards.
+    pub(super) fn zooms(
+        &self,
+        window: usize,
+        held: Modifiers,
+    ) -> bool {
+        self.windows[window].user_zoom
+            && held.contains(COMMAND)
+            && !held.contains(Modifiers::ALT)
     }
 
     /// Tells what listens in `window` that it is zoomed by `zoom` now.
@@ -161,7 +190,7 @@ impl Ui {
         window: usize,
         event: &KeyboardEvent,
     ) {
-        if !zooms(event.modifiers) {
+        if !self.zooms(window, event.modifiers) {
             return;
         }
         let Key::Character(typed) = &event.key else {
@@ -233,10 +262,4 @@ impl Ui {
         };
         self.set_zoom(id, *level);
     }
-}
-
-/// Whether a key or the wheel zooms with `held` held. Alt with it types on
-/// some keyboards.
-pub(super) fn zooms(held: Modifiers) -> bool {
-    held.contains(COMMAND) && !held.contains(Modifiers::ALT)
 }

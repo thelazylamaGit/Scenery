@@ -29,7 +29,8 @@
 //!
 //! Ctrl and `+`, `-` or the wheel zoom the window, and Ctrl and `0` puts it
 //! back, as in a browser; Cmd on macOS. An application can too, with
-//! [`Ui::set_zoom`](scenery_ui::Ui::set_zoom).
+//! [`Ui::set_zoom`](scenery_ui::Ui::set_zoom), and
+//! [`Window::user_zoom`] leaves it to that alone.
 //!
 //! With the `text-input` feature, on by default, there are fields to type
 //! into, by input methods too, and text can be selected. With the
@@ -95,6 +96,7 @@ pub struct Window {
     min_size: Size,
     backend: Backend,
     color_scheme: Option<ColorScheme>,
+    user_zoom: bool,
     sheets: Vec<&'static Stylesheet>,
     fonts: Vec<&'static [u8]>,
 }
@@ -126,6 +128,7 @@ impl Window {
             min_size: Size::ZERO,
             backend: Backend::default(),
             color_scheme: None,
+            user_zoom: true,
             sheets: Vec::new(),
             fonts: Vec::new(),
         }
@@ -168,6 +171,15 @@ impl Window {
     #[must_use]
     pub fn color_scheme(mut self, scheme: ColorScheme) -> Self {
         self.color_scheme = Some(scheme);
+        self
+    }
+
+    /// Whether Ctrl (Cmd on macOS) with `+`, `-`, `0` or the wheel zooms the
+    /// window, as it does unless told otherwise: see
+    /// [`Ui::set_user_zoom`](scenery_ui::Ui::set_user_zoom).
+    #[must_use]
+    pub fn user_zoom(mut self, zooms: bool) -> Self {
+        self.user_zoom = zooms;
         self
     }
 

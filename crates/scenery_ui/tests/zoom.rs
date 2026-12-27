@@ -197,6 +197,30 @@ fn a_handler_can_have_the_keys_and_the_wheel_for_itself() {
 }
 
 #[test]
+fn only_the_program_zooms_a_window_users_cannot() {
+    let (mut h, id) = showing(
+        div()
+            .height(px(100.0))
+            .overflow(Overflow::Scroll)
+            .child(div().height(px(1000.0))),
+    );
+    let window = h.window();
+    h.ui_mut().set_user_zoom(window, false);
+    h.move_to((50.0, 50.0));
+    h.hold(COMMAND);
+    assert_eq!(press(&mut h, "+"), 1.0);
+    h.scroll(NOTCH_BACK);
+    h.settle();
+    assert_eq!(zoom(&h), 1.0);
+    assert!(h.ui().scroll_offset(id).unwrap().y > 0.0);
+
+    set_zoom(&mut h, 1.5);
+    assert_eq!(press(&mut h, "0"), 1.5);
+    h.ui_mut().set_user_zoom(window, true);
+    assert_eq!(press(&mut h, "0"), 1.0);
+}
+
+#[test]
 fn a_pointer_that_stays_is_over_what_moved_under_it() {
     use scenery_ui::Flags;
 

@@ -688,6 +688,11 @@ goes back.
   panel is a `Ui` of its own, and zooms apart from the application.
 - **Each level lays out and draws the whole window.** It isn't for
   animating.
+- **An application can turn it off,** with `Ui::set_user_zoom` or the
+  host's `Window::user_zoom`, and still zoom by `Ui::set_zoom`: one with a
+  zoom menu of its own, or `scenery_player`, whose timeline has the keys and
+  the wheel. It is the web's `user-scalable`. An editor that zooms its canvas
+  with the wheel needs no switch, only `prevent_default` there.
 - **`on_zoom`** tells a node how far its window is zoomed now, whoever
   zoomed it. The web has only `resize` for it. It is told once for each
   change, to every node that has it, so nothing keeps a list of them.

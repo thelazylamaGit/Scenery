@@ -155,6 +155,9 @@ impl<M: Movie> App for Player<M> {
         // with text hold it already.
         ui.fonts_mut().register_font(FIRA_SANS[0]);
         ui.add_stylesheet(&theme::STYLESHEET);
+        // Video players' controls keep their size, and here the keys and
+        // the wheel are the timeline's, for a zoom of its own.
+        ui.set_user_zoom(window, false);
         let root = ui.content(window);
         ui.set_style(root, Tailwind::flex_col);
         ui.set_class(root, theme::light, self.theme == Theme::Light);

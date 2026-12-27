@@ -134,11 +134,11 @@ impl<A: App> Host<A> {
         if let Some(scheme) = options.color_scheme {
             ui.set_color_scheme(scheme);
         }
-        #[cfg_attr(
-            not(feature = "devtools"),
-            expect(unused_mut, reason = "only the tools change it")
-        )]
         let mut screen = Screen::new(ui, &mut app);
+        // On is the default, which the application may have turned off.
+        if !options.user_zoom {
+            screen.ui.set_user_zoom(screen.window, false);
+        }
         #[cfg(feature = "devtools")]
         settle_in(screen.tools_ui());
         Self {

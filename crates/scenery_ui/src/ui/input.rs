@@ -19,7 +19,7 @@ use ui_events::pointer::{
 use super::hit::Find;
 use super::scroll::{Gesture, Step};
 use super::scrollbar::{Axis, Over, Part as BarPart};
-use super::{Ui, WindowId, zoom};
+use super::{Ui, WindowId};
 use crate::event::{
     CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
     Outcome, Payload, Phase, Requests, ScrollPhase,
@@ -1003,7 +1003,7 @@ impl Ui {
         let reply =
             self.send_pointer(key, target, Payload::Pointer(event));
         // Its end still ends a gesture that began as a scroll.
-        if zoom::zooms(scroll.state.modifiers)
+        if self.zooms(window, scroll.state.modifiers)
             && phase != ScrollPhase::Ended
         {
             if !reply.default_prevented {

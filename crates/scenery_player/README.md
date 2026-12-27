@@ -54,7 +54,8 @@ the slider is the default.
 `Window::theme` chooses the colours of the controls and the title bar: dark,
 the default, or light, whatever the system's are, or `Theme::System` to
 follow those. Playback goes on while the window is behind others or
-minimised, as video players' does.
+minimised, as video players' does. The controls keep their size: Ctrl with
+`+`, `-` or the wheel doesn't zoom the window.
 
 | Key | |
 | --- | --- |

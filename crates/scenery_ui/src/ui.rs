@@ -233,6 +233,8 @@ struct Window {
     /// The drawing area and scale its host gave, before the zoom.
     given: (Size, f64),
     zoom: f64,
+    /// Whether the keys and the wheel zoom it.
+    user_zoom: bool,
     /// How much of the next level of zoom the wheel has turned.
     part_level: f64,
     /// The drawing area, in logical pixels.
@@ -380,6 +382,7 @@ impl Ui {
             space,
             given: (size, 1.0),
             zoom: 1.0,
+            user_zoom: true,
             part_level: 0.0,
             size,
             scale: 1.0,
