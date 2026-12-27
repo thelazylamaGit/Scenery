@@ -300,7 +300,16 @@ impl Ui {
             Some(Kind::Field(key)) => {
                 set_field(self.typing.fields.get_mut(key), was, text)
             }
-            Some(Kind::Custom(_)) => self.recolour(id, was, text),
+            Some(Kind::Custom(key)) => {
+                let reads = self.reads(key);
+                if reads != Uses::NONE
+                    && reads.intersects(before.changes(inherited))
+                {
+                    Flags::PAINT
+                } else {
+                    Flags::NONE
+                }
+            }
             _ => Flags::NONE,
         };
         if recolours {

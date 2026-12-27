@@ -12,9 +12,9 @@ use std::hint::black_box;
 use std::time::Duration;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
-use kurbo::{Point, Size, Vec2};
+use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::Color;
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, Paint, RoundedBox, Sink};
 use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{
     Display, FlexDirection, FlexWrap, Overflow, Properties, Property,
@@ -27,9 +27,9 @@ use scenery_ui::ui_events::pointer::{
     PointerUpdate,
 };
 use scenery_ui::{
-    Div, Flags, Input, NodeBuilder, NodeId, ParentBuilder, RwSignal,
-    Selector, TextEvent, Ui, WindowId, div, each, surface, text,
-    text_input,
+    Div, Flags, Input, NodeBuilder, NodeId, PaintCx, ParentBuilder,
+    RwSignal, Selector, TextEvent, Ui, WindowId, canvas, div, each,
+    surface, text, text_input,
 };
 
 const ROWS: usize = 100;
@@ -295,6 +295,66 @@ fn variable_frame(mut editor: Editor) -> Editor {
     editor
         .ui
         .set_style(root, |s| s.set_var(var("accent"), Color::WHITE));
+    editor.ui.frame(Duration::ZERO);
+    black_box(editor)
+}
+
+/// The names of a theme's variables.
+const THEME: [&str; 24] = [
+    "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9",
+    "t10", "t11", "t12", "t13", "t14", "t15", "t16", "t17", "t18",
+    "t19", "t20", "t21", "t22", "t23",
+];
+
+/// The tree with a theme at its root and a widget like a timeline's
+/// playhead, which draws two shapes in the colours `colors` gives it.
+fn framed_playhead(
+    colors: fn(&mut PaintCx<'_>) -> [Color; 2],
+) -> (Editor, NodeId) {
+    let mut editor = framed();
+    let root = editor.ui.content(editor.window);
+    editor.ui.set_style(root, |s| {
+        THEME.iter().fold(s, |s, name| {
+            s.set_var(var(name), Color::from_rgb8(72, 222, 194))
+        })
+    });
+    let playhead = canvas(move |cx, list| {
+        let size = cx.size();
+        let [played, head] = colors(cx);
+        let mut fill = |rect: Rect, color: Color| {
+            let paint = Paint {
+                fill: Some(color.into()),
+                stroke: None,
+            };
+            list.rect(
+                Affine::IDENTITY,
+                RoundedBox::sharp(rect),
+                paint,
+            );
+        };
+        fill(Rect::new(0.0, 0.0, 100.5, size.height), played);
+        fill(Rect::new(99.5, 0.0, 101.5, size.height), head);
+    })
+    .width(px(600.0))
+    .height(px(20.0))
+    .flex_shrink(0.0);
+    let id = editor.ui.mount(root, playhead).unwrap();
+    editor.ui.frame(Duration::ZERO);
+    let painted = editor.ui.rect(id).expect("it is placed");
+    assert_eq!(painted.height(), 20.0, "or it paints nothing");
+    (editor, id)
+}
+
+// A widget painted each frame, with its colours in Rust, in the text's
+// colour, or from the theme's last two variables.
+#[library_benchmark]
+#[bench::constant(framed_playhead(|_| [Color::WHITE, Color::BLACK]))]
+#[bench::text_color(framed_playhead(|cx| [cx.color(); 2]))]
+#[bench::variables(framed_playhead(|cx| {
+    ["t22", "t23"].map(|v| cx.color_var(var(v)).unwrap())
+}))]
+fn widget_frame((mut editor, id): (Editor, NodeId)) -> Editor {
+    editor.ui.mark_dirty(id, Flags::PAINT);
     editor.ui.frame(Duration::ZERO);
     black_box(editor)
 }
@@ -861,7 +921,7 @@ fn set_value_frame(mut typing: Typing) -> Typing {
 library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
-        colour_frame, chip_frame, variable_frame,
+        colour_frame, chip_frame, variable_frame, widget_frame,
         signal_frame, transition_frame, list_frame, resize_frame, paint, paint_long,
         scroll_frame, glide_frame, scrollbar_hover, scrollbar_fade,
         hit_editor, hit_wide, pointer_move,

@@ -111,13 +111,10 @@ impl Flags {
     /// It names a control, which a click on it uses: HTML's `label`.
     pub(crate) const LABEL: Self = Self(1 << 28);
 
-    /// Its widget drew in the text's colour.
-    pub(crate) const DRAWS_COLOR: Self = Self(1 << 29);
-
     /// It is a checkbox neither on nor off: CSS's `:indeterminate`.
-    pub const INDETERMINATE: Self = Self(1 << 30);
+    pub const INDETERMINATE: Self = Self(1 << 29);
 
-    const NAMES: [(Self, &'static str); 31] = [
+    const NAMES: [(Self, &'static str); 30] = [
         (Self::STYLE, "STYLE"),
         (Self::LAYOUT, "LAYOUT"),
         (Self::TRANSFORM, "TRANSFORM"),
@@ -147,7 +144,6 @@ impl Flags {
         (Self::INTEREST_TARGET, "INTEREST_TARGET"),
         (Self::CHECKED, "CHECKED"),
         (Self::LABEL, "LABEL"),
-        (Self::DRAWS_COLOR, "DRAWS_COLOR"),
         (Self::INDETERMINATE, "INDETERMINATE"),
     ];
 

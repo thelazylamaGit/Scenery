@@ -30,7 +30,7 @@ use crate::space::Spaces;
 use crate::style::{BoxStyle, Class, Style, Stylesheet, TextStyle};
 use crate::style_store::{StyleId, StyleStore};
 use crate::text::TextData;
-use crate::widget::Widget;
+use crate::widget::{Held, Widget};
 
 mod access;
 mod anchor;
@@ -106,7 +106,7 @@ pub use typing::ClipboardRequest;
 pub struct Ui {
     nodes: Arena<Node>,
     texts: Arena<TextData>,
-    widgets: Arena<Box<dyn Widget>>,
+    widgets: Arena<Held>,
     windows: Vec<Window>,
     /// Every distinct box style, once.
     store: StyleStore,
@@ -790,7 +790,7 @@ impl Ui {
         let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
             return None;
         };
-        let widget: &dyn Any = &**self.widgets.get(key)?;
+        let widget: &dyn Any = &*self.widgets.get(key)?.widget;
         widget.downcast_ref()
     }
 
@@ -804,13 +804,13 @@ impl Ui {
         let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
             return None;
         };
-        let widget: &dyn Any = &**self.widgets.get(key)?;
+        let widget: &dyn Any = &*self.widgets.get(key)?.widget;
         if !widget.is::<W>() {
             return None;
         }
         self.mark(id, Flags::PAINT);
         let widget: &mut dyn Any =
-            &mut **self.widgets.get_mut(key)?;
+            &mut *self.widgets.get_mut(key)?.widget;
         widget.downcast_mut()
     }
 
@@ -820,7 +820,7 @@ impl Ui {
         let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
             return None;
         };
-        Some(self.widgets.get(key)?.name())
+        Some(self.widgets.get(key)?.widget.name())
     }
 
     /// Marks work `id` needs: the dirty bits of `flags` (others are
@@ -947,7 +947,7 @@ impl Ui {
                 Kind::Text(self.texts.insert(TextData::new(content)))
             }
             ElementKind::Custom(widget) => {
-                Kind::Custom(self.widgets.insert(widget))
+                Kind::Custom(self.widgets.insert(Held::new(widget)))
             }
             ElementKind::Surface => Kind::Surface,
             #[cfg(feature = "text-input")]

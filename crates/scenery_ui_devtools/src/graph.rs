@@ -10,6 +10,7 @@ use kurbo::{Affine, Rect};
 use peniko::Color;
 use scenery_render::{DisplayList, Paint, RoundedBox, Sink};
 use scenery_ui::devtools::Pass;
+use scenery_ui::style::{Var, var};
 use scenery_ui::ui_events::ScrollDelta;
 use scenery_ui::ui_events::keyboard::{Key, KeyboardEvent, NamedKey};
 use scenery_ui::ui_events::pointer::PointerEvent;
@@ -32,7 +33,17 @@ const LINE: f64 = 1.15;
 /// How many pixels of a touchpad count as a wheel's line.
 const PIXELS: f64 = 20.0;
 
-const CHOSEN: Color = Color::from_rgb8(0x2f, 0x4a, 0x73);
+/// Every part a bar can have.
+const PARTS: [Part; 8] = [
+    Part::Pass(Pass::Update),
+    Part::Pass(Pass::Style),
+    Part::Pass(Pass::Animate),
+    Part::Pass(Pass::Layout),
+    Part::Pass(Pass::Position),
+    Part::Pass(Pass::DrawList),
+    Part::Pass(Pass::Other),
+    Part::Render,
+];
 
 pub(crate) struct Graph {
     section: FramesSection,
@@ -99,7 +110,8 @@ impl Widget for Graph {
             let x = (frame as f64 - view.start) * bar;
             x.clamp(0.0, size.width)
         };
-        let mut fill = |rect: Rect, color: Color| {
+        let mut fill = |rect: Rect, color: Option<Color>| {
+            let Some(color) = color else { return };
             let paint = Paint {
                 fill: Some(color.into()),
                 stroke: None,
@@ -117,8 +129,17 @@ impl Widget for Graph {
             // One of many must still be seen.
             let x0 = x(a);
             let x1 = x(b + 1).max(x0 + NARROWEST);
-            fill(Rect::new(x0, 0.0, x1, size.height), CHOSEN);
+            fill(
+                Rect::new(x0, 0.0, x1, size.height),
+                cx.color_var(var("chosen")),
+            );
         }
+        // Looked up once, not for each bar.
+        let colors =
+            PARTS.map(|part| (part, cx.color_var(color(part))));
+        let color_of = |kind: Part| {
+            colors.iter().find(|(part, _)| *part == kind)?.1
+        };
         section.with_frames(viewed, |frames| {
             let top = Self::top(frames).as_secs_f64();
             // Where there are more than fit, the slowest of those that
@@ -139,7 +160,7 @@ impl Widget for Graph {
                     let part = took.as_secs_f64() / top;
                     let y0 = y1 - part * size.height;
                     let rect = Rect::new(x0, y0, x1.max(x0), y1);
-                    fill(rect, color(kind));
+                    fill(rect, color_of(kind));
                     y1 = y0;
                 }
             }
@@ -232,18 +253,36 @@ impl Widget for Graph {
     }
 }
 
-/// The colour a part has in the graph, and beside its name.
-pub(crate) fn color(part: Part) -> Color {
+/// The variable with the colour a part has in the graph, and beside its
+/// name.
+pub(crate) fn color(part: Part) -> Var {
     let Part::Pass(pass) = part else {
-        return Color::from_rgb8(0xff, 0x8a, 0x65);
+        return var("part-render");
     };
     match pass {
-        Pass::Update => Color::from_rgb8(0x9a, 0xa1, 0xad),
-        Pass::Style => Color::from_rgb8(0xc5, 0x8a, 0xf9),
-        Pass::Animate => Color::from_rgb8(0xf2, 0x8b, 0x82),
-        Pass::Layout => Color::from_rgb8(0x8a, 0xb4, 0xf8),
-        Pass::Position => Color::from_rgb8(0x78, 0xd9, 0xec),
-        Pass::DrawList => Color::from_rgb8(0x81, 0xc9, 0x95),
-        _ => Color::from_rgb8(0xfd, 0xd6, 0x63),
+        Pass::Update => var("part-update"),
+        Pass::Style => var("part-style"),
+        Pass::Animate => var("part-animate"),
+        Pass::Layout => var("part-layout"),
+        Pass::Position => var("part-position"),
+        Pass::DrawList => var("part-draw-list"),
+        _ => var("part-other"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_colour_it_reads_is_set() {
+        let sheet = include_str!("panel.css");
+        let names = PARTS.map(|part| color(part).name());
+        for name in names.into_iter().chain(["chosen"]) {
+            assert!(
+                sheet.contains(&format!("--{name}: #")),
+                "{name}"
+            );
+        }
     }
 }

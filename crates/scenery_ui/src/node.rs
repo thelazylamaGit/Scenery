@@ -10,7 +10,7 @@ use crate::arena::{Arena, Key};
 use crate::field::Field;
 use crate::flags::Flags;
 use crate::text::TextData;
-use crate::widget::Widget;
+use crate::widget::Held;
 
 /// A node in a [`Ui`](crate::Ui): 8 bytes, `Copy`, and 8 as an `Option`
 /// too.
@@ -54,7 +54,7 @@ pub enum NodeKind {
     Div,
     /// A run of text.
     Text,
-    /// A [`Widget`] of the application's own.
+    /// A [`Widget`](crate::Widget) of the application's own.
     Custom,
     /// A box the host paints into, such as a movie's.
     Surface,
@@ -72,7 +72,7 @@ pub enum NodeKind {
 pub(crate) enum Kind {
     Div,
     Text(Key<TextData>),
-    Custom(Key<Box<dyn Widget>>),
+    Custom(Key<Held>),
     Surface,
     #[cfg(feature = "text-input")]
     Field(Key<Field>),

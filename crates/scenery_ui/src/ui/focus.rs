@@ -147,7 +147,7 @@ impl Ui {
         let Kind::Custom(key) = self.nodes.get(id.0)?.kind else {
             return None;
         };
-        let caret = self.widgets.get(key)?.caret()?;
+        let caret = self.widgets.get(key)?.widget.caret()?;
         Some(caret + self.window_rect(id).origin().to_vec2())
     }
 

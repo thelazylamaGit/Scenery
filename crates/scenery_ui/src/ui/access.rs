@@ -659,8 +659,8 @@ impl Ui {
         let shows = presence.visibility == Visibility::Visible;
         match self.nodes.get(id.0).map(|n| n.kind) {
             Some(Kind::Custom(key)) => {
-                if shows && let Some(widget) = self.widgets.get(key) {
-                    widget.accessibility(&mut AccessCx {
+                if shows && let Some(held) = self.widgets.get(key) {
+                    held.widget.accessibility(&mut AccessCx {
                         size: place.size(),
                         node: &mut node,
                         items: &mut said,

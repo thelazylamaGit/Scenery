@@ -2837,8 +2837,8 @@ custom(Track::new(clock)).w_full()
 Paint records into a `DisplayList` rather than `impl Sink`, so the trait
 stays object-safe; the list is the node's cached recording, kept until
 the widget asks to repaint (`cx.request_paint()` from an event or
-effect). A custom widget is to read its style (`cx.style()`) and tokens like
-any node, which `PaintCx` [doesn't give it yet](#steps).
+effect). A widget reads [the theme's
+variables](#variables-in-widgets-as-built) as it paints.
 
 #### Nodes or a custom widget
 
@@ -3127,18 +3127,15 @@ is measured (below) before the next.
   delivers redraws inside those loops, and build one only if it doesn't.
   A held caption button may still pause drawing, as it does in the
   editor.
-- [ ] Before 12: **styles in custom widgets** (150–300). The `Widget` trait
-  is built: painting, pointer, keys, focus, damage of a part and
-  accessibility items, used by `canvas`, the player's controls and the
-  dev tools' graph. But `PaintCx` gives only a size, the fonts and the text's colour, so
-  the graph has its colours in Rust. The track's have to come from the
-  theme: the node's resolved style and its variables while painting, and
-  its recording made again when one it read changes.
+- [x] Before 12: **[variables in custom widgets](#variables-in-widgets-as-built)**
+  (built 2026-12-27), for the track to have its colours from the theme.
 - [ ] Before 12: **painting a part from outside an event.** A widget asks for
   a part of it to be drawn again with `EventCx::request_paint_rect`, which
   only an event has; `Ui::widget_mut` marks all of it. While playing it is
   the frame that moves the playhead, so `Ui` needs the same, for only the
-  strip it crossed to be drawn again.
+  strip it crossed to be drawn again. It takes a surface's areas too, as
+  [a movie's partial redraw](render.md#partial-redraw-shared-planned-2026-12-27)
+  is to say what changed through it.
 - [ ] 12. **The timeline** (2,000–3,000): the rest of the list above, in
   [the player](#mvp-the-player-at-editor-parity); a widget for the marks and
   one for the playhead, on [what is kept of the
@@ -3928,6 +3925,10 @@ A scroller's round corners are cut as its layer is composed: the content
 is one picture by then, so they are cut once. Until it has a layer,
 `overflow` with a `border-radius` is a clip, which cuts each thing drawn
 in it alone, and stacked contents can show faintly along the curve.
+
+**A movie's too.** The layer item is `scenery_render`'s, so that an object of
+a scene can have one as a node can: see [what is
+shared](render.md#partial-redraw-shared-planned-2026-12-27).
 
 **Left room for.** A thread presenting layers' transforms, opacity and
 scroll offsets from copies of their tracks (above); `position: fixed` and
@@ -5018,6 +5019,33 @@ player](#mvp-the-player-at-editor-parity) is to have them.
 
 Screens with neither pay nothing for them: instructions over the `ui` and
 `ui_lists` harnesses are within 0.1% of before.
+
+#### Variables in widgets as built
+
+2026-12-27. A widget has the theme's colours and lengths as it paints:
+
+```rust
+let primary = cx.color_var(var("primary")).unwrap_or(Color::WHITE);
+let rim = cx.length_var(var("rim")).unwrap_or(1.0);
+```
+
+- **They are what CSS says for its node:** set by the nearest node over it or
+  by its own rules, through other variables, with `em` by its font.
+- **It is painted again when one it read changes,** and not for others. What it
+  read is kept beside the widget, from its last painting; the text's
+  colour, `cx.color()`, is one of those now rather than a flag of its own.
+- **Names share bits** in what is kept, as they do for
+  [styles](#styles), so a widget is sometimes painted when it needn't be.
+- **A variable of its own,** such as `--timeline-stripe`, lets an application
+  change a part of it.
+- The dev tools' graph and tree have their colours in their stylesheet now.
+
+Instructions, over the `ui` harness: screens that read none are between
+-0.24% and +0.03%. A frame that paints one widget of two shapes, in a tree of
+504 nodes under a theme of 24 variables: 3,507 with its colours in Rust,
+3,508 with the text's, and 4,772 with the theme's last two variables. That
+is about 630 for each, as they are looked for from the first, and well under
+a microsecond. A widget that draws many things looks each up once.
 
 #### Button and slider as built
 

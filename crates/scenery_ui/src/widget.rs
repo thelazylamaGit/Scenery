@@ -6,6 +6,7 @@ use kurbo::{Point, Rect, Size};
 use peniko::Color;
 use scenery_render::DisplayList;
 use scenery_text::FontSystem;
+use scenery_ui_style::{Inherited, Uses, Var};
 use ui_events::keyboard::KeyboardEvent;
 use ui_events::pointer::PointerEvent;
 
@@ -127,6 +128,23 @@ pub trait Widget: Any {
     }
 }
 
+/// The widget of a custom node.
+pub(crate) struct Held {
+    pub(crate) widget: Box<dyn Widget>,
+    /// What it asked of its node's style when it last painted, and so is
+    /// painted again for.
+    pub(crate) reads: Uses,
+}
+
+impl Held {
+    pub(crate) fn new(widget: Box<dyn Widget>) -> Self {
+        Self {
+            widget,
+            reads: Uses::NONE,
+        }
+    }
+}
+
 /// The space a widget is measured in, along one axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Space {
@@ -175,8 +193,10 @@ pub struct PaintCx<'a> {
     pub(crate) size: Size,
     pub(crate) fonts: &'a mut FontSystem,
     pub(crate) color: Color,
-    /// Whether it was asked for that.
-    pub(crate) draws_color: bool,
+    /// What its node passes on, which holds its variables.
+    pub(crate) inherited: &'a Inherited,
+    /// What was asked of its style.
+    pub(crate) reads: Uses,
 }
 
 impl PaintCx<'_> {
@@ -184,8 +204,41 @@ impl PaintCx<'_> {
     /// for it is painted again when it changes.
     #[must_use]
     pub fn color(&mut self) -> Color {
-        self.draws_color = true;
+        self.reads |= Uses::COLOR;
         self.color
+    }
+
+    /// The colour the custom property `var` holds for its node; `None` if
+    /// it isn't set, or holds something else. A widget that asks for it is
+    /// painted again when it changes, as when the theme does. Ask once for
+    /// what draws many things: each time looks it up.
+    ///
+    /// ```
+    /// use kurbo::Affine;
+    /// use peniko::Color;
+    /// use scenery_render::{Paint, RoundedBox, Sink};
+    /// use scenery_ui::canvas;
+    /// use scenery_ui::style::var;
+    ///
+    /// let bar = canvas(|cx, list| {
+    ///     let primary = cx.color_var(var("primary"));
+    ///     let fill = primary.unwrap_or(Color::WHITE);
+    ///     let shape = RoundedBox::sharp(cx.size().to_rect());
+    ///     let paint = Paint { fill: Some(fill.into()), stroke: None };
+    ///     list.rect(Affine::IDENTITY, shape, paint);
+    /// });
+    /// # let _ = bar;
+    /// ```
+    #[must_use]
+    pub fn color_var(&mut self, var: Var) -> Option<Color> {
+        self.inherited.color(var, &mut self.reads)
+    }
+
+    /// The length the custom property `var` holds for its node, in logical
+    /// pixels; as [`color_var`](Self::color_var) otherwise.
+    #[must_use]
+    pub fn length_var(&mut self, var: Var) -> Option<f64> {
+        self.inherited.length(var, &mut self.reads)
     }
 
     /// The size of its border box, as layout left it.

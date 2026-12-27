@@ -21,6 +21,7 @@ use scenery_ui_style::{
 use super::Ui;
 use super::cascade::Matched;
 use super::motion::{Moves, Segment, Track};
+use crate::arena::Key;
 #[cfg(feature = "text-input")]
 use crate::field::Field;
 use crate::flags::Flags;
@@ -31,6 +32,7 @@ use crate::style::{
 };
 use crate::style_store::StyleStore;
 use crate::text::TextData;
+use crate::widget::Held;
 
 /// What a transition moves between.
 #[derive(Clone, Debug)]
@@ -1066,21 +1068,10 @@ impl Ui {
         self.shown.nodes = nodes;
     }
 
-    /// What a widget being in `text` where it was in `was` needs redone.
-    pub(super) fn recolour(
-        &self,
-        id: NodeId,
-        was: &TextStyle,
-        text: &TextStyle,
-    ) -> Flags {
-        let draws = self
-            .flags(id)
-            .is_some_and(|f| f.contains(Flags::DRAWS_COLOR));
-        if draws && was.color != text.color {
-            Flags::PAINT
-        } else {
-            Flags::NONE
-        }
+    /// What the widget at `key` asked of its node's style when it last
+    /// painted.
+    pub(super) fn reads(&self, key: Key<Held>) -> Uses {
+        self.widgets.get(key).map_or(Uses::NONE, |held| held.reads)
     }
 
     /// Has `id` show `text` where it showed `was`, if it is text or has
@@ -1100,7 +1091,15 @@ impl Ui {
             Some(Kind::Field(key)) => {
                 set_field(self.typing.fields.get_mut(key), was, text)
             }
-            Some(Kind::Custom(_)) => self.recolour(id, was, text),
+            Some(Kind::Custom(key)) => {
+                if was.color != text.color
+                    && self.reads(key).intersects(Uses::COLOR)
+                {
+                    Flags::PAINT
+                } else {
+                    Flags::NONE
+                }
+            }
             _ => Flags::NONE,
         };
         if recolours_scrollbars(was, text) {

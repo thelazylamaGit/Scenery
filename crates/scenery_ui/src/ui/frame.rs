@@ -786,23 +786,19 @@ impl Ui {
                         ink = union(ink, text);
                     }
                     Kind::Custom(key) => {
-                        let widget =
-                            self.widgets.get_mut(key).expect(
-                                "a live custom node has its widget",
-                            );
+                        let held = self.widgets.get_mut(key).expect(
+                            "a live custom node has its widget",
+                        );
                         sized = true;
                         let mut cx = PaintCx {
                             size,
                             fonts: &mut self.fonts,
                             color,
-                            draws_color: false,
+                            inherited: &self.inherited[slot],
+                            reads: Uses::NONE,
                         };
-                        widget.paint(&mut cx, list);
-                        if cx.draws_color
-                            && let Some(node) = self.nodes.get(id.0)
-                        {
-                            node.insert_flags(Flags::DRAWS_COLOR);
-                        }
+                        held.widget.paint(&mut cx, list);
+                        held.reads = cx.reads;
                     }
                     Kind::Div | Kind::Marker => {}
                     // Its text is painted as the window is.

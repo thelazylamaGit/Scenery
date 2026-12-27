@@ -208,11 +208,11 @@ impl Ui {
         if let Kind::Custom(key) = node.kind
             && find == Find::Target
         {
-            let widget = self
+            let held = self
                 .widgets
                 .get(key)
                 .expect("a live custom node has its widget");
-            if !widget.hit(local, size) {
+            if !held.widget.hit(local, size) {
                 return None;
             }
         }

@@ -1,15 +1,20 @@
 //! Styling through the public API: states, what nodes inherit, variables
 //! and what a change costs.
 
-use kurbo::Rect;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use kurbo::{Affine, Rect};
 use peniko::Color;
+use scenery_render::{Paint, RoundedBox, Sink};
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
     Keyword, Style, Styled, Tailwind, current_color, em, px, var,
 };
 use scenery_ui::ui_events::keyboard::{Key, NamedKey};
 use scenery_ui::{
-    Div, Flags, NodeBuilder, NodeId, ParentBuilder, div, text,
+    Custom, Div, Flags, NodeBuilder, NodeId, ParentBuilder, canvas,
+    div, text,
 };
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
@@ -324,4 +329,92 @@ fn a_shared_style_is_set_over_and_added_to() {
         Some(RED),
         "the later wins"
     );
+}
+
+/// A canvas that fills itself with `--fill`, `--rim` thick, and says each
+/// time it paints what it read.
+fn reader(seen: &Rc<RefCell<Vec<Seen>>>) -> Custom {
+    let seen = Rc::clone(seen);
+    canvas(move |cx, list| {
+        let fill = cx.color_var(var("fill"));
+        let rim = cx.length_var(var("rim"));
+        seen.borrow_mut().push((fill, rim));
+        let paint = Paint {
+            fill: Some(fill.unwrap_or(Color::WHITE).into()),
+            stroke: None,
+        };
+        let shape = RoundedBox::sharp(cx.size().to_rect());
+        list.rect(Affine::IDENTITY, shape, paint);
+    })
+    .width(px(20.0))
+    .height(px(10.0))
+}
+
+/// A `--fill` and a `--rim`.
+type Seen = (Option<Color>, Option<f64>);
+
+#[test]
+fn a_widget_paints_again_when_a_variable_it_read_changes() {
+    let mut h = Harness::new();
+    let seen = Rc::default();
+    let root = h.mount(div().child(div().child(reader(&seen))));
+    let middle = child(&h, root, 0);
+    h.frame();
+    assert_eq!(seen.take(), [(None, None)], "neither is set");
+
+    h.ui_mut().set_style(root, |s| s.set_var(var("fill"), RED));
+    h.frame();
+    assert_eq!(seen.take(), [(Some(RED), None)]);
+    assert_eq!(
+        h.ui().damage(h.window()).rects(),
+        [Rect::new(0.0, 0.0, 20.0, 10.0)]
+    );
+
+    // The nearest that sets it says what it is.
+    h.ui_mut().set_style(middle, |s| {
+        s.set_var(var("fill"), var("brand"))
+            .set_var(var("brand"), BLUE)
+            .set_var(var("rim"), em(2.0))
+            .font_size(px(10.0))
+    });
+    h.frame();
+    assert_eq!(seen.take(), [(Some(BLUE), Some(20.0))]);
+
+    // Lengths go by the font.
+    h.ui_mut().set_style(middle, |s| s.font_size(px(12.0)));
+    h.frame();
+    assert_eq!(seen.take(), [(Some(BLUE), Some(24.0))]);
+
+    // One it didn't read, and one that is set over on the way.
+    h.ui_mut().set_style(root, |s| {
+        s.set_var(var("other"), RED).set_var(var("fill"), BLUE)
+    });
+    h.frame();
+    assert_eq!(seen.take(), []);
+
+    // Not a colour, so it has none.
+    h.ui_mut()
+        .set_style(middle, |s| s.set_var(var("fill"), px(1.0)));
+    h.frame();
+    assert_eq!(seen.take(), [(None, Some(24.0))]);
+}
+
+#[test]
+fn a_widget_forgets_what_it_no_longer_reads() {
+    let mut h = Harness::new();
+    let paints = Rc::new(Cell::new(0));
+    let count = Rc::clone(&paints);
+    let widget = canvas(move |cx, _| {
+        count.set(count.get() + 1);
+        if count.get() == 1 {
+            let _ = cx.color_var(var("fill"));
+        }
+    });
+    let id = h.mount(widget.width(px(20.0)).height(px(10.0)));
+    h.frame();
+    for (color, times) in [(RED, 2), (BLUE, 2)] {
+        h.ui_mut().set_style(id, |s| s.set_var(var("fill"), color));
+        h.frame();
+        assert_eq!(paints.get(), times);
+    }
 }

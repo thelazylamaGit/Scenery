@@ -485,7 +485,9 @@ impl Ui {
         #[cfg(feature = "reactive")]
         let owner = self.owner_of(id);
         let mut handlers = self.handlers[id.slot()].as_deref_mut();
-        let widget = widget.and_then(|key| self.widgets.get_mut(key));
+        let widget = widget
+            .and_then(|key| self.widgets.get_mut(key))
+            .map(|held| &mut held.widget);
         let payload = delivery.payload;
         let mut cx = EventCx {
             nodes: &self.nodes,

@@ -48,7 +48,7 @@ use crate::style::{
 use crate::style_store::{Laid, LayoutId, StyleId, StyleStore};
 use crate::text::{TextData, Width};
 use crate::ui::transition::{ShownStyles, shown_layout};
-use crate::widget::{Available, MeasureCx, Space, Widget};
+use crate::widget::{Available, Held, MeasureCx, Space};
 
 /// What layout keeps for each node.
 pub(crate) struct LaidOut {
@@ -94,7 +94,7 @@ pub(crate) struct Inputs<'a> {
     /// What nodes show that isn't their style.
     pub(crate) shown: &'a ShownStyles,
     pub(crate) texts: &'a mut Arena<TextData>,
-    pub(crate) widgets: &'a mut Arena<Box<dyn Widget>>,
+    pub(crate) widgets: &'a mut Arena<Held>,
     #[cfg(feature = "text-input")]
     pub(crate) fields: &'a mut Arena<Field>,
     pub(crate) fonts: &'a mut FontSystem,
@@ -624,7 +624,7 @@ struct Tree<'a> {
     entries: &'a mut [LaidOut],
     store: &'a mut StyleStore,
     texts: &'a mut Arena<TextData>,
-    widgets: &'a mut Arena<Box<dyn Widget>>,
+    widgets: &'a mut Arena<Held>,
     #[cfg(feature = "text-input")]
     fields: &'a mut Arena<Field>,
     fonts: &'a mut FontSystem,
@@ -897,7 +897,7 @@ impl LayoutTree for Tree<'_> {
                     .widgets
                     .get_mut(key)
                     .expect("a live custom node has its widget");
-                widget.measure(
+                widget.widget.measure(
                     &mut MeasureCx { fonts: self.fonts },
                     available,
                 )
