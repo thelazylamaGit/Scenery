@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use kurbo::{Affine, PathEl};
+use peniko::Color;
 use scenery_render::{Paint, Sink};
 use scenery_ui::devtools::TreeNode;
 use scenery_ui::style::{Styled, px};
@@ -23,6 +24,8 @@ const OPEN: usize = 3;
 
 /// The most of a text that is read from a row.
 const WORDS: usize = 60;
+
+const ARROW: Color = Color::from_rgb8(0x9a, 0xa1, 0xad);
 
 /// A node as the tree shows it. A row is made again if this changes, so
 /// it holds no more than is seen.
@@ -191,7 +194,7 @@ impl TreeSection {
                     PathEl::ClosePath,
                 ],
                 Paint {
-                    fill: Some(cx.color().into()),
+                    fill: Some(ARROW.into()),
                     stroke: None,
                 },
             );

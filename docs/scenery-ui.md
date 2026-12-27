@@ -5038,7 +5038,8 @@ let rim = cx.length_var(var("rim")).unwrap_or(1.0);
   [styles](#styles), so a widget is sometimes painted when it needn't be.
 - **A variable of its own,** such as `--timeline-stripe`, lets an application
   change a part of it.
-- The dev tools' graph and tree have their colours in their stylesheet now.
+- **The dev tools' graph keeps its colours in Rust.** It has one look, and no
+  one restyles it.
 
 Instructions, over the `ui` harness: screens that read none are between
 -0.24% and +0.03%. A frame that paints one widget of two shapes, in a tree of
