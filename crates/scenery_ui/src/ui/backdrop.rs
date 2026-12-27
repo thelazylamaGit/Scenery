@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use peniko::Color;
 use scenery_render::{DisplayList, Mask, Sink};
-use scenery_ui_style::{PartState, PseudoElement};
+use scenery_ui_style::PseudoElement;
 
 use kurbo::Affine;
 
@@ -97,7 +97,6 @@ const fn key(id: NodeId) -> Target {
     Target {
         node: id,
         part: PseudoElement::Backdrop,
-        instance: 0,
     }
 }
 
@@ -113,8 +112,7 @@ impl Ui {
                 continue;
             }
             let key = key(id);
-            let state = PartState::default();
-            let (style, _) = key.resolve(self, state, &[], matched);
+            let style = key.resolve(self, matched);
             let target = Look::of(&style);
             let before = self
                 .backdrop_mut(id)

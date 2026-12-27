@@ -46,14 +46,10 @@
 ///   several, from 1. `::checkmark` is a checkbox's, and a switch has
 ///   the slider's track, fill and thumb. `::part(name)` is one a component
 ///   [names itself](crate::NodeBuilder::part_of).
-/// - **Scrollbar parts** on a class or root: `::scrollbar` (size and
-///   visibility), `::scrollbar-thumb` (size and outer margin),
-///   `::scrollbar-track` and `::scrollbar-button` (display and color).
-///   All take a background, border radius, opacity and transitions, and
-///   `:hover`, `:active`, `:scrolling`, `:vertical` and `:horizontal`.
-///   `::scrollbar:hover::scrollbar-thumb` is a part by the state of its
-///   bar. A vertical bar takes its size from `width`, a horizontal one
-///   from `height`; a thumb's percentage is of its bar.
+/// - **Scrollbars** have CSS's `scrollbar-width` and `scrollbar-color`,
+///   and variables for the rest of what
+///   [`ScrollbarStyle`](crate::ScrollbarStyle) lists. `::-webkit-scrollbar`
+///   and its parts aren't supported.
 /// - **`@media`** with `min-width` and `max-width`, of the window, and
 ///   `prefers-reduced-motion`, which the host
 ///   [tells](crate::Ui::set_reduced_motion).

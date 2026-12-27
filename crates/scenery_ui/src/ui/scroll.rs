@@ -1157,7 +1157,8 @@ pub(super) mod tests {
         Display, Overflow, Position, Shadow, Styled, px,
     };
     use crate::{
-        Div, NodeBuilder, ParentBuilder, WindowId, div, text,
+        Div, NodeBuilder, ParentBuilder, ScrollbarStyle, WindowId,
+        div, text,
     };
 
     pub(in crate::ui) const SIZE: (u16, u16) = (120, 90);
@@ -1383,12 +1384,6 @@ pub(super) mod tests {
         assert!(frames > 20, "it sprang back over {frames} frames");
     }
 
-    mod bar_css {
-        crate::css!(
-            ".backed::scrollbar:hover { background: #ff000080; }"
-        );
-    }
-
     /// A bar that shows, widens under the pointer and fades away draws
     /// again no more than its thumb, or all of it while it has a track,
     /// and as one comes and goes.
@@ -1414,8 +1409,9 @@ pub(super) mod tests {
                     });
                 }
                 Track::Hovered => {
-                    let class = bar_css::backed;
-                    h.ui_mut().set_class(list, class, true);
+                    let mut style = ScrollbarStyle::default();
+                    style.hover.track = Color::BLACK;
+                    h.ui_mut().set_scrollbar_style(style);
                 }
             }
             h.ui_mut().scroll_to(list, Vec2::new(0.0, 20.0));
@@ -1438,7 +1434,7 @@ pub(super) mod tests {
                     if let Some(area) = h.ui().damage(window).bounds()
                     {
                         let all = area.height() == port.height();
-                        let widest = if all { 12.0 } else { 8.0 };
+                        let widest = if all { 14.0 } else { 8.0 };
                         assert!(area.width() <= widest, "{area:?}");
                         whole += usize::from(all);
                         frames += 1;
@@ -1559,13 +1555,10 @@ pub(super) mod tests {
         assert_eq!(h.rect(rows[0]).y0, 29.0, "at a new scale too");
     }
 
-    // A scrollbar may still be waiting to fade after scrolling stops.
+    // Its scrollbar may still be waiting to fade.
     fn assert_scroll_stopped(h: &Harness) {
         assert!(
-            h.ui().motions.running.iter().all(|track| matches!(
-                track.what,
-                Moves::Pseudo { .. }
-            )),
+            h.ui().motions.is_idle(),
             "scrolling must have stopped"
         );
     }

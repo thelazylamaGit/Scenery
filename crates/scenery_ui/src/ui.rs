@@ -80,6 +80,9 @@ pub(crate) use hit::EMPTY;
 pub use reload::ReloadError;
 #[cfg(feature = "reactive")]
 pub(crate) use rows::{Placed, Seen};
+pub use scrollbar::{
+    ScrollbarLook, ScrollbarSize, ScrollbarStyle, ScrollbarVisibility,
+};
 pub use timeout::TimeoutId;
 #[cfg(feature = "text-input")]
 pub use typing::ClipboardRequest;
@@ -196,6 +199,7 @@ pub struct Ui {
     #[cfg(feature = "reactive")]
     lists: rows::Lists,
     bars: scrollbar::Bars,
+    scrollbar_style: ScrollbarStyle,
     /// What can open over the windows.
     top: top::TopLayer,
     /// What is placed by where something else is.
@@ -345,6 +349,7 @@ impl Ui {
             #[cfg(feature = "reactive")]
             lists: rows::Lists::default(),
             bars: scrollbar::Bars::default(),
+            scrollbar_style: ScrollbarStyle::default(),
             top: top::TopLayer::default(),
             anchors: anchor::Anchors::default(),
             interests: interest::Interests::default(),

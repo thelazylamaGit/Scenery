@@ -10,7 +10,7 @@ use cssparser::{CowRcStr, Parser, ToCss, Token};
 
 use super::{Failure, Reader, fail};
 use crate::part::Part;
-use crate::sheet::{PartState, PseudoElement, Relation, State};
+use crate::sheet::{PseudoElement, Relation, State};
 use crate::tag::{Named, Tag};
 
 /// The most plain selectors one may stand for. Each is a rule of its own.
@@ -22,7 +22,7 @@ pub(super) struct Selector {
     pub(super) subject: ParsedCompound,
     /// The part of the component `subject` is, and what it asks of it.
     pub(super) part: Option<(Part, ParsedCompound)>,
-    pub(super) pseudo: Option<(PseudoElement, PartState)>,
+    pub(super) pseudo: Option<PseudoElement>,
     /// The nearest first.
     pub(super) around: Vec<(Relation, ParsedCompound)>,
     pub(super) specificity: Specificity,
@@ -176,7 +176,7 @@ struct Reading {
     any: Vec<ParsedCompound>,
     /// The part of a component it is for, and what that may be.
     part: Option<(Part, Vec<ParsedCompound>)>,
-    pseudo: Option<(PseudoElement, PartState)>,
+    pseudo: Option<PseudoElement>,
     specificity: Specificity,
 }
 
@@ -520,18 +520,10 @@ impl Reader {
             }
         };
         part.specificity += Specificity::CLASS;
-        if let Some((pseudo, states)) = &mut part.pseudo {
-            if *pseudo == PseudoElement::Backdrop {
-                return Err(at.new_custom_error(
-                    "nothing can follow `::backdrop`",
-                ));
-            }
-            states.0 |= part_state(&name).ok_or_else(|| {
-                at.new_custom_error(format!(
-                    "unknown scrollbar state :{name}"
-                ))
-            })?;
-            return Ok(());
+        if part.pseudo.is_some() {
+            return Err(at.new_custom_error(
+                "nothing can follow `::backdrop`",
+            ));
         }
         let state = pseudo_class(&name).ok_or_else(|| {
             at.new_custom_error(format!(
@@ -574,7 +566,7 @@ impl Reader {
                 input,
                 format!(
                     "`:{name}()` can't follow what isn't a node, such \
-                     as a scrollbar or a backdrop"
+                     as a backdrop"
                 ),
             ));
         }
@@ -675,28 +667,13 @@ impl Reading {
         pseudo: PseudoElement,
         input: &Parser<'i, '_>,
     ) -> Result<(), Failure<'i>> {
-        let states = match self.pseudo {
-            None => PartState::default(),
-            // `::scrollbar:hover::scrollbar-thumb`: a part, by the state
-            // of the bar it is in.
-            Some((PseudoElement::Scrollbar, states))
-                if !matches!(
-                    pseudo,
-                    PseudoElement::Scrollbar
-                        | PseudoElement::Backdrop
-                ) =>
-            {
-                states.of_bar()
-            }
-            Some(_) => {
-                return Err(fail(
-                    input,
-                    "only a scrollbar's parts can follow a \
-                     pseudo-element, and only `::scrollbar`",
-                ));
-            }
-        };
-        self.pseudo = Some((pseudo, states));
+        if self.pseudo.is_some() {
+            return Err(fail(
+                input,
+                "nothing can follow `::backdrop`",
+            ));
+        }
+        self.pseudo = Some(pseudo);
         Ok(())
     }
 }
@@ -759,10 +736,6 @@ fn pseudo_element<'i>(
         return Ok(Element::Part(part));
     }
     Ok(Element::Painted(match name.to_ascii_lowercase().as_str() {
-        "scrollbar" => PseudoElement::Scrollbar,
-        "scrollbar-thumb" => PseudoElement::ScrollbarThumb,
-        "scrollbar-track" => PseudoElement::ScrollbarTrack,
-        "scrollbar-button" => PseudoElement::ScrollbarButton,
         "backdrop" => PseudoElement::Backdrop,
         _ => {
             return Err(fail(
@@ -813,17 +786,6 @@ fn part_of<'i>(
             "`::{name}()` counts from 1, or is `*` for all"
         ))),
     }
-}
-
-fn part_state(name: &str) -> Option<u8> {
-    Some(match name.to_ascii_lowercase().as_str() {
-        "hover" => PartState::HOVER,
-        "active" => PartState::ACTIVE,
-        "scrolling" => PartState::SCROLLING,
-        "horizontal" => PartState::HORIZONTAL,
-        "vertical" => PartState::VERTICAL,
-        _ => return None,
-    })
 }
 
 fn pseudo_class(name: &str) -> Option<State> {

@@ -8,7 +8,7 @@
 use std::mem;
 
 use scenery_ui_style::{
-    ClassInfo, Compound, Media, Named, Part, PartState, Properties,
+    ClassInfo, Compound, Media, Named, Part, Properties,
     PseudoElement, Relation, Rule, State, UNLAYERED, Viewing,
 };
 
@@ -104,7 +104,7 @@ struct Sought {
     id: NodeId,
     state: State,
     /// What of the node they style, if not itself.
-    pseudo: Option<(PseudoElement, PartState)>,
+    pseudo: Option<PseudoElement>,
     /// The part of the component `id` that they style, if they don't `id`:
     /// its node, that one's state and which part it is.
     part: Option<(NodeId, State, Part)>,
@@ -349,7 +349,7 @@ impl Ui {
     pub(super) fn match_target(
         &self,
         id: NodeId,
-        target: (State, Option<(PseudoElement, PartState)>),
+        target: (State, Option<PseudoElement>),
         matched: &mut Vec<Matched>,
     ) {
         matched.clear();
@@ -371,7 +371,7 @@ impl Ui {
     pub(super) fn match_starting(
         &self,
         id: NodeId,
-        target: (State, Option<(PseudoElement, PartState)>),
+        target: (State, Option<PseudoElement>),
         matched: &mut Vec<Matched>,
     ) -> bool {
         matched.clear();
@@ -399,7 +399,7 @@ impl Ui {
     fn gather(
         &self,
         id: NodeId,
-        target: (State, Option<(PseudoElement, PartState)>),
+        target: (State, Option<PseudoElement>),
         filed: impl Fn(&'static ClassInfo) -> [&'static [u16]; 2],
         matched: &mut Vec<Matched>,
     ) {
@@ -422,7 +422,7 @@ impl Ui {
     fn gather_of(
         &self,
         id: NodeId,
-        target: (State, Option<(PseudoElement, PartState)>),
+        target: (State, Option<PseudoElement>),
         part: Option<(NodeId, Part)>,
         filed: impl Fn(&'static ClassInfo) -> &'static [u16],
         matched: &mut Vec<Matched>,
@@ -531,20 +531,15 @@ impl Ui {
         let id = sought.id;
         for &index in rules {
             let rule = &sheet.rules()[usize::from(index)];
-            let applies = match (rule.pseudo, sought.pseudo) {
-                (None, None) => true,
-                (Some((part, needs)), Some((wanted, actual))) => {
-                    part == wanted && needs.matches(actual)
-                }
-                _ => false,
-            } && match (rule.part, sought.part) {
-                (None, None) => true,
-                (Some(asked), Some((node, state, part))) => {
-                    part.is(asked.part)
-                        && self.is(node, state, sheet, &asked.own)
-                }
-                _ => false,
-            };
+            let applies = rule.pseudo == sought.pseudo
+                && match (rule.part, sought.part) {
+                    (None, None) => true,
+                    (Some(asked), Some((node, state, part))) => {
+                        part.is(asked.part)
+                            && self.is(node, state, sheet, &asked.own)
+                    }
+                    _ => false,
+                };
             if applies
                 && self.is(id, sought.state, sheet, &rule.subject)
                 && rule.media.matches(self.viewing(id, rule))

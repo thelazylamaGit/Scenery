@@ -72,10 +72,6 @@ pub enum Moves {
     Pseudo {
         /// Which part of the node.
         part: scenery_ui_style::PseudoElement,
-        /// Which instance of the part. For scrollbars, 0 is of the one
-        /// across and 1 of the one down; the button at a bar's end adds
-        /// 2.
-        instance: u8,
         /// The property in the part's style.
         property: Property,
     },
@@ -392,8 +388,7 @@ impl Track {
 #[derive(Debug, Default)]
 pub(super) struct Motions {
     pub(super) running: Vec<Track>,
-    /// Whether what changes in this frame changes at once. Read by
-    /// [`allowed`](Self::allowed) alone.
+    /// Whether what changes in this frame changes at once.
     skips: bool,
 }
 
@@ -407,6 +402,11 @@ impl Motions {
         listed: &'a [BoxTransition],
     ) -> &'a [BoxTransition] {
         if self.skips { &[] } else { listed }
+    }
+
+    /// Whether what changes in this frame changes at once.
+    pub(super) fn skips(&self) -> bool {
+        self.skips
     }
 
     /// Skips transitions until the [end](Self::end_skip) of the next

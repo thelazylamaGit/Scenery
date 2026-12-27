@@ -10,7 +10,7 @@ use super::sheet::{Rule, State};
 use super::transition::{Declared, Time};
 use super::uses::{Noted, Uses};
 use super::value::{
-    Context, Keyword, Specified, Value, Var, VarValue,
+    Context, Keyword, Length, Specified, Value, Var, VarValue,
 };
 use super::{Anchoring, BoxStyle, Overflow, Presence, TextStyle};
 
@@ -54,14 +54,27 @@ impl Inherited {
     /// holds something else.
     #[must_use]
     pub fn time(&self, var: Var) -> Option<f64> {
-        let cx = Context {
+        self.context().part::<Time>(&Value::Var(var, None))
+    }
+
+    /// The length `var` holds here, in logical pixels; `None` if it isn't
+    /// set, or holds something else. Adds what that depends on to `uses`.
+    #[must_use]
+    pub fn length(&self, var: Var, uses: &mut Uses) -> Option<f64> {
+        let cx = self.context();
+        let length = cx.part::<Length>(&Value::Var(var, None));
+        *uses |= cx.uses.get();
+        length
+    }
+
+    fn context(&self) -> Context<'_> {
+        Context {
             font_size: self.text.font_size,
             color: self.text.color,
             vars: &self.vars,
             uses: Noted::new(),
             calculated: Cell::new(false),
-        };
-        cx.part::<Time>(&Value::Var(var, None))
+        }
     }
 
     /// What differs in `after` for the nodes in this one.

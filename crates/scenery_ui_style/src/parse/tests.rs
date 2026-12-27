@@ -8,7 +8,7 @@ use crate::BackgroundClip;
 use crate::Part;
 use crate::Translate;
 use crate::anchor::Tried;
-use crate::sheet::{PartState, Relation, State, Viewing};
+use crate::sheet::{PseudoElement, Relation, State, Viewing};
 use crate::{
     Align, AnchorName, AnchorNames, AnchorScope, AnchorSide,
     AnchorSize, Area, Corner, Cursor, CursorIcon, Easing, Gradient,
@@ -774,15 +774,12 @@ fn every_mistake_is_reported_where_it_is() {
 fn what_isnt_supported_says_so() {
     for (css, part) in [
         (".a::missing {}", "unknown pseudo-element"),
-        (".a::scrollbar .child {}", "must end"),
+        (".a::scrollbar {}", "unknown pseudo-element"),
         (".a::backdrop .child {}", "must end"),
         (".a::backdrop:hover {}", "can follow `::backdrop`"),
-        (".a::backdrop::scrollbar {}", "only a scrollbar's"),
+        (".a::backdrop::backdrop {}", "can follow `::backdrop`"),
         (".a { overlay: auto }", "only named in `transition`"),
         (".a { min-width: fit-content }", "didn't expect"),
-        (".a::scrollbar-thumb::scrollbar {}", "only a scrollbar's"),
-        (".a::scrollbar::scrollbar {}", "only a scrollbar's"),
-        (".a::scrollbar:focus {}", "unknown scrollbar state"),
         (".a { thickness: 10px }", "isn't supported"),
         (".a:has(.b .c) {}", "classes and states of one node"),
         (".a:has(> .b) {}", "classes and states of one node"),
@@ -1026,8 +1023,7 @@ fn what_is_open_has_states_and_a_backdrop() {
         .iter()
         .map(|r| (r.selector.subject.state, r.selector.pseudo))
         .collect();
-    let backdrop =
-        Some((PseudoElement::Backdrop, PartState::default()));
+    let backdrop = Some(PseudoElement::Backdrop);
     assert_eq!(
         subjects,
         [
@@ -1090,7 +1086,6 @@ fn starting_styles_are_filed_apart() {
     for wrong in [
         "@starting-style .a { .a {} }",
         "@starting-style { .a { @starting-style {} } }",
-        "@starting-style { .a::scrollbar-thumb { opacity: 0 } }",
         ".a { @starting-style { colour: red } }",
         ".a { @media (min-width: 1px) { color: red } }",
     ] {
@@ -1137,40 +1132,6 @@ fn names_that_meet_in_rust_are_refused() {
     assert!(write(".self {} .self_ {}").is_err());
     assert!(write(".STYLESHEET {}").is_err());
     assert!(write(".row {} .Row {} .stylesheet {}").is_ok());
-}
-
-#[test]
-fn a_part_can_follow_the_state_of_its_bar() {
-    use crate::{PartState as S, PseudoElement};
-    let rule = |css: &str| {
-        let sheet =
-            super::ParsedSheet::parse(css).expect("it parses");
-        let rule = &sheet.rules[0];
-        (rule.selector.pseudo, rule.selector.specificity)
-    };
-    let button = PseudoElement::ScrollbarButton;
-    assert_eq!(
-        rule(
-            ".a::scrollbar:hover:vertical::scrollbar-button:active {}"
-        ),
-        (
-            Some((button, S(S::BAR_HOVER | S::VERTICAL | S::ACTIVE))),
-            Specificity {
-                classes: 4,
-                elements: 2
-            }
-        )
-    );
-    assert_eq!(
-        rule(".a::scrollbar::scrollbar-button:hover {}"),
-        (
-            Some((button, S(S::HOVER))),
-            Specificity {
-                classes: 2,
-                elements: 2
-            }
-        )
-    );
 }
 
 /// Classes and states a node may have, by bit, with how each is written.
@@ -1486,7 +1447,7 @@ fn parts_are_filed_under_what_they_are_of() {
     let sheet = ParsedSheet::parse(
         ".a:hover .b:not(:active)::slider-thumb(2):focus-visible {}
          .b::PART(Label):state(on):is(:hover, :disabled) {}
-         .b::slider-segment(*)::scrollbar-thumb {}
+         .b::slider-segment(*)::backdrop {}
          .b { width: 1px }",
     )
     .expect("it is right");

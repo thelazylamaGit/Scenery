@@ -17,9 +17,8 @@ use ui_events::pointer::{
 };
 
 use super::hit::Find;
-use super::pseudo::Target;
 use super::scroll::{Gesture, Step};
-use super::scrollbar::{Axis, Part as BarPart};
+use super::scrollbar::{Axis, Over, Part as BarPart};
 use super::{Ui, WindowId, zoom};
 use crate::event::{
     CaptureRequest, DragEvent, DragKind, EventCx, Handlers, Input,
@@ -55,7 +54,8 @@ pub(super) struct Pointer {
     /// The deepest node it hovers: [`HOVER`](Flags::HOVER) is set on it
     /// and its ancestors.
     pub(super) hover: Option<NodeId>,
-    pub(super) over_bar: Option<Target>,
+    /// What it is over of a scrollbar, if it is over one.
+    pub(super) over_bar: Option<Over>,
     /// The node its primary button went down on:
     /// [`ACTIVE`](Flags::ACTIVE) is set on it and its ancestors.
     pressed: Option<NodeId>,
@@ -898,16 +898,10 @@ impl Ui {
         true
     }
 
-    /// The part held by the pointer on this axis.
-    pub(super) fn pressed_part(
-        &self,
-        id: NodeId,
-        axis: Axis,
-    ) -> Option<Target> {
-        self.input
-            .bar
-            .filter(|p| p.container == id && p.axis == axis)
-            .map(|p| p.part.target(id, axis))
+    /// What is pressed of a scrollbar, if anything is.
+    pub(super) fn pressed_bar(&self) -> Option<Over> {
+        let press = self.input.bar?;
+        Some(Over::new(press.container, press.axis, press.part))
     }
 
     /// The scrollbar arrow held down, while the pointer is over it, and
@@ -977,12 +971,12 @@ impl Ui {
         }
         let next = self
             .bar_at(over, pointer.point)
-            .map(|(id, bar, part)| part.target(id, bar.axis));
+            .map(|(id, bar, part)| Over::new(id, bar.axis, part));
         if previous == next {
             return false;
         }
-        for target in previous.into_iter().chain(next) {
-            self.bars.refresh(target.node);
+        for over in previous.into_iter().chain(next) {
+            self.bars.refresh(over.node);
         }
         if let Some(pointer) = self.pointer_mut(key) {
             pointer.over_bar = next;

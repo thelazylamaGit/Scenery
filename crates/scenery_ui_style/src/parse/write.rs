@@ -440,12 +440,8 @@ impl ParsedRule {
             out.push_str("None");
         }
         out.push_str(", pseudo: ");
-        if let Some((part, state)) = self.selector.pseudo {
-            put!(
-                out,
-                "Some((PseudoElement::{part:?}, PartState({})))",
-                state.0
-            );
+        if let Some(part) = self.selector.pseudo {
+            put!(out, "Some(PseudoElement::{part:?})");
         } else {
             out.push_str("None");
         }

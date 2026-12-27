@@ -226,7 +226,7 @@ impl Ui {
             self.fill_lists::<REPORT>(&mut work);
         }
         if !self.bars.is_empty() || self.bars.pending() {
-            self.update_bars(&mut work.matched);
+            self.update_bars();
         }
         self.update_backdrops(&mut work.matched);
         if !self.motions.is_idle() {
@@ -235,8 +235,7 @@ impl Ui {
         if self.hover_turned_bars() {
             // Once, so a style that hides what is hovered can't keep the
             // frame from ending.
-            self.update_bars(&mut work.matched);
-            self.sample_parts(self.clock.motion());
+            self.update_bars();
         }
         self.motions.end_skip();
         self.finish_removed();
@@ -1158,10 +1157,10 @@ impl Ui {
                 stroke: None,
             };
             match part.shape {
-                Shape::Back(shape)
-                | Shape::Track(shape)
-                | Shape::Thumb(shape)
-                | Shape::Button(shape) => {
+                Shape::Track(shape) | Shape::Button(shape) => {
+                    to.sink.rect(transform, shape.into(), paint);
+                }
+                Shape::Thumb(shape) => {
                     to.sink.rect(transform, shape.into(), paint);
                 }
                 Shape::Arrow(path) => {

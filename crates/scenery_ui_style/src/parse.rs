@@ -14,7 +14,7 @@ use cssparser::{
 };
 
 use crate::property::Declaration;
-use crate::sheet::{Media, PseudoElement};
+use crate::sheet::Media;
 use crate::tag::Named;
 use crate::{AnchorName, Length};
 
@@ -326,17 +326,6 @@ impl<'i> QualifiedRuleParser<'i> for Reader {
             if let Err((error, _)) = item {
                 self.errors.push(ParseError::new(&error));
             }
-        }
-        let starts = self.starting || !body.starting.is_empty();
-        let on_part = selectors.iter().any(|(s, _)| match s.pseudo {
-            None | Some((PseudoElement::Backdrop, _)) => false,
-            Some(_) => true,
-        });
-        if starts && on_part {
-            return Err(fail(
-                input,
-                "a scrollbar's parts have no `@starting-style`",
-            ));
         }
         let css = input.slice_from(start.position());
         let mut css = format!("{css}}}\n");

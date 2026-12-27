@@ -100,16 +100,7 @@ fn a_running_motion_says_what_it_moves_and_where_it_is() {
     let offset = h.ui().scroll_offset(list).expect("it scrolls");
     assert_eq!(offset.y, value);
     let motions = h.ui().motions().collect::<Vec<_>>();
-    assert_eq!(motions.len(), 3);
-    assert!(motions.contains(&glide));
-    assert!(motions.iter().any(|motion| motion.node == list
-        && matches!(
-            motion.moves,
-            Moves::Pseudo {
-                property: Property::Opacity,
-                ..
-            }
-        )));
+    assert_eq!(motions, std::slice::from_ref(&glide));
 
     let end = glide.end.expect("it has started");
     h.wait(end - h.now());
@@ -188,13 +179,6 @@ fn a_strip_shows_a_motion_going_on() {
 mod css {
     scenery_ui::css!(
         "
-        .themed { --thumb: black; }
-        .themed.light { --thumb: white; }
-        .themed::scrollbar-thumb {
-            background: var(--thumb);
-            transition: background 100ms linear;
-        }
-
         .fades {
             width: 50px; height: 50px;
             background: black;
@@ -1055,40 +1039,4 @@ fn what_is_in_a_node_that_opens_appears_with_it() {
     }
     assert_eq!(h.ui().motions().count(), 2);
     assert_eq!(opacity(&h, inner), 0.0);
-}
-
-#[test]
-fn a_skip_holds_for_a_scrollbars_thumb() {
-    let mut h = Harness::new();
-    let list = list(&mut h);
-    h.ui_mut().set_class(list, css::themed, true);
-    // Its bar shows once it scrolls.
-    h.scroll(ScrollDelta::LineDelta(0.0, -1.0));
-    h.frame();
-    h.wait(ms(300));
-    let recolours = |h: &Harness| {
-        h.ui().motions().any(|motion| {
-            matches!(
-                motion.moves,
-                Moves::Pseudo {
-                    property: Property::BackgroundColor,
-                    ..
-                }
-            )
-        })
-    };
-    assert!(!recolours(&h));
-    h.ui_mut().set_class(list, css::light, true);
-    h.frame();
-    assert!(recolours(&h));
-
-    // Back while that is on its way, all at once.
-    h.ui_mut().set_class(list, css::light, false);
-    h.ui_mut().skip_transitions();
-    h.frame();
-    assert!(!recolours(&h));
-    // For that frame only.
-    h.ui_mut().set_class(list, css::light, true);
-    h.frame();
-    assert!(recolours(&h));
 }

@@ -479,61 +479,12 @@ pub struct ClassInfo {
     pub starting: &'static [u16],
 }
 
-/// A styleable part of an originating node.
+/// Something a node paints besides itself, which rules can style.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PseudoElement {
-    /// The overlay and its interaction strip.
-    Scrollbar,
-    /// The draggable part.
-    ScrollbarThumb,
-    /// The surface behind the thumb.
-    ScrollbarTrack,
-    /// The arrow at either end.
-    ScrollbarButton,
     /// What is behind a node in the top layer, over the whole window.
     Backdrop,
-}
-
-/// States of a pseudo-element, independent of its owner's states.
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PartState(pub u8);
-
-impl PartState {
-    /// The pointer is over the part.
-    pub const HOVER: u8 = 1;
-    /// The part is pressed.
-    pub const ACTIVE: u8 = 2;
-    /// The content is moving.
-    pub const SCROLLING: u8 = 4;
-    /// The bar runs across the view.
-    pub const HORIZONTAL: u8 = 8;
-    /// The bar runs down the view.
-    pub const VERTICAL: u8 = 16;
-    /// The pointer is over any of the bar the part is in.
-    pub const BAR_HOVER: u8 = 32;
-    /// Any of the bar the part is in is pressed.
-    pub const BAR_ACTIVE: u8 = 64;
-
-    /// These states of a bar, as asked by a part in it.
-    #[cfg(feature = "parse")]
-    pub(crate) fn of_bar(self) -> Self {
-        let mut states = self.0
-            & (Self::SCROLLING | Self::HORIZONTAL | Self::VERTICAL);
-        if self.0 & Self::HOVER != 0 {
-            states |= Self::BAR_HOVER;
-        }
-        if self.0 & Self::ACTIVE != 0 {
-            states |= Self::BAR_ACTIVE;
-        }
-        Self(states)
-    }
-
-    /// Whether all the selector's conditions hold.
-    pub fn matches(self, actual: Self) -> bool {
-        actual.0 & self.0 == self.0
-    }
 }
 
 /// The [`Rule::layer`] of what is in none, which goes over all that is.
@@ -548,7 +499,7 @@ pub struct Rule {
     /// of the component.
     pub part: Option<&'static PartRule>,
     /// Which part of the subject the declarations style, if any.
-    pub pseudo: Option<(PseudoElement, PartState)>,
+    pub pseudo: Option<PseudoElement>,
     /// The selector's last part: what the node itself must be.
     pub subject: Compound,
     /// What the nodes it is in must be, the nearest first.

@@ -352,8 +352,6 @@ Not supported, and reported where a stylesheet has them:
   place is a colour, not an angle: `linear_gradient(..).angle(var(..))`
   takes one.
 
-Scrollbars' parts show only a background's colour.
-
 Setting both properties costs `background` one more declaration than when it
 was only a colour. By callgrind (`scripts/callgrind/ui`), building 0.2 to
 0.4% more instructions, and changing one colour 340 to 680 more (2.3 to
@@ -1114,8 +1112,7 @@ Step 7b, 2026-12-24. For nodes that stay in the tree, shown and hidden by
   `@starting-style` can be around rules, in or around `@media`, or in a
   rule for what that is for.
 - **Limits.** Of the properties with nothing between their values, only
-  `display` takes `allow-discrete` (`visibility` needs none). Scrollbar
-  parts have no starting style, which is a compile error. In Rust,
+  `display` takes `allow-discrete` (`visibility` needs none). In Rust,
   `Transition::allow_discrete` says the same as the CSS; there is no
   method for a starting style.
 
@@ -1758,8 +1755,7 @@ Part 1, 2026-12-24, in `scenery_ui::devtools` (`ui/inspect.rs`,
 Added for picking: `inspect_node(id)`, a `TreeNode` alone, without
 matching rules or listing what is in it, and `pick(window, point)`.
 
-Not in it yet: the parts of a scrollbar, whose rules are matched with the
-state of each; the rules in `@starting-style`; the component that made a node.
+Not in it yet: how a scrollbar looks and fades; the rules in `@starting-style`; the component that made a node.
 Setting a property from outside [came with the element
 panel](#the-panel-as-built).
 
@@ -1913,7 +1909,7 @@ To add to Rendering later:
 Not in it: why a node was done again (a state, a class, a variable, its
 parent's size), which would say most and which nothing records yet; the
 component that made a node, which nothing does either; adding
-and removing classes; the parts of a scrollbar; and the panel's own
+and removing classes; scrollbars; and the panel's own
 accessibility, as the host tells of one tree a window. What using
 `scenery_ui` for it missed: `border-bottom` and the other one-sided border
 shorthands (added since), `text-decoration` (settings gone over are faded,
@@ -3011,8 +3007,9 @@ is measured (below) before the next.
       messages; which nodes a frame restyled, laid out or recorded
       again; and frames drawn to pixels by `vello_cpu` at chosen times,
       so a test or an agent can check motion without a window.
-  - [x] **Painted pseudo-elements** after 7a. Overlay scrollbars use
-    [the shared CSS and motion machinery](#painted-pseudo-elements).
+  - [x] **Painted pseudo-elements** after 7a:
+    [`::backdrop`](#painted-pseudo-elements). Overlay scrollbars were
+    their first use, and are now [a plain struct](#scrollbars-look-and-motion).
   - [x] 7b. **Appearing and leaving in CSS** (done 2026-12-24,
     [as built](#appearing-and-leaving-as-built)): `@starting-style`
     and `allow-discrete` for `display`, as the specification has them, for
@@ -3324,131 +3321,84 @@ bars' colours; hit testing is unchanged.
 - Inline bars would need layout to account for their space. The overlay
   stays inside the padding edge. No space is reserved when a bar fades.
 
-#### Painted pseudo-elements
+#### Scrollbars' look and motion
 
-The first consumers are `::scrollbar`, `::scrollbar-thumb`,
-`::scrollbar-track` and `::scrollbar-button`. See [the CSS example](../crates/scenery_ui/README.md#styling-overlay-scrollbars).
-They are parts of a scroll container. They add no children, layout
-boxes, tab stops, recordings or textures. A pseudo-element selects a
-style target. Its owner determines what draws, where it draws and how
-the pointer reaches it.
+How bars look and when they show is a plain struct, `ScrollbarStyle`, that
+the application sets for the whole `Ui`. CSS goes over it for a box:
+`scrollbar-width` and `scrollbar-color`, which are standard, and five
+variables for sizes and the time a bar stays. See
+[the README](../crates/scenery_ui/README.md#styling-overlay-scrollbars).
 
-**Selectors and defaults.** `scenery_ui_style` parses a terminal
-pseudo-element separately from the classes and states of its owner.
-A class or `:root` still identifies the owner. The same rule data drives
-compiled sheets and hot reload. The rule stays indexed under the owner's
-class, including its ancestor and media dependencies. During matching
-the node and each part accept only their own rules. States on the part
-contribute to specificity just like states on the owner. The part name
-is the same for all competing rules. Variables, font-relative lengths
-and `currentcolor` resolve in the owner's inherited context. Parts are
-peers, so a variable shared by several parts goes on the owner.
-A part's `:hover` and `:active` are its own. The bar's are any part's.
-`::scrollbar:hover::scrollbar-button` asks for the bar's from a part: the
-parser turns the states of the first into `BAR_HOVER` and `BAR_ACTIVE`
-on the last, so matching still compares one set of bits.
+Until 2026-12-27 bars were made of `::scrollbar` and three more
+pseudo-elements, with states and transitions of their own and defaults in
+the user-agent sheet. That took about 500 more lines, for rules only that
+sheet used, and it isn't standard CSS either. What it could do and this
+can't: a transition for each property, a look for each axis, one for a
+thumb that is dragged apart from hovered, and arrows in a colour of their
+own.
 
-[The user-agent sheet](../crates/scenery_ui/src/user_agent.css) holds
-framework rules. It is compiled by the same CSS macro as application
-sheets. The painter supplies private classes for the overlay and the
-thin preset. The defaults are applied in that order before the sorted
-application rules, so even a plain application rule can override a
-stateful default. CSS property initial values remain in
-`scenery_ui_style`. The fallback colours for `scrollbar-color: auto`
-stay with the painter. A new part can supply
-its own default classes without adding them to the application tree.
+**What CSS doesn't set.** When bars show, their arrows and their colours
+under the pointer are only in Rust. Variables are cheap to add, as they
+parse and inherit already: one that is a length is a line in `bar_size`.
+What a bar reads is noted among what its box uses, so changing a variable
+styles that box again, and its bars.
 
-**Motion.** A target in `ui/pseudo.rs` identifies the owner by its
-generational ID, the part by name and the instance by a small index
-(0 across, 1 down, plus 2 for the arrow at the end). Its transitions share the node transition code for
-easing, delays, interruption and reversal. `Moves::Pseudo` exposes the
-part, instance and property to devtools. A vertical bar and its thumb are as thick as
-their `width`, horizontal ones as their `height`, as for
-`::-webkit-scrollbar`: names that editors know, where one of our own would
-need a file to tell them in every project. The size along the bar is
-ignored. A size is made a length before anything reads it, so a percentage
-or `auto` transitions as a length does. The thumb grows inward from
-its outer margin. The strip is as thick as
-`::scrollbar`, or the thumb and its margin if they are wider. `margin: auto` centres
-the thumb in it, for a strip with a background. A wider vertical strip also shortens the
-horizontal track at their shared corner.
-Position, length and compression past an edge follow the existing
-scroll geometry directly.
+**Motion.** A bar moves two numbers between 0 and 1: how much of it shows,
+and how far it is to its look under the pointer. Each is a `Fade` in
+`ui/scrollbar/animation.rs`, which eases out and turns from where it is, in
+the part of its time that the way back is of the whole. They aren't in the
+shared motion list, so devtools doesn't list them, but they go by the same
+clock, `skip_transitions` and reduced motion.
 
-Part state settles after layout and pointer reconciliation. Content
-movement keeps that axis in `:scrolling` until `--scrollbar-idle` (800 ms
-unless set, at least 100 ms) after the last of it. CSS has no such property,
-and a variable is read as one is: nothing animates it, and it can be set
-once on `:root`. One that holds no time counts as unset.
-
-Rust reports states and the stylesheet decides what they look like. No
-code reveals or fades a bar, nor picks a transition by which way one runs:
-
-- **Hidden is `visibility: hidden`,** not just clear, so the hit test
-  passes through it as through a hidden node, and hovering its area does
-  nothing. It becomes visible as a reveal starts and hidden as a fade
-  ends, so all through a fade the pointer can catch it.
-- **The wait before a fade is in the state,** not in `transition-delay`.
-  A delay also holds an interrupted reveal, half clear, and a rule for
-  that case took code that watched the direction of the fade. With no
-  delay, each change of state turns the fade from where it is.
+- **Hidden, a bar isn't there,** so the hit test passes through it, and
+  hovering its area does nothing. All through a fade it still is, so the
+  pointer can catch it.
+- **The wait before a fade isn't part of the fade.** Content that moves
+  sets until when it counts as scrolling, 800 ms on unless set and at
+  least 100 ms. With no delay in a fade, each change turns it at once.
 - **What appears under a still pointer is hovered in the same frame.** A
-  bar that turns has the pointers looked at again, once a frame, so a
-  style that hides what is hovered can't keep a frame from ending.
+  bar that turns has the pointers looked at again, once a frame.
+- **The bar's thickness is that of its widest thumb,** so what can be
+  grabbed, the arrows and the corner stay still as the thumb widens. The
+  thumb keeps its distance from the edge and grows toward the content, so
+  it is centred in a track that comes with the hover.
 
 A held arrow repeats by a frame deadline, 400 ms after the press and every
 100 ms from then on, while the pointer is over it.
 
-The reduced-motion query turns off built-in transitions. Applications
-that replace them can supply their own reduced-motion styles.
+**Storage.** Only axes with something to scroll have a state, and only
+those that move or wait to are looked at each frame. A size, a colour or
+an input that changes queues its box. The painter emits rectangles over the
+content, inside its clip, so a fade lays out and records nothing again. A
+test compares partial redraws against a fresh render over 160 frames, with
+turned fades and changed styles.
 
-**How a part moves.** A hit and a transition use the same `Target`.
-Pointer capture keeps the drag offset separately. The owner resolves
-the target style and saves the fields it paints. For each animatable
-field, `Target::transition` starts, continues or cancels its track,
-and returns the value at the frame's time if it moves. The owner stores that value in the displayed style and preserves
-the destination separately. Refreshing a different part has no effect
-on the waiting field.
+#### Painted pseudo-elements
 
-After owners have resolved their parts, `Ui::sample_parts` visits
-the shared motion list. It skips waiting tracks and routes moving
-and final samples to the owner. A final sample lets the owner drop a
-temporary colour override and follow the inherited colour again.
-A delay alone schedules only its next deadline. Removing an axis
-drops its tracks. Removing a node invalidates its generational ID.
+`::backdrop` is something a node paints besides itself. It adds no
+children, layout boxes, tab stops, recordings or textures. A
+pseudo-element selects a style target; its owner determines what draws and
+where.
 
-**Storage and damage.** Only axes with a bar retain an entry in
-`ui/scrollbar/animation.rs`. On 64-bit Windows its target and displayed
-paint values together take 456 bytes, excluding the map key and table
-overhead. A bar with arrows has one more allocation for them. A full box
-style alone would take 512 bytes. The node arena
-has no new column. A pointer remembers the bar part it hovers.
-Only moving axes carry activity deadlines. Idle frames need no walk
-of all scroll containers. Style changes, input and changes in overflow
-queue owners. A tween writes only the animated field and damages the
-bar strips. The painter emits rounded rectangles over the content,
-inside the existing clip. A fade does not invalidate content layout
-or recordings. The CPU test compares partial redraws against a fresh
-render over 160 frames, including interrupted transitions.
+`scenery_ui_style` parses a terminal pseudo-element separately from the
+classes and states of its owner. The rule stays indexed under the owner's
+class, including its ancestor and media dependencies. During matching the
+node and each part accept only their own rules. Variables, font-relative
+lengths and `currentcolor` resolve in the owner's inherited context.
 
-**Adding another painted part.** A slider thumb or a dialog's
-`::backdrop` can use the same path.
+A `Target` in `ui/pseudo.rs` identifies the owner by its generational ID
+and the part by name. `Target::transition` shares the node transition code
+for easing, delays, interruption and reversal, and `Moves::Pseudo` exposes
+the part and property to devtools. After owners have resolved their parts,
+`Ui::sample_parts` visits the shared motion list and hands each its values.
+Removing a node invalidates its ID.
 
-1. Add the name to `PseudoElement` and the selector parser in
-   `scenery_ui_style`. Cover compiled sheets and hot reload.
-2. Give the owner a stable instance number, geometry and hit testing.
-   Define the part's states independently of the owner's states.
-   Put any default rules in the user-agent sheet.
-3. Queue the owner when those states, its style or geometry change.
-   Resolve its `Target` after layout. Retain only painted fields,
-   with a destination and a displayed value for each animated field.
-4. Dispatch samples in `Ui::write_part`. Damage the old and new
-   painted bounds, and remove the instance's tracks when it disappears.
-   Test reversal, delayed refresh, removal and partial redraws.
-
-Highlights such as `::selection` would also need ranges from the text
-engine. Generated content that participates in layout would need boxes.
-Tooltips and popovers remain ordinary nodes in the [top layer](#the-top-layer).
+To add another: name it in `PseudoElement` and the selector parser, resolve
+its `Target` when its owner's style changes, retain only painted fields,
+and take its samples in `Ui::sample_parts`. Highlights such as
+`::selection` would also need ranges from the text engine. Generated
+content that participates in layout would need boxes. Tooltips and popovers
+remain ordinary nodes in the [top layer](#the-top-layer).
 
 #### What a changing bar draws again
 
@@ -3462,6 +3412,12 @@ instructions a frame, and a scroll about as many for each bar it wakes. A scroll
 [layers](#layers-planned-2026-12-23).
 
 #### Scrollbar instruction counts
+
+**As a plain struct (2026-12-27)**, against `773e3d8`: moving onto a thumb
+and its frame takes 80,693 to 53,643 instructions (-33.5%), a frame during a
+fade 3,831 to 4,117 (+7.5%), as it looks up the bar's variables again, and a
+variable changing throughout the tree 213,396 to 211,424 (-0.9%). The other
+40 cases are within 0.6%. What follows is of the pseudo-elements before it.
 
 Callgrind in WSL, `23f16c3` against `3700ab3`, using the same UI harness
 on both sides. The 38 cases count CPU instructions, not time or GPU work.
@@ -3736,8 +3692,7 @@ and measured on its own:
   clear. Drawn and hit from one struct of paint settings, which later
   styling fills. `scrollbar-width: auto | thin | none` (`none` scrolls
   with no bar) and `scrollbar-color` are the container settings.
-  [Painted pseudo-elements](#painted-pseudo-elements) style the parts
-  and animate their appearance. Inline placement remains future work.
+  [`ScrollbarStyle`](#scrollbars-look-and-motion) holds the rest. Inline placement remains future work.
 - *Momentum and smooth scrolling*: tracks in the
   [animation store](#the-foundation-agreed-2026-12-22), which keep frames
   coming while they move as transitions (step 7) will, so there is one
@@ -4854,8 +4809,6 @@ div()
   matching, `:not()`, and restyling what is inside needed nothing more. The
   node holds the names it is in: `.state("active", ..)`, or
   `Ui::set_state`.
-- **What a scrollbar is made of can follow a part,**
-  `::part(list)::scrollbar-thumb`, as on the web.
 - **The warning** is on standard error in development builds, once for each
   class and name, for any node given a class with a `::part()` rule, so also
   one that is no component.

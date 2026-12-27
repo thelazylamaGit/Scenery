@@ -194,8 +194,8 @@ enum Sets {
 
 impl Ui {
     /// Everything the UI is moving on its own: properties on their way to
-    /// a new value, what scrolls on, and edges springing back. Movies
-    /// keep their own time, and aren't here.
+    /// a new value, what scrolls on, and edges springing back. Neither
+    /// movies, which keep their own time, nor scrollbars' fades are here.
     pub fn motions(&self) -> impl Iterator<Item = Motion> + '_ {
         self.motions.running(self.clock.motion())
     }
@@ -666,13 +666,8 @@ impl fmt::Display for Moves {
             Self::StretchX => f.write_str("stretch across"),
             Self::StretchY => f.write_str("stretch down"),
             Self::Property(property) => f.write_str(&property.name()),
-            Self::Pseudo {
-                part,
-                instance,
-                property,
-            } => {
-                let name = property.name();
-                write!(f, "{name} of {part:?} {instance}")
+            Self::Pseudo { part, property } => {
+                write!(f, "{} of {part:?}", property.name())
             }
         }
     }
