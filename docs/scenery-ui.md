@@ -143,8 +143,7 @@ text events keep its names, to be replaced by its types once released.
 | `text-input` | yes | Editable text, IME, selection, clipboard |
 
 Without `reactive`, properties are set through handles; everything else
-works the same. The player gains an `editor` feature for the timeline and
-its controls; without it, it keeps the minimal controls.
+works the same.
 
 ### The node tree
 
@@ -2785,7 +2784,8 @@ What the editor uses comes first.
 | When | Primitives | For |
 | --- | --- | --- |
 | 10a | the theme, button, toggle, checkbox, switch, icon, label, separator, slider | The transport and the volume |
-| 10b | radio buttons, popover, tooltip, menu with radio items, select | The volume, why it is disabled, the speeds; the select for every application |
+| 10b | radio buttons, tooltip, popover, select | The volume, why it is disabled, the speed; the select for every application |
+| After the player | menu | Whatever lists actions |
 | 10c | colour area, channel slider, field and swatch | The dev tools' colours |
 | 10d | [number field, number tweak, vector field](#number-fields) | An inspector's values |
 | As an inspector needs them | tabs, split panes, dialog, colour wheel | [Beyond the MVP](#beyond-the-mvp) |
@@ -2898,8 +2898,11 @@ are the acceptance list:
 
 - Transport buttons (start, previous frame, play/pause, next frame, end);
   an `MM:SS:FF` timecode and frame counter at 60 fps.
-- A speed menu (0.1x to 4x) whose trigger turns amber away from 1x; sound
-  follows speed as tempo.
+- The speed (0.1x to 4x), on a button that turns amber away from 1x and
+  opens a popover; sound follows speed as tempo. The editor had a menu. A
+  person setting a speed wants any value and a few at one press, so ours is
+  a slider with a button to go a step down and up, the speed written over
+  it, and presets below, as YouTube's (decided 2026-12-27).
 - A volume popover with a perceptual slider, shown only with audio and
   sound events, disabled with a reason when no device opens; M mutes.
 - The track: ruler with labels about 72 px apart, lane and playhead;
@@ -2917,6 +2920,27 @@ are the acceptance list:
 
 And beyond the editor: every backend (the CPU included), accessibility,
 and the player's audio sync and startup unchanged.
+
+**One player, two tracks** (decided 2026-12-27). There is no editor beside
+the player, nor an `editor` feature: `scenery_player` is what a movie is
+viewed in, and all of the list above is its own. What can be chosen is the
+track, by an option of `Window`:
+
+- **the timeline,** with the ruler, zoom, scrolling and navigator. The
+  default, as movies have no frame rate of their own and can be sampled at
+  any time, so zooming in is how a person scrubs finely;
+- **a plain slider,** for a movie that is only to be watched.
+
+The clock, the transport, the speed, the volume and the keys are the same
+with either; only the timeline adds the keys that zoom. The timeline is
+behind a Cargo feature, on by default, for builds that never show it. The
+other features stay for what brings in dependencies: the backends, `audio`,
+`a11y` and `capture`.
+
+A `scenery_editor` that saves and loads scenes, with a tree of nodes, an
+inspector and markers, is another application, far off. It is to be built
+on the player's clock, transport and timeline, so they are not to depend on
+the player's window.
 
 ### Steps
 
@@ -3043,11 +3067,13 @@ is measured (below) before the next.
     with checkbox and switch
     ([as built](#toggle-checkbox-switch-radio-separator-and-icon-as-built)).
     Built 2026-12-27.
-  - [ ] 10b. Radio buttons and [focusgroups](#focusgroups-as-built) (built
-    2026-12-27); [tooltip](#tooltip) (built 2026-12-27); popover and menu
-    with a look, on 8 and
-    9, then [select](#select). Arrow keys, typing to a match and the pointer's way
-    across to a submenu come with the menu.
+  - [x] 10b. Radio buttons and [focusgroups](#focusgroups-as-built) (built
+    2026-12-27); [tooltip](#tooltip) (built 2026-12-27);
+    [a popover with a look and select](#popover-and-select-as-built) (built
+    2026-12-27), with the arrow keys and typing to a match that a menu is to
+    share.
+  - [ ] After the player: **a menu,** with submenus and the pointer's way
+    across to them. Nothing in the player lists actions.
   - [ ] Before 10c: **[tiled backgrounds](#tiled-backgrounds-planned)**
     (500–900): `background-size`, `background-position` and
     `background-repeat`. The picker's checkerboard is a tiled
@@ -3058,8 +3084,10 @@ is measured (below) before the next.
     then the field, the tweak and the vector on them. The editor doesn't
     wait for these either.
 - [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
-  controls rebuilt; the editor's clock (direction, speed, shuttle, tempo)
-  moved into the player.
+  controls rebuilt, with the speed and volume popovers and the plain
+  slider for a track; the editor's clock (direction, speed, shuttle, tempo)
+  and its keys moved into the player. Arrows then step a frame, or a second
+  with Shift, where the player's went 250 ms.
 - [ ] Before 12: **the system colour scheme** (100–200): a
   `prefers-color-scheme` media query beside the width queries, kept up
   to date by winit's `ThemeChanged` in the winit host, so the player
@@ -3076,15 +3104,15 @@ is measured (below) before the next.
 - [ ] Before 12: **styles in custom widgets** (150–300). The `Widget` trait
   is built: painting, pointer, keys, focus, damage of a part and
   accessibility items, used by `canvas`, the player's controls and the
-  dev tools' graph. But `PaintCx` gives only a size and the fonts, so
+  dev tools' graph. But `PaintCx` gives only a size, the fonts and the text's colour, so
   the graph has its colours in Rust. The track's have to come from the
   theme: the node's resolved style and its variables while painting, and
   its recording made again when one it read changes.
-- [ ] 12. **Editor parity** (2,000–3,000): the list above, behind the
-  player's `editor` feature; the editor's timeline logic (viewport,
+- [ ] 12. **The timeline** (2,000–3,000): the rest of the list above, in
+  [the player](#mvp-the-player-at-editor-parity); the editor's timeline logic (viewport,
   ruler spacing, timecode) moved over; its interaction tests ported.
-- [ ] 13. **Remove `zgui_editor`** and the zgui fork; the facade's
-  `editor` feature selects the player's; docs updated.
+- [ ] 13. **Remove `zgui_editor`** and the zgui fork, and the facade's
+  `editor` feature with it; docs updated.
 
 About 13,000–20,000 lines in all, most of it the framework rather than
 the editor.

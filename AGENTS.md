@@ -30,13 +30,14 @@ example source is the reference for working usage.
   and painter; `scenery_render` the sink, the display list and `Movie`, and
   the `scenery_render_*` crates the backends; `scenery_audio` sound
   resources, voices, mixing, scores, clock-driven playback and output.
-- `scenery_player` is the lightweight player that ships with an animation:
-  keep it small in binary size and compile time. It is an app on
+- `scenery_player` is what a movie is viewed in, and ships with an
+  animation: keep it small in binary size and compile time. It is an app on
   `scenery_ui` and `scenery_ui_winit`, which opens its window;
   `scenery_present` shows frames in any window. `scenery_ui` depends on
   neither winit nor wgpu.
-  `zgui_editor` is the main editor and may grow; it depends on the player,
-  never the reverse. Keep window/GPU setup and playback controls out of
+  It is growing `zgui_editor`'s timeline and controls, and that crate is
+  then removed ([the plan](docs/scenery-ui.md#mvp-the-player-at-editor-parity));
+  until then the editor depends on the player, never the reverse. Keep window/GPU setup and playback controls out of
   animation descriptions.
 - MotionGfx comes from [the fork](https://github.com/thelazylamaGit/motiongfx)
   (checked out at `../voxell/motiongfx`). `scenery_motiongfx` owns the shared
