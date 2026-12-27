@@ -30,6 +30,7 @@ mod checkbox;
 mod icon;
 mod on_off;
 mod radio;
+mod select;
 mod slider;
 mod switch;
 mod toggle;
@@ -38,6 +39,9 @@ pub use button::Button;
 pub use checkbox::Checkbox;
 pub use icon::Icon;
 pub use radio::{Radio, RadioGroup};
+pub use select::{
+    OptionContent, Select, SelectOption, SelectedContent,
+};
 pub use slider::{
     Slider, SliderBuilder, SliderSettings, SliderThumb, SliderTrack,
     SliderValue, Step, ThumbCollision, Tick,

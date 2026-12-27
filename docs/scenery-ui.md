@@ -2444,8 +2444,9 @@ Slider::new(bind(trim)) // [f64; 2]
 
 #### Select
 
-Agreed 2026-12-25, after customizable selects. In step 10b, after the menu,
-as it needs the same moving through a list.
+[Built](#popover-and-select-as-built) 2026-12-27. Agreed 2026-12-25, after
+customizable selects. In step 10b, before the
+menu (changed 2026-12-27), which is to move through its list the same way.
 
 ```css
 .fruit { border: 1px solid var(--border); }
@@ -2774,10 +2775,6 @@ can be switched while it runs, to one of the example's own too.
 
 Public API, to ask about first:
 
-- how `selectedcontent`, an element on the web and not a pseudo-element, is
-  matched, as selectors have no element names yet: the plan is to take the
-  names of a control's own elements beside a class, as in
-  `.fruit selectedcontent` and `.fruit option:checked`;
 - how a component of components, such as the colour picker, lets the parts
   inside be styled (`exportparts` on the web).
 
@@ -4892,12 +4889,72 @@ div().focusgroup(Focusgroup::Toolbar).aria_label("Drawing").child(..)
   they are what HTML's own radio buttons do.
 - **It gives a role,** unless the node has one.
 - **A text field in a group** keeps its arrow keys.
-- **To come with what needs them:** the proposal's `menu` and `listbox`, for
-  menus and [selects](#select), and typing to a match, which it hasn't.
+- **`Listbox`** came with [selects](#popover-and-select-as-built): Up and
+  Down, stopping at the ends; Home and End; and typing to a match, which the
+  proposal hasn't.
+- **To come with menus:** the proposal's `menu`.
 
 With hovering through labels, instructions over the `ui` harness, which has
 neither: up to +0.6%, for a pointer moving from one node to another (10,289
 to 10,348).
+
+#### Popover and select as built
+
+2026-12-27, for step 10b.
+
+```rust
+let panel = NodeRef::new();
+Button::new(SPEAKER).aria_label("Volume").popover_target(panel);
+PopoverContent::new().node_ref(panel).child(Slider::new(bind(volume)));
+
+Select::new(bind(format))
+    .aria_label("Format")
+    .child(SelectOption::new(Format::Mp4, "MP4"))
+    .child(SelectOption::new(Format::Gif, || div().child(FILM).child("GIF")))
+```
+
+- **`PopoverContent` is only a look,** on a `Popover::Auto`. There is no
+  primitive of it, as any `div` can be a popover. It isn't called `Popover`,
+  which is the kind of one in `scenery_ui`.
+- **A select is one node** with what its button shows and its picker in it, as
+  on the web, so `.fruit option` finds its options. All of Chrome's names
+  work: `:open`, `selectedcontent`, `::picker-icon`, `::picker(select)`,
+  `option:checked` and `option::checkmark`. `select`, `option` and
+  `selectedcontent` are elements for that ([`Tag`](#elements-as-built)).
+- **What an option shows is a string or a closure,** as a tooltip is, since it
+  is made twice: in the list, and in `selectedcontent` while it is chosen.
+  The web copies the nodes.
+- **`.button(..)`** puts other things in the button, with a
+  `SelectedContent` among them or not.
+- **For nothing chosen,** the value is an `Option`, and an option for `None`
+  says so. There is no placeholder of its own.
+- **Values of another type than the select's** panic as the option is put in
+  the tree, naming the type, as options are found by context. `1..=40` is of
+  `i32`s where nothing says otherwise.
+- **The keyboard** is `Focusgroup::Listbox`, in `scenery_ui`. A popover that
+  is such a group has focus go to what is chosen as it opens. Letters typed
+  within a second of each other are one word, and the same one again goes to
+  the next that starts with it. Up and Down open a closed select, and choose
+  nothing. Letters do nothing there, where some browsers choose by them.
+- **Tab** closes the list and goes on from the button; with Shift it goes
+  back to the button.
+- **`Ui::show_popover_from(popover, source)`** is HTML's
+  `showPopover({ source })`, for a popover opened by a key.
+- **Where the list goes** is as in Chrome for the primitive: wherever there is
+  more room, as high as fits. The styled one goes below unless it doesn't fit,
+  and is 280 px high at most.
+- **Assistive technology** is told of a combo box with the words in its button
+  for a value, whether it is open, and a list box of options.
+- **The icon doesn't turn** as the list opens, which waits for transforms
+  ([7c](#motion-planned-2026-12-23)).
+- **A slider now shrinks in a row.** It was as wide as the row whatever was
+  beside it, which pushed the rest out of a popover.
+
+The gallery has the volume and the speed as [the
+player](#mvp-the-player-at-editor-parity) is to have them.
+
+Screens with neither pay nothing for them: instructions over the `ui` and
+`ui_lists` harnesses are within 0.1% of before.
 
 #### Button and slider as built
 

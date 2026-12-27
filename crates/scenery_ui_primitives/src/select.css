@@ -1,0 +1,35 @@
+/* Only what a select needs to work. It is in a layer, so any rule of an
+   application goes over it. */
+@layer primitives {
+  .select {
+    display: flex;
+    align-items: center;
+    user-select: none;
+  }
+
+  /* As browsers have it: under its select and at least as wide, or over it
+     where there is more room, and scrolling if that isn't enough. */
+  .picker {
+    inset: auto;
+    position-area: bottom span-right;
+    position-try-order: most-height;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    min-width: anchor-size(width);
+    max-height: 100%;
+    margin: 0;
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+  }
+
+  .checkmark {
+    flex-shrink: 0;
+    visibility: hidden;
+  }
+
+  .option:checked .checkmark {
+    visibility: visible;
+  }
+}

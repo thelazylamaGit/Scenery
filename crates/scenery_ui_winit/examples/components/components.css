@@ -265,3 +265,124 @@
   background: var(--destructive);
   color: var(--destructive-foreground);
 }
+
+.volume {
+  align-items: center;
+  gap: 10px;
+  width: 240px;
+}
+
+/* Only `display` goes here, or it would show while closed. */
+.volume:popover-open {
+  display: flex;
+}
+
+.percent {
+  flex-shrink: 0;
+  width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.speed-button {
+  font-variant-numeric: tabular-nums;
+}
+
+.changed {
+  color: #f5a623;
+}
+
+.speed {
+  flex-direction: column;
+  gap: 14px;
+  width: 300px;
+  padding: 16px;
+}
+
+.speed:popover-open {
+  display: flex;
+}
+
+.speed-now {
+  text-align: center;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.preset {
+  flex: 1;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.preset:state(on) {
+  --button: var(--primary);
+  --button-hover: var(--primary);
+  --button-foreground: var(--primary-foreground);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.teal {
+  background: #48dec2;
+}
+
+.amber {
+  background: #f5a623;
+}
+
+.rose {
+  background: #e5484d;
+}
+
+.colors {
+  width: 160px;
+  border-radius: 999px;
+}
+
+/* What is chosen is lit up, rather than ticked. */
+.colors option::checkmark {
+  display: none;
+}
+
+.colors option:checked {
+  background: var(--muted);
+}
+
+.plain-select {
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--foreground);
+}
+
+.plain-select::picker(select) {
+  border: 1px solid var(--foreground);
+  background: var(--background);
+}
+
+.plain-select option {
+  gap: 6px;
+  padding: 4px 10px;
+}
+
+.plain-select option::checkmark {
+  width: 4px;
+  height: 4px;
+  background: var(--primary);
+}
+
+.plain-select option:hover,
+.plain-select option:focus-visible {
+  background: var(--accent);
+}

@@ -1,8 +1,8 @@
 @layer components {
   .slider {
     display: flex;
-    flex-shrink: 0;
     align-items: center;
+    /* All there is, and what others leave it in a row. */
     width: 100%;
     /* How far from the track a press can be. */
     height: 20px;

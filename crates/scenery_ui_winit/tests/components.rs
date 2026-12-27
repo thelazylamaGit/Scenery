@@ -6,7 +6,8 @@ use kurbo::{Point, Size, Vec2};
 use peniko::Color;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{Part, Styled, px};
-use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, Tag, Ui};
+use scenery_ui::ui_events::keyboard::{Key, NamedKey};
+use scenery_ui::{NodeBuilder, NodeId, ParentBuilder, Role, Tag, Ui};
 use scenery_ui_components::{Radio, RadioGroup, theme};
 
 #[path = "../examples/components/app.rs"]
@@ -23,7 +24,7 @@ impl Gallery {
     fn new() -> Self {
         let mut harness = Harness::new();
         // All of it, so that a pointer reaches everything.
-        harness.resize(Size::new(860.0, 2_400.0));
+        harness.resize(Size::new(860.0, 3_200.0));
         harness.ui_mut().add_stylesheet(&theme::STYLESHEET);
         harness.ui_mut().add_stylesheet(&app::css::STYLESHEET);
         let root = harness.root();
@@ -301,6 +302,89 @@ fn a_tooltip_has_the_themes_look_and_a_class_can_change_it() {
         gallery.harness.settle();
         let (id, _) = tooltip(&gallery).expect("it shows");
         assert_eq!(gallery.background(id), Some(theirs), "{words}");
+    }
+}
+
+/// The middle of the control assistive technology calls `name` and that is a
+/// `role`.
+fn labelled(gallery: &mut Gallery, role: Role, name: &str) -> Point {
+    let window = gallery.harness.window();
+    let ui = gallery.harness.ui_mut();
+    ui.set_accessible(window, true);
+    gallery.harness.frame();
+    let ui = gallery.harness.ui_mut();
+    let update = ui.take_access_update(window).unwrap();
+    ui.set_accessible(window, false);
+    let mut nodes = update.nodes.iter();
+    let (_, node) = nodes
+        .find(|(_, node)| {
+            node.role() == role && node.label() == Some(name)
+        })
+        .unwrap_or_else(|| panic!("no {role:?} called {name}"));
+    let place = node.bounds().unwrap();
+    Point::new(
+        f64::midpoint(place.x0, place.x1),
+        f64::midpoint(place.y0, place.y1),
+    )
+}
+
+fn click_at(gallery: &mut Gallery, at: Point) {
+    gallery.harness.move_to(at);
+    gallery.harness.press();
+    gallery.harness.release();
+    gallery.harness.settle();
+}
+
+#[test]
+fn a_speed_is_set_by_steps_and_presets() {
+    let mut gallery = Gallery::new();
+    let button = gallery.find("1.00×");
+    let at = gallery.harness.rect(button).center();
+    click_at(&mut gallery, at);
+    for _ in 0..3 {
+        let slower = labelled(&mut gallery, Role::Button, "Slower");
+        click_at(&mut gallery, slower);
+    }
+    gallery.find("0.85×");
+    let preset = labelled(&mut gallery, Role::Button, "1.5");
+    click_at(&mut gallery, preset);
+    gallery.find("1.50×");
+    let faster = labelled(&mut gallery, Role::Button, "Faster");
+    click_at(&mut gallery, faster);
+    gallery.find("1.55×");
+}
+
+#[test]
+fn a_select_shows_and_sets_what_is_chosen() {
+    let mut gallery = Gallery::new();
+    gallery.find("Exports mp4");
+    let format = labelled(&mut gallery, Role::ComboBox, "Format");
+    click_at(&mut gallery, format);
+    let webm = labelled(&mut gallery, Role::ListBoxOption, "WebM");
+    click_at(&mut gallery, webm);
+    gallery.find("Exports webm");
+}
+
+/// As [`draw_every_theme`], each thing that opens at a click, open:
+/// `target/open-0.png` and on.
+#[test]
+#[ignore = "only to look at"]
+fn draw_what_opens() {
+    let mut gallery = Gallery::new();
+    let speed = gallery.find("1.00×");
+    let speed = gallery.harness.rect(speed).center();
+    let mut all =
+        vec![labelled(&mut gallery, Role::Button, "Volume"), speed];
+    for name in ["Format", "Colour", "Poster", "Plain"] {
+        all.push(labelled(&mut gallery, Role::ComboBox, name));
+    }
+    for (index, at) in all.into_iter().enumerate() {
+        click_at(&mut gallery, at);
+        let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .with_file_name(format!("open-{index}.png"));
+        pixels::draw(&gallery.harness).save(path).unwrap();
+        gallery.harness.key(Key::Named(NamedKey::Escape));
+        gallery.harness.settle();
     }
 }
 

@@ -8,7 +8,9 @@
 
 mod button;
 mod checkbox;
+mod popover;
 mod radio;
+mod select;
 mod separator;
 mod slider;
 mod switch;
@@ -17,11 +19,13 @@ mod zoom_indicator;
 
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use checkbox::Checkbox;
+pub use popover::PopoverContent;
 pub use radio::Radio;
 pub use scenery_ui_primitives::{
-    Icon, RadioGroup, SliderBuilder, SliderSettings, SliderValue,
-    Step, ThumbCollision, Tick,
+    Icon, OptionContent, RadioGroup, SelectedContent, SliderBuilder,
+    SliderSettings, SliderValue, Step, ThumbCollision, Tick,
 };
+pub use select::{Select, SelectOption};
 pub use separator::Separator;
 pub use slider::Slider;
 pub use switch::Switch;

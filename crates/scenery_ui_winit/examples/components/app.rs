@@ -3,13 +3,14 @@
 
 use scenery_ui::style::{Styled, var};
 use scenery_ui::{
-    Div, EventCx, Focusgroup, IntoNode, NodeBuilder, Orientation,
-    ParentBuilder, Role, RwSignal, bind, bind_with, div, h1, h2,
-    label, text,
+    Div, EventCx, Focusgroup, IntoNode, NodeBuilder, NodeRef,
+    Orientation, ParentBuilder, Role, RwSignal, bind, bind_with, div,
+    h1, h2, label, show, text,
 };
 use scenery_ui_components::{
-    Button, ButtonSize, ButtonVariant, Checkbox, Icon, Radio,
-    RadioGroup, Separator, Slider, SliderBuilder, Step, Switch,
+    Button, ButtonSize, ButtonVariant, Checkbox, Icon,
+    PopoverContent, Radio, RadioGroup, Select, SelectOption,
+    SelectedContent, Separator, Slider, SliderBuilder, Step, Switch,
     ThumbCollision, Toggle, ToggleVariant, ZoomIndicator, theme,
 };
 use scenery_ui_primitives::{
@@ -25,6 +26,14 @@ const LOOP: Icon = Icon::new(
     "M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3",
 )
 .stroke(2.0);
+
+const MINUS: Icon = Icon::new("M5 12h14").stroke(2.0);
+const SPEAKER: Icon =
+    Icon::new("M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7")
+        .stroke(2.0);
+const MUTED: Icon =
+    Icon::new("M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5")
+        .stroke(2.0);
 
 const PLAY: Icon = Icon::new("M7 4l13 8-13 8z");
 const STOP: Icon = Icon::new("M6 6h12v12H6z");
@@ -57,6 +66,8 @@ pub fn components_app() -> impl IntoNode {
         .child(separators())
         .child(sliders())
         .child(tooltips())
+        .child(popovers())
+        .child(selects())
         .child(ZoomIndicator::new())
 }
 
@@ -376,6 +387,218 @@ fn tooltips() -> Div {
                             .tooltip("This can't be undone"),
                     ),
             ),
+        )
+}
+
+/// What a player's buttons open.
+fn popovers() -> Div {
+    section("Popover")
+        .child(volume_popover())
+        .child(speed_popover())
+}
+
+/// A slider, and a button that keeps what it is set to while muted.
+fn volume_popover() -> Div {
+    let (level, muted) = (RwSignal::new(80.0), RwSignal::new(false));
+    let heard = move || if muted.get() { 0.0 } else { level.get() };
+    let icon = move || {
+        show(move || heard() == 0.0, || MUTED).fallback(|| SPEAKER)
+    };
+    let panel = NodeRef::new();
+    let ghost = |icon| {
+        Button::new(icon)
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::IconSmall)
+    };
+    case("The volume").child(
+        div()
+            .child(
+                Button::new(icon())
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Icon)
+                    .aria_label("Volume")
+                    .popover_target(panel),
+            )
+            .child(
+                PopoverContent::new()
+                    .node_ref(panel)
+                    .class(css::volume)
+                    .aria_label("Volume")
+                    .child(
+                        ghost(icon())
+                            .aria_label("Mute")
+                            .aria_pressed(move || muted.get())
+                            .on_click(move |_| {
+                                muted.update(|on| *on = !*on);
+                            }),
+                    )
+                    .child(
+                        // Turning it up is a request to hear it.
+                        Slider::new(bind_with(heard, move |to| {
+                            level.set(to);
+                            muted.set(false);
+                        }))
+                        .aria_label("Volume")
+                        .step(5.0),
+                    )
+                    .child(
+                        text(move || format!("{}%", heard()))
+                            .class(css::percent),
+                    ),
+            ),
+    )
+}
+
+/// Any speed by a slider, a step more or less by the buttons beside it, and
+/// the usual ones at a press.
+fn speed_popover() -> Div {
+    const MIN: f64 = 0.1;
+    const MAX: f64 = 4.0;
+    const STEP: f64 = 0.05;
+    let speed = RwSignal::new(1.0_f64);
+    let label = move || format!("{:.2}×", speed.get());
+    let panel = NodeRef::new();
+    let step = |icon, name, by: f64| {
+        Button::new(icon)
+            .variant(ButtonVariant::Secondary)
+            .size(ButtonSize::IconSmall)
+            .aria_label(name)
+            .on_click(move |_| {
+                speed.update(|speed| {
+                    // In whole steps, which adding up would drift from.
+                    let steps = ((*speed + by) / STEP).round();
+                    *speed = (steps * STEP).clamp(MIN, MAX);
+                });
+            })
+    };
+    let preset = |to: f64| {
+        Button::new(to.to_string())
+            .variant(ButtonVariant::Secondary)
+            .size(ButtonSize::Small)
+            .class(css::preset)
+            .aria_pressed(move || speed.get() == to)
+            .state("on", move || speed.get() == to)
+            .on_click(move |_| speed.set(to))
+    };
+    case("The speed: a slider, steps and presets").child(
+        div()
+            .child(
+                Button::new(text(label))
+                    .variant(ButtonVariant::Outline)
+                    .class(css::speed_button)
+                    .class_if(
+                        move || speed.get() != 1.0,
+                        css::changed,
+                    )
+                    .popover_target(panel),
+            )
+            .child(
+                PopoverContent::new()
+                    .node_ref(panel)
+                    .class(css::speed)
+                    .aria_label("Playback speed")
+                    .child(text(label).class(css::speed_now))
+                    .child(
+                        div()
+                            .class(css::speed_row)
+                            .child(step(MINUS, "Slower", -STEP))
+                            .child(
+                                Slider::new(bind(speed))
+                                    .aria_label("Playback speed")
+                                    .min(MIN)
+                                    .max(MAX)
+                                    .step(STEP),
+                            )
+                            .child(step(PLUS, "Faster", STEP)),
+                    )
+                    .child(div().class(css::speed_row).child(
+                        [0.25, 0.5, 1.0, 1.5, 2.0].map(preset),
+                    )),
+            ),
+    )
+}
+
+fn selects() -> Div {
+    let format = RwSignal::new("mp4");
+    let formats = [
+        ("mp4", "MP4"),
+        ("webm", "WebM"),
+        ("gif", "GIF"),
+        ("png", "PNG frames"),
+    ];
+    let options = move || {
+        formats.map(|(format, name)| {
+            SelectOption::new(format, name)
+                .set_disabled(format == "gif")
+        })
+    };
+    let color = RwSignal::new(css::teal);
+    let colors = [
+        ("Teal", css::teal),
+        ("Amber", css::amber),
+        ("Rose", css::rose),
+    ];
+    let colors = colors.map(|(name, color)| {
+        SelectOption::new(color, move || {
+            row().child(div().class([css::dot, color])).child(name)
+        })
+    });
+    let frame = RwSignal::new(None::<u32>);
+    let frames = (1..=40_u32)
+        .map(|at| SelectOption::new(Some(at), format!("Frame {at}")));
+    section("Select")
+        .child(
+            case("One of a few, by typing too")
+                .child(
+                    Select::new(bind(format))
+                        .aria_label("Format")
+                        .child(options()),
+                )
+                .child(move || format!("Exports {}", format.get())),
+        )
+        .child(
+            case("Options of any nodes, and a look of its own")
+                .child(
+                    Select::new(bind(color))
+                        .class(css::colors)
+                        .aria_label("Colour")
+                        .child(colors),
+                ),
+        )
+        .child(
+            case("Words beside what is chosen, and a long list")
+                .child(
+                    Select::new(bind(frame))
+                        .aria_label("Poster")
+                        .button([
+                            text("Poster:")
+                                .class(css::about)
+                                .into_element(),
+                            SelectedContent::<Option<u32>>::new()
+                                .into_element(),
+                        ])
+                        .child(SelectOption::new(None::<u32>, "None"))
+                        .child(frames),
+                ),
+        )
+        .child(
+            case("Disabled").child(
+                Select::new("mp4")
+                    .aria_label("Disabled")
+                    .set_disabled(true)
+                    .child(options()),
+            ),
+        )
+        .child(
+            case("The primitive, with no look but this example's")
+                .child(
+                    primitives::Select::new("One")
+                        .class(css::plain_select)
+                        .aria_label("Plain")
+                        .child(["One", "Two", "Three"].map(|name| {
+                            primitives::SelectOption::new(name, name)
+                        })),
+                ),
         )
 }
 

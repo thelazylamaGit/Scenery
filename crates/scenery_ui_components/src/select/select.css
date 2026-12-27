@@ -1,0 +1,90 @@
+@layer components {
+  .select {
+    flex-shrink: 0;
+    justify-content: space-between;
+    gap: 8px;
+    height: 32px;
+    padding: 0 10px 0 12px;
+    border: 1px solid var(--input);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--foreground);
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+
+  .select:hover:not(:disabled),
+  .select:open {
+    border-color: var(--muted-foreground);
+  }
+
+  .select:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .select:disabled {
+    opacity: 0.5;
+  }
+
+  .select::picker-icon {
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+    font-size: 14px;
+  }
+
+  .select::picker(select) {
+    /* Below unless it doesn't fit, not wherever there is more room. */
+    position-try-order: normal;
+    max-height: 280px;
+    margin: 4px 0;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 8px 24px #00000040;
+    cursor: default;
+    opacity: 0;
+    transition:
+      opacity 120ms,
+      display 120ms allow-discrete,
+      overlay 120ms allow-discrete;
+  }
+
+  .select::picker(select):popover-open {
+    opacity: 1;
+  }
+
+  @starting-style {
+    .select::picker(select):popover-open {
+      opacity: 0;
+    }
+  }
+
+  .option {
+    gap: 8px;
+    padding: 6px 10px 6px 6px;
+    border-radius: calc(var(--radius) - 3px);
+    cursor: pointer;
+  }
+
+  .option:hover:not(:disabled),
+  .option:focus-visible {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  .option:disabled {
+    opacity: 0.5;
+  }
+
+  .option::checkmark {
+    color: var(--primary);
+    font-size: 14px;
+  }
+}
