@@ -33,7 +33,8 @@ pub fn check(animation: CompiledScene) {
         [Duration::ZERO, end / 2, end, end / 3, Duration::ZERO]
     {
         list.clear();
-        movie.paint(time, view, &mut list);
+        let _ = movie.update(time);
+        movie.paint(view, &mut list);
     }
     if let Some(dir) = std::env::var_os("MGFX_FINGERPRINTS") {
         fingerprints(&mut movie, view, Path::new(&dir));
@@ -62,7 +63,8 @@ fn fingerprints(movie: &mut impl Movie, view: View, dir: &Path) {
     let mut lines = String::new();
     for time in forwards.chain(jumps) {
         list.clear();
-        movie.paint(time, view, &mut list);
+        let _ = movie.update(time);
+        movie.paint(view, &mut list);
         lines += &format!(
             "{} {:016x}\n",
             time.as_nanos(),
@@ -94,7 +96,8 @@ fn capture(movie: &mut impl Movie, dir: &Path) {
         .enumerate()
     {
         renderer.reset();
-        movie.paint(time, view, &mut renderer);
+        let _ = movie.update(time);
+        movie.paint(view, &mut renderer);
         renderer.render(background, &mut pixels);
         let path = dir.join(format!("{name}-{index}.png"));
         write_png(

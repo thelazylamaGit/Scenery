@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use kurbo::Size;
 use peniko::Color;
-use scenery_render::{Movie, Sink, View};
+use scenery_render::{Changes, Movie, Sink, View};
 use scenery_text::FIRA_SANS;
 use scenery_ui::style::{Styled, Tailwind, px};
 use scenery_ui::{
@@ -25,8 +25,8 @@ pub(crate) struct Player<M> {
     canvas: Size,
     mode: PlaybackMode,
     nodes: Option<Nodes>,
-    /// The playback last drawn: the movie draws the same until it changes.
-    shown: Option<PlaybackState>,
+    /// The time the movie is at, once it is at one.
+    shown: Option<Duration>,
     /// The movie's sound, driven by the clock.
     #[cfg(feature = "audio")]
     audio: Option<crate::audio::AudioSync>,
@@ -151,7 +151,9 @@ impl<M: Movie> App for Player<M> {
         if let Some(audio) = &mut self.audio {
             audio.update(before, now);
         }
-        if self.shown.replace(now) != Some(now) {
+        if self.shown.replace(now.time) != Some(now.time)
+            && self.movie.update(now.time) != Changes::Nothing
+        {
             ui.mark_dirty(nodes.screen, Flags::PAINT);
         }
         if now.playing {
@@ -167,9 +169,8 @@ impl<M: Movie> App for Player<M> {
             canvas: self.canvas,
             scale_factor: slot.scale_factor,
         };
-        // Surfaces are painted after the frame that set it.
-        let time = self.shown.map_or(Duration::ZERO, |at| at.time);
-        self.movie.paint(time, view, sink);
+        // As the frame before it left it.
+        self.movie.paint(view, sink);
     }
 
     fn background(&self) -> Color {
@@ -193,6 +194,7 @@ impl<M: Movie> App for Player<M> {
 
 #[cfg(test)]
 mod tests {
+    use kurbo::Rect;
     use scenery_render::DisplayList;
     use scenery_ui::Input;
     use scenery_ui::accesskit::{
@@ -208,7 +210,7 @@ mod tests {
 
     use super::*;
 
-    /// Ten seconds of nothing.
+    /// Ten seconds of nothing, which changes in the first five.
     struct Blank;
 
     impl Movie for Blank {
@@ -218,8 +220,14 @@ mod tests {
         fn background(&self) -> Color {
             Color::BLACK
         }
-        fn paint(&mut self, _: Duration, _: View, _: &mut impl Sink) {
+        fn update(&mut self, time: Duration) -> Changes {
+            if time < Duration::from_secs(5) {
+                Changes::Everything
+            } else {
+                Changes::Nothing
+            }
         }
+        fn paint(&mut self, _: View, _: &mut impl Sink) {}
     }
 
     /// A player in a 400 × 256 window at twice the pixels.
@@ -346,6 +354,24 @@ mod tests {
         test.key(Code::Space, false);
         assert!(test.ui.next_frame().is_some());
         assert_eq!(test.at(), (0, true));
+    }
+
+    #[test]
+    fn a_movie_that_stays_the_same_is_not_drawn_again() {
+        let mut test = Test::new();
+        let movie = Rect::new(0.0, 0.0, 400.0, 200.0);
+        let drawn = |test: &Test| {
+            let damage = test.ui.damage(test.window).rects();
+            damage
+                .iter()
+                .any(|area| !area.intersect(movie).is_zero_area())
+        };
+        test.frame(16);
+        assert!(drawn(&test));
+        test.frame(5000);
+        assert!(!drawn(&test));
+        // The controls still are.
+        assert!(!test.ui.damage(test.window).is_empty());
     }
 
     #[test]

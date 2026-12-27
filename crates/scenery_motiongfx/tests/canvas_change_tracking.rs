@@ -2,8 +2,9 @@
 //! seeks in either direction.
 use motiongfx::prelude::{ease, ms, s};
 use scenery_motiongfx::Animate;
-use scenery_motiongfx::canvas::{Circle, Scene};
+use scenery_motiongfx::canvas::{Circle, PaintedScene, Scene};
 use scenery_motiongfx::{computed, signal, wait};
+use scenery_render::{Changes, Movie};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -69,5 +70,28 @@ fn time_driven_values_follow_every_change_of_time() {
             total,
             "at {time}ms"
         );
+    }
+}
+
+#[test]
+fn a_movie_changes_only_while_something_in_it_moves() {
+    let mut scene = Scene::new();
+    scene.defaults(s(1), ease::linear);
+    let dot = scene.add(Circle::new(5.0));
+    let compiled = scene.compile([
+        wait(s(1)),
+        dot.radius().to(10.0),
+        wait(s(2)),
+    ]);
+    let mut movie = PaintedScene::new(compiled);
+    for (time, changes) in [
+        (0, Changes::Everything), // nothing has been drawn yet
+        (500, Changes::Nothing),
+        (1500, Changes::Everything),
+        (2500, Changes::Everything), // to where it ends
+        (3500, Changes::Nothing),
+        (500, Changes::Everything), // and back to where it began
+    ] {
+        assert_eq!(movie.update(ms(time)), changes, "at {time}ms");
     }
 }

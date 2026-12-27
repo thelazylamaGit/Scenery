@@ -1305,10 +1305,8 @@ without rework.
 into the window's display list, which the one backend draws, so nothing is
 copied between the two and a `canvas()` would only add a recording. But:
 
-- each playing frame marks the node's whole box, even while nothing in the
-  movie moves (`World::is_changed` knows, and no one asks);
-- the scene is sampled inside `Movie::paint`, which runs after the presenter
-  has chosen what to draw, so too late to say what changed;
+- a playing frame in which anything in the movie changed marks the node's
+  whole box;
 - `scenery_2d` keeps which rows' transforms and opacities were written, but of
   shapes, texts, clips, masks, gradients and shadows only that some were.
 
@@ -1332,18 +1330,22 @@ painted and forgotten by its bounds.
 
 ### A movie's frame
 
-`Movie` gets a step before painting:
+`Movie` has a step before painting, which runs before the presenter chooses
+what to draw (built 2026-12-28, without `Areas`):
 
 ```rust
-/// Goes to `time`, and says what then looks different through `view`.
-fn update(&mut self, time: Duration, view: View) -> Changes;
+/// Goes to `time`, and returns what looks different from the last update.
+fn update(&mut self, time: Duration) -> Changes;
+/// Paints the picture as last updated.
+fn paint(&mut self, view: View, sink: &mut impl Sink);
 
-enum Changes { Nothing, Areas(Damage), Everything }
+enum Changes { Nothing, Everything /* then Areas(Damage) */ }
 ```
 
-`Everything` is the default, so a movie that isn't a `scenery_2d` scene works
-as it does now. `paint` then paints what `update` left, and is told the areas
-drawn, to leave out what isn't in them. A capture paints whole frames.
+A movie that can't tell returns `Everything`. `update` isn't given the view:
+areas are in that of the last `paint`, and one painted through another view is
+drawn whole. `paint` is to be told the areas drawn, to leave out what isn't in
+them. A capture paints whole frames.
 
 For a scene, `World` keeps each drawn object's area as last painted. An
 update takes the objects written, and all under them, adds where they were
@@ -1387,7 +1389,7 @@ in which nothing changed.
 
 Each is measured before the next, and of use alone.
 
-- [ ] 1. **A frame in which nothing changed isn't drawn** (100–200):
+- [x] 1. **A frame in which nothing changed isn't drawn** (done 2026-12-28):
   `Movie::update`, with `Nothing` and `Everything`. With step 11 of the
   [player](scenery-ui.md#steps); it helps every backend.
 - [ ] 2. **`Damage` in `scenery_render`,** and painting a part of a node from

@@ -45,11 +45,11 @@ impl View {
 /// ```
 /// use kurbo::{Affine, Circle, Size};
 /// use peniko::Color;
-/// use scenery_render::{DisplayList, Movie, Paint, Sink, View};
+/// use scenery_render::{Changes, DisplayList, Movie, Paint, Sink, View};
 /// use std::time::Duration;
 ///
-/// /// A dot moving right for one second.
-/// struct Dot;
+/// /// A dot moving right for one second, and where it is.
+/// struct Dot(f64);
 ///
 /// impl Movie for Dot {
 ///     fn duration(&self) -> Duration {
@@ -58,9 +58,12 @@ impl View {
 ///     fn background(&self) -> Color {
 ///         Color::BLACK
 ///     }
-///     fn paint(&mut self, time: Duration, view: View, sink: &mut impl Sink) {
-///         let x = 100.0 * time.as_secs_f64();
-///         let place = view.screen_transform(Affine::translate((x, 0.0)));
+///     fn update(&mut self, time: Duration) -> Changes {
+///         self.0 = 100.0 * time.as_secs_f64();
+///         Changes::Everything
+///     }
+///     fn paint(&mut self, view: View, sink: &mut impl Sink) {
+///         let place = view.screen_transform(Affine::translate((self.0, 0.0)));
 ///         let fill = Paint { fill: Some(Color::WHITE.into()), stroke: None };
 ///         sink.circle(place, Circle::new((0.0, 0.0), 10.0), fill);
 ///     }
@@ -69,20 +72,36 @@ impl View {
 /// let size = Size::new(400.0, 300.0);
 /// let view = View { viewport: size, canvas: size, scale_factor: 1.0 };
 /// let mut list = DisplayList::new();
-/// Dot.paint(Duration::from_millis(500), view, &mut list);
+/// let mut movie = Dot(0.0);
+/// let changes = movie.update(Duration::from_millis(500));
+/// assert_eq!(changes, Changes::Everything);
+/// movie.paint(view, &mut list);
 /// assert_eq!(list.len(), 1);
 /// ```
 pub trait Movie {
     /// How long it runs.
     fn duration(&self) -> Duration;
-    /// The colour behind everything it paints.
+    /// The colour behind everything it paints, as last updated.
     fn background(&self) -> Color;
-    /// Sends the picture at `time`, seen through `view`, to `sink`, after
-    /// whatever `sink` already holds.
-    fn paint(
-        &mut self,
-        time: Duration,
-        view: View,
-        sink: &mut impl Sink,
-    );
+    /// Goes to `time`, and returns what looks different from the last
+    /// update. A movie that can't tell returns [`Changes::Everything`].
+    fn update(&mut self, time: Duration) -> Changes;
+    /// Sends the picture as last updated, seen through `view`, to `sink`,
+    /// after whatever `sink` already holds.
+    ///
+    /// It is the same picture however often it is asked for: what is over
+    /// a paused movie may move.
+    fn paint(&mut self, view: View, sink: &mut impl Sink);
+}
+
+/// What an [update](Movie::update) made look different, which is what has
+/// to be drawn again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+#[non_exhaustive]
+pub enum Changes {
+    /// Nothing: the last frame still shows it.
+    Nothing,
+    /// Any of it.
+    Everything,
 }

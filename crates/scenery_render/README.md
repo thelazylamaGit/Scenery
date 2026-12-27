@@ -54,9 +54,10 @@ assert_eq!(list.len(), 1);
 The `test-util` feature exposes `test_util::frame`, one of every kind of
 item, for backend crates' tests.
 
-A `Movie` is what a player shows: a duration, a background colour, and
-`paint(time, view, sink)`, which must give the same picture for a time
-however it was reached. `View` fits a canvas (centred on the origin, y up)
+A `Movie` is what a player shows: a duration, a background colour,
+`update(time)`, which goes to a time and says whether anything looks
+different, and `paint(view, sink)`, which draws it there. A time must give
+the same picture however it was reached. `View` fits a canvas (centred on the origin, y up)
 into a viewport; `screen_transform(camera)` gives the matching transform.
 `scenery_player` and `zgui_editor` play any movie.
 

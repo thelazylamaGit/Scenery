@@ -1,7 +1,7 @@
 //! [`Painter`] and [`PaintedScene`]: drawing a sampled scene.
 use super::Model2d;
 use crate::CompiledScene;
-use scenery_render::{Movie, Sink, View};
+use scenery_render::{Changes, Movie, Sink, View};
 use std::time::Duration;
 
 /// Paints a compiled 2D scene as last sampled, keeping what it can reuse
@@ -59,7 +59,7 @@ impl Painter {
 /// use motiongfx::prelude::ms;
 /// use scenery_motiongfx::canvas::{Circle, PaintedScene, Scene, Size};
 /// use scenery_motiongfx::Animate;
-/// use scenery_render::{DisplayList, Movie, View};
+/// use scenery_render::{Changes, DisplayList, Movie, View};
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(12.0));
@@ -68,7 +68,8 @@ impl Painter {
 /// let size = Size::new(800.0, 600.0);
 /// let view = View { viewport: size, canvas: size, scale_factor: 1.0 };
 /// let mut list = DisplayList::new();
-/// movie.paint(ms(250), view, &mut list);
+/// assert_eq!(movie.update(ms(250)), Changes::Everything);
+/// movie.paint(view, &mut list);
 /// assert_eq!(list.len(), 1);
 /// ```
 #[derive(Debug)]
@@ -97,13 +98,21 @@ impl Movie for PaintedScene {
         *self.compiled.background()
     }
 
-    fn paint(
-        &mut self,
-        time: Duration,
-        view: View,
-        sink: &mut impl Sink,
-    ) {
+    fn update(&mut self, time: Duration) -> Changes {
         self.compiled.sample(time);
+        let world = self.compiled.model_mut().canvas_mut();
+        // Laying out writes too, so it comes before the question.
+        world.update();
+        let changed = world.is_changed();
+        world.clear_changes();
+        if changed {
+            Changes::Everything
+        } else {
+            Changes::Nothing
+        }
+    }
+
+    fn paint(&mut self, view: View, sink: &mut impl Sink) {
         self.painter.paint(&mut self.compiled, view, sink);
     }
 }

@@ -7,12 +7,12 @@
 //! ```no_run
 //! use std::time::Duration;
 //! use scenery_player::Window;
-//! use scenery_render::{Movie, Paint, Sink, View};
+//! use scenery_render::{Changes, Movie, Paint, Sink, View};
 //! use kurbo::{Affine, Circle};
 //! use peniko::Color;
 //!
-//! /// A dot moving right for a second.
-//! struct Dot;
+//! /// A dot moving right for a second, and where it is.
+//! struct Dot(f64);
 //!
 //! impl Movie for Dot {
 //!     fn duration(&self) -> Duration {
@@ -21,15 +21,18 @@
 //!     fn background(&self) -> Color {
 //!         Color::BLACK
 //!     }
-//!     fn paint(&mut self, time: Duration, view: View, sink: &mut impl Sink) {
-//!         let x = 200.0 * time.as_secs_f64();
-//!         let place = view.screen_transform(Affine::translate((x, 0.0)));
+//!     fn update(&mut self, time: Duration) -> Changes {
+//!         self.0 = 200.0 * time.as_secs_f64();
+//!         Changes::Everything
+//!     }
+//!     fn paint(&mut self, view: View, sink: &mut impl Sink) {
+//!         let place = view.screen_transform(Affine::translate((self.0, 0.0)));
 //!         let fill = Paint { fill: Some(Color::WHITE.into()), stroke: None };
 //!         sink.circle(place, Circle::new((0.0, 0.0), 20.0), fill);
 //!     }
 //! }
 //!
-//! Window::new("Moving dot", (800.0, 450.0)).run(Dot)?;
+//! Window::new("Moving dot", (800.0, 450.0)).run(Dot(0.0))?;
 //! # Ok::<(), scenery_player::Error>(())
 //! ```
 #![warn(missing_docs)]

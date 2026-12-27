@@ -59,7 +59,8 @@ fn frames_forward(
     for step in 0..60u64 {
         list.clear();
         let time = Duration::from_millis(step * 25);
-        movie.paint(time, black_box(VIEW), &mut list);
+        let _ = black_box(movie.update(time));
+        movie.paint(black_box(VIEW), &mut list);
     }
     black_box((movie, list))
 }

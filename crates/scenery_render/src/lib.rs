@@ -49,7 +49,7 @@ mod transformed;
 pub use display_list::{DisplayList, Item};
 pub use gradients::{PlacedGradient, layer_area};
 pub use mask::{Feather, Mask, SoftEdge, SoftPiece};
-pub use movie::{Movie, View};
+pub use movie::{Changes, Movie, View};
 pub use rounded_box::{RoundedBox, RoundedBoxPath};
 pub use shadow::{CastShadow, Shadow, ShadowArea, ShadowPiece};
 pub use sink::{

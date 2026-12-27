@@ -57,7 +57,9 @@ impl<M: Movie + 'static> SurfaceRenderer for Preview<M> {
             canvas: self.canvas,
             scale_factor: scale,
         };
-        self.movie.paint(self.wanted.get(), view, &mut self.list);
+        // zgui asks only once something has to be drawn.
+        let _ = self.movie.update(self.wanted.get());
+        self.movie.paint(view, &mut self.list);
         let renderer = self.renderer.get_or_insert_with(|| {
             Renderer::new(cx.device, cx.pipeline_cache().as_ref())
         });
