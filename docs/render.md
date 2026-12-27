@@ -107,9 +107,9 @@ a frame result saying whether work was submitted.
 
 Not taken yet: persistent interned tables, which serve replayed UI
 recordings, and damage with partial redraw. Damage isn't only a UI
-concern: explainer content often changes a small part of the frame, so
-redrawing only that region is a candidate to measure once instances can
-be uploaded by changed range.
+concern: explainer content often changes a small part of the frame. The
+UI has it on the CPU, and movies are [to share
+it](#partial-redraw-shared-planned-2026-12-27).
 
 ## 7b plan
 
@@ -1292,6 +1292,124 @@ All four done (2026-12-22).
 - **Not checked:** a window drawing atlas text (only off-screen images
   were looked at), macOS (where hinting is off), and colour fonts, which
   fall back by their tables.
+
+## Partial redraw, shared (planned 2026-12-27)
+
+Motion graphics often move a small part of the frame, and on the CPU drawing
+pixels is most of what a frame costs. `scenery_ui` already draws only what
+changed there; a movie in it is drawn whole. The aim is one way to say what
+changed and to draw only that, for both, that layers and the GPU then use
+without rework.
+
+**Today.** The player's movie is a `surface()` node. It is painted straight
+into the window's display list, which the one backend draws, so nothing is
+copied between the two and a `canvas()` would only add a recording. But:
+
+- each playing frame marks the node's whole box, even while nothing in the
+  movie moves (`World::is_changed` knows, and no one asks);
+- the scene is sampled inside `Movie::paint`, which runs after the presenter
+  has chosen what to draw, so too late to say what changed;
+- `scenery_2d` keeps which rows' transforms and opacities were written, but of
+  shapes, texts, clips, masks, gradients and shadows only that some were.
+
+### Who does what
+
+| Part | Where | Shared |
+| --- | --- | --- |
+| `Damage`: a few rectangles, merged as they overlap | moves from `scenery_ui` to `scenery_render` | yes |
+| What an item covers: strokes, shadows, glyphs, clips, masks | `scenery_render`: a `Sink` that adds up areas rather than drawing | yes |
+| Drawing only some areas; buffers older than the last frame | `scenery_present` and the backends, as now | yes |
+| Layers: a picture kept in a texture, with its place and opacity | an item in `scenery_render`'s display list | yes |
+| Which things changed | `scenery_ui`: its nodes' flags. `scenery_2d`: its rows | no |
+
+The last isn't shared as the two have nothing alike there: a tree of nodes
+restyled by events, and columns written by a timeline. Everything after "this
+changed, and it covered this" is.
+
+The sink that adds up areas is what keeps the areas right: an object is
+measured by the code that paints it, so a new kind of shape or stroke can't be
+painted and forgotten by its bounds.
+
+### A movie's frame
+
+`Movie` gets a step before painting:
+
+```rust
+/// Goes to `time`, and says what then looks different through `view`.
+fn update(&mut self, time: Duration, view: View) -> Changes;
+
+enum Changes { Nothing, Areas(Damage), Everything }
+```
+
+`Everything` is the default, so a movie that isn't a `scenery_2d` scene works
+as it does now. `paint` then paints what `update` left, and is told the areas
+drawn, to leave out what isn't in them. A capture paints whole frames.
+
+For a scene, `World` keeps each drawn object's area as last painted. An
+update takes the objects written, and all under them, adds where they were
+and where they are, and what came and went. It is `Everything` when the
+camera, the background, the drawing order or the view changed, and when so many
+objects changed that working areas out costs more than it saves: past an
+eighth of the rows, as `World::update` already does, until measured.
+
+The player hands the areas to the `Ui` for the surface node, through what the
+timeline's playhead needs as well ([painting a part from outside an
+event](scenery-ui.md#steps)). The dev tools' *Flash what changes* flashes the
+damage the `Ui` has, so it shows a movie's as it is.
+
+### Layers
+
+A layer keeps a node's or an object's picture in a texture, to be moved,
+turned, scaled or faded without being painted again
+([planned for the UI](scenery-ui.md#layers-planned-2026-12-23)). For both, it
+is one item in the display list, holding a texture's key, its transform and
+its opacity, and the backends draw it.
+
+- **Damage is the same:** a layer that moved changes where it was and where it
+  is. What it saves is painting its content, so on `wgpu` it helps even where
+  whole frames are drawn.
+- **For a scene** it suits a group of many objects, or heavy text and paths,
+  that moves or fades as one. It is asked for, as `will-change` asks for it,
+  never guessed: on the CPU each layer costs a pass over its area.
+- **Scaling and turning** a texture blurs it, so its content is painted again
+  once it has been scaled past some limit, as browsers do, or all along in
+  a capture, where quality comes first.
+
+### On the GPU
+
+`wgpu` is to draw only what is damaged into a texture it keeps, and copy that
+to the window ([planned for the UI](scenery-ui.md#paint-and-the-player)). It takes the same
+areas from the presenter as the CPU, so nothing above changes for it. `vello`
+and `vello_gpu` alone go on drawing whole frames, and gain only from frames
+in which nothing changed.
+
+### Order
+
+Each is measured before the next, and of use alone.
+
+- [ ] 1. **A frame in which nothing changed isn't drawn** (100–200):
+  `Movie::update`, with `Nothing` and `Everything`. With step 11 of the
+  [player](scenery-ui.md#steps); it helps every backend.
+- [ ] 2. **`Damage` in `scenery_render`,** and painting a part of a node from
+  outside an event, a surface's too (150–250). Before the timeline, which
+  needs the second.
+- [ ] 3. **The sink that adds up areas** (200–350), tested by drawing: no
+  pixel an item touches is outside its area, on every kind of item.
+- [ ] 4. **A scene's areas** (400–700): which rows of each kind were written,
+  the areas last painted, and painting only some.
+- [ ] 5. **Layers,** when the UI's are built, for groups of a scene as well.
+- [ ] 6. **`wgpu`'s partial redraw,** if measuring says it pays.
+
+**What to check.** Partly drawn frames match whole ones pixel for pixel, over
+the example scenes and seeks at random. Instructions and memory for the areas
+kept, over the `frame` and `scenery_2d` harnesses: a scene in which everything
+moves may not get noticeably slower. And the CPU's drawing time, on scenes
+that move a little and a lot.
+
+**Risks.** Many small things moving everywhere merge into nearly the whole
+frame, where only the bookkeeping is left. Fixed strokes, which keep their
+width as the camera zooms, and soft masks, which fade what is under them,
+make an object's area depend on others'.
 
 ## Later
 
