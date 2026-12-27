@@ -8,6 +8,7 @@ publish = false
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 scenery_render = { workspace = true }
+scenery_render_vello_cpu = { workspace = true }
 scenery_ui = { workspace = true, features = ["reactive", "text-input"] }
 
 [dev-dependencies]

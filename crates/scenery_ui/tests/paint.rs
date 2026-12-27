@@ -1,16 +1,22 @@
 //! `opacity`, `box-shadow`, `outline` and borders through the public
 //! API.
 
-use kurbo::{PathEl, Point, Rect, Size};
+use kurbo::{Affine, PathEl, Point, Rect, Size};
 use peniko::Color;
-use scenery_render::{ClipShape, DisplayList, Fill, Item};
+use scenery_render::{
+    ClipShape, DisplayList, Fill, Item, Paint, RoundedBox, Sink,
+};
+use scenery_render_vello_cpu::Renderer;
 use scenery_ui::harness::Harness;
 use scenery_ui::style::{
     Align, Gradient, Overflow, Shadow, Side, Styled, Tailwind,
     conic_gradient, linear_gradient, pct, px, radial_gradient, stop,
     var,
 };
-use scenery_ui::{Div, NodeBuilder, ParentBuilder, div, text};
+use scenery_ui::{
+    Div, NodeBuilder, PaintCx, ParentBuilder, Widget, custom, div,
+    surface, text,
+};
 
 const RED: Color = Color::from_rgb8(255, 0, 0);
 const BLUE: Color = Color::from_rgb8(0, 0, 255);
@@ -490,4 +496,143 @@ fn a_colour_alone_takes_gradients_away_and_one_property_doesnt() {
     assert_eq!(has(&mut h, whole, 5.0), (Some(RED), false));
     assert_eq!(has(&mut h, whole, 14.0), (None, true));
     assert_eq!(has(&mut h, part, 14.0), (Some(RED), true));
+}
+
+/// A line across a track, unless it is nowhere.
+struct Playhead(Option<f64>);
+
+impl Playhead {
+    fn line(&self, size: Size) -> Option<Rect> {
+        self.0
+            .map(|x| Rect::new(x - 1.0, 0.0, x + 1.0, size.height))
+    }
+
+    /// Goes to `x`, and returns what that changes.
+    fn go(&mut self, x: Option<f64>, size: Size) -> Vec<Rect> {
+        let was = self.line(size);
+        self.0 = x;
+        was.into_iter().chain(self.line(size)).collect()
+    }
+}
+
+impl Widget for Playhead {
+    fn paint(
+        &mut self,
+        cx: &mut PaintCx<'_>,
+        list: &mut DisplayList,
+    ) {
+        if let Some(line) = self.line(cx.size()) {
+            let paint = Paint {
+                fill: Some(RED.into()),
+                stroke: None,
+            };
+            let line = RoundedBox::sharp(line);
+            list.rect(Affine::IDENTITY, line, paint);
+        }
+    }
+}
+
+/// The pixels of `h`'s window, with only what draws in `areas` painted.
+fn pixels(h: &Harness, areas: &[Rect]) -> Vec<[u8; 4]> {
+    let (size, _) = h.ui().viewport(h.window());
+    let (width, height) = (size.width as u16, size.height as u16);
+    let mut renderer = Renderer::new(width, height);
+    h.ui()
+        .paint_areas(h.window(), areas, &mut renderer, |_, _| {});
+    let mut rgba =
+        vec![[0; 4]; usize::from(width) * usize::from(height)];
+    renderer.render(Color::WHITE, rgba.as_flattened_mut());
+    rgba
+}
+
+#[test]
+fn drawing_only_what_a_widget_changed_is_the_same_as_drawing_it_all()
+{
+    let mut h = harness();
+    // Over one thing and under another, faded, and between pixels.
+    h.mount(sized(90.0, 40.0).background(BLUE));
+    let track = h.mount(
+        custom(Playhead(None))
+            .width(px(150.0))
+            .height(px(60.0))
+            .absolute()
+            .top(px(10.0))
+            .left(px(20.0))
+            .opacity(0.5),
+    );
+    h.mount(
+        sized(30.0, 90.0)
+            .background(BLUE)
+            .absolute()
+            .top(px(0.0))
+            .left(px(70.0)),
+    );
+    h.frame();
+    let window = h.ui().viewport(h.window()).0.to_rect();
+    let width = window.width() as usize;
+    let mut shown = pixels(&h, &[window]);
+    for at in [
+        Some(5.3),
+        Some(40.0),
+        Some(52.7),
+        Some(149.6),
+        // It leaves nothing behind.
+        None,
+        Some(80.25),
+        Some(80.75),
+    ] {
+        h.ui_mut()
+            .update_widget(track, |playhead: &mut Playhead, size| {
+                playhead.go(at, size)
+            });
+        h.frame();
+        let damage = h.ui().damage(h.window()).rects();
+        // To whole pixels, as a presenter does.
+        let areas: Vec<Rect> =
+            damage.iter().map(|area| area.expand()).collect();
+        let covered: f64 = areas.iter().map(Rect::area).sum();
+        assert!(covered <= 6.0 * 60.0, "{at:?}: only its two lines");
+        let part = pixels(&h, &areas);
+        for area in &areas {
+            for y in area.y0 as usize..area.y1 as usize {
+                let row = y * width;
+                let row =
+                    row + area.x0 as usize..row + area.x1 as usize;
+                shown[row.clone()].copy_from_slice(&part[row]);
+            }
+        }
+        assert!(shown == pixels(&h, &[window]), "at {at:?}");
+    }
+}
+
+#[test]
+fn a_change_from_outside_is_only_where_it_is_said_to_be() {
+    let mut h = harness();
+    let movie = h.mount(surface().width(px(100.0)).height(px(50.0)));
+    h.frame();
+    let damage =
+        |h: &Harness| h.ui().damage(h.window()).rects().to_vec();
+    let part = Rect::new(5.0, 5.0, 15.0, 15.0);
+    assert!(h.ui_mut().request_paint_rect(movie, part));
+    assert!(h.ui().next_frame().is_some());
+    h.frame();
+    assert_eq!(damage(&h), [part]);
+
+    // Not past its box, whatever is asked.
+    let past = Rect::new(90.0, 40.0, 500.0, 500.0);
+    h.ui_mut().request_paint_rect(movie, past);
+    h.frame();
+    assert_eq!(damage(&h), [Rect::new(90.0, 40.0, 100.0, 50.0)]);
+
+    let track = h.mount(custom(Playhead(None)));
+    h.frame();
+    let nothing =
+        |playhead: &mut Playhead, size| playhead.go(None, size);
+    // Nothing changed, so there is nothing to draw.
+    assert!(h.ui_mut().update_widget(track, nothing));
+    assert!(h.ui().next_frame().is_none());
+    // A surface holds no widget.
+    assert!(!h.ui_mut().update_widget(movie, nothing));
+    h.ui_mut().remove(movie).unwrap();
+    assert!(!h.ui_mut().request_paint_rect(movie, part));
 }

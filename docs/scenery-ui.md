@@ -3144,13 +3144,24 @@ is measured (below) before the next.
   editor.
 - [x] Before 12: **[variables in custom widgets](#variables-in-widgets-as-built)**
   (built 2026-12-27), for the track to have its colours from the theme.
-- [ ] Before 12: **painting a part from outside an event.** A widget asks for
-  a part of it to be drawn again with `EventCx::request_paint_rect`, which
-  only an event has; `Ui::widget_mut` marks all of it. While playing it is
-  the frame that moves the playhead, so `Ui` needs the same, for only the
-  strip it crossed to be drawn again. It takes a surface's areas too, as
-  [a movie's partial redraw](render.md#partial-redraw-shared-planned-2026-12-27)
-  is to say what changed through it.
+- [x] Before 12: **painting a part from outside an event** (built
+  2026-12-28). While playing it is the frame that moves the playhead, not an
+  event. `Ui::update_widget` changes a custom widget and draws again only the
+  areas the change returns; `Ui::request_paint_rect` does so for any node, a
+  surface's too, through which [a movie's partial
+  redraw](render.md#partial-redraw-shared-planned-2026-12-27) is to say what
+  changed. A test compares partly drawn frames with whole ones, pixel for
+  pixel. A line moving 2.5 px along a 1200×60 track of 100 clips, with the
+  pixels the CPU draws (`playhead_frame`, instructions):
+
+  | Drawn again | Instructions |
+  | --- | --- |
+  | The whole track | 1,391,000 |
+  | Where the line was, and where it is | 827,000 (−41%) |
+  | One area around both | 614,000 (−56%) |
+
+  `vello_cpu` goes over the drawing once for each area, about 210,000 here,
+  so the playhead is to join the two while they are near.
 - [ ] 12. **The timeline** (2,000–3,000): the rest of the list above, in
   [the player](#mvp-the-player-at-editor-parity); a widget for the marks and
   one for the playhead, on [what is kept of the

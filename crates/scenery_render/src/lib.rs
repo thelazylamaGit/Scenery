@@ -35,6 +35,7 @@
 //! ```
 #![warn(missing_docs)]
 
+mod damage;
 mod display_list;
 mod gradients;
 mod mask;
@@ -46,6 +47,7 @@ mod sink;
 pub mod test_util;
 mod transformed;
 
+pub use damage::Damage;
 pub use display_list::{DisplayList, Item};
 pub use gradients::{PlacedGradient, layer_area};
 pub use mask::{Feather, Mask, SoftEdge, SoftPiece};

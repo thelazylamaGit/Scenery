@@ -170,7 +170,7 @@ pub use event::{
 pub use flags::Flags;
 pub use focusgroup::Focusgroup;
 pub use node::{NodeId, NodeKind};
-pub use paint::{Damage, SurfaceSlot};
+pub use paint::SurfaceSlot;
 pub use popup::{ClosedBy, Popover, PopoverTargetAction};
 #[cfg(feature = "reactive")]
 pub use reactive::{

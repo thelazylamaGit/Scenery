@@ -1314,7 +1314,7 @@ copied between the two and a `canvas()` would only add a recording. But:
 
 | Part | Where | Shared |
 | --- | --- | --- |
-| `Damage`: a few rectangles, merged as they overlap | moves from `scenery_ui` to `scenery_render` | yes |
+| `Damage`: a few rectangles, merged as they overlap | `scenery_render` | yes |
 | What an item covers: strokes, shadows, glyphs, clips, masks | `scenery_render`: a `Sink` that adds up areas rather than drawing | yes |
 | Drawing only some areas; buffers older than the last frame | `scenery_present` and the backends, as now | yes |
 | Layers: a picture kept in a texture, with its place and opacity | an item in `scenery_render`'s display list | yes |
@@ -1350,14 +1350,49 @@ them. A capture paints whole frames.
 For a scene, `World` keeps each drawn object's area as last painted. An
 update takes the objects written, and all under them, adds where they were
 and where they are, and what came and went. It is `Everything` when the
-camera, the background, the drawing order or the view changed, and when so many
-objects changed that working areas out costs more than it saves: past an
-eighth of the rows, as `World::update` already does, until measured.
+camera, the background, the drawing order or the view changed, and past either
+of two limits, both to be measured:
+
+- **so many objects changed** that working areas out costs more than it saves:
+  an eighth of the rows to begin with, as in `World::update`;
+- **the areas cover most of the frame,** as one large object moving makes them.
+  Drawing them then costs what the frame does, and the CPU goes over the
+  drawing once for each area.
 
 The player hands the areas to the `Ui` for the surface node, through what the
 timeline's playhead needs as well ([painting a part from outside an
 event](scenery-ui.md#steps)). The dev tools' *Flash what changes* flashes the
 damage the `Ui` has, so it shows a movie's as it is.
+
+### Partly or whole, chosen each frame
+
+Drawing only some areas isn't a Cargo feature. Which is cheaper differs from
+frame to frame, so both have to be there, and a feature would only add builds
+to test. Instead:
+
+- each frame draws its areas, or everything past the limits above;
+- each backend says whether drawing a part pays: `vello` and `vello_gpu` draw
+  whole frames, so no areas are worked out for them;
+- a switch for debugging draws every frame whole, to compare the two by eye
+  and in tests.
+
+### Comparing display lists instead (to measure before 4)
+
+Areas can also be found without knowing what was written: paint the frame's
+display list, and compare it with the last one, item by item or by a hash of
+what touches each tile, as [Blick does for an immediate-mode
+UI](https://blickeditor.com/blog/caching-an-immediate-mode-ui).
+
+- **For it:** it needs no record of which rows changed, can't miss a change,
+  and works for any movie, not only a `scenery_2d` scene. It could replace
+  step 4, the largest.
+- **Against it:** the whole list is painted and compared every frame, however
+  little moved. A scene of many still objects pays the most.
+
+It needs step 3's areas too, so it is measured after that, on the `frame` and
+`scenery_2d` harnesses: the cost of comparing against that of painting the
+list and of drawing its pixels. If comparing is a small part of the frame, it is
+built in place of step 4.
 
 ### Layers
 
@@ -1392,11 +1427,14 @@ Each is measured before the next, and of use alone.
 - [x] 1. **A frame in which nothing changed isn't drawn** (done 2026-12-28):
   `Movie::update`, with `Nothing` and `Everything`. With step 11 of the
   [player](scenery-ui.md#steps); it helps every backend.
-- [ ] 2. **`Damage` in `scenery_render`,** and painting a part of a node from
-  outside an event, a surface's too (150–250). Before the timeline, which
-  needs the second.
+- [x] 2. **`Damage` in `scenery_render`,** and painting a part of a node from
+  outside an event, a surface's too (done 2026-12-28): see [the UI's
+  plan](scenery-ui.md#steps).
 - [ ] 3. **The sink that adds up areas** (200–350), tested by drawing: no
   pixel an item touches is outside its area, on every kind of item.
+- [ ] Before 4: measure [comparing display
+  lists](#comparing-display-lists-instead-to-measure-before-4), which could
+  take its place.
 - [ ] 4. **A scene's areas** (400–700): which rows of each kind were written,
   the areas last painted, and painting only some.
 - [ ] 5. **Layers,** when the UI's are built, for groups of a scene as well.

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kurbo::{Rect, Size};
 #[cfg(feature = "reactive")]
 use reactive_graph::owner::Owner;
-use scenery_render::DisplayList;
+use scenery_render::{Damage, DisplayList};
 use scenery_text::FontSystem;
 #[cfg(feature = "reactive")]
 use scenery_ui_style::Declaration;
@@ -22,7 +22,7 @@ use crate::event::Handlers;
 use crate::flags::Flags;
 use crate::layout::LayoutState;
 use crate::node::{Kind, Node, NodeId, NodeKind};
-use crate::paint::{Damage, Place};
+use crate::paint::Place;
 use crate::popup::Popup;
 #[cfg(feature = "reactive")]
 use crate::reactive::binding::Bindings;
@@ -796,7 +796,8 @@ impl Ui {
 
     /// The widget a custom node holds, if it is a `W`, to change. Marks
     /// the node to be painted again; mark other work it needs with
-    /// [`mark_dirty`](Self::mark_dirty).
+    /// [`mark_dirty`](Self::mark_dirty). If little of it changes, use
+    /// [`update_widget`](Self::update_widget).
     pub fn widget_mut<W: Widget>(
         &mut self,
         id: NodeId,
@@ -812,6 +813,89 @@ impl Ui {
         let widget: &mut dyn Any =
             &mut *self.widgets.get_mut(key)?.widget;
         widget.downcast_mut()
+    }
+
+    /// Changes the widget a custom node holds, if it is a `W`, and draws
+    /// again only the areas `change` returns, in the node's own space: where
+    /// what changed was, and where it is now. `change` is also given the
+    /// node's size, as last laid out. Returns whether the node holds a `W`.
+    ///
+    /// For what moves with each frame, as
+    /// [`EventCx::request_paint_rect`](crate::EventCx::request_paint_rect)
+    /// is for what an event moves.
+    ///
+    /// ```
+    /// use kurbo::{Rect, Size};
+    /// use scenery_render::DisplayList;
+    /// use scenery_ui::{PaintCx, Ui, Widget, custom};
+    ///
+    /// /// A line across a track, some of the way along it.
+    /// struct Playhead(f64);
+    ///
+    /// impl Playhead {
+    ///     fn line(&self, size: Size) -> Rect {
+    ///         let x = self.0 * size.width;
+    ///         Rect::new(x - 1.0, 0.0, x + 1.0, size.height)
+    ///     }
+    /// }
+    ///
+    /// impl Widget for Playhead {
+    ///     fn paint(&mut self, cx: &mut PaintCx<'_>, list: &mut DisplayList) {
+    ///         let line = self.line(cx.size());
+    ///         // Then draw it into `list`.
+    ///         # let _ = (line, list);
+    ///     }
+    /// }
+    ///
+    /// let mut ui = Ui::new();
+    /// let window = ui.add_window();
+    /// let playhead = ui.mount(ui.content(window), custom(Playhead(0.0)))?;
+    /// ui.update_widget(playhead, |playhead: &mut Playhead, size| {
+    ///     let was = playhead.line(size);
+    ///     playhead.0 = 0.5;
+    ///     [was, playhead.line(size)]
+    /// });
+    /// # Ok::<(), scenery_ui::TreeError>(())
+    /// ```
+    pub fn update_widget<W: Widget, A: IntoIterator<Item = Rect>>(
+        &mut self,
+        id: NodeId,
+        change: impl FnOnce(&mut W, Size) -> A,
+    ) -> bool {
+        let Some(node) = self.nodes.get(id.0) else {
+            return false;
+        };
+        let Kind::Custom(key) = node.kind else {
+            return false;
+        };
+        let size = self.places[id.slot()].rect.size();
+        let Some(held) = self.widgets.get_mut(key) else {
+            return false;
+        };
+        let widget: &mut dyn Any = &mut *held.widget;
+        let Some(widget) = widget.downcast_mut() else {
+            return false;
+        };
+        for area in change(widget, size) {
+            self.request_paint_rect(id, area);
+        }
+        true
+    }
+
+    /// Draws `area` of `id` again in the next frame, in its own space, and
+    /// nothing else of it: of a [surface](crate::surface), what changed in
+    /// the picture the host paints there. Returns whether `id` is live.
+    pub fn request_paint_rect(
+        &mut self,
+        id: NodeId,
+        area: Rect,
+    ) -> bool {
+        let live = self.contains(id);
+        if live {
+            self.mark(id, Flags::PAINT_PART);
+            self.partial.push((id, area));
+        }
+        live
     }
 
     /// The name of the widget a custom node holds.

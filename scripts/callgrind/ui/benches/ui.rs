@@ -15,6 +15,7 @@ use gungraun::{library_benchmark, library_benchmark_group, main};
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::Color;
 use scenery_render::{DisplayList, Paint, RoundedBox, Sink};
+use scenery_render_vello_cpu::{Area, Renderer};
 use scenery_ui::scenery_text::{FIRA_SANS, FontSystem};
 use scenery_ui::style::{
     Display, FlexDirection, FlexWrap, Overflow, Properties, Property,
@@ -28,8 +29,8 @@ use scenery_ui::ui_events::pointer::{
 };
 use scenery_ui::{
     Div, Flags, Input, NodeBuilder, NodeId, PaintCx, ParentBuilder,
-    RwSignal, Selector, TextEvent, Ui, WindowId, canvas, div, each,
-    surface, text, text_input,
+    RwSignal, Selector, TextEvent, Ui, Widget, WindowId, canvas,
+    custom, div, each, surface, text, text_input,
 };
 
 const ROWS: usize = 100;
@@ -357,6 +358,157 @@ fn widget_frame((mut editor, id): (Editor, NodeId)) -> Editor {
     editor.ui.mark_dirty(id, Flags::PAINT);
     editor.ui.frame(Duration::ZERO);
     black_box(editor)
+}
+
+/// A timeline's track, played up to a line across it, in pixels.
+struct Track(f64);
+
+impl Track {
+    fn line(&self, size: Size) -> Rect {
+        Rect::new(self.0 - 1.0, 0.0, self.0 + 1.0, size.height)
+    }
+}
+
+impl Widget for Track {
+    fn paint(
+        &mut self,
+        cx: &mut PaintCx<'_>,
+        list: &mut DisplayList,
+    ) {
+        let size = cx.size();
+        let mut fill = |rect: Rect, color: Color| {
+            let paint = Paint {
+                fill: Some(color.into()),
+                stroke: None,
+            };
+            list.rect(
+                Affine::IDENTITY,
+                RoundedBox::sharp(rect),
+                paint,
+            );
+        };
+        fill(size.to_rect(), Color::BLACK);
+        // Clips on it, for there to be something under the line.
+        for at in 0..100 {
+            let x = f64::from(at) * 12.0;
+            let y = f64::from(at % 5) * 12.0;
+            fill(Rect::new(x, y, x + 40.0, y + 10.0), Color::WHITE);
+        }
+        fill(self.line(size), Color::from_rgb8(255, 0, 0));
+    }
+}
+
+/// How a moved line is drawn again.
+#[derive(Clone, Copy)]
+enum Redraw {
+    /// All of the track.
+    Whole,
+    /// Where the line was, and where it is.
+    Lines,
+    /// One area around both.
+    Joined,
+}
+
+/// A window with a track in it, and what draws the window's pixels.
+struct Playing {
+    editor: Editor,
+    track: NodeId,
+    renderer: Box<Renderer>,
+    pixels: Vec<u8>,
+    redraw: Redraw,
+}
+
+impl Playing {
+    /// Runs the frame and draws the pixels it changed, as a presenter
+    /// does.
+    fn show(&mut self) {
+        let Editor { ui, window, .. } = &mut self.editor;
+        ui.frame(Duration::ZERO);
+        let damage = ui.damage(*window).rects();
+        let areas: Vec<Rect> =
+            damage.iter().map(|area| area.expand()).collect();
+        self.renderer.reset();
+        ui.paint_areas(
+            *window,
+            &areas,
+            &mut *self.renderer,
+            |_, _| {},
+        );
+        for area in areas {
+            let area = Area {
+                x: area.x0 as u16,
+                y: area.y0 as u16,
+                width: area.width() as u16,
+                height: area.height() as u16,
+            };
+            let len =
+                usize::from(area.width) * usize::from(area.height);
+            let pixels = &mut self.pixels[..len * 4];
+            self.renderer.render_area(Color::WHITE, area, pixels);
+        }
+    }
+}
+
+fn playing(redraw: Redraw) -> Playing {
+    let mut editor = framed();
+    let root = editor.ui.content(editor.window);
+    let track = custom(Track(100.5))
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .width(px(1200.0))
+        .height(px(60.0));
+    let track = editor.ui.mount(root, track).unwrap();
+    let (size, _) = editor.ui.viewport(editor.window);
+    let (width, height) = (size.width as u16, size.height as u16);
+    let mut playing = Playing {
+        editor,
+        track,
+        renderer: Box::new(Renderer::new(width, height)),
+        pixels: vec![0; usize::from(width) * usize::from(height) * 4],
+        redraw,
+    };
+    playing.show();
+    playing
+}
+
+// A playing timeline's frame, with its pixels: the line moves on, and all
+// of the track or only the line is drawn again.
+#[library_benchmark]
+#[bench::whole(playing(Redraw::Whole))]
+#[bench::lines(playing(Redraw::Lines))]
+#[bench::joined(playing(Redraw::Joined))]
+fn playhead_frame(mut playing: Playing) -> Playing {
+    let to = 103.0;
+    let ui = &mut playing.editor.ui;
+    match playing.redraw {
+        Redraw::Whole => {
+            let track = ui.widget_mut::<Track>(playing.track);
+            track.expect("it holds a track").0 = to;
+        }
+        Redraw::Lines => {
+            ui.update_widget(
+                playing.track,
+                |track: &mut Track, size| {
+                    let was = track.line(size);
+                    track.0 = to;
+                    [was, track.line(size)]
+                },
+            );
+        }
+        Redraw::Joined => {
+            ui.update_widget(
+                playing.track,
+                |track: &mut Track, size| {
+                    let was = track.line(size);
+                    track.0 = to;
+                    [was.union(track.line(size))]
+                },
+            );
+        }
+    }
+    playing.show();
+    black_box(playing)
 }
 
 /// The tree with its swatch's colour following a signal.
@@ -922,6 +1074,7 @@ library_benchmark_group!(
     name = ui;
     benchmarks = build, idle_frame, movie_frame, text_frame,
         colour_frame, chip_frame, variable_frame, widget_frame,
+        playhead_frame,
         signal_frame, transition_frame, list_frame, resize_frame, paint, paint_long,
         scroll_frame, glide_frame, scrollbar_hover, scrollbar_fade,
         hit_editor, hit_wide, pointer_move,
