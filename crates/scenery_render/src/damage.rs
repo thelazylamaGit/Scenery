@@ -31,24 +31,28 @@ impl Damage {
 
     /// The changed areas, none overlapping another.
     #[must_use]
+    #[inline]
     pub fn rects(&self) -> &[Rect] {
         &self.rects
     }
 
     /// Whether nothing changed.
     #[must_use]
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.rects.is_empty()
     }
 
     /// The smallest rectangle around every changed area.
     #[must_use]
+    #[inline]
     pub fn bounds(&self) -> Option<Rect> {
         self.rects.iter().copied().reduce(|a, b| a.union(b))
     }
 
     /// Adds `rect`, merging it with any it overlaps. One that covers no
     /// area, or isn't finite, adds nothing.
+    #[inline]
     pub fn add(&mut self, rect: Rect) {
         if rect.is_zero_area() || !rect.is_finite() {
             return;
@@ -72,6 +76,7 @@ impl Damage {
     }
 
     /// Keeps only what is inside `area`.
+    #[inline]
     pub fn clip(&mut self, area: Rect) {
         self.rects.retain_mut(|rect| {
             *rect = rect.intersect(area);
@@ -80,6 +85,7 @@ impl Damage {
     }
 
     /// Forgets every change, once they have been drawn.
+    #[inline]
     pub fn clear(&mut self) {
         self.rects.clear();
     }
