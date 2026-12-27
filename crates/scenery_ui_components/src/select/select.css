@@ -11,10 +11,17 @@
     color: var(--foreground);
     font-size: 13px;
     white-space: nowrap;
+    /* Centres its letters, not the lines they are on, as a button's. */
+    text-box: trim-both cap alphabetic;
     cursor: pointer;
     transition:
       background-color 120ms,
       border-color 120ms;
+  }
+
+  /* Only the text directly in a box is trimmed by it. */
+  .select selectedcontent {
+    text-box: trim-both cap alphabetic;
   }
 
   .select:hover:not(:disabled),
@@ -68,7 +75,10 @@
 
   .option {
     gap: 8px;
+    /* Its text is trimmed, so doesn't make room around itself. */
+    min-height: 30px;
     padding: 6px 10px 6px 6px;
+    text-box: trim-both cap alphabetic;
     border-radius: calc(var(--radius) - 3px);
     cursor: pointer;
   }

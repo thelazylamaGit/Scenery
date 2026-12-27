@@ -4975,6 +4975,9 @@ Select::new(bind(format))
   for a value, whether it is open, and a list box of options.
 - **The icon doesn't turn** as the list opens, which waits for transforms
   ([7c](#motion-planned-2026-12-23)).
+- **Its words are centred by their letters,** as a
+  [button's](#text-boxes-as-built). An option of other nodes, such as a dot
+  and a name in a row, sets `text-box` on what the name is directly in.
 - **A slider now shrinks in a row.** It was as wide as the row whatever was
   beside it, which pushed the rest out of a popover.
 

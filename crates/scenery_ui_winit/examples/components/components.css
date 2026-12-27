@@ -351,6 +351,11 @@
   border-radius: 999px;
 }
 
+/* The names beside the dots, which are not directly in the option. */
+.colors .row {
+  text-box: trim-both cap alphabetic;
+}
+
 /* What is chosen is lit up, rather than ticked. */
 .colors option::checkmark {
   display: none;
