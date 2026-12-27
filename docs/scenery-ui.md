@@ -2861,9 +2861,14 @@ visible ones, about 10–20 thousand.
   what's visible, and hit tests by search (a binary search over sorted
   times, say).
 - **Both together:** nodes for layering, custom painting inside them.
-  The track is a lane widget, recorded again only on zoom or scroll, and
-  a playhead node moved by transform alone, so a playing frame never
-  records the lane again.
+  The track is two widgets, one over the other. The marks (ruler, labels,
+  stripes and navigator) are recorded again only when the view or the size
+  changes. The playhead, with the played range, is recorded again as time
+  moves, which is a few shapes. The playhead isn't a node of its own, as was
+  planned: a node's place [is snapped](#translate-as-built) to whole device
+  pixels, so it would go in steps when played slowly or zoomed in. Nor is
+  it an `Icon`, which is such a node. What a widget draws isn't snapped, so
+  its line and knob are one path, at a fraction of a pixel.
 
 A custom widget opts out of the general layout and per-item nodes, not
 out of the framework. The `Widget` trait gets, in step 3 unless noted:
@@ -2881,8 +2886,8 @@ out of the framework. The `Widget` trait gets, in step 3 unless noted:
 - **Shared services:** the text layout cache, style tokens and theme
   colours, so drawn content matches the rest.
 
-The editor's track is a custom widget in `zgui_editor` today; step 12
-ports it as one.
+The editor's track is two canvases and nodes in `zgui_editor` today; step 12
+makes [widgets of it](#what-is-kept-of-the-editor).
 
 ### The DSL, later
 
@@ -2941,6 +2946,26 @@ A `scenery_editor` that saves and loads scenes, with a tree of nodes, an
 inspector and markers, is another application, far off. It is to be built
 on the player's clock, transport and timeline, so they are not to depend on
 the player's window.
+
+#### What is kept of the editor
+
+Decided 2026-12-27: its maths and its behaviour are moved over, and what
+holds them is written anew, as most of that is there for zgui.
+
+- **Kept:** `viewport.rs` (zoom around the pointer, panning, pages), the
+  steps and labels in `ruler.rs`, `timecode.rs`, the numbers for the shuttle,
+  the wheel, scrolling past the ends and the volume's curve, and the
+  interaction tests as a list of what has to work.
+- **The clock** is a plain struct that `Player::frame` advances, with no
+  shared cell, timers or redraw calls. `Playback` gets a direction and a
+  speed; the editor plays backwards by pausing and seeking.
+- **The pointer** is one `Widget::pointer` with its drag in a field, not five
+  listeners sharing cells. The point it gets is in the track's own space.
+- **Ruler labels** are drawn with the ticks they belong to, not nodes placed
+  by a CSS variable.
+- **Scrolling past the ends** while dragging is a step of the player's frame,
+  not a frame loop of its own.
+- **The transport** is buttons and popovers of `scenery_ui_components`.
 
 ### Steps
 
@@ -3086,7 +3111,8 @@ is measured (below) before the next.
 - [ ] 11. **The player's controls on `scenery_ui`** (500–800): today's
   controls rebuilt, with the speed and volume popovers and the plain
   slider for a track; the editor's clock (direction, speed, shuttle, tempo)
-  and its keys moved into the player. Arrows then step a frame, or a second
+  [written anew](#what-is-kept-of-the-editor) in the player, with its keys.
+  Arrows then step a frame, or a second
   with Shift, where the player's went 250 ms.
 - [ ] Before 12: **the system colour scheme** (100–200): a
   `prefers-color-scheme` media query beside the width queries, kept up
@@ -3108,9 +3134,15 @@ is measured (below) before the next.
   the graph has its colours in Rust. The track's have to come from the
   theme: the node's resolved style and its variables while painting, and
   its recording made again when one it read changes.
+- [ ] Before 12: **painting a part from outside an event.** A widget asks for
+  a part of it to be drawn again with `EventCx::request_paint_rect`, which
+  only an event has; `Ui::widget_mut` marks all of it. While playing it is
+  the frame that moves the playhead, so `Ui` needs the same, for only the
+  strip it crossed to be drawn again.
 - [ ] 12. **The timeline** (2,000–3,000): the rest of the list above, in
-  [the player](#mvp-the-player-at-editor-parity); the editor's timeline logic (viewport,
-  ruler spacing, timecode) moved over; its interaction tests ported.
+  [the player](#mvp-the-player-at-editor-parity); a widget for the marks and
+  one for the playhead, on [what is kept of the
+  editor](#what-is-kept-of-the-editor); its interaction tests ported.
 - [ ] 13. **Remove `zgui_editor`** and the zgui fork, and the facade's
   `editor` feature with it; docs updated.
 
@@ -4397,8 +4429,8 @@ GPU), against budgets set when step 2 lands:
 
 - an idle frame does no work;
 - a hover change restyles and repaints one node;
-- a playing frame of the editor re-records only the playhead, the track's
-  lane and the timecode text;
+- a playing frame of the player re-records only the playhead's widget and
+  the timecode text;
 - building the editor's tree, and one full frame of it;
 - hit testing at the editor's node count.
 
