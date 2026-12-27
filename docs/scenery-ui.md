@@ -3113,6 +3113,22 @@ is measured (below) before the next.
   today's controls rebuilt, with the speed and volume popovers and the plain
   slider for a track; the editor's clock (direction, speed, shuttle, tempo)
   [written anew](#what-is-kept-of-the-editor) in the player, with its keys.
+- [ ] After the player: **moving an `absolute` box without laying out what
+  it is in.** Nothing around such a box depends on where it is, so when only
+  its `inset` changes, it is to be placed again from the size its containing
+  block has, and laid out itself only if its own size changed. Firefox has
+  the same shortcut for a box whose size stays the same. It is for every
+  slider (a thumb only moves; a fill changes size, but has nothing in it),
+  and for whatever else is dragged or moved by `left` and `top`.
+  - It lays out as now where more follows from the place: how far a
+    container scrolls, what is anchored to the box, and an `inset` that goes
+    to or from `auto` on both sides, which takes the box's place in the flow.
+  - The slider isn't to do this by itself. Drawn as one widget, it would
+    lose its `::slider-thumb` and the like, and with them styles, hits and
+    labels in the thumb; moved by a `translate` in pixels, it would need its
+    width, which is known a frame late when it is resized.
+  - Measure first: layout is 9 µs of a playing frame of the player's controls
+    (23 µs), which two texts are part of.
 - [ ] Before 12: **the system colour scheme** (100–200): a
   `prefers-color-scheme` media query beside the width queries, kept up
   to date by winit's `ThemeChanged` in the winit host, so the player
