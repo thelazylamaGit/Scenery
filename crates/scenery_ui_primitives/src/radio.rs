@@ -7,8 +7,8 @@ use std::rc::Rc;
 use scenery_ui::style::Part;
 use scenery_ui::{
     AsNode, Binding, Child, Div, Element, EventCx, Focusgroup,
-    IntoNode, NodeBuilder, NodeProps, NodeRef, ParentBuilder, Role,
-    RwSignal, bind, bind_with, div,
+    IntoBinding, IntoNode, NodeBuilder, NodeProps, NodeRef,
+    ParentBuilder, Role, div,
 };
 
 use crate::on_off::without_enter;
@@ -18,71 +18,6 @@ mod css {
 }
 
 type Listener<T> = Box<dyn FnMut(&mut EventCx<'_>, &T)>;
-
-/// What a choice of one of several, such as a [`RadioGroup`], can be given
-/// as. What it is decides who may change it, as for every property that is
-/// [bindable](scenery_ui::IntoBindable):
-///
-/// - **a value** is what it starts as;
-/// - **a closure** that returns one goes one way. What it returns is on and
-///   nothing else, so a click shows once `on_change` has made it so;
-/// - **a [`Binding`]**, from [`bind`] or [`bind_with`], goes both ways.
-///
-/// `M` tells the kinds apart, so callers never name it.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` can't be what is chosen",
-    note = "it takes a value that is `Clone` and `PartialEq`, a closure \
-            that returns one, or a binding: `bind(signal)`"
-)]
-pub trait IntoChoice<M> {
-    /// What is chosen.
-    type Value;
-
-    /// How the choice is read and set.
-    fn into_binding(self) -> Binding<Self::Value>;
-}
-
-/// [`IntoChoice`]'s marker for values.
-#[derive(Debug)]
-pub struct Fixed(());
-
-impl<T: Clone + PartialEq + Send + Sync + 'static> IntoChoice<Fixed>
-    for T
-{
-    type Value = T;
-
-    fn into_binding(self) -> Binding<T> {
-        bind(RwSignal::new(self))
-    }
-}
-
-/// [`IntoChoice`]'s marker for closures.
-#[derive(Debug)]
-pub struct Follows(());
-
-impl<T, F> IntoChoice<Follows> for F
-where
-    T: Clone + PartialEq + 'static,
-    F: Fn() -> T + 'static,
-{
-    type Value = T;
-
-    fn into_binding(self) -> Binding<T> {
-        bind_with(self, |_| {})
-    }
-}
-
-/// [`IntoChoice`]'s marker for bindings.
-#[derive(Debug)]
-pub struct Bound(());
-
-impl<T> IntoChoice<Bound> for Binding<T> {
-    type Value = T;
-
-    fn into_binding(self) -> Self {
-        self
-    }
-}
 
 /// A choice of one of several, by the [`Radio`]s in it: Bits UI's
 /// `RadioGroup`, and HTML's radio buttons of one `name`.
@@ -144,8 +79,8 @@ where
 impl<T: Clone + PartialEq + 'static> RadioGroup<T> {
     /// A group in which what has the value `chosen` is on: a value to
     /// start with, a closure that returns one, or a binding, by `bind` or
-    /// `bind_with`. See [`IntoChoice`].
-    pub fn new<M>(chosen: impl IntoChoice<M, Value = T>) -> Self {
+    /// `bind_with`. See [`IntoBinding`].
+    pub fn new<M>(chosen: impl IntoBinding<M, Value = T>) -> Self {
         Self {
             node: div(),
             chosen: chosen.into_binding(),

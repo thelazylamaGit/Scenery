@@ -2,10 +2,14 @@
 
 use std::sync::Arc;
 
-use scenery_ui::{Binding, RwSignal, bind, bind_with};
-
 mod sealed {
     /// What one thumb sets: an `f64` or an `f32`.
+    #[diagnostic::on_unimplemented(
+        message = "a slider can't set a `{Self}`",
+        note = "it sets an `f64`, an `f32` or an array of them, given as a \
+                value, a closure that returns one, or a binding: \
+                `bind(signal)`"
+    )]
     pub trait Number: Copy + Into<f64> + 'static {
         /// The one nearest `number`.
         fn nearest(number: f64) -> Self;
@@ -32,6 +36,12 @@ mod sealed {
 
 /// What a [`Slider`](super::Slider) can set: a number (`f64` or `f32`), or
 /// an array of them from the least to the most, which has a thumb for each.
+#[diagnostic::on_unimplemented(
+    message = "a slider can't set a `{Self}`",
+    note = "it sets an `f64`, an `f32` or an array of them, given as a \
+            value, a closure that returns one, or a binding: \
+            `bind(signal)`"
+)]
 pub trait SliderValue: Copy + sealed::Sealed + 'static {
     /// How many numbers it is, and so how many thumbs it has.
     const COUNT: usize;
@@ -70,69 +80,6 @@ impl<T: sealed::Number, const N: usize> SliderValue for [T; N] {
 
     fn with(mut self, at: usize, to: f64) -> Self {
         self[at] = T::nearest(to);
-        self
-    }
-}
-
-/// What a slider's value can be given as. What it is decides who may change
-/// it, as for every property that is [bindable](scenery_ui::IntoBindable):
-///
-/// - **a value** is what it starts as;
-/// - **a closure** that returns one goes one way. The slider shows what it
-///   returns and nothing else, so what a person does shows once
-///   [`on_change`](super::SliderBuilder::on_change) has made it so;
-/// - **a [`Binding`]**, from [`bind`] or [`bind_with`], goes both ways.
-///
-/// `M` tells the kinds apart, so callers never name it.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` can't be what a slider is set to",
-    note = "it takes an `f64`, an `f32` or an array of them, a closure \
-            that returns one, or a binding: `bind(signal)`"
-)]
-pub trait IntoSliderValue<M> {
-    /// What the slider sets.
-    type Value: SliderValue;
-
-    /// How the slider reads and sets it.
-    fn into_binding(self) -> Binding<Self::Value>;
-}
-
-/// [`IntoSliderValue`]'s marker for values.
-#[derive(Debug)]
-pub struct Fixed(());
-
-impl<V: SliderValue + Send + Sync> IntoSliderValue<Fixed> for V {
-    type Value = V;
-
-    fn into_binding(self) -> Binding<V> {
-        bind(RwSignal::new(self))
-    }
-}
-
-/// [`IntoSliderValue`]'s marker for closures.
-#[derive(Debug)]
-pub struct Follows(());
-
-impl<V, F> IntoSliderValue<Follows> for F
-where
-    V: SliderValue,
-    F: Fn() -> V + 'static,
-{
-    type Value = V;
-
-    fn into_binding(self) -> Binding<V> {
-        bind_with(self, |_| {})
-    }
-}
-
-/// [`IntoSliderValue`]'s marker for bindings.
-#[derive(Debug)]
-pub struct Bound(());
-
-impl<V: SliderValue> IntoSliderValue<Bound> for Binding<V> {
-    type Value = V;
-
-    fn into_binding(self) -> Self {
         self
     }
 }

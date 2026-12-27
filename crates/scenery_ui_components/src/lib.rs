@@ -19,8 +19,8 @@ pub use button::{Button, ButtonSize, ButtonVariant};
 pub use checkbox::Checkbox;
 pub use radio::Radio;
 pub use scenery_ui_primitives::{
-    Icon, IntoChoice, IntoSliderValue, RadioGroup, SliderBuilder,
-    SliderSettings, SliderValue, Step, ThumbCollision, Tick,
+    Icon, RadioGroup, SliderBuilder, SliderSettings, SliderValue,
+    Step, ThumbCollision, Tick,
 };
 pub use separator::Separator;
 pub use slider::Slider;

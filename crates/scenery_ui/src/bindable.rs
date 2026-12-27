@@ -94,7 +94,7 @@ pub trait IntoBindable<T, M> {
     fn into_bindable(self) -> Bindable<T>;
 }
 
-/// [`IntoBindable`]'s marker for values.
+/// [`IntoBindable`]'s and `IntoBinding`'s marker for values.
 #[derive(Debug)]
 pub struct Fixed(());
 
@@ -104,7 +104,7 @@ impl<T, V: Into<T>> IntoBindable<T, Fixed> for V {
     }
 }
 
-/// [`IntoBindable`]'s marker for closures.
+/// [`IntoBindable`]'s and [`IntoBinding`]'s marker for closures.
 #[cfg(feature = "reactive")]
 #[derive(Debug)]
 pub struct Follows(());
@@ -120,7 +120,7 @@ where
     }
 }
 
-/// [`IntoBindable`]'s marker for bindings.
+/// [`IntoBindable`]'s and [`IntoBinding`]'s marker for bindings.
 #[cfg(feature = "reactive")]
 #[derive(Debug)]
 pub struct Bound(());
@@ -129,6 +129,81 @@ pub struct Bound(());
 impl<T> IntoBindable<T, Bound> for Binding<T> {
     fn into_bindable(self) -> Bindable<T> {
         Bindable(Source::Bound(self))
+    }
+}
+
+/// Anything that says what a control sets, when that may be of several
+/// types: the choice of a group of radio buttons, or a slider's numbers.
+/// What it is decides who may change it, as for [`IntoBindable`]:
+///
+/// - **a value** is what it starts as;
+/// - **a closure** that returns one goes one way. The control shows what it
+///   returns and nothing else, so what a person does shows once the
+///   control's `on_change` has made it so;
+/// - **a [`Binding`]**, from [`bind`] or [`bind_with`], goes both ways.
+///
+/// Where the type is known, as a checkbox's `bool` is, take
+/// [`IntoBindable`], which also converts to it.
+///
+/// ```
+/// use scenery_ui::{IntoBinding, RwSignal, bind};
+///
+/// fn get<T, M>(value: impl IntoBinding<M, Value = T>) -> T {
+///     value.into_binding().get()
+/// }
+///
+/// let speed = RwSignal::new(2);
+/// assert_eq!(get(1), 1);
+/// assert_eq!(get(move || speed.get() * 2), 4);
+/// assert_eq!(get(bind(speed)), 2);
+/// ```
+///
+/// `M` tells the kinds apart, so callers never name it.
+#[cfg(feature = "reactive")]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be what a control is set to",
+    note = "it takes a value that is `Clone` and `PartialEq`, a closure \
+            that returns one, or a binding: `bind(signal)`"
+)]
+pub trait IntoBinding<M> {
+    /// What the control sets.
+    type Value;
+
+    /// How the control reads and sets it.
+    fn into_binding(self) -> Binding<Self::Value>;
+}
+
+// A closure is never `PartialEq`, so it is only ever the second.
+#[cfg(feature = "reactive")]
+impl<T> IntoBinding<Fixed> for T
+where
+    T: Clone + PartialEq + Send + Sync + 'static,
+{
+    type Value = T;
+
+    fn into_binding(self) -> Binding<T> {
+        bind(RwSignal::new(self))
+    }
+}
+
+#[cfg(feature = "reactive")]
+impl<T, F> IntoBinding<Follows> for F
+where
+    F: Fn() -> T + 'static,
+{
+    type Value = T;
+
+    fn into_binding(self) -> Binding<T> {
+        bind_with(self, |_| {})
+    }
+}
+
+#[cfg(feature = "reactive")]
+impl<T> IntoBinding<Bound> for Binding<T> {
+    type Value = T;
+
+    fn into_binding(self) -> Self {
+        self
     }
 }
 

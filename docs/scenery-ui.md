@@ -2148,7 +2148,8 @@ timeline, should need only the first.
 - **The program holds the value,** given as any other property that a
   person changes too ([bindings](#bindings-and-node-references)):
   `bind(volume)` both ways, `bind_with(get, set)` with a say in it, or a
-  closure one way. A control takes `impl IntoBindable<T, M>`.
+  closure one way. A control takes `impl IntoBindable<T, M>`, or, if it sets
+  values of several types as a slider does, `impl IntoBinding<M, Value = T>`.
 - **Parts, states and behaviour are the web's** where it has them,
   [the newest included](#the-webs-names-first), so a stylesheet needs
   nothing of the control's own.

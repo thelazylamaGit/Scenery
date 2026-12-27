@@ -3,12 +3,12 @@
 use std::rc::Rc;
 
 use scenery_ui::{
-    AsNode, Binding, Div, Element, IntoNode, NodeBuilder, NodeProps,
-    NodeRef, ParentBuilder, Role, div, text,
+    AsNode, Binding, Div, Element, IntoBinding, IntoNode,
+    NodeBuilder, NodeProps, NodeRef, ParentBuilder, Role, div, text,
 };
 use scenery_ui_primitives::{
-    self as primitives, IntoSliderValue, SliderBuilder,
-    SliderSettings, SliderThumb, SliderTrack, SliderValue,
+    self as primitives, SliderBuilder, SliderSettings, SliderThumb,
+    SliderTrack, SliderValue,
 };
 
 mod css {
@@ -90,7 +90,7 @@ impl<V: SliderValue> Slider<V> {
     /// otherwise.
     ///
     /// It is made in a component, as its signals belong to one.
-    pub fn new<M>(value: impl IntoSliderValue<M, Value = V>) -> Self {
+    pub fn new<M>(value: impl IntoBinding<M, Value = V>) -> Self {
         let value = value.into_binding();
         Self {
             slider: primitives::Slider::new(value.clone())

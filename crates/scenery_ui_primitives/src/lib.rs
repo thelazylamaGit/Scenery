@@ -37,11 +37,10 @@ mod toggle;
 pub use button::Button;
 pub use checkbox::Checkbox;
 pub use icon::Icon;
-pub use radio::{IntoChoice, Radio, RadioGroup};
+pub use radio::{Radio, RadioGroup};
 pub use slider::{
-    IntoSliderValue, Slider, SliderBuilder, SliderSettings,
-    SliderThumb, SliderTrack, SliderValue, Step, ThumbCollision,
-    Tick,
+    Slider, SliderBuilder, SliderSettings, SliderThumb, SliderTrack,
+    SliderValue, Step, ThumbCollision, Tick,
 };
 pub use switch::Switch;
 pub use toggle::Toggle;

@@ -26,16 +26,16 @@ use std::sync::Arc;
 use scenery_ui::style::{Class, Part, Styled};
 use scenery_ui::ui_events::pointer::PointerId;
 use scenery_ui::{
-    AsNode, Child, Div, Element, FocusEvent, IntoNode, NodeBuilder,
-    NodeProps, NodeRef, Orientation, ParentBuilder, Role, RwSignal,
-    div, text,
+    AsNode, Child, Div, Element, FocusEvent, IntoBinding, IntoNode,
+    NodeBuilder, NodeProps, NodeRef, Orientation, ParentBuilder,
+    Role, RwSignal, div, text,
 };
 
 use parts::{InSlider, Shared};
 pub use parts::{SliderThumb, SliderTrack};
 use place::Place;
 pub use settings::{SliderBuilder, SliderSettings, ThumbCollision};
-pub use value::{IntoSliderValue, SliderValue, Step, Tick};
+pub use value::{SliderValue, Step, Tick};
 
 mod css {
     scenery_ui::include_css!("slider.css");
@@ -128,7 +128,7 @@ impl<V: SliderValue> Slider<V> {
     ///
     /// let none = Slider::new([0.0_f64; 0]);
     /// ```
-    pub fn new<M>(value: impl IntoSliderValue<M, Value = V>) -> Self {
+    pub fn new<M>(value: impl IntoBinding<M, Value = V>) -> Self {
         const {
             assert!(
                 V::COUNT > 0,

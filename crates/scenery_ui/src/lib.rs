@@ -152,7 +152,7 @@ pub use accesskit;
 pub use accesskit::{Orientation, Role, Toggled};
 pub use bindable::{Bindable, IntoBindable};
 #[cfg(feature = "reactive")]
-pub use bindable::{Binding, bind, bind_with};
+pub use bindable::{Binding, IntoBinding, bind, bind_with};
 pub use element::{
     Child, Condition, Content, Custom, Dialog, Div, Element,
     IntoChild, IntoChildren, IntoNode, Label, NodeBuilder, NodeProps,
