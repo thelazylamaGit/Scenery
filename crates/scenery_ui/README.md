@@ -144,8 +144,9 @@ all this is [`scenery_ui_devtools`](../scenery_ui_devtools/README.md).
 
 A scrollable box's bars are hidden until its content moves. They fade
 800 ms after it stops. While a bar shows, hovering or dragging it keeps
-it there, and brings it back if it was fading. Hidden, it lets the
-pointer through to the content. The thumb widens under the pointer.
+it there, and brings it back if it was fading; the 800 ms start again
+as the pointer leaves. Hidden, it lets the pointer through to the
+content. The thumb widens under the pointer.
 
 An application sets how all of its bars look and behave with
 `Ui::set_scrollbar_style`. For bars that are always there, with a track

@@ -136,8 +136,8 @@ struct State {
     shown: Shown,
     opacity: Fade,
     hover: Fade,
-    /// Until when its content counts as scrolling.
-    scrolls_until: Duration,
+    /// Until when it stays, since its content moved or it was let go of.
+    stays_until: Duration,
 }
 
 impl State {
@@ -146,7 +146,7 @@ impl State {
         if !self.opacity.is_over(now) || !self.hover.is_over(now) {
             return Some(now);
         }
-        (self.scrolls_until > now).then_some(self.scrolls_until)
+        (self.stays_until > now).then_some(self.stays_until)
     }
 }
 
@@ -278,7 +278,7 @@ impl Ui {
             }
             let until = now.saturating_add(self.bar_idle(key.0));
             if let Some(bar) = self.bars.live.get_mut(&key) {
-                bar.scrolls_until = until;
+                bar.stays_until = until;
                 self.bars.wake(key);
             }
         }
@@ -363,14 +363,18 @@ impl Ui {
         }
         let (size, radius) = self.bar_size(id);
         let previous = self.bars.live.get(&(id, axis)).copied();
-        let scrolls_until =
-            previous.map_or(Duration::ZERO, |bar| bar.scrolls_until);
+        let mut stays_until =
+            previous.map_or(Duration::ZERO, |bar| bar.stays_until);
         let of_it =
             |over: &Over| over.node == id && over.axis == axis;
         let pointers = self.input.pointers.iter();
         let hovered = pointers.filter_map(|p| p.over_bar).find(of_it);
         let pressed = self.pressed_bar().filter(of_it);
         let is_used = hovered.is_some() || pressed.is_some();
+        let was_used = previous.is_some_and(|bar| bar.hover.to > 0.0);
+        if was_used && !is_used {
+            stays_until = now.saturating_add(self.bar_idle(id));
+        }
 
         let (always, fade_in, fade_out) =
             match self.scrollbar_style.visibility {
@@ -387,7 +391,7 @@ impl Ui {
         let hidden = self.inherited[id.slot()].presence.visibility
             == Visibility::Hidden;
         let shows =
-            !hidden && (always || is_used || scrolls_until > now);
+            !hidden && (always || is_used || stays_until > now);
         let at_once =
             hidden || self.reduced_motion || self.motions.skips();
         let go = |was: Option<Fade>, on: bool, length: Duration| {
@@ -424,7 +428,7 @@ impl Ui {
             shown,
             opacity,
             hover,
-            scrolls_until,
+            stays_until,
         };
         self.show_bar(id, axis, previous.map(|p| p.shown), next);
         next.next(now).is_some()

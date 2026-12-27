@@ -3354,8 +3354,8 @@ clock, `skip_transitions` and reduced motion.
   hovering its area does nothing. All through a fade it still is, so the
   pointer can catch it.
 - **The wait before a fade isn't part of the fade.** Content that moves
-  sets until when it counts as scrolling, 800 ms on unless set and at
-  least 100 ms. With no delay in a fade, each change turns it at once.
+  and a pointer that leaves the bar or lets go of it set until when the
+  bar stays, 800 ms on unless set and at least 100 ms. With no delay in a fade, each change turns it at once.
 - **What appears under a still pointer is hovered in the same frame.** A
   bar that turns has the pointers looked at again, once a frame.
 - **The bar's thickness is that of its widest thumb,** so what can be

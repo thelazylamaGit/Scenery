@@ -1042,7 +1042,7 @@ mod tests {
         let ms = Duration::from_millis;
         h.move_to((20.0, 35.0));
         // Caught at any point of the fade, and left at any point of the
-        // way back, it neither jumps nor stops.
+        // way back, it doesn't jump, and shows wholly before it goes.
         for caught in [16, 60, 125, 200, 240] {
             for left in [16, 50, 90, 200] {
                 h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
@@ -1063,8 +1063,8 @@ mod tests {
                 h.move_to((20.0, 35.0));
                 h.frame();
                 assert_eq!(alpha(&h, id), back);
-                h.wait(ms(16));
-                assert!(alpha(&h, id) < back, "stuck");
+                h.wait(ms(100));
+                assert_eq!(alpha(&h, id), 1.0);
                 h.settle();
                 assert_eq!(alpha(&h, id), 0.0);
             }
@@ -1089,7 +1089,23 @@ mod tests {
         h.settle();
         h.wait(ms(3000));
         assert_eq!(alpha(&h, id), 1.0);
+        // Let go of, it waits as it does after scrolling.
         h.release();
+        h.frame();
+        h.wait(ms(799));
+        assert_eq!(alpha(&h, id), 1.0);
+        h.settle();
+        assert_eq!(alpha(&h, id), 0.0);
+        // And as the pointer leaves it.
+        h.ui_mut().scroll_to(id, Vec2::new(0.0, 10.0));
+        h.frame();
+        h.move_to((44.0, 35.0));
+        h.settle();
+        h.wait(ms(3000));
+        h.move_to((20.0, 35.0));
+        h.frame();
+        h.wait(ms(799));
+        assert_eq!(alpha(&h, id), 1.0);
         h.settle();
         assert_eq!(alpha(&h, id), 0.0);
     }

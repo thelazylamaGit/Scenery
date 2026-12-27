@@ -118,7 +118,8 @@ pub enum ScrollbarVisibility {
     /// bar or drags it. Hidden, a bar lets the pointer through to the
     /// content.
     WhenScrolling {
-        /// How long a bar stays after the content stops, at least 100 ms.
+        /// How long a bar stays after the content stops, or the
+        /// pointer leaves the bar, at least 100 ms.
         idle: Duration,
         /// How long it takes to appear.
         fade_in: Duration,
