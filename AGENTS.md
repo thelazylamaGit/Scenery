@@ -35,8 +35,8 @@ example source is the reference for working usage.
   `scenery_ui` and `scenery_ui_winit`, which opens its window;
   `scenery_present` shows frames in any window. `scenery_ui` depends on
   neither winit nor wgpu.
-  It is growing `zgui_editor`'s timeline and controls, and that crate is
-  then removed ([the plan](docs/scenery-ui.md#mvp-the-player-at-editor-parity));
+  It has `zgui_editor`'s timeline and controls, and that crate is to be
+  removed ([the plan](docs/scenery-ui.md#mvp-the-player-at-editor-parity));
   until then the editor depends on the player, never the reverse. Keep window/GPU setup and playback controls out of
   animation descriptions.
 - MotionGfx comes from [the fork](https://github.com/thelazylamaGit/motiongfx)

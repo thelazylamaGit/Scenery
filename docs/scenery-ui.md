@@ -1856,8 +1856,10 @@ has two to draw and send input to, which is `tools.rs`.
   how many elements a style recalculation affected.
 - **Zooming keeps what is under the pointer there,** as the editor's track
   does and by the same sums: the view is a start and a length, neither
-  rounded. When the track is ported (step 12) the two are to share one
-  viewport, in `scenery_ui_primitives`.
+  rounded. They were to share one viewport, but don't (decided 2026-12-28):
+  the first of these frames goes as more come, there is room after the last,
+  and the view follows them until it is held. Little but the sums is common
+  to both.
 - ***Flash what changes*** fades out each damaged area. The tracking is the
   `Ui`'s, so it is the same on every backend, but what it means differs:
   `vello_cpu` draws those areas alone (and those an older buffer missed),
@@ -2886,8 +2888,8 @@ out of the framework. The `Widget` trait gets, in step 3 unless noted:
 - **Shared services:** the text layout cache, style tokens and theme
   colours, so drawn content matches the rest.
 
-The editor's track is two canvases and nodes in `zgui_editor` today; step 12
-makes [widgets of it](#what-is-kept-of-the-editor).
+The editor's track is two canvases and nodes in `zgui_editor`; the player's
+is [two widgets](#the-timeline-as-built).
 
 ### The DSL, later
 
@@ -3162,7 +3164,8 @@ is measured (below) before the next.
 
   `vello_cpu` goes over the drawing once for each area, about 210,000 here,
   so the playhead is to join the two while they are near.
-- [ ] 12. **The timeline** (2,000–3,000): the rest of the list above, in
+- [x] 12. **The timeline** (done 2026-12-28, about 1,000 and 500 of tests;
+  [as built](#the-timeline-as-built)): the rest of the list above, in
   [the player](#mvp-the-player-at-editor-parity); a widget for the marks and
   one for the playhead, on [what is kept of the
   editor](#what-is-kept-of-the-editor); its interaction tests ported.
@@ -5073,6 +5076,40 @@ with two texts laid out again, and 9 µs the closures and what they set. That
 is 0.14% of a frame at 60 Hz, without drawing the pixels, which wasn't
 measured: fewer change than the whole strip that did before. The
 `moving_square` example is 0.39 MB (2.3%) larger. Both are release builds.
+
+#### The timeline as built
+
+Built 2026-12-28, in `scenery_player`'s `controls/timeline/`, as the default
+`Track`. `Track::Slider` is the other.
+
+- **Two widgets, one over the other.** The marks (ruler, lane, frames,
+  navigator) are drawn again only when the view changes. The playhead is what
+  a playing frame draws: one area around where it was and is, with what it
+  has played between them, and while zoomed another on the navigator.
+- **The playhead hears the pointer for all of it,** so there is one drag, in
+  a field of the widget. Its box is 8 px longer at both ends, for the knob
+  not to be cut off there.
+- **`Player::frame` moves it on,** after the clock and before the sound:
+  scrolling past an end while dragging changes the time, and playback
+  leaving the view turns the page. Scrolled away from while paused, the view
+  stays there.
+- **A drag ends when the window loses the keyboard,** as the rest of what is
+  held does, or it would go on scrolling past an end.
+- **It pauses to scrub, not to navigate.** Playback goes on while the
+  navigator is dragged, and the view comes back to it on letting go.
+- **The thumb is at least 16 px wide,** to be held by. All that is drawn of it
+  counts as the thumb, or a press beside its true length would move the view.
+
+Two things were added to `PaintCx` for it, for any widget to use.
+`layout_text` and `paint_text` set text in the node's own font, size and
+colour, and `scale_factor` gives lines one physical pixel wide. A widget that
+asks for either is painted again when it changes, as with
+[variables](#variables-in-widgets-as-built).
+
+A playing frame of the controls, 1,200 px wide, takes 21 µs with the timeline
+(23 µs zoomed in) and 28 µs with the slider, whose thumb is laid out at each.
+Neither counts drawing the pixels. The `timeline` feature adds 65 KB (0.4%) to
+the `moving_square` example, in a release build.
 
 #### Variables in widgets as built
 

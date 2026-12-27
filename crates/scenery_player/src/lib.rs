@@ -1,5 +1,5 @@
-//! A native window that plays a [`Movie`] and adds play/pause and
-//! scrubbing controls. Any animation system can provide the movie, and any
+//! A native window that plays a [`Movie`] and adds playback controls and a
+//! [timeline](Track). Any animation system can provide the movie, and any
 //! `scenery_render` backend can draw it, on the GPU or the CPU: each is a
 //! feature (see [`Backend`]). It is an app on `scenery_ui_winit`, which
 //! opens the window.
@@ -53,6 +53,7 @@ pub mod playback;
 mod player;
 mod timecode;
 
+pub use controls::Track;
 pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
 };
@@ -84,6 +85,7 @@ pub struct Window {
     canvas: Size,
     playback_mode: PlaybackMode,
     backend: Backend,
+    track: Track,
     #[cfg(feature = "audio")]
     score: Option<scenery_audio::Score>,
 }
@@ -114,6 +116,7 @@ impl Window {
             canvas,
             playback_mode: PlaybackMode::Once,
             backend: Backend::default(),
+            track: Track::default(),
             #[cfg(feature = "audio")]
             score: None,
         }
@@ -145,6 +148,13 @@ impl Window {
         self
     }
 
+    /// Show the time on `track` (see [`Track::default`]).
+    #[must_use]
+    pub fn track(mut self, track: Track) -> Self {
+        self.track = track;
+        self
+    }
+
     /// Open the window and play `movie` until the window is closed.
     ///
     /// With [`CAPTURE_VARIABLE`] set, draws frames into PNG files
@@ -164,19 +174,23 @@ impl Window {
         if let Some(dir) = std::env::var_os(CAPTURE_VARIABLE) {
             return self.capture_from_env(movie, PathBuf::from(dir));
         }
-        let size = player::window_size(self.canvas);
+        let size = player::window_size(self.canvas, self.track);
         let window = scenery_ui_winit::Window::new(
             self.title,
             (size.width, size.height),
         )
-        .min_size(player::min_window_size(size))
+        .min_size(player::min_window_size(size, self.track))
         .backend(self.backend);
         #[cfg_attr(
             not(feature = "audio"),
             expect(unused_mut, reason = "given its audio")
         )]
-        let mut player =
-            Player::new(movie, self.canvas, self.playback_mode);
+        let mut player = Player::new(
+            movie,
+            self.canvas,
+            self.playback_mode,
+            self.track,
+        );
         #[cfg(feature = "audio")]
         if let Some(score) = self.score {
             match audio::AudioSync::open(score, self.playback_mode) {
@@ -217,8 +231,13 @@ impl Window {
         dir: impl AsRef<std::path::Path>,
     ) -> Result<Vec<PathBuf>, Error> {
         capture::capture(
-            Player::new(movie, self.canvas, self.playback_mode),
-            player::window_size(self.canvas),
+            Player::new(
+                movie,
+                self.canvas,
+                self.playback_mode,
+                self.track,
+            ),
+            player::window_size(self.canvas, self.track),
             times,
             scale_factor,
             dir.as_ref(),

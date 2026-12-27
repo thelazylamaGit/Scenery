@@ -1,5 +1,6 @@
-//! What is under the movie: a slider for the time, and the transport, with
-//! buttons, the timecode, the speed and the volume.
+//! What is under the movie: a track for the time, which is a timeline or a
+//! slider, and the transport, with buttons, the timecode, the speed and the
+//! volume.
 //!
 //! They all read and change the one clock in [`Controls`], as the player
 //! does for each frame. They know nothing of the player or its window.
@@ -7,6 +8,8 @@
 mod icons;
 mod keys;
 mod speed;
+#[cfg(feature = "timeline")]
+mod timeline;
 #[cfg(feature = "audio")]
 mod volume;
 
@@ -24,6 +27,8 @@ use scenery_ui_components::{
 
 use crate::timecode::{FPS, FRAME, frame_of, timecode};
 use crate::{Playback, PlaybackConfig, PlaybackState};
+#[cfg(feature = "timeline")]
+use timeline::Timeline;
 #[cfg(feature = "audio")]
 pub(crate) use volume::{Device, Volume};
 
@@ -31,8 +36,45 @@ mod css {
     scenery_ui::include_css!("controls.css");
 }
 
-/// How tall the controls are, in logical pixels.
-pub(crate) const HEIGHT: f64 = 76.0;
+/// What shows a movie's time under it, and is dragged to change that.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Track {
+    /// A ruler and a playhead, zoomed from all of the movie down to four
+    /// frames. The default, with the `timeline` feature.
+    #[cfg(feature = "timeline")]
+    #[default]
+    Timeline,
+    /// A slider, for a movie that is only to be watched. The default without
+    /// that feature.
+    #[cfg_attr(not(feature = "timeline"), default)]
+    Slider,
+}
+
+impl Track {
+    /// How tall the controls with it are, in logical pixels.
+    pub(crate) const fn controls_height(self) -> f64 {
+        match self {
+            #[cfg(feature = "timeline")]
+            Self::Timeline => BORDER + TRANSPORT + timeline::HEIGHT,
+            Self::Slider => BORDER + TRANSPORT + SLIDER,
+        }
+    }
+}
+
+/// How tall the parts of the controls are, in logical pixels: the line over
+/// them (in `controls.css`), the transport, and a slider for the time.
+const BORDER: f64 = 1.0;
+const TRANSPORT: f64 = 44.0;
+const SLIDER: f64 = 32.0;
+
+/// A [`Track`], with what it keeps.
+#[derive(Clone, Copy, Debug)]
+enum TrackState {
+    #[cfg(feature = "timeline")]
+    Timeline(Timeline),
+    Slider,
+}
 
 /// The clock, and what else the controls set.
 #[derive(Clone, Copy, Debug)]
@@ -43,6 +85,7 @@ pub(crate) struct Controls {
     held: RwSignal<bool>,
     /// Where playback was when K was pressed, while it is held.
     held_k: RwSignal<Option<Duration>>,
+    track: TrackState,
     /// The movie's sound, if it has any.
     #[cfg(feature = "audio")]
     pub(crate) volume: Option<Volume>,
@@ -51,13 +94,32 @@ pub(crate) struct Controls {
 impl Controls {
     /// Controls for a clock at time zero, playing. They are made in a
     /// component, as their signals belong to one.
-    pub(crate) fn new(config: PlaybackConfig) -> Self {
+    pub(crate) fn new(config: PlaybackConfig, track: Track) -> Self {
+        let clock = RwSignal::new(Playback::new(config));
+        let held = RwSignal::new(false);
+        let track = match track {
+            #[cfg(feature = "timeline")]
+            Track::Timeline => {
+                TrackState::Timeline(Timeline::new(clock, held))
+            }
+            Track::Slider => TrackState::Slider,
+        };
         Self {
-            clock: RwSignal::new(Playback::new(config)),
-            held: RwSignal::new(false),
+            clock,
+            held,
             held_k: RwSignal::new(None),
+            track,
             #[cfg(feature = "audio")]
             volume: None,
+        }
+    }
+
+    /// The timeline, unless the track is a slider.
+    #[cfg(feature = "timeline")]
+    pub(crate) fn timeline(self) -> Option<Timeline> {
+        match self.track {
+            TrackState::Timeline(timeline) => Some(timeline),
+            TrackState::Slider => None,
         }
     }
 
@@ -83,41 +145,55 @@ impl Controls {
 
     /// The controls' nodes.
     pub(crate) fn view(self) -> impl IntoNode {
-        div()
-            .class(css::controls)
-            .height(px(HEIGHT))
-            .child(self.track())
-            .child(self.transport())
+        let controls = div().class(css::controls);
+        match self.track {
+            #[cfg(feature = "timeline")]
+            TrackState::Timeline(timeline) => controls
+                .child(self.transport())
+                .child(timeline.node(|node| self.tells_time(node))),
+            TrackState::Slider => {
+                controls.child(self.slider()).child(self.transport())
+            }
+        }
     }
 
-    /// A slider for the time.
-    fn track(self) -> Div {
-        let Self { clock, held, .. } = self;
-        let end = self.clock.with_untracked(|clock| {
-            clock.state().duration.as_secs_f64()
-        });
+    /// How long the movie is, in seconds.
+    fn end(self) -> f64 {
+        let state = self.clock.with_untracked(Playback::state);
+        state.duration.as_secs_f64()
+    }
+
+    /// `node`, telling assistive technology the time.
+    fn tells_time<T: NodeBuilder>(self, node: T) -> T {
+        let end = self.end();
         // Said once a second while it plays, not at each frame.
         let said = Memo::new(move |_| {
             let state = self.state();
             let now = state.time.as_secs_f64();
             if state.playing { now.floor() } else { now }
         });
+        node.aria_label("Time")
+            .aria_value_now(move || said.get())
+            .aria_value_text(move || {
+                format!("{:.2} of {end:.2} seconds", said.get())
+            })
+    }
+
+    /// A slider for the time.
+    fn slider(self) -> Div {
+        let Self { clock, held, .. } = self;
         let time = Slider::new(bind_with(
             move || self.state().time.as_secs_f64(),
             move |to: f64| {
                 clock.update(|clock| clock.seek(seconds(to)))
             },
         ))
-        .aria_label("Time")
-        .max(end)
-        .step(Step::Any)
-        .aria_value_now(move || said.get())
-        .aria_value_text(move || {
-            format!("{:.2} of {end:.2} seconds", said.get())
-        });
+        .max(self.end())
+        .step(Step::Any);
         div()
-            .class(css::track)
-            .child(time)
+            .class(css::slider)
+            .height(px(SLIDER))
+            .child(self.tells_time(time))
             .on_pointer(move |_, event| match event {
                 PointerEvent::Down(press)
                     if press.button
@@ -150,6 +226,7 @@ impl Controls {
         let frame = Memo::new(move |_| frame_of(self.state().time));
         let bar = div()
             .class(css::transport)
+            .height(px(TRANSPORT))
             .role(Role::Toolbar)
             .aria_label("Playback")
             .child(self.buttons())
@@ -230,11 +307,21 @@ impl Controls {
             )
     }
 
-    /// `frame 74 / 300 · 60 fps`.
+    /// `frame 74 / 300 · 60 fps`, after how far the timeline is zoomed in,
+    /// if it is.
     fn frames(self, frame: Memo<u64>) -> Text {
         let last = self.last_frame();
         unsaid(move || {
-            format!("frame {} / {last} · {FPS} fps", frame.get())
+            let frames =
+                format!("frame {} / {last} · {FPS} fps", frame.get());
+            #[cfg(feature = "timeline")]
+            if let Some(timeline) = self.timeline()
+                && let zoom = timeline.zoom()
+                && zoom > 1.0
+            {
+                return format!("{zoom:.1}× · {frames}");
+            }
+            frames
         })
         .class(css::frames)
     }

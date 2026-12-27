@@ -12,6 +12,16 @@ use scenery_ui::ui_events::keyboard::{
 use super::*;
 use crate::timecode::FRAME;
 
+#[cfg(feature = "timeline")]
+mod timeline;
+
+/// Whatever can show the time.
+const TRACKS: &[Track] = &[
+    #[cfg(feature = "timeline")]
+    Track::Timeline,
+    Track::Slider,
+];
+
 /// Ten seconds of nothing, which changes in the first five.
 struct Blank;
 
@@ -32,24 +42,32 @@ impl Movie for Blank {
     fn paint(&mut self, _: View, _: &mut impl Sink) {}
 }
 
-/// A player on a movie of 400 × 200, whose time goes from 20 to 380 across.
+/// A player on a movie of 400 × 200.
 struct Test {
     harness: Harness,
     player: Player<Blank>,
 }
 
-/// The middle of the time's slider, down the window.
+/// The middle of the time's slider, down the window. It goes from 20 to 380
+/// across.
 const TIME: f64 = 219.0;
 
 impl Test {
+    /// With a slider for the time.
     fn new() -> Self {
-        let canvas = Size::new(400.0, 200.0);
-        Self::with(Player::new(Blank, canvas, PlaybackMode::Once))
+        Self::on(Track::Slider, 400.0)
+    }
+
+    /// With the time on `track`, in a window `width` wide.
+    fn on(track: Track, width: f64) -> Self {
+        let canvas = Size::new(width, 200.0);
+        let mode = PlaybackMode::Once;
+        Self::with(Player::new(Blank, canvas, mode, track))
     }
 
     fn with(mut player: Player<Blank>) -> Self {
         let mut harness = Harness::new();
-        harness.resize(window_size(player.canvas));
+        harness.resize(window_size(player.canvas, player.track));
         let window = harness.window();
         player.build(harness.ui_mut(), window);
         let mut test = Self { harness, player };
@@ -177,7 +195,6 @@ fn it_plays_to_the_end_and_then_waits() {
 
 #[test]
 fn a_movie_that_stays_the_same_is_not_drawn_again() {
-    let mut test = Test::new();
     let movie = Rect::new(0.0, 0.0, 400.0, 200.0);
     let drawn = |test: &mut Test, ms| {
         let elapsed = Duration::from_millis(ms);
@@ -191,8 +208,11 @@ fn a_movie_that_stays_the_same_is_not_drawn_again() {
             .iter()
             .any(|area| !area.intersect(movie).is_zero_area())
     };
-    assert!(drawn(&mut test, 1000));
-    assert!(!drawn(&mut test, 5000));
+    for &track in TRACKS {
+        let mut test = Test::on(track, 400.0);
+        assert!(drawn(&mut test, 1000));
+        assert!(!drawn(&mut test, 5000), "{track:?}");
+    }
 }
 
 #[test]
@@ -325,7 +345,12 @@ fn a_speed_is_set_in_its_popover() {
 
 #[test]
 fn a_screen_reader_can_play_and_seek() {
-    let mut test = Test::new();
+    for &track in TRACKS {
+        play_and_seek_by_screen_reader(Test::on(track, 400.0));
+    }
+}
+
+fn play_and_seek_by_screen_reader(mut test: Test) {
     let window = test.harness.window();
     test.harness.ui_mut().set_accessible(window, true);
     test.frame(0);
@@ -376,16 +401,20 @@ fn a_screen_reader_can_play_and_seek() {
 
 #[test]
 fn losing_the_keyboard_pauses_and_lets_go_of_everything() {
-    let mut test = Test::new();
-    test.key(Code::KeyK);
-    test.harness.move_to((200.0, TIME));
-    test.harness.press();
-    test.harness.input(Input::WindowFocus(false));
-    test.player.window_focus(test.harness.ui_mut(), false);
-    test.harness.move_to((110.0, TIME));
-    assert_eq!(test.at(), (5000, false));
-    test.key(Code::KeyL);
-    assert_eq!(test.at(), (5000, true));
+    for &track in TRACKS {
+        let mut test = Test::on(track, 400.0);
+        test.key(Code::KeyK);
+        let time = test.control("Time").1.bounds().unwrap();
+        let y = f64::midpoint(time.y0, time.y1);
+        test.harness.move_to((200.0, y));
+        test.harness.press();
+        test.harness.input(Input::WindowFocus(false));
+        test.player.window_focus(test.harness.ui_mut(), false);
+        test.harness.move_to((110.0, y));
+        assert_eq!(test.at(), (5000, false), "{track:?}");
+        test.key(Code::KeyL);
+        assert_eq!(test.at(), (5000, true), "{track:?}");
+    }
 }
 
 #[test]
@@ -428,6 +457,7 @@ fn sound_without_a_device_says_so() {
         Blank,
         Size::new(400.0, 200.0),
         PlaybackMode::Once,
+        Track::Slider,
     );
     player.set_sound(Sound::NoDevice);
     let mut test = Test::with(player);
@@ -444,6 +474,17 @@ fn sound_without_a_device_says_so() {
 
 #[path = "../../../scenery_ui/tests/support/pixels.rs"]
 mod pixels;
+
+#[test]
+fn a_window_starts_with_the_movie_at_its_own_size() {
+    for &track in TRACKS {
+        let mut test = Test::on(track, 400.0);
+        test.harness.settle();
+        let screen = test.player.built.unwrap().screen;
+        let movie = Rect::new(0.0, 0.0, 400.0, 200.0);
+        assert_eq!(test.harness.rect(screen), movie, "{track:?}");
+    }
+}
 
 /// For looking at the controls without a window: writes them to
 /// `player-*.png` in the system's temporary folder.
@@ -473,8 +514,10 @@ fn draw_the_controls() {
         ui.set_style(root, Tailwind::flex_col);
         ui.mount_view(root, || {
             let second = Duration::from_secs(10);
-            let mut controls =
-                Controls::new(PlaybackConfig::new(second));
+            let mut controls = Controls::new(
+                PlaybackConfig::new(second),
+                Track::Slider,
+            );
             controls.volume = Some(Volume::new(Device::Open));
             controls.clock.update(|clock| {
                 clock.advance(Duration::from_millis(3700));
@@ -486,6 +529,7 @@ fn draw_the_controls() {
             Blank,
             Size::new(1.0, 1.0),
             PlaybackMode::Once,
+            Track::Slider,
         );
         let mut test = Test { harness, player };
         test.harness.settle();

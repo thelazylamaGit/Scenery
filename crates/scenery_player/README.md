@@ -35,9 +35,21 @@ two thirds and the end, or at `SCENERY_CAPTURE_TIMES` (seconds, `0,1.5`),
 `SCENERY_CAPTURE_SCALE` physical pixels to the logical one (default 1).
 Without the feature, `run` refuses rather than opening a window.
 
-The controls have a slider for the time, buttons to play and to step, the
+The controls have a track for the time, buttons to play and to step, the
 time as `MM:SS:FF`, a speed from 0.1x to 4x and, for a movie with sound, a
 volume. Narrow windows leave out what matters least. Seeking pauses.
+
+`Window::track` chooses the track:
+
+- `Track::Timeline`, the default: a ruler and a playhead, from all of the
+  movie down to four frames across. Ctrl or Alt with the wheel zooms around
+  the pointer, and the wheel alone scrolls. While zoomed, the bar below shows
+  which part is in view, and is dragged to change that. Dragging the playhead
+  past an end scrolls, faster further out.
+- `Track::Slider`, for a movie that is only to be watched.
+
+The timeline is behind the `timeline` feature, on by default. Without it,
+the slider is the default.
 
 | Key | |
 | --- | --- |
@@ -47,6 +59,8 @@ volume. Narrow windows leave out what matters least. Seeking pauses.
 | Right, Left | Step a frame, or a second with Shift |
 | Home, End | Go to the start or the end |
 | M | Mute |
+| =, - | Zoom the timeline in or out, around the playhead |
+| \ | Fit all of the movie in the timeline |
 
 With the `a11y` feature, on by default, screen readers can play, pause and
 seek.

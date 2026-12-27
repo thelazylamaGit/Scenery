@@ -1,4 +1,5 @@
-/* A slider over a row of buttons and readouts. Colours are the theme's. */
+/* The transport, a row of buttons and readouts, and the track for the time.
+   Colours are the theme's. */
 
 .controls {
   display: flex;
@@ -11,7 +12,7 @@
   font-size: 13px;
 }
 
-.track {
+.slider {
   flex-shrink: 0;
   /* The thumb hangs over the ends by half of it. */
   padding: 8px 20px 0;
@@ -21,7 +22,7 @@
 
 .transport {
   display: flex;
-  flex-grow: 1;
+  flex-shrink: 0;
   align-items: center;
   gap: 10px;
   padding: 0 12px;

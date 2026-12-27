@@ -1,0 +1,42 @@
+/* Colours are the theme's. Where things are in it is in Rust, as the pointer
+   goes by that too. */
+
+.timeline {
+  flex-shrink: 0;
+  padding: 0 20px;
+  border-top: 1px solid var(--border);
+}
+
+.area {
+  position: relative;
+  height: 100%;
+}
+
+/* Its text is the ruler's, whose ticks are of the same colour. */
+.marks {
+  position: absolute;
+  inset: 0;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* `left` and `right` are in Rust. */
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  color: var(--primary);
+}
+
+.playhead:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+@media (max-width: 440px) {
+  .timeline {
+    padding: 0 12px;
+  }
+}

@@ -29,6 +29,13 @@ impl Controls {
             })
             .on_key(move |_, event| {
                 navigate(self.clock, event);
+                #[cfg(feature = "timeline")]
+                if let Some(timeline) = self.timeline()
+                    && event.state == KeyState::Down
+                    && !is_shortcut(event)
+                {
+                    timeline.key(event);
+                }
             })
     }
 

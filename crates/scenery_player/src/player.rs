@@ -19,10 +19,10 @@ use scenery_ui_winit::{App, Next};
 use crate::PlaybackState;
 #[cfg(feature = "audio")]
 use crate::audio::AudioSync;
-use crate::controls::{self, Controls};
+use crate::controls::Controls;
 #[cfg(feature = "audio")]
 use crate::controls::{Device, Volume};
-use crate::{Playback, PlaybackConfig, PlaybackMode};
+use crate::{Playback, PlaybackConfig, PlaybackMode, Track};
 #[cfg(feature = "audio")]
 use scenery_ui::Effect;
 
@@ -33,6 +33,7 @@ pub(crate) struct Player<M> {
     /// The size the movie is made for, centred on the origin.
     canvas: Size,
     mode: PlaybackMode,
+    track: Track,
     /// What it has in its window, once built.
     built: Option<Built>,
     /// The time the movie is at, once it is at one.
@@ -78,11 +79,13 @@ impl<M: Movie> Player<M> {
         movie: M,
         canvas: Size,
         mode: PlaybackMode,
+        track: Track,
     ) -> Self {
         Self {
             movie,
             canvas,
             mode,
+            track,
             built: None,
             shown: None,
             #[cfg(feature = "audio")]
@@ -112,7 +115,7 @@ impl<M: Movie> Player<M> {
             not(feature = "audio"),
             expect(unused_mut, reason = "given its volume")
         )]
-        let mut controls = Controls::new(config);
+        let mut controls = Controls::new(config, self.track);
         #[cfg(feature = "audio")]
         if let Some(sound) = &self.sound {
             controls.volume = Some(match sound {
@@ -131,15 +134,16 @@ impl<M: Movie> Player<M> {
 }
 
 /// The starting size of a window on a movie made for `canvas`: that, with
-/// room for the controls below it.
-pub(crate) fn window_size(canvas: Size) -> Size {
-    canvas + Size::new(0.0, controls::HEIGHT)
+/// room below it for the controls with `track`.
+pub(crate) fn window_size(canvas: Size, track: Track) -> Size {
+    canvas + Size::new(0.0, track.controls_height())
 }
 
 /// The least a window that starts `window` big can be resized to: enough to
-/// use the controls and still see the movie, unless it starts smaller.
-pub(crate) fn min_window_size(window: Size) -> Size {
-    window.min(Size::new(320.0, 3.0 * controls::HEIGHT))
+/// use the controls with `track` and still see the movie, unless it starts
+/// smaller.
+pub(crate) fn min_window_size(window: Size, track: Track) -> Size {
+    window.min(Size::new(320.0, 3.0 * track.controls_height()))
 }
 
 impl<M: Movie> App for Player<M> {
@@ -177,6 +181,12 @@ impl<M: Movie> App for Player<M> {
         if before.playing && !elapsed.is_zero() {
             clock.update(|clock| clock.advance(elapsed));
         }
+        #[cfg(feature = "timeline")]
+        let scrolls = controls
+            .timeline()
+            .is_some_and(|timeline| timeline.frame(ui, elapsed));
+        #[cfg(not(feature = "timeline"))]
+        let scrolls = false;
         let now = clock.with_untracked(Playback::state);
         #[cfg(feature = "audio")]
         if let Some(sound) = &mut self.sound {
@@ -187,7 +197,7 @@ impl<M: Movie> App for Player<M> {
         {
             ui.mark_dirty(screen, Flags::PAINT);
         }
-        if now.playing {
+        if now.playing || scrolls {
             Next::Frame
         } else {
             Next::Change

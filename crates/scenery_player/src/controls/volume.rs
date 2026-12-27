@@ -134,7 +134,7 @@ mod tests {
 
     use super::*;
     use crate::PlaybackConfig;
-    use crate::controls::Controls;
+    use crate::controls::{Controls, Track};
 
     #[test]
     fn m_mutes_and_turning_it_up_unmutes() {
@@ -145,8 +145,10 @@ mod tests {
         let mut keys = None;
         ui.mount_view(root, || {
             let second = Duration::from_secs(1);
-            let mut controls =
-                Controls::new(PlaybackConfig::new(second));
+            let mut controls = Controls::new(
+                PlaybackConfig::new(second),
+                Track::Slider,
+            );
             controls.volume =
                 Some(*volume.insert(Volume::new(Device::Open)));
             keys = Some(controls.keys());

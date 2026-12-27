@@ -8,10 +8,12 @@ repository.workspace = true
 publish = false
 
 [features]
-default = ["wgpu", "a11y"]
+default = ["wgpu", "a11y", "timeline"]
 player = ["dep:scenery_player"]
 # The player's window tells screen readers and the like what is in it.
 a11y = ["scenery_player?/a11y"]
+# The player's time is on a timeline that zooms, not only a slider.
+timeline = ["scenery_player?/timeline"]
 # The player's backends, each its `Backend` of the same name: a build holds
 # only those it enables (see scenery_player).
 wgpu = ["player", "scenery_player/wgpu"]
