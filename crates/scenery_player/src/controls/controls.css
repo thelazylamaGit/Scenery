@@ -82,7 +82,7 @@
 
 /* Time isn't passing as it does outside. */
 .changed {
-  color: #f5a623;
+  color: var(--warning);
 }
 
 .panel {

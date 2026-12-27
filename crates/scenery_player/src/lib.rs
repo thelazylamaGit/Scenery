@@ -43,6 +43,7 @@ use std::time::Duration;
 
 use kurbo::Size;
 use scenery_render::Movie;
+use scenery_ui::style::ColorScheme;
 
 #[cfg(feature = "audio")]
 pub mod audio;
@@ -77,6 +78,20 @@ pub const CAPTURE_TIMES_VARIABLE: &str = "SCENERY_CAPTURE_TIMES";
 /// a high-density display). By default 1.
 pub const CAPTURE_SCALE_VARIABLE: &str = "SCENERY_CAPTURE_SCALE";
 
+/// The colours of a window's controls and title bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Theme {
+    /// Dark, whatever the user prefers elsewhere.
+    #[default]
+    Dark,
+    /// Light, likewise.
+    Light,
+    /// As the user's system is, changing with it. Frames drawn without a
+    /// window have no system to ask, and are light.
+    System,
+}
+
 /// A preview window for a [`Movie`]. Playback runs for the movie's
 /// duration.
 #[derive(Debug)]
@@ -86,6 +101,7 @@ pub struct Window {
     playback_mode: PlaybackMode,
     backend: Backend,
     track: Track,
+    theme: Theme,
     #[cfg(feature = "audio")]
     score: Option<scenery_audio::Score>,
 }
@@ -117,6 +133,7 @@ impl Window {
             playback_mode: PlaybackMode::Once,
             backend: Backend::default(),
             track: Track::default(),
+            theme: Theme::default(),
             #[cfg(feature = "audio")]
             score: None,
         }
@@ -155,6 +172,14 @@ impl Window {
         self
     }
 
+    /// Colour the controls by `theme`: dark, unless told otherwise. The
+    /// movie keeps its own colours.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.theme = theme;
+        self
+    }
+
     /// Open the window and play `movie` until the window is closed.
     ///
     /// With [`CAPTURE_VARIABLE`] set, draws frames into PNG files
@@ -181,6 +206,12 @@ impl Window {
         )
         .min_size(player::min_window_size(size, self.track))
         .backend(self.backend);
+        // Its title bar too.
+        let window = match self.theme {
+            Theme::Dark => window.color_scheme(ColorScheme::Dark),
+            Theme::Light => window.color_scheme(ColorScheme::Light),
+            Theme::System => window,
+        };
         #[cfg_attr(
             not(feature = "audio"),
             expect(unused_mut, reason = "given its audio")
@@ -190,6 +221,7 @@ impl Window {
             self.canvas,
             self.playback_mode,
             self.track,
+            self.theme,
         );
         #[cfg(feature = "audio")]
         if let Some(score) = self.score {
@@ -236,6 +268,7 @@ impl Window {
                 self.canvas,
                 self.playback_mode,
                 self.track,
+                self.theme,
             ),
             player::window_size(self.canvas, self.track),
             times,

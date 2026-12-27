@@ -5,6 +5,7 @@ use scenery_ui::accesskit::{
     TreeId,
 };
 use scenery_ui::harness::Harness;
+use scenery_ui::style::ColorScheme;
 use scenery_ui::ui_events::keyboard::{
     Code, Key, KeyState, KeyboardEvent, Modifiers, NamedKey,
 };
@@ -62,7 +63,8 @@ impl Test {
     fn on(track: Track, width: f64) -> Self {
         let canvas = Size::new(width, 200.0);
         let mode = PlaybackMode::Once;
-        Self::with(Player::new(Blank, canvas, mode, track))
+        let theme = Theme::default();
+        Self::with(Player::new(Blank, canvas, mode, track, theme))
     }
 
     fn with(mut player: Player<Blank>) -> Self {
@@ -400,7 +402,7 @@ fn play_and_seek_by_screen_reader(mut test: Test) {
 }
 
 #[test]
-fn losing_the_keyboard_pauses_and_lets_go_of_everything() {
+fn losing_the_keyboard_lets_go_of_everything() {
     for &track in TRACKS {
         let mut test = Test::on(track, 400.0);
         test.key(Code::KeyK);
@@ -415,6 +417,42 @@ fn losing_the_keyboard_pauses_and_lets_go_of_everything() {
         test.key(Code::KeyL);
         assert_eq!(test.at(), (5000, true), "{track:?}");
     }
+}
+
+#[test]
+fn it_plays_on_without_the_keyboard() {
+    let mut test = Test::new();
+    test.frame(100);
+    test.harness.input(Input::WindowFocus(false));
+    test.player.window_focus(test.harness.ui_mut(), false);
+    test.frame(100);
+    assert_eq!(test.at(), (200, true));
+}
+
+#[test]
+fn only_the_system_theme_follows_the_system() {
+    let card = |theme, scheme| {
+        let canvas = Size::new(400.0, 200.0);
+        let mode = PlaybackMode::Once;
+        let player =
+            Player::new(Blank, canvas, mode, Track::Slider, theme);
+        let mut test = Test::with(player);
+        test.harness.ui_mut().set_color_scheme(scheme);
+        test.harness.settle();
+        let ui = test.harness.ui();
+        let controls = ui.children(test.harness.root()).last();
+        let style = ui.style(controls.unwrap()).unwrap();
+        style.background_color.unwrap()
+    };
+    let schemes = [ColorScheme::Light, ColorScheme::Dark];
+    let [dark, still_dark] = schemes.map(|s| card(Theme::Dark, s));
+    let [light, still_light] = schemes.map(|s| card(Theme::Light, s));
+    assert_ne!(dark, light);
+    assert_eq!((still_dark, still_light), (dark, light));
+    assert_eq!(
+        schemes.map(|s| card(Theme::System, s)),
+        [light, dark]
+    );
 }
 
 #[test]
@@ -458,6 +496,7 @@ fn sound_without_a_device_says_so() {
         Size::new(400.0, 200.0),
         PlaybackMode::Once,
         Track::Slider,
+        Theme::Dark,
     );
     player.set_sound(Sound::NoDevice);
     let mut test = Test::with(player);
@@ -530,6 +569,7 @@ fn draw_the_controls() {
             Size::new(1.0, 1.0),
             PlaybackMode::Once,
             Track::Slider,
+            Theme::Dark,
         );
         let mut test = Test { harness, player };
         test.harness.settle();

@@ -51,6 +51,11 @@ volume. Narrow windows leave out what matters least. Seeking pauses.
 The timeline is behind the `timeline` feature, on by default. Without it,
 the slider is the default.
 
+`Window::theme` chooses the colours of the controls and the title bar: dark,
+the default, or light, whatever the system's are, or `Theme::System` to
+follow those. Playback goes on while the window is behind others or
+minimised, as video players' does.
+
 | Key | |
 | --- | --- |
 | Space, K | Play or pause |
@@ -67,8 +72,8 @@ seek.
 
 With the `audio` feature, `Window::new(..).audio(score).run(movie)` plays a
 `scenery_audio::Score` through the default output device. Sound follows the clock: it plays while time moves,
-continues across loop wraps and ping-pong turns, and stops on a pause, seek
-or focus loss; resuming starts only events after the new time. Moving
+continues across loop wraps and ping-pong turns, and stops on a pause or
+seek; resuming starts only events after the new time. Moving
 backwards, the score plays mirrored: each event starts when the playhead
 reaches its end, so notes come in reverse order but each sounds forwards.
 At the natural end of a single play, the last notes ring out. If no device

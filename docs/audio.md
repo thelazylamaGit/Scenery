@@ -216,7 +216,7 @@ after each advance. A pure function turns that into player calls:
   where the edge is the end or the start it turned at; a change of direction
   from the controls (the editor's J and L) re-anchors with `stop_all`;
 - not moving: `stop_all` if anything changed since the last tick (pause,
-  seek, focus loss). Reaching the end of a single play changes nothing, so
+  seek). Reaching the end of a single play changes nothing, so
   its last notes ring out.
 
 `AudioSync::open` returns `Ok(None)` for a scene without sound and an error

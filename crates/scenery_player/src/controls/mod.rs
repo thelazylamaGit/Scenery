@@ -135,12 +135,11 @@ impl Controls {
         }
     }
 
-    /// Pauses, and lets go of all that is held: the window lost the
-    /// keyboard, and may not hear of a release.
+    /// Lets go of all that is held: the window lost the keyboard, and may
+    /// not hear of a release. What plays goes on.
     pub(crate) fn let_go(self) {
         self.held.set(false);
         self.held_k.set(None);
-        self.clock.update(Playback::pause);
     }
 
     /// The controls' nodes.

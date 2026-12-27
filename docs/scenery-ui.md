@@ -1696,7 +1696,7 @@ frame makes one check and collects nothing.
      isn't, so nothing hovers, and drawn as a circle. A modifier held adds
      a second finger, for pinches;
    - the answers to media queries set by hand: `prefers-reduced-motion`,
-     and `prefers-color-scheme` once there is one.
+     and `prefers-color-scheme`.
 
    The core takes pointers of any type, sizes and scale factors from the
    host, so it is a layer between the host's events and `Ui::input`. It
@@ -2732,8 +2732,9 @@ two palettes already are that list.
   differs.
 - **Switching** is a class on the root. On a panel, it is for that panel,
   and for the popovers written in it.
-- **Following the system** comes with `prefers-color-scheme`
-  ([before step 12](#steps)).
+- **Following the system** is a class as well, `system`, which is light by
+  `@media (prefers-color-scheme: light)`. Without it a theme is the same
+  whatever the system's is ([as built](#the-system-as-built)).
 
 **A variant is a named look the library ships** (`ButtonVariant::Ghost`).
 All it does is pick a class that sets the component's own variables, which
@@ -3131,19 +3132,12 @@ is measured (below) before the next.
     width, which is known a frame late when it is resized.
   - Measure first: layout is 9 µs of a playing frame of the player's controls
     (23 µs), which two texts are part of.
-- [ ] Before 12: **the system colour scheme** (100–200): a
-  `prefers-color-scheme` media query beside the width queries, kept up
-  to date by winit's `ThemeChanged` in the winit host, so the player
-  can follow the desktop as the editor's `ColorScheme::System` does.
-  Nothing in `scenery_ui` or the host reads the system theme yet. It
-  needs none of steps 7 to 11, so it can be built at any time.
-- [ ] Before 12: **frames while Windows moves or sizes a window.** The
-  zgui fork keeps a timer running through Windows' modal move and size
-  loops, so playback doesn't freeze while the window is dragged. The
-  winit host has no such timer. First check whether winit 0.30 already
-  delivers redraws inside those loops, and build one only if it doesn't.
-  A held caption button may still pause drawing, as it does in the
-  editor.
+- [x] Before 13: **[the system colour scheme](#the-system-as-built)** (built
+  2026-12-28): a `prefers-color-scheme` media query, a `system` class in the
+  components' theme, and `Window::theme` for the player.
+- [x] Before 13: **[frames while Windows has the
+  thread](#the-system-as-built)** (built 2026-12-28), as when a window is
+  moved, or its menu open.
 - [x] Before 12: **[variables in custom widgets](#variables-in-widgets-as-built)**
   (built 2026-12-27), for the track to have its colours from the theme.
 - [x] Before 12: **painting a part from outside an event** (built
@@ -5110,6 +5104,71 @@ A playing frame of the controls, 1,200 px wide, takes 21 µs with the timeline
 (23 µs zoomed in) and 28 µs with the slider, whose thumb is laid out at each.
 Neither counts drawing the pixels. The `timeline` feature adds 65 KB (0.4%) to
 the `moving_square` example, in a release build.
+
+#### The system as built
+
+Built 2026-12-28, in `scenery_ui_winit`.
+
+- **Which colours the user prefers** is winit's `ThemeChanged` on Windows and
+  macOS, and the settings portal's `color-scheme` on Linux, where it needs
+  the `a11y` feature as `reduced-motion` does. `Ui::set_color_scheme` tells
+  the stylesheets. As in CSS, no preference is light.
+- **Following it is chosen.** `Window::color_scheme` has a window keep to one
+  scheme, title bar included. The player does, dark, unless `Theme::System`
+  says otherwise.
+- **The light variables are written twice** in the components' theme, for
+  `.light` and for `.system`, and a test holds them to each other. CSS's
+  `light-dark()` would need them once, and is worth having if another theme
+  wants it.
+- **While Windows has the thread** nothing woke winit: moving or sizing a
+  window by its frame, and opening its menu, run a loop in `DefWindowProc`.
+  A timer runs around those now, whose message that loop does hand out, and
+  the host draws what is due.
+- **A window no one can see is not drawn, but an app that moves goes on,** for
+  its sound: `App::frame` is still called, at the display's rate. The player
+  no longer pauses as it loses the keyboard, so this is what plays on while
+  it is minimised.
+
+Frames in a second, on a display of 160 Hz:
+
+| | Before, GPU | Before, CPU | Now, GPU | Now, CPU |
+| --- | --- | --- | --- | --- |
+| Being moved | 160 | 0 | 160 | 64 |
+| Its menu open | 0 | varied | 64 | 64 |
+| After the menu closed | 0 | 160 | 160 | 160 |
+| Minimised, not drawn | 0 | 0 | 160 | 160 |
+
+64 is as often as Windows' timers run. No drag by a real mouse was measured:
+the loop was started by a message.
+
+#### Against zgui
+
+Measured 2026-12-28, before `zgui_editor` goes: the CPU's part of one frame,
+up to the list of what to draw, with no window and nothing drawn. Medians of
+300 in microseconds, release builds, in the same process where both have the
+same tree: rows of a label, a swatch, a value and a spacer, under the same
+stylesheet, text by signals, in a window of 1280×800. Both drew one frame for
+each step.
+
+| | zgui, 100 rows | Ours | zgui, 1,000 rows | Ours |
+| --- | --- | --- | --- | --- |
+| One label's text | 33 | 6 | 133 | 12 |
+| One swatch's class | 19 | 2 | 94 | 7 |
+| The pointer from a row to another | 24 | 3 | 90 | 11 |
+| The window 80 px narrower | 780 | 64 | 8,500 | 670 |
+| Opening, first frame included | 9,200 | 3,000 | 63,000 | 22,000 |
+| Nothing changed | 0.2 | 0.1 | 0.2 | 0.1 |
+
+The two applications, playing at 1,200 px wide: 86 µs a frame in
+`zgui_editor` and 24 µs in the player (92 and 26 zoomed in). `moving_square`
+is 37.4 MB with the editor and 17.6 MB with the player. Four seconds after
+opening, the editor has used 660 to 1,160 ms of the CPU and the player 360 to
+420. **The player reserves more memory,** 360 to 370 MB for 200 to 220, though
+the working sets are alike (147 to 181 MB, and 159 to 200). Why isn't known.
+
+zgui does more for that: all of CSS through Stylo, grid, filters and
+animations among it. This says nothing of drawing on the GPU, nor of what
+only zgui has.
 
 #### Variables in widgets as built
 

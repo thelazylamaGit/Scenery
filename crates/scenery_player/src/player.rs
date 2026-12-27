@@ -22,7 +22,7 @@ use crate::audio::AudioSync;
 use crate::controls::Controls;
 #[cfg(feature = "audio")]
 use crate::controls::{Device, Volume};
-use crate::{Playback, PlaybackConfig, PlaybackMode, Track};
+use crate::{Playback, PlaybackConfig, PlaybackMode, Theme, Track};
 #[cfg(feature = "audio")]
 use scenery_ui::Effect;
 
@@ -34,6 +34,7 @@ pub(crate) struct Player<M> {
     canvas: Size,
     mode: PlaybackMode,
     track: Track,
+    theme: Theme,
     /// What it has in its window, once built.
     built: Option<Built>,
     /// The time the movie is at, once it is at one.
@@ -80,12 +81,14 @@ impl<M: Movie> Player<M> {
         canvas: Size,
         mode: PlaybackMode,
         track: Track,
+        theme: Theme,
     ) -> Self {
         Self {
             movie,
             canvas,
             mode,
             track,
+            theme,
             built: None,
             shown: None,
             #[cfg(feature = "audio")]
@@ -154,6 +157,12 @@ impl<M: Movie> App for Player<M> {
         ui.add_stylesheet(&theme::STYLESHEET);
         let root = ui.content(window);
         ui.set_style(root, Tailwind::flex_col);
+        ui.set_class(root, theme::light, self.theme == Theme::Light);
+        ui.set_class(
+            root,
+            theme::system,
+            self.theme == Theme::System,
+        );
         let screen = ui
             .mount(
                 root,
@@ -222,15 +231,8 @@ impl<M: Movie> App for Player<M> {
         let Some(Built { controls, .. }) = self.built else {
             return;
         };
-        if focused {
-            return;
-        }
-        controls.let_go();
-        // At once: a minimised window may draw no frame to do it.
-        #[cfg(feature = "audio")]
-        if let Some(sound) = &mut self.sound {
-            let now = controls.clock.with_untracked(Playback::state);
-            sound.follow(controls, now);
+        if !focused {
+            controls.let_go();
         }
     }
 }
