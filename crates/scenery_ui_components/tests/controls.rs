@@ -316,3 +316,20 @@ fn a_zoom_can_be_put_back_and_its_size_stays_the_same() {
         assert!(!shows(&h, indicator), "fading out: {fades}");
     }
 }
+
+#[test]
+fn what_follows_the_system_is_as_light_as_what_is_light() {
+    let css = include_str!("../src/theme.css");
+    let variables = |class: &str| -> Vec<&str> {
+        let (_, rest) = css.split_once(class).expect("it has it");
+        let (block, _) = rest.split_once('}').expect("it ends");
+        block
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect()
+    };
+    let light = variables(".light {");
+    assert!(light.len() > 10);
+    assert_eq!(variables(".system {"), light);
+}

@@ -16,6 +16,7 @@
     --accent-foreground: #e8ecf4;
     --destructive: #e5484d;
     --destructive-foreground: #ffffff;
+    --warning: #f5a623;
     --border: #272b34;
     --input: #343a47;
     --ring: #48dec2;
@@ -39,9 +40,36 @@
     --accent-foreground: #1b1e25;
     --destructive: #cd2b31;
     --destructive-foreground: #ffffff;
+    --warning: #9a5b00;
     --border: #d5dae3;
     --input: #c3cad6;
     --ring: #0b7a68;
+  }
+
+  /* As `.light`, which a test holds it to: CSS has no way to say so. */
+  @media (prefers-color-scheme: light) {
+    .system {
+      --background: #f6f7f9;
+      --foreground: #1b1e25;
+      --card: #ffffff;
+      --card-foreground: #1b1e25;
+      --popover: #ffffff;
+      --popover-foreground: #1b1e25;
+      --primary: #0b7a68;
+      --primary-foreground: #ffffff;
+      --secondary: #e9ecf1;
+      --secondary-foreground: #1b1e25;
+      --muted: #e9ecf1;
+      --muted-foreground: #5f6778;
+      --accent: #e3e7ee;
+      --accent-foreground: #1b1e25;
+      --destructive: #cd2b31;
+      --destructive-foreground: #ffffff;
+      --warning: #9a5b00;
+      --border: #d5dae3;
+      --input: #c3cad6;
+      --ring: #0b7a68;
+    }
   }
 }
 
