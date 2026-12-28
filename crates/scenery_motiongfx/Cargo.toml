@@ -9,6 +9,9 @@ repository.workspace = true
 [features]
 math = ["scenery_2d/math"]
 default = []
+# Expressions (`scenery_expr`) as object inputs, for scripts and editors; see
+# docs/scripting.md.
+expr = ["dep:scenery_expr"]
 time = ["scenery_chart/time"]
 audio = ["dep:scenery_audio"]
 fundsp = ["audio", "scenery_audio/fundsp"]
@@ -27,6 +30,7 @@ system-fonts = ["scenery_2d/system-fonts"]
 # `diagnostics` reports dropped overlapping clips, turned into errors.
 motiongfx = { workspace = true, features = ["std", "diagnostics"] }
 scenery_audio = { workspace = true, optional = true }
+scenery_expr = { workspace = true, optional = true }
 # The 2D objects of `canvas`.
 scenery_2d = { workspace = true }
 # Scales, ticks and curves for charts.

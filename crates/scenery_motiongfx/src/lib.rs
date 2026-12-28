@@ -24,6 +24,8 @@ mod animation;
 mod background;
 pub use background::{Background, BackgroundId, BackgroundProperty};
 pub mod bindings;
+#[cfg(feature = "expr")]
+pub mod expr;
 mod input;
 pub use animation::{
     Animation, AnimationError, AnimationErrorKind, MarkerName, Step,

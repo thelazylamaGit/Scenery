@@ -38,6 +38,9 @@ pub enum BindingError {
     AnimatedDestination(String),
     /// Bindings depend on each other in a loop.
     Cycle,
+    /// An expression given to a field can't be read.
+    #[cfg(feature = "expr")]
+    Expression(crate::expr::InputError),
 }
 
 impl fmt::Display for BindingError {
@@ -62,6 +65,8 @@ impl fmt::Display for BindingError {
             Self::Cycle => {
                 write!(f, "binding dependencies contain a cycle")
             }
+            #[cfg(feature = "expr")]
+            Self::Expression(error) => error.fmt(f),
         }
     }
 }

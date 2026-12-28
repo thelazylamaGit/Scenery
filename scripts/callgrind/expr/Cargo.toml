@@ -1,0 +1,19 @@
+[package]
+name = "callgrind-expr"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+motiongfx = { workspace = true, features = ["std"] }
+scenery_motiongfx = { workspace = true, features = ["expr", "fira-sans"] }
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "expr"
+harness = false
+
+[lints]
+workspace = true

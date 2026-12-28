@@ -19,6 +19,10 @@ impl SourceId {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
     }
+    #[cfg(feature = "expr")]
+    pub(crate) fn number(self) -> u64 {
+        self.0
+    }
 }
 
 /// Something a binding or object input can read: a property, a signal, a

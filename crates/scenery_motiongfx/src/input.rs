@@ -67,7 +67,7 @@ impl<M, T> Input<M, T> {
 // A registered source plus its conversion: reads the converted value and
 // checks the source exists. One object for both, so a prepared reader holds
 // a single shared pointer.
-trait MappedRead<M, T>: Send + Sync {
+pub(crate) trait MappedRead<M, T>: Send + Sync {
     fn read(
         &self,
         world: &World<M>,
@@ -97,7 +97,7 @@ where
 }
 #[doc(hidden)]
 pub struct Reader<M, T> {
-    register: Arc<Register<M, T>>,
+    pub(crate) register: Arc<Register<M, T>>,
 }
 impl<M, T> std::fmt::Debug for Reader<M, T> {
     fn fmt(
@@ -122,8 +122,8 @@ type Register<M, T> = dyn Fn(
     + Sync;
 #[doc(hidden)]
 pub struct PreparedReader<M, T> {
-    reader: Arc<dyn MappedRead<M, T>>,
-    dependencies: Vec<BindingDependency>,
+    pub(crate) reader: Arc<dyn MappedRead<M, T>>,
+    pub(crate) dependencies: Vec<BindingDependency>,
 }
 impl<M, T> std::fmt::Debug for PreparedReader<M, T> {
     fn fmt(

@@ -73,6 +73,10 @@ impl<T: Clone + ThreadSafe> Signal<T> {
             interp,
         }))
     }
+    #[cfg(feature = "expr")]
+    pub(crate) fn source_id(&self) -> SourceId {
+        self.0.id
+    }
     pub(crate) fn property(
         &self,
         id: SignalId,

@@ -73,7 +73,7 @@ impl std::error::Error for CompileError {
 /// for each object type, with its own ID types.
 pub struct World<M> {
     model: M,
-    signals: SignalValues,
+    pub(crate) signals: SignalValues,
     pub(crate) simulations: SimulationStates,
     time: Duration,
 }

@@ -3815,6 +3815,7 @@ dependencies = [
  "scenery_2d",
  "scenery_audio",
  "scenery_chart",
+ "scenery_expr",
  "scenery_render",
 ]
 
