@@ -510,8 +510,8 @@ Development only, behind the `hot-reload` feature (built 2026-12-21):
 1. `include_css!` also passes on the file's path, which is dropped while
    compiling unless the feature is on.
 2. `Ui::hot_reload` has the system tell it of changes in the folders of
-   the sheets its nodes use (the `notify` crate), so nothing runs until
-   there is one. A thread reads the file that changed, once it has been
+   the sheets its nodes use (`scenery_watch`, which scenes' files share, over
+   the `notify` crate), so nothing runs until there is one. A thread reads the file that changed, once it has been
    left alone for 50 ms, and calls the program back: with the mistakes, if
    there are any (the styles then stay as they were), or to ask its window
    for a frame.

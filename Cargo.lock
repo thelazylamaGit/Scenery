@@ -4058,7 +4058,6 @@ dependencies = [
  "hashbrown 0.17.1",
  "kurbo",
  "motiongfx_interp",
- "notify",
  "peniko",
  "png",
  "reactive_graph",
@@ -4068,6 +4067,7 @@ dependencies = [
  "scenery_ui_macros",
  "scenery_ui_style",
  "send_wrapper",
+ "scenery_watch",
  "ui-events",
  "unicode-segmentation",
 ]
@@ -4150,6 +4150,13 @@ dependencies = [
 ]
 
 [[package]]
+[[package]]
+name = "scenery_watch"
+version = "0.1.0"
+dependencies = [
+ "notify",
+]
+
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

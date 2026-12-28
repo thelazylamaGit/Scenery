@@ -1,0 +1,13 @@
+[package]
+name = "scenery_watch"
+description = "Tells when files change, for programs that reload them as they run."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# The system's own news of changed files.
+notify = "9"
+
+[lints]
+workspace = true

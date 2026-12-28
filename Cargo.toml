@@ -82,6 +82,7 @@ scenery_ui_style = { version = "0.1.0", path = "crates/scenery_ui_style" }
 scenery_ui_primitives = { version = "0.1.0", path = "crates/scenery_ui_primitives" }
 scenery_ui_components = { version = "0.1.0", path = "crates/scenery_ui_components" }
 
+scenery_watch = { version = "0.1.0", path = "crates/scenery_watch" }
 # Calculations as data, for scripts, editors and scenery_motiongfx's `expr`
 scenery_expr = { version = "0.1.0", path = "crates/scenery_expr" }
 
