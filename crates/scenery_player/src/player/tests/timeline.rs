@@ -385,3 +385,27 @@ fn draw_the_timeline() {
         pixels::draw(&test.harness).save(path).unwrap();
     }
 }
+
+#[test]
+fn a_zoomed_view_stays_in_another_movie() {
+    let set = |test: &mut Test, seconds| {
+        let next = NextMovie::new();
+        next.set(Blank(Duration::from_secs(seconds)));
+        test.player.follow(next);
+        test.frame(0);
+    };
+    let mut test = paused();
+    // All of it stays all of it.
+    set(&mut test, 20);
+    assert_view(&mut test, 0.0, 20.0);
+    set(&mut test, 10);
+
+    test.wheel(along(1.0), 5.0, Modifiers::CONTROL);
+    let (start, end) = test.view();
+    assert_near(end, 10.0);
+    set(&mut test, 20);
+    assert_view(&mut test, start, end);
+    // Its place is past the end of this one.
+    set(&mut test, 5);
+    assert_view(&mut test, 5.0 - (end - start), 5.0);
+}

@@ -1,6 +1,7 @@
 //! [`Player`]: a movie above its playback controls, as an app that a
 //! window or a headless capture shows, drawing exactly the same frames.
 
+use std::task::Waker;
 use std::time::Duration;
 
 use kurbo::Size;
@@ -22,14 +23,22 @@ use crate::audio::AudioSync;
 use crate::controls::Controls;
 #[cfg(feature = "audio")]
 use crate::controls::{Device, Volume};
+use crate::next::{NextMovie, Replacement};
 use crate::{Playback, PlaybackConfig, PlaybackMode, Theme, Track};
 #[cfg(feature = "audio")]
+use scenery_audio::Score;
+#[cfg(feature = "audio")]
 use scenery_ui::Effect;
+
+/// How long a movie that has no length, a still, is shown for.
+const STILL: Duration = Duration::from_secs(1);
 
 /// Plays `movie`, scaled from its canvas to fit the window, with controls
 /// below it.
 pub(crate) struct Player<M> {
     movie: M,
+    /// Where another may come from while it plays.
+    next: Option<NextMovie<M>>,
     /// The size the movie is made for, centred on the origin.
     canvas: Size,
     mode: PlaybackMode,
@@ -88,6 +97,7 @@ impl<M: Movie> Player<M> {
     ) -> Self {
         Self {
             movie,
+            next: None,
             canvas,
             mode,
             track,
@@ -97,6 +107,38 @@ impl<M: Movie> Player<M> {
             shown: None,
             #[cfg(feature = "audio")]
             sound: None,
+        }
+    }
+
+    /// Has `next` replace the movie, before the player is built.
+    pub(crate) fn follow(&mut self, next: NextMovie<M>) {
+        self.next = Some(next);
+    }
+
+    /// Plays `next` instead, from the time it is at.
+    fn replace(
+        &mut self,
+        ui: &mut Ui,
+        built: Built,
+        next: Replacement<M>,
+    ) {
+        self.movie = next.movie;
+        self.shown = None;
+        built.controls.set_duration(self.duration());
+        // The new one may say that nothing changed since it was made.
+        ui.mark_dirty(built.screen, Flags::PAINT);
+        #[cfg(feature = "audio")]
+        if let Some(Sound::Playing(sync)) = &mut self.sound {
+            let silence = || Score::new(Duration::ZERO, []);
+            sync.set_score(next.score.unwrap_or_else(silence));
+        }
+    }
+
+    /// How long the movie is shown for.
+    fn duration(&self) -> Duration {
+        match self.movie.duration() {
+            Duration::ZERO => STILL,
+            duration => duration,
         }
     }
 
@@ -116,8 +158,8 @@ impl<M: Movie> Player<M> {
 
     /// The controls, for the component they are made in.
     fn controls(&self) -> Controls {
-        let config = PlaybackConfig::new(self.movie.duration())
-            .with_mode(self.mode);
+        let config =
+            PlaybackConfig::new(self.duration()).with_mode(self.mode);
         #[cfg_attr(
             not(feature = "audio"),
             expect(unused_mut, reason = "given its volume")
@@ -154,6 +196,12 @@ pub(crate) fn min_window_size(window: Size, track: Track) -> Size {
 }
 
 impl<M: Movie> App for Player<M> {
+    fn set_waker(&mut self, waker: Waker) {
+        if let Some(next) = &self.next {
+            next.set_waker(waker);
+        }
+    }
+
     fn build(&mut self, ui: &mut Ui, window: WindowId) {
         // The same in captures as in windows, whatever fonts those start
         // with.
@@ -192,9 +240,14 @@ impl<M: Movie> App for Player<M> {
     }
 
     fn frame(&mut self, ui: &mut Ui, elapsed: Duration) -> Next {
-        let Some(Built { screen, controls }) = self.built else {
+        let Some(built) = self.built else {
             return Next::Change;
         };
+        let next = self.next.as_ref().and_then(NextMovie::take);
+        if let Some(next) = next {
+            self.replace(ui, built, next);
+        }
+        let Built { screen, controls } = built;
         let clock = controls.clock;
         let before = clock.with_untracked(Playback::state);
         if before.playing && !elapsed.is_zero() {

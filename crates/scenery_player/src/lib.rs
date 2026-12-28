@@ -51,11 +51,13 @@ pub mod audio;
 #[cfg(feature = "capture")]
 mod capture;
 mod controls;
+mod next;
 pub mod playback;
 mod player;
 mod time;
 
 pub use controls::Track;
+pub use next::NextMovie;
 pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
 };
@@ -94,7 +96,7 @@ pub enum Theme {
 }
 
 /// A preview window for a [`Movie`]. Playback runs for the movie's
-/// duration.
+/// duration, or for a second if that is zero.
 #[derive(Debug)]
 pub struct Window {
     title: &'static str,
@@ -228,6 +230,28 @@ impl Window {
     /// the other capture variables can't be read, or the player was built
     /// without its `capture` feature.
     pub fn run(self, movie: impl Movie) -> Result<(), Error> {
+        self.open(movie, None)
+    }
+
+    /// [Runs](Self::run) `movie`, and what replaces it through `next` while
+    /// the window is open. The canvas stays the size it is.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run).
+    pub fn run_live<M: Movie>(
+        self,
+        movie: M,
+        next: &NextMovie<M>,
+    ) -> Result<(), Error> {
+        self.open(movie, Some(next.clone()))
+    }
+
+    fn open<M: Movie>(
+        self,
+        movie: M,
+        next: Option<NextMovie<M>>,
+    ) -> Result<(), Error> {
         if let Some(dir) = std::env::var_os(CAPTURE_VARIABLE) {
             return self.capture_from_env(movie, PathBuf::from(dir));
         }
@@ -245,10 +269,6 @@ impl Window {
             Theme::Light => window.color_scheme(ColorScheme::Light),
             Theme::System => window,
         };
-        #[cfg_attr(
-            not(feature = "audio"),
-            expect(unused_mut, reason = "given its audio")
-        )]
         let mut player = Player::new(
             movie,
             self.canvas,
@@ -259,7 +279,14 @@ impl Window {
         );
         #[cfg(feature = "audio")]
         if let Some(score) = self.score {
-            match audio::AudioSync::open(score, self.playback_mode) {
+            let mode = self.playback_mode;
+            let sync = if next.is_some() {
+                // A silent movie's replacement may have sound.
+                audio::AudioSync::connect(score, mode).map(Some)
+            } else {
+                audio::AudioSync::open(score, mode)
+            };
+            match sync {
                 Ok(Some(sync)) => {
                     player.set_sound(Sound::Playing(Box::new(sync)));
                 }
@@ -270,6 +297,9 @@ impl Window {
                     player.set_sound(Sound::NoDevice);
                 }
             }
+        }
+        if let Some(next) = next {
+            player.follow(next);
         }
         Ok(window.run_app(player)?)
     }

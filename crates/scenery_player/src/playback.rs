@@ -14,7 +14,18 @@ pub enum PlaybackMode {
     /// Play backwards to the start, then forwards again.
     PingPong,
     /// Play the introduction once, then repeat from this time to the end.
+    /// All of a movie that ends before this time repeats.
     LoopFrom(Duration),
+}
+
+impl PlaybackMode {
+    /// Where a movie of `duration` starts again after its end.
+    pub(crate) fn loop_start(self, duration: Duration) -> Duration {
+        match self {
+            Self::LoopFrom(start) if start < duration => start,
+            _ => Duration::ZERO,
+        }
+    }
 }
 
 /// How long the preview runs and what happens at the end.
@@ -31,10 +42,7 @@ impl PlaybackConfig {
     ///
     /// If `duration` is zero.
     pub fn new(duration: Duration) -> Self {
-        assert!(
-            !duration.is_zero(),
-            "preview duration must be positive"
-        );
+        assert_positive(duration);
         Self {
             duration,
             mode: PlaybackMode::Once,
@@ -42,20 +50,15 @@ impl PlaybackConfig {
     }
 
     /// Use `mode` at the end.
-    ///
-    /// # Panics
-    ///
-    /// If a [`PlaybackMode::LoopFrom`] start isn't before the end.
     pub fn with_mode(mut self, mode: PlaybackMode) -> Self {
-        if let PlaybackMode::LoopFrom(start) = mode {
-            assert!(
-                start < self.duration,
-                "loop start must precede the end"
-            );
-        }
         self.mode = mode;
         self
     }
+}
+
+#[track_caller]
+fn assert_positive(duration: Duration) {
+    assert!(!duration.is_zero(), "preview duration must be positive");
 }
 
 /// Where playback is.
@@ -131,14 +134,16 @@ impl Playback {
                     self.pause();
                 }
             }
-            PlaybackMode::Loop => self.phase %= end,
             PlaybackMode::PingPong => self.phase %= 2.0 * end,
-            PlaybackMode::LoopFrom(start) if self.phase >= end => {
-                let start = start.as_secs_f64();
-                self.phase =
-                    start + (self.phase - end) % (end - start);
+            mode @ (PlaybackMode::Loop
+            | PlaybackMode::LoopFrom(_)) => {
+                if self.phase >= end {
+                    let start = mode.loop_start(self.config.duration);
+                    let start = start.as_secs_f64();
+                    self.phase =
+                        start + (self.phase - end) % (end - start);
+                }
             }
-            PlaybackMode::LoopFrom(_) => {}
         }
     }
 
@@ -148,21 +153,45 @@ impl Playback {
 
     /// The current time and play state.
     pub fn state(&self) -> PlaybackState {
-        let end = self.end();
-        // Only ping-pong playback goes past the end.
-        let returning = self.phase > end;
-        let seconds = if returning {
-            2.0 * end - self.phase
-        } else {
-            self.phase
-        };
         PlaybackState {
-            time: Duration::from_secs_f64(seconds)
+            time: Duration::from_secs_f64(self.seconds())
                 .min(self.config.duration),
             duration: self.config.duration,
             playing: self.playing,
-            reversing: self.backwards || returning,
+            reversing: self.backwards || self.is_returning(),
         }
+    }
+
+    /// Whether ping-pong playback is on its way back: only it goes past the
+    /// end.
+    fn is_returning(&self) -> bool {
+        self.phase > self.end()
+    }
+
+    /// The current time.
+    fn seconds(&self) -> f64 {
+        if self.is_returning() {
+            2.0 * self.end() - self.phase
+        } else {
+            self.phase
+        }
+    }
+
+    /// Goes on as before in a movie of `duration`: at the same time, or at
+    /// the end if that is earlier.
+    ///
+    /// # Panics
+    ///
+    /// If `duration` is zero.
+    #[track_caller]
+    pub fn set_duration(&mut self, duration: Duration) {
+        assert_positive(duration);
+        let returning = self.is_returning();
+        let time = self.seconds();
+        self.config.duration = duration;
+        let end = self.end();
+        let time = time.min(end);
+        self.phase = if returning { 2.0 * end - time } else { time };
     }
 
     /// How much of the movie passes in a second: the speed that was
@@ -402,6 +431,65 @@ mod tests {
         clock.advance(seconds(1.0));
         assert_eq!(clock.state().time, seconds(8.0));
         assert!(!clock.state().reversing);
+    }
+
+    /// `mode` in ten seconds, `at` seconds in and playing.
+    fn clock(mode: PlaybackMode, at: f64) -> Playback {
+        let config = PlaybackConfig::new(seconds(10.0));
+        let mut clock = Playback::new(config.with_mode(mode));
+        clock.advance(seconds(at));
+        clock
+    }
+
+    #[test]
+    fn another_duration_keeps_the_time_or_goes_to_the_end() {
+        for playing in [true, false] {
+            let mut clock = clock(PlaybackMode::Once, 6.0);
+            if !playing {
+                clock.pause();
+            }
+            for (duration, time) in [(20.0, 6.0), (4.0, 4.0)] {
+                clock.set_duration(seconds(duration));
+                let state = clock.state();
+                assert_eq!(state.duration, seconds(duration));
+                assert_eq!(state.time, seconds(time));
+                assert_eq!(state.playing, playing);
+            }
+        }
+    }
+
+    #[test]
+    fn ping_pong_goes_on_its_way_in_another_duration() {
+        // On its way back, at 7 seconds.
+        let back = clock(PlaybackMode::PingPong, 13.0);
+        for (duration, time) in [(20.0, 6.0), (4.0, 3.0)] {
+            let mut clock = back;
+            clock.set_duration(seconds(duration));
+            clock.advance(seconds(1.0));
+            assert_eq!(clock.state().time, seconds(time));
+            assert!(clock.state().reversing);
+        }
+        // And forwards, it turns at the new end.
+        let mut clock = clock(PlaybackMode::PingPong, 3.0);
+        clock.set_duration(seconds(4.0));
+        clock.advance(seconds(2.0));
+        assert_eq!(clock.state().time, seconds(3.0));
+        assert!(clock.state().reversing);
+    }
+
+    #[test]
+    fn a_loop_starts_again_where_it_can_in_another_duration() {
+        let start = PlaybackMode::LoopFrom(seconds(3.0));
+        let mut clock = clock(start, 6.0);
+        // Before the loop's start, so all of it repeats.
+        clock.set_duration(seconds(2.0));
+        assert_eq!(clock.state().time, seconds(2.0));
+        clock.advance(seconds(0.5));
+        assert_eq!(clock.state().time, seconds(0.5));
+        clock.set_duration(seconds(5.0));
+        clock.advance(seconds(5.0));
+        assert_eq!(clock.state().time, seconds(3.5));
+        assert!(clock.state().playing);
     }
 
     #[test]

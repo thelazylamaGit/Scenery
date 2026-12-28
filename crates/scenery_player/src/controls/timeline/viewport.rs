@@ -114,6 +114,17 @@ impl Viewport {
         }
     }
 
+    /// The same stretch of a movie of `duration`, or as much of it as there
+    /// is. All of the movie stays all of it.
+    pub(super) fn lasting(self, duration: Duration) -> Self {
+        let whole = Self::whole(duration);
+        if !self.is_zoomed() {
+            return whole;
+        }
+        let length = self.length.min(whole.duration);
+        Self { length, ..whole }.starting_at(self.start)
+    }
+
     /// With `time` in view: a page further if it is past this one.
     pub(super) fn following(self, time: f64) -> Self {
         // The clock counts in nanoseconds, so a seek to an edge may land a

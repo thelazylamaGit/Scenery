@@ -18,7 +18,14 @@ built, it's used; with several, `Window::backend` chooses. Which GPU
 backend opens, the pipeline cache and the `SCENERY_STARTUP_TIMING` report
 are described in [GPU.md](../scenery_present/GPU.md).
 Duration comes from the track,
-including waits; the current preview requires a nonzero duration.
+including waits; a movie with none, a still, is shown for a second.
+
+`Window::run_live(movie, &next)` also plays what replaces the movie. Any
+thread can `set` another on a clone of `next`, a `NextMovie`, which wakes the
+window even if it is paused. The time, the zoom and whether it is playing
+stay as they are; a time past the new end goes to it. Of several set between two
+frames only the last is shown. With `audio`, `set_with_audio` brings the new
+movie's score.
 
 The window is laid out as a `scenery_ui` tree: the movie is painted into
 a surface node, clipped to its box, above the controls, which are

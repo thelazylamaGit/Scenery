@@ -14,6 +14,7 @@ use scenery_ui::ui_events::keyboard::{
 use super::*;
 use crate::time::STEP;
 
+mod next;
 #[cfg(feature = "timeline")]
 mod timeline;
 
@@ -24,12 +25,12 @@ const TRACKS: &[Track] = &[
     Track::Slider,
 ];
 
-/// Ten seconds of nothing, which changes in the first five.
-struct Blank;
+/// This long of nothing, which changes in the first five seconds.
+struct Blank(Duration);
 
 impl Movie for Blank {
     fn duration(&self) -> Duration {
-        Duration::from_secs(10)
+        self.0
     }
     fn background(&self) -> Color {
         Color::BLACK
@@ -43,6 +44,8 @@ impl Movie for Blank {
     }
     fn paint(&mut self, _: View, _: &mut impl Sink) {}
 }
+
+const TEN_SECONDS: Blank = Blank(Duration::from_secs(10));
 
 /// What the controls are set in.
 const FONT: &str = "Fira Sans";
@@ -69,7 +72,7 @@ impl Test {
         let mode = PlaybackMode::Once;
         let theme = Theme::default();
         Self::with(Player::new(
-            Blank,
+            TEN_SECONDS,
             canvas,
             mode,
             track,
@@ -93,6 +96,21 @@ impl Test {
         let next = self.player.frame(self.harness.ui_mut(), elapsed);
         self.harness.wait(elapsed);
         next
+    }
+
+    /// Whether a frame `ms` later draws the movie again. The controls are,
+    /// either way.
+    fn draws_movie(&mut self, ms: u64) -> bool {
+        let elapsed = Duration::from_millis(ms);
+        self.player.frame(self.harness.ui_mut(), elapsed);
+        self.harness.frame();
+        let movie = Rect::new(0.0, 0.0, 400.0, 200.0);
+        let ui = self.harness.ui();
+        let damage = ui.damage(self.harness.window()).rects();
+        assert!(!damage.is_empty());
+        damage
+            .iter()
+            .any(|area| !area.intersect(movie).is_zero_area())
     }
 
     fn clock(&self) -> Playback {
@@ -208,23 +226,10 @@ fn it_plays_to_the_end_and_then_waits() {
 
 #[test]
 fn a_movie_that_stays_the_same_is_not_drawn_again() {
-    let movie = Rect::new(0.0, 0.0, 400.0, 200.0);
-    let drawn = |test: &mut Test, ms| {
-        let elapsed = Duration::from_millis(ms);
-        test.player.frame(test.harness.ui_mut(), elapsed);
-        test.harness.frame();
-        let damage =
-            test.harness.ui().damage(test.harness.window()).rects();
-        // The controls are, either way.
-        assert!(!damage.is_empty());
-        damage
-            .iter()
-            .any(|area| !area.intersect(movie).is_zero_area())
-    };
     for &track in TRACKS {
         let mut test = Test::on(track, 400.0);
-        assert!(drawn(&mut test, 1000));
-        assert!(!drawn(&mut test, 5000), "{track:?}");
+        assert!(test.draws_movie(1000));
+        assert!(!test.draws_movie(5000), "{track:?}");
     }
 }
 
@@ -462,7 +467,7 @@ fn only_the_system_theme_follows_the_system() {
         let canvas = Size::new(400.0, 200.0);
         let mode = PlaybackMode::Once;
         let player = Player::new(
-            Blank,
+            TEN_SECONDS,
             canvas,
             mode,
             Track::Slider,
@@ -516,7 +521,7 @@ fn narrow_windows_leave_out_what_matters_least() {
 #[test]
 fn sound_without_a_device_says_so() {
     let mut player = Player::new(
-        Blank,
+        TEN_SECONDS,
         Size::new(400.0, 200.0),
         PlaybackMode::Once,
         Track::Slider,
@@ -590,7 +595,7 @@ fn draw_the_controls() {
         })
         .unwrap();
         let player = Player::new(
-            Blank,
+            TEN_SECONDS,
             Size::new(1.0, 1.0),
             PlaybackMode::Once,
             Track::Slider,
@@ -618,7 +623,7 @@ fn draw_the_controls() {
 fn the_controls_are_in_the_font_asked_for() {
     let font = FontFamily::from(["Missing", "monospace"]);
     let test = Test::with(Player::new(
-        Blank,
+        TEN_SECONDS,
         Size::new(400.0, 200.0),
         PlaybackMode::Once,
         Track::Slider,

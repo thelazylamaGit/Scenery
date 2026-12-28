@@ -80,6 +80,8 @@ enum TrackState {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Controls {
     pub(crate) clock: RwSignal<Playback>,
+    /// How long the movie is.
+    duration: Memo<Duration>,
     /// Whether the time is being dragged. It then says where playback is,
     /// so nothing else plays.
     held: RwSignal<bool>,
@@ -106,6 +108,9 @@ impl Controls {
         };
         Self {
             clock,
+            duration: Memo::new(move |_| {
+                clock.with(Playback::state).duration
+            }),
             held,
             held_k: RwSignal::new(None),
             track,
@@ -135,6 +140,15 @@ impl Controls {
         }
     }
 
+    /// Goes on as before with a movie of `duration`.
+    pub(crate) fn set_duration(self, duration: Duration) {
+        self.clock.update(|clock| clock.set_duration(duration));
+        #[cfg(feature = "timeline")]
+        if let Some(timeline) = self.timeline() {
+            timeline.set_duration(duration);
+        }
+    }
+
     /// Lets go of all that is held: the window lost the keyboard, and may
     /// not hear of a release. What plays goes on.
     pub(crate) fn let_go(self) {
@@ -156,15 +170,13 @@ impl Controls {
         }
     }
 
-    /// How long the movie is, in seconds.
+    /// How long the movie is, in seconds, for nodes to follow.
     fn end(self) -> f64 {
-        let state = self.clock.with_untracked(Playback::state);
-        state.duration.as_secs_f64()
+        self.duration.get().as_secs_f64()
     }
 
     /// `node`, telling assistive technology the time.
     fn tells_time<T: NodeBuilder>(self, node: T) -> T {
-        let end = self.end();
         // Said once a second while it plays, not at each frame.
         let said = Memo::new(move |_| {
             let state = self.state();
@@ -174,7 +186,8 @@ impl Controls {
         node.aria_label("Time")
             .aria_value_now(move || said.get())
             .aria_value_text(move || {
-                format!("{:.2} of {end:.2} seconds", said.get())
+                let (now, end) = (said.get(), self.end());
+                format!("{now:.2} of {end:.2} seconds")
             })
     }
 
@@ -187,7 +200,7 @@ impl Controls {
                 clock.update(|clock| clock.seek(seconds(to)))
             },
         ))
-        .max(self.end())
+        .max(move || self.end())
         .step(Step::Any);
         div()
             .class(css::slider)
@@ -297,13 +310,15 @@ impl Controls {
     fn time(self) -> Div {
         // Paused, or played slowly, it is the same for several frames.
         let now = Memo::new(move |_| to_millis(self.state().time));
-        let all = self.clock.with_untracked(Playback::state).duration;
         div()
             .class(css::time)
             .child(unsaid(move || readout(now.get())))
             .child(
-                unsaid(format!("/ {}", readout(to_millis(all))))
-                    .class(css::total),
+                unsaid(move || {
+                    let all = to_millis(self.duration.get());
+                    format!("/ {}", readout(all))
+                })
+                .class(css::total),
             )
     }
 }

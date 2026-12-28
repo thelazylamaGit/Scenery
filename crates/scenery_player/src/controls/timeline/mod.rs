@@ -98,13 +98,18 @@ impl Timeline {
         self.view.with(|view| view.zoom())
     }
 
+    /// Follows the clock, whose movie is now `duration` long.
+    pub(super) fn set_duration(self, duration: Duration) {
+        self.show(self.view.get_untracked().lasting(duration));
+    }
+
     /// Its nodes. `say` has the one that is a slider, to assistive
     /// technology, tell the time.
     pub(super) fn node(
         self,
         say: impl FnOnce(scenery_ui::Custom) -> scenery_ui::Custom,
     ) -> Div {
-        let end = self.view.with_untracked(|view| view.duration());
+        let end = move || self.view.with(|view| view.duration());
         let playhead = custom(Playhead::new(self))
             .class(css::playhead)
             // For what hangs over the ends.

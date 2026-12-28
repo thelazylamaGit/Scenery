@@ -44,13 +44,28 @@ impl AudioSync {
         if score.is_empty() {
             return Ok(None);
         }
+        Self::connect(score, mode).map(Some)
+    }
+
+    /// Opens the default output device for `score`, and for those it is
+    /// [replaced](Self::set_score) by.
+    pub(crate) fn connect(
+        score: Score,
+        mode: PlaybackMode,
+    ) -> Result<Self, OutputError> {
         let (output, controller) = AudioOutput::open()?;
-        Ok(Some(Self {
+        Ok(Self {
             player: Player::with_controller(score, controller),
             _output: output,
             mode,
             last: None,
-        }))
+        })
+    }
+
+    /// Stop what sounds, and go on with `score` instead.
+    pub fn set_score(&mut self, score: Score) {
+        self.player.set_score(score);
+        self.last = None;
     }
 
     /// Play at `speed` times real time; see
@@ -147,10 +162,7 @@ fn actions(
         [resumed, Some(Action::Advance(from, to)), None]
     } else {
         // A loop wrapped: play to the end, then on from the loop start.
-        let start = match mode {
-            PlaybackMode::LoopFrom(start) => start,
-            _ => Duration::ZERO,
-        };
+        let start = mode.loop_start(end);
         [
             resumed,
             Some(Action::Advance(from, end)),

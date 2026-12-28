@@ -52,6 +52,12 @@ impl Player {
         }
     }
 
+    /// Stops what sounds, and drives `score` from now on.
+    pub fn set_score(&mut self, score: Score) {
+        self.stop_all();
+        self.score = score;
+    }
+
     /// Starts events reached while the clock moves from `from` to `to`.
     /// Forward playback reaches starts in `from..to`; backward playback
     /// reaches ends in `to..=from`. Sounds start at exact output frames,
