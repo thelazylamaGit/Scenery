@@ -10,10 +10,10 @@ pub(super) const TO_START: Icon =
 pub(super) const TO_END: Icon =
     Icon::new("M16.5 5 H19 V19 H16.5 Z M5 5.5 L15 12 L5 18.5 Z");
 /// A chevron, then a bar.
-pub(super) const FRAME_BACK: Icon = Icon::new(
+pub(super) const STEP_BACK: Icon = Icon::new(
     "M15.5 6 L9.5 12 L15.5 18 L17 16.5 L12.5 12 L17 7.5 Z M7 6 H9 V18 H7 Z",
 );
-pub(super) const FRAME_FORWARD: Icon = Icon::new(
+pub(super) const STEP_FORWARD: Icon = Icon::new(
     "M8.5 6 L14.5 12 L8.5 18 L7 16.5 L11.5 12 L7 7.5 Z M15 6 H17 V18 H15 Z",
 );
 pub(super) const MINUS: Icon = Icon::new("M5 12h14").stroke(2.0);

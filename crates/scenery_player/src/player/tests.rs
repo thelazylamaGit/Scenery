@@ -12,7 +12,7 @@ use scenery_ui::ui_events::keyboard::{
 };
 
 use super::*;
-use crate::timecode::FRAME;
+use crate::time::STEP;
 
 #[cfg(feature = "timeline")]
 mod timeline;
@@ -229,11 +229,11 @@ fn a_movie_that_stays_the_same_is_not_drawn_again() {
 }
 
 #[test]
-fn arrows_step_a_frame_or_with_shift_a_second() {
+fn arrows_step_a_little_or_with_shift_a_second() {
     let mut test = Test::new();
     test.frame(3000);
     test.key(Code::ArrowRight);
-    assert_eq!(test.time(), Duration::from_secs(3) + FRAME);
+    assert_eq!(test.time(), Duration::from_secs(3) + STEP);
     assert!(!test.at().1);
     test.key(Code::ArrowLeft);
     test.key_with(Code::ArrowLeft, KeyState::Down, Modifiers::SHIFT);
@@ -253,7 +253,7 @@ fn arrows_step_a_frame_or_with_shift_a_second() {
 fn space_plays_even_after_a_button_is_clicked() {
     let mut test = Test::new();
     test.frame(1000);
-    test.click("Next frame");
+    test.click("Step forward");
     let time = test.time();
     test.key(Code::Space);
     assert!(test.at().1);
@@ -261,7 +261,7 @@ fn space_plays_even_after_a_button_is_clicked() {
     // It didn't step as well, which Enter does.
     assert_eq!((test.time(), test.at().1), (time, false));
     test.key(Code::Enter);
-    assert_eq!(test.time(), time + FRAME);
+    assert_eq!(test.time(), time + STEP);
 }
 
 #[test]
@@ -281,13 +281,13 @@ fn j_and_l_shuttle_and_step_while_k_is_held() {
     let two = Duration::from_secs(2);
     test.key(Code::KeyK);
     test.key(Code::KeyL);
-    assert_eq!((test.time(), test.at().1), (two + FRAME, false));
+    assert_eq!((test.time(), test.at().1), (two + STEP, false));
     test.key(Code::KeyJ);
     test.key_with(Code::KeyK, KeyState::Up, Modifiers::empty());
     test.key(Code::KeyK);
     test.frame(100);
     test.key(Code::KeyJ);
-    assert_eq!((test.time(), test.at().1), (two - FRAME, false));
+    assert_eq!((test.time(), test.at().1), (two - STEP, false));
     test.key_with(Code::KeyK, KeyState::Up, Modifiers::empty());
     test.key(Code::KeyL);
     assert!(test.at().1);
@@ -308,9 +308,9 @@ fn the_time_is_dragged_from_anywhere_once_held() {
     test.harness.release();
     test.harness.move_to((110.0, TIME));
     assert_eq!(test.at(), (10_000, false));
-    // With its focus, arrows still go a frame, not some of the way.
+    // With its focus, arrows still go a step, not some of the way.
     test.key(Code::ArrowLeft);
-    assert_eq!(test.time(), Duration::from_secs(10) - FRAME);
+    assert_eq!(test.time(), Duration::from_secs(10) - STEP);
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn only_the_system_theme_follows_the_system() {
 fn narrow_windows_leave_out_what_matters_least() {
     let mut test = Test::new();
     let mut shown = Vec::new();
-    for width in [800.0, 600.0, 500.0, 320.0] {
+    for width in [800.0, 500.0, 320.0] {
         test.harness.resize(Size::new(width, 300.0));
         test.harness.frame();
         let fits = |words: &str| {
@@ -504,21 +504,12 @@ fn narrow_windows_leave_out_what_matters_least() {
             !place.is_zero_area()
         };
         shown.push((
-            fits("frame 0 / 600 · 60 fps"),
-            fits("/ 00:10:00"),
-            fits("00:00:00") && fits("1×"),
+            fits("/ 0:10.000"),
+            fits("0:00.000") && fits("1×"),
         ));
     }
     let (yes, no) = (true, false);
-    assert_eq!(
-        shown,
-        [
-            (yes, yes, yes),
-            (no, yes, yes),
-            (no, no, yes),
-            (no, no, yes)
-        ]
-    );
+    assert_eq!(shown, [(yes, yes), (no, yes), (no, yes)]);
 }
 
 #[cfg(feature = "audio")]

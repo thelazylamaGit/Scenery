@@ -4,7 +4,7 @@ use kurbo::Point;
 use scenery_ui::ui_events::ScrollDelta;
 
 use super::*;
-use crate::timecode::FRAME;
+use crate::time::STEP;
 
 /// How wide the movie is, and where the timeline is in the window: 860 wide.
 const WIDTH: f64 = 900.0;
@@ -106,9 +106,12 @@ fn the_wheel_zooms_around_the_pointer_and_scrolls() {
 
     test.wheel(along(0.25), -5.0, Modifiers::ALT);
     assert_view(&mut test, 0.0, 10.0);
-    // No nearer than four frames.
+    // There is a nearest, with time still in view.
     test.wheel(along(0.0), 1000.0, zoom);
-    assert_view(&mut test, 0.0, 4.0 * FRAME.as_secs_f64());
+    let nearest = test.view();
+    assert!(nearest.1 > nearest.0);
+    test.wheel(along(0.0), 1000.0, zoom);
+    assert_eq!(test.view(), nearest);
 }
 
 #[test]
@@ -122,9 +125,8 @@ fn keys_zoom_around_the_playhead() {
     let length = 10.0 / 2.25;
     let start = 4.0 - 0.4 * length;
     assert_view(&mut test, start, start + length);
-    let zoomed = "2.2× · frame 240 / 600 · 60 fps";
     test.frame(0);
-    assert!(test.says(zoomed));
+    assert!(test.says("Zoom 2.2×") && test.says("0:04.000"));
     test.key(Code::Minus);
     // Others' shortcuts aren't its.
     test.key_with(Code::Minus, KeyState::Down, Modifiers::CONTROL);
@@ -146,7 +148,7 @@ fn a_page_turns_when_playback_leaves_it() {
     // Back over the start of it, the page before.
     test.key(Code::ArrowLeft);
     test.frame(0);
-    let to = 5.0 - FRAME.as_secs_f64();
+    let to = 5.0 - STEP.as_secs_f64();
     assert_view(&mut test, to - end, to);
 
     // Scrolled away from, it stays there while nothing moves.
@@ -369,7 +371,7 @@ fn draw_the_timeline() {
     for (name, notches, width) in [
         ("whole", 0.0, WIDTH),
         ("zoomed", 5.0, WIDTH),
-        ("frames", 22.0, WIDTH),
+        ("nearest", 50.0, WIDTH),
         ("narrow", 2.0, 320.0),
     ] {
         let mut test = Test::on(Track::Timeline, width);

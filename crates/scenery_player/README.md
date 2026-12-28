@@ -36,13 +36,13 @@ two thirds and the end, or at `SCENERY_CAPTURE_TIMES` (seconds, `0,1.5`),
 Without the feature, `run` refuses rather than opening a window.
 
 The controls have a track for the time, buttons to play and to step, the
-time as `MM:SS:FF`, a speed from 0.1x to 4x and, for a movie with sound, a
+time as `M:SS.mmm`, a speed from 0.1x to 4x and, for a movie with sound, a
 volume. Narrow windows leave out what matters least. Seeking pauses.
 
 `Window::track` chooses the track:
 
 - `Track::Timeline`, the default: a ruler and a playhead, from all of the
-  movie down to four frames across. Ctrl or Alt with the wheel zooms around
+  movie down to 50 ms across. Ctrl or Alt with the wheel zooms around
   the pointer, and the wheel alone scrolls. While zoomed, the bar below shows
   which part is in view, and is dragged to change that. Dragging the playhead
   past an end scrolls, faster further out.
@@ -67,8 +67,8 @@ minimised, as video players' does. The controls keep their size: Ctrl with
 | --- | --- |
 | Space, K | Play or pause |
 | L, J | Play forwards or backwards; again, faster: 2x, 4x, 8x |
-| K held, with L or J | Step a frame |
-| Right, Left | Step a frame, or a second with Shift |
+| K held, with L or J | Step 10 ms |
+| Right, Left | Step 10 ms, or a second with Shift |
 | Home, End | Go to the start or the end |
 | M | Mute |
 | =, - | Zoom the timeline in or out, around the playhead |

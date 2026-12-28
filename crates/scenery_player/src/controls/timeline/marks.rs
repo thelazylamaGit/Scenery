@@ -1,4 +1,4 @@
-//! What stays while the movie plays: the ruler, the lane with its frames,
+//! What stays while the movie plays: the ruler, the lane with its bands,
 //! and the navigator. It is drawn again only as the view changes.
 
 use kurbo::{Point, Rect, Size};
@@ -11,7 +11,6 @@ use super::viewport::Viewport;
 use super::{
     LANE_RADIUS, RULER, fill, lane, navigator, ruler, thumb,
 };
-use crate::timecode::FRAME;
 
 /// How tall ticks are, with a label and without.
 const MAJOR_TICK: f64 = 11.0;
@@ -21,14 +20,10 @@ const MINOR_TICK: f64 = 5.0;
 const LABEL_GAP: f64 = 4.0;
 const LABEL_RAISE: f64 = 6.0;
 
-/// How wide frames are once every other one is shaded, for them to be told
-/// apart.
-const STRIPE_LEAST: f64 = 8.0;
-
 /// How strongly each part shows the text's colour.
 const MINOR_ALPHA: f32 = 0.4;
 const MAJOR_ALPHA: f32 = 0.8;
-const STRIPE_ALPHA: f32 = 0.06;
+const BAND_ALPHA: f32 = 0.06;
 const NAVIGATOR_ALPHA: f32 = 0.15;
 const THUMB_ALPHA: f32 = 0.55;
 
@@ -90,32 +85,38 @@ impl Marks {
         }
     }
 
-    /// Shades every other frame, once they are wide enough to tell apart.
-    fn stripes(
+    /// Shades every other step between the ruler's labels, so that the lane
+    /// shows how far it is zoomed in.
+    fn bands(
         &self,
         list: &mut DisplayList,
         lane: Rect,
         color: Color,
     ) {
         let (view, width) = (self.drawn, lane.width());
-        let frame = FRAME.as_secs_f64();
-        if frame / view.length() * width < STRIPE_LEAST {
-            return;
-        }
+        let (step, _) = ruler::step(view.length(), width);
         let at = |index: u64| {
-            let x = view.fraction_of(index as f64 * frame) * width;
+            let x = view.fraction_of(index as f64 * step) * width;
             x.clamp(0.0, width)
         };
-        let first = (view.start() / frame) as u64 / 2;
+        let first = (view.start() / step) as u64 / 2;
         let odd = (first..).map(|pair| 2 * pair + 1);
-        let color = color.multiply_alpha(STRIPE_ALPHA);
+        let color = color.multiply_alpha(BAND_ALPHA);
         for index in odd {
             let (x0, x1) = (at(index), at(index + 1));
             if x0 >= width {
                 break;
             }
-            let stripe = Rect { x0, x1, ..lane };
-            fill(list, RoundedBox::sharp(stripe), color);
+            // At either end, inside the lane's corners.
+            let round =
+                |is_end| if is_end { LANE_RADIUS } else { 0.0 };
+            let (left, right) =
+                (round(x0 <= 0.0), round(x1 >= width));
+            let band = RoundedBox::new(
+                Rect { x0, x1, ..lane },
+                (left, right, right, left),
+            );
+            fill(list, band, color);
         }
     }
 
@@ -153,7 +154,7 @@ impl Widget for Marks {
         if let Some(muted) = cx.color_var(var("muted")) {
             fill(list, RoundedBox::new(lane, LANE_RADIUS), muted);
         }
-        self.stripes(list, lane, color);
+        self.bands(list, lane, color);
         if self.drawn.is_zoomed() {
             self.navigator(list, navigator(size), color);
         }

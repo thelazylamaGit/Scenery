@@ -2908,7 +2908,8 @@ The features of `zgui_editor`, which this replaced, were the acceptance
 list:
 
 - Transport buttons (start, previous frame, play/pause, next frame, end);
-  an `MM:SS:FF` timecode and frame counter at 60 fps.
+  an `MM:SS:FF` timecode and frame counter at 60 fps. Since 2026-12-29 the
+  player counts in [real time](#real-time-not-frames) instead.
 - The speed (0.1x to 4x), on a button that turns amber away from 1x and
   opens a popover; sound follows speed as tempo. The editor had a menu. A
   person setting a speed wants any value and a few at one press, so ours is
@@ -2953,13 +2954,29 @@ inspector and markers, is another application, far off. It is to be built
 on the player's clock, transport and timeline, so they are not to depend on
 the player's window.
 
+#### Real time, not frames
+
+Decided 2026-12-29: the player assumes no frame rate. A movie can be shown at
+any time and is written in seconds, so frames at 60 fps were neither the
+movie's nor the display's, and rounded the time shown. Instead:
+
+- the time reads `M:SS.mmm`, with no frame counter, only the zoom while
+  zoomed in, which windows below 560 px drop with the total time;
+- the buttons, the arrows and K with J or L step 10 ms;
+- the ruler's steps under a second are 10 to 500 ms, and the nearest zoom is
+  50 ms across;
+- the lane shades every other step between the ruler's labels, at every zoom,
+  so that it shows the scale.
+
+A frame rate belongs to exporting a video, which would choose its own.
+
 #### What is kept of the editor
 
 Decided 2026-12-27: its maths and its behaviour are moved over, and what
 holds them is written anew, as most of that is there for zgui.
 
 - **Kept:** `viewport.rs` (zoom around the pointer, panning, pages), the
-  steps and labels in `ruler.rs`, `timecode.rs`, the numbers for the shuttle,
+  steps and labels in `ruler.rs`, the numbers for the shuttle,
   the wheel, scrolling past the ends and the volume's curve, and the
   interaction tests as a list of what has to work.
 - **The clock** is a plain struct that `Player::frame` advances, with no

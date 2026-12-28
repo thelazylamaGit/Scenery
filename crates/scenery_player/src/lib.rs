@@ -53,7 +53,7 @@ mod capture;
 mod controls;
 pub mod playback;
 mod player;
-mod timecode;
+mod time;
 
 pub use controls::Track;
 pub use playback::{

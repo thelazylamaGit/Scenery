@@ -3,10 +3,8 @@
 
 use std::time::Duration;
 
-use crate::timecode::FRAME;
-
-/// The fewest frames there can be in view.
-const FEWEST_FRAMES: u32 = 4;
+/// The shortest stretch there can be in view, in seconds.
+const SHORTEST: f64 = 0.05;
 
 /// The stretch of a movie in view, in seconds. It is always inside the
 /// movie: whatever makes another keeps it there.
@@ -86,8 +84,7 @@ impl Viewport {
     /// `anchor`, a fraction of the way across, staying where it is.
     pub(super) fn zoomed(self, factor: f64, anchor: f64) -> Self {
         let pinned = self.time_at(anchor);
-        let shortest = (FRAME * FEWEST_FRAMES).as_secs_f64();
-        let shortest = shortest.min(self.duration);
+        let shortest = SHORTEST.min(self.duration);
         let length =
             (self.length / factor).clamp(shortest, self.duration);
         Self { length, ..self }.starting_at(pinned - anchor * length)
@@ -157,13 +154,13 @@ mod tests {
     }
 
     #[test]
-    fn zooming_stops_at_a_few_frames_and_at_all_of_it() {
+    fn zooming_stops_at_a_short_stretch_and_at_all_of_it() {
         let near = ten_seconds().zoomed(1e9, 0.5);
-        assert_near(near.length(), (FRAME * 4).as_secs_f64());
+        assert_near(near.length(), SHORTEST);
         assert_eq!(ten_seconds().zoomed(0.1, 0.5), ten_seconds());
         // A movie shorter than that.
-        let frame = Viewport::whole(FRAME);
-        assert_eq!(frame.zoomed(2.0, 0.5), frame);
+        let short = Viewport::whole(Duration::from_millis(1));
+        assert_eq!(short.zoomed(2.0, 0.5), short);
     }
 
     #[test]

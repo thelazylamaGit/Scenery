@@ -1,5 +1,5 @@
 //! What is under the movie: a track for the time, which is a timeline or a
-//! slider, and the transport, with buttons, the timecode, the speed and the
+//! slider, and the transport, with buttons, the time, the speed and the
 //! volume.
 //!
 //! They all read and change the one clock in [`Controls`], as the player
@@ -25,7 +25,7 @@ use scenery_ui_components::{
     Button, ButtonSize, ButtonVariant, Slider, SliderBuilder, Step,
 };
 
-use crate::timecode::{FPS, FRAME, frame_of, timecode};
+use crate::time::{STEP, readout, to_millis};
 use crate::{Playback, PlaybackConfig, PlaybackState};
 #[cfg(feature = "timeline")]
 use timeline::Timeline;
@@ -40,8 +40,8 @@ mod css {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Track {
-    /// A ruler and a playhead, zoomed from all of the movie down to four
-    /// frames. The default, with the `timeline` feature.
+    /// A ruler and a playhead, zoomed from all of the movie down to a
+    /// few hundredths of a second. The default, with the `timeline` feature.
     #[cfg(feature = "timeline")]
     #[default]
     Timeline,
@@ -221,24 +221,23 @@ impl Controls {
     }
 
     fn transport(self) -> Div {
-        // A display may draw several times in one.
-        let frame = Memo::new(move |_| frame_of(self.state().time));
         let bar = div()
             .class(css::transport)
             .height(px(TRANSPORT))
             .role(Role::Toolbar)
             .aria_label("Playback")
             .child(self.buttons())
-            .child(self.time(frame))
-            .child(div().class(css::spacer))
-            .child(self.frames(frame))
-            .child(speed::control(self.clock));
+            .child(self.time())
+            .child(div().class(css::spacer));
+        #[cfg(feature = "timeline")]
+        let bar = bar.child(self.timeline().map(zoom));
+        let bar = bar.child(speed::control(self.clock));
         #[cfg(feature = "audio")]
         let bar = bar.child(self.volume.map(Volume::control));
         bar
     }
 
-    /// To the start, a frame back, play or pause, a frame on, to the end.
+    /// To the start, a step back, play or pause, a step on, to the end.
     fn buttons(self) -> Div {
         let clock = self.clock;
         let playing = Memo::new(move |_| self.state().playing);
@@ -267,20 +266,19 @@ impl Controls {
                     }),
             )
             .child(
-                icon_button(icons::FRAME_BACK, "Previous frame")
+                icon_button(icons::STEP_BACK, "Step back")
                     .tooltip("Left arrow")
                     .on_click(move |_| {
-                        clock.update(|clock| clock.step_back(FRAME));
+                        clock.update(|clock| clock.step_back(STEP));
                     }),
             )
             .child(play)
             .child(
-                icon_button(icons::FRAME_FORWARD, "Next frame")
+                icon_button(icons::STEP_FORWARD, "Step forward")
                     .tooltip("Right arrow")
                     .on_click(move |_| {
-                        clock.update(|clock| {
-                            clock.step_forward(FRAME)
-                        });
+                        clock
+                            .update(|clock| clock.step_forward(STEP));
                     }),
             )
             .child(
@@ -295,40 +293,33 @@ impl Controls {
             )
     }
 
-    /// The timecode, of the time and of all of it.
-    fn time(self, frame: Memo<u64>) -> Div {
+    /// The time, and how long all of it is.
+    fn time(self) -> Div {
+        // Paused, or played slowly, it is the same for several frames.
+        let now = Memo::new(move |_| to_millis(self.state().time));
+        let all = self.clock.with_untracked(Playback::state).duration;
         div()
             .class(css::time)
-            .child(unsaid(move || timecode(frame.get())))
+            .child(unsaid(move || readout(now.get())))
             .child(
-                unsaid(format!("/ {}", timecode(self.last_frame())))
+                unsaid(format!("/ {}", readout(to_millis(all))))
                     .class(css::total),
             )
     }
+}
 
-    /// `frame 74 / 300 · 60 fps`, after how far the timeline is zoomed in,
-    /// if it is.
-    fn frames(self, frame: Memo<u64>) -> Text {
-        let last = self.last_frame();
-        unsaid(move || {
-            let frames =
-                format!("frame {} / {last} · {FPS} fps", frame.get());
-            #[cfg(feature = "timeline")]
-            if let Some(timeline) = self.timeline()
-                && let zoom = timeline.zoom()
-                && zoom > 1.0
-            {
-                return format!("{zoom:.1}× · {frames}");
-            }
-            frames
-        })
-        .class(css::frames)
-    }
-
-    fn last_frame(self) -> u64 {
-        let state = self.clock.with_untracked(Playback::state);
-        frame_of(state.duration)
-    }
+/// `Zoom 2.2×`, how far `timeline` is zoomed in, if it is.
+#[cfg(feature = "timeline")]
+fn zoom(timeline: Timeline) -> Text {
+    unsaid(move || {
+        let zoom = timeline.zoom();
+        if zoom > 1.0 {
+            format!("Zoom {zoom:.1}×")
+        } else {
+            String::new()
+        }
+    })
+    .class(css::zoom)
 }
 
 /// A small button called `name` that shows `icon`.

@@ -9,7 +9,7 @@ use scenery_ui::{EventCx, Handlers, RwSignal};
 
 use super::Controls;
 use crate::Playback;
-use crate::timecode::FRAME;
+use crate::time::STEP;
 
 /// How far the arrow keys go with Shift.
 const SHIFT_STEP: Duration = Duration::from_secs(1);
@@ -83,16 +83,16 @@ impl Controls {
     }
 }
 
-/// Steps a frame while K is held. K itself may have played since, so the
+/// Steps while K is held. K itself may have played since, so the
 /// first step is from where it was pressed, at `at`.
 fn step_from(clock: &mut Playback, at: Duration, forwards: bool) {
     if clock.state().playing {
         clock.seek(at);
     }
     if forwards {
-        clock.step_forward(FRAME);
+        clock.step_forward(STEP);
     } else {
-        clock.step_back(FRAME);
+        clock.step_back(STEP);
     }
 }
 
@@ -108,7 +108,7 @@ pub(super) fn navigate(
     let step = if event.modifiers.contains(Modifiers::SHIFT) {
         SHIFT_STEP
     } else {
-        FRAME
+        STEP
     };
     match event.code {
         Code::ArrowLeft => {

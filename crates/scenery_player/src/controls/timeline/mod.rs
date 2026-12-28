@@ -1,5 +1,5 @@
 //! The timeline: a ruler over a lane, with a playhead to drag, zoomed from
-//! all of the movie down to a few frames.
+//! all of the movie down to a few hundredths of a second.
 //!
 //! - `viewport.rs`: the stretch of time in view, and what moves it.
 //! - `ruler.rs`: how far apart its ticks are, and what they say.

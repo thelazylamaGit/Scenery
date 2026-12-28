@@ -4,24 +4,19 @@
 use std::iter;
 
 use super::viewport::Viewport;
-use crate::timecode::FPS;
 
 /// The least room each label is given, in logical pixels.
 const LABEL_ROOM: f64 = 72.0;
 
-/// One frame, in seconds.
-const F: f64 = 1.0 / FPS as f64;
-
 /// How far apart labels can be, in seconds, and how many parts the ticks
-/// between split that into: frames, seconds, then minutes, in parts that are
-/// round numbers too.
+/// between split that into, for those to be round numbers too.
 const STEPS: [(f64, u32); 16] = [
-    (F, 1),
-    (2.0 * F, 2),
-    (5.0 * F, 5),
-    (10.0 * F, 2),
-    (15.0 * F, 3),
-    (30.0 * F, 2),
+    (0.01, 5),
+    (0.02, 4),
+    (0.05, 5),
+    (0.1, 5),
+    (0.2, 4),
+    (0.5, 5),
     (1.0, 4),
     (2.0, 4),
     (5.0, 5),
@@ -49,7 +44,7 @@ pub(super) struct Tick {
 /// The step between labels, and the parts it is in, for `length` seconds
 /// across `width` pixels: the finest with room for each label, so that the
 /// ruler reads the same at every zoom and in every window.
-fn step(length: f64, width: f64) -> (f64, u32) {
+pub(super) fn step(length: f64, width: f64) -> (f64, u32) {
     let most = (width / LABEL_ROOM).max(1.0);
     let (long, parts) = LONG_STEP;
     let longer =
@@ -78,19 +73,16 @@ pub(super) fn ticks(
     })
 }
 
-/// What is said at `time`: `3s`, `1m05s`, or with frames, `3s 15f` or
-/// `15f`.
+/// What is said at `time`: `250ms`, `3s`, `3.25s` or `1m05.5s`.
 pub(super) fn label(time: f64) -> String {
-    let fps = u64::from(FPS);
-    let frames = (time * f64::from(FPS)).round() as u64;
-    let (seconds, frame) = (frames / fps, frames % fps);
-    let (minutes, rest) = (seconds / 60, seconds % 60);
-    match (minutes, seconds, frame) {
-        (0, 0, 1..) => format!("{frame}f"),
-        (0, _, 0) => format!("{seconds}s"),
-        (0, _, _) => format!("{seconds}s {frame}f"),
-        (_, _, 0) => format!("{minutes}m{rest:02}s"),
-        _ => format!("{minutes}m{rest:02}s {frame}f"),
+    let millis = (time * 1000.0).round() as u64;
+    let (minutes, rest) = (millis / 60_000, millis % 60_000);
+    let seconds = rest as f64 / 1000.0;
+    match (minutes, rest) {
+        (0, 1..1000) => format!("{rest}ms"),
+        (0, _) => format!("{seconds}s"),
+        (_, ..10_000) => format!("{minutes}m0{seconds}s"),
+        _ => format!("{minutes}m{seconds}s"),
     }
 }
 
@@ -101,17 +93,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn labels_are_in_minutes_seconds_and_frames() {
+    fn labels_are_in_minutes_seconds_and_milliseconds() {
         let labels =
-            [0.0, 0.25, 3.0, 2.5, 65.0, 65.5].map(label).join(", ");
-        assert_eq!(labels, "0s, 15f, 3s, 2s 30f, 1m05s, 1m05s 30f");
+            [0.0, 0.25, 3.0, 2.51, 65.0, 65.5, 75.05].map(label);
+        let labels = labels.join(", ");
+        assert_eq!(
+            labels,
+            "0s, 250ms, 3s, 2.51s, 1m05s, 1m05.5s, 1m15.05s"
+        );
     }
 
     #[test]
     fn labels_have_room_whatever_the_length_and_width() {
         for width in [300.0, 860.0, 2000.0] {
-            for length in [4.0 * F, 0.5, 3.0, 10.0, 75.0, 900.0, 1e6]
-            {
+            for length in [0.05, 0.5, 3.0, 10.0, 75.0, 900.0, 1e6] {
                 let (step, _) = step(length, width);
                 assert!(
                     step / length * width >= LABEL_ROOM,
