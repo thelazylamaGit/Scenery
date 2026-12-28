@@ -1,6 +1,6 @@
 # Authoring roadmap
 
-Updated 2026-12-19. What is next, what is waiting and what was dropped for
+Updated 2026-12-28. What is next, what is waiting and what was dropped for
 the authoring API in `scenery_motiongfx`.
 
 The goal: declare each field once per target, and let an external author
@@ -15,27 +15,31 @@ Related documents:
   [extension guide](extensions.md) describe the shipped API.
 - [Extension design](authoring-extensions.md) explains the field, target
   and selection design, with its measurements.
-- [Animation typestate](animation-typestate.md) holds the full plan for the
-  next step.
+- [Animation typestate](animation-typestate.md) holds the prototype's
+  results and the plan for typed timing.
 
-## Next: typed animation timing
+## Parked: typed animation timing
+
+Prototyped on 2026-12-28 and it works; not adopted yet. The
+[results](animation-typestate.md#what-the-prototype-found) say what was
+learnt, what is open and how to resume from the branch.
 
 Give each kind of animation its own type, so an invalid call such as
 `wait(s(1)).over(..)` or `chain([..]).spring(..)` doesn't compile and
-autocomplete doesn't offer it. Do this before many more scenes are written,
-since it changes the public API.
+autocomplete doesn't offer it. It changes the public API, so each scene
+written before it is one more to convert.
 
-- [ ] Build a throwaway prototype outside the main tree. Cover a continuous
+- [x] Build a throwaway prototype outside the main tree. Cover a continuous
   field, a discrete field, a selection, an equation edit and a group. Use
   tuples and a macro for mixed lists, beside arrays, iterators and vectors.
-- [ ] Convert a simple scene, `sorting` and a chart. Compare the code,
+- [x] Convert a simple scene, `sorting` and a chart. Compare the code,
   compiler errors, autocomplete and build times with today's.
 - [ ] Agree on the design from that comparison and record it in the
   [typestate plan](animation-typestate.md).
 - [ ] Migrate the library, examples, tests and docs together. The estimate
-  is 40–80 files and 1,300–2,800 changed lines; redo it from the prototype.
+  is about 95 files, +1,800 and -1,300 lines, mostly by script.
 
-Points to settle in the prototype:
+Points the prototype was to settle (the last is still open):
 
 - Field markers already say whether a field is continuous or discrete.
   Signals and runtime `Property` values don't, so they need a checked

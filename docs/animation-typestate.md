@@ -1,6 +1,111 @@
 # Compile-time checks for animation timing
 
-**Status (2026-12-19)** — The next step on the [roadmap](authoring-refactor.md),
+**Status (2026-12-28): prototyped, worked, parked.** Nothing here has
+shipped. The prototype is on the branch `prototype/typed-timing` (`5e23b30`,
+from `bc91ce9`). The next section is what it found; the plan after that is
+the one it started from, and is superseded where they differ.
+
+## What the prototype found
+
+Recommendation: adopt the timing types and the list macros; leave a spring
+on a discrete property as a scene error. The goal is met at no measurable
+cost at run time or in build time. What it costs is some `.into()`, more
+names to learn, and later completion inside macros.
+
+### Design
+
+Plain wrappers over today's animation tree, with only the model `M` as a
+parameter. No marker parameters and no `Springable` trait were needed.
+
+| Type | From | Timing left to set |
+| --- | --- | --- |
+| `Change` | `x.to(..)`, `.back()` | `.over`, `.ease` or `.spring` |
+| `AnimationGroup` | `chain`, `all`, `any`, `flow`, equation edits | `.over`, `.ease` |
+| `WithDuration` | `.over` | `.ease` |
+| `WithEase` | `.ease` | `.over` |
+| `Preset` | `.into()` from any type here but `Cue` and `TimedEvent` | `.over`, `.ease`, each replacing the preset's own |
+| `TimedEvent` | `event`, notes, samples | `.over`, its length |
+| `Cue` | `wait`, `marker` | none |
+| `Animation` | finished, `.set(..)`, `.delay(..)`, `.wait(..)` | none |
+
+- `AnimationGroup`, because the canvas already has a `Group` object.
+- `.back()` gives a `Change` after anything, so a return can always be timed
+  or sprung. `.interrupt()` keeps the type it is called on.
+- The rules are one table, `Stage` in `timing.rs`, which returns errors
+  instead of panicking; the types are its compile-time view. A script can
+  use the table directly.
+- `.delay()` and `.wait()` make their own kind of chain (`Order::Padded`), so
+  a preset can still replace the timing underneath one.
+- `Animations` collects mixed kinds in a loop: `push` and `extend` convert.
+- The macros must expand to `Into::into`, not `Animation::from`, or they
+  fail inside a function taking `impl Into<Animation>`.
+
+### Where it reads worse
+
+`.into()` is needed to return a `Preset`, to return a partly timed value as
+`Animation`, in `if` branches of different kinds, and to store one in an
+`Option<Animation>`. Loops, and iterators whose closure returns one
+`chain![..]`, need none.
+
+`Preset` has two gaps. Timing one made from a bare wait or marker still
+panics. If every child of its group sets its own timing, the caller's
+`.over(..)` does nothing, as on any group today.
+
+### Macros, not tuples
+
+- A wrong item in a macro is underlined itself; in a tuple the whole tuple
+  is. Tuples also need a fixed maximum length, and `nvidia_stock_follow` has
+  a list of 19.
+- rust-analyzer offers nothing right after a `.` inside a macro taking
+  `$x:expr`, until one letter is typed. `vec![..]` does the same, and a
+  fallback arm taking tokens didn't help. Tuples and code outside macros
+  complete at once.
+
+### Discrete properties keep the scene error
+
+The branch `prototype/typed-timing-discrete` gives them a type without
+`.spring`, in about 160 lines, by making the result of `Animate` an
+associated type. rust-analyzer can't resolve that before the model is known,
+so `.to(1.0).` offers no timing methods even for ordinary properties, which
+defeats the purpose. Generic helpers also need another bound to call
+`.over`, and signals and `Property` still decide at run time.
+
+### Measurements
+
+- Ten converted scenes paint the same display lists at 59 times each,
+  including backward seeks.
+- Building scenes: -0.7% to +0.4% instructions. Sampling and seeking: within
+  0.12%. Every wrapper is 48 bytes, like `Animation`.
+- Build times for `scenery_motiongfx` and `sorting`, clean or after an edit:
+  no difference beyond noise.
+- Not measured: a full build with dependencies, release binary size,
+  allocation counts, and VS Code's own completion popup (rust-analyzer was
+  asked directly).
+
+### Taking it up again
+
+The migration is about 95 files, +1,800 and -1,300 lines, mostly mechanical.
+The branch has converted the crate, its tests and ten examples; the other
+examples and `tests/extensions.rs` don't build on it.
+
+1. If `main` has moved far, port instead of rebasing: bring over `timing.rs`,
+   the macros and the edits to `animation.rs`, then run
+   `scripts/typed-timing/convert_lists.py` (on the branch) over the rest. On
+   the unconverted examples and tests it left 6 errors to fix by hand.
+2. Settle what `compile` accepts. The prototype takes one animation, so a
+   loop ends `scene.compile(chain(steps))`, and `compile([a, b])` gives a poor
+   error. Proposed, not built: a small trait for `compile` alone, taking any
+   animation, or an `Animations` list run in order, with a message saying to
+   wrap the steps in `chain![..]`. Converting `Animations` into `Animation`
+   instead would let `all![steps, x]` chain silently.
+3. Drop `tuples.rs`, and decide whether to keep `trybuild` as a test
+   dependency for the calls that mustn't compile (`tests/ui`).
+4. Check completion again with `scripts/typed-timing/completions.py`; a newer
+   rust-analyzer may remove the macro gap or the reason against discrete types.
+
+# The original plan (2026-12-19)
+
+Written as the next step on the [roadmap](authoring-refactor.md),
 starting with a throwaway prototype. No public API has changed.
 This revisits [the original decision to erase timing types early](authoring-redesign.md#6-errors).
 The question is whether better diagnostics and completion justify changing how
