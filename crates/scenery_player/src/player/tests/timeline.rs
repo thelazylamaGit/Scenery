@@ -371,6 +371,8 @@ fn draw_the_timeline() {
     for (name, notches, width) in [
         ("whole", 0.0, WIDTH),
         ("zoomed", 5.0, WIDTH),
+        ("near", 16.0, WIDTH),
+        ("nearer", 19.0, WIDTH),
         ("nearest", 50.0, WIDTH),
         ("narrow", 2.0, 320.0),
     ] {

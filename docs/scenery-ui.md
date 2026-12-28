@@ -2965,8 +2965,10 @@ movie's nor the display's, and rounded the time shown. Instead:
 - the buttons, the arrows and K with J or L step 10 ms;
 - the ruler's steps under a second are 10 to 500 ms, and the nearest zoom is
   50 ms across;
-- the lane shades every other step between the ruler's labels, at every zoom,
-  so that it shows the scale.
+- the lane shades every other 10 ms once those are wide enough to tell apart.
+  They stay 10 ms, so they grow as it is zoomed in. Shading the ruler's steps
+  instead, at every zoom, was tried: the stripes jumped to another layout
+  while zooming, which hid how far it had zoomed.
 
 A frame rate belongs to exporting a video, which would choose its own.
 

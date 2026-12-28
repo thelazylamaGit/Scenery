@@ -44,7 +44,7 @@ pub(super) struct Tick {
 /// The step between labels, and the parts it is in, for `length` seconds
 /// across `width` pixels: the finest with room for each label, so that the
 /// ruler reads the same at every zoom and in every window.
-pub(super) fn step(length: f64, width: f64) -> (f64, u32) {
+fn step(length: f64, width: f64) -> (f64, u32) {
     let most = (width / LABEL_ROOM).max(1.0);
     let (long, parts) = LONG_STEP;
     let longer =
