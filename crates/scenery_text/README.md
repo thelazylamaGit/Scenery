@@ -12,9 +12,21 @@ Applications register font files with `register_font`, or, with the
 then with the system's. Without the system's fonts, the first font registered
 stands for `system-ui`, and letters no font has are drawn as boxes.
 
-`FIRA_SANS` holds the regular, bold, italic and bold italic files of Fira Sans,
-for text that is to look the same on every computer: movies are set in it.
-Programs that don't use it don't hold it.
+`fonts` holds the application's fonts, which scenes, the player and
+`scenery_ui` windows start from: `fonts::register` adds a file for all of them,
+`fonts::use_system_fonts` the computer's, and `fonts::snapshot` is a
+`FontSystem` with them. With the `fira-sans` feature, Fira Sans Regular is there
+without registering it; `BUILT_IN` and `BUILT_IN_FILE` in
+[fonts.rs](src/fonts.rs) are where to change it for another. A file registered
+twice is kept once.
+
+`FIRA_SANS_REGULAR`, `FIRA_SANS_BOLD`, `FIRA_SANS_ITALIC` and
+`FIRA_SANS_BOLD_ITALIC` are the files of Fira Sans, and `FIRA_SANS` all four.
+Programs hold only those they use, once each.
+
+In debug builds, stderr says once when none of a list's families are
+available, and when a registered font lacks the bold or italic asked for:
+missing styles aren't imitated.
 
 `LayoutStyle` contains layout inputs; `PreparedText` contains positioned glyph
 runs, normalized variation coordinates and source cluster ranges. Font data is

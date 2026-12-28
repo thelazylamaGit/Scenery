@@ -137,6 +137,14 @@ impl Paragraph {
         }
     }
 
+    /// Its runs as shaped, for what they were shaped with.
+    #[cfg(debug_assertions)]
+    pub(crate) fn shaped_runs(
+        &self,
+    ) -> impl Iterator<Item = parley::layout::Run<'_, ()>> {
+        self.layout.lines().flat_map(|line| line.runs())
+    }
+
     /// Breaks it into lines at most `width` wide, or only at its own line
     /// breaks if `width` is zero. Does nothing if it is already so.
     pub fn wrap(&mut self, width: f64) {

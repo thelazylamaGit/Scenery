@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-scenery_2d = { workspace = true, features = ["layout"] }
+scenery_2d = { workspace = true, features = ["fira-sans", "layout"] }
 
 [dev-dependencies]
 gungraun = "=0.20.1"

@@ -9,7 +9,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use scenery_ui::harness::Harness;
-use scenery_ui::scenery_text::FIRA_SANS;
 use scenery_ui::style::{
     Align, Display, FlexDirection, Overflow, Styled, Tailwind,
     WhiteSpace, pct, px,
@@ -588,7 +587,8 @@ fn a_widgets_text_is_in_its_nodes_style_and_follows_it() {
     h.ui_mut().set_style(label, |s| s.font_size(px(20.0)));
     h.frame();
     assert_eq!(widths.take().len(), 1);
-    h.ui_mut().fonts_mut().register_font(FIRA_SANS[0]);
+    let dots = include_bytes!("../../scenery_text/tests/dots.ttf");
+    h.ui_mut().fonts_mut().register_font(dots);
     h.frame();
     assert_eq!(widths.take().len(), 1);
     // Nothing of its text.

@@ -18,6 +18,10 @@ cpal = ["audio", "scenery_audio/cpal"]
 # Flex layout of groups and rectangles, and its animation; see
 # docs/layout.md.
 layout = ["scenery_2d/layout"]
+# Fira Sans Regular without registering it, and the computer's fonts: see
+# `canvas::fonts`.
+fira-sans = ["scenery_2d/fira-sans"]
+system-fonts = ["scenery_2d/system-fonts"]
 
 [dependencies]
 # `diagnostics` reports dropped overlapping clips, turned into errors.
@@ -31,6 +35,10 @@ scenery_render = { workspace = true }
 peniko = { workspace = true, features = ["std"] }
 peniko_motiongfx = { workspace = true }
 kurbo = "0.13"
+
+[dev-dependencies]
+# The font of the tests' text.
+scenery_2d = { workspace = true, features = ["fira-sans"] }
 
 [lints]
 workspace = true

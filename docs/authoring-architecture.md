@@ -531,8 +531,11 @@ Useful comparison cases:
 Native `Text` now uses Parley shaping and Vello glyph runs. The independent
 `scenery_text` crate retains source/cluster mappings and advance/line bounds;
 `scenery_2d` owns text and selection state, and each text's layout; Vello owns
-glyph rendering. Worlds register Fira Sans, and never use the
-system's fonts. More can be registered with `World::fonts_mut`.
+glyph rendering. Worlds start with the application's fonts
+(`scenery_text::fonts`): those it registers, Fira Sans Regular with the
+`fira-sans` feature, and the system's only if it calls
+`fonts::use_system_fonts`. More can be registered for one with
+`World::fonts_mut`.
 
 Layout keys contain content and font/layout inputs plus font registration revision.
 Paint, opacity and transforms do not reshape. Paint spans map contiguous glyph

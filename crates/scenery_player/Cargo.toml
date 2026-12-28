@@ -6,7 +6,12 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["wgpu", "a11y", "timeline"]
+default = ["wgpu", "a11y", "timeline", "fira-sans"]
+# Fira Sans Regular, for the controls and, without registering it, for
+# movies. Without it they need a font registered, or the computer's.
+fira-sans = ["scenery_text/fira-sans"]
+# The computer's fonts, once `fonts::use_system_fonts` is called.
+system-fonts = ["scenery_text/system-fonts"]
 # Each a `Backend` of the same name (see scenery_present); at least one is
 # needed. A build holds only the backends it enables.
 wgpu = ["scenery_ui_winit/wgpu"]
@@ -35,7 +40,7 @@ capture = ["dep:scenery_render_vello_cpu", "dep:png"]
 scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
 scenery_render_vello_cpu = { workspace = true, optional = true }
-# Holds Fira Sans, which the controls are set in.
+# The fonts the controls are set in.
 scenery_text = { workspace = true }
 # Lays the window out and shows the movie in it.
 scenery_ui = { workspace = true }

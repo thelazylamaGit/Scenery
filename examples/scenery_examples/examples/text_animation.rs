@@ -7,15 +7,14 @@ use motiongfx::prelude::ms;
 use scenery::Window;
 use scenery_motiongfx::Animate;
 use scenery_motiongfx::canvas::{
-    CompiledScene, FontWeight, Scene, Text, TextAlign, Transformable,
-    colors::*,
+    CompiledScene, FIRA_SANS_BOLD, FontWeight, Scene, Text,
+    TextAlign, Transformable, colors::*, fonts,
 };
 use scenery_motiongfx::{all, chain, flow, wait};
 
 fn build_animation() -> CompiledScene {
     let mut scene = Scene::new();
-    // Movies are set in Fira Sans unless another font is registered with
-    // the world and named.
+    // In Fira Sans, whose bold `main` registers: only regular is built in.
     let (_, letters, words) = scene.add(
         Text::new("Make words move.")
             .font_size(72.0)
@@ -75,6 +74,7 @@ fn build_animation() -> CompiledScene {
 }
 
 fn main() -> Result<(), scenery::RunError> {
+    fonts::register(FIRA_SANS_BOLD);
     let animation = build_animation();
 
     Window::new(
@@ -90,5 +90,6 @@ mod headless;
 
 #[test]
 fn builds_and_samples_headlessly() {
+    fonts::register(FIRA_SANS_BOLD);
     headless::check(build_animation());
 }

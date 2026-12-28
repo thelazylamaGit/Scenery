@@ -193,6 +193,7 @@ fn build_animation() -> CompiledScene {
 }
 
 fn main() -> Result<(), scenery::RunError> {
+    fonts::register(FIRA_SANS_BOLD);
     Window::new("Scenery | Layout", (1100.0, 680.0))
         .run(build_animation())
 }
@@ -203,5 +204,6 @@ mod headless;
 
 #[test]
 fn builds_and_samples_headlessly() {
+    fonts::register(FIRA_SANS_BOLD);
     headless::check(build_animation());
 }

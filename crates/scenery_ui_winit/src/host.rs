@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use scenery_present::{Frame, Presenter};
-use scenery_ui::scenery_text::FontSystem;
+use scenery_ui::scenery_text::fonts;
 use scenery_ui::style::{ColorScheme, CursorIcon};
 use scenery_ui::ui_events::pointer::PointerEvent;
 use scenery_ui::{Input, ScrollPhase, Ui};
@@ -103,12 +103,11 @@ impl<A: App> Host<A> {
     ) -> Self {
         // First, as the startup report begins with it.
         let presenter = Presenter::new(options.backend);
-        // The system's first, so that the application's don't stand for
-        // them.
+        // With the application's, shared with its scenes.
+        let mut fonts = fonts::snapshot();
+        // Before the window's, so that those don't stand for them.
         #[cfg(feature = "system-fonts")]
-        let mut fonts = FontSystem::with_system_fonts();
-        #[cfg(not(feature = "system-fonts"))]
-        let mut fonts = FontSystem::new();
+        fonts.load_system_fonts();
         for (index, file) in options.fonts.iter().enumerate() {
             assert!(
                 fonts.register_font(*file),

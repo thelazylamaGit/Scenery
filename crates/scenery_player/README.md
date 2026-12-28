@@ -51,6 +51,12 @@ volume. Narrow windows leave out what matters least. Seeking pauses.
 The timeline is behind the `timeline` feature, on by default. Without it,
 the slider is the default.
 
+The controls are in Fira Sans Regular, the `fira-sans` feature, which movies can
+use without registering it. `Window::player_font` sets them in another
+registered with `fonts::register`, or in the computer's with the `system-fonts`
+feature and `fonts::use_system_fonts()`. Without `fira-sans` they are in the
+first font registered, or the computer's, and `run` fails if there is neither.
+
 `Window::theme` chooses the colours of the controls and the title bar: dark,
 the default, or light, whatever the system's are, or `Theme::System` to
 follow those. Playback goes on while the window is behind others or

@@ -13,8 +13,8 @@ use scenery_2d::{Clip, Feather, Insert, Mask, NodeId};
 use scenery_chart::{AreaPoint, Curve, Lines, Scale, Series};
 
 use super::{
-    Axis, BezPath, Color, Group, Handle, Model2d, Object, Path, Plot,
-    Point, Rect, Spawn, Text, TextStyle, Vec2,
+    Axis, BezPath, Color, FontFamily, Group, Handle, Model2d, Object,
+    Path, Plot, Point, Rect, Spawn, Text, TextStyle, Vec2,
 };
 use crate::{BindingDependency, Computed, Scene, Source, World};
 
@@ -789,7 +789,7 @@ pub struct AnimatedAxis<S: Scale, M: Model2d = scenery_2d::World> {
     /// Ticks kept as the view moves; `None` to re-choose them.
     kept: Option<Kept<S>>,
     edge: PlotEdge,
-    family: Arc<str>,
+    family: FontFamily,
     label_style: Option<TextStyle<M>>,
     label_opacity: f64,
 }
@@ -846,7 +846,7 @@ where
             grid_clip: None,
             kept: None,
             edge: PlotEdge::default(),
-            family: "system-ui".into(),
+            family: FontFamily::default(),
             label_style: None,
             label_opacity: 1.0,
         }
@@ -977,9 +977,10 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
-    /// Font families used, best first, for the pre-laid-out labels.
+    /// The labels' font, or an array of fallbacks: the scene's, unless
+    /// told otherwise.
     #[must_use]
-    pub fn font_family(self, family: impl Into<Arc<str>>) -> Self {
+    pub fn font_family(self, family: impl Into<FontFamily>) -> Self {
         Self {
             family: family.into(),
             ..self

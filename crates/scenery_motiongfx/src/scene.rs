@@ -12,7 +12,7 @@ use motiongfx::action::ActionId;
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
 use motiongfx::track::CueId;
-use scenery_2d::{Insert, NodeId};
+use scenery_2d::{Insert, NodeId, scenery_text::fonts::NoFontsError};
 use std::{
     any::{Any, TypeId},
     sync::Arc,
@@ -28,6 +28,8 @@ pub enum CompileError {
     /// Every problem found in the animations, each with the file and line
     /// of the animation that caused it.
     Animation(Vec<crate::AnimationError>),
+    /// The scene has text, but the application has no fonts.
+    NoFonts(NoFontsError),
 }
 impl From<BindingError> for CompileError {
     fn from(e: BindingError) -> Self {
@@ -41,6 +43,7 @@ impl std::fmt::Display for CompileError {
     ) -> std::fmt::Result {
         match self {
             Self::Binding(e) => e.fmt(f),
+            Self::NoFonts(e) => e.fmt(f),
             Self::Animation(errors) => {
                 for (index, error) in errors.iter().enumerate() {
                     if index > 0 {
@@ -58,7 +61,7 @@ impl std::error::Error for CompileError {
         // Displays its inner error, so it forwards that error's source.
         match self {
             Self::Binding(e) => e.source(),
-            Self::Animation(_) => None,
+            Self::Animation(_) | Self::NoFonts(_) => None,
         }
     }
 }
@@ -334,6 +337,8 @@ type FinishBake<M> =
 type Prepare<M> = Box<dyn FnOnce(&mut Scene<M>) + Send + Sync>;
 pub(crate) type Plan<M> =
     Box<dyn FnOnce(&mut CompiledScene<M>) + Send + Sync>;
+/// Whether a model is ready to play: see [`Scene::check_with`].
+pub(crate) type Check<M> = fn(&mut M) -> Result<(), CompileError>;
 /// Writes a value into a `bind_mut`'s objects, made by
 /// [`BindMutTargets::writer`].
 pub type BindMutWriter<M, V> =
@@ -375,6 +380,9 @@ pub struct Scene<M> {
     registration_error: Option<Box<BindingError>>,
     preparation: Vec<(TypeId, Prepare<M>)>,
     planning: Vec<Plan<M>>,
+    /// Checks the model once everything is in it. The canvas sets it, as
+    /// only it knows what it holds.
+    check: Option<Check<M>>,
     defaults: crate::AnimationDefaults,
     simulations: Vec<Box<dyn Stepper<M>>>,
     simulation_rate: u32,
@@ -404,6 +412,7 @@ impl<M: 'static> Scene<M> {
             registration_error: None,
             preparation: Vec::new(),
             planning: Vec::new(),
+            check: None,
             defaults: crate::AnimationDefaults::default(),
             simulations: Vec::new(),
             simulation_rate: DEFAULT_RATE,
@@ -529,6 +538,10 @@ impl<M: 'static> Scene<M> {
     /// The model, mutably.
     pub fn model_mut(&mut self) -> &mut M {
         self.world.model_mut()
+    }
+    /// Runs `check` on the model at the end of compiling.
+    pub(crate) fn check_with(&mut self, check: Check<M>) {
+        self.check = Some(check);
     }
     /// The world being built, for writing a field through its path.
     pub(crate) fn world_mut(&mut self) -> &mut World<M> {
@@ -772,8 +785,9 @@ impl<M: 'static> Scene<M> {
     /// # Errors
     ///
     /// [`CompileError::Animation`] with every animation problem found (each
-    /// with its file and line), or [`CompileError::Binding`] for an invalid
-    /// binding.
+    /// with its file and line), [`CompileError::Binding`] for an invalid
+    /// binding, or [`CompileError::NoFonts`] for text with no fonts to draw
+    /// it with.
     pub fn try_compile(
         mut self,
         steps: impl IntoIterator<Item = crate::Animation<M>>,
@@ -865,6 +879,9 @@ impl<M: 'static> Scene<M> {
                 plan(&mut animation);
             }
             animation.bindings.invalidate();
+        }
+        if let Some(check) = self.check {
+            check(&mut animation.world.model)?;
         }
         animation.sample(Duration::ZERO);
         Ok(animation)

@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 motiongfx = { workspace = true, features = ["std"] }
-scenery_motiongfx = { workspace = true }
+scenery_motiongfx = { workspace = true, features = ["fira-sans"] }
 scenery_render = { workspace = true }
 
 [dev-dependencies]

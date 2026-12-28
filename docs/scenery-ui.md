@@ -4403,10 +4403,15 @@ directions; worth offering upstream.
   they are found by fontconfig, linked as GTK and Qt do, so building needs
   its development files. Without the feature, the first font registered
   stands for `system-ui`.
-- No font is built in. Movies are to look the same everywhere, so a
-  `World` registers Fira Sans (`scenery_text::FIRA_SANS`) for itself and
-  never looks at the system's, whatever features are on, and so do the
-  player's controls. Programs without a movie don't hold its 1.86 MB.
+- No font is built in. Windows also have the fonts registered for the whole
+  application (`scenery_text::fonts::register`), which its scenes start
+  from. Movies are to look the same everywhere, so those use the system's
+  only once `fonts::use_system_fonts` is called. The player turns on
+  `scenery_text`'s `fira-sans` feature, which makes Fira Sans Regular
+  (440 KB) one of the application's fonts, for its controls and movies;
+  the other styles are held only if registered.
+- The list is the process's because scenes measure text while they are
+  built, before there is a window or anything else to ask for fonts.
 - Tests that measure or draw letters register Fira Sans; the rest need no
   font.
 

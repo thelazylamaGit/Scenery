@@ -4,7 +4,7 @@
 use peniko::Color;
 use scenery_text::FontSystem;
 
-use crate::kinds::world_fonts;
+use crate::kinds::{Text, world_fonts};
 
 use kurbo::Affine;
 
@@ -71,8 +71,11 @@ impl World {
         &mut self.background
     }
 
-    /// The fonts texts are laid out with: Fira Sans, and any
-    /// registered here. Texts are laid out again at the next
+    /// The fonts texts are laid out with: the
+    /// [application's](scenery_text::fonts), as they were when the world
+    /// first needed them, and any registered here for this world only.
+    /// [`set_family`](FontSystem::set_family) sets the font of texts that
+    /// name none. Texts are laid out again at the next
     /// [`update`](Self::update).
     pub fn fonts_mut(&mut self) -> &mut FontSystem {
         self.view_changed = true;
@@ -81,5 +84,13 @@ impl World {
         #[cfg(feature = "layout")]
         self.layout.all_written();
         self.fonts.get_or_insert_with(world_fonts)
+    }
+
+    /// Whether there is text, but no fonts to draw it with. Equations have
+    /// their own.
+    #[must_use]
+    pub fn lacks_fonts(&mut self) -> bool {
+        self.kinds.texts.rows().iter().any(Text::needs_fonts)
+            && !self.fonts.get_or_insert_with(world_fonts).has_fonts()
     }
 }

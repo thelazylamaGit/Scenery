@@ -44,6 +44,9 @@ impl Movie for Blank {
     fn paint(&mut self, _: View, _: &mut impl Sink) {}
 }
 
+/// What the controls are set in.
+const FONT: &str = "Fira Sans";
+
 /// A player on a movie of 400 × 200.
 struct Test {
     harness: Harness,
@@ -65,7 +68,14 @@ impl Test {
         let canvas = Size::new(width, 200.0);
         let mode = PlaybackMode::Once;
         let theme = Theme::default();
-        Self::with(Player::new(Blank, canvas, mode, track, theme))
+        Self::with(Player::new(
+            Blank,
+            canvas,
+            mode,
+            track,
+            theme,
+            FONT.into(),
+        ))
     }
 
     fn with(mut player: Player<Blank>) -> Self {
@@ -451,8 +461,14 @@ fn only_the_system_theme_follows_the_system() {
     let card = |theme, scheme| {
         let canvas = Size::new(400.0, 200.0);
         let mode = PlaybackMode::Once;
-        let player =
-            Player::new(Blank, canvas, mode, Track::Slider, theme);
+        let player = Player::new(
+            Blank,
+            canvas,
+            mode,
+            Track::Slider,
+            theme,
+            FONT.into(),
+        );
         let mut test = Test::with(player);
         test.harness.ui_mut().set_color_scheme(scheme);
         test.harness.settle();
@@ -514,6 +530,7 @@ fn sound_without_a_device_says_so() {
         PlaybackMode::Once,
         Track::Slider,
         Theme::Dark,
+        FONT.into(),
     );
     player.set_sound(Sound::NoDevice);
     let mut test = Test::with(player);
@@ -587,6 +604,7 @@ fn draw_the_controls() {
             PlaybackMode::Once,
             Track::Slider,
             Theme::Dark,
+            FONT.into(),
         );
         let mut test = Test { harness, player };
         test.harness.settle();
@@ -603,4 +621,20 @@ fn draw_the_controls() {
         let path = folder.join(format!("player-{width}{name}.png"));
         pixels::draw(&test.harness).save(path).unwrap();
     }
+}
+
+#[test]
+fn the_controls_are_in_the_font_asked_for() {
+    let font = FontFamily::from(["Missing", "monospace"]);
+    let test = Test::with(Player::new(
+        Blank,
+        Size::new(400.0, 200.0),
+        PlaybackMode::Once,
+        Track::Slider,
+        Theme::Dark,
+        font.clone(),
+    ));
+    let screen = test.player.built.unwrap().screen;
+    let style = test.harness.ui().text_style(screen).unwrap();
+    assert_eq!(&*style.font_family, font.as_str());
 }

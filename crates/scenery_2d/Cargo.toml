@@ -9,6 +9,10 @@ license.workspace = true
 math = ["dep:scenery_math"]
 # Flex layout of subtrees through cephal; see docs/layout.md.
 layout = ["dep:cephal"]
+# Fira Sans Regular without registering it, and the computer's fonts: see
+# `scenery_text::fonts`.
+fira-sans = ["scenery_text/fira-sans"]
+system-fonts = ["scenery_text/system-fonts"]
 
 [dependencies]
 scenery_math = { workspace = true, optional = true }
@@ -21,6 +25,7 @@ scenery_text = { workspace = true }
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }
 scenery_render = { workspace = true, features = ["test-util"] }
+scenery_text = { workspace = true, features = ["fira-sans"] }
 
 [[bench]]
 name = "world"

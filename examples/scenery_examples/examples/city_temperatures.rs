@@ -180,10 +180,12 @@ mod headless;
 
 #[test]
 fn builds_and_samples_headlessly() {
+    fonts::register(FIRA_SANS_BOLD);
     headless::check(build_animation());
 }
 
 fn main() -> Result<(), scenery::RunError> {
+    fonts::register(FIRA_SANS_BOLD);
     Window::new("MotionGfx | City temperatures", (1920.0, 1080.0))
         .run(build_animation())
 }

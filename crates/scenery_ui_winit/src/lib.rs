@@ -43,8 +43,9 @@
 //! With the `system-fonts` feature, on by default, text is set in the
 //! system's font unless `font-family` says otherwise, and the system's
 //! others draw the letters and emoji a font lacks. A font of the
-//! application's own is added with [`Window::font`]; without the feature,
-//! one is needed.
+//! application's own is added with [`Window::font`], or with
+//! `scenery_ui::scenery_text::fonts::register` to share it with scenes;
+//! without the feature, one is needed.
 //!
 //! With the `a11y` feature, on by default, screen readers and other
 //! assistive technology are told what is in the window, and can use it.
@@ -192,18 +193,21 @@ impl Window {
         self
     }
 
-    /// Bundle the font file `bytes`, as CSS's `@font-face` does. Name its
-    /// family in `font-family` to use it:
+    /// Bundle the font file `bytes` for this window, as CSS's `@font-face`
+    /// does. Name its family in `font-family` to use it. A font that
+    /// scenes use too is registered for the whole application instead,
+    /// with [`fonts::register`](scenery_ui::scenery_text::fonts::register),
+    /// which windows have as well.
     ///
     /// ```no_run
     /// # use scenery_ui::{ParentBuilder, div};
-    /// use scenery_ui::scenery_text::FIRA_SANS;
+    /// use scenery_ui::scenery_text::FIRA_SANS_REGULAR;
     /// use scenery_ui::style::Styled;
     /// use scenery_ui_winit::Window;
     ///
     /// // Or `include_bytes!` of a font of your own.
     /// Window::new("Hello", (320.0, 200.0))
-    ///     .font(FIRA_SANS[0])
+    ///     .font(FIRA_SANS_REGULAR)
     ///     .run(|| {
     ///         div().font_family("Fira Sans, system-ui").child("Hello")
     ///     })?;

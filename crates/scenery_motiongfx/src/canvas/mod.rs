@@ -49,6 +49,10 @@ impl<M: 'static> From<Gradient>
     }
 }
 pub use scenery_2d::scenery_text::{
+    FIRA_SANS_BOLD, FIRA_SANS_BOLD_ITALIC, FIRA_SANS_ITALIC,
+    FIRA_SANS_REGULAR, FontFamily, fonts,
+};
+pub use scenery_2d::scenery_text::{
     FontStyle, FontWeight, SelectionError, TextAlign, TextRange,
 };
 pub use scenery_2d::{
@@ -118,6 +122,7 @@ mod component;
 pub mod fields;
 #[cfg(feature = "layout")]
 mod flip;
+mod font;
 mod grid;
 mod group;
 mod handle;
@@ -216,13 +221,15 @@ pub mod prelude {
     pub use super::{Align, Insets, Justify, Layout, Layoutable};
     pub use super::{
         Animation, BezPath, Camera, Cap, ChartAxis, Chevron, Circle,
-        Color, CompiledScene, Component, Feather, Fillable,
-        FontStyle, FontWeight, Gradient, GradientFillable, Group,
-        Handle, Join, Legend, Line, LineCaps, LineChart, LineJoins,
-        LineSeries, Mask, Model2d, Node2d, Path, Point, Rect,
-        Rectangle, RoundedRectRadii, Scene, Shadow, Shadowable, Size,
-        Strokable, Text, TextAlign, TextStyle, Tip, Transformable,
-        Triangle, Trim, Vec2, component,
+        Color, CompiledScene, Component, FIRA_SANS_BOLD,
+        FIRA_SANS_BOLD_ITALIC, FIRA_SANS_ITALIC, Feather, Fillable,
+        FontFamily, FontStyle, FontWeight, Gradient,
+        GradientFillable, Group, Handle, Join, Legend, Line,
+        LineCaps, LineChart, LineJoins, LineSeries, Mask, Model2d,
+        Node2d, Path, Point, Rect, Rectangle, RoundedRectRadii,
+        Scene, Shadow, Shadowable, Size, Strokable, Text, TextAlign,
+        TextStyle, Tip, Transformable, Triangle, Trim, Vec2,
+        component, fonts,
     };
     #[cfg(feature = "math")]
     pub use super::{

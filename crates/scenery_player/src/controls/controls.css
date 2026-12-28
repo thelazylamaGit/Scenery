@@ -8,7 +8,6 @@
   border-top: 1px solid var(--border);
   background: var(--card);
   color: var(--card-foreground);
-  font-family: "Fira Sans";
   font-size: 13px;
 }
 

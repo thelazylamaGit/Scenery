@@ -95,9 +95,11 @@ fn cache_invalidates_only_for_layout_inputs_or_registered_fonts() {
     let revision = fonts.revision();
     assert!(!fonts.register_font(b"invalid font"));
     assert_eq!(fonts.revision(), revision);
-    assert!(fonts.register_font(include_bytes!(
-        "../fonts/FiraSans-Regular.ttf"
-    )));
+    // One it has already is not registered again.
+    assert!(fonts.register_font(FIRA_SANS[0]));
+    cache.get(&mut fonts, &changed, &style);
+    assert_eq!(cache.builds(), 3);
+    assert!(fonts.register_font(DOTS));
     cache.get(&mut fonts, &changed, &style);
     assert_eq!(cache.builds(), 4);
 }

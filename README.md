@@ -33,7 +33,58 @@ fn main() -> Result<(), RunError> {
 
 Run `cargo run` for the player or `cargo run --features scenery/editor` for
 the editor. Both use the same `Window::run` call. For headless authoring,
-set `default-features = false` and use the compiled scene directly.
+set `default-features = false`, with `fira-sans` for text, and use the
+compiled scene directly.
+
+### Fonts
+
+Scenes and the player's controls are in Fira Sans Regular, which is built in.
+To use others, register their files once, at the start of `main`, and refer to
+them by the names of their families:
+
+```rust
+fn main() -> Result<(), RunError> {
+    fonts::register(include_bytes!("../fonts/Inter.ttf"));
+    fonts::register(FIRA_SANS_BOLD); // only regular is built in
+
+    let mut scene = Scene::new();
+    scene.font_family("Inter"); // optional: the first registered already is
+    scene.add(Text::new("In Inter"));
+    scene.add(
+        Text::new("In bold")
+            .font_family(["Fira Sans", "Inter"]) // or an array of fallbacks
+            .font_weight(FontWeight::BOLD),
+    );
+    // ...
+    Window::new("Fonts", (1280., 720.))
+        .player_font("Inter") // optional: the controls stay in Fira Sans
+        .run(animation)
+}
+```
+
+`main` registers, scenes and interfaces name. Register before making any
+scene, as one made earlier doesn't have the font. `scenery_ui` windows in the
+same program have the registered fonts too.
+
+| For | Do |
+| --- | --- |
+| Your font in scenes | `fonts::register` it |
+| And in the player's controls | Also name it in `Window::player_font` |
+| Only in the controls | Also `scene.font_family("Fira Sans")` |
+| Fonts installed on the computer | Enable `system-fonts` and call `fonts::use_system_fonts()`; then name them, or `system-ui`, `monospace` and so on |
+| No font in the binary | Leave out the `fira-sans` feature (`default-features = false`), and register a font or use the computer's |
+
+Text that names no font uses the first one registered, then Fira Sans, then the
+computer's; the controls prefer Fira Sans. A name that isn't available is
+passed over for the next. Debug builds warn when none in a list is available,
+or a registered font lacks the bold or italic asked for. A scene with text and
+no fonts at all doesn't compile (`CompileError::NoFonts`).
+
+Computers have different fonts, so register the file of one that has to look
+the same everywhere. The built-in font is chosen in
+[`scenery_text`'s `fonts`](crates/scenery_text/src/fonts.rs).
+
+### Features
 
 Enable `layout` for flex layout, `time` for calendar charts or `audio` for
 sound events. The `fundsp`, `rustysynth` and `symphonia` features each

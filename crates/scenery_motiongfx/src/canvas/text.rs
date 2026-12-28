@@ -1,9 +1,9 @@
 //! [`Text`]: text objects, with real font shaping, and selections of their
 //! parts to animate on their own.
 use super::{
-    Color, FontStyle, FontWeight, Handle, Model2d, Node2d, Object,
-    Point, SelectionError, Spawn, TextAlign, TextRange,
-    Transformable,
+    Color, FontFamily, FontStyle, FontWeight, Handle, Model2d,
+    Node2d, Object, Point, SelectionError, Spawn, TextAlign,
+    TextRange, Transformable,
 };
 use crate::{
     Animate, Animation, CompileContext, DeferredTarget, Input,
@@ -57,7 +57,7 @@ super::fields::properties!(Text {
     content: Arc<str>,
     font_size: f64 => layout.size,
     #[discrete]
-    font_family: Arc<str> => layout.family,
+    font_family: FontFamily => layout.family,
     font_weight: FontWeight => layout.weight,
     #[discrete]
     font_style: FontStyle => layout.style,
@@ -72,7 +72,7 @@ super::fields::properties!(Text {
 
 super::style::partial_style!(Text, TextStyle;
     font_size: f64, fill: Color, opacity: f64, align: TextAlign,
-    font_family: Arc<str>, font_weight: FontWeight, font_style: FontStyle,
+    font_family: FontFamily, font_weight: FontWeight, font_style: FontStyle,
     line_height: f64, letter_spacing: f64, tabular_numbers: bool,
     wrap_width: f64,
 );

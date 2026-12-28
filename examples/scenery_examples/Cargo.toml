@@ -25,7 +25,7 @@ a11y = ["scenery/a11y"]
 timeline = ["scenery/timeline"]
 
 [dependencies]
-scenery = { path = "../..", default-features = false, features = ["fundsp", "layout", "time"] }
+scenery = { path = "../..", default-features = false, features = ["fira-sans", "fundsp", "layout", "time"] }
 scenery_render = { workspace = true }
 scenery_motiongfx = { workspace = true, features = ["fundsp", "layout", "time"] }
 scenery_chart = { workspace = true, features = ["time"] }

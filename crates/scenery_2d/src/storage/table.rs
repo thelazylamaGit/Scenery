@@ -58,6 +58,10 @@ impl<T> Table<T> {
         &mut self.rows[row as usize]
     }
 
+    pub fn rows(&self) -> &[T] {
+        &self.rows
+    }
+
     /// Every row, without marking any changed: for derived data kept in
     /// a row, such as a text's layout, whose cause was already recorded.
     pub fn rows_mut_untracked(&mut self) -> &mut [T] {

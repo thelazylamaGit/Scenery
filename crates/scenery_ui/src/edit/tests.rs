@@ -176,10 +176,8 @@ fn styles_and_fonts_shape_the_text_again() {
     assert!(field.editor.blocks()[0].is_shaped());
     assert_eq!(field.editor.size(&mut field.fonts), wrapped);
 
-    let bold = include_bytes!(
-        "../../../scenery_text/fonts/FiraSans-Bold.ttf"
-    );
-    assert!(field.fonts.register_font(bold));
+    let dots = include_bytes!("../../../scenery_text/tests/dots.ttf");
+    assert!(field.fonts.register_font(dots));
     field.editor.use_fonts(&field.fonts);
     assert!(!field.editor.blocks()[0].is_shaped());
 }

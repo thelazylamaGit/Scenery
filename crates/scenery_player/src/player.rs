@@ -6,7 +6,7 @@ use std::time::Duration;
 use kurbo::Size;
 use peniko::Color;
 use scenery_render::{Changes, Movie, Sink, View};
-use scenery_text::FIRA_SANS;
+use scenery_text::{FontFamily, fonts};
 use scenery_ui::style::{Styled, Tailwind};
 use scenery_ui::{
     Flags, NodeBuilder, NodeId, Role, SurfaceSlot, Ui, WindowId,
@@ -35,6 +35,8 @@ pub(crate) struct Player<M> {
     mode: PlaybackMode,
     track: Track,
     theme: Theme,
+    /// What the controls are set in.
+    font: FontFamily,
     /// What it has in its window, once built.
     built: Option<Built>,
     /// The time the movie is at, once it is at one.
@@ -82,6 +84,7 @@ impl<M: Movie> Player<M> {
         mode: PlaybackMode,
         track: Track,
         theme: Theme,
+        font: FontFamily,
     ) -> Self {
         Self {
             movie,
@@ -89,6 +92,7 @@ impl<M: Movie> Player<M> {
             mode,
             track,
             theme,
+            font,
             built: None,
             shown: None,
             #[cfg(feature = "audio")]
@@ -151,15 +155,18 @@ pub(crate) fn min_window_size(window: Size, track: Track) -> Size {
 
 impl<M: Movie> App for Player<M> {
     fn build(&mut self, ui: &mut Ui, window: WindowId) {
-        // What the controls are set in, in captures as in windows. Movies
-        // with text hold it already.
-        ui.fonts_mut().register_font(FIRA_SANS[0]);
+        // The same in captures as in windows, whatever fonts those start
+        // with.
+        *ui.fonts_mut() = fonts::snapshot();
         ui.add_stylesheet(&theme::STYLESHEET);
         // Video players' controls keep their size, and here the keys and
         // the wheel are the timeline's, for a zoom of its own.
         ui.set_user_zoom(window, false);
         let root = ui.content(window);
-        ui.set_style(root, Tailwind::flex_col);
+        let font = self.font.as_str();
+        ui.set_style(root, |style| {
+            style.flex_col().font_family(font)
+        });
         ui.set_class(root, theme::light, self.theme == Theme::Light);
         ui.set_class(
             root,

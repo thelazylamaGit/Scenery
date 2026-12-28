@@ -1,7 +1,7 @@
 //! Conversions into [`Input`] for 2D values: tuples as points and sizes,
 //! one radius or four as corner radii, strings as text, arrays as dash
 //! patterns; and from simulations.
-use super::{Point, RoundedRectRadii, Size, Vec2};
+use super::{FontFamily, Point, RoundedRectRadii, Size, Vec2};
 use crate::{Computed, Input, Property, Signal, Simulated, World};
 use motiongfx::prelude::{SubjectSource, ThreadSafe};
 use motiongfx::subject::SubjectId;
@@ -44,6 +44,24 @@ impl<M: 'static> From<&str> for Input<M, Arc<str>> {
 }
 impl<M: 'static> From<String> for Input<M, Arc<str>> {
     fn from(value: String) -> Self {
+        Self::Fixed(value.into())
+    }
+}
+// One font, or an array of fallbacks.
+impl<M: 'static> From<&str> for Input<M, FontFamily> {
+    fn from(value: &str) -> Self {
+        Self::Fixed(value.into())
+    }
+}
+impl<M: 'static> From<String> for Input<M, FontFamily> {
+    fn from(value: String) -> Self {
+        Self::Fixed(value.into())
+    }
+}
+impl<M: 'static, S: AsRef<str>, const N: usize> From<[S; N]>
+    for Input<M, FontFamily>
+{
+    fn from(value: [S; N]) -> Self {
         Self::Fixed(value.into())
     }
 }

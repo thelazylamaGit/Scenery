@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
-scenery_2d = { workspace = true }
+scenery_2d = { workspace = true, features = ["fira-sans"] }
 scenery_render = { workspace = true }
 
 [dev-dependencies]

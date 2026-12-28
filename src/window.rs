@@ -1,6 +1,8 @@
 #[cfg(feature = "audio")]
 use scenery_motiongfx::audio::score;
-use scenery_motiongfx::canvas::{CompiledScene, PaintedScene};
+use scenery_motiongfx::canvas::{
+    CompiledScene, FontFamily, PaintedScene,
+};
 use scenery_player::{PlaybackMode, Window as Host};
 
 /// What a failed [`Window::run`] returns.
@@ -48,11 +50,23 @@ impl Window {
         self
     }
 
+    /// Set the player's controls in `font`: one font's name, or an array of
+    /// them, of which each letter is in the first that has it. Fira Sans
+    /// unless told otherwise. A scene's font is set on the scene.
+    #[must_use]
+    pub fn player_font(
+        mut self,
+        font: impl Into<FontFamily>,
+    ) -> Self {
+        self.host = self.host.player_font(font);
+        self
+    }
+
     /// Open the window and play `animation` until it is closed.
     ///
     /// # Errors
     ///
-    /// If the host can't open a window or find a graphics device.
+    /// If there are no fonts for the controls, or the host can't open a window or find a graphics device.
     pub fn run(
         self,
         animation: CompiledScene,

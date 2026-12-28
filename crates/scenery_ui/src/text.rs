@@ -450,7 +450,7 @@ pub(crate) enum Width {
 /// `style` as scenery_text lays it out, on one line.
 pub(crate) fn layout_style(style: &TextStyle) -> LayoutStyle {
     LayoutStyle {
-        family: style.font_family.clone().into(),
+        family: Arc::<str>::from(style.font_family.clone()).into(),
         size: style.font_size,
         weight: style.font_weight.into(),
         style: if style.italic {
@@ -667,10 +667,9 @@ mod tests {
         };
         let before = revision(&text);
         assert!(before.is_some());
-        let bold = include_bytes!(
-            "../../scenery_text/fonts/FiraSans-Bold.ttf"
-        );
-        assert!(fonts.register_font(bold));
+        let dots =
+            include_bytes!("../../scenery_text/tests/dots.ttf");
+        assert!(fonts.register_font(dots));
         text.measure(&mut fonts, Width::MaxContent);
         assert!(revision(&text) > before);
 

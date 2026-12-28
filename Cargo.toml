@@ -8,7 +8,12 @@ repository.workspace = true
 publish = false
 
 [features]
-default = ["wgpu", "a11y", "timeline"]
+default = ["wgpu", "a11y", "timeline", "fira-sans"]
+# Fira Sans Regular for scenes and the player, without registering it. A
+# build without it needs a font registered (`fonts::register`), or:
+fira-sans = ["scenery_motiongfx/fira-sans", "scenery_player?/fira-sans"]
+# The computer's fonts, once `fonts::use_system_fonts` is called.
+system-fonts = ["scenery_motiongfx/system-fonts", "scenery_player?/system-fonts"]
 player = ["dep:scenery_player"]
 # The player's window tells screen readers and the like what is in it.
 a11y = ["scenery_player?/a11y"]

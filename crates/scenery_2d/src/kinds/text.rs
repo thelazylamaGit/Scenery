@@ -6,8 +6,8 @@ use std::sync::Arc;
 use kurbo::{Point, Size};
 use peniko::Color;
 use scenery_text::{
-    FIRA_SANS, FontSystem, FontWeight, LayoutCache, LayoutStyle,
-    PreparedText, TextAlign, TextRange,
+    FontFamily, FontSystem, FontWeight, LayoutCache, LayoutStyle,
+    PreparedText, TextAlign, TextRange, fonts,
 };
 
 use crate::Transform;
@@ -157,14 +157,13 @@ pub(crate) struct PaintSpan {
     covering: std::ops::Range<usize>,
 }
 
-/// The fonts a world starts with: Fira Sans and never the system's, so
-/// that a movie looks the same on every computer.
+/// The fonts a world starts with: the application's.
 pub(crate) fn world_fonts() -> Box<FontSystem> {
-    Box::new(FontSystem::bundled(FIRA_SANS))
+    Box::new(fonts::snapshot())
 }
 
 impl Text {
-    /// White 24-unit text in Fira Sans.
+    /// White 24-unit text, in the world's font.
     #[must_use]
     pub fn new(content: impl Into<Arc<str>>) -> Self {
         Self {
@@ -196,11 +195,12 @@ impl Text {
         self
     }
 
-    /// In the first font of `family` that has each letter, listed as CSS's
-    /// `font-family` lists them. They must be registered with the world's
-    /// [`fonts_mut`](crate::World::fonts_mut); Fira Sans is used otherwise.
+    /// In `family`: one font's name, or an array of them, of which each
+    /// letter is in the first that has it. They are names of the
+    /// [application's](scenery_text::fonts) fonts; the world's font is
+    /// used for what none has.
     #[must_use]
-    pub fn family(mut self, family: impl Into<Arc<str>>) -> Self {
+    pub fn family(mut self, family: impl Into<FontFamily>) -> Self {
         self.layout.family = family.into();
         self
     }
@@ -412,6 +412,14 @@ impl Text {
         self.shaped.order.iter().filter_map(|&i| {
             Some((i, &self.selections[i], self.shaped.centres[i]?))
         })
+    }
+
+    /// Whether it is laid out with fonts, as all but equations are.
+    pub(crate) fn needs_fonts(&self) -> bool {
+        #[cfg(feature = "math")]
+        return self.math.is_none();
+        #[cfg(not(feature = "math"))]
+        true
     }
 
     /// Lays the text out again if its content, style or `fonts` changed,

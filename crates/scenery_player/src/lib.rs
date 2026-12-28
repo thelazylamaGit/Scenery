@@ -43,6 +43,7 @@ use std::time::Duration;
 
 use kurbo::Size;
 use scenery_render::Movie;
+pub use scenery_text::{FontFamily, fonts};
 use scenery_ui::style::ColorScheme;
 
 #[cfg(feature = "audio")]
@@ -102,6 +103,7 @@ pub struct Window {
     backend: Backend,
     track: Track,
     theme: Theme,
+    font: FontFamily,
     #[cfg(feature = "audio")]
     score: Option<scenery_audio::Score>,
 }
@@ -134,6 +136,10 @@ impl Window {
             backend: Backend::default(),
             track: Track::default(),
             theme: Theme::default(),
+            // Its own, even if the movie's is another.
+            font: fonts::BUILT_IN
+                .map(FontFamily::from)
+                .unwrap_or_default(),
             #[cfg(feature = "audio")]
             score: None,
         }
@@ -180,6 +186,32 @@ impl Window {
         self
     }
 
+    /// Set the controls in `font`: one font's name, or an array of them, of
+    /// which each letter is in the first that has it. They are names of
+    /// fonts [registered](fonts::register), or of the computer's after
+    /// `fonts::use_system_fonts`. The movie keeps its own.
+    ///
+    /// By default they are in Fira Sans or, without the `fira-sans`
+    /// feature, in the first font registered, or the computer's.
+    ///
+    /// ```no_run
+    /// use scenery_player::{Window, fonts};
+    ///
+    /// # let inter: &[u8] = &[];
+    /// // `include_bytes!` of its file.
+    /// fonts::register(inter);
+    /// let window = Window::new("Movie", (800.0, 450.0))
+    ///     .player_font(["Inter", "system-ui"]);
+    /// ```
+    #[must_use]
+    pub fn player_font(
+        mut self,
+        font: impl Into<FontFamily>,
+    ) -> Self {
+        self.font = font.into();
+        self
+    }
+
     /// Open the window and play `movie` until the window is closed.
     ///
     /// With [`CAPTURE_VARIABLE`] set, draws frames into PNG files
@@ -190,15 +222,16 @@ impl Window {
     ///
     /// # Errors
     ///
-    /// If the event loop, window, surface or renderer can't be created,
-    /// or a frame can't be drawn. With [`CAPTURE_VARIABLE`] set, as
-    /// [`capture`](Self::capture), or if the other capture variables
-    /// can't be read, or the player was built without its `capture`
-    /// feature.
+    /// If there are no fonts for the controls, the event loop, window,
+    /// surface or renderer can't be created, or a frame can't be drawn.
+    /// With [`CAPTURE_VARIABLE`] set, as [`capture`](Self::capture), or if
+    /// the other capture variables can't be read, or the player was built
+    /// without its `capture` feature.
     pub fn run(self, movie: impl Movie) -> Result<(), Error> {
         if let Some(dir) = std::env::var_os(CAPTURE_VARIABLE) {
             return self.capture_from_env(movie, PathBuf::from(dir));
         }
+        check_fonts()?;
         let size = player::window_size(self.canvas, self.track);
         let window = scenery_ui_winit::Window::new(
             self.title,
@@ -222,6 +255,7 @@ impl Window {
             self.playback_mode,
             self.track,
             self.theme,
+            self.font,
         );
         #[cfg(feature = "audio")]
         if let Some(score) = self.score {
@@ -253,7 +287,8 @@ impl Window {
     ///
     /// # Errors
     ///
-    /// If the frame is too large to draw, or a file can't be written.
+    /// If there are no fonts for the controls, the frame is too large to
+    /// draw, or a file can't be written.
     #[cfg(feature = "capture")]
     pub fn capture(
         self,
@@ -262,6 +297,7 @@ impl Window {
         scale_factor: f64,
         dir: impl AsRef<std::path::Path>,
     ) -> Result<Vec<PathBuf>, Error> {
+        check_fonts()?;
         capture::capture(
             Player::new(
                 movie,
@@ -269,6 +305,7 @@ impl Window {
                 self.playback_mode,
                 self.track,
                 self.theme,
+                self.font,
             ),
             player::window_size(self.canvas, self.track),
             times,
@@ -318,6 +355,15 @@ impl Window {
     }
 }
 
+/// Fails if there's nothing to draw the controls' text with.
+fn check_fonts() -> Result<(), Error> {
+    if fonts::snapshot().has_fonts() {
+        Ok(())
+    } else {
+        Err(Error::NoFonts(fonts::NoFontsError))
+    }
+}
+
 /// Seconds separated by commas, each finite and not negative.
 fn parse_times(value: &str) -> Option<Vec<Duration>> {
     value
@@ -335,6 +381,8 @@ fn parse_times(value: &str) -> Option<Vec<Duration>> {
 pub enum Error {
     /// The window couldn't be opened or drawn to.
     Window(scenery_ui_winit::Error),
+    /// There are no fonts to draw the controls with.
+    NoFonts(fonts::NoFontsError),
     /// The window to capture is wider or taller than can be drawn, in
     /// physical pixels.
     CaptureTooLarge(u32, u32),
@@ -352,6 +400,7 @@ impl fmt::Display for Error {
         match self {
             // It says all this would.
             Self::Window(error) => error.fmt(f),
+            Self::NoFonts(error) => error.fmt(f),
             Self::CaptureTooLarge(width, height) => write!(
                 f,
                 "a frame of {width}x{height} pixels is too large to draw"
@@ -376,7 +425,8 @@ impl StdError for Error {
         match self {
             Self::Window(error) => error.source(),
             Self::Capture(_, error) => Some(error),
-            Self::CaptureTooLarge(..)
+            Self::NoFonts(_)
+            | Self::CaptureTooLarge(..)
             | Self::CaptureSetting(..)
             | Self::CaptureUnavailable => None,
         }

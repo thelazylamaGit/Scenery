@@ -97,6 +97,9 @@ Window::new("Notes", (320.0, 200.0))
 .app { font-family: Inter, system-ui; }
 ```
 
+A font that scenes use too is registered once for both, with
+`scenery_ui::scenery_text::fonts::register`, before opening the window.
+
 The system's fonts draw what it lacks, such as emoji and Chinese. They are the
 `system-fonts` feature, on by default; without it the first font bundled is the
 default. Building it on Linux needs fontconfig's development files

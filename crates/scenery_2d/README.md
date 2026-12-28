@@ -39,7 +39,9 @@ hierarchy, inherited transforms/opacity and text layout. Use `is_changed` and
 `clear_changes` to track whether consumers need another frame.
 
 Text keeps its shaped layout in its row; the world creates its font system
-only when needed. `fonts_mut()` registers fonts. Layout changes reshape;
+only when needed, from the application's fonts (`scenery_text::fonts`).
+`fonts_mut()` registers fonts for one world and sets the font of texts that
+name none. Layout changes reshape;
 fill, stroke and selection paint changes reuse the layout. A selection's
 `fill` is an optional override. Assign `Some(color)` to set it or `None`
 to resume inheritance. Overlaps multiply opacity, nest shorter selections

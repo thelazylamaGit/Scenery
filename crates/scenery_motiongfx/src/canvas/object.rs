@@ -1,6 +1,9 @@
 //! [`Object`]: an object description being built, and [`Spawn`], what a
 //! node object is built from.
-use super::{Handle, Model2d, Node2d, NodeId, Point, Transform};
+use super::{
+    Handle, Model2d, Node2d, NodeId, Point, Transform,
+    font::check_fonts,
+};
 use crate::{Input, ObjectDefinition, Property, Scene, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
 use motiongfx::subject::SubjectId;
@@ -213,6 +216,7 @@ impl<T: Node2d, M: Model2d> Insert<Scene<M>> for Spawn<T> {
             active: self.active,
             fixed_strokes: self.fixed_strokes,
         };
+        scene.check_with(check_fonts);
         let canvas = scene.model_mut().canvas_mut();
         let id = placed.insert(canvas, parent);
         #[cfg(feature = "layout")]
