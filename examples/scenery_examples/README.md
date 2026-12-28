@@ -23,7 +23,7 @@ scrubbing controls from `scenery_player`:
 | `bezier_explainer` | Quadratic Bézier lesson | Typed signals/computed values, source-aware object creation, exact quadratic geometry, and ping-pong playback |
 | `text_animation` | Native font text | Fira Sans, letter-by-letter rise, word-by-word fill and scale, and a rocking word |
 | `simulations` | Manim `RotationUpdater` and a bouncing ball | Fixed-step simulations run at compile: one reads a timeline-switched rate, one is free-running physics; both scrub exactly |
-| `radius_area` | Motion Canvas radius/area signals | One animated radius drives circle size, a dashed line with inline triangle tips, label positions and computed area text; labels share a typed `TextStyle` |
+| `radius_area` | Motion Canvas radius/area signals | One animated radius drives circle size, a dashed line with inline triangle tips, label positions and computed area text; labels share a typed `TextStyle`. `radius_area.rhai` is the same scene as a script, compared by its test with `--features rhai` |
 | `mask_reveal` | Feathered masks | A title wiped in through a soft-edged mask, and a hole opened through a cover by an inverted rounded mask's expansion and feather |
 | `box_shadows` | CSS box shadows | Cards with stacked shadows lifted by animating them by index, a button pressed from an outer to an inset shadow, and a ball's inset highlight under a growing glow |
 | `layout` | Flex layout | An accordion of tiles growing in turn (`flex-grow`) with centred labels, and a row of bars standing on its floor as their heights, widths and gap animate |

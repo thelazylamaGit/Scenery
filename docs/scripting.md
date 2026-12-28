@@ -1,7 +1,8 @@
 # Expressions and scripting
 
-Status: plan, 2026-12-20. Nothing here is implemented. Code marked
-*proposed* shows intended syntax, not an existing API; sizes are estimates.
+Status, 2026-12-29: a script can describe a scene that plays without it
+(steps 1 to 4 [below](#steps)). Live reload, step 5, is next. Code marked
+*proposed* shows intended syntax, not an existing API.
 
 ## Goal
 
@@ -19,7 +20,7 @@ editor, an in-app text editor, sound, and reloading Rust code.
 ## Crates
 
 ```text
-scenery_expr            expressions, graphs and their evaluator
+scenery_expr            expressions and their evaluator
      ↑
 scenery_motiongfx       feature `expr`: an expression drives a property
      ↑
@@ -29,9 +30,9 @@ scenery_script_rhai     Rhai: conversions, operators, closures, errors
 ```
 
 - `scenery_expr` depends on no Scenery crate. A node editor needs only it.
-- `expr` is off by default. Off, `scenery_expr` isn't built. On but unused,
-  it should cost nothing per frame, as an expression is one more binding
-  source; step 2 measures that.
+- `expr` is off by default. Off, `scenery_expr` isn't built. An expression
+  is one more binding source, so a scene without any costs the same per frame
+  either way; see [Measurements](#measurements).
 - `scenery_player` depends on none of these. It gains a way to replace the
   movie it plays, whoever made the new one.
 
@@ -50,17 +51,22 @@ They are plain Rust types, so the crate needs no geometry dependency; the
 adapter converts them. Editor-only data, such as where a node is drawn,
 stays out of `Graph`.
 
-`Graph` can wait until something saves or edits one. The prototype builds
-`Expr` and `Program`, with operation names that can be stored later.
+Only `Expr` and `Program` exist. `Graph` can wait until something saves or
+edits one.
+
+A mistake, such as adding a colour to a number, is kept in the `Expr` and
+found when it is asked for its type or compiled, so operators need no
+`Result`.
 
 ### Inputs
 
-A leaf names an input by an opaque ID, and the adapter connects the ID to a
-signal, property or time. A signal can therefore *be* an expression, which
-removes any separate recording step:
+A leaf names an input by an opaque ID and may carry its source, which only
+the adapter that made it can read: `scenery_motiongfx` keeps the signal or
+property there, so expressions need no list of signals beside them. A signal
+can therefore *be* an expression, which removes any separate recording step:
 
 ```rust
-// Proposed, in Rhai. Both give the same expression.
+// In Rhai. Both give the same expression.
 radius * SCALE
 radius.map(|r| r * SCALE)
 ```
@@ -77,14 +83,17 @@ A calculation that needs an answer while the script runs:
 - A loop whose length depends on an animated value.
 - Turning an animated value into a string: use `fmt("r = {:.2}", r)`.
 
-Each must be an error naming the replacement, never a silently frozen value.
+Each is an error naming the replacement, never a silently frozen value. The
+messages are `Unrecorded` in `scenery_script`, so every language gives the
+same; finding the mistake is each language's own work.
 
 ### Evaluation
 
 - Compiling checks types once, works out constants, merges repeated
   operations and drops unused ones.
 - Sampling runs a flat list, reading and writing numbered slots: no hashing,
-  and no allocation except for text results.
+  and no allocation except for text results. Slots are on the stack, or in a
+  `Vec` for a program that needs more than 128.
 - The binding system already reruns only what reads a changed input.
 - An expression used in two places is worked out in both at first. Sharing
   one result, as `Computed` does, waits for a measured need.
@@ -100,12 +109,16 @@ Each function is an entry in one list: name, parameters and their types,
 result, documentation and the Rust function that does the work.
 
 ```rust
-// Proposed.
-api.function("circle")
-    .doc("A circle of the given radius.")
-    .param("radius", Type::Number)
-    .returns(Type::Object)
-    .call(|cx, args| cx.object(Kind::Circle).set("radius", args.next()?));
+Function::new(
+    "circle",
+    "A circle, centred on its position.",
+    &[("radius", NUMBER)],
+    Obj,
+    |_, args| {
+        let radius = args.input()?;
+        Ok(new(Kind::Circle { radius }))
+    },
+),
 ```
 
 A language crate walks the list and registers every entry, so a new
@@ -119,10 +132,16 @@ generated from later.
   `gt(a, b)`. Operators are a convenience of languages that can overload
   them; JavaScript can't, and Lua turns comparisons into booleans.
 - **Points are lists**, `[x, y]`, which every language can write.
+- **A function has one meaning by name**, as not every language tells
+  functions apart by their arguments. `add` is the exception: `scene.add(..)`
+  and `add(a, b)`.
+- **Calculating with fixed values gives fixed values**, so a script can loop
+  over or index by the result.
 - **Objects stay data until added:** a kind and its properties. Scripts
   need values they can copy, and the same data suits documents later.
 - **Misuse returns an error.** Builders that panic with `#[track_caller]`
-  must be checked before they are called: a script typo can't end the app.
+  are checked before they are called: a script typo can't end the app.
+- **One scene a script**, compiled last.
 
 ### Animations and their timing
 
@@ -131,18 +150,18 @@ adopted later. These keep scripting independent of that:
 
 - **One animation type.** `Value` holds a plain `Animation`, with no separate
   kinds for timed and untimed ones. Mixed lists need no conversion.
-- **One module makes animations.** Every call to `over`, `ease`, `spring`,
-  `back`, `chain`, `all`, `flow`, `wait` and `compile` goes through it, so a
-  change to the Rust API reaches nothing else in `scenery_script`.
+- **One module makes animations**,
+  [animation.rs](../crates/scenery_script/src/animation.rs). Every call to
+  `over`, `ease`, `chain`, `all`, `flow`, `wait` and `compile` goes through
+  it, as `spring` and `back` will, so a change to the Rust API reaches nothing
+  else in `scenery_script`. It also limits how many animations nest or repeat
+  inside one another, as a short loop could otherwise use all the memory.
 - **Timing rules return errors.** `wait(s(1)).over(s(2))` panics in Rust; in a
-  script it is an error at the script's line. `scenery_motiongfx` gets
-  checked forms of `over`, `ease` and `spring`, and the ones authors call panic
-  on their errors with today's messages, so each rule is written once.
+  script it is an error at the script's line. `scenery_motiongfx` has
+  `try_over`, `try_ease` and `try_spring`, which return a `TimingError`; the
+  ones authors call panic with its message, so each rule is written once.
 - **A second `.over` replaces the first,** as in Rust, so a script function can
   return an animation with timing its caller changes.
-
-`set_timing` and `TimingError` on the branch `prototype/typed-timing` are a
-starting point for the checked forms. Leave its types and `Stage` behind.
 
 ### What a language crate does
 
@@ -162,61 +181,88 @@ starting point for the checked forms. Leave its types and `Stage` behind.
 
 ## Rhai
 
-Checked with Rhai 1.27.0 in a throwaway crate, 2026-12-20:
-
-| Question | Result |
-| --- | --- |
-| Can operators build expressions? | Yes, for numbers on either side |
-| Can comparisons? | Yes: `r > 3.0` and `r == 3` can return an expression |
-| Does Fast Operators Mode interfere? | No, with it on or off |
-| Can Rust call `\|r\| r * SCALE` at once? | Yes, and it captures constants around it |
-| `if r > 3.0`, `&&` | An error: "expecting bool". Add the hint to use `select` |
-| `` `r = ${r}` `` | **Silently gives fixed text**, even if `to_string` returns an error. `to_string` must record the misuse, and the run fail at the end |
-| `Circle::new(..)` | Impossible: `new` is reserved, so `circle(..)` |
-| `ease::cubic::ease_in_out` | Works, as nested modules |
-| Integers | Not converted: `signal(3)` finds no `f64` function. Register both |
-| A constant used in a script's `fn` | Not visible: pass it in. Closures do see it |
-| Error positions | The outermost is the `.map(..)` call; show the innermost |
-
-Use Rhai's `sync` feature, so scripts run on a worker thread.
-
-`radius_area.rs` in a script (*proposed*):
+`run(file, source)` in
+[scenery_script_rhai](../crates/scenery_script_rhai/README.md) gives the
+compiled scene or a `ScriptError` with the file, line and column.
+[radius_area.rhai](../examples/scenery_examples/examples/radius_area.rhai):
 
 ```rust
-const SCALE = 100.0;
+// Motion Canvas's radius/area signal example, as `radius_area.rs`.
+// Only radius is animated: what is calculated from it follows it.
+
+const SCALE = 100;
 const RED = rgb(225, 50, 56);
 const INK = rgb(36, 36, 36);
+// Rust's FRAC_PI_3. PI() / 3 rounds to one step below it.
+const TIP_ANGLE = 1.0471975511965979;
 
 let scene = scene();
-let radius = signal(3.0);
+let radius = signal(3);
 let area = PI() * radius * radius;
-let style = text_style().font_size(32.0).align("center").tabular_numbers(true);
+// Tabular figures keep changing digits from jittering their neighbours.
+let label = text_style().font_size(32).align("center").tabular_numbers(true);
 
 scene.add(circle(radius * SCALE).fill(RED));
+
+let tip = rounded_triangle(24, TIP_ANGLE, 2);
 scene.add(
-    line([0.0, 0.0], [radius * SCALE, 0.0])
-        .line_dash([20.0, 20.0])
-        .start_tip(rounded_triangle(24.0, PI() / 3.0, 2.0))
-        .end_tip(rounded_triangle(24.0, PI() / 3.0, 2.0))
-        .end_offset(8.0)
-        .stroke(INK, 8.0)
+    line([0, 0], [radius * SCALE, 0])
+        .line_dash([20, 20])
+        .start_tip(tip)
+        .end_tip(tip)
+        .end_offset(8)
+        .stroke(INK, 8)
 );
+
+// Labels are top-anchored with a 20px inset. Negative y moves downward.
 scene.add(
     text(fmt("r = {:.2}", radius))
-        .style(style)
-        .position([radius * SCALE / 2.0, -20.0])
+        .style(label)
+        .position([radius * SCALE / 2, -20])
         .fill(INK)
 );
 scene.add(
     text(fmt("A = {:.2}", area))
-        .style(style)
-        .position([0.0, -radius * SCALE - 20.0])
+        .style(label)
+        .position([0, -radius * SCALE - 20])
         .fill(RED)
 );
 
+// Motion Canvas's default signal tween easing is cubic in/out.
 scene.defaults(s(2), ease::cubic::ease_in_out);
-scene.compile([radius.to(4.0), wait(ms(100)), radius.to(3.0), wait(s(1))])
+scene.compile([radius.to(4), wait(ms(100)), radius.to(3), wait(s(1))]);
 ```
+
+What Rhai 1.27 does, and what follows from it:
+
+| Rhai | So |
+| --- | --- |
+| Operators and comparisons can return an expression | They do, with an expression on either side |
+| `if`, `&&`, `!`, a range and an index need a bool or whole number | The error is replaced by one naming `select`, `and`, `or` |
+| `` `${r}` ``, `"r = " + r` and `print(r)` give fixed text, even if `to_string` returns an error | `to_string` notes the mistake, and the run fails at the end |
+| `filter`, `some`, `sort`, `contains`, `in`, `dedup` and `==` on lists take any answer but `true` for `false` | A comparison dropped without reaching the API is an error at its line. One left in an unused variable at the end isn't |
+| `switch` quietly takes its default | Disabled |
+| `==` on an unknown type is always `false` | Comparing colours is an error |
+| `new` is reserved | `circle(..)`, not `Circle::new(..)` |
+| Whole numbers aren't converted | The API takes both |
+| A script's `fn` doesn't see constants; closures do | Pass them in |
+| Errors have the position of every call around them | The innermost is shown |
+| The optimiser drops an `if` with an empty body, and the mistake in it | Off |
+
+### Scripts that never end
+
+Rhai's limits stop loops, recursion and large lists and texts, at 5 million
+operations and 5,000 values in a list. Two things get past them:
+
+- Lists nested to the limit are dropped by recursion, which overflows a usual
+  stack and ends the process. A script runs on its own thread with 256 MB of
+  stack, of which only what is reached is used.
+- `curry` copies without counting, so it is disabled. `sleep`, `eval`,
+  `to_json` and `import` are too: they wait, hide a mistake's line, freeze
+  values or read files.
+
+A list or map nested without end takes a second or two to be stopped; other
+runaways take less.
 
 ## Live reload
 
@@ -246,31 +292,73 @@ Rhai's operation limit is set.
 
 `AnimationError` holds a `&'static Location`, which can only be Rust source.
 For a script every one would point into `scenery_script`. Worse, overlap
-errors are merged when their locations match, so separate mistakes would be
-reported as one.
+errors are merged when their locations match, so separate mistakes are
+reported as one. For now a script gets one message for them all, at the line
+of its `compile`, saying to use `chain`.
 
 Replace it with an origin that is either a Rust location or a script
 position, carried the same way. This changes a public type and `Timing`'s
-size, so it is its own commit, with compile cost measured. The prototype can
-run before it, as `radius_area` has no such errors, but the API shouldn't
+size, so it is its own commit, with compile cost measured. The API shouldn't
 grow before it.
 
 ## Steps
 
-Each is its own commit, or a few, and useful before the next.
+| Step | Adds | Lines, without tests |
+| --- | --- | --- |
+| 1 | `scenery_expr` | 1,350 |
+| 2 | `expr` in `scenery_motiongfx`: signals and properties as inputs, `Expr` accepted by builders | 400 |
+| 3a | `try_over`, `try_ease`, `try_spring` and `TimingError` | 75 |
+| 3b | `scenery_script`: `Value`, the function list; circle, line and text, signals, timing | 2,190 |
+| 4 | `scenery_script_rhai` | 635 |
+| 5, next | Live reload, and an example that opens a script. Done when tests cover swapping to shorter and longer scenes, playing and paused, and a broken script keeping the old scene; the window is checked by hand; save-to-picture time is recorded | 200–300 (estimate) |
 
-| Step | Adds | Done when | Lines |
+The first four came to nearly three times the estimates.
+
+Step 2 was the test of the design. Bindings work as before: an expression
+reads its inputs through the same `Input::Reader` a closure does. The only
+change is a new kind of `BindingError`.
+
+`radius_area` made with expressions, through `Value` with no language, and in
+Rhai paints the same display lists as the Rust example, forwards and jumping
+back. `PI() / 3` in a script is one rounding step from Rust's `FRAC_PI_3`, so
+the script writes the number.
+
+### What step 5 needs
+
+- `CompiledScene` is `Send`, holds nothing of the script's and is made off
+  the main thread already, so the worker only calls `run` and passes it on.
+- The player's part is unchanged: see [Live reload](#live-reload).
+- **A limit on dashes.** A dashed line whose length reaches infinity, or a
+  billion units, hangs while the CPU renderer draws it, as its dashes are cut one by one.
+  The other renderers are unchecked.
+  Rust scenes have the same fault, but a script being edited meets it more:
+  `line([0, 0], [1 / r, 0])` as `r` reaches 0. Fix it where the renderers
+  expand dashes, or where a line is painted, first.
+
+### Measurements
+
+Callgrind, 2026-12-29, 1,000 objects following one signal, 242 samples.
+Instructions:
+
+| | Closures | Expressions | |
 | --- | --- | --- | --- |
-| 1 | `scenery_expr`: types, `Expr`, Rust operators, `Program`. Operations: add, sub, mul, div, neg, vector, format, compare, select, lerp, sin, cos | Tests cover every operation, type errors, and simplifying giving the same values | 600–800 |
-| 2 | `expr` in `scenery_motiongfx`: inputs read signals and properties; `Expr` accepted by builders | `radius_area` built with expressions paints the same display lists as the closure version, forwards and backwards. Callgrind: scenes without expressions unchanged; cost against closures recorded | 150–200 |
-| 3a | Checked forms of `over`, `ease` and `spring` in `scenery_motiongfx`, returning a typed error | Every rule is tested both ways: the error, and the same panic message at the caller's line as before. `Animation` is still 48 bytes | about 100 |
-| 3b | `scenery_script`: `Value`, the function list, circle, line and text, signals, `chain`/`all`/`flow`/`wait`, `.to`/`.over`/`.ease` | `radius_area` built through `Value` alone, with no language; `wait(..).over(..)` is an error, not a panic | 400–500 |
-| 4 | `scenery_script_rhai` | `radius_area.rhai` paints the same as the native example; each "can't be recorded" case is an error with its line | 250–300 |
-| 5 | Live reload, and an example that opens a script | Tests cover swapping to shorter and longer scenes, playing and paused, and a broken script keeping the old scene. The window checked by hand. Save-to-picture time recorded | 200–300 |
+| Sample, a number `r * 100` | 69.1M | 123.4M | 1.79× |
+| Sample, a point | 75.1M | 183.4M | 2.44× |
+| Sample, a label | 377.5M | 442.8M | 1.17× |
+| Set up, a number | 10.6M | 20.2M | 1.92× |
+| Set up, a point | 12.0M | 52.6M | 4.39× |
+| Set up, a label | 12.5M | 31.4M | 2.51× |
 
-Steps 1 and 2 are worth having without scripting. Step 2 is the first real
-test of the design: if expressions need changes to how bindings work,
-rethink them before step 3.
+That is 225 to 450 more instructions for an object in a frame. The harness is
+`scripts/callgrind/expr`.
+
+Scenes without expressions cost the same per frame as before, within 0.04%.
+Compiling one went up by less than 1% at step 3a, for 10,000 circles with one
+animation, so by how the compiler inlines and not by the checks. With the
+feature on but unused, compiling a text's 1,000 letters cost 5% more.
+
+Running `radius_area.rhai`, from its text to a compiled scene, takes about
+1 ms (optimised with debug information).
 
 ## After the prototype
 
@@ -290,8 +378,6 @@ rethink them before step 3.
 
 ## Open questions
 
-- Where the evaluator keeps its slots, since a binding reads through
-  `&self`: a small array on the stack with a fallback, or shared scratch.
 - Whether expressions should be usable as animation targets, as
   `.to(radius * 2.0)`. What would that mean: the value when the change
   starts, or following it?

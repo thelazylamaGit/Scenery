@@ -56,6 +56,8 @@ culling to bindings. See [measurements](chart-retained-performance.md).
 | [`motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/README.md) | Typed actions, timelines, ordering, baking and sampling; independent of graphics/windowing. |
 | [`motiongfx_interp`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_interp/README.md) | Interpolation support. |
 | [`scenery_motiongfx`](../crates/scenery_motiongfx/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. Optional timeline audio adapters; no window dependency. Its `canvas` module is the 2D model: builders, typed handles, styles and field targets for `scenery_2d`'s objects, a painter and `PaintedScene`. |
+| [`scenery_expr`](../crates/scenery_expr/README.md) | Expressions over inputs named by ID, and the programs they compile to. No Scenery dependency. `scenery_motiongfx`'s feature `expr` connects signals and properties to them. |
+| [`scenery_script`](../crates/scenery_script/README.md), [`scenery_script_rhai`](../crates/scenery_script_rhai/README.md) | Scenes written as scripts. The first lists every function for any language and keeps a script's scene and signals; the second converts Rhai's values, operators, closures and errors. See [scripting.md](scripting.md). |
 | [`peniko_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
 | [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, registered and system fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
 | [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. The examples author it through `scenery_motiongfx::canvas`. See [scenery-2d.md](scenery-2d.md). |
@@ -641,19 +643,20 @@ proposed in [large-scenes.md](large-scenes.md). Not implemented.
 
 ### Scripting, hot reload and documents
 
-[scripting.md](scripting.md) plans expressions, a language-neutral scripting API
-and live reload, with Rhai first. Not implemented.
+A Rhai script can describe a scene, covering circles, lines, text and signals
+so far; see [scripting.md](scripting.md). Live reload is planned there and not
+implemented.
 
-Future language adapters should reuse core timeline operations and graphics
-capabilities where practical; no Rhai/JS/TypeScript runtime is implemented.
-Language choice and a script execution/data model remain open.
+- `scenery_motiongfx`'s feature `expr` lets an `Expr` drive a number, bool,
+  point, colour or text property in place of a closure.
+- `scenery_script` describes each function once, for every language.
+- `scenery_script_rhai` is the only crate that knows about Rhai.
 
 A script can execute loops/helpers once to construct a native timeline. That
 does not make arbitrary script functions run as compiled Rust per frame. Native
 per-sample procedural calculations would need representable operations/data,
 code generation, or explicitly accepted script callbacks/interpreter costs.
-The present native dependency plan stores Rust closures; it is not a serializable
-node-graph language that scripts can automatically target without more work.
+Expressions are that data. They can't be saved yet.
 
 Evaluate `motiongfx_scene`'s existing serialization, registries and compiler
 before inventing a second document/timeline format. It does not currently store
