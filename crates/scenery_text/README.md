@@ -25,7 +25,7 @@ twice is kept once.
 Programs hold only those they use, once each.
 
 In debug builds, stderr says once when none of a list's families are
-available, and when a registered font lacks the bold or italic asked for:
+available, and when a registered font lacks the weight or italic asked for:
 missing styles aren't imitated.
 
 `LayoutStyle` contains layout inputs; `PreparedText` contains positioned glyph

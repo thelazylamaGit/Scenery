@@ -77,8 +77,12 @@ same program have the registered fonts too.
 Text that names no font uses the first one registered, then Fira Sans, then the
 computer's; the controls prefer Fira Sans. A name that isn't available is
 passed over for the next. Debug builds warn when none in a list is available,
-or a registered font lacks the bold or italic asked for. A scene with text and
+or a registered font lacks the weight or italic asked for. A scene with text and
 no fonts at all doesn't compile (`CompileError::NoFonts`).
+
+Most fonts have a file for each weight and slant. Register those you use:
+others are drawn with the nearest there is. A variable font has all its weights
+in one file, so `font_weight` animates smoothly.
 
 Computers have different fonts, so register the file of one that has to look
 the same everywhere. The built-in font is chosen in

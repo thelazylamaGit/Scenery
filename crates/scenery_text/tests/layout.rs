@@ -244,3 +244,34 @@ fn the_systems_font_stays_the_default_beside_registered_ones() {
     assert_eq!(files(&mut fonts, "system-ui", "A"), before);
     assert_eq!(files(&mut fonts, "Dots", "A"), [DOTS.len()]);
 }
+
+/// A variable font named "Bars", with only an "A", which is wider the
+/// heavier it is: from 250 units of 1000 at weight 100, by 400 at 400, to
+/// 900 at 900.
+const BARS: &[u8] = include_bytes!("bars.ttf");
+
+#[test]
+fn a_variable_fonts_weight_changes_smoothly() {
+    let mut fonts = FontSystem::bundled([BARS]);
+    let mut width = |weight: f64| {
+        let style = LayoutStyle {
+            size: 1000.0,
+            weight: weight.into(),
+            ..LayoutStyle::default()
+        };
+        fonts.layout("A".into(), &style).size.width
+    };
+    for (weight, expected) in [
+        (100.0, 250.0),
+        (250.0, 325.0),
+        (400.0, 400.0),
+        (650.0, 650.0),
+        (900.0, 900.0),
+    ] {
+        let width = width(weight);
+        assert!(
+            (width - expected).abs() < 1.0,
+            "{width} at {weight}, not {expected}"
+        );
+    }
+}

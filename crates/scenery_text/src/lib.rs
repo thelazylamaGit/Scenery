@@ -49,6 +49,10 @@ impl FontWeight {
     pub const fn value(self) -> f64 {
         self.0
     }
+    /// The weight as fonts have it.
+    fn in_range(self) -> f32 {
+        self.0.clamp(1.0, 1000.0) as f32
+    }
 }
 impl Default for FontWeight {
     fn default() -> Self {
@@ -605,7 +609,7 @@ impl FontSystem {
         builder
             .push_default(StyleProperty::FontSize(style.size as f32));
         builder.push_default(parley::FontWeight::new(
-            style.weight.value().clamp(1.0, 1000.0) as f32,
+            style.weight.in_range(),
         ));
         builder.push_default(style.style);
         builder.push_default(LineHeight::FontSizeRelative(

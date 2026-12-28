@@ -13,8 +13,8 @@ use scenery_2d::{Clip, Feather, Insert, Mask, NodeId};
 use scenery_chart::{AreaPoint, Curve, Lines, Scale, Series};
 
 use super::{
-    Axis, BezPath, Color, FontFamily, Group, Handle, Model2d, Object,
-    Path, Plot, Point, Rect, Spawn, Text, TextStyle, Vec2,
+    Axis, BezPath, Color, Group, Handle, Model2d, Object, Path, Plot,
+    Point, Rect, Spawn, Text, TextStyle, Vec2,
 };
 use crate::{BindingDependency, Computed, Scene, Source, World};
 
@@ -789,7 +789,6 @@ pub struct AnimatedAxis<S: Scale, M: Model2d = scenery_2d::World> {
     /// Ticks kept as the view moves; `None` to re-choose them.
     kept: Option<Kept<S>>,
     edge: PlotEdge,
-    family: FontFamily,
     label_style: Option<TextStyle<M>>,
     label_opacity: f64,
 }
@@ -846,7 +845,6 @@ where
             grid_clip: None,
             kept: None,
             edge: PlotEdge::default(),
-            family: FontFamily::default(),
             label_style: None,
             label_opacity: 1.0,
         }
@@ -977,16 +975,6 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
             ..self
         }
     }
-    /// The labels' font, or an array of fallbacks: the scene's, unless
-    /// told otherwise.
-    #[must_use]
-    pub fn font_family(self, family: impl Into<FontFamily>) -> Self {
-        Self {
-            family: family.into(),
-            ..self
-        }
-    }
-
     /// Apply a fixed text style to planned labels, including their layout metrics.
     ///
     /// # Panics
@@ -1000,7 +988,6 @@ impl<S: Scale, M: Model2d> AnimatedAxis<S, M> {
         let text: Object<Text, M> = Text::new("").style(style);
         self.axis.label_size = text.state().kind.layout.size;
         self.label_opacity = text.state().opacity;
-        self.family = text.state().kind.layout.family.clone();
         let color = text.state().kind.fill;
         let look = self.look;
         self.look = Arc::new(move |tick| look(tick).label(color));
@@ -1376,7 +1363,6 @@ where
         let formatter = self.format;
         let filter = self.filter;
         let margin = self.margin;
-        let family = self.family;
         let label_style = self.label_style;
         let edge = self.edge;
         let kept = self.kept;
@@ -1622,10 +1608,8 @@ where
                 if let Some(style) = &label_style {
                     text = text.style(style);
                 }
-                let text = text
-                    .font_size(axis.label_size)
-                    .font_family(family.clone())
-                    .align(align);
+                let text =
+                    text.font_size(axis.label_size).align(align);
                 track.text = Some(world.add_to(
                     labels,
                     text.state().kind.clone().active(false),
