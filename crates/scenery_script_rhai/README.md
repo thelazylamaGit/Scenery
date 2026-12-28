@@ -15,6 +15,9 @@ is an expression that Rust works out on each frame. Doing something with such
 a value that would freeze it, such as an `if`, is an error naming what to use
 instead.
 
+Whole numbers divide as in Rust: `3 / 2` is 1, and `3 / 2.0` is 1.5.
+Dividing a signal always keeps the fraction.
+
 `examples/scenery_examples/examples/radius_area.rhai` is a whole scene. This
 is the only crate that knows about Rhai; see
 [the design](../../docs/scripting.md).

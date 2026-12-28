@@ -17,7 +17,7 @@ fn radius_area_paints_the_same_frames_as_rust() {
 
 /// A scene with one circle, whose radius is what `lines` leaves in `x`.
 /// The signal `r` goes from 1 to 3.
-fn frames(lines: &str) -> Vec<u64> {
+fn frames(lines: &str) -> Vec<String> {
     let source = format!(
         "let scene = scene(); let r = signal(1); let x = r; {lines};
          scene.add(circle(x).fill(rgb(1, 2, 3)));
@@ -63,6 +63,14 @@ fn constants_and_shared_values_have_methods() {
     let scene = run("test.rhai", source)
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(scene.duration().as_secs(), 3);
+}
+
+/// Rhai's own limit is lower in debug builds.
+#[test]
+fn long_chains_of_methods_and_sums_run() {
+    let chain = ".position([0, 0])".repeat(60);
+    frames(&format!("circle(r){chain}"));
+    frames(&format!("x = r{}", " + r".repeat(60)));
 }
 
 /// A text's own `+` and `print` still work on fixed values.

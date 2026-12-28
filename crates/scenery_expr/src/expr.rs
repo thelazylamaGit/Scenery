@@ -97,6 +97,10 @@ pub(crate) enum Node {
         operation: Operation,
         operands: Vec<Expr>,
         value_type: Type,
+        /// See [`Expr::is_constant`].
+        constant: bool,
+        /// See [`Expr::depth`].
+        depth: u32,
     },
     Invalid(ExprError),
 }
@@ -159,6 +163,13 @@ impl Expr {
         let node =
             types.and_then(|found| match operation.result(&found) {
                 Some(value_type) => Ok(Node::Apply {
+                    constant: operands.iter().all(Self::is_constant),
+                    depth: operands
+                        .iter()
+                        .map(Self::depth)
+                        .max()
+                        .unwrap_or(0)
+                        .saturating_add(1),
                     operation,
                     operands,
                     value_type,
@@ -182,6 +193,27 @@ impl Expr {
             Node::Input(input) => Ok(input.value_type()),
             Node::Apply { value_type, .. } => Ok(*value_type),
             Node::Invalid(error) => Err(error.clone()),
+        }
+    }
+
+    /// Whether it reads no input, so its value never changes.
+    #[must_use]
+    pub fn is_constant(&self) -> bool {
+        match self.node() {
+            Node::Constant(_) => true,
+            Node::Apply { constant, .. } => *constant,
+            Node::Input(_) | Node::Invalid(_) => false,
+        }
+    }
+
+    /// How many operations are inside one another, at most. Compiling and
+    /// running take at least this many steps, so whoever takes expressions
+    /// from others can refuse very deep ones.
+    #[must_use]
+    pub fn depth(&self) -> u32 {
+        match self.node() {
+            Node::Apply { depth, .. } => *depth,
+            _ => 0,
         }
     }
 
@@ -240,7 +272,17 @@ pub fn select(
     otherwise: impl Into<Expr>,
 ) -> Expr {
     let operands = [condition.into(), then.into(), otherwise.into()];
-    Expr::apply(Operation::Select, operands)
+    let [condition, then, otherwise] = &operands;
+    // A choice already made is only what it chose, if the types are right.
+    let chosen = match condition.node() {
+        Node::Constant(Value::Bool(true)) => Some(then.clone()),
+        Node::Constant(Value::Bool(false)) => Some(otherwise.clone()),
+        _ => None,
+    };
+    let select = Expr::apply(Operation::Select, operands);
+    chosen
+        .filter(|_| select.value_type().is_ok())
+        .unwrap_or(select)
 }
 
 /// The value `t` of the way from `start` to `end`, which are both numbers,

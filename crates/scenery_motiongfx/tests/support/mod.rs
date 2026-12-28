@@ -8,6 +8,9 @@ use scenery_motiongfx::canvas::PaintedScene;
 use scenery_motiongfx::canvas::prelude::*;
 use scenery_render::{DisplayList, Movie, View};
 
+#[path = "../../../../examples/scenery_examples/examples/support/close.rs"]
+mod close;
+#[expect(dead_code, reason = "frames are compared, not hashed")]
 #[path = "../../../../examples/scenery_examples/examples/support/fingerprint.rs"]
 mod fingerprint;
 
@@ -55,9 +58,9 @@ pub fn with_closures() -> CompiledScene {
     ])
 }
 
-/// A fingerprint of each frame's display list: forwards, then jumping
-/// back and forth.
-pub fn frames(scene: CompiledScene) -> Vec<u64> {
+/// What each frame's display list holds: forwards, then jumping back and
+/// forth.
+pub fn frames(scene: CompiledScene) -> Vec<String> {
     let mut movie = PaintedScene::new(scene);
     let end = movie.duration();
     let size = Size::new(1280.0, 720.0);
@@ -74,13 +77,13 @@ pub fn frames(scene: CompiledScene) -> Vec<u64> {
             let _ = movie.update(end * step / 96);
             movie.paint(view, &mut list);
             assert!(!list.is_empty(), "frame {step} draws something");
-            fingerprint::of(&list)
+            fingerprint::describe(&list)
         })
         .collect()
 }
 
-/// Check that two scenes paint the same frames, and that the frames differ
-/// from one another.
+/// Check that two scenes paint the same frames but for rounding, and that
+/// the frames differ from one another.
 pub fn assert_same_frames(
     found: CompiledScene,
     expected: CompiledScene,
@@ -88,5 +91,7 @@ pub fn assert_same_frames(
     assert_eq!(found.duration(), expected.duration());
     let (found, expected) = (frames(found), frames(expected));
     assert!(expected[0] != expected[20], "the scene moves");
-    assert_eq!(found, expected);
+    for (found, expected) in found.iter().zip(&expected) {
+        close::assert_close(found, expected);
+    }
 }

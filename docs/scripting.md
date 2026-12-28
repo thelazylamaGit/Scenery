@@ -193,8 +193,6 @@ compiled scene or a `ScriptError` with the file, line and column.
 const SCALE = 100;
 const RED = rgb(225, 50, 56);
 const INK = rgb(36, 36, 36);
-// Rust's FRAC_PI_3. PI() / 3 rounds to one step below it.
-const TIP_ANGLE = 1.0471975511965979;
 
 let scene = scene();
 let radius = signal(3);
@@ -204,7 +202,7 @@ let label = text_style().font_size(32).align("center").tabular_numbers(true);
 
 scene.add(circle(radius * SCALE).fill(RED));
 
-let tip = rounded_triangle(24, TIP_ANGLE, 2);
+let tip = rounded_triangle(24, PI() / 3, 2);
 scene.add(
     line([0, 0], [radius * SCALE, 0])
         .line_dash([20, 20])
@@ -244,25 +242,30 @@ What Rhai 1.27 does, and what follows from it:
 | `switch` quietly takes its default | Disabled |
 | `==` on an unknown type is always `false` | Comparing colours is an error |
 | `new` is reserved | `circle(..)`, not `Circle::new(..)` |
-| Whole numbers aren't converted | The API takes both |
+| Whole numbers aren't converted | The API takes both. `3 / 2` stays 1, as in Rust |
+| Lines can nest half as deep in debug builds | The same limit is set in both |
 | A script's `fn` doesn't see constants; closures do | Pass them in |
 | Errors have the position of every call around them | The innermost is shown |
 | The optimiser drops an `if` with an empty body, and the mistake in it | Off |
 
 ### Scripts that never end
 
-Rhai's limits stop loops, recursion and large lists and texts, at 5 million
-operations and 5,000 values in a list. Two things get past them:
+A loop without a `break` is an everyday mistake, so a script is stopped after
+a million operations or 10 seconds. Drawing 20,000 circles takes about 0.2 s
+and fits. The other limits are for mistakes that grow something first:
 
-- Lists nested to the limit are dropped by recursion, which overflows a usual
-  stack and ends the process. A script runs on its own thread with 256 MB of
-  stack, of which only what is reached is used.
+- A calculation can have 1,000 steps inside one another. Each object that
+  follows it keeps its own copy, so `a = a + r` in a loop would take time by
+  the square of its length.
+- A list or map can hold 5,000 values, and a text 100,000 bytes.
+- Rhai drops nested closures by recursion and doesn't limit how deep they
+  nest. The deepest script found that a million operations allow needs about
+  150 MB of stack, so scripts run on their own thread with 512 MB, of which
+  only what is reached is used. This comes from trying to break it, not from
+  a scene anyone would write.
 - `curry` copies without counting, so it is disabled. `sleep`, `eval`,
   `to_json` and `import` are too: they wait, hide a mistake's line, freeze
   values or read files.
-
-A list or map nested without end takes a second or two to be stopped; other
-runaways take less.
 
 ## Live reload
 
@@ -320,8 +323,8 @@ change is a new kind of `BindingError`.
 
 `radius_area` made with expressions, through `Value` with no language, and in
 Rhai paints the same display lists as the Rust example, forwards and jumping
-back. `PI() / 3` in a script is one rounding step from Rust's `FRAC_PI_3`, so
-the script writes the number.
+back. Numbers are compared to a millionth, as `PI / 3.0` and `FRAC_PI_3` differ
+in their last bit in any language.
 
 ### What step 5 needs
 
@@ -352,10 +355,11 @@ Instructions:
 That is 225 to 450 more instructions for an object in a frame. The harness is
 `scripts/callgrind/expr`.
 
-Scenes without expressions cost the same per frame as before, within 0.04%.
-Compiling one went up by less than 1% at step 3a, for 10,000 circles with one
-animation, so by how the compiler inlines and not by the checks. With the
-feature on but unused, compiling a text's 1,000 letters cost 5% more.
+Scenes without expressions cost the same as before, per frame and to compile,
+with the feature on or off. Two of the harness's setup counts vary with things
+that don't concern expressions: by up to 1% between runs, as hash maps are
+seeded at random, and by 5% for a text's 1,000 letters between builds, as
+MotionGfx sorts by `TypeId`, whose order depends on the build.
 
 Running `radius_area.rhai`, from its text to a compiled scene, takes about
 1 ms (optimised with debug information).

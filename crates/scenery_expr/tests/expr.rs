@@ -285,3 +285,17 @@ fn a_missing_or_wrongly_typed_input_gives_nothing() {
     assert_eq!(program.evaluate(|_| None), None);
     assert_eq!(program.evaluate(|_| Some(Value::Bool(true))), None);
 }
+
+#[test]
+fn an_expression_knows_what_it_reads_and_how_deep_it_is() {
+    let x = Expr::from(Input::new(InputId(0), Type::Number));
+    let fixed = Expr::from(2.0) * 3.0;
+    assert!(fixed.is_constant() && !x.is_constant());
+    assert!(!(&x * &fixed).is_constant());
+    assert_eq!((x.depth(), (&x * &fixed + 1.0).depth()), (0, 3));
+
+    // A choice already made reads only what it chose.
+    assert!(select(false, &x, 1.0).is_constant());
+    assert!(!select(true, &x, 1.0).is_constant());
+    assert!(select(true, &x, "text").value_type().is_err());
+}

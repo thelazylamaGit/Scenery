@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rhai::{Array, Dynamic, FnPtr, ImmutableString, Position};
-use scenery_expr::{Expr, Program, Type};
+use scenery_expr::{Expr, Type};
 use scenery_script::{Callback, Value};
 
 use crate::error::{Log, Pending};
@@ -73,7 +73,8 @@ pub(crate) fn to_dynamic(
             .map(|value| to_dynamic(value, log, position))
             .collect::<Array>()
             .into(),
-        Value::Expr(expr) if !is_fixed_color(&expr) => {
+        // A colour is an expression even when nothing changes it.
+        Value::Expr(expr) if !expr.is_constant() => {
             let is_bool = expr.value_type() == Ok(Type::Bool);
             // A signal isn't an answer waiting to be used.
             let pending = is_bool && expr.as_input().is_none();
@@ -88,11 +89,4 @@ pub(crate) fn to_dynamic(
         }
         other => Dynamic::from(Opaque(other)),
     }
-}
-
-/// Colours are expressions even when nothing changes them.
-fn is_fixed_color(expr: &Expr) -> bool {
-    expr.value_type() == Ok(Type::Color)
-        && Program::compile(expr)
-            .is_ok_and(|program| program.inputs().len() == 0)
 }

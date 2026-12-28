@@ -30,10 +30,12 @@ pub use scenery_script::ScriptError;
 
 use crate::error::{Log, Mistake};
 
-/// The stack a script runs on, in bytes. Lists nested to the engine's limit
-/// are dropped and measured by recursion, which would overflow a usual
-/// stack and end the process. Systems only use what is reached.
-const STACK: usize = 256 * 1024 * 1024;
+/// The stack a script runs on, in bytes. Rhai drops nested lists and
+/// closures by recursion and has no limit on how deep closures nest, so a
+/// usual stack would overflow and end the process. The deepest script found
+/// that the engine's limits allow needs about 150 MB; the rest is margin.
+/// Only what a script reaches is used.
+const STACK: usize = 512 * 1024 * 1024;
 
 /// Run the script `source` and give the scene it compiles. `file` names it
 /// in errors.

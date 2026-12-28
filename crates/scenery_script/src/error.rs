@@ -66,6 +66,8 @@ pub enum Error {
     Timing(TimingError),
     /// Animations nested or repeated past what a scene can hold.
     TooManyAnimations,
+    /// A calculation too long to work out on every frame.
+    TooDeep,
     /// `scene()` was called again.
     SecondScene,
     /// The scene was used after it was compiled.
@@ -187,10 +189,19 @@ impl fmt::Display for Error {
             Self::NotDrawn(object) => {
                 write!(f, "{object} can't be added to a scene")
             }
+            // Only a wait is untimed here, and it has a duration.
+            Self::Timing(TimingError::Untimed) => f.write_str(
+                "a wait has only its own duration, as wait(s(2))",
+            ),
             Self::Timing(error) => fmt::Display::fmt(error, f),
             Self::TooManyAnimations => {
                 f.write_str("too many animations inside one another")
             }
+            Self::TooDeep => f.write_str(
+                "this calculation has over 1000 steps inside one \
+                 another, all worked out on every frame: a loop may be \
+                 adding to it without end",
+            ),
             Self::SecondScene => {
                 f.write_str("a script makes one scene, but this is the second")
             }
@@ -256,7 +267,7 @@ impl From<TimingError> for Error {
 
 /// A mistake in a script, with where it is.
 ///
-/// Shows as `scene.rhai:3:14: a circle has no `font_size``.
+/// Shows as "scene.rhai:3:14: a circle has no \`font_size\`".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScriptError {
     /// The name the script was run under, usually its path.

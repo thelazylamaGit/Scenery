@@ -123,11 +123,11 @@ impl Value {
 
     /// The fixed value `expr` has, or `None` if it follows a signal.
     pub(crate) fn fixed(expr: &Expr) -> Option<scenery_expr::Value> {
-        let program = Program::compile(expr).ok()?;
-        if program.inputs().len() > 0 {
+        // Checked first, as compiling a long calculation takes time.
+        if !expr.is_constant() {
             return None;
         }
-        program.evaluate(|_| None)
+        Program::compile(expr).ok()?.evaluate(|_| None)
     }
 }
 

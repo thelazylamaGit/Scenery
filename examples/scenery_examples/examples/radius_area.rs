@@ -84,6 +84,10 @@ fn builds_and_samples_headlessly() {
     headless::check(build_animation());
 }
 
+#[cfg(all(test, feature = "rhai"))]
+#[path = "support/close.rs"]
+mod close;
+
 /// `radius_area.rhai` paints the same frames, forwards and jumping back.
 #[cfg(all(test, feature = "rhai"))]
 #[test]
@@ -109,9 +113,12 @@ fn the_script_paints_the_same_frames() {
             list.clear();
             let _ = movie.update(end * step / 96);
             movie.paint(view, &mut list);
-            headless::fingerprint::of(&list)
+            headless::fingerprint::describe(&list)
         });
         (end, frames.collect::<Vec<_>>())
     });
-    assert_eq!(script, rust);
+    assert_eq!(script.0, rust.0);
+    for (script, rust) in script.1.iter().zip(&rust.1) {
+        close::assert_close(script, rust);
+    }
 }

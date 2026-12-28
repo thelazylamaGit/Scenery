@@ -26,9 +26,14 @@ impl Hasher for Fnv {
 /// rather than their blob id, which depends on load order.
 pub fn of(list: &DisplayList) -> u64 {
     let mut hasher = Fnv(0xcbf2_9ce4_8422_2325);
+    hasher.write(describe(list).as_bytes());
+    hasher.finish()
+}
+
+/// What [`of`] hashes, in words.
+pub fn describe(list: &DisplayList) -> String {
     let mut text = String::new();
     for item in list.items() {
-        text.clear();
         match item {
             Item::Glyphs { run, glyphs } => {
                 let font = run.font.data.data();
@@ -48,7 +53,6 @@ pub fn of(list: &DisplayList) -> u64 {
             item => write!(text, "{item:?}"),
         }
         .expect("writing to a string can't fail");
-        hasher.write(text.as_bytes());
     }
-    hasher.finish()
+    text
 }

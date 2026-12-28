@@ -195,7 +195,7 @@ fn misuse_of_the_api_has_its_place() {
     assert_eq!(line, 1);
     assert_eq!(
         message,
-        scenery_motiongfx::TimingError::Untimed.to_string()
+        "a wait has only its own duration, as wait(s(2))"
     );
     check(
         "scene.compile([all([r.to(1), r.to(2)])]);",
@@ -271,9 +271,16 @@ const MANY: &str = "too many animations inside one another";
 #[test]
 fn endless_loops_are_stopped() {
     stopped("loop { }", LONG);
-    stopped("let a = r; loop { a = a * a; }", LONG);
-    stopped("let a = r; loop { a = a.map(|x| x + 1); }", LONG);
     stopped("fn f() { f() } f();", "Stack overflow");
+}
+
+#[test]
+fn endless_sums_are_stopped() {
+    let deep = Error::TooDeep.to_string();
+    stopped("let a = r; loop { a = a * a; }", &deep);
+    stopped("let a = r; loop { a = a.map(|x| x + 1); }", &deep);
+    let drawn = "let a = r; loop { a += r; scene.add(circle(a)); }";
+    stopped(drawn, &deep);
 }
 
 #[test]
@@ -297,6 +304,10 @@ fn endless_maps_texts_and_closures_are_stopped() {
     let text = "Length of string too large";
     stopped("let a = \"a\"; loop { a += a; }", text);
     let nest = "let a = || 1; loop { let b = a; a = || b.call(); }";
+    stopped(nest, LONG);
+    // Uses the most stack of any script found.
+    let nest = "let a = 1; loop { let b = #{ a: #{ a: #{ a: \
+                #{ a: #{ a: #{ a: a } } } } } }; a = || b; }";
     stopped(nest, LONG);
 }
 

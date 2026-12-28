@@ -1,6 +1,7 @@
 //! The Rhai engine scripts run in.
 use std::any::TypeId;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use rhai::module_resolvers::DummyModuleResolver;
 use rhai::{
@@ -18,7 +19,17 @@ use crate::convert::{
 use crate::error::{Log, Mistake};
 
 /// How much a script can do before it is taken to never end.
-const MAX_OPERATIONS: u64 = 5_000_000;
+///
+/// Closures that capture one another are dropped by recursion, and each
+/// operation can nest them further: at worst found, by 150 bytes of stack.
+/// Raising this needs a larger [`STACK`](crate::STACK).
+const MAX_OPERATIONS: u64 = 1_000_000;
+/// How long a script can take, for operations that are slow each time.
+const MAX_TIME: Duration = Duration::from_secs(10);
+/// How deep a line's calls and operators can nest, on its own and in a
+/// function. Every method of a chain counts. Rhai's own limits are lower,
+/// and lower still in debug builds.
+const MAX_NESTING: (usize, usize) = (128, 64);
 /// The most values in one list or map, with those inside them.
 ///
 /// Nested lists take time by the square of this: a script that nests one
@@ -51,6 +62,7 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
         // It drops a condition with nothing to do, and its mistake.
         .set_optimization_level(OptimizationLevel::None)
         .set_max_operations(MAX_OPERATIONS)
+        .set_max_expr_depths(MAX_NESTING.0, MAX_NESTING.1)
         .set_max_array_size(MAX_LIST)
         .set_max_map_size(MAX_LIST)
         .set_max_string_size(MAX_TEXT)
@@ -64,6 +76,11 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
         .disable_symbol("eval")
         .register_type_with_name::<Animated>(EXPRESSION)
         .register_type_with_name::<Opaque>("scene value");
+
+    let start = Instant::now();
+    engine.on_progress(move |_| {
+        (start.elapsed() > MAX_TIME).then_some(Dynamic::UNIT)
+    });
 
     let any = TypeId::of::<Dynamic>();
     let animated = TypeId::of::<Animated>();

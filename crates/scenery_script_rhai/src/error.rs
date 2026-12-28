@@ -160,10 +160,12 @@ impl Mistake {
                 not_found(signature)
                     .unwrap_or_else(|| Self::new(message(error)))
             }
-            E::ErrorTooManyOperations(_) => Self::new(
-                "the script was stopped for running too long: it may \
+            E::ErrorTooManyOperations(_) | E::ErrorTerminated(..) => {
+                Self::new(
+                    "the script was stopped for running too long: it may \
                  have a loop that never ends",
-            ),
+                )
+            }
             _ => Self::new(message(error)),
         };
         mistake.at(error.position())

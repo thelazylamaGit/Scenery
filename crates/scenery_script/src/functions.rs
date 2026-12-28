@@ -22,6 +22,10 @@ const LONGEST: f64 = 86_400.0;
 /// The shortest a dash pattern can be before it repeats, in canvas units.
 /// Shorter ones would draw millions of dashes.
 const SHORTEST_DASH: f64 = 0.01;
+/// The most operations inside one another. Every object that follows an
+/// expression keeps its own copy, so a loop that keeps adding to one would
+/// otherwise take time and memory by the square of its length.
+const MAX_DEPTH: u32 = 1_000;
 
 /// Every function a script can call, for a language to register.
 pub fn functions() -> &'static [Function] {
@@ -531,17 +535,11 @@ fn calculate(
         values.iter().filter_map(Value::to_expr).collect();
     let expr = operation(&operands);
     expr.value_type()?;
-    let follows = |value: &Value| match value {
-        Value::Expr(_) => true,
-        Value::List(values) => {
-            values.iter().any(|value| matches!(value, Value::Expr(_)))
-        }
-        _ => false,
-    };
-    if !values.iter().any(follows)
-        && let Some(value) = Value::fixed(&expr)
-    {
+    if let Some(value) = Value::fixed(&expr) {
         return Ok(value.into());
+    }
+    if expr.depth() > MAX_DEPTH {
+        return Err(Error::TooDeep);
     }
     Ok(Value::Expr(expr))
 }

@@ -1,5 +1,5 @@
 //! The scripting API called through `Value` alone, with no language.
-use std::f64::consts::{FRAC_PI_3, PI};
+use std::f64::consts::PI;
 
 use scenery_motiongfx::canvas::CompiledScene;
 use scenery_script::{
@@ -91,9 +91,8 @@ fn radius_area(script: &Script) -> Result<CompiledScene, Error> {
     let circle = call("fill", vec![circle, red.clone()])?;
     call("add", vec![scene.clone(), circle])?;
 
-    // `PI / 3.0` is a rounding step away, which the fingerprints see.
     let tip =
-        call("rounded_triangle", vec![n(24), n(FRAC_PI_3), n(2)])?;
+        call("rounded_triangle", vec![n(24), n(PI / 3.0), n(2)])?;
     let end = list([scaled.clone(), n(0)]);
     let line = call("line", vec![list([n(0), n(0)]), end])?;
     let line = call("line_dash", vec![line, list([n(20), n(20)])])?;
@@ -431,6 +430,35 @@ fn animations_cannot_grow_without_end() {
             })
             .expect("a limit");
         assert!(matches!(error, Error::TooManyAnimations));
+    }
+}
+
+#[test]
+fn calculations_cannot_nest_without_end() {
+    let script = Script::new();
+    let call =
+        |name, arguments: Vec<Value>| call(&script, name, arguments);
+    let x = call("signal", vec![n(1)]).expect("a signal");
+    let mut sum = x.clone();
+    let error = (0..10_000).find_map(|_| {
+        match call("add", vec![sum.clone(), x.clone()]) {
+            Ok(longer) => {
+                sum = longer;
+                None
+            }
+            Err(error) => Some(error),
+        }
+    });
+    assert!(matches!(error, Some(Error::TooDeep)));
+
+    // Fixed colours stay values, so they can be blended any number of
+    // times.
+    let color = |red| call("rgb", vec![n(red), n(0), n(0)]);
+    let (mut from, to) =
+        (color(0).expect("a colour"), color(255).expect("a colour"));
+    for _ in 0..5_000 {
+        from = call("lerp", vec![from, to.clone(), n(0.1)])
+            .expect("a colour");
     }
 }
 

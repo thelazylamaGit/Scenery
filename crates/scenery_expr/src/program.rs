@@ -341,6 +341,7 @@ impl Terms {
                     operation,
                     operands,
                     value_type,
+                    ..
                 } => {
                     let waiting = pending.len();
                     let mut terms =

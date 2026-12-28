@@ -4,8 +4,6 @@
 const SCALE = 100;
 const RED = rgb(225, 50, 56);
 const INK = rgb(36, 36, 36);
-// Rust's FRAC_PI_3. PI() / 3 rounds to one step below it.
-const TIP_ANGLE = 1.0471975511965979;
 
 let scene = scene();
 let radius = signal(3);
@@ -15,7 +13,7 @@ let label = text_style().font_size(32).align("center").tabular_numbers(true);
 
 scene.add(circle(radius * SCALE).fill(RED));
 
-let tip = rounded_triangle(24, TIP_ANGLE, 2);
+let tip = rounded_triangle(24, PI() / 3, 2);
 scene.add(
     line([0, 0], [radius * SCALE, 0])
         .line_dash([20, 20])
