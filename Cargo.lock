@@ -3797,6 +3797,7 @@ dependencies = [
  "scenery_motiongfx",
  "scenery_player",
  "scenery_render",
+ "scenery_watch",
 ]
 
 [[package]]
@@ -4066,8 +4067,8 @@ dependencies = [
  "scenery_text",
  "scenery_ui_macros",
  "scenery_ui_style",
- "send_wrapper",
  "scenery_watch",
+ "send_wrapper",
  "ui-events",
  "unicode-segmentation",
 ]
@@ -4150,13 +4151,13 @@ dependencies = [
 ]
 
 [[package]]
-[[package]]
 name = "scenery_watch"
 version = "0.1.0"
 dependencies = [
  "notify",
 ]
 
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

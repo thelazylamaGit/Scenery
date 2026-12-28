@@ -1,8 +1,9 @@
 # Expressions and scripting
 
-Status, 2026-12-29: a script can describe a scene that plays without it
-(steps 1 to 4 [below](#steps)). Live reload, step 5, is next. Code marked
-*proposed* shows intended syntax, not an existing API.
+Status, 2026-12-29: a script can describe a scene that plays without it, and
+an open window shows it anew each time the file is saved (steps 1 to 5
+[below](#steps)). Code marked *proposed* shows intended syntax, not an
+existing API.
 
 ## Goal
 
@@ -33,8 +34,8 @@ scenery_script_rhai     Rhai: conversions, operators, closures, errors
 - `expr` is off by default. Off, `scenery_expr` isn't built. An expression
   is one more binding source, so a scene without any costs the same per frame
   either way; see [Measurements](#measurements).
-- `scenery_player` depends on none of these. It gains a way to replace the
-  movie it plays, whoever made the new one.
+- `scenery_player` depends on none of these. `NextMovie` replaces the movie it
+  plays, whoever made the new one.
 
 ## Expressions
 
@@ -269,27 +270,48 @@ and fits. The other limits are for mistakes that grow something first:
 
 ## Live reload
 
-1. A worker thread checks the script's contents a few times a second.
-   Polling one file needs no dependency and copes with editors that save by
-   replacing it.
-2. On a change it runs the script in a fresh engine and compiles a new
-   `CompiledScene`, which is `Send` (checked).
-3. It hands the scene to the window and wakes it, since a paused window
-   draws nothing.
-4. The window swaps it in at its next frame. Time and play state are kept,
-   and time is clamped to the new duration.
+Built in three parts, none of which knows about scripts:
+
+| Part | Where | Does |
+| --- | --- | --- |
+| `Watcher` | `scenery_watch` | Sleeps until a file changes. Stylesheets' hot reload had this and now shares it |
+| `NextMovie` | `scenery_player` | Replaces the movie of an open window, from any thread |
+| `Window::run_file(file, load)` | `scenery`, feature `hot-reload` | Joins them: `load` makes a scene of the file's text |
+
+`load` takes the file's name and text and returns a `CompiledScene` or any
+error that can be printed, which is what a language crate's `run` is. So the
+whole of a live Rhai window is:
+
+```rust
+Window::new("Live script", (1280.0, 1000.0))
+    .run_file("scene.rhai", scenery_script_rhai::run)
+```
+
+1. The system tells of a change, so nothing runs until there is one. The file
+   is read once it has been left alone for 50 ms, as saving can be several
+   writes. Text that is the same as before is not loaded again.
+2. `load` runs on the watching thread. The window plays on, and a file saved
+   meanwhile is read after.
+3. The scene is handed to the window, which is woken through a
+   `std::task::Waker` (`App::set_waker`), since a paused window draws nothing.
+4. The window swaps it in at its next frame. Time, play state and the
+   timeline's zoom are kept; a time past the new end goes to it. Ping-pong
+   keeps its direction. A `LoopFrom` that starts after the end loops all of
+   the scene, until one is long enough.
 5. If anything fails, the old scene keeps playing and the error is printed
    with its line. Showing it in the window comes later.
 
-If the first run fails there is nothing to show: print the error and keep
-watching, then open the window once the script works.
+If the first run fails there is nothing to show: the error is printed, and the
+window opens once the script works. A scene with no animation yet is a still,
+shown for a second.
 
-The player needs: an event that wakes it, a movie it can replace, and
-`Playback` accepting a new duration (today fixed when it is made). Ping-pong
-and `LoopFrom` need care, as their position depends on the duration.
+What isn't read from one file uses the parts: an editor calls
+`run_live(scene, &next)` and `next.set(scene)`; a language whose files import
+others gives them all to a `Watcher`. The window's size and title are the
+program's and stay.
 
 A script that never ends would stall reloading, though not the window, so
-Rhai's operation limit is set.
+scripts [are stopped](#scripts-that-never-end).
 
 ## Errors in compiled animations
 
@@ -313,7 +335,7 @@ grow before it.
 | 3a | `try_over`, `try_ease`, `try_spring` and `TimingError` | 75 |
 | 3b | `scenery_script`: `Value`, the function list; circle, line and text, signals, timing | 2,190 |
 | 4 | `scenery_script_rhai` | 635 |
-| 5, next | Live reload, and an example that opens a script. Done when tests cover swapping to shorter and longer scenes, playing and paused, and a broken script keeping the old scene; the window is checked by hand; save-to-picture time is recorded | 200–300 (estimate) |
+| 5 | Live reload, and the `live_script` example | 700, a third of them the watcher |
 
 The first four came to nearly three times the estimates.
 
@@ -325,15 +347,6 @@ change is a new kind of `BindingError`.
 Rhai paints the same display lists as the Rust example, forwards and jumping
 back. Numbers are compared to a millionth, as `PI / 3.0` and `FRAC_PI_3` differ
 in their last bit in any language.
-
-### What step 5 needs
-
-- `CompiledScene` is `Send`, holds nothing of the script's and is made off
-  the main thread already, so the worker only calls `run` and passes it on.
-- The player's part is unchanged: see [Live reload](#live-reload).
-- A dashed line whose length reaches infinity, as `line([0, 0], [1 / r, 0])`
-  does when `r` reaches 0, no longer hangs the renderer: `scenery_2d` draws
-  nothing for it, and a line of over 100,000 dashes is solid.
 
 ### Measurements
 
@@ -363,7 +376,11 @@ seeded at random, and by 5% for a text's 1,000 letters between builds, as
 MotionGfx sorts by `TypeId`, whose order depends on the build.
 
 Running `radius_area.rhai`, from its text to a compiled scene, takes about
-1 ms (optimised with debug information).
+1 ms (optimised with debug information). From writing the file to its new
+display list takes about 62 ms: 50 ms waiting for the file to be left alone,
+about 11 ms for the system to tell of it and for the timers, 0.9 ms to run and
+compile, and 0.15 ms for the first sample, fonts included, and painting. The
+window then waits for the display's next frame.
 
 ## After the prototype
 
@@ -386,5 +403,3 @@ Running `radius_area.rhai`, from its text to a compiled scene, takes about
 - Whether expressions should be usable as animation targets, as
   `.to(radius * 2.0)`. What would that mean: the value when the change
   starts, or following it?
-- How much reload time goes on loading fonts, which each new `World` does on
-  its first text. If it shows, share them between reloads.

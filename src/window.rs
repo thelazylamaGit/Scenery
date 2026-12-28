@@ -5,6 +5,8 @@ use scenery_motiongfx::canvas::{
 };
 use scenery_player::{PlaybackMode, Window as Host};
 
+use crate::NextScene;
+
 /// What a failed [`Window::run`] returns.
 pub type RunError = scenery_player::Error;
 
@@ -71,13 +73,36 @@ impl Window {
         self,
         animation: CompiledScene,
     ) -> Result<(), RunError> {
-        let host = self.host;
-        #[cfg(feature = "audio")]
-        let host = if self.audio {
-            host.audio(score(&animation))
+        self.host(&animation).run(PaintedScene::new(animation))
+    }
+
+    /// [Runs](Self::run) `animation`, and what replaces it through `next`
+    /// while the window is open. The canvas stays the size it is.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run).
+    pub fn run_live(
+        self,
+        animation: CompiledScene,
+        next: &NextScene,
+    ) -> Result<(), RunError> {
+        self.host(&animation)
+            .run_live(PaintedScene::new(animation), &next.0)
+    }
+
+    /// The player's window, with `animation`'s sound if asked.
+    #[cfg(feature = "audio")]
+    fn host(self, animation: &CompiledScene) -> Host {
+        if self.audio {
+            self.host.audio(score(animation))
         } else {
-            host
-        };
-        host.run(PaintedScene::new(animation))
+            self.host
+        }
+    }
+
+    #[cfg(not(feature = "audio"))]
+    fn host(self, _: &CompiledScene) -> Host {
+        self.host
     }
 }

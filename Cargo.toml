@@ -29,6 +29,9 @@ vello_cpu_multithreading = ["vello_cpu", "scenery_player/vello_cpu_multithreadin
 # Draw the player's frames into PNG files, with no window or GPU
 # (`SCENERY_CAPTURE`; see scenery_player).
 capture = ["player", "scenery_player/capture"]
+# For development: a window that shows a scene's file anew as it changes
+# (`Window::run_file`).
+hot-reload = ["player", "dep:scenery_watch"]
 math = ["scenery_motiongfx/math"]
 layout = ["scenery_motiongfx/layout"]
 time = ["scenery_motiongfx/time"]
@@ -43,6 +46,7 @@ scenery_motiongfx.workspace = true
 scenery_render.workspace = true
 scenery_chart.workspace = true
 scenery_player = { workspace = true, optional = true }
+scenery_watch = { workspace = true, optional = true }
 
 [lints]
 workspace = true
@@ -78,11 +82,11 @@ scenery_ui = { version = "0.1.0", path = "crates/scenery_ui", default-features =
 scenery_ui_macros = { version = "0.1.0", path = "crates/scenery_ui_macros" }
 scenery_ui_devtools = { version = "0.1.0", path = "crates/scenery_ui_devtools" }
 scenery_ui_winit = { version = "0.1.0", path = "crates/scenery_ui_winit", default-features = false }
+scenery_watch = { version = "0.1.0", path = "crates/scenery_watch" }
 scenery_ui_style = { version = "0.1.0", path = "crates/scenery_ui_style" }
 scenery_ui_primitives = { version = "0.1.0", path = "crates/scenery_ui_primitives" }
 scenery_ui_components = { version = "0.1.0", path = "crates/scenery_ui_components" }
 
-scenery_watch = { version = "0.1.0", path = "crates/scenery_watch" }
 # Calculations as data, for scripts, editors and scenery_motiongfx's `expr`
 scenery_expr = { version = "0.1.0", path = "crates/scenery_expr" }
 

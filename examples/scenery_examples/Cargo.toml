@@ -25,6 +25,8 @@ a11y = ["scenery/a11y"]
 timeline = ["scenery/timeline"]
 # Check examples also written as Rhai scripts (`radius_area.rhai`).
 rhai = ["dep:scenery_script_rhai"]
+# Show a script anew as its file changes (`live_script`).
+hot-reload = ["scenery/hot-reload"]
 
 [dependencies]
 scenery = { path = "../..", default-features = false, features = ["fira-sans", "fundsp", "layout", "time"] }
@@ -44,6 +46,10 @@ png = "0.18"
 
 [lints]
 workspace = true
+
+[[example]]
+name = "live_script"
+required-features = ["rhai", "hot-reload"]
 
 [[example]]
 name = "math_rearrange"

@@ -15,6 +15,10 @@ is an expression that Rust works out on each frame. Doing something with such
 a value that would freeze it, such as an `if`, is an error naming what to use
 instead.
 
+To see a script as it is written, pass `run` to `scenery::Window::run_file`
+(feature `hot-reload`), as the `live_script` example does: the window shows
+the scene anew each time the file is saved.
+
 Whole numbers divide as in Rust: `3 / 2` is 1, and `3 / 2.0` is 1.5.
 Dividing a signal always keeps the fraction.
 

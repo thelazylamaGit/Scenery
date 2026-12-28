@@ -143,6 +143,7 @@ animations and playback controls.
 | [`scenery_ui_devtools`](crates/scenery_ui_devtools/README.md) | Developer tools for it, as browsers have |
 | [`scenery_motiongfx`](crates/scenery_motiongfx/README.md) | Scene authoring with MotionGfx, including signals, animation sequences and audio cues |
 | [`scenery_expr`](crates/scenery_expr/README.md) | Calculations as data, checked once and run without a script |
+| [`scenery_watch`](crates/scenery_watch/README.md) | Tells when files change, for scenes and stylesheets that reload |
 | [`scenery_script`](crates/scenery_script/README.md), [`scenery_script_rhai`](crates/scenery_script_rhai/README.md) | Scenes written as scripts: the API every language shares, and Rhai |
 
 The facade and `scenery_motiongfx` use MotionGfx. You can use the engine crates

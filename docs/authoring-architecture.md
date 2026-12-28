@@ -63,7 +63,7 @@ culling to bindings. See [measurements](chart-retained-performance.md).
 | [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. The examples author it through `scenery_motiongfx::canvas`. See [scenery-2d.md](scenery-2d.md). |
 | [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations and compiled-scene scores. |
 | [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, update to a time, paint) and the `View` that fits a canvas to pixels. Among the crates under `crates/`, only `scenery_motiongfx` depends on MotionGfx. The root `scenery` facade combines authoring and preview. `scenery_2d`'s `Painter` paints a world into any sink, and `canvas::PaintedScene` is a compiled scene as a `Movie`. See [render.md](render.md). |
-| [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: playback clock, play/pause and scrubbing controls, sound and capture to PNG, as an app on `scenery_ui_winit`. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
+| [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: playback clock, play/pause and scrubbing controls, sound and capture to PNG, as an app on `scenery_ui_winit`. `NextMovie` replaces the movie while its window is open. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
 | [`scenery_present`](../crates/scenery_present/README.md) | Shows display lists in any window with `raw-window-handle`'s handles, with any backend: surfaces, the GPU device and pipeline cache, or a CPU pixel buffer. |
 | [`scenery_ui`](../crates/scenery_ui/README.md) | A retained UI framework: nodes, CSS styles, layout, input and signals, painted into any sink. Opens no window. See [scenery-ui.md](scenery-ui.md). |
 | [`scenery_ui_winit`](../crates/scenery_ui_winit/README.md) | Opens a winit window on a `scenery_ui` interface: event loop, resize/DPI handling, pacing, cursors, input. |
@@ -644,8 +644,10 @@ proposed in [large-scenes.md](large-scenes.md). Not implemented.
 ### Scripting, hot reload and documents
 
 A Rhai script can describe a scene, covering circles, lines, text and signals
-so far; see [scripting.md](scripting.md). Live reload is planned there and not
-implemented.
+so far; see [scripting.md](scripting.md). `scenery::Window::run_file`, behind
+`hot-reload`, shows a scene anew as its file is saved, in any language with a
+function from text to `CompiledScene`; `run_live` takes scenes from anywhere.
+Rust scenes still need a build.
 
 - `scenery_motiongfx`'s feature `expr` lets an `Expr` drive a number, bool,
   point, colour or text property in place of a closure.
@@ -661,7 +663,8 @@ Expressions are that data. They can't be saved yet.
 Evaluate `motiongfx_scene`'s existing serialization, registries and compiler
 before inventing a second document/timeline format. It does not currently store
 the authoring closure graph, and is not required just to shorten native code.
-Do not claim a future node editor or hot reload is already supported.
+Do not claim a future node editor, or hot reload of Rust code, is already
+supported.
 
 Native authoring/rendering separation leaves room for alternate hosts/backends.
 A browser/Wasm host and language bindings still need implementation and testing;
