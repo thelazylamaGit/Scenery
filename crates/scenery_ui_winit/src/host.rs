@@ -1,6 +1,6 @@
 //! [`Host`]: the event loop's side of a window.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use scenery_present::{Frame, Presenter};
@@ -42,12 +42,26 @@ pub(crate) enum Wake {
     /// tells that something is due (see `windows.rs`).
     #[cfg(windows)]
     Held,
+    /// The app asks for a frame.
+    App,
     /// A stylesheet was read again.
     #[cfg(feature = "hot-reload")]
     Reloaded,
     /// Assistive technology asks for something.
     #[cfg(feature = "a11y")]
     Access(accesskit_winit::Event),
+}
+
+/// Wakes the event loop for the app.
+// winit's is only `Send` on Windows.
+struct AppWaker(Mutex<EventLoopProxy<Wake>>);
+
+impl std::task::Wake for AppWaker {
+    fn wake(self: Arc<Self>) {
+        let proxy = self.0.lock().expect("lock poisoned");
+        // Fails only once the event loop is gone.
+        let _ = proxy.send_event(Wake::App);
+    }
 }
 
 /// Runs an app in a window.
@@ -103,6 +117,8 @@ impl<A: App> Host<A> {
     ) -> Self {
         // First, as the startup report begins with it.
         let presenter = Presenter::new(options.backend);
+        let waker = AppWaker(Mutex::new(wake.clone()));
+        app.set_waker(Arc::new(waker).into());
         // With the application's, shared with its scenes.
         let mut fonts = fonts::snapshot();
         // Before the window's, so that those don't stand for them.
@@ -564,6 +580,10 @@ impl<A: App> ApplicationHandler<Wake> for Host<A> {
                     event_loop.set_control_flow(ControlFlow::Wait);
                     self.draw(event_loop);
                 }
+                return;
+            }
+            Wake::App => {
+                self.request_redraw();
                 return;
             }
             // The frame reads it.

@@ -1,5 +1,6 @@
 //! [`App`]: what a window shows when it is more than a component.
 
+use std::task::Waker;
 use std::time::Duration;
 
 use peniko::Color;
@@ -13,6 +14,15 @@ use scenery_ui::{IntoNode, SurfaceSlot, Ui, WindowId};
 /// Its nodes' handlers and signals do the rest, as in a component. It
 /// knows nothing of winit, so a host for another platform could run it.
 pub trait App {
+    /// Gives the app what has its window draw a [`frame`](Self::frame), from
+    /// any thread: for when something outside the window changed what it
+    /// shows. Called once, before anything else.
+    ///
+    /// A window that can't be seen draws once it can be.
+    fn set_waker(&mut self, waker: Waker) {
+        let _ = waker;
+    }
+
     /// Makes the nodes in `window`, once, before it opens.
     fn build(&mut self, ui: &mut Ui, window: WindowId);
 
