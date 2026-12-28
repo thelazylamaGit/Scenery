@@ -8,6 +8,11 @@ use super::shapes::{Outline, styled};
 use super::tip::{self, Reach, reach};
 use crate::{Line, Transform};
 
+/// The most dashes a line is drawn with. Renderers cut them one by one,
+/// seen or not, so a line whose length grows without end would hang them.
+/// Past this a line is solid.
+const MAX_DASHES: f64 = 100_000.0;
+
 /// Draws `line` and its tips. `tip_outlines` keeps its triangle and
 /// chevron tips' outlines, start and end.
 pub(super) fn line(
@@ -29,7 +34,11 @@ pub(super) fn line(
         return;
     };
     if let Some((start, end)) = layout.shaft
-        && let Some((style, color)) = outline(line, line_opacity)
+        // A line to infinity has no direction to draw it in.
+        && start.is_finite()
+        && end.is_finite()
+        && let Some((style, color)) =
+            outline(line, start.distance(end), line_opacity)
     {
         sink.segment(
             base,
@@ -149,13 +158,17 @@ fn layout(
     })
 }
 
-/// A line's stroke, dashed if it has a pattern.
+/// A line's stroke, dashed if it has a pattern, for a `length` of it.
 ///
 /// # Panics
 ///
 /// If the dash pattern has a negative or non-finite length, or sums to 0.
 #[track_caller]
-fn outline(line: &Line, opacity: f32) -> Option<(Stroke, Color)> {
+fn outline(
+    line: &Line,
+    length: f64,
+    opacity: f32,
+) -> Option<(Stroke, Color)> {
     let (stroke, color) = styled(
         line.stroke_color,
         line.stroke_width,
@@ -166,15 +179,20 @@ fn outline(line: &Line, opacity: f32) -> Option<(Stroke, Color)> {
     if line.line_dash.is_empty() {
         return Some((stroke, color));
     }
+    let period: f64 = line.line_dash.iter().sum();
     assert!(
         line.dash_offset.is_finite()
             && line
                 .line_dash
                 .iter()
                 .all(|d| d.is_finite() && *d >= 0.0)
-            && line.line_dash.iter().sum::<f64>() > 0.0,
+            && period > 0.0,
         "line dash lengths must be finite, nonnegative and have a positive period"
     );
+    let dashes = length / period * line.line_dash.len() as f64;
+    if dashes > MAX_DASHES {
+        return Some((stroke, color));
+    }
     let dashed =
         stroke.with_dashes(line.dash_offset, line.line_dash.iter());
     Some((dashed, color))

@@ -331,14 +331,15 @@ in their last bit in any language.
 - `CompiledScene` is `Send`, holds nothing of the script's and is made off
   the main thread already, so the worker only calls `run` and passes it on.
 - The player's part is unchanged: see [Live reload](#live-reload).
-- **A limit on dashes.** A dashed line whose length reaches infinity, or a
-  billion units, hangs while the CPU renderer draws it, as its dashes are cut one by one.
-  The other renderers are unchecked.
-  Rust scenes have the same fault, but a script being edited meets it more:
-  `line([0, 0], [1 / r, 0])` as `r` reaches 0. Fix it where the renderers
-  expand dashes, or where a line is painted, first.
+- A dashed line whose length reaches infinity, as `line([0, 0], [1 / r, 0])`
+  does when `r` reaches 0, no longer hangs the renderer: `scenery_2d` draws
+  nothing for it, and a line of over 100,000 dashes is solid.
 
 ### Measurements
+
+Reading the script, running it, and compiling its expressions and timeline
+happen once. Each frame runs only Rust: the instructions of the expressions
+whose inputs changed, then what any scene does.
 
 Callgrind, 2026-12-29, 1,000 objects following one signal, 242 samples.
 Instructions:

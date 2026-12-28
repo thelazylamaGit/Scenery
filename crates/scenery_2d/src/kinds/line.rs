@@ -43,7 +43,8 @@ pub struct Line {
     pub line_join: Join,
     /// How much of the line is drawn, 0 (none) to 1 (all), from `start`.
     pub reveal: f64,
-    /// Alternating dash and gap lengths; empty for a solid line.
+    /// Alternating dash and gap lengths; empty for a solid line. A line
+    /// too long for its dashes to be seen, over 100,000 of them, is solid.
     pub line_dash: Arc<[f64]>,
     /// How far into the dash pattern the line starts.
     pub dash_offset: f64,

@@ -313,6 +313,31 @@ fn a_line_transform_moves_its_points_but_not_its_width() {
 }
 
 #[test]
+fn a_dashed_line_can_reach_any_length() {
+    // How many dash lengths the line is drawn with, if it is drawn.
+    let dashes = |end: f64| {
+        let mut line = Line::new((0.0, 0.0), (end, 0.0))
+            .stroke(Color::BLACK, 2.0);
+        line.line_dash = Arc::from([1.0, 1.0]);
+        let mut world = World::new();
+        world.add(line);
+        world.update();
+        let mut list = DisplayList::new();
+        Painter::default().paint(&world, VIEW, &mut list);
+        list.items().find_map(|item| match item {
+            Item::Segment { stroke, .. } => {
+                Some(stroke.style.dash_pattern.len())
+            }
+            _ => None,
+        })
+    };
+    assert_eq!(dashes(1_000.0), Some(2));
+    assert_eq!(dashes(1e9), Some(0));
+    assert_eq!(dashes(f64::INFINITY), None);
+    assert_eq!(dashes(f64::NAN), None);
+}
+
+#[test]
 fn fixed_strokes_stay_as_wide_as_unscaled_under_their_object_and_camera()
  {
     let red = Color::from_rgb8(255, 0, 0);
