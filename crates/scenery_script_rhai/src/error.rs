@@ -189,11 +189,21 @@ fn not_found(signature: &str) -> Option<Mistake> {
         return Some(Mistake::new(error.to_string()));
     }
     types.split(", ").any(|name| name == EXPRESSION).then(|| {
-        Mistake::from(match name {
+        let what = match name {
             "!" => Unrecorded::Condition,
             ".." | "..=" | "range" => Unrecorded::Loop,
             _ => Unrecorded::Operation,
-        })
+        };
+        let mut mistake = Mistake::from(what);
+        // Rhai's own, or misspelled: it doesn't say which.
+        if what == Unrecorded::Operation
+            && name.starts_with(char::is_alphabetic)
+        {
+            mistake.message = format!(
+                "`{name}` isn't a scene function, and {what}"
+            );
+        }
+        mistake
     })
 }
 

@@ -135,15 +135,20 @@ fn text_that_would_never_change_is_an_error() {
 fn an_operation_with_no_expression_is_an_error() {
     unrecorded(
         Unrecorded::Operation,
-        &[
-            "let a = sqrt(r);",
-            "let a = r.floor();",
-            "let a = r % 2.0;",
-            "let a = r ** 2.0;",
-            "let a = max(r, 1.0);",
-            "let a = r[0];",
-        ],
+        &["let a = r % 2.0;", "let a = r ** 2.0;", "let a = r[0];"],
     );
+    // One of Rhai's may be misspelled instead, so it is named.
+    for (lines, name) in [
+        ("let a = sqrt(r);", "sqrt"),
+        ("let a = r.floor();", "floor"),
+        ("let a = max(r, 1.0);", "max"),
+        ("scene.add(circel(r * 2.0));", "circel"),
+    ] {
+        let what = Unrecorded::Operation;
+        let message =
+            format!("`{name}` isn't a scene function, and {what}");
+        check(lines, 1, &message);
+    }
     check(
         "let a = #{ r: r }.to_json();",
         1,
@@ -215,7 +220,10 @@ fn a_mistake_inside_a_closure_has_the_closures_line() {
     check(
         "let a = r.map(|x| x.map(|y|\n    y.nothing()));",
         2,
-        &Unrecorded::Operation.to_string(),
+        &format!(
+            "`nothing` isn't a scene function, and {}",
+            Unrecorded::Operation
+        ),
     );
 }
 
