@@ -3789,6 +3789,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_expr"
+version = "0.1.0"
+
+[[package]]
 name = "scenery_math"
 version = "0.1.0"
 dependencies = [
