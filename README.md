@@ -3,7 +3,7 @@
 Scenery is a collection of Rust crates for creating 2D animations in code.
 Use [MotionGfx](https://github.com/thelazylamaGit/motiongfx) to animate shapes,
 text, equations and charts, synchronise them with audio, and preview the
-result in the player or timeline editor.
+result in the player.
 
 > **Development status:** Scenery is under active development. APIs are subject
 > to change, and the workspace currently depends on local checkouts of several
@@ -31,10 +31,30 @@ fn main() -> Result<(), RunError> {
 }
 ```
 
-Run `cargo run` for the player or `cargo run --features scenery/editor` for
-the editor. Both use the same `Window::run` call. For headless authoring,
-set `default-features = false`, with `fira-sans` for text, and use the
-compiled scene directly.
+Run `cargo run` to open it in the player. For headless authoring, set
+`default-features = false`, with `fira-sans` for text, and use the compiled
+scene directly.
+
+### Several animations
+
+Give each animation its own file in `src/bin`, and put what they share in
+`src/lib.rs`:
+
+```text
+my_animations/
+  Cargo.toml
+  assets/           fonts, audio and data, if any
+  src/
+    lib.rs          canvas size, colours, components
+    bin/
+      energy.rs     cargo run --bin energy
+      fourier/      a longer animation, split into modules
+        main.rs     cargo run --bin fourier
+        intro.rs
+```
+
+Cargo finds the files in `src/bin` by itself, and running one animation doesn't
+compile the others.
 
 ### Fonts
 
@@ -44,7 +64,7 @@ them by the names of their families:
 
 ```rust
 fn main() -> Result<(), RunError> {
-    fonts::register(include_bytes!("../fonts/Inter.ttf"));
+    fonts::register(include_bytes!("../assets/fonts/Inter.ttf"));
     fonts::register(FIRA_SANS_BOLD); // only regular is built in
 
     let mut scene = Scene::new();
@@ -133,13 +153,16 @@ See the [engine architecture](docs/architecture.md) and
 ## Building
 
 Scenery uses local forks of [MathRax](https://github.com/thelazylamaGit/mathrax)
-for equation layout and source mapping, and
-[MotionGfx](https://github.com/thelazylamaGit/motiongfx) for animation. Cargo expects the following directory structure.
+for equation layout and source mapping,
+[MotionGfx](https://github.com/thelazylamaGit/motiongfx) for animation and
+[softbuffer](https://github.com/thelazylamaGit/softbuffer) for showing frames
+drawn on the CPU. Cargo expects the following directory structure.
 
 ```text
 Rust/
   Scenery/           this repository
   mathrax/           thelazylamaGit/mathrax, branch main
+  softbuffer/        thelazylamaGit/softbuffer, branch iosurface-fixes
   voxell/motiongfx/  thelazylamaGit/motiongfx, branch main
 ```
 
