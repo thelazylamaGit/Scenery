@@ -29,7 +29,7 @@ pub mod expr;
 mod input;
 pub use animation::{
     Animation, AnimationError, AnimationErrorKind, MarkerName, Step,
-    Timing, all, any, chain, event, flow, lower_change,
+    Timing, TimingError, all, any, chain, event, flow, lower_change,
     lower_fallible_change, lower_prepared_change,
     lower_prepared_change_with_return, marker, wait,
 };

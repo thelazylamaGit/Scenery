@@ -297,13 +297,42 @@ impl<M> Clone for Return<M> {
     }
 }
 
-const GROUP_TIMING: &str = "waits and markers have no timing of their \
-     own, and a group can't spring; set .spring() on each animation \
-     inside";
-const EVENT_TIMING: &str = "an event has a length but no easing or \
-     spring; set its length with .over(..)";
-const SPRING_TIMING: &str = "a spring sets its own timing, so it cannot be \
-     combined with .over()/.ease() or an instant .set(..)";
+/// Why an animation can't take a duration, an ease or a spring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TimingError {
+    /// A wait or marker was timed, or a group was given a spring.
+    Untimed,
+    /// An event was given an ease or a spring.
+    Event,
+    /// A spring was combined with a duration or an ease.
+    Spring,
+}
+
+impl std::fmt::Display for TimingError {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Untimed => {
+                "waits and markers have no timing of their own, and a \
+                 group can't spring; set .spring() on each animation \
+                 inside"
+            }
+            Self::Event => {
+                "an event has a length but no easing or spring; set \
+                 its length with .over(..)"
+            }
+            Self::Spring => {
+                "a spring sets its own timing, so it cannot be \
+                 combined with .over()/.ease() or an instant .set(..)"
+            }
+        })
+    }
+}
+
+impl std::error::Error for TimingError {}
 
 impl<M: 'static> Animation<M> {
     /// Wrap a custom [`Step`]. Records the caller's location for errors.
@@ -343,24 +372,20 @@ impl<M: 'static> Animation<M> {
     }
 
     /// The timing of a single change. Waits and markers have none, events
-    /// only a length, and a group only defaults for the changes inside, so
-    /// timing modifiers that need one panic at the caller's line.
-    #[track_caller]
-    fn motion(&mut self) -> &mut Motion {
+    /// only a length, and a group only defaults for the changes inside.
+    fn motion(&mut self) -> Result<&mut Motion, TimingError> {
         match &mut self.0 {
             Node::Step(_, timing) | Node::Back(_, timing) => {
-                &mut timing.motion
+                Ok(&mut timing.motion)
             }
             Node::Interrupt(inner) => inner.motion(),
             #[cfg(feature = "layout")]
             Node::Children(inner, ..) => inner.motion(),
-            Node::Event(..) => panic!("{EVENT_TIMING}"),
+            Node::Event(..) => Err(TimingError::Event),
             Node::Group(..)
             | Node::Defaults(..)
             | Node::Wait(_)
-            | Node::Marker(..) => {
-                panic!("{GROUP_TIMING}")
-            }
+            | Node::Marker(..) => Err(TimingError::Untimed),
         }
     }
 
@@ -395,20 +420,37 @@ impl<M: 'static> Animation<M> {
     ///
     /// At the caller's line, on a wait or marker, or on a spring.
     #[track_caller]
-    pub fn over(mut self, duration: Duration) -> Self {
+    pub fn over(self, duration: Duration) -> Self {
+        // Not `unwrap_or_else`: a closure would lose the caller's line.
+        match self.try_over(duration) {
+            Ok(animation) => animation,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// [`over`](Self::over), for callers that can't check what the
+    /// animation is, such as scripts.
+    ///
+    /// # Errors
+    ///
+    /// Where `over` panics.
+    pub fn try_over(
+        mut self,
+        duration: Duration,
+    ) -> Result<Self, TimingError> {
         if let Node::Event(_, length) = &mut self.0 {
             *length = duration;
-            return self;
+            return Ok(self);
         }
         if let Some(timing) = self.group_timing() {
             timing.over = Some(duration);
-            return self;
+            return Ok(self);
         }
-        match self.motion() {
+        match self.motion()? {
             Motion::Tween { over, .. } => *over = Some(duration),
-            Motion::Spring(_) => panic!("{SPRING_TIMING}"),
+            Motion::Spring(_) => return Err(TimingError::Spring),
         }
-        self
+        Ok(self)
     }
 
     /// Easing curve. Without it, the scene default applies. On a group,
@@ -418,16 +460,32 @@ impl<M: 'static> Animation<M> {
     ///
     /// At the caller's line, on a wait, marker or event, or on a spring.
     #[track_caller]
-    pub fn ease(mut self, ease: EaseFn) -> Self {
+    pub fn ease(self, ease: EaseFn) -> Self {
+        match self.try_ease(ease) {
+            Ok(animation) => animation,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// [`ease`](Self::ease), for callers that can't check what the
+    /// animation is.
+    ///
+    /// # Errors
+    ///
+    /// Where `ease` panics.
+    pub fn try_ease(
+        mut self,
+        ease: EaseFn,
+    ) -> Result<Self, TimingError> {
         if let Some(timing) = self.group_timing() {
             timing.ease = Some(ease);
-            return self;
+            return Ok(self);
         }
-        match self.motion() {
+        match self.motion()? {
             Motion::Tween { ease: slot, .. } => *slot = Some(ease),
-            Motion::Spring(_) => panic!("{SPRING_TIMING}"),
+            Motion::Spring(_) => return Err(TimingError::Spring),
         }
-        self
+        Ok(self)
     }
 
     /// Animate with a spring instead of a tween; the spring decides the
@@ -439,15 +497,31 @@ impl<M: 'static> Animation<M> {
     /// At the caller's line, on a group, wait, marker or event, or after
     /// `.over()`, `.ease()` or `.set(..)`.
     #[track_caller]
-    pub fn spring(mut self, spring: impl Into<Spring>) -> Self {
-        let motion = self.motion();
+    pub fn spring(self, spring: impl Into<Spring>) -> Self {
+        match self.try_spring(spring) {
+            Ok(animation) => animation,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// [`spring`](Self::spring), for callers that can't check what the
+    /// animation is.
+    ///
+    /// # Errors
+    ///
+    /// Where `spring` panics.
+    pub fn try_spring(
+        mut self,
+        spring: impl Into<Spring>,
+    ) -> Result<Self, TimingError> {
+        let motion = self.motion()?;
         if let Motion::Tween { over: Some(_), .. }
         | Motion::Tween { ease: Some(_), .. } = motion
         {
-            panic!("{SPRING_TIMING}");
+            return Err(TimingError::Spring);
         }
         *motion = Motion::Spring(Box::new(spring.into()));
-        self
+        Ok(self)
     }
 
     /// Start this animation (or group) `duration` later. Same as
