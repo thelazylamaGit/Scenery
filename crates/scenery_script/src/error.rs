@@ -1,0 +1,280 @@
+//! What a script did wrong, in words for its author.
+use std::fmt;
+use std::sync::Arc;
+
+use scenery_expr::ExprError;
+use scenery_motiongfx::{
+    AnimationErrorKind, CompileError, TimingError,
+};
+
+use crate::Type;
+
+/// Why a call failed.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum Error {
+    /// The wrong number of arguments.
+    Count {
+        /// The function's name.
+        function: &'static str,
+        /// How many it takes.
+        expected: usize,
+        /// How many it was given.
+        found: usize,
+    },
+    /// An argument of the wrong kind.
+    Argument {
+        /// The function's name.
+        function: &'static str,
+        /// The parameter's name.
+        parameter: &'static str,
+        /// What it takes.
+        expected: Type,
+        /// What it was given, such as "a list".
+        found: &'static str,
+    },
+    /// An argument that follows a signal, where only a fixed one will do.
+    Follows {
+        /// The function's name.
+        function: &'static str,
+        /// The parameter's name.
+        parameter: &'static str,
+    },
+    /// An argument of the right kind that can't be used.
+    Value {
+        /// The function's name.
+        function: &'static str,
+        /// What it takes instead.
+        needs: &'static str,
+    },
+    /// An operation on values it doesn't take, or a bad template.
+    Expression(ExprError),
+    /// A calculation that can't be kept as an expression.
+    Unrecorded(Unrecorded),
+    /// `to` on something other than a signal.
+    NotASignal,
+    /// A property the object doesn't have.
+    Property {
+        /// What it was set on, such as "a circle".
+        object: &'static str,
+        /// The property's function.
+        property: &'static str,
+    },
+    /// An object that can't be added to a scene, such as a style.
+    NotDrawn(&'static str),
+    /// Timing the animation doesn't take.
+    Timing(TimingError),
+    /// Animations nested or repeated past what a scene can hold.
+    TooManyAnimations,
+    /// `scene()` was called again.
+    SecondScene,
+    /// The scene was used after it was compiled.
+    AlreadyCompiled,
+    /// The script ended without compiling its scene.
+    NotCompiled,
+    /// The scene couldn't be compiled.
+    Compile(CompileError),
+    /// An error of the script's language, from inside a callback.
+    Language(Arc<dyn std::error::Error + Send + Sync>),
+}
+
+/// Something a script did with a value that changes while the scene plays
+/// that only works on a fixed one. The script runs once, so doing it anyway
+/// would freeze the value.
+///
+/// A language finds these its own way; the messages are here so that every
+/// language names the same replacements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Unrecorded {
+    /// Used as an `if`, `&&` or `||` condition, or negated.
+    Condition,
+    /// Compared, but the answer went nowhere, as inside `filter`.
+    UnusedComparison,
+    /// Used as the length of a loop, or looped over.
+    Loop,
+    /// Used as an index.
+    Index,
+    /// Turned into, or joined to, text.
+    Text,
+    /// Given to a function of the language itself.
+    Operation,
+}
+
+impl fmt::Display for Unrecorded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Condition => {
+                "this condition changes while the scene plays, but the \
+                 script runs once: use select(condition, a, b) in \
+                 place of an if, and(a, b), or(a, b), and \
+                 select(condition, false, true) for its opposite"
+            }
+            Self::UnusedComparison => {
+                "this comparison changes while the scene plays, and its \
+                 answer isn't used: a list function, `in` or a \
+                 statement can't wait for it. Use select(condition, a, \
+                 b) to choose between two values"
+            }
+            Self::Loop => {
+                "a loop can't depend on a value that changes while the \
+                 scene plays: loop over a fixed range and use \
+                 select(condition, a, b) inside it"
+            }
+            Self::Index => {
+                "an index can't change while the scene plays: use \
+                 select(condition, a, b) to choose between values"
+            }
+            Self::Text => {
+                "a value that changes while the scene plays can't be \
+                 turned into text, which would never change: use \
+                 fmt(\"r = {:.2}\", r)"
+            }
+            Self::Operation => {
+                "this can't be done to a value that changes while the \
+                 scene plays: use + - * /, comparisons, select, and, \
+                 or, lerp, sin, cos or fmt"
+            }
+        })
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Count {
+                function,
+                expected,
+                found,
+            } => {
+                let s = if *expected == 1 { "" } else { "s" };
+                write!(
+                    f,
+                    "`{function}` takes {expected} argument{s}, but was \
+                     given {found}"
+                )
+            }
+            Self::Argument {
+                function,
+                parameter,
+                expected,
+                found,
+            } => write!(
+                f,
+                "`{parameter}` of `{function}` takes {expected}, not \
+                 {found}"
+            ),
+            Self::Follows {
+                function,
+                parameter,
+            } => write!(
+                f,
+                "`{parameter}` of `{function}` must be fixed: it can't \
+                 follow a value that changes while the scene plays"
+            ),
+            Self::Value { function, needs } => {
+                write!(f, "`{function}` needs {needs}")
+            }
+            Self::Expression(error) => fmt::Display::fmt(error, f),
+            Self::Unrecorded(error) => fmt::Display::fmt(error, f),
+            Self::NotASignal => f.write_str(
+                "only a signal can be animated; what is calculated from \
+                 it follows by itself",
+            ),
+            Self::Property { object, property } => {
+                write!(f, "{object} has no `{property}`")
+            }
+            Self::NotDrawn(object) => {
+                write!(f, "{object} can't be added to a scene")
+            }
+            Self::Timing(error) => fmt::Display::fmt(error, f),
+            Self::TooManyAnimations => {
+                f.write_str("too many animations inside one another")
+            }
+            Self::SecondScene => {
+                f.write_str("a script makes one scene, but this is the second")
+            }
+            Self::AlreadyCompiled => f.write_str(
+                "the scene is already compiled: `scene.compile(..)` \
+                 comes last, once",
+            ),
+            Self::NotCompiled => f.write_str(
+                "the script made no animation: end it with \
+                 `scene.compile([..])`",
+            ),
+            Self::Compile(error) => compile_error(error, f),
+            Self::Language(error) => fmt::Display::fmt(error, f),
+        }
+    }
+}
+
+/// The error without the places in Rust it was found at, which mean nothing
+/// in a script.
+fn compile_error(
+    error: &CompileError,
+    f: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    let CompileError::Animation(errors) = error else {
+        return fmt::Display::fmt(error, f);
+    };
+    let overlap =
+        |kind| matches!(kind, &AnimationErrorKind::Overlap { .. });
+    if errors.iter().all(|error| overlap(&error.kind)) {
+        return f.write_str(
+            "two animations change the same signal at the same time: \
+             run them one after another with chain([..])",
+        );
+    }
+    fmt::Display::fmt(error, f)
+}
+
+impl std::error::Error for Error {
+    /// Only a language's error has more to show: the rest include theirs.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Language(error) => Some(&**error),
+            _ => None,
+        }
+    }
+}
+
+impl From<ExprError> for Error {
+    fn from(error: ExprError) -> Self {
+        Self::Expression(error)
+    }
+}
+impl From<Unrecorded> for Error {
+    fn from(error: Unrecorded) -> Self {
+        Self::Unrecorded(error)
+    }
+}
+impl From<TimingError> for Error {
+    fn from(error: TimingError) -> Self {
+        Self::Timing(error)
+    }
+}
+
+/// A mistake in a script, with where it is.
+///
+/// Shows as `scene.rhai:3:14: a circle has no `font_size``.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptError {
+    /// The name the script was run under, usually its path.
+    pub file: String,
+    /// The line and column, from 1, if the mistake has a place.
+    pub position: Option<(usize, usize)>,
+    /// What is wrong.
+    pub message: String,
+}
+
+impl fmt::Display for ScriptError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.file)?;
+        if let Some((line, column)) = self.position {
+            write!(f, ":{line}:{column}")?;
+        }
+        write!(f, ": {}", self.message)
+    }
+}
+
+impl std::error::Error for ScriptError {}

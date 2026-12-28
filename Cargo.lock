@@ -3929,6 +3929,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_script"
+version = "0.1.0"
+dependencies = [
+ "motiongfx",
+ "scenery_2d",
+ "scenery_expr",
+ "scenery_motiongfx",
+ "scenery_render",
+]
+
+[[package]]
 name = "scenery_text"
 version = "0.1.0"
 dependencies = [

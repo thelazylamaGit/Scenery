@@ -1,0 +1,19 @@
+[package]
+name = "scenery_script"
+description = "The scripting API for Scenery scenes, described once for every language."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+motiongfx = { workspace = true, features = ["std"] }
+scenery_expr = { workspace = true }
+scenery_motiongfx = { workspace = true, features = ["expr"] }
+
+[dev-dependencies]
+scenery_2d = { workspace = true, features = ["fira-sans"] }
+scenery_render = { workspace = true }
+
+[lints]
+workspace = true

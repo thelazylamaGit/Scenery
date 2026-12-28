@@ -1,0 +1,477 @@
+//! The scripting API called through `Value` alone, with no language.
+use std::f64::consts::{FRAC_PI_3, PI};
+
+use scenery_motiongfx::canvas::CompiledScene;
+use scenery_script::{
+    Callback, Error, Language, Script, Type, Unrecorded, Value,
+    function, functions,
+};
+
+#[path = "../../scenery_motiongfx/tests/support/mod.rs"]
+mod support;
+
+type Native = fn(&Script, Value) -> Result<Value, Error>;
+
+/// Calls Rust functions in place of a script's own.
+struct Neutral<'a>(&'a Script);
+
+impl Language for Neutral<'_> {
+    fn call(
+        &self,
+        callback: &Callback,
+        mut arguments: Vec<Value>,
+    ) -> Result<Value, Error> {
+        let function =
+            callback.get::<Native>().expect("a test's function");
+        function(self.0, arguments.remove(0))
+    }
+}
+
+fn call(
+    script: &Script,
+    name: &str,
+    arguments: impl Into<Vec<Value>>,
+) -> Result<Value, Error> {
+    let function = function(name)
+        .unwrap_or_else(|| panic!("no function `{name}`"));
+    script.call(function, arguments.into(), &Neutral(script))
+}
+
+fn n(number: impl Into<f64>) -> Value {
+    Value::Number(number.into())
+}
+fn text(text: &str) -> Value {
+    Value::Text(text.into())
+}
+fn list(values: impl Into<Vec<Value>>) -> Value {
+    Value::List(values.into())
+}
+
+/// The message of the error `name` gives.
+fn message(
+    script: &Script,
+    name: &str,
+    arguments: impl Into<Vec<Value>>,
+) -> String {
+    match call(script, name, arguments) {
+        Ok(value) => panic!("`{name}` gave {value:?}"),
+        Err(error) => error.to_string(),
+    }
+}
+
+fn ease() -> Value {
+    let cubic = scenery_script::eases()
+        .find(|ease| {
+            ease.family == Some("cubic") && ease.name == "ease_in_out"
+        })
+        .expect("cubic is an ease");
+    Value::Ease(cubic.curve)
+}
+
+/// The example `radius_area`.
+fn radius_area(script: &Script) -> Result<CompiledScene, Error> {
+    let call = |name, arguments| call(script, name, arguments);
+    let red = call("rgb", vec![n(225), n(50), n(56)])?;
+    let ink = call("rgb", vec![n(36), n(36), n(36)])?;
+
+    let scene = call("scene", vec![])?;
+    let radius = call("signal", vec![n(3)])?;
+    let area = call("mul", vec![n(PI), radius.clone()])?;
+    let area = call("mul", vec![area, radius.clone()])?;
+    let scaled = call("mul", vec![radius.clone(), n(100)])?;
+    let below = |y| call("sub", vec![y, n(20)]);
+
+    let style = call("text_style", vec![])?;
+    let style = call("font_size", vec![style, n(32)])?;
+    let style = call("align", vec![style, text("center")])?;
+    let style =
+        call("tabular_numbers", vec![style, Value::Bool(true)])?;
+
+    let circle = call("circle", vec![scaled.clone()])?;
+    let circle = call("fill", vec![circle, red.clone()])?;
+    call("add", vec![scene.clone(), circle])?;
+
+    // `PI / 3.0` is a rounding step away, which the fingerprints see.
+    let tip =
+        call("rounded_triangle", vec![n(24), n(FRAC_PI_3), n(2)])?;
+    let end = list([scaled.clone(), n(0)]);
+    let line = call("line", vec![list([n(0), n(0)]), end])?;
+    let line = call("line_dash", vec![line, list([n(20), n(20)])])?;
+    let line = call("start_tip", vec![line, tip.clone()])?;
+    let line = call("end_tip", vec![line, tip])?;
+    let line = call("end_offset", vec![line, n(8)])?;
+    let line = call("stroke", vec![line, ink.clone(), n(8)])?;
+    call("add", vec![scene.clone(), line])?;
+
+    let label = |template, number, at, color| {
+        let content = call("fmt", vec![text(template), number])?;
+        let label = call("text", vec![content])?;
+        let label = call("style", vec![label, style.clone()])?;
+        let label = call("position", vec![label, at])?;
+        let label = call("fill", vec![label, color])?;
+        call("add", vec![scene.clone(), label])
+    };
+    let middle = call("div", vec![scaled.clone(), n(2)])?;
+    let middle = list([middle, n(-20)]);
+    label("r = {:.2}", radius.clone(), middle, ink)?;
+    let bottom = below(call("neg", vec![scaled])?)?;
+    label("A = {:.2}", area, list([n(0), bottom]), red)?;
+
+    let two = call("s", vec![n(2)])?;
+    call("defaults", vec![scene.clone(), two, ease()])?;
+    let pause = |milliseconds| {
+        call("wait", vec![call("ms", vec![n(milliseconds)])?])
+    };
+    let animations = list([
+        call("to", vec![radius.clone(), n(4)])?,
+        pause(100)?,
+        call("to", vec![radius, n(3)])?,
+        pause(1000)?,
+    ]);
+    call("compile", vec![scene, animations])?;
+    script.finish()
+}
+
+#[test]
+fn radius_area_paints_the_same_frames_as_rust() {
+    let scene = radius_area(&Script::new()).expect("it compiles");
+    support::assert_same_frames(scene, support::with_closures());
+}
+
+#[test]
+fn a_scene_outlives_its_script_and_moves_between_threads() {
+    let scene = std::thread::spawn(|| {
+        radius_area(&Script::new()).expect("it compiles")
+    });
+    let scene = scene.join().expect("the script ran");
+    support::assert_same_frames(scene, support::with_closures());
+}
+
+#[test]
+fn every_function_checks_its_arguments_as_declared() {
+    let script = Script::new();
+    let signal = call(&script, "signal", [n(1)]).expect("a signal");
+    let samples = [
+        n(1),
+        Value::Bool(true),
+        text("a"),
+        list([n(1), n(2)]),
+        call(&script, "rgb", [n(1), n(2), n(3)]).expect("a colour"),
+        call(&script, "circle", [n(1)]).expect("a circle"),
+        call(&script, "to", [signal, n(2)]).expect("a change"),
+        call(&script, "s", [n(1)]).expect("a duration"),
+        ease(),
+        Value::Nothing,
+    ];
+    let accepts = |takes: Type, sample: usize| {
+        use scenery_expr::Type as Expr;
+        match takes {
+            Type::Number | Type::Input(Expr::Number) => sample == 0,
+            Type::Input(Expr::Bool) => sample == 1,
+            Type::Text | Type::Input(Expr::Text) => sample == 2,
+            Type::Numbers | Type::Input(Expr::Vector) => sample == 3,
+            Type::Input(Expr::Color) => sample == 4,
+            Type::Any => sample <= 4,
+            Type::Inputs => sample == 0 || sample == 3,
+            Type::Addend => sample <= 5,
+            Type::Object => sample == 5,
+            Type::Animation => sample == 6,
+            Type::Animations | Type::Callback => false,
+            Type::Duration => sample == 7,
+            Type::Ease => sample == 8,
+            other => panic!("no sample of {other}"),
+        }
+    };
+    let mut names = std::collections::HashSet::new();
+    for function in functions() {
+        let name = function.name();
+        assert!(names.insert(name), "two functions called `{name}`");
+        assert!(function.doc().ends_with('.'), "`{name}` has docs");
+
+        let parameters = function.parameters();
+        let extra = vec![Value::Nothing; parameters.len() + 1];
+        assert!(
+            matches!(
+                call(&script, name, extra),
+                Err(Error::Count { .. })
+            ),
+            "`{name}` counts its arguments"
+        );
+        // Arguments are checked in order, so vary the first.
+        let Some(first) = parameters.first() else {
+            continue;
+        };
+        for (index, sample) in samples.iter().enumerate() {
+            let mut arguments =
+                vec![Value::Nothing; parameters.len()];
+            arguments[0] = sample.clone();
+            let refused = matches!(
+                call(&script, name, arguments),
+                Err(Error::Argument { parameter, .. })
+                    if parameter == first.name()
+            );
+            assert_eq!(
+                refused,
+                !accepts(first.takes(), index),
+                "`{name}` given {sample:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn fixed_values_stay_plain_and_signals_make_expressions() {
+    let script = Script::new();
+    let sum = call(&script, "add", [n(1), n(2)]).expect("a sum");
+    assert!(matches!(sum, Value::Number(3.0)));
+    let more = call(&script, "gt", [n(1), n(2)]).expect("an answer");
+    assert!(matches!(more, Value::Bool(false)));
+    let point = [list([n(1), n(2)]), n(3)];
+    let scaled = call(&script, "mul", point).expect("a point");
+    assert_eq!(format!("{scaled:?}"), "a list of 2");
+    let label = call(&script, "fmt", [text("{:.1}"), n(1)]);
+    assert!(
+        matches!(label, Ok(Value::Text(text)) if &*text == "1.0")
+    );
+
+    let x = call(&script, "signal", [n(1)]).expect("a signal");
+    for name in ["add", "gt"] {
+        let result = call(&script, name, [x.clone(), n(2)]);
+        assert!(matches!(result, Ok(Value::Expr(_))), "{name}");
+    }
+}
+
+#[test]
+fn map_calls_its_function_once_with_the_expression() {
+    let script = Script::new();
+    let x = call(&script, "signal", [n(1)]).expect("a signal");
+    // The function calls the script again, so no lock may be held.
+    let double: Native = |script, x| call(script, "mul", [x, n(2)]);
+    let double = Value::Callback(Callback::new(double));
+    let result = call(&script, "map", [x.clone(), double]);
+    assert!(matches!(result, Ok(Value::Expr(_))));
+
+    let nothing: Native = |_, _| Ok(Value::Nothing);
+    let nothing = Value::Callback(Callback::new(nothing));
+    assert_eq!(
+        message(&script, "map", [x, nothing]),
+        "`map` needs a function that gives a number, bool, text, \
+         point or colour"
+    );
+}
+
+#[test]
+fn a_second_duration_replaces_the_first() {
+    let script = Script::new();
+    let call = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let scene = call("scene", vec![]);
+    let x = call("signal", vec![n(0)]);
+    let change = call("to", vec![x, n(1)]);
+    let change = call("over", vec![change, call("s", vec![n(1)])]);
+    let change = call("over", vec![change, call("s", vec![n(3)])]);
+    call("compile", vec![scene, list([change])]);
+    let compiled = script.finish().expect("it compiled");
+    assert_eq!(compiled.duration().as_secs_f64(), 3.0);
+}
+
+#[test]
+fn misuse_is_an_error_that_says_what_to_do() {
+    let script = Script::new();
+    let make = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let message = |name, arguments| message(&script, name, arguments);
+
+    let scene = make("scene", vec![]);
+    let x = make("signal", vec![n(1)]);
+    let second = make("s", vec![n(1)]);
+    let circle = make("circle", vec![n(1)]);
+    let change = make("to", vec![x.clone(), n(2)]);
+
+    let cases = [
+        (
+            message("circle", vec![]),
+            "`circle` takes 1 argument, but was given 0",
+        ),
+        (
+            message("circle", vec![text("a")]),
+            "`radius` of `circle` takes a number or an expression of \
+             one, not a text",
+        ),
+        (
+            message("circle", vec![n(f64::NAN)]),
+            "`circle` needs finite numbers",
+        ),
+        (
+            message("rgb", vec![x.clone(), n(0), n(0)]),
+            "`red` of `rgb` must be fixed: it can't follow a value \
+             that changes while the scene plays",
+        ),
+        (
+            message("rgb", vec![n(256), n(0), n(0)]),
+            "`rgb` needs whole numbers from 0 to 255",
+        ),
+        (
+            message("font_size", vec![circle.clone(), n(1)]),
+            "a circle has no `font_size`",
+        ),
+        (
+            message("add", vec![scene.clone(), scene.clone()]),
+            "a scene can't be added to a scene",
+        ),
+        (
+            message("add", vec![circle.clone(), scene.clone()]),
+            "`add` needs a scene, or two values, to add to",
+        ),
+        (
+            message("add", vec![text("r = "), x.clone()]),
+            "a value that changes while the scene plays can't be \
+             turned into text, which would never change: use \
+             fmt(\"r = {:.2}\", r)",
+        ),
+        (
+            message("to", vec![make("neg", vec![x.clone()]), n(1)]),
+            "only a signal can be animated; what is calculated from \
+             it follows by itself",
+        ),
+        (
+            message("to", vec![x.clone(), Value::Bool(true)]),
+            "`to` needs a value of the signal's own type",
+        ),
+        (
+            message("s", vec![n(-1)]),
+            "`s` needs a time from 0 to a day",
+        ),
+        (
+            message(
+                "line_dash",
+                vec![
+                    make(
+                        "line",
+                        vec![list([n(0), n(0)]), list([n(1), n(1)])],
+                    ),
+                    list([n(0), n(0)]),
+                ],
+            ),
+            "`line_dash` needs lengths of 0 or more, that add up to \
+             at least 0.01",
+        ),
+        (
+            message("scene", vec![]),
+            "a script makes one scene, but this is the second",
+        ),
+        (
+            message(
+                "compile",
+                vec![
+                    scene.clone(),
+                    list([make(
+                        "all",
+                        vec![list([change.clone(), change])],
+                    )]),
+                ],
+            ),
+            "two animations change the same signal at the same time: \
+             run them one after another with chain([..])",
+        ),
+        (
+            script.finish().expect_err("no scene").to_string(),
+            "the script made no animation: end it with \
+             `scene.compile([..])`",
+        ),
+        (
+            message("add", vec![scene, circle]),
+            "the scene is already compiled: `scene.compile(..)` \
+             comes last, once",
+        ),
+    ];
+    for (found, expected) in cases {
+        assert_eq!(found, expected);
+    }
+
+    let wait = make("wait", vec![second.clone()]);
+    assert!(matches!(
+        call(&script, "over", [wait.clone(), second]),
+        Err(Error::Timing(_))
+    ));
+    assert!(matches!(
+        call(&script, "ease", [wait, ease()]),
+        Err(Error::Timing(_))
+    ));
+    assert!(matches!(
+        call(&script, "sin", [text("a")]),
+        Err(Error::Expression(_))
+    ));
+    assert!(matches!(
+        call(&script, "add", [text("a"), x]),
+        Err(Error::Unrecorded(Unrecorded::Text))
+    ));
+}
+
+#[test]
+fn animations_cannot_grow_without_end() {
+    let script = Script::new();
+    let second = call(&script, "s", [n(1)]).expect("a duration");
+    let wait = call(&script, "wait", [second]).expect("a wait");
+    // Doubling fills memory; nesting fills the stack.
+    for copies in [2, 1] {
+        let mut animation = wait.clone();
+        let error = (0..1000)
+            .find_map(|_| {
+                let parts = vec![animation.clone(); copies];
+                match call(&script, "chain", [list(parts)]) {
+                    Ok(longer) => {
+                        animation = longer;
+                        None
+                    }
+                    Err(error) => Some(error),
+                }
+            })
+            .expect("a limit");
+        assert!(matches!(error, Error::TooManyAnimations));
+    }
+}
+
+/// A calculation can reach infinity or no number at all while playing.
+#[test]
+fn painting_survives_values_without_a_size() {
+    let script = Script::new();
+    let make = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let scene = make("scene", vec![]);
+    let x = make("signal", vec![n(1)]);
+    let infinite = make("div", vec![n(1), x.clone()]);
+    let nan = make("mul", vec![infinite.clone(), x.clone()]);
+    let red = make("rgb", vec![n(255), n(0), n(0)]);
+    for odd in [infinite, nan] {
+        let circle = make("circle", vec![odd.clone()]);
+        let circle = make("fill", vec![circle, red.clone()]);
+        let at = list([odd.clone(), n(0)]);
+        let circle = make("position", vec![circle, at.clone()]);
+        make("add", vec![scene.clone(), circle]);
+
+        let line = make("line", vec![list([n(0), n(0)]), at.clone()]);
+        let line =
+            make("stroke", vec![line, red.clone(), odd.clone()]);
+        let line = make("end_offset", vec![line, odd.clone()]);
+        let tip = make("rounded_triangle", vec![n(24), n(1), n(2)]);
+        let line = make("end_tip", vec![line, tip]);
+        make("add", vec![scene.clone(), line]);
+
+        let label = make("fmt", vec![text("{}"), odd.clone()]);
+        let label = make("text", vec![label]);
+        let label = make("font_size", vec![label, odd]);
+        let label = make("fill", vec![label, red.clone()]);
+        make("add", vec![scene.clone(), label]);
+    }
+    let still = make("circle", vec![n(1)]);
+    let still = make("fill", vec![still, red]);
+    make("add", vec![scene.clone(), still]);
+    let change = make("to", vec![x, n(0)]);
+    let change = make("over", vec![change, make("s", vec![n(1)])]);
+    make("compile", vec![scene, list([change])]);
+    support::frames(script.finish().expect("it compiled"));
+}
