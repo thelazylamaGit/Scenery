@@ -124,6 +124,26 @@ generated from later.
 - **Misuse returns an error.** Builders that panic with `#[track_caller]`
   must be checked before they are called: a script typo can't end the app.
 
+### Animations and their timing
+
+Typed animation timing is [parked](animation-typestate.md), and may be
+adopted later. These keep scripting independent of that:
+
+- **One animation type.** `Value` holds a plain `Animation`, with no separate
+  kinds for timed and untimed ones. Mixed lists need no conversion.
+- **One module makes animations.** Every call to `over`, `ease`, `spring`,
+  `back`, `chain`, `all`, `flow`, `wait` and `compile` goes through it, so a
+  change to the Rust API reaches nothing else in `scenery_script`.
+- **Timing rules return errors.** `wait(s(1)).over(s(2))` panics in Rust; in a
+  script it is an error at the script's line. `scenery_motiongfx` gets
+  checked forms of `over`, `ease` and `spring`, and the ones authors call panic
+  on their errors with today's messages, so each rule is written once.
+- **A second `.over` replaces the first,** as in Rust, so a script function can
+  return an animation with timing its caller changes.
+
+`set_timing` and `TimingError` on the branch `prototype/typed-timing` are a
+starting point for the checked forms. Leave its types and `Stage` behind.
+
 ### What a language crate does
 
 1. Converts values both ways.
@@ -243,7 +263,8 @@ Each is its own commit, or a few, and useful before the next.
 | --- | --- | --- | --- |
 | 1 | `scenery_expr`: types, `Expr`, Rust operators, `Program`. Operations: add, sub, mul, div, neg, vector, format, compare, select, lerp, sin, cos | Tests cover every operation, type errors, and simplifying giving the same values | 600–800 |
 | 2 | `expr` in `scenery_motiongfx`: inputs read signals and properties; `Expr` accepted by builders | `radius_area` built with expressions paints the same display lists as the closure version, forwards and backwards. Callgrind: scenes without expressions unchanged; cost against closures recorded | 150–200 |
-| 3 | `scenery_script`: `Value`, the function list, circle, line and text, signals, `chain`/`all`/`flow`/`wait`, `.to`/`.over`/`.ease` | `radius_area` built through `Value` alone, with no language | 400–500 |
+| 3a | Checked forms of `over`, `ease` and `spring` in `scenery_motiongfx`, returning a typed error | Every rule is tested both ways: the error, and the same panic message at the caller's line as before. `Animation` is still 48 bytes | about 100 |
+| 3b | `scenery_script`: `Value`, the function list, circle, line and text, signals, `chain`/`all`/`flow`/`wait`, `.to`/`.over`/`.ease` | `radius_area` built through `Value` alone, with no language; `wait(..).over(..)` is an error, not a panic | 400–500 |
 | 4 | `scenery_script_rhai` | `radius_area.rhai` paints the same as the native example; each "can't be recorded" case is an error with its line | 250–300 |
 | 5 | Live reload, and an example that opens a script | Tests cover swapping to shorter and longer scenes, playing and paused, and a broken script keeping the old scene. The window checked by hand. Save-to-picture time recorded | 200–300 |
 
