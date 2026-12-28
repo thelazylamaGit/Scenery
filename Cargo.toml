@@ -87,6 +87,7 @@ scenery_expr = { version = "0.1.0", path = "crates/scenery_expr" }
 
 # The scripting API, and the languages it is offered in
 scenery_script = { version = "0.1.0", path = "crates/scenery_script" }
+scenery_script_rhai = { version = "0.1.0", path = "crates/scenery_script_rhai" }
 
 # MotionGfx authoring on Scenery
 scenery_motiongfx = { version = "0.1.0", path = "crates/scenery_motiongfx" }

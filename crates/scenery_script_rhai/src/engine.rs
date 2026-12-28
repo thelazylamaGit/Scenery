@@ -1,0 +1,222 @@
+//! The Rhai engine scripts run in.
+use std::any::TypeId;
+use std::sync::Arc;
+
+use rhai::module_resolvers::DummyModuleResolver;
+use rhai::{
+    Dynamic, Engine, EvalAltResult, FnPtr, Module, NativeCallContext,
+    OptimizationLevel,
+};
+use scenery_script::{
+    Callback, Error, Function, Language, Script, Unrecorded, Value,
+    eases, function, functions,
+};
+
+use crate::convert::{
+    Animated, EXPRESSION, Opaque, to_dynamic, to_value,
+};
+use crate::error::{Log, Mistake};
+
+/// How much a script can do before it is taken to never end.
+const MAX_OPERATIONS: u64 = 5_000_000;
+/// The most values in one list or map, with those inside them.
+///
+/// Nested lists take time by the square of this: a script that nests one
+/// without end is stopped in a second or two.
+const MAX_LIST: usize = 5_000;
+/// The longest text, in bytes.
+const MAX_TEXT: usize = 100_000;
+/// How deep a script's functions can call one another.
+const MAX_CALLS: usize = 32;
+
+/// The operators, and the functions that do the same.
+const OPERATORS: [(&str, &str); 10] = [
+    ("+", "add"),
+    ("-", "sub"),
+    ("*", "mul"),
+    ("/", "div"),
+    ("<", "lt"),
+    ("<=", "le"),
+    (">", "gt"),
+    (">=", "ge"),
+    ("==", "eq"),
+    ("!=", "ne"),
+];
+
+/// An engine with the whole API, calling into `script`. What Rhai can't
+/// report as an error goes to `log`.
+pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
+    let mut engine = Engine::new();
+    engine
+        // It drops a condition with nothing to do, and its mistake.
+        .set_optimization_level(OptimizationLevel::None)
+        .set_max_operations(MAX_OPERATIONS)
+        .set_max_array_size(MAX_LIST)
+        .set_max_map_size(MAX_LIST)
+        .set_max_string_size(MAX_TEXT)
+        .set_max_call_levels(MAX_CALLS)
+        .set_module_resolver(DummyModuleResolver::new())
+        // Quietly takes its default for a value that changes.
+        .disable_symbol("switch")
+        // Copies grow without a limit; closures still capture.
+        .disable_symbol("curry")
+        // Its errors would have positions in the evaluated text.
+        .disable_symbol("eval")
+        .register_type_with_name::<Animated>(EXPRESSION)
+        .register_type_with_name::<Opaque>("scene value");
+
+    let any = TypeId::of::<Dynamic>();
+    let animated = TypeId::of::<Animated>();
+    let mut register = |name, function, types: &[TypeId]| {
+        let (script, log) = (Arc::clone(script), Arc::clone(log));
+        engine.register_raw_fn(
+            name,
+            types,
+            move |context, arguments| {
+                call(&context, &script, &log, function, arguments)
+            },
+        );
+    };
+    for function in functions() {
+        let types = vec![any; function.parameters().len()];
+        register(function.name(), function, &types);
+    }
+    let operator = |name| {
+        function(name).expect("every operator's function is listed")
+    };
+    for (symbol, name) in OPERATORS {
+        let function = operator(name);
+        register(symbol, function, &[animated, any]);
+        register(symbol, function, &[any, animated]);
+    }
+    register("-", operator("neg"), &[animated]);
+    // Rhai's own answer for a type it doesn't know is always `false`.
+    for (symbol, name) in [("==", "eq"), ("!=", "ne")] {
+        let opaque = TypeId::of::<Opaque>();
+        register(symbol, operator(name), &[opaque, opaque]);
+    }
+
+    refuse(&mut engine, log);
+    engine.register_static_module("ease", ease_module().into());
+    engine
+}
+
+/// Call `function` of the API with Rhai's arguments.
+fn call(
+    context: &NativeCallContext<'_>,
+    script: &Script,
+    log: &Arc<Log>,
+    function: &Function,
+    arguments: &mut [&mut Dynamic],
+) -> Result<Dynamic, Box<EvalAltResult>> {
+    let position = context.call_position();
+    let fail = |error: Dynamic| {
+        Box::new(EvalAltResult::ErrorRuntime(error, position))
+    };
+    let arguments = arguments
+        .iter()
+        .map(|argument| {
+            to_value(argument).ok_or_else(|| {
+                let name = function.name();
+                let kind = context
+                    .engine()
+                    .map_type_name(argument.type_name());
+                fail(Dynamic::from(Mistake::new(format!(
+                    "`{name}` can't take this {kind}"
+                ))))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    script
+        .call(function, arguments, &Rhai { context, log })
+        .map(|value| to_dynamic(value, log, position))
+        .map_err(|error| fail(Dynamic::from(error)))
+}
+
+/// Calls the script's closures.
+struct Rhai<'a> {
+    context: &'a NativeCallContext<'a>,
+    log: &'a Arc<Log>,
+}
+
+impl Language for Rhai<'_> {
+    fn call(
+        &self,
+        callback: &Callback,
+        arguments: Vec<Value>,
+    ) -> Result<Value, Error> {
+        let position = self.context.call_position();
+        let arguments: Vec<Dynamic> = arguments
+            .into_iter()
+            .map(|value| to_dynamic(value, self.log, position))
+            .collect();
+        let function = callback
+            .get::<FnPtr>()
+            .expect("`to_value` makes every callback");
+        let result = function
+            .call_raw(self.context, None, arguments)
+            .map_err(|error| Error::Language(Arc::new(*error)))?;
+        // The function that called back refuses what isn't a value.
+        Ok(to_value(&result).unwrap_or(Value::Nothing))
+    }
+}
+
+/// Take over the functions that would freeze a value without an error.
+fn refuse(engine: &mut Engine, log: &Arc<Log>) {
+    for name in ["to_string", "to_debug", "print", "debug"] {
+        let log = Arc::clone(log);
+        engine.register_fn(
+            name,
+            move |context: NativeCallContext<'_>,
+                  _: &mut Animated| {
+                log.record(Unrecorded::Text, context.call_position());
+                // The run fails at its end.
+                String::new()
+            },
+        );
+    }
+    // These two aren't symbols, so can't be disabled.
+    let unavailable = |name: &str, position| {
+        let message = format!("`{name}` can't be used in a scene");
+        Box::new(EvalAltResult::ErrorRuntime(
+            Dynamic::from(Mistake::new(message)),
+            position,
+        ))
+    };
+    engine.register_raw_fn(
+        "to_json",
+        [TypeId::of::<rhai::Map>()],
+        move |context, _| -> Result<Dynamic, _> {
+            Err(unavailable("to_json", context.call_position()))
+        },
+    );
+    for type_id in [TypeId::of::<i64>(), TypeId::of::<f64>()] {
+        engine.register_raw_fn(
+            "sleep",
+            [type_id],
+            move |context, _| -> Result<Dynamic, _> {
+                Err(unavailable("sleep", context.call_position()))
+            },
+        );
+    }
+}
+
+/// `ease::linear`, and `ease::cubic::ease_in_out` and the like.
+fn ease_module() -> Module {
+    let mut module = Module::new();
+    let mut families = std::collections::BTreeMap::new();
+    for ease in eases() {
+        let curve = Dynamic::from(Opaque(Value::Ease(ease.curve)));
+        match ease.family {
+            Some(family) => families
+                .entry(family)
+                .or_insert_with(Module::new)
+                .set_var(ease.name, curve),
+            None => module.set_var(ease.name, curve),
+        };
+    }
+    for (family, curves) in families {
+        module.set_sub_module(family, curves);
+    }
+    module
+}

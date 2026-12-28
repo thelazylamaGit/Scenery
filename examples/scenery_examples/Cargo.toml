@@ -23,6 +23,8 @@ capture = ["scenery/capture"]
 a11y = ["scenery/a11y"]
 # The examples' windows have a timeline that zooms, not only a slider.
 timeline = ["scenery/timeline"]
+# Check examples also written as Rhai scripts (`radius_area.rhai`).
+rhai = ["dep:scenery_script_rhai"]
 
 [dependencies]
 scenery = { path = "../..", default-features = false, features = ["fira-sans", "fundsp", "layout", "time"] }
@@ -31,6 +33,7 @@ scenery_motiongfx = { workspace = true, features = ["fundsp", "layout", "time"] 
 scenery_chart = { workspace = true, features = ["time"] }
 motiongfx = { workspace = true, default-features = true }
 peniko_motiongfx = { workspace = true }
+scenery_script_rhai = { workspace = true, optional = true }
 
 # Built for every example run too, so only what the headless checks need;
 # the benchmarks are in `scenery_bench`.

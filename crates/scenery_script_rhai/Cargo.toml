@@ -1,0 +1,22 @@
+[package]
+name = "scenery_script_rhai"
+description = "Scenery scenes written as Rhai scripts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# `sync` lets a script run on its own thread.
+rhai = { version = "1.27", default-features = false, features = ["std", "sync"] }
+scenery_expr = { workspace = true }
+scenery_motiongfx = { workspace = true }
+scenery_script = { workspace = true }
+
+[dev-dependencies]
+motiongfx = { workspace = true, features = ["std"] }
+scenery_2d = { workspace = true, features = ["fira-sans"] }
+scenery_render = { workspace = true }
+
+[lints]
+workspace = true

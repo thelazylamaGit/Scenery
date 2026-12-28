@@ -83,3 +83,35 @@ mod headless;
 fn builds_and_samples_headlessly() {
     headless::check(build_animation());
 }
+
+/// `radius_area.rhai` paints the same frames, forwards and jumping back.
+#[cfg(all(test, feature = "rhai"))]
+#[test]
+fn the_script_paints_the_same_frames() {
+    use scenery_motiongfx::canvas::{PaintedScene, Size};
+    use scenery_render::{DisplayList, Movie, View};
+
+    let script = include_str!("radius_area.rhai");
+    let script = scenery_script_rhai::run("radius_area.rhai", script)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let [rust, script] = [build_animation(), script].map(|scene| {
+        let mut movie = PaintedScene::new(scene);
+        let end = movie.duration();
+        let size = Size::new(1280.0, 1000.0);
+        let view = View {
+            viewport: size,
+            canvas: size,
+            scale_factor: 1.0,
+        };
+        let steps = (0..=96).chain([14, 62, 4, 90, 38, 0, 76, 22]);
+        let mut list = DisplayList::new();
+        let frames = steps.map(|step| {
+            list.clear();
+            let _ = movie.update(end * step / 96);
+            movie.paint(view, &mut list);
+            headless::fingerprint::of(&list)
+        });
+        (end, frames.collect::<Vec<_>>())
+    });
+    assert_eq!(script, rust);
+}
