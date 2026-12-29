@@ -52,7 +52,7 @@ scenery_editor ──→ scenery_code_editor ──→ scenery_ui
 `Window::run_live` and `NextMovie` in `scenery_player`, and `run_file` with the
 `hot-reload` feature in `scenery`. The editor swaps the movie in its own view.
 
-They go only once the editor can open a folder and reload it (step 4), as
+They go only once the editor can open a folder and reload it (step 5), as
 until then they are the only way to work on a script. The `live_script`
 example goes with them. They are small and bring the player no dependency, so
 this makes its purpose clear rather than its file much smaller.
@@ -91,9 +91,37 @@ this makes its purpose clear rather than its file much smaller.
 | **Scene** | The player's own view |
 | **Timeline** | The player's own, across the whole window, as time needs width |
 
-The edges between files, code and scene can be dragged. The scene can fill the
-window, which then looks like the player. The colours are
-`scenery_ui_components`' theme, dark or light as in the player.
+This is the default [layout](#moving-panels-around), which can be changed. The
+colours are `scenery_ui_components`' theme, dark or light as in the player.
+
+### Moving panels around
+
+Every edge between panels can be dragged, and a panel is moved by dragging its
+header onto another: to one of its sides, which splits it, or to its middle,
+which makes the two tabs. The place it would land is highlighted. VS Code and
+Unreal work this way. Blender's areas, split and joined from their corners, do
+more, but are harder to discover and there are only about five panels here.
+
+The layout is a tree of rows and columns, each part with its share of the size:
+
+```text
+Default                         Scene at full height
+rows                            columns
+├── columns                     ├── rows
+│   ├── files │ code │ scene    │   ├── files │ code
+└── timeline                    │   └── timeline
+                                └── scene
+```
+
+- **A moved panel keeps its state,** such as the code's undo and where it is
+  scrolled to, and the scene plays on. `Ui::append` and `insert_before` already
+  move nodes so.
+- **Layouts to choose from:** the default, a tall scene, and only the scene,
+  which looks like the player. The View menu has them, and a reset.
+- **Every panel has a smallest size,** so none can be lost at an edge.
+- **It is a component of `scenery_ui`,** as other applications need it.
+- **Panels in windows of their own** come much later: `scenery_ui_winit` opens
+  only one window.
 
 ### Working on a script
 
@@ -124,7 +152,7 @@ One script is one scene, and one folder is one project.
 | --- | --- |
 | File | New script, open folder, open recent, save, save all |
 | Edit | Undo, redo, cut, copy, paste, find |
-| View | Files, problems, only the scene, theme |
+| View | Files, problems, layouts, theme |
 | Export | Video, images, program |
 
 The menus come first, as a bar inside the window under the system's title bar,
@@ -204,20 +232,47 @@ part of it.
 
 ## Steps
 
-| Step | Adds | Lines |
-| --- | --- | --- |
-| 1 | `scenery_playback`, out of `scenery_player`, which looks and works as before | Mostly moved |
-| 2 | Coloured ranges and no wrapping in `scenery_ui` | 500 |
-| 3 | `scenery_code_editor`: line numbers, indenting, Rhai's colours | 500 |
-| 4 | `scenery_editor`: a folder, files, tabs, code beside the scene, problems. Then [the player's live reload goes](#what-leaves-the-player) | 1,500 |
-| 5 | The language server: underlines, suggestions, hover | 1,100 |
-| 6 | Menus, system dialogs, find | 600 |
-| 7 | Exporting images and programs | 700 |
-| 8 | Exporting video; the title bar of our own | Not known yet |
+| Step | Adds | Lines | Care |
+| --- | --- | --- | --- |
+| 1 | `scenery_playback`, out of `scenery_player`, which looks and works as before | Mostly moved | High |
+| 2 | Coloured ranges and no wrapping in `scenery_ui` | 500 | High |
+| 3 | `scenery_code_editor`: line numbers, indenting, Rhai's colours | 500 | Medium |
+| 4 | The layout tree and edges that resize, in `scenery_ui` | 400 | High |
+| 5 | `scenery_editor`: a folder, files, tabs, code beside the scene, problems. Then [the player's live reload goes](#what-leaves-the-player) | 1,500 | High |
+| 6 | The language server: underlines, suggestions, hover | 1,100 | High |
+| 7 | Dragging panels, and layouts to choose from and save | 400 | Medium |
+| 8 | Menus, system dialogs, find | 600 | Low |
+| 9 | Exporting images and programs | 700 | Medium |
+| 10 | Exporting video | Not known yet | High |
+| 11 | The title bar of our own | Not known yet | Medium |
 
-Step 4 is the first that is useful by itself. It also needs panels that can be
-resized and tabs, which `scenery_ui`
-[has planned](scenery-ui.md#beyond-the-mvp) and any application can use.
+Step 5 is the first that is useful by itself. Steps 1, 2 and 4 don't need each
+other, and steps 7 to 11 can come in any order. Step 5 also needs tabs, which
+`scenery_ui` [has planned](scenery-ui.md#beyond-the-mvp).
+
+### What needs care
+
+- **Step 1: what `scenery_playback` makes public.** It is what both applications
+  are built on. The player's tests, size and startup time say whether it still
+  is what it was.
+- **Step 2: the cost of typing.** Every text field uses this code. Colours must
+  not lay text out again, and fields without them should cost the same: compare
+  with `scripts/callgrind/ui`.
+- **Step 4: the tree.** Moving and saving panels come down to changing it, so
+  its rules are settled and tested without a window first: no empty splits, no
+  split of one, no panel in two places.
+- **Step 5: who holds the text.** The file on disk, the text in the tab, the
+  scene that plays and what the language server knows can each be a different
+  version. One place holds the text and gives each change a number; everything
+  else says which number it is for, and late answers are dropped. No typing may
+  be lost, also when another program saves the file.
+- **Step 5: running on every pause in typing.** Scripts run away from the window's
+  thread, and an old run is dropped once there is a newer one. One can't be
+  stopped halfway today, only by its limits, so at most one runs at a time.
+- **Step 6: another program that can fail.** The language server can be slow,
+  stop or answer for old text. The editor has to work without it. It also
+  counts columns in UTF-16, not bytes, which is easily got wrong.
+- **Step 10: sound and picture in step,** and the choice of encoder.
 
 ## To decide
 
