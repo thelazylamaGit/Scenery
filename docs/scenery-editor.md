@@ -172,6 +172,17 @@ One script is one scene, and one folder is one project.
 - **Joining scenes into one movie** comes later, and is planned in
   [movie-composition.md](movie-composition.md).
 
+### Fonts
+
+A script loads a font from the project's folder and names it, as Rust does:
+`scene.load_font("fonts/Inter.ttf")`, *proposed*. Saving the font shows it in
+the scene, as saving a script does. The editor only finds and watches the
+files; the rest is in `scenery_script`, for every language. The design is in
+[scripting.md](scripting.md#fonts-and-other-files).
+
+The font of the code is the editor's own, and is given to its interface only,
+so that it doesn't become what scenes are set in.
+
 ### Menu and title bar
 
 | Menu | Holds |
@@ -310,10 +321,13 @@ part of it.
 | 9 | Exporting images and programs | 700 | Medium |
 | 10 | Exporting video | Not known yet | High |
 | 11 | The title bar of our own | Not known yet | Medium |
+| 12 | [Fonts in scripts](#fonts): choosing, loading and reloading them, for every language | 500 | Medium |
 
 Step 5 is the first that is useful by itself. Steps 1, 2 and 4 don't need each
-other, and steps 7 to 11 can come in any order. Step 5 also needs tabs and a tree,
-which are [components](#components) to make first.
+other. Steps 7 to 12 can come in any order, except that step 12 has to be before
+step 9, whose programs contain the fonts, and is best done right after step 5.
+Step 5 also needs tabs and a tree, which are [components](#components) to make
+first.
 
 ### What needs care
 
@@ -338,6 +352,8 @@ which are [components](#components) to make first.
   its rules are settled and tested without a window first: no empty splits, no
   split of one, no panel in two places.
 - **Step 10: sound and picture in step,** and the choice of encoder.
+- **Step 12: reading files.** Scripts can't today, and are shared between people.
+  They are to reach only the project's folder.
 
 ## To decide
 

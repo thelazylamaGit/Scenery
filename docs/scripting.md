@@ -399,6 +399,133 @@ program's and stay.
 A script that never ends would stall reloading, though not the window, so
 scripts [are stopped](#scripts-that-never-end).
 
+## Fonts and other files
+
+**Status (2026-12-30): a plan, nothing built.** It is step 12 of
+[the editor's](scenery-editor.md#steps). Names marked *proposed* don't exist.
+
+Today a script can set `font_size` but not a font, and can't read files.
+
+### As an author writes it
+
+It works as in Rust: a font file is added, and text names its family.
+
+```rust
+// Proposed.
+let inter = scene.load_font("fonts/Inter-Regular.ttf");
+scene.load_font("fonts/Inter-Bold.ttf");
+
+scene.font_family(inter);                         // all of the scene's text
+let code = text_style().font_family("monospace"); // or a style's
+let title = text("Hello").font_weight(700);       // or one text's
+let both = text("Hi").font_family([inter, "Fira Sans"]); // with a fallback
+```
+
+| | Rust | Script |
+| --- | --- | --- |
+| Add a file to every scene | `fonts::register(bytes)` | None: that is the application's |
+| Add a file to one scene | `scene.register_font(bytes)` *proposed* | `scene.load_font(path)` *proposed* |
+| The scene's font | `scene.font_family(..)` | The same, *proposed* |
+| A text's, or a style's | `font_family`, `font_weight`, `font_style` | The same, *proposed* |
+
+- **`load_font` gives the family's name,** as text. So it needs no new kind of
+  `Value`, and an author can also write the name. A bold or italic file adds
+  to its family, as in Rust.
+- **`font_weight` can be animated,** as in Rust. A font with fixed weights jumps
+  between them; a variable font is smooth.
+- **A family that isn't there is an error** at the script's line, found when
+  the text is added. In Rust it is a warning, printed only by debug builds,
+  which nobody using the editor would see. A list needs only one that is there.
+- **The computer's fonts aren't offered,** as a script would then look different
+  elsewhere. An application can still turn them on with
+  `fonts::use_system_fonts`.
+
+### What there is already
+
+A scene's world has a `FontSystem` of its own. It starts with the application's
+fonts, and `World::fonts_mut().register_font(bytes)` adds one to that world
+only. So one script's fonts never reach another, or the editor's own text, and
+none has to be removed: the next run makes a new world. Missing are:
+
+- **A method on `Scene`** that adds a font and gives its family.
+- **Sharing a file between runs.** `register_font` makes a new `Blob` each time,
+  and glyphs are cached by the blob's id
+  ([glyph.rs](../crates/scenery_atlas/src/glyph.rs)). With a run at each pause in
+  typing, every glyph would be drawn again and the old ones kept for nothing.
+  So a file is read into one `Blob`, and each run is given that.
+
+### Where files come from
+
+A script names a file, and the application finds it. `scenery_script` has a
+small trait, *proposed*, so every language gets it by being given one:
+
+```rust
+/// Finds the files a script names.
+pub trait Files: Send + Sync {
+    /// The contents of `path`, which is relative to the project's folder.
+    fn read(&self, path: &str) -> Result<Blob<u8>, FileError>;
+}
+```
+
+| Made for | Reads |
+| --- | --- |
+| Nothing given, as `run(file, source)` now | Nothing: `load_font` is an error that says so |
+| The editor | The open folder, keeping what it read until that changes |
+| An exported program | What was packed into it |
+| Tests | A map in memory |
+
+- **Only inside the project's folder.** `..`, absolute paths and links that lead
+  out are errors. Scripts are shared, and shouldn't be able to read the rest of
+  a computer. There is no function to read any file, or to list a folder.
+- **Paths have `/` on every system.** Case has to match on Windows too, or the
+  script would fail on Linux.
+- **What a run asked for is kept,** files not found included. That is the list
+  to watch, and the list to pack into an export.
+- **Files over a size are refused,** as scripts' other mistakes are. Large
+  fonts, for Chinese say, are about 20 MB.
+- **Images, SVGs and sounds use the same trait** when scripts get them, as
+  `load_image(path)`. Only fonts are part of this step.
+
+### Reloading them
+
+A changed font runs the script again, as a changed script does. There is no
+second way for fonts to change in a scene that plays: compiling can measure
+text, so positions could be left over from the old font.
+
+1. After each run, the editor watches the files it asked for, with the
+   `Watcher` there is. A font that was missing loads once it is put there.
+2. When one changes, only that file is read again, and the script runs.
+3. The new scene replaces the old at the same time, still playing or paused. If
+   the font can't be read, the old scene stays and the error is listed.
+
+### In the editor
+
+- **Its own fonts are its interface's only.** The code's monospaced font is added
+  with `ui.fonts_mut()`, not `fonts::register`. The first font registered is also
+  what scenes use when they name none, so scripts would look different in the
+  editor than when exported.
+- **Errors are at the `load_font` line,** underlined and listed as others are.
+- **Later:** suggesting the project's files inside `load_font("")`, and
+  families inside `font_family("")`.
+- **Exporting a program copies its fonts,** and some licences don't allow that.
+  The export says which fonts it packs.
+
+### Not chosen
+
+| | Because |
+| --- | --- |
+| Loading every font in a `fonts/` folder | Nothing in the script says where its font is from, and unused ones are loaded and exported |
+| Listing fonts in `scenery.toml` | A script couldn't be understood, or shared, by itself |
+| A font object rather than a name | Every language crate would need it, and Rust has no such thing |
+| Adding scripts' fonts with `fonts::register` | They would stay for every later scene |
+
+### To check when building it
+
+- A scene's font with the same family and weight as one of the application's,
+  such as its own Fira Sans: the scene's has to win.
+- How much a run slows with a 20 MB font. The world parses each file again.
+- That glyphs of a font that was replaced are let go.
+
 ## Errors in compiled animations
 
 `AnimationError` holds a `&'static Location`, which can only be Rust source.
