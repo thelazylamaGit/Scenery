@@ -18,9 +18,20 @@ module static;
 // `UPDATE_DEFINITIONS=1 cargo test -p scenery_script_rhai --test definitions`.
 ";
 
-/// The types that aren't objects.
-const VALUES: [(&str, &str); 8] = [
+/// The types that aren't one type of object. Each has a name, as Rhai's
+/// language server shows a choice, such as `int | float`, as unknown.
+const VALUES: [(&str, &str); 13] = [
+    (
+        "Value",
+        "A number, bool, text, point or colour, or a calculation that \
+         gives one.",
+    ),
     ("Number", "A number, or a calculation that gives one."),
+    (
+        "FixedNumber",
+        "A number that can't follow a signal or a property.",
+    ),
+    ("Numbers", "A number, or a list of them."),
     ("Bool", "`true`, `false` or a comparison."),
     ("Text", "A text, or what `fmt` gives."),
     (
@@ -37,6 +48,8 @@ const VALUES: [(&str, &str); 8] = [
         "How long something takes, as `s(2)` or `ms(100)`.",
     ),
     ("Ease", "The curve a change follows, as `ease::linear`."),
+    ("Function", "A function of the script, as `|x| x * 2`."),
+    ("Object", "An object to draw: a circle, line or text."),
 ];
 
 /// Rhai's own functions that aren't methods. An editor would underline them
@@ -75,30 +88,23 @@ const OPERATORS: [(&str, &str); 11] = [
 fn type_name(value_type: Type) -> String {
     match value_type {
         Type::Nothing => "()".into(),
-        Type::Number => "int | float".into(),
-        Type::Numbers => "[int | float]".into(),
+        Type::Number => "FixedNumber".into(),
+        Type::Numbers => "[FixedNumber]".into(),
         Type::Text => "String".into(),
         Type::Input(Expr::Number) => "Number".into(),
         Type::Input(Expr::Bool) => "Bool".into(),
         Type::Input(Expr::Text) => "Text".into(),
         Type::Input(Expr::Vector) => "Point".into(),
         Type::Input(Expr::Color) => "Color".into(),
-        Type::Inputs => "Number | [Number]".into(),
+        Type::Inputs => "Numbers".into(),
         Type::Object(object) => object.name().into(),
-        Type::Objects => {
-            let drawn: Vec<_> = ObjectType::ALL
-                .into_iter()
-                .filter(|object| object.properties().next().is_some())
-                .map(ObjectType::name)
-                .collect();
-            format!("[{}]", drawn.join(" | "))
-        }
+        Type::Objects => "[Object]".into(),
         Type::Animation => "Animation".into(),
         Type::Animations => "[Animation]".into(),
         Type::Duration => "Duration".into(),
         Type::Ease => "Ease".into(),
-        // Any value, or a function of the script.
-        Type::Any | Type::Callback => "?".into(),
+        Type::Any => "Value".into(),
+        Type::Callback => "Function".into(),
         other => panic!("no name for {other}"),
     }
 }

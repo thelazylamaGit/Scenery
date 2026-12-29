@@ -180,6 +180,15 @@ a `Circle`. It doesn't yet use that type after a dot: `dot.` doesn't suggest
 what a circle has, and a wrong method or argument is found only by running the
 script. Both need changes to the server, not to the file.
 
+Two more of its limits shape what is shown:
+
+- It shows a choice such as `int | float` as `?`, so each has a name in the
+  file. `Number` can follow a signal; `FixedNumber`, as for the size of a tip,
+  can't.
+- Of a function with several uses it shows any one, not the one being called:
+  `signal(3)` can be shown as taking a `Point`. The file is right to list them
+  all, as Rhai has overloads; the server would have to choose by arguments.
+
 ### Animations and their timing
 
 Typed animation timing is [parked](animation-typestate.md), and may be

@@ -4,8 +4,17 @@ module static;
 // `scenery_script`, so don't edit it: change the list, then run
 // `UPDATE_DEFINITIONS=1 cargo test -p scenery_script_rhai --test definitions`.
 
+/// A number, bool, text, point or colour, or a calculation that gives one.
+type Value = ...;
+
 /// A number, or a calculation that gives one.
 type Number = ...;
+
+/// A number that can't follow a signal or a property.
+type FixedNumber = ...;
+
+/// A number, or a list of them.
+type Numbers = ...;
 
 /// `true`, `false` or a comparison.
 type Bool = ...;
@@ -27,6 +36,12 @@ type Duration = ...;
 
 /// The curve a change follows, as `ease::linear`.
 type Ease = ...;
+
+/// A function of the script, as `|x| x * 2`.
+type Function = ...;
+
+/// An object to draw: a circle, line or text.
+type Object = ...;
 
 /// The scene, to add objects to.
 type Scene = ...;
@@ -158,7 +173,7 @@ fn signal(initial: Text) -> Text;
 fn signal(initial: Bool) -> Bool;
 
 /// What `function` makes of `value`. It is called once, with the expression itself.
-fn map(value: ?, function: ?) -> ?;
+fn map(value: Value, function: Function) -> Value;
 
 /// A circle, centred on its position.
 fn circle(radius: Number) -> Circle;
@@ -173,19 +188,19 @@ fn text(content: Text) -> TextObject;
 fn text_style() -> TextStyle;
 
 /// An arrowhead for a line's end, `size` long, opening at `angle` radians, with corners rounded by `radius`.
-fn rounded_triangle(size: int | float, angle: int | float, radius: int | float) -> Tip;
+fn rounded_triangle(size: FixedNumber, angle: FixedNumber, radius: FixedNumber) -> Tip;
 
 /// A colour from its red, green and blue, each a whole number from 0 to 255.
-fn rgb(red: int | float, green: int | float, blue: int | float) -> Color;
+fn rgb(red: FixedNumber, green: FixedNumber, blue: FixedNumber) -> Color;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: Circle, name: String) -> ?;
+fn property(of: Circle, name: String) -> Value;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: Line, name: String) -> ?;
+fn property(of: Line, name: String) -> Value;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: TextObject, name: String) -> ?;
+fn property(of: TextObject, name: String) -> Value;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
 fn property(of: Point, name: String) -> Number;
@@ -266,7 +281,7 @@ fn stroke(object: Line, color: Color, width: Number) -> Line;
 fn stroke(object: TextObject, color: Color, width: Number) -> TextObject;
 
 /// Set the lengths of the dashes and gaps, in turn.
-fn line_dash(object: Line, lengths: [int | float]) -> Line;
+fn line_dash(object: Line, lengths: [FixedNumber]) -> Line;
 
 /// Draw a tip at the line's start.
 fn start_tip(object: Line, tip: Tip) -> Line;
@@ -284,10 +299,10 @@ fn align(object: TextStyle, side: String) -> TextStyle;
 fn style(object: TextObject, style: TextStyle) -> TextObject;
 
 /// This many seconds.
-fn s(seconds: int | float) -> Duration;
+fn s(seconds: FixedNumber) -> Duration;
 
 /// This many milliseconds.
-fn ms(milliseconds: int | float) -> Duration;
+fn ms(milliseconds: FixedNumber) -> Duration;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
 fn to(target: Number, value: Number) -> Animation;
@@ -335,7 +350,7 @@ fn add(scene: Scene, object: Line) -> Line;
 fn add(scene: Scene, object: TextObject) -> TextObject;
 
 /// Add an object or a list of them to the scene, giving back the same, or two numbers or points together.
-fn add(scene: Scene, objects: [Circle | Line | TextObject]) -> [Circle | Line | TextObject];
+fn add(scene: Scene, objects: [Object]) -> [Object];
 
 /// Add an object or a list of them to the scene, giving back the same, or two numbers or points together.
 fn add(a: Number, b: Number) -> Number;
@@ -431,7 +446,7 @@ fn lerp(a: Point, b: Point, t: Number) -> Point;
 fn lerp(a: Color, b: Color, t: Number) -> Color;
 
 /// A text with each number in place of a `{}`, or of a `{:.2}` for two decimals. Several numbers go in a list.
-fn fmt(template: String, numbers: Number | [Number]) -> Text;
+fn fmt(template: String, numbers: Numbers) -> Text;
 
 /// Half a turn in radians, 3.14159...
 fn PI() -> float;
