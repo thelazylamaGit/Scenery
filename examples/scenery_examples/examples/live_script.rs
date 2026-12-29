@@ -5,6 +5,7 @@
 //! ```
 //!
 //! Without a file it opens `radius_area.rhai`, next to this one.
+//! `orbit.rhai`, also there, shows more of what a script can do.
 
 use std::env;
 use std::path::PathBuf;
@@ -32,6 +33,14 @@ fn the_script_builds_and_samples_headlessly() {
     let script = std::fs::read_to_string(RADIUS_AREA)
         .expect("it is next to this file");
     let scene = scenery_script_rhai::run(RADIUS_AREA, &script)
+        .unwrap_or_else(|error| panic!("{error}"));
+    headless::check(scene);
+}
+
+#[test]
+fn orbit_builds_and_samples_headlessly() {
+    let script = include_str!("orbit.rhai");
+    let scene = scenery_script_rhai::run("orbit.rhai", script)
         .unwrap_or_else(|error| panic!("{error}"));
     headless::check(scene);
 }

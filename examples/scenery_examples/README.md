@@ -24,6 +24,7 @@ scrubbing controls from `scenery_player`:
 | `text_animation` | Native font text | Fira Sans, letter-by-letter rise, word-by-word fill and scale, and a rocking word |
 | `simulations` | Manim `RotationUpdater` and a bouncing ball | Fixed-step simulations run at compile: one reads a timeline-switched rate, one is free-running physics; both scrub exactly |
 | `radius_area` | Motion Canvas radius/area signals | One animated radius drives circle size, a dashed line with inline triangle tips, label positions and computed area text; labels share a typed `TextStyle`. `radius_area.rhai` is the same scene as a script, compared by its test with `--features rhai` |
+| `orbit.rhai` | Scripting | Rhai only: dots made in a loop, whose own properties are animated by functions with `flow`, `chain`, `all` and `any`; a label and a moon follow the sun's radius, and the moon a signal. Played by `live_script`, see below |
 | `live_script` | Live reload | Opens a Rhai script (`radius_area.rhai`, or the one named) and shows it anew each time it is saved; mistakes are printed with their line and the last scene stays. Needs `--features rhai,hot-reload` |
 | `mask_reveal` | Feathered masks | A title wiped in through a soft-edged mask, and a hole opened through a cover by an inverted rounded mask's expansion and feather |
 | `box_shadows` | CSS box shadows | Cards with stacked shadows lifted by animating them by index, a button pressed from an outer to an inset shadow, and a ball's inset highlight under a growing glow |
@@ -41,6 +42,7 @@ cargo run -p scenery_examples --example sine_unit_circle
 cargo run -p scenery_examples --example bezier_explainer
 cargo run -p scenery_examples --example radius_area
 cargo run -p scenery_examples --features rhai,hot-reload --example live_script -- scene.rhai
+cargo run -p scenery_examples --features rhai,hot-reload --example live_script -- examples/scenery_examples/examples/orbit.rhai
 cargo run -p scenery_examples --example mask_reveal
 cargo run -p scenery_examples --example box_shadows
 cargo run -p scenery_examples --example layout
