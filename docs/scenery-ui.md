@@ -2933,9 +2933,11 @@ list:
 And beyond the editor: every backend (the CPU included), accessibility,
 and the player's audio sync and startup unchanged.
 
-**One player, two tracks** (decided 2026-12-27). There is no editor beside
-the player, nor an `editor` feature: `scenery_player` is what a movie is
-viewed in, and all of the list above is its own. What can be chosen is the
+**One player, two tracks** (decided 2026-12-27). There is no second player
+for editing, nor an `editor` feature: `scenery_player` is what a movie is
+viewed in, and all of the list above is its own. An
+[editor for scripts](scenery-editor.md) is since planned as an application of
+its own, which shares these controls. What can be chosen is the
 track, by an option of `Window`:
 
 - **the timeline,** with the ruler, zoom, scrolling and navigator. The

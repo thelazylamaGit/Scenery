@@ -53,7 +53,12 @@ scenery_editor ──→ scenery_code_editor ──→ scenery_ui
 
 - **`scenery_playback` (new)** takes the clock, controls and timeline out of
   `scenery_player`, where they are private. Neither application depends on the
-  other. It is mostly moved code.
+  other. It is mostly moved code. It doesn't choose where keys are heard: the
+  player takes Space, J, K, L and M for its whole window, and the editor only
+  for the scene and the timeline, or they couldn't be typed. The movie's
+  background is likewise the application's to paint.
+- **The choice of dark, light or the system's** (`Theme`) goes from the player
+  to `scenery_ui_components`, whose colours it chooses, for any application.
 - **`scenery_code_editor` (new)** is the text field for code. It knows nothing
   of scenes, so any `scenery_ui` application can use it.
 - **`scenery_editor` (new)** is the application. Only it depends on both
@@ -61,8 +66,9 @@ scenery_editor ──→ scenery_code_editor ──→ scenery_ui
 
 ### What leaves the player
 
-`Window::run_live` and `NextMovie` in `scenery_player`, and `run_file` with the
-`hot-reload` feature in `scenery`. The editor swaps the movie in its own view.
+`Window::run_live` and `NextMovie` in `scenery_player`; and in `scenery`,
+`Window::run_live`, `NextScene`, and `run_file` with the `hot-reload` feature.
+The editor swaps the movie in its own view.
 
 They go only once the editor can open a folder and reload it (step 5), as
 until then they are the only way to work on a script. The `live_script`
@@ -89,7 +95,8 @@ this makes its purpose clear rather than its file much smaller.
 │            ├───────────────────────────────┤                           │
 │            │ ✕ 16: nothing after the dot   │                           │
 ├────────────┴───────────────────────────────┴───────────────────────────┤
-│ ▶  0:01.240 ├────────────▼───────────────────────────────────┤ 1x  🔊  │
+│ ⏮ ◂ ▶ ▸ ⏭  0:01.240 / 0:04.000                                1x   🔊  │
+│ ├───────────────▼────────────────────────────────────────────────────┤ │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -107,6 +114,10 @@ This is the default [layout](#moving-panels-around), which can be changed. The
 colours are `scenery_ui_components`' theme, dark or light as in the player.
 
 ### Moving panels around
+
+The first editor's layout is fixed, the default one, with edges that can be
+dragged (step 4). Moving panels is added later (step 7), and changes how they
+are put together but not the panels.
 
 Every edge between panels can be dragged, and a panel is moved by dragging its
 header onto another: to one of its sides, which splits it, or to its middle,
@@ -132,6 +143,9 @@ rows                            columns
   which looks like the player. The View menu has them, and a reset.
 - **Every panel has a smallest size,** so none can be lost at an edge.
 - **It is a component,** as other applications need it.
+- **The player's controls have to fit a panel.** They leave out parts by the
+  window's width today, so beside a tall scene they would overflow. This needs
+  [container queries](scenery-ui.md#container-queries-planned).
 - **Panels in windows of their own** come much later: `scenery_ui_winit` opens
   only one window.
 
@@ -180,7 +194,7 @@ tests of its own:
 
 | Component | Used here for | Where it goes |
 | --- | --- | --- |
-| Panel layout: splits, resizing, dragging | The whole window | `scenery_ui_primitives`, its look in `scenery_ui_components` |
+| Split with an edge to drag; later a panel layout | The whole window | `scenery_ui_primitives`, its look in `scenery_ui_components` |
 | Tabs that close, scroll and can be reordered | Open scripts | The same |
 | Tree, on virtualized lists | Files | The same |
 | Menu, menu bar, context menu, on the popover | The top menu | The same |
@@ -288,10 +302,10 @@ part of it.
 | 1 | `scenery_playback`, out of `scenery_player`, which looks and works as before | Mostly moved | High |
 | 2 | Coloured ranges and no wrapping in `scenery_ui` | 500 | High |
 | 3 | `scenery_code_editor`: line numbers, indenting, Rhai's colours | 500 | Medium |
-| 4 | The layout tree and edges that resize, as a component | 400 | High |
+| 4 | A split with an edge to drag, as a component; nested, they make the default layout | 200 | Medium |
 | 5 | `scenery_editor`: a folder, files, tabs, code beside the scene, problems. Then [the player's live reload goes](#what-leaves-the-player) | 1,500 | High |
 | 6 | The language server: underlines, suggestions, hover | 1,100 | High |
-| 7 | Dragging panels, and layouts to choose from and save | 400 | Medium |
+| 7 | The layout tree, dragging panels, container queries for the controls, and layouts to choose from and save | 900 | High |
 | 8 | Menus, system dialogs, find | 600 | Low |
 | 9 | Exporting images and programs | 700 | Medium |
 | 10 | Exporting video | Not known yet | High |
@@ -309,9 +323,6 @@ which are [components](#components) to make first.
 - **Step 2: the cost of typing.** Every text field uses this code. Colours must
   not lay text out again, and fields without them should cost the same: compare
   with `scripts/callgrind/ui`.
-- **Step 4: the tree.** Moving and saving panels come down to changing it, so
-  its rules are settled and tested without a window first: no empty splits, no
-  split of one, no panel in two places.
 - **Step 5: who holds the text.** The file on disk, the text in the tab, the
   scene that plays and what the language server knows can each be a different
   version. One place holds the text and gives each change a number; everything
@@ -323,6 +334,9 @@ which are [components](#components) to make first.
 - **Step 6: another program that can fail.** The language server can be slow,
   stop or answer for old text. The editor has to work without it. It also
   counts columns in UTF-16, not bytes, which is easily got wrong.
+- **Step 7: the tree.** Moving and saving panels come down to changing it, so
+  its rules are settled and tested without a window first: no empty splits, no
+  split of one, no panel in two places.
 - **Step 10: sound and picture in step,** and the choice of encoder.
 
 ## To decide
