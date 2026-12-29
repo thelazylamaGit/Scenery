@@ -11,8 +11,9 @@ const RING = 330;
 
 let scene = scene();
 
-// What `add` gives is the object in the scene, with properties to animate.
-let sun = scene.add(circle(0).fill(RED));
+// Once an object is in the scene, its properties can be animated and followed.
+let sun = circle(0).fill(RED);
+scene.add(sun);
 let label = scene.add(
     text(fmt("{:.0}", sun.radius))
         .font_size(48)
@@ -26,13 +27,14 @@ let label = scene.add(
 let dots = [];
 for i in 0..COUNT {
     let part = i / (COUNT - 1.0);
-    dots.push(scene.add(
+    dots.push(
         circle(22)
             .position([(part - 0.5) * 900, 0])
             .fill(lerp(BLUE, RED, part))
             .scale(0)
-    ));
+    );
 }
+scene.add(dots);
 
 // The moon keeps its distance as the sun grows: it follows the sun's radius.
 let turn = signal(0);

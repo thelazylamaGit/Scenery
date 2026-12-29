@@ -199,8 +199,8 @@ impl fmt::Display for Error {
             Self::NotAdded { object, property } => write!(
                 f,
                 "{object} has properties to animate or follow, such as \
-                 `{property}`, only once it is in the scene: use what \
-                 `scene.add(..)` gives"
+                 `{property}`, only once it is in the scene: add it first \
+                 with `scene.add(..)`"
             ),
             Self::AlreadyAdded(object) => write!(
                 f,

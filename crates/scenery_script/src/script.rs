@@ -97,11 +97,7 @@ impl Script {
         Ok(())
     }
 
-    /// Add `object` to the scene, and give it as it is there.
-    pub(crate) fn add(
-        &self,
-        object: Object,
-    ) -> Result<Object, Error> {
+    pub(crate) fn add(&self, object: &Object) -> Result<(), Error> {
         self.with_scene(|scene| object.add_to(scene))?
     }
 

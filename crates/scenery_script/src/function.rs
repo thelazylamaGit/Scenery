@@ -7,7 +7,8 @@ use motiongfx::prelude::EaseFn;
 use scenery_expr::{Expr, Type as ExprType};
 
 use crate::{
-    Animation, Callback, Error, Language, Object, Script, Value,
+    Animation, Callback, Error, Language, Object, ObjectType, Script,
+    Value,
 };
 
 /// What a parameter takes, or a function gives.
@@ -32,8 +33,12 @@ pub enum Type {
     Addend,
     /// An object, or a value with parts.
     ObjectOrPoint,
-    /// An object.
-    Object,
+    /// An object of this type.
+    Object(ObjectType),
+    /// An object of any of these types.
+    OneOf(&'static [ObjectType]),
+    /// A list of objects.
+    Objects,
     /// An animation.
     Animation,
     /// A list of animations.
@@ -70,7 +75,18 @@ impl fmt::Display for Type {
                 "the scene, an object, a number or a point"
             }
             Self::ObjectOrPoint => "an object or a point",
-            Self::Object => "an object",
+            Self::Object(ObjectType::Scene) => {
+                "the scene, as scene() gives"
+            }
+            Self::Object(ObjectType::TextStyle) => {
+                "a style, as text_style() gives"
+            }
+            Self::Object(ObjectType::Tip) => {
+                "a tip, as rounded_triangle(..) gives"
+            }
+            Self::Object(object) => object.kind(),
+            Self::OneOf(_) => "an object",
+            Self::Objects => "a list of objects",
             Self::Animation => "an animation",
             Self::Animations => "a list of animations",
             Self::Duration => "a duration, as s(2) or ms(100)",
@@ -100,6 +116,38 @@ impl Parameter {
     }
 }
 
+/// One way to call a [`Function`].
+#[derive(Clone, Debug)]
+pub struct Signature {
+    parameters: Vec<Parameter>,
+    returns: Type,
+}
+
+impl Signature {
+    fn new(
+        parameters: &[(&'static str, Type)],
+        returns: Type,
+    ) -> Self {
+        Self {
+            parameters: parameters
+                .iter()
+                .map(|&(name, takes)| Parameter { name, takes })
+                .collect(),
+            returns,
+        }
+    }
+    /// Its parameters, in order.
+    #[must_use]
+    pub fn parameters(&self) -> &[Parameter] {
+        &self.parameters
+    }
+    /// What it gives.
+    #[must_use]
+    pub fn returns(&self) -> Type {
+        self.returns
+    }
+}
+
 type Run = fn(&Cx<'_>, &mut Args<'_>) -> Result<Value, Error>;
 
 /// One function of the scripting API, as every language registers it. A
@@ -107,8 +155,9 @@ type Run = fn(&Cx<'_>, &mut Args<'_>) -> Result<Value, Error>;
 pub struct Function {
     name: &'static str,
     doc: &'static str,
-    parameters: Vec<Parameter>,
-    returns: Type,
+    signature: Signature,
+    /// Each way to call it, if `signature` covers several.
+    uses: Vec<Signature>,
     run: Run,
 }
 
@@ -116,8 +165,7 @@ impl fmt::Debug for Function {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Function")
             .field("name", &self.name)
-            .field("parameters", &self.parameters)
-            .field("returns", &self.returns)
+            .field("signature", &self.signature)
             .finish_non_exhaustive()
     }
 }
@@ -133,13 +181,30 @@ impl Function {
         Self {
             name,
             doc,
-            parameters: parameters
-                .iter()
-                .map(|&(name, takes)| Parameter { name, takes })
-                .collect(),
-            returns,
+            signature: Signature::new(parameters, returns),
+            uses: Vec::new(),
             run,
         }
+    }
+    /// Describe one of several ways to call it.
+    pub(crate) fn used_as(
+        mut self,
+        parameters: &[(&'static str, Type)],
+        returns: Type,
+    ) -> Self {
+        self.uses.push(Signature::new(parameters, returns));
+        self
+    }
+    /// Describe a way to call it for each of `types`.
+    pub(crate) fn used_with<P: AsRef<[(&'static str, Type)]>>(
+        self,
+        types: impl IntoIterator<Item = Type>,
+        signature: impl Fn(Type) -> (P, Type),
+    ) -> Self {
+        types.into_iter().fold(self, |function, each| {
+            let (parameters, returns) = signature(each);
+            function.used_as(parameters.as_ref(), returns)
+        })
     }
     /// The name scripts call it by.
     #[must_use]
@@ -151,15 +216,21 @@ impl Function {
     pub fn doc(&self) -> &'static str {
         self.doc
     }
-    /// Its parameters, in order.
+    /// Its parameters, in order. One that takes several types gives an error
+    /// for a call that isn't among the [`signatures`](Self::signatures).
     #[must_use]
     pub fn parameters(&self) -> &[Parameter] {
-        &self.parameters
+        &self.signature.parameters
     }
-    /// What it gives.
+    /// Every way to call it, for an editor to describe. A language calls it
+    /// the same way for all of them.
     #[must_use]
-    pub fn returns(&self) -> Type {
-        self.returns
+    pub fn signatures(&self) -> &[Signature] {
+        if self.uses.is_empty() {
+            std::slice::from_ref(&self.signature)
+        } else {
+            &self.uses
+        }
     }
 
     pub(crate) fn run(
@@ -167,10 +238,11 @@ impl Function {
         cx: &Cx<'_>,
         arguments: Vec<Value>,
     ) -> Result<Value, Error> {
-        if arguments.len() != self.parameters.len() {
+        let expected = self.parameters().len();
+        if arguments.len() != expected {
             return Err(Error::Count {
                 function: self.name,
-                expected: self.parameters.len(),
+                expected,
                 found: arguments.len(),
             });
         }
@@ -208,7 +280,7 @@ impl Args<'_> {
     fn refuse<T>(&self, value: &Value) -> Result<T, Error> {
         let function = self.function.name;
         let Parameter { name, takes } =
-            self.function.parameters[self.next - 1];
+            self.function.parameters()[self.next - 1];
         // Say that it must be fixed only where a fixed one would do.
         if let Value::Expr(expr) = value
             && matches!(
@@ -273,7 +345,7 @@ impl Args<'_> {
     /// A value of the parameter's own type, as an expression.
     pub(crate) fn input(&mut self) -> Result<Expr, Error> {
         let value = self.take();
-        let takes = self.function.parameters[self.next - 1].takes;
+        let takes = self.function.parameters()[self.next - 1].takes;
         match value.to_expr() {
             Some(expr)
                 if expr.value_type().map(Type::Input)
@@ -312,6 +384,11 @@ impl Args<'_> {
         }
     }
 
+    /// Whatever was passed, for a function that checks it itself.
+    pub(crate) fn unchecked(&mut self) -> Value {
+        self.take()
+    }
+
     /// The scene, an object, or a value of any type, even where only some
     /// will do.
     pub(crate) fn addend(&mut self) -> Result<Value, Error> {
@@ -339,10 +416,24 @@ impl Args<'_> {
         Ok(values)
     }
 
+    /// An object of a type the parameter takes.
     pub(crate) fn object(&mut self) -> Result<Object, Error> {
-        match self.take() {
-            Value::Object(object) => Ok(object),
-            other => self.refuse(&other),
+        let value = self.take();
+        let Value::Object(object) = value else {
+            return self.refuse(&value);
+        };
+        let found = object.object_type();
+        match self.function.parameters()[self.next - 1].takes {
+            Type::Object(takes) if takes == found => Ok(object),
+            Type::OneOf(types) if types.contains(&found) => {
+                Ok(object)
+            }
+            // Only the object a property is set on can be of many types.
+            Type::OneOf(_) => Err(Error::Property {
+                object: found.kind(),
+                property: self.function.name.into(),
+            }),
+            _ => self.refuse(&Value::Object(object)),
         }
     }
 

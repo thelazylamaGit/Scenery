@@ -3,8 +3,8 @@ use std::f64::consts::PI;
 
 use scenery_motiongfx::canvas::CompiledScene;
 use scenery_script::{
-    Callback, Error, Language, Script, Type, Unrecorded, Value,
-    function, functions,
+    Callback, Error, Language, ObjectType, Script, Type, Unrecorded,
+    Value, function, functions,
 };
 
 #[path = "../../scenery_motiongfx/tests/support/mod.rs"]
@@ -173,7 +173,9 @@ fn every_function_checks_its_arguments_as_declared() {
             Type::Any => sample <= 4,
             Type::Inputs => sample == 0 || sample == 3,
             Type::Addend | Type::ObjectOrPoint => sample <= 5,
-            Type::Object => sample == 5,
+            Type::OneOf(_) => sample == 5,
+            // None takes a circle.
+            Type::Object(_) => false,
             Type::Animation => sample == 6,
             Type::Animations | Type::Callback => false,
             Type::Duration => sample == 7,
@@ -214,6 +216,159 @@ fn every_function_checks_its_arguments_as_declared() {
                 !accepts(first.takes(), index),
                 "`{name}` given {sample:?}"
             );
+        }
+    }
+}
+
+/// Whether `value` is what a function that gives `returns` gives.
+fn is(value: &Value, returns: Type) -> bool {
+    use scenery_expr::Type as Expr;
+    match (returns, value) {
+        (Type::Input(expected), Value::Expr(expr)) => {
+            expr.value_type() == Ok(expected)
+        }
+        (Type::Input(Expr::Number), Value::Number(_))
+        | (Type::Input(Expr::Bool), Value::Bool(_))
+        | (Type::Input(Expr::Text), Value::Text(_))
+        | (Type::Input(Expr::Vector), Value::List(_)) => true,
+        (Type::Any, value) => !matches!(value, Value::Nothing),
+        (Type::Object(expected), Value::Object(object)) => {
+            object.object_type() == expected
+        }
+        (Type::Nothing, Value::Nothing)
+        | (Type::Objects, Value::List(_))
+        | (Type::Animation, Value::Animation(_))
+        | (Type::Duration, Value::Duration(_)) => true,
+        _ => false,
+    }
+}
+
+/// Something that `function` takes for a parameter of type `takes`.
+fn sample(script: &Script, function: &str, takes: Type) -> Value {
+    use scenery_expr::Type as Expr;
+    let call = |name, arguments: Vec<Value>| {
+        call(script, name, arguments).expect("a sample")
+    };
+    let circle = || call("circle", vec![n(1)]);
+    match takes {
+        Type::Number
+        | Type::Inputs
+        | Type::Any
+        | Type::Input(Expr::Number) => n(1),
+        Type::Input(Expr::Bool) => Value::Bool(true),
+        Type::Input(Expr::Text) => text("a"),
+        Type::Input(Expr::Color) => {
+            call("rgb", vec![n(1), n(2), n(3)])
+        }
+        Type::Numbers | Type::Input(Expr::Vector) => {
+            list([n(1), n(2)])
+        }
+        Type::Text => text(match function {
+            "align" => "left",
+            "fmt" => "{}",
+            _ => "scale",
+        }),
+        Type::Object(ObjectType::Scene) => call("scene", vec![]),
+        Type::Object(ObjectType::Circle) => circle(),
+        Type::Object(ObjectType::Line) => {
+            let points = vec![list([n(0), n(0)]), list([n(1), n(1)])];
+            call("line", points)
+        }
+        Type::Object(ObjectType::Text) => {
+            call("text", vec![text("a")])
+        }
+        Type::Object(ObjectType::TextStyle) => {
+            call("text_style", vec![])
+        }
+        Type::Object(ObjectType::Tip) => {
+            call("rounded_triangle", vec![n(1), n(1), n(0)])
+        }
+        Type::Objects => list([circle(), circle()]),
+        Type::Duration => call("s", vec![n(1)]),
+        Type::Animation => {
+            let signal = call("signal", vec![n(1)]);
+            call("to", vec![signal, n(2)])
+        }
+        Type::Animations => {
+            let signal = call("signal", vec![n(1)]);
+            list([call("to", vec![signal, n(2)])])
+        }
+        Type::Ease => ease(),
+        Type::Callback => {
+            let same: Native = |_, value| Ok(value);
+            Value::Callback(Callback::new(same))
+        }
+        other => panic!("no sample of {other}"),
+    }
+}
+
+#[test]
+fn every_signature_can_be_called_and_gives_what_it_says() {
+    for function in functions() {
+        let name = function.name();
+        for signature in function.signatures() {
+            let script = Script::new();
+            let parameters = signature.parameters();
+            assert_eq!(parameters.len(), function.parameters().len());
+            let mut arguments: Vec<Value> = parameters
+                .iter()
+                .map(|parameter| {
+                    sample(&script, name, parameter.takes())
+                })
+                .collect();
+            // These need more than their first argument's type.
+            match (name, parameters[..].first().map(|p| p.takes())) {
+                ("to", _) => {
+                    let initial = [arguments[0].clone()];
+                    arguments[0] = call(&script, "signal", initial)
+                        .expect("a signal");
+                }
+                ("property", Some(Type::Object(_))) => {
+                    let scene =
+                        call(&script, "scene", []).expect("a scene");
+                    call(
+                        &script,
+                        "add",
+                        [scene, arguments[0].clone()],
+                    )
+                    .expect("it is added");
+                }
+                ("property", _) => arguments[1] = text("x"),
+                _ => {}
+            }
+            let shown = format!("{name}({arguments:?})");
+            match call(&script, name, arguments) {
+                Ok(value) => assert!(
+                    is(&value, signature.returns()),
+                    "{shown} gave {value:?}, not {}",
+                    signature.returns()
+                ),
+                Err(error) => panic!("{shown}: {error}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn every_property_is_of_its_type_and_can_be_animated() {
+    for object_type in ObjectType::ALL {
+        for property in object_type.properties() {
+            let script = Script::new();
+            let object =
+                sample(&script, "", Type::Object(object_type));
+            let scene = call(&script, "scene", []).expect("a scene");
+            call(&script, "add", [scene, object.clone()])
+                .expect("it is added");
+
+            let name = property.name();
+            let value =
+                call(&script, "property", [object, text(name)])
+                    .unwrap_or_else(|error| panic!("{error}"));
+            let value_type = Type::Input(property.value_type());
+            assert!(is(&value, value_type), "`{name}`");
+            let target = sample(&script, "", value_type);
+            let change = call(&script, "to", [value, target]);
+            assert!(change.is_ok(), "`{name}`: {change:?}");
         }
     }
 }
@@ -386,14 +541,16 @@ fn an_object_is_set_before_it_is_added_and_animated_after() {
     };
     let scene = make("scene", vec![]);
     let circle = make("circle", vec![n(1)]);
-    let added = make("add", vec![scene.clone(), circle.clone()]);
+    // Setting a property makes another object, which isn't added.
+    let added = make("scale", vec![circle.clone(), n(1)]);
+    make("add", vec![scene.clone(), added.clone()]);
     let radius = || text("radius");
     let cases = [
         (
             message(&script, "property", [circle.clone(), radius()]),
             "a circle has properties to animate or follow, such as \
-             `radius`, only once it is in the scene: use what \
-             `scene.add(..)` gives",
+             `radius`, only once it is in the scene: add it first with \
+             `scene.add(..)`",
         ),
         (
             message(
@@ -429,6 +586,40 @@ fn an_object_is_set_before_it_is_added_and_animated_after() {
         "a property that follows a signal or another property is also \
          animated: animate what it follows, or give it a fixed value to \
          start from"
+    );
+}
+
+#[test]
+fn add_takes_a_list_and_gives_it_back() {
+    let script = Script::new();
+    let scene = call(&script, "scene", []).expect("a scene");
+    let circle =
+        |radius| call(&script, "circle", [n(radius)]).expect("one");
+    let add =
+        |objects| call(&script, "add", [scene.clone(), objects]);
+    let radius = |object: &Value| {
+        call(&script, "property", [object.clone(), text("radius")])
+    };
+
+    let [a, b, c] = [1, 2, 3].map(circle);
+    let nested = list([a.clone(), list([b.clone(), c.clone()])]);
+    let Ok(Value::List(added)) = add(nested) else {
+        panic!("a list gives a list")
+    };
+    assert_eq!(added.len(), 2);
+    // What was added and what is given back are the same objects.
+    for object in [&a, &b, &c, &added[0]] {
+        assert!(radius(object).is_ok());
+    }
+
+    let twice = circle(4);
+    assert!(matches!(
+        add(list([twice.clone(), twice])),
+        Err(Error::AlreadyAdded("a circle"))
+    ));
+    assert_eq!(
+        add(list([n(1), n(2)])).expect_err("no object").to_string(),
+        "`add` needs an object, or a list of them, to add"
     );
 }
 

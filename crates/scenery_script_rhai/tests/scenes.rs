@@ -93,6 +93,35 @@ fn properties_animate_and_are_followed_like_signals() {
 }
 
 #[test]
+fn objects_are_added_by_name_or_in_lists() {
+    let frames = |lines: &str| {
+        let source = format!(
+            "let scene = scene(); {lines}
+             scene.compile([moves.over(s(1)).ease(ease::linear)]);"
+        );
+        let scene = run("test.rhai", &source)
+            .unwrap_or_else(|error| panic!("{error} in {lines}"));
+        support::frames(scene)
+    };
+    let expected = frames(
+        "let a = scene.add(circle(1)); let b = scene.add(circle(2));
+         let moves = all([a.radius.to(5), b.radius.to(6)]);",
+    );
+    for lines in [
+        "let a = circle(1); let b = circle(2); scene.add([a, b]);
+         let moves = all([a.radius.to(5), b.radius.to(6)]);",
+        "let a = circle(1); scene.add(a); let b = scene.add(circle(2));
+         let moves = all([a.radius.to(5), b.radius.to(6)]);",
+        "let added = scene.add([circle(1), circle(2)]);
+         let moves = all([added[0].radius.to(5), added[1].radius.to(6)]);",
+        "let dots = scene.add([1, 2].map(|r| circle(r)));
+         let moves = all(dots.map(|dot, i| dot.radius.to(5 + i)));",
+    ] {
+        assert_eq!(frames(lines), expected, "{lines}");
+    }
+}
+
+#[test]
 fn parts_of_points_animate_and_are_followed() {
     let frames = |lines: &str| {
         let source = format!(

@@ -52,8 +52,8 @@ mod value;
 
 pub use animation::{Animation, Ease, eases};
 pub use error::{Error, ScriptError, Unrecorded};
-pub use function::{Function, Parameter, Type};
+pub use function::{Function, Parameter, Signature, Type};
 pub use functions::{function, functions};
-pub use object::Object;
+pub use object::{Object, ObjectProperty, ObjectType};
 pub use script::{Language, Script};
 pub use value::{Callback, Value};

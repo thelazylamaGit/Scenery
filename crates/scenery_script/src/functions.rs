@@ -9,13 +9,33 @@ use scenery_motiongfx::canvas::{Color, TextAlign, Tip};
 use crate::animation::Axis;
 use crate::function::{Args, Cx, Function, Type};
 use crate::object::{Kind, Property};
-use crate::{Animation, Error, Object, Unrecorded, Value};
+use crate::{
+    Animation, Error, Object, ObjectType, Unrecorded, Value,
+};
 
 const NUMBER: Type = Type::Input(ExprType::Number);
 const POINT: Type = Type::Input(ExprType::Vector);
 const COLOR: Type = Type::Input(ExprType::Color);
 const TEXT: Type = Type::Input(ExprType::Text);
 const BOOL: Type = Type::Input(ExprType::Bool);
+
+const SCENE: Type = Type::Object(ObjectType::Scene);
+const TIP: Type = Type::Object(ObjectType::Tip);
+const DRAWN: &[ObjectType] = ObjectType::DRAWN;
+const FILLED: &[ObjectType] =
+    &[ObjectType::Circle, ObjectType::Text, ObjectType::TextStyle];
+const FADED: &[ObjectType] = &[
+    ObjectType::Circle,
+    ObjectType::Line,
+    ObjectType::Text,
+    ObjectType::TextStyle,
+];
+const LINE: &[ObjectType] = &[ObjectType::Line];
+const TEXTS: &[ObjectType] =
+    &[ObjectType::Text, ObjectType::TextStyle];
+
+/// Every type a value can have.
+const VALUES: [Type; 5] = [NUMBER, POINT, COLOR, TEXT, BOOL];
 
 /// The longest duration a script can write, in seconds: a day. Longer ones
 /// are mistakes, and enough of them would overflow a duration.
@@ -48,13 +68,13 @@ pub fn function(name: &str) -> Option<&'static Function> {
 }
 
 fn scene_functions() -> Vec<Function> {
-    use Type::{Animations, Any, Ease, Nothing, Object as Obj};
+    use Type::{Animations, Any, Ease, Nothing};
     vec![
         Function::new(
             "scene",
             "The scene to add objects to. A script makes one.",
             &[],
-            Obj,
+            SCENE,
             |cx, _| {
                 cx.script.start_scene()?;
                 Ok(Value::Object(Object::new(Kind::Scene)))
@@ -65,13 +85,13 @@ fn scene_functions() -> Vec<Function> {
             "Set the duration and ease of every change that doesn't set \
              its own.",
             &[
-                ("scene", Obj),
+                ("scene", SCENE),
                 ("duration", Type::Duration),
                 ("ease", Ease),
             ],
             Nothing,
             |cx, args| {
-                scene(args)?;
+                args.object()?;
                 let (duration, ease) =
                     (args.duration()?, args.ease()?);
                 cx.script.with_scene(|scene| {
@@ -84,10 +104,10 @@ fn scene_functions() -> Vec<Function> {
             "compile",
             "Finish the scene with its animations, which run one after \
              another. The last thing a script does.",
-            &[("scene", Obj), ("animations", Animations)],
+            &[("scene", SCENE), ("animations", Animations)],
             Nothing,
             |cx, args| {
-                scene(args)?;
+                args.object()?;
                 cx.script.compile(args.animations()?)?;
                 Ok(Value::Nothing)
             },
@@ -102,7 +122,8 @@ fn scene_functions() -> Vec<Function> {
                 let initial = fixed(args)?;
                 Ok(Value::Expr(cx.script.signal(initial)))
             },
-        ),
+        )
+        .used_with(VALUES, |value| ([("initial", value)], value)),
         Function::new(
             "map",
             "What `function` makes of `value`. It is called once, with \
@@ -127,15 +148,6 @@ fn scene_functions() -> Vec<Function> {
     ]
 }
 
-/// Take the scene a method is called on.
-fn scene(args: &mut Args<'_>) -> Result<(), Error> {
-    if args.object()?.is_scene() {
-        Ok(())
-    } else {
-        args.needs("the scene, as scene() gives")
-    }
-}
-
 /// Take a value that doesn't follow a signal.
 fn fixed(args: &mut Args<'_>) -> Result<scenery_expr::Value, Error> {
     use scenery_expr::Value as Fixed;
@@ -153,13 +165,13 @@ fn fixed(args: &mut Args<'_>) -> Result<scenery_expr::Value, Error> {
 }
 
 fn object_functions() -> Vec<Function> {
-    use Type::{Number, Object as Obj};
+    use Type::{Number, Object};
     vec![
         Function::new(
             "circle",
             "A circle, centred on its position.",
             &[("radius", NUMBER)],
-            Obj,
+            Object(ObjectType::Circle),
             |_, args| {
                 let radius = args.input()?;
                 Ok(new(Kind::Circle { radius }))
@@ -169,7 +181,7 @@ fn object_functions() -> Vec<Function> {
             "line",
             "A straight line between two points. Give it a stroke.",
             &[("start", POINT), ("end", POINT)],
-            Obj,
+            Object(ObjectType::Line),
             |_, args| {
                 let (start, end) = (args.input()?, args.input()?);
                 Ok(new(Kind::Line { start, end }))
@@ -179,7 +191,7 @@ fn object_functions() -> Vec<Function> {
             "text",
             "Text, with its top at its position.",
             &[("content", TEXT)],
-            Obj,
+            Object(ObjectType::Text),
             |_, args| {
                 let content = args.input()?;
                 Ok(new(Kind::Text { content }))
@@ -189,7 +201,7 @@ fn object_functions() -> Vec<Function> {
             "text_style",
             "Settings for texts to share through `style`.",
             &[],
-            Obj,
+            Object(ObjectType::TextStyle),
             |_, _| Ok(new(Kind::TextStyle)),
         ),
         Function::new(
@@ -201,7 +213,7 @@ fn object_functions() -> Vec<Function> {
                 ("angle", Number),
                 ("radius", Number),
             ],
-            Obj,
+            TIP,
             |_, args| {
                 let size = args.number()?;
                 let angle = args.number()?;
@@ -261,7 +273,7 @@ fn set(
 fn tip(args: &mut Args<'_>) -> Result<Tip, Error> {
     match args.object()?.as_tip() {
         Some(tip) => Ok(tip),
-        None => args.needs("a tip, as rounded_triangle(..) gives"),
+        None => unreachable!("`object` checked its type"),
     }
 }
 
@@ -298,21 +310,36 @@ fn property(
     })
 }
 
+/// A function that gives an object like the one it is called on, with
+/// something set.
+fn setter(
+    name: &'static str,
+    doc: &'static str,
+    on: &'static [ObjectType],
+    sets: &[(&'static str, Type)],
+    run: fn(&Cx<'_>, &mut Args<'_>) -> Result<Value, Error>,
+) -> Function {
+    let parameters = |object| {
+        let mut parameters = vec![("object", object)];
+        parameters.extend_from_slice(sets);
+        parameters
+    };
+    let any = Type::OneOf(on);
+    Function::new(name, doc, &parameters(any), any, run)
+        .used_with(on.iter().copied().map(Type::Object), |object| {
+            (parameters(object), object)
+        })
+}
+
 fn property_functions() -> Vec<Function> {
-    use Type::{Numbers, Object as Obj, Text};
+    use Type::{Numbers, Text};
     macro_rules! input {
-        ($name:literal, $doc:literal, $takes:expr, $property:ident) => {
-            Function::new(
-                $name,
-                $doc,
-                &[("object", Obj), ($name, $takes)],
-                Obj,
-                |_, args| {
-                    set(args, |args| {
-                        Ok(Property::$property(args.input()?))
-                    })
-                },
-            )
+        ($name:literal, $doc:literal, $on:expr, $takes:expr, $property:ident) => {
+            setter($name, $doc, $on, &[($name, $takes)], |_, args| {
+                set(args, |args| {
+                    Ok(Property::$property(args.input()?))
+                })
+            })
         };
     }
     vec![
@@ -324,16 +351,22 @@ fn property_functions() -> Vec<Function> {
             &[("of", Type::ObjectOrPoint), ("name", Text)],
             Type::Any,
             property,
-        ),
+        )
+        .used_with(DRAWN.iter().copied().map(Type::Object), |of| {
+            ([("of", of), ("name", Text)], Type::Any)
+        })
+        .used_as(&[("of", POINT), ("name", Text)], NUMBER),
         input!(
             "position",
             "Set where the object is, with y up.",
+            DRAWN,
             POINT,
             Position
         ),
         input!(
             "scale",
             "Set how large the object is; 1 is its own size.",
+            DRAWN,
             NUMBER,
             Scale
         ),
@@ -341,41 +374,58 @@ fn property_functions() -> Vec<Function> {
             "rotation",
             "Set how far the object is turned, in radians \
              counterclockwise.",
+            DRAWN,
             NUMBER,
             Rotation
         ),
         input!(
             "opacity",
             "Set how visible the object is, from 0 to 1.",
+            FADED,
             NUMBER,
             Opacity
         ),
-        input!("fill", "Set the colour inside.", COLOR, Fill),
+        input!(
+            "fill",
+            "Set the colour inside.",
+            FILLED,
+            COLOR,
+            Fill
+        ),
         input!(
             "reveal",
             "Set how much of a line is drawn, from 0 to 1.",
+            LINE,
             NUMBER,
             Reveal
         ),
         input!(
             "end_offset",
             "Set how far before its end a line stops.",
+            LINE,
             NUMBER,
             EndOffset
         ),
-        input!("font_size", "Set the text's size.", NUMBER, FontSize),
+        input!(
+            "font_size",
+            "Set the text's size.",
+            TEXTS,
+            NUMBER,
+            FontSize
+        ),
         input!(
             "tabular_numbers",
             "Set whether every digit is as wide, so that changing numbers \
              don't shake.",
+            TEXTS,
             BOOL,
             TabularNumbers
         ),
-        Function::new(
+        setter(
             "stroke",
             "Set the outline's colour and width.",
-            &[("object", Obj), ("color", COLOR), ("width", NUMBER)],
-            Obj,
+            DRAWN,
+            &[("color", COLOR), ("width", NUMBER)],
             |_, args| {
                 set(args, |args| {
                     let (color, width) =
@@ -384,11 +434,11 @@ fn property_functions() -> Vec<Function> {
                 })
             },
         ),
-        Function::new(
+        setter(
             "line_dash",
             "Set the lengths of the dashes and gaps, in turn.",
-            &[("object", Obj), ("lengths", Numbers)],
-            Obj,
+            LINE,
+            &[("lengths", Numbers)],
             |_, args| {
                 set(args, |args| {
                     let lengths = args.numbers()?;
@@ -409,30 +459,30 @@ fn property_functions() -> Vec<Function> {
                 })
             },
         ),
-        Function::new(
+        setter(
             "start_tip",
             "Draw a tip at the line's start.",
-            &[("object", Obj), ("tip", Obj)],
-            Obj,
+            LINE,
+            &[("tip", TIP)],
             |_, args| {
                 set(args, |args| Ok(Property::StartTip(tip(args)?)))
             },
         ),
-        Function::new(
+        setter(
             "end_tip",
             "Draw a tip at the line's end.",
-            &[("object", Obj), ("tip", Obj)],
-            Obj,
+            LINE,
+            &[("tip", TIP)],
             |_, args| {
                 set(args, |args| Ok(Property::EndTip(tip(args)?)))
             },
         ),
-        Function::new(
+        setter(
             "align",
             "Set which side of the text its position is on: \"left\", \
              \"center\" or \"right\".",
-            &[("object", Obj), ("side", Text)],
-            Obj,
+            TEXTS,
+            &[("side", Text)],
             |_, args| {
                 set(args, |args| {
                     Ok(Property::Align(match &*args.text()? {
@@ -448,20 +498,15 @@ fn property_functions() -> Vec<Function> {
                 })
             },
         ),
-        Function::new(
+        setter(
             "style",
             "Set everything set on a style. What is set later wins.",
-            &[("object", Obj), ("style", Obj)],
-            Obj,
+            &[ObjectType::Text],
+            &[("style", Type::Object(ObjectType::TextStyle))],
             |_, args| {
                 let (object, style) =
                     (args.object()?, args.object()?);
-                match object.with_style(style) {
-                    Some(object) => Ok(Value::Object(object?)),
-                    None => {
-                        args.needs("a style, as text_style() gives")
-                    }
-                }
+                Ok(Value::Object(object.with_style(style)?))
             },
         ),
     ]
@@ -506,7 +551,10 @@ fn animation_functions() -> Vec<Function> {
                         .needs("a value of the type that it changes"),
                 }
             },
-        ),
+        )
+        .used_with(VALUES, |value| {
+            ([("target", value), ("value", value)], Anim)
+        }),
         Function::new(
             "over",
             "Set how long an animation takes; for a group, how long each \
@@ -644,13 +692,12 @@ fn operate<const N: usize>(
 fn add(cx: &Cx<'_>, args: &mut Args<'_>) -> Result<Value, Error> {
     let first = args.addend()?;
     if let Value::Object(object) = first {
-        if !object.is_scene() {
+        if object.object_type() != ObjectType::Scene {
             return args.needs("a scene, or two values, to add to");
         }
-        let Value::Object(object) = args.addend()? else {
-            return args.needs("an object to add to the scene");
-        };
-        return Ok(Value::Object(cx.script.add(object)?));
+        let objects = args.unchecked();
+        add_objects(cx, args, &objects)?;
+        return Ok(objects);
     }
     let values = [first, args.addend()?];
     if matches!(values[1], Value::Object(_)) {
@@ -667,82 +714,175 @@ fn add(cx: &Cx<'_>, args: &mut Args<'_>) -> Result<Value, Error> {
     calculate(&values, |operands| &operands[0] + &operands[1])
 }
 
+/// Add an object, or every one in a list, to the scene.
+fn add_objects(
+    cx: &Cx<'_>,
+    args: &Args<'_>,
+    objects: &Value,
+) -> Result<(), Error> {
+    match objects {
+        Value::Object(object) => cx.script.add(object),
+        Value::List(objects) => objects
+            .iter()
+            .try_for_each(|objects| add_objects(cx, args, objects)),
+        _ => args.needs("an object, or a list of them, to add"),
+    }
+}
+
 fn operations() -> Vec<Function> {
     use Type::{Any, Inputs, Text};
     macro_rules! operation {
-        ($name:literal, $doc:literal, [$($operand:ident),+], $returns:expr, $run:expr) => {
-            Function::new(
-                $name,
-                $doc,
-                &[$((stringify!($operand), Any)),+],
-                $returns,
-                |_, args| operate(args, |[$($operand),+]| $run),
-            )
+        ($name:literal, $doc:literal, [$($operand:ident),+], [$([$($takes:ident),+] => $returns:ident),+ $(,)?], $run:expr) => {
+            {
+                const NAMES: &[&str] = &[$(stringify!($operand)),+];
+                Function::new(
+                    $name,
+                    $doc,
+                    &[$((stringify!($operand), Any)),+],
+                    Any,
+                    |_, args| operate(args, |[$($operand),+]| $run),
+                )
+                $(.used_as(
+                    &NAMES.iter().copied().zip([$($takes),+]).collect::<Vec<_>>(),
+                    $returns,
+                ))+
+            }
         };
     }
     vec![
         Function::new(
             "add",
-            "Add an object to the scene, giving it back to animate and \
-             follow, or two numbers or points together.",
+            "Add an object or a list of them to the scene, giving back \
+             the same, or two numbers or points together.",
             &[("a", Type::Addend), ("b", Type::Addend)],
             Any,
             add,
+        )
+        .used_with(DRAWN.iter().copied().map(Type::Object), |object| {
+            ([("scene", SCENE), ("object", object)], object)
+        })
+        .used_as(
+            &[("scene", SCENE), ("objects", Type::Objects)],
+            Type::Objects,
+        )
+        .used_with([NUMBER, POINT], |value| {
+            ([("a", value), ("b", value)], value)
+        }),
+        operation!(
+            "sub",
+            "`a - b`.",
+            [a, b],
+            [
+                [NUMBER, NUMBER] => NUMBER,
+                [POINT, POINT] => POINT,
+            ],
+            a - b
         ),
-        operation!("sub", "`a - b`.", [a, b], Any, a - b),
         operation!(
             "mul",
             "`a * b`; a point can be scaled.",
             [a, b],
-            Any,
+            [
+                [NUMBER, NUMBER] => NUMBER,
+                [POINT, NUMBER] => POINT,
+                [NUMBER, POINT] => POINT,
+            ],
             a * b
         ),
-        operation!("div", "`a / b`.", [a, b], Any, a / b),
-        operation!("neg", "`-a`.", [a], Any, -a),
+        operation!(
+            "div",
+            "`a / b`.",
+            [a, b],
+            [
+                [NUMBER, NUMBER] => NUMBER,
+                [POINT, NUMBER] => POINT,
+            ],
+            a / b
+        ),
+        operation!(
+            "neg",
+            "`-a`.",
+            [a],
+            [
+                [NUMBER] => NUMBER,
+                [POINT] => POINT,
+            ],
+            -a
+        ),
         operation!(
             "sin",
             "The sine of an angle in radians.",
             [angle],
-            NUMBER,
+            [[NUMBER] => NUMBER],
             angle.sin()
         ),
         operation!(
             "cos",
             "The cosine of an angle in radians.",
             [angle],
-            NUMBER,
+            [[NUMBER] => NUMBER],
             angle.cos()
         ),
-        operation!("lt", "Whether `a < b`.", [a, b], BOOL, a.lt(b)),
-        operation!("le", "Whether `a <= b`.", [a, b], BOOL, a.le(b)),
-        operation!("gt", "Whether `a > b`.", [a, b], BOOL, a.gt(b)),
-        operation!("ge", "Whether `a >= b`.", [a, b], BOOL, a.ge(b)),
+        operation!(
+            "lt",
+            "Whether `a < b`.",
+            [a, b],
+            [[NUMBER, NUMBER] => BOOL],
+            a.lt(b)
+        ),
+        operation!(
+            "le",
+            "Whether `a <= b`.",
+            [a, b],
+            [[NUMBER, NUMBER] => BOOL],
+            a.le(b)
+        ),
+        operation!(
+            "gt",
+            "Whether `a > b`.",
+            [a, b],
+            [[NUMBER, NUMBER] => BOOL],
+            a.gt(b)
+        ),
+        operation!(
+            "ge",
+            "Whether `a >= b`.",
+            [a, b],
+            [[NUMBER, NUMBER] => BOOL],
+            a.ge(b)
+        ),
         operation!(
             "eq",
             "Whether two numbers or bools are equal.",
             [a, b],
-            BOOL,
+            [
+                [NUMBER, NUMBER] => BOOL,
+                [BOOL, BOOL] => BOOL,
+            ],
             a.eq(b)
         ),
         operation!(
             "ne",
             "Whether two numbers or bools differ.",
             [a, b],
-            BOOL,
+            [
+                [NUMBER, NUMBER] => BOOL,
+                [BOOL, BOOL] => BOOL,
+            ],
             a.ne(b)
         ),
         operation!(
             "and",
             "Whether both are true.",
             [a, b],
-            BOOL,
+            [[BOOL, BOOL] => BOOL],
             select(a, b, false)
         ),
         operation!(
             "or",
             "Whether either is true.",
             [a, b],
-            BOOL,
+            [[BOOL, BOOL] => BOOL],
             select(a, true, b)
         ),
         operation!(
@@ -750,14 +890,24 @@ fn operations() -> Vec<Function> {
             "`a` while `condition` is true, otherwise `b`: an `if` that is \
              asked again on every frame.",
             [condition, a, b],
-            Any,
+            [
+                [BOOL, NUMBER, NUMBER] => NUMBER,
+                [BOOL, POINT, POINT] => POINT,
+                [BOOL, COLOR, COLOR] => COLOR,
+                [BOOL, TEXT, TEXT] => TEXT,
+                [BOOL, BOOL, BOOL] => BOOL,
+            ],
             select(condition, a, b)
         ),
         operation!(
             "lerp",
             "The number, point or colour `t` of the way from `a` to `b`.",
             [a, b, t],
-            Any,
+            [
+                [NUMBER, NUMBER, NUMBER] => NUMBER,
+                [POINT, POINT, NUMBER] => POINT,
+                [COLOR, COLOR, NUMBER] => COLOR,
+            ],
             lerp(a, b, t)
         ),
         Function::new(
