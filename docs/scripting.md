@@ -213,6 +213,10 @@ upstream one by one:
   type isn't known.
 - It shows the version of a function being called, from the arguments' types.
 - It understands a choice of types, such as `int | float`.
+- It resolves `global::POP`, which is how a function reads the script's
+  constants. On a branch of its own for upstream, `resolve-global-constants`.
+- Hovering a module's name, as `Spring::`, shows its description. Likewise,
+  `hover-modules`.
 
 Where a type isn't known: the parameters of a script's own functions, what a
 loop runs over, what `map` gives, and an item of a list filled with `push`. A
@@ -223,10 +227,6 @@ Still to fix on that branch:
 - **Hovering a method shows nothing where the type before its dot isn't
   known**, as for `.spring` in `fn hop(dot) { dot.radius.to(3).spring(..) }`.
   It could show the functions of that name.
-- **Hovering a module's name shows nothing**, as `Spring::` or `ease::`, though
-  the file has a description of each.
-- **`global::` is underlined as unknown**, though it is how a function reads
-  the script's constants: `global::SPRINGS.pop`.
 - **Hovering a map's field shows nothing**, as `pop` in `SPRINGS.pop`.
 
 ### Animations and their timing
