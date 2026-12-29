@@ -436,10 +436,12 @@ window then waits for the display's next frame.
 3. The rest of the canvas. Measure how much the field lists in
    [fields.rs](../crates/scenery_motiongfx/src/canvas/fields.rs) can
    generate before writing entries by hand.
-4. The language server: suggest after a dot only what the value has.
-5. Simulations: `scene.simulate` runs while compiling, so a script's step
+4. `rounded_triangle` reads as a shape but makes a line's tip. Rename it to
+   `Tip::rounded_triangle`, unless [tips change](line-tips-proposal.md) first.
+5. The language server: suggest after a dot only what the value has.
+6. Simulations: `scene.simulate` runs while compiling, so a script's step
    function would cost time on reload and nothing per frame.
-6. `Graph`, its file format and the node editor. Compare
+7. `Graph`, its file format and the node editor. Compare
    [motiongfx_scene](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_scene/README.md)
    first for saving whole scenes.
 

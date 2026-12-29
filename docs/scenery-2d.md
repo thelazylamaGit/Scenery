@@ -421,7 +421,8 @@ Decided by them:
   when the order is rebuilt (seeking across 1k of 10k lifetimes +13% on a
   flat scene with no groups) and saves building a frame for every group on
   every painted frame (painting 10k nested −28%).
-- **Tips are a style of the line or path**, as Figma's line ends, Motion
+- <a id="tips-today"></a>**Tips are a style of the line or path** (there
+  is a [proposal](line-tips-proposal.md) to take any shape instead), as Figma's line ends, Motion
   Canvas arrows and SVG markers are: `Line::new(a, b).end_tip(
   Tip::triangle(12.0, 0.8))` stores `start_tip` and `end_tip:
   Option<Box<Tip>>`, a shape (circle, triangle, chevron) and a size. A tip
