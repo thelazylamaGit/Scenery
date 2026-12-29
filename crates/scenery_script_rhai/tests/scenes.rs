@@ -92,6 +92,37 @@ fn properties_animate_and_are_followed_like_signals() {
     }
 }
 
+#[test]
+fn parts_of_points_animate_and_are_followed() {
+    let frames = |lines: &str| {
+        let source = format!(
+            "let scene = scene(); {lines}
+             scene.add(circle(5).position([y * 2, 0]));
+             scene.compile([change.over(s(1)).ease(ease::linear)]);"
+        );
+        let scene = run("test.rhai", &source)
+            .unwrap_or_else(|error| panic!("{error} in {lines}"));
+        support::frames(scene)
+    };
+    let expected = frames(
+        "let y = signal(1); let change = y.to(3);
+         scene.add(circle(5).position([4, y]));",
+    );
+    for lines in [
+        "let dot = scene.add(circle(5).position([4, 1]));
+         let y = dot.position.y; let change = dot.position.y.to(3);",
+        "let dot = scene.add(circle(5).position([4, 1]));
+         let y = dot.position.y; let change = dot.position.to([4, 3]);",
+        "let point = signal([4, 1]); scene.add(circle(5).position(point));
+         let y = point.y; let change = point.to([4, 3]);",
+        "let half = signal([2, 0.5]);
+         scene.add(circle(5).position(half * 2));
+         let y = (half * 2).y; let change = half.to([2, 1.5]);",
+    ] {
+        assert_eq!(frames(lines), expected, "{lines}");
+    }
+}
+
 /// Rhai's own limit is lower in debug builds.
 #[test]
 fn long_chains_of_methods_and_sums_run() {

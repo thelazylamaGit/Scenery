@@ -1,5 +1,5 @@
 //! The Rhai engine scripts run in.
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -98,8 +98,9 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
         let types = vec![any; function.parameters().len()];
         register(function.name(), function, &types);
     }
-    let operator =
-        |name| function(name).expect("the function is listed");
+    let operator = |name| {
+        function(name).expect("every operator's function is listed")
+    };
     for (symbol, name) in OPERATORS {
         let function = operator(name);
         register(symbol, function, &[animated, any]);
@@ -112,28 +113,33 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
         register(symbol, operator(name), &[opaque, opaque]);
     }
 
-    // `dot.radius`: any name after a dot that isn't a call.
-    let property = operator("property");
-    let (script, properties) = (Arc::clone(script), Arc::clone(log));
-    engine.register_indexer_get(
-        move |context: NativeCallContext<'_>,
-              object: &mut Opaque,
-              name: ImmutableString| {
-            let mut arguments =
-                [Dynamic::from(object.clone()), name.into()];
-            call(
-                &context,
-                &script,
-                &properties,
-                property,
-                &mut arguments.each_mut(),
-            )
-        },
-    );
+    properties::<Opaque>(&mut engine, script, log);
+    properties::<Animated>(&mut engine, script, log);
 
     refuse(&mut engine, log);
     engine.register_static_module("ease", ease_module().into());
     engine
+}
+
+/// Let a `T` have properties, as `dot.radius`: any name after a dot that
+/// isn't a call.
+fn properties<T: Any + Clone + Send + Sync>(
+    engine: &mut Engine,
+    script: &Arc<Script>,
+    log: &Arc<Log>,
+) {
+    let property = function("property").expect("it is listed");
+    let (script, log) = (Arc::clone(script), Arc::clone(log));
+    engine.register_indexer_get(
+        move |context: NativeCallContext<'_>,
+              of: &mut T,
+              name: ImmutableString| {
+            let mut arguments =
+                [Dynamic::from(of.clone()), name.into()];
+            let mut arguments = arguments.each_mut();
+            call(&context, &script, &log, property, &mut arguments)
+        },
+    );
 }
 
 /// Call `function` of the API with Rhai's arguments.

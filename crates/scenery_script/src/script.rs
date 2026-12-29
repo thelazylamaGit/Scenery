@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 use scenery_expr::{Expr, InputId, Value as Fixed};
 use scenery_motiongfx::canvas::{CompiledScene, Scene};
 
-use crate::animation::Animatable;
+use crate::animation::{Animatable, Axis};
 use crate::function::Cx;
 use crate::{Animation, Callback, Error, Function, Object, Value};
 
@@ -145,6 +145,20 @@ impl Script {
         let property =
             self.with_scene(|scene| object.property(name, scene))??;
         Ok(self.keep(property))
+    }
+
+    /// One part of the point `expr`, if it can be animated on its own.
+    pub(crate) fn part(
+        &self,
+        expr: &Expr,
+        axis: Axis,
+    ) -> Result<Option<Expr>, Error> {
+        let Some(animatable) = self.animatable(expr) else {
+            return Ok(None);
+        };
+        let part =
+            self.with_scene(|scene| animatable.part(axis, scene))?;
+        Ok(part.map(|part| self.keep(part)))
     }
 
     /// Remember what animates `expr`, for [`Self::animatable`].

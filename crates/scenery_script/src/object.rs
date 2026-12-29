@@ -6,13 +6,13 @@ use std::mem::discriminant;
 use scenery_2d::World as Canvas;
 use scenery_expr::Expr;
 use scenery_motiongfx::canvas::{
-    Circle, Handle, Line, Node2d, Scene, Text, TextAlign, Tip,
+    Circle, Handle, Line, Node2d, Point, Scene, Text, TextAlign, Tip,
 };
 use scenery_motiongfx::expr::ExprValue;
 use scenery_motiongfx::{Animate, Source, World};
 
 use crate::Error;
-use crate::animation::{Animatable, FromFixed};
+use crate::animation::{Animatable, Axis, FromFixed};
 
 /// A kind of object and the properties set on it. Copying one is cheap and
 /// makes an independent object, so scripts can reuse and vary them.
@@ -337,8 +337,14 @@ impl Added {
                 _ => return shared(circle, name, scene),
             }),
             Self::Line(line) => Some(match name {
-                "start" => read(line.start(), scene),
-                "end" => read(line.end(), scene),
+                "start" => {
+                    let (x, y) = (line.start_x(), line.start_y());
+                    read_point(line.start(), x, y, scene)
+                }
+                "end" => {
+                    let (x, y) = (line.end_x(), line.end_y());
+                    read_point(line.end(), x, y, scene)
+                }
                 "end_offset" => read(line.end_offset(), scene),
                 "reveal" => read(line.reveal(), scene),
                 "stroke_color" => read(line.stroke_color(), scene),
@@ -364,9 +370,10 @@ fn shared<T: Node2d>(
     scene: &Scene,
 ) -> Option<(Expr, Animatable)> {
     Some(match name {
-        "position" => read(object.position(), scene),
-        "position_x" => read(object.position_x(), scene),
-        "position_y" => read(object.position_y(), scene),
+        "position" => {
+            let (x, y) = (object.position_x(), object.position_y());
+            read_point(object.position(), x, y, scene)
+        }
         "scale" => read(object.scale(), scene),
         "rotation" => read(object.rotation(), scene),
         "opacity" => read(object.opacity(), scene),
@@ -374,17 +381,48 @@ fn shared<T: Node2d>(
     })
 }
 
-/// `property` as an expression, and what animates it.
-fn read<T: ExprValue + FromFixed>(
-    property: impl Animate<Canvas, Value = T>
+/// A property holding a `T`, which scripts can follow and animate.
+trait Readable<T>:
+    Animate<Canvas, Value = T>
     + Source<World<Canvas>, Value = T>
     + Copy
     + Send
     + Sync
-    + 'static,
+    + 'static
+{
+}
+impl<T, P> Readable<T> for P where
+    P: Animate<Canvas, Value = T>
+        + Source<World<Canvas>, Value = T>
+        + Copy
+        + Send
+        + Sync
+        + 'static
+{
+}
+
+/// `property` as an expression, and what animates it.
+fn read<T: ExprValue + FromFixed>(
+    property: impl Readable<T>,
     scene: &Scene,
 ) -> (Expr, Animatable) {
     let animatable =
         Animatable::new(move |value: T| property.to(value));
     (scene.expr(property), animatable)
+}
+
+/// [`read`] a point, whose `x` and `y` are also properties.
+fn read_point(
+    point: impl Readable<Point>,
+    x: impl Readable<f64>,
+    y: impl Readable<f64>,
+    scene: &Scene,
+) -> (Expr, Animatable) {
+    let (expr, animatable) = read(point, scene);
+    let animatable =
+        animatable.with_parts(move |axis, scene| match axis {
+            Axis::X => read(x, scene),
+            Axis::Y => read(y, scene),
+        });
+    (expr, animatable)
 }

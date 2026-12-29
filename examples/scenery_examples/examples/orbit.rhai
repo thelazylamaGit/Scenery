@@ -47,8 +47,8 @@ let moon = scene.add(
 // Functions build animations from any object.
 fn hop(dot, height) {
     chain([
-        dot.position_y.to(height).ease(ease::sine::ease_out),
-        dot.position_y.to(0).ease(ease::sine::ease_in),
+        dot.position.y.to(height).ease(ease::sine::ease_out),
+        dot.position.y.to(0).ease(ease::sine::ease_in),
     ])
 }
 

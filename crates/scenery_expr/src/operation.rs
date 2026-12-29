@@ -25,6 +25,8 @@ pub(crate) enum Operation {
     Sin,
     Cos,
     Vector,
+    X,
+    Y,
     Lerp,
     Select,
     Compare(Comparison),
@@ -43,6 +45,8 @@ impl Operation {
             Self::Sin => "sin",
             Self::Cos => "cos",
             Self::Vector => "vector",
+            Self::X => "x",
+            Self::Y => "y",
             Self::Lerp => "lerp",
             Self::Select => "select",
             Self::Compare(Comparison::Less) => "lt",
@@ -62,7 +66,8 @@ impl Operation {
         Some(match (self, operands) {
             (Self::Add | Self::Sub, [Number, Number])
             | (Self::Mul | Self::Div, [Number, Number])
-            | (Self::Neg | Self::Sin | Self::Cos, [Number]) => Number,
+            | (Self::Neg | Self::Sin | Self::Cos, [Number])
+            | (Self::X | Self::Y, [Vector]) => Number,
             (Self::Add | Self::Sub, [Vector, Vector])
             | (Self::Mul | Self::Div, [Vector, Number])
             | (Self::Mul, [Number, Vector])

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use motiongfx::prelude::EaseFn;
-use scenery_expr::{Expr, Program, vector};
+use scenery_expr::{Expr, Program, Type, vector};
 
 use crate::{Animation, Object};
 
@@ -87,7 +87,14 @@ impl Value {
             Self::Bool(_) => "true or false",
             Self::Text(_) => "a text",
             Self::List(_) => "a list",
-            Self::Expr(_) => "an expression",
+            Self::Expr(expr) => match expr.value_type() {
+                Ok(Type::Number) => "a number",
+                Ok(Type::Bool) => "a comparison",
+                Ok(Type::Vector) => "a point",
+                Ok(Type::Color) => "a colour",
+                Ok(Type::Text) => "a text",
+                Err(_) => "an invalid expression",
+            },
             Self::Object(object) => object.kind(),
             Self::Animation(_) => "an animation",
             Self::Duration(_) => "a duration",

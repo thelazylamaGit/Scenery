@@ -235,6 +235,15 @@ impl Expr {
         Self::apply(Operation::Cos, [self.clone()])
     }
 
+    /// The x of a point.
+    pub fn x(&self) -> Self {
+        Self::apply(Operation::X, [self.clone()])
+    }
+    /// The y of a point.
+    pub fn y(&self) -> Self {
+        Self::apply(Operation::Y, [self.clone()])
+    }
+
     fn compare(&self, how: Comparison, other: Self) -> Self {
         Self::apply(Operation::Compare(how), [self.clone(), other])
     }

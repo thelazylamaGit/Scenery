@@ -172,7 +172,7 @@ fn every_function_checks_its_arguments_as_declared() {
             Type::Input(Expr::Color) => sample == 4,
             Type::Any => sample <= 4,
             Type::Inputs => sample == 0 || sample == 3,
-            Type::Addend => sample <= 5,
+            Type::Addend | Type::ObjectOrPoint => sample <= 5,
             Type::Object => sample == 5,
             Type::Animation => sample == 6,
             Type::Animations | Type::Callback => false,
@@ -344,14 +344,13 @@ fn part_of_a_position_can_be_animated() {
     let dot = call("circle", vec![n(1)]);
     let dot = call("add", vec![scene.clone(), dot]);
     let second = call("s", vec![n(1)]);
-    let moves = [("position_x", 5), ("position_y", 7)].map(
-        |(name, target)| {
-            let part =
-                call("property", vec![dot.clone(), text(name)]);
-            let change = call("to", vec![part, n(target)]);
-            call("over", vec![change, second.clone()])
-        },
-    );
+    let position =
+        || call("property", vec![dot.clone(), text("position")]);
+    let moves = [("x", 5), ("y", 7)].map(|(name, target)| {
+        let part = call("property", vec![position(), text(name)]);
+        let change = call("to", vec![part, n(target)]);
+        call("over", vec![change, second.clone()])
+    });
     call(
         "compile",
         vec![scene, list([call("all", vec![list(moves)])])],

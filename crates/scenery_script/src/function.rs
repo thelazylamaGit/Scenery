@@ -30,6 +30,8 @@ pub enum Type {
     Inputs,
     /// Either side of `add`, which has two uses.
     Addend,
+    /// An object, or a value with parts.
+    ObjectOrPoint,
     /// An object.
     Object,
     /// An animation.
@@ -67,6 +69,7 @@ impl fmt::Display for Type {
             Self::Addend => {
                 "the scene, an object, a number or a point"
             }
+            Self::ObjectOrPoint => "an object or a point",
             Self::Object => "an object",
             Self::Animation => "an animation",
             Self::Animations => "a list of animations",
@@ -223,17 +226,7 @@ impl Args<'_> {
             function,
             parameter: name,
             expected: takes,
-            found: match value {
-                Value::Expr(expr) => match expr.value_type() {
-                    Ok(ExprType::Number) => "a number",
-                    Ok(ExprType::Bool) => "a comparison",
-                    Ok(ExprType::Vector) => "a point",
-                    Ok(ExprType::Color) => "a colour",
-                    Ok(ExprType::Text) => "a text",
-                    Err(_) => "an invalid expression",
-                },
-                other => other.kind(),
-            },
+            found: value.kind(),
         })
     }
 
@@ -319,7 +312,8 @@ impl Args<'_> {
         }
     }
 
-    /// The scene, an object, or a value of any type.
+    /// The scene, an object, or a value of any type, even where only some
+    /// will do.
     pub(crate) fn addend(&mut self) -> Result<Value, Error> {
         let value = self.take();
         if matches!(value, Value::Object(_))

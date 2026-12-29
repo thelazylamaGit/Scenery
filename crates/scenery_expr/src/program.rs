@@ -59,6 +59,8 @@ enum Code {
     Sin,
     Cos,
     Vector,
+    X,
+    Y,
     Lerp,
     LerpColor,
     Select,
@@ -130,6 +132,8 @@ impl Instruction {
             Code::Sin => [number(slots[a]).sin().to_bits(), 0],
             Code::Cos => [number(slots[a]).cos().to_bits(), 0],
             Code::Vector => [slots[a][0], slots[b][0]],
+            Code::X => [slots[a][0], 0],
+            Code::Y => [slots[a][1], 0],
             Code::Lerp => {
                 let t = number(slots[c]);
                 zip(slots[a], slots[b], |a, b| a + (b - a) * t)
@@ -547,6 +551,8 @@ impl Terms {
                     Operation::Sin => Code::Sin,
                     Operation::Cos => Code::Cos,
                     Operation::Vector => Code::Vector,
+                    Operation::X => Code::X,
+                    Operation::Y => Code::Y,
                     Operation::Lerp if value_type == Type::Color => {
                         Code::LerpColor
                     }

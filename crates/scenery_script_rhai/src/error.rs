@@ -161,15 +161,6 @@ impl Mistake {
                      dot.radius.to(5)",
                 )
             }
-            E::ErrorDotExpr(message, _)
-                if message.contains(EXPRESSION) =>
-            {
-                Self::new(
-                    "a value that changes while the scene plays has no \
-                     properties: for part of a position, use \
-                     dot.position_x or dot.position_y",
-                )
-            }
             E::ErrorFor(_) => Self::new(
                 "`for` needs a list or a range, such as 0..10, that \
                  doesn't change while the scene plays",

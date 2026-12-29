@@ -120,9 +120,22 @@ impl Animation {
 
 /// What `to` changes: a signal, or a property of an object in the scene.
 #[derive(Clone)]
-pub(crate) struct Animatable(Arc<To>);
+pub(crate) struct Animatable {
+    to: Arc<To>,
+    /// Its x and y, if they can be animated on their own.
+    parts: Option<Arc<Parts>>,
+}
 
 type To = dyn Fn(Fixed) -> Option<canvas::Animation> + Send + Sync;
+type Parts =
+    dyn Fn(Axis, &canvas::Scene) -> (Expr, Animatable) + Send + Sync;
+
+/// Which part of a point.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Axis {
+    X,
+    Y,
+}
 
 impl fmt::Debug for Animatable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -135,7 +148,34 @@ impl Animatable {
     pub(crate) fn new<T: FromFixed>(
         to: impl Fn(T) -> canvas::Animation + Send + Sync + 'static,
     ) -> Self {
-        Self(Arc::new(move |target| T::from_fixed(target).map(&to)))
+        Self {
+            to: Arc::new(move |target| {
+                T::from_fixed(target).map(&to)
+            }),
+            parts: None,
+        }
+    }
+
+    /// Let its x and y, which `parts` gives, be animated on their own.
+    pub(crate) fn with_parts(
+        self,
+        parts: impl Fn(Axis, &canvas::Scene) -> (Expr, Self)
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        let parts = Some(Arc::new(parts) as Arc<Parts>);
+        Self { parts, ..self }
+    }
+
+    /// One part of a point as an expression, and what animates it. `None`
+    /// if it can't be animated on its own.
+    pub(crate) fn part(
+        &self,
+        axis: Axis,
+        scene: &canvas::Scene,
+    ) -> Option<(Expr, Self)> {
+        self.parts.as_ref().map(|parts| parts(axis, scene))
     }
 
     /// A signal starting at `initial`, also as an expression. Bools and
@@ -158,7 +198,7 @@ impl Animatable {
 
     /// A change to `target`, or `None` if it is of another type.
     pub(crate) fn to(&self, target: Fixed) -> Option<Animation> {
-        (self.0)(target).map(Animation::single)
+        (self.to)(target).map(Animation::single)
     }
 }
 

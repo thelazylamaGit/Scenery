@@ -6,6 +6,7 @@ use std::time::Duration;
 use scenery_expr::{Expr, Type as ExprType, format, lerp, select};
 use scenery_motiongfx::canvas::{Color, TextAlign, Tip};
 
+use crate::animation::Axis;
 use crate::function::{Args, Cx, Function, Type};
 use crate::object::{Kind, Property};
 use crate::{Animation, Error, Object, Unrecorded, Value};
@@ -264,6 +265,39 @@ fn tip(args: &mut Args<'_>) -> Result<Tip, Error> {
     }
 }
 
+fn property(
+    cx: &Cx<'_>,
+    args: &mut Args<'_>,
+) -> Result<Value, Error> {
+    let (of, name) = (args.addend()?, args.text()?);
+    if let Value::Object(object) = of {
+        let property = cx.script.property(&object, &name)?;
+        return Ok(Value::Expr(property));
+    }
+    let is_point = of
+        .to_expr()
+        .is_some_and(|of| of.value_type() == Ok(ExprType::Vector));
+    let axis = match &*name {
+        "x" if is_point => Axis::X,
+        "y" if is_point => Axis::Y,
+        _ => {
+            return Err(Error::Property {
+                object: of.kind(),
+                property: name,
+            });
+        }
+    };
+    if let Value::Expr(point) = &of
+        && let Some(part) = cx.script.part(point, axis)?
+    {
+        return Ok(Value::Expr(part));
+    }
+    calculate(&[of], |point| match axis {
+        Axis::X => point[0].x(),
+        Axis::Y => point[0].y(),
+    })
+}
+
 fn property_functions() -> Vec<Function> {
     use Type::{Numbers, Object as Obj, Text};
     macro_rules! input {
@@ -284,15 +318,12 @@ fn property_functions() -> Vec<Function> {
     vec![
         Function::new(
             "property",
-            "The property `name` of an object in the scene, to animate \
-             with `to`. What is calculated from it follows it.",
-            &[("object", Obj), ("name", Text)],
+            "The property `name` of an object in the scene, or `x` or `y` \
+             of a point. An object's can be animated with `to`, and what \
+             is calculated from it follows it.",
+            &[("of", Type::ObjectOrPoint), ("name", Text)],
             Type::Any,
-            |cx, args| {
-                let (object, name) = (args.object()?, args.text()?);
-                let property = cx.script.property(&object, &name)?;
-                Ok(Value::Expr(property))
-            },
+            property,
         ),
         input!(
             "position",

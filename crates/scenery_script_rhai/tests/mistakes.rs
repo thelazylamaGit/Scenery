@@ -220,12 +220,8 @@ fn misuse_of_a_property_has_its_place() {
             "a property can't be assigned: set it before \
              `scene.add(..)`, or animate it, as dot.radius.to(5)",
         ),
-        (
-            "\ndot.position.x;",
-            "a value that changes while the scene plays has no \
-             properties: for part of a position, use dot.position_x or \
-             dot.position_y",
-        ),
+        ("\ndot.radius.x;", "a number has no `x`"),
+        ("\ndot.position.z;", "a point has no `z`"),
         (
             "\nif dot.radius > 3 { }",
             &Unrecorded::Condition.to_string(),
