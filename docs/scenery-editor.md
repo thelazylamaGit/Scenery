@@ -9,6 +9,18 @@ they are saved. This plan splits the two jobs:
 - **Scenery Player shows a finished animation,** as a video player does.
 - **Scenery Editor makes one from scripts,** with the code beside the scene.
 
+## What guides it
+
+- **The editor is how we try out `scenery_ui`.** What it needs is built as a
+  component any application can use, and the editor only puts components
+  together. If one is awkward to use here, the component is what changes.
+- **It looks good.** Spacing, colours, focus and motion come from the shared
+  theme, dark and light, so what is improved for the editor is improved for
+  the player and every other application. Look at rendered images of each
+  part, not only its tests.
+- **No language is special.** Rhai comes first, and another is added without
+  changing the editor's panels: see [Languages](#languages).
+
 ## Who does what
 
 | | Scenery Player | Scenery Editor |
@@ -119,7 +131,7 @@ rows                            columns
 - **Layouts to choose from:** the default, a tall scene, and only the scene,
   which looks like the player. The View menu has them, and a reset.
 - **Every panel has a smallest size,** so none can be lost at an edge.
-- **It is a component of `scenery_ui`,** as other applications need it.
+- **It is a component,** as other applications need it.
 - **Panels in windows of their own** come much later: `scenery_ui_winit` opens
   only one window.
 
@@ -161,6 +173,45 @@ own work: see "Custom title bars" in
 [scenery-ui.md](scenery-ui.md#beyond-the-mvp). On macOS the menus belong at the
 top of the screen instead. Files are picked with the system's own dialogs.
 
+## Components
+
+Each is made for any application, with an entry in the `components` example and
+tests of its own:
+
+| Component | Used here for | Where it goes |
+| --- | --- | --- |
+| Panel layout: splits, resizing, dragging | The whole window | `scenery_ui_primitives`, its look in `scenery_ui_components` |
+| Tabs that close, scroll and can be reordered | Open scripts | The same |
+| Tree, on virtualized lists | Files | The same |
+| Menu, menu bar, context menu, on the popover | The top menu | The same |
+| List to choose from, by typing | Suggestions; later a command palette | The same |
+| Styled ranges and unwrapped text | Code | `scenery_ui`'s text field |
+| Code field, with line numbers and marks | Code | `scenery_code_editor` |
+| Clock, timeline, movie view | Playback | `scenery_playback` |
+
+`scenery_editor` keeps only what is about projects, scripts and scenes. Something
+in it that names neither is likely in the wrong crate.
+
+## Languages
+
+`scenery_script` already describes the API once for every language. The editor
+asks a language for the rest, as one *proposed* description each:
+
+| It says | For Rhai |
+| --- | --- |
+| Its name and file extension | `.rhai` |
+| How to run a script's text into a scene | `scenery_script_rhai::run` |
+| What to colour as text is typed | A small reader of Rhai's words |
+| Its language server, if it has one | `rhai-lsp` |
+| Its definitions for editors | `scenery.d.rhai` |
+
+- A language with no server still gets colours and the errors of running it.
+- The code field is given colours, marks and suggestions, and doesn't know
+  where they are from.
+- A folder can mix languages: each file's extension chooses.
+- The description is settled with Rhai alone, but tried against a second
+  language, such as Luau, on paper before it is made public.
+
 ## Exporting
 
 | Export | What it makes | Needs |
@@ -178,7 +229,7 @@ top of the screen instead. Files are picked with the system's own dialogs.
 ### Programs made from scripts
 
 Making an `.exe` mustn't need Rust installed. So the editor would come with a
-**runner**: `scenery_player` built together with the script language. Exporting
+**runner**: `scenery_player` built together with the script languages. Exporting
 copies the runner and adds the script and its settings to the end of the file,
 which the runner reads when it starts.
 
@@ -237,7 +288,7 @@ part of it.
 | 1 | `scenery_playback`, out of `scenery_player`, which looks and works as before | Mostly moved | High |
 | 2 | Coloured ranges and no wrapping in `scenery_ui` | 500 | High |
 | 3 | `scenery_code_editor`: line numbers, indenting, Rhai's colours | 500 | Medium |
-| 4 | The layout tree and edges that resize, in `scenery_ui` | 400 | High |
+| 4 | The layout tree and edges that resize, as a component | 400 | High |
 | 5 | `scenery_editor`: a folder, files, tabs, code beside the scene, problems. Then [the player's live reload goes](#what-leaves-the-player) | 1,500 | High |
 | 6 | The language server: underlines, suggestions, hover | 1,100 | High |
 | 7 | Dragging panels, and layouts to choose from and save | 400 | Medium |
@@ -247,8 +298,8 @@ part of it.
 | 11 | The title bar of our own | Not known yet | Medium |
 
 Step 5 is the first that is useful by itself. Steps 1, 2 and 4 don't need each
-other, and steps 7 to 11 can come in any order. Step 5 also needs tabs, which
-`scenery_ui` [has planned](scenery-ui.md#beyond-the-mvp).
+other, and steps 7 to 11 can come in any order. Step 5 also needs tabs and a tree,
+which are [components](#components) to make first.
 
 ### What needs care
 
