@@ -5,28 +5,58 @@ module static;
 // `UPDATE_DEFINITIONS=1 cargo test -p scenery_script_rhai --test definitions`.
 
 /// A number, bool, text, point or colour, or a calculation that gives one.
-type Value = ...;
+type Value = Number | Bool | Text | Point | Color;
 
 /// A number, or a calculation that gives one.
-type Number = ...;
-
-/// A number that can't follow a signal or a property.
-type FixedNumber = ...;
-
-/// A number, or a list of them.
-type Numbers = ...;
+type Number = int | float | NumberSignal | NumberProperty;
 
 /// `true`, `false` or a comparison.
-type Bool = ...;
+type Bool = bool | BoolSignal;
 
 /// A text, or what `fmt` gives.
-type Text = ...;
+type Text = String | TextSignal | TextProperty;
 
 /// A point, as `[x, y]`, or a calculation that gives one.
-type Point = ...;
+type Point = [Number] | PointSignal | PointProperty;
 
-/// A colour, as `rgb(225, 50, 56)`.
-type Color = ...;
+/// A colour, as `rgb(225, 50, 56)`, or a calculation that gives one.
+type Color = FixedColor | ColorSignal | ColorProperty;
+
+/// A number that can't follow a signal or a property.
+type FixedNumber = int | float;
+
+/// A colour that doesn't follow a signal or a property.
+type FixedColor = ...;
+
+/// A number, or a list of them.
+type Numbers = Number | [Number];
+
+/// A number to animate with `to`, as `signal(3)`.
+type NumberSignal = ...;
+
+/// A bool to change with `to`, as `signal(true)`.
+type BoolSignal = ...;
+
+/// A text to change with `to`, as `signal("a")`.
+type TextSignal = ...;
+
+/// A point to animate with `to`, as `signal([0, 50])`.
+type PointSignal = ...;
+
+/// A colour to animate with `to`, as `signal(RED)`.
+type ColorSignal = ...;
+
+/// A number of an object in the scene, to animate with `to`, as `dot.radius`.
+type NumberProperty = ...;
+
+/// A text of an object in the scene, to change with `to`, as `label.content`.
+type TextProperty = ...;
+
+/// A point of an object in the scene, to animate with `to`, as `dot.position`. So can its `x` and `y` be.
+type PointProperty = ...;
+
+/// A colour of an object in the scene, to animate with `to`, as `dot.fill`.
+type ColorProperty = ...;
 
 /// A change, or several, as `radius.to(4)` or `chain([..])`.
 type Animation = ...;
@@ -41,7 +71,7 @@ type Ease = ...;
 type Function = ...;
 
 /// An object to draw: a circle, line or text.
-type Object = ...;
+type Object = Circle | Line | TextObject;
 
 /// The scene, to add objects to.
 type Scene = ...;
@@ -50,91 +80,91 @@ type Scene = ...;
 type Circle = ...;
 
 /// The distance from its centre to its edge.
-fn get radius(object: Circle) -> Number;
+fn get radius(object: Circle) -> NumberProperty;
 
 /// The colour inside.
-fn get fill(object: Circle) -> Color;
+fn get fill(object: Circle) -> ColorProperty;
 
 /// Where the object is, with y up.
-fn get position(object: Circle) -> Point;
+fn get position(object: Circle) -> PointProperty;
 
 /// How large the object is; 1 is its own size.
-fn get scale(object: Circle) -> Number;
+fn get scale(object: Circle) -> NumberProperty;
 
 /// How far the object is turned, in radians counterclockwise.
-fn get rotation(object: Circle) -> Number;
+fn get rotation(object: Circle) -> NumberProperty;
 
 /// How visible the object is, from 0 to 1.
-fn get opacity(object: Circle) -> Number;
+fn get opacity(object: Circle) -> NumberProperty;
 
 /// The outline's colour.
-fn get stroke_color(object: Circle) -> Color;
+fn get stroke_color(object: Circle) -> ColorProperty;
 
 /// The outline's width.
-fn get stroke_width(object: Circle) -> Number;
+fn get stroke_width(object: Circle) -> NumberProperty;
 
 /// A straight line.
 type Line = ...;
 
 /// Where the line starts, from its position.
-fn get start(object: Line) -> Point;
+fn get start(object: Line) -> PointProperty;
 
 /// Where the line ends, from its position.
-fn get end(object: Line) -> Point;
+fn get end(object: Line) -> PointProperty;
 
 /// How far before its end the line stops.
-fn get end_offset(object: Line) -> Number;
+fn get end_offset(object: Line) -> NumberProperty;
 
 /// How much of the line is drawn, from 0 to 1.
-fn get reveal(object: Line) -> Number;
+fn get reveal(object: Line) -> NumberProperty;
 
 /// Where the object is, with y up.
-fn get position(object: Line) -> Point;
+fn get position(object: Line) -> PointProperty;
 
 /// How large the object is; 1 is its own size.
-fn get scale(object: Line) -> Number;
+fn get scale(object: Line) -> NumberProperty;
 
 /// How far the object is turned, in radians counterclockwise.
-fn get rotation(object: Line) -> Number;
+fn get rotation(object: Line) -> NumberProperty;
 
 /// How visible the object is, from 0 to 1.
-fn get opacity(object: Line) -> Number;
+fn get opacity(object: Line) -> NumberProperty;
 
 /// The outline's colour.
-fn get stroke_color(object: Line) -> Color;
+fn get stroke_color(object: Line) -> ColorProperty;
 
 /// The outline's width.
-fn get stroke_width(object: Line) -> Number;
+fn get stroke_width(object: Line) -> NumberProperty;
 
 /// A text that is drawn.
 type TextObject = ...;
 
 /// What it says. It changes at the end of an animation.
-fn get content(object: TextObject) -> Text;
+fn get content(object: TextObject) -> TextProperty;
 
 /// The text's size.
-fn get font_size(object: TextObject) -> Number;
+fn get font_size(object: TextObject) -> NumberProperty;
 
 /// The text's colour.
-fn get fill(object: TextObject) -> Color;
+fn get fill(object: TextObject) -> ColorProperty;
 
 /// Where the object is, with y up.
-fn get position(object: TextObject) -> Point;
+fn get position(object: TextObject) -> PointProperty;
 
 /// How large the object is; 1 is its own size.
-fn get scale(object: TextObject) -> Number;
+fn get scale(object: TextObject) -> NumberProperty;
 
 /// How far the object is turned, in radians counterclockwise.
-fn get rotation(object: TextObject) -> Number;
+fn get rotation(object: TextObject) -> NumberProperty;
 
 /// How visible the object is, from 0 to 1.
-fn get opacity(object: TextObject) -> Number;
+fn get opacity(object: TextObject) -> NumberProperty;
 
 /// The outline's colour.
-fn get stroke_color(object: TextObject) -> Color;
+fn get stroke_color(object: TextObject) -> ColorProperty;
 
 /// The outline's width.
-fn get stroke_width(object: TextObject) -> Number;
+fn get stroke_width(object: TextObject) -> NumberProperty;
 
 /// Settings for texts to share.
 type TextStyle = ...;
@@ -143,7 +173,13 @@ type TextStyle = ...;
 type Tip = ...;
 
 /// The x of a point.
+fn get x(point: PointProperty) -> NumberProperty;
+
+/// The x of a point.
 fn get x(point: Point) -> Number;
+
+/// The y of a point.
+fn get y(point: PointProperty) -> NumberProperty;
 
 /// The y of a point.
 fn get y(point: Point) -> Number;
@@ -158,22 +194,22 @@ fn defaults(scene: Scene, duration: Duration, ease: Ease) -> ();
 fn compile(scene: Scene, animations: [Animation]) -> ();
 
 /// A value to animate with `to`, starting at `initial`. What is calculated from it follows it.
-fn signal(initial: Number) -> Number;
+fn signal(initial: Number) -> NumberSignal;
 
 /// A value to animate with `to`, starting at `initial`. What is calculated from it follows it.
-fn signal(initial: Point) -> Point;
+fn signal(initial: Point) -> PointSignal;
 
 /// A value to animate with `to`, starting at `initial`. What is calculated from it follows it.
-fn signal(initial: Color) -> Color;
+fn signal(initial: Color) -> ColorSignal;
 
 /// A value to animate with `to`, starting at `initial`. What is calculated from it follows it.
-fn signal(initial: Text) -> Text;
+fn signal(initial: Text) -> TextSignal;
 
 /// A value to animate with `to`, starting at `initial`. What is calculated from it follows it.
-fn signal(initial: Bool) -> Bool;
+fn signal(initial: Bool) -> BoolSignal;
 
 /// What `function` makes of `value`. It is called once, with the expression itself.
-fn map(value: Value, function: Function) -> Value;
+fn map(value: Value, function: Function) -> ?;
 
 /// A circle, centred on its position.
 fn circle(radius: Number) -> Circle;
@@ -194,13 +230,16 @@ fn rounded_triangle(size: FixedNumber, angle: FixedNumber, radius: FixedNumber) 
 fn rgb(red: FixedNumber, green: FixedNumber, blue: FixedNumber) -> Color;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: Circle, name: String) -> Value;
+fn property(of: Circle, name: String) -> ?;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: Line, name: String) -> Value;
+fn property(of: Line, name: String) -> ?;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: TextObject, name: String) -> Value;
+fn property(of: TextObject, name: String) -> ?;
+
+/// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
+fn property(of: PointProperty, name: String) -> NumberProperty;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
 fn property(of: Point, name: String) -> Number;
@@ -305,19 +344,31 @@ fn s(seconds: FixedNumber) -> Duration;
 fn ms(milliseconds: FixedNumber) -> Duration;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: Number, value: Number) -> Animation;
+fn to(target: NumberSignal, value: Number) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: Point, value: Point) -> Animation;
+fn to(target: PointSignal, value: Point) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: Color, value: Color) -> Animation;
+fn to(target: ColorSignal, value: Color) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: Text, value: Text) -> Animation;
+fn to(target: TextSignal, value: Text) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: Bool, value: Bool) -> Animation;
+fn to(target: BoolSignal, value: Bool) -> Animation;
+
+/// Change a signal, or a property of an object in the scene, to a value over time.
+fn to(target: NumberProperty, value: Number) -> Animation;
+
+/// Change a signal, or a property of an object in the scene, to a value over time.
+fn to(target: PointProperty, value: Point) -> Animation;
+
+/// Change a signal, or a property of an object in the scene, to a value over time.
+fn to(target: ColorProperty, value: Color) -> Animation;
+
+/// Change a signal, or a property of an object in the scene, to a value over time.
+fn to(target: TextProperty, value: Text) -> Animation;
 
 /// Set how long an animation takes; for a group, how long each change inside takes unless it sets its own.
 fn over(animation: Animation, duration: Duration) -> Animation;
@@ -547,3 +598,47 @@ op ==(Bool, Bool) -> Bool;
 op !=(Number, Number) -> Bool;
 
 op !=(Bool, Bool) -> Bool;
+
+op -(int) -> int;
+
+op -(float) -> float;
+
+op +(int, int) -> int;
+
+op +(int, float) -> float;
+
+op +(float, int) -> float;
+
+op +(float, float) -> float;
+
+op -(int, int) -> int;
+
+op -(int, float) -> float;
+
+op -(float, int) -> float;
+
+op -(float, float) -> float;
+
+op *(int, int) -> int;
+
+op *(int, float) -> float;
+
+op *(float, int) -> float;
+
+op *(float, float) -> float;
+
+op /(int, int) -> int;
+
+op /(int, float) -> float;
+
+op /(float, int) -> float;
+
+op /(float, float) -> float;
+
+op %(int, int) -> int;
+
+op %(int, float) -> float;
+
+op %(float, int) -> float;
+
+op %(float, float) -> float;

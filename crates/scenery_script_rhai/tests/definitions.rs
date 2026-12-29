@@ -18,38 +18,129 @@ module static;
 // `UPDATE_DEFINITIONS=1 cargo test -p scenery_script_rhai --test definitions`.
 ";
 
-/// The types that aren't one type of object. Each has a name, as Rhai's
-/// language server shows a choice, such as `int | float`, as unknown.
-const VALUES: [(&str, &str); 13] = [
+/// The types that aren't one type of object, with what each is.
+const VALUES: [(&str, &str, &str); 23] = [
     (
         "Value",
+        "Number | Bool | Text | Point | Color",
         "A number, bool, text, point or colour, or a calculation that \
          gives one.",
     ),
-    ("Number", "A number, or a calculation that gives one."),
     (
-        "FixedNumber",
-        "A number that can't follow a signal or a property.",
+        "Number",
+        "int | float | NumberSignal | NumberProperty",
+        "A number, or a calculation that gives one.",
     ),
-    ("Numbers", "A number, or a list of them."),
-    ("Bool", "`true`, `false` or a comparison."),
-    ("Text", "A text, or what `fmt` gives."),
+    (
+        "Bool",
+        "bool | BoolSignal",
+        "`true`, `false` or a comparison.",
+    ),
+    (
+        "Text",
+        "String | TextSignal | TextProperty",
+        "A text, or what `fmt` gives.",
+    ),
     (
         "Point",
+        "[Number] | PointSignal | PointProperty",
         "A point, as `[x, y]`, or a calculation that gives one.",
     ),
-    ("Color", "A colour, as `rgb(225, 50, 56)`."),
+    (
+        "Color",
+        "FixedColor | ColorSignal | ColorProperty",
+        "A colour, as `rgb(225, 50, 56)`, or a calculation that gives \
+         one.",
+    ),
+    (
+        "FixedNumber",
+        "int | float",
+        "A number that can't follow a signal or a property.",
+    ),
+    (
+        "FixedColor",
+        "...",
+        "A colour that doesn't follow a signal or a property.",
+    ),
+    (
+        "Numbers",
+        "Number | [Number]",
+        "A number, or a list of them.",
+    ),
+    (
+        "NumberSignal",
+        "...",
+        "A number to animate with `to`, as `signal(3)`.",
+    ),
+    (
+        "BoolSignal",
+        "...",
+        "A bool to change with `to`, as `signal(true)`.",
+    ),
+    (
+        "TextSignal",
+        "...",
+        "A text to change with `to`, as `signal(\"a\")`.",
+    ),
+    (
+        "PointSignal",
+        "...",
+        "A point to animate with `to`, as `signal([0, 50])`.",
+    ),
+    (
+        "ColorSignal",
+        "...",
+        "A colour to animate with `to`, as `signal(RED)`.",
+    ),
+    (
+        "NumberProperty",
+        "...",
+        "A number of an object in the scene, to animate with `to`, as \
+         `dot.radius`.",
+    ),
+    (
+        "TextProperty",
+        "...",
+        "A text of an object in the scene, to change with `to`, as \
+         `label.content`.",
+    ),
+    (
+        "PointProperty",
+        "...",
+        "A point of an object in the scene, to animate with `to`, as \
+         `dot.position`. So can its `x` and `y` be.",
+    ),
+    (
+        "ColorProperty",
+        "...",
+        "A colour of an object in the scene, to animate with `to`, as \
+         `dot.fill`.",
+    ),
     (
         "Animation",
+        "...",
         "A change, or several, as `radius.to(4)` or `chain([..])`.",
     ),
     (
         "Duration",
+        "...",
         "How long something takes, as `s(2)` or `ms(100)`.",
     ),
-    ("Ease", "The curve a change follows, as `ease::linear`."),
-    ("Function", "A function of the script, as `|x| x * 2`."),
-    ("Object", "An object to draw: a circle, line or text."),
+    (
+        "Ease",
+        "...",
+        "The curve a change follows, as `ease::linear`.",
+    ),
+    (
+        "Function",
+        "...",
+        "A function of the script, as `|x| x * 2`.",
+    ),
+    (
+        "Object",
+        "Circle | Line | TextObject",
+        "An object to draw: a circle, line or text.",
+    ),
 ];
 
 /// Rhai's own functions that aren't methods. An editor would underline them
@@ -85,17 +176,48 @@ const OPERATORS: [(&str, &str); 11] = [
     ("!=", "ne"),
 ];
 
+/// Rhai's own arithmetic. Without it, `2 * 3` would seem to be a `Number`,
+/// which can follow a signal, and so not to fit `s(2 * 3)`.
+fn arithmetic() -> Vec<String> {
+    let mut operators = Vec::new();
+    for fixed in ["int", "float"] {
+        operators.push(format!("op -({fixed}) -> {fixed};\n"));
+    }
+    for symbol in ["+", "-", "*", "/", "%"] {
+        for (a, b, gives) in [
+            ("int", "int", "int"),
+            ("int", "float", "float"),
+            ("float", "int", "float"),
+            ("float", "float", "float"),
+        ] {
+            operators
+                .push(format!("op {symbol}({a}, {b}) -> {gives};\n"));
+        }
+    }
+    operators
+}
+
+fn value_name(value_type: Expr) -> &'static str {
+    match value_type {
+        Expr::Number => "Number",
+        Expr::Bool => "Bool",
+        Expr::Text => "Text",
+        Expr::Vector => "Point",
+        Expr::Color => "Color",
+    }
+}
+
 fn type_name(value_type: Type) -> String {
     match value_type {
         Type::Nothing => "()".into(),
         Type::Number => "FixedNumber".into(),
         Type::Numbers => "[FixedNumber]".into(),
         Type::Text => "String".into(),
-        Type::Input(Expr::Number) => "Number".into(),
-        Type::Input(Expr::Bool) => "Bool".into(),
-        Type::Input(Expr::Text) => "Text".into(),
-        Type::Input(Expr::Vector) => "Point".into(),
-        Type::Input(Expr::Color) => "Color".into(),
+        Type::Input(value) => value_name(value).into(),
+        Type::Signal(value) => format!("{}Signal", value_name(value)),
+        Type::Property(value) => {
+            format!("{}Property", value_name(value))
+        }
         Type::Inputs => "Numbers".into(),
         Type::Object(object) => object.name().into(),
         Type::Objects => "[Object]".into(),
@@ -109,6 +231,16 @@ fn type_name(value_type: Type) -> String {
     }
 }
 
+/// What a function gives. One that gives any type of value may give a signal
+/// or a property, and only the call says which, so an editor shouldn't rule
+/// anything out.
+fn returned(signature: &Signature) -> String {
+    match signature.returns() {
+        Type::Any => "?".into(),
+        returns => type_name(returns),
+    }
+}
+
 /// A function's name and signature, without docs.
 fn declaration(name: &str, signature: &Signature) -> String {
     let parameters: Vec<_> = signature
@@ -119,7 +251,7 @@ fn declaration(name: &str, signature: &Signature) -> String {
             format!("{}: {takes}", parameter.name())
         })
         .collect();
-    let returns = type_name(signature.returns());
+    let returns = returned(signature);
     format!("fn {name}({}) -> {returns};", parameters.join(", "))
 }
 
@@ -130,7 +262,7 @@ fn operator(symbol: &str, signature: &Signature) -> String {
         .iter()
         .map(|parameter| type_name(parameter.takes()))
         .collect();
-    let returns = type_name(signature.returns());
+    let returns = returned(signature);
     format!("op {symbol}({}) -> {returns};", takes.join(", "))
 }
 
@@ -164,14 +296,15 @@ fn definitions() -> String {
     let mut add = |doc: &str, declaration: String| {
         entries.push(format!("/// {doc}\n{declaration}\n"));
     };
-    for (name, doc) in VALUES {
-        add(doc, format!("type {name} = ...;"));
+    for (name, is, doc) in VALUES {
+        add(doc, format!("type {name} = {is};"));
     }
     for object in ObjectType::ALL {
         let name = object.name();
         add(object.doc(), format!("type {name} = ...;"));
         for property in object.properties() {
-            let gives = type_name(Type::Input(property.value_type()));
+            let gives =
+                type_name(Type::Property(property.value_type()));
             add(
                 property.doc(),
                 format!(
@@ -182,10 +315,16 @@ fn definitions() -> String {
         }
     }
     for axis in ["x", "y"] {
-        add(
-            &format!("The {axis} of a point."),
-            format!("fn get {axis}(point: Point) -> Number;"),
-        );
+        // Part of a property can be animated on its own; part of a signal
+        // can't.
+        for (point, part) in
+            [("PointProperty", "NumberProperty"), ("Point", "Number")]
+        {
+            add(
+                &format!("The {axis} of a point."),
+                format!("fn get {axis}(point: {point}) -> {part};"),
+            );
+        }
     }
     for function in functions() {
         for signature in function.signatures() {
@@ -213,6 +352,7 @@ fn definitions() -> String {
             .map(move |signature| operator(symbol, signature) + "\n")
     });
     entries.extend(operators);
+    entries.extend(arithmetic());
     format!("{HEADER}\n{}", entries.join("\n"))
 }
 

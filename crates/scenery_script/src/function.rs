@@ -25,6 +25,13 @@ pub enum Type {
     Text,
     /// A value of this type, fixed or following signals.
     Input(ExprType),
+    /// A signal of this type, which `to` can animate. It can be used
+    /// wherever [`Input`](Self::Input) is taken.
+    Signal(ExprType),
+    /// A property of this type of an object in the scene, or a part of one,
+    /// which `to` can animate. It can be used wherever
+    /// [`Input`](Self::Input) is taken.
+    Property(ExprType),
     /// A value of any type an expression can have.
     Any,
     /// A number, or a list of them, fixed or following signals.
@@ -69,6 +76,10 @@ impl fmt::Display for Type {
                 "a colour, as rgb(225, 50, 56)"
             }
             Self::Input(ExprType::Text) => "a text or fmt(..)",
+            Self::Signal(_) => "a signal",
+            Self::Property(_) => {
+                "a property of an object in the scene"
+            }
             Self::Any => "a number, bool, text, point or colour",
             Self::Inputs => "a number or a list of numbers",
             Self::Addend => {
@@ -196,11 +207,14 @@ impl Function {
         self
     }
     /// Describe a way to call it for each of `types`.
-    pub(crate) fn used_with<P: AsRef<[(&'static str, Type)]>>(
+    pub(crate) fn used_with<T, P>(
         self,
-        types: impl IntoIterator<Item = Type>,
-        signature: impl Fn(Type) -> (P, Type),
-    ) -> Self {
+        types: impl IntoIterator<Item = T>,
+        signature: impl Fn(T) -> (P, Type),
+    ) -> Self
+    where
+        P: AsRef<[(&'static str, Type)]>,
+    {
         types.into_iter().fold(self, |function, each| {
             let (parameters, returns) = signature(each);
             function.used_as(parameters.as_ref(), returns)

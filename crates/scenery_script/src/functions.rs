@@ -34,8 +34,21 @@ const LINE: &[ObjectType] = &[ObjectType::Line];
 const TEXTS: &[ObjectType] =
     &[ObjectType::Text, ObjectType::TextStyle];
 
-/// Every type a value can have.
-const VALUES: [Type; 5] = [NUMBER, POINT, COLOR, TEXT, BOOL];
+/// Every type a value, and so a signal, can have.
+const VALUES: [ExprType; 5] = [
+    ExprType::Number,
+    ExprType::Vector,
+    ExprType::Color,
+    ExprType::Text,
+    ExprType::Bool,
+];
+/// Every type a property of an object in the scene can have.
+const PROPERTIES: [ExprType; 4] = [
+    ExprType::Number,
+    ExprType::Vector,
+    ExprType::Color,
+    ExprType::Text,
+];
 
 /// The longest duration a script can write, in seconds: a day. Longer ones
 /// are mistakes, and enough of them would overflow a duration.
@@ -123,7 +136,9 @@ fn scene_functions() -> Vec<Function> {
                 Ok(Value::Expr(cx.script.signal(initial)))
             },
         )
-        .used_with(VALUES, |value| ([("initial", value)], value)),
+        .used_with(VALUES, |value| {
+            ([("initial", Type::Input(value))], Type::Signal(value))
+        }),
         Function::new(
             "map",
             "What `function` makes of `value`. It is called once, with \
@@ -355,6 +370,13 @@ fn property_functions() -> Vec<Function> {
         .used_with(DRAWN.iter().copied().map(Type::Object), |of| {
             ([("of", of), ("name", Text)], Type::Any)
         })
+        .used_as(
+            &[
+                ("of", Type::Property(ExprType::Vector)),
+                ("name", Text),
+            ],
+            Type::Property(ExprType::Number),
+        )
         .used_as(&[("of", POINT), ("name", Text)], NUMBER),
         input!(
             "position",
@@ -553,7 +575,12 @@ fn animation_functions() -> Vec<Function> {
             },
         )
         .used_with(VALUES, |value| {
-            ([("target", value), ("value", value)], Anim)
+            let target = Type::Signal(value);
+            ([("target", target), ("value", Type::Input(value))], Anim)
+        })
+        .used_with(PROPERTIES, |value| {
+            let target = Type::Property(value);
+            ([("target", target), ("value", Type::Input(value))], Anim)
         }),
         Function::new(
             "over",

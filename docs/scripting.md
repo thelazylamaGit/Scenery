@@ -173,21 +173,26 @@ The list says exactly what each function takes and gives:
 made from it, by a test that fails once the file is out of date. Another
 language needs only its own way of writing the same entries.
 
+**Signals and properties are their own types there**, as in Rust: `signal(3)`
+gives a `NumberSignal` and `dot.radius` a `NumberProperty`, and only those have
+`to`. A `Number` is any of them or a plain number, and what a calculation
+gives, so an editor doesn't offer `(dot.radius * 2).to(4)`. Scripts run the
+same either way: `Value` holds every expression alike, and `to` checks.
+
 With the file in the folder an editor has open,
 [Rhai's language server](https://github.com/rhaiscript/lsp) underlines unknown
-names, shows a function's docs and signatures, and knows that `circle(100)` is
-a `Circle`. It doesn't yet use that type after a dot: `dot.` doesn't suggest
-what a circle has, and a wrong method or argument is found only by running the
-script. Both need changes to the server, not to the file.
+names and shows docs. The released server stops there. These need the changes
+on our branch of it, `rhai-lsp-program`, which are written to be offered
+upstream one by one:
 
-Two more of its limits shape what is shown:
+- After a dot it suggests only what the value has, and everything where the
+  type isn't known.
+- It shows the version of a function being called, from the arguments' types.
+- It understands a choice of types, such as `int | float`.
 
-- It shows a choice such as `int | float` as `?`, so each has a name in the
-  file. `Number` can follow a signal; `FixedNumber`, as for the size of a tip,
-  can't.
-- Of a function with several uses it shows any one, not the one being called:
-  `signal(3)` can be shown as taking a `Point`. The file is right to list them
-  all, as Rhai has overloads; the server would have to choose by arguments.
+Where a type isn't known: the parameters of a script's own functions, what a
+loop runs over, what `map` gives, and an item of a list filled with `push`. A
+wrong method or argument isn't underlined; running the script reports it.
 
 ### Animations and their timing
 
@@ -438,7 +443,8 @@ window then waits for the display's next frame.
    generate before writing entries by hand.
 4. `rounded_triangle` reads as a shape but makes a line's tip. Rename it to
    `Tip::rounded_triangle`, unless [tips change](line-tips-proposal.md) first.
-5. The language server: suggest after a dot only what the value has.
+5. The language server: offer our changes upstream, and underline a method that
+   a value doesn't have.
 6. Simulations: `scene.simulate` runs while compiling, so a script's step
    function would cost time on reload and nothing per frame.
 7. `Graph`, its file format and the node editor. Compare

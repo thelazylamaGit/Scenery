@@ -227,6 +227,13 @@ fn is(value: &Value, returns: Type) -> bool {
         (Type::Input(expected), Value::Expr(expr)) => {
             expr.value_type() == Ok(expected)
         }
+        (
+            Type::Signal(expected) | Type::Property(expected),
+            Value::Expr(expr),
+        ) => {
+            expr.value_type() == Ok(expected)
+                && expr.as_input().is_some()
+        }
         (Type::Input(Expr::Number), Value::Number(_))
         | (Type::Input(Expr::Bool), Value::Bool(_))
         | (Type::Input(Expr::Text), Value::Text(_))
@@ -262,6 +269,24 @@ fn sample(script: &Script, function: &str, takes: Type) -> Value {
         }
         Type::Numbers | Type::Input(Expr::Vector) => {
             list([n(1), n(2)])
+        }
+        Type::Signal(value) => {
+            let initial = sample(script, "", Type::Input(value));
+            call("signal", vec![initial])
+        }
+        Type::Property(value) => {
+            let (object, name) = match value {
+                Expr::Number => (circle(), "radius"),
+                Expr::Vector => (circle(), "position"),
+                Expr::Color => (circle(), "fill"),
+                Expr::Text => {
+                    (call("text", vec![text("a")]), "content")
+                }
+                Expr::Bool => panic!("no property is a bool"),
+            };
+            let scene = call("scene", vec![]);
+            call("add", vec![scene, object.clone()]);
+            call("property", vec![object, text(name)])
         }
         Type::Text => text(match function {
             "align" => "left",
@@ -318,11 +343,6 @@ fn every_signature_can_be_called_and_gives_what_it_says() {
                 .collect();
             // These need more than their first argument's type.
             match (name, parameters[..].first().map(|p| p.takes())) {
-                ("to", _) => {
-                    let initial = [arguments[0].clone()];
-                    arguments[0] = call(&script, "signal", initial)
-                        .expect("a signal");
-                }
                 ("property", Some(Type::Object(_))) => {
                     let scene =
                         call(&script, "scene", []).expect("a scene");
@@ -364,9 +384,12 @@ fn every_property_is_of_its_type_and_can_be_animated() {
             let value =
                 call(&script, "property", [object, text(name)])
                     .unwrap_or_else(|error| panic!("{error}"));
-            let value_type = Type::Input(property.value_type());
-            assert!(is(&value, value_type), "`{name}`");
-            let target = sample(&script, "", value_type);
+            let value_type = property.value_type();
+            assert!(
+                is(&value, Type::Property(value_type)),
+                "`{name}`"
+            );
+            let target = sample(&script, "", Type::Input(value_type));
             let change = call(&script, "to", [value, target]);
             assert!(change.is_ok(), "`{name}`: {change:?}");
         }
