@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 use scenery_motiongfx::canvas::CompiledScene;
 use scenery_script::{
     Callback, Error, Language, ObjectType, Script, Type, Unrecorded,
-    Value, function, functions,
+    Value, Warning, function, functions,
 };
 
 #[path = "../../scenery_motiongfx/tests/support/mod.rs"]
@@ -25,6 +25,8 @@ impl Language for Neutral<'_> {
             callback.get::<Native>().expect("a test's function");
         function(self.0, arguments.remove(0))
     }
+    fn warn(&self, _: Warning) {}
+    fn fine(&self, _: Warning) {}
 }
 
 fn call(

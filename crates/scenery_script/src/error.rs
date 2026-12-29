@@ -320,6 +320,34 @@ impl From<TimingError> for Error {
     }
 }
 
+/// Something a script did that works, but likely isn't what its author
+/// meant.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
+#[non_exhaustive]
+pub enum Warning {
+    /// `over` on a group with no change left to use it.
+    UnusedDuration,
+    /// `ease` on a group with no change left to use it.
+    UnusedEase,
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::UnusedDuration => {
+                "over(..) does nothing here: every change inside sets \
+                 its own duration, as a spring does"
+            }
+            Self::UnusedEase => {
+                "ease(..) does nothing here: every change inside sets \
+                 its own ease, as a spring does"
+            }
+        })
+    }
+}
+
 /// A mistake in a script, with where it is.
 ///
 /// Shows as "scene.rhai:3:14: a circle has no \`font_size\`".
@@ -335,12 +363,41 @@ pub struct ScriptError {
 
 impl fmt::Display for ScriptError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.file)?;
-        if let Some((line, column)) = self.position {
-            write!(f, ":{line}:{column}")?;
-        }
+        write_place(&self.file, self.position, f)?;
         write!(f, ": {}", self.message)
     }
 }
 
 impl std::error::Error for ScriptError {}
+
+/// A [`Warning`] about a script, with where it is.
+///
+/// Shows as "scene.rhai:3:14: warning: over(..) does nothing here".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptWarning {
+    /// The name the script was run under, usually its path.
+    pub file: String,
+    /// The line and column, from 1, if the warning has a place.
+    pub position: Option<(usize, usize)>,
+    /// What it is about.
+    pub warning: Warning,
+}
+
+impl fmt::Display for ScriptWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_place(&self.file, self.position, f)?;
+        write!(f, ": warning: {}", self.warning)
+    }
+}
+
+fn write_place(
+    file: &str,
+    position: Option<(usize, usize)>,
+    f: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    f.write_str(file)?;
+    match position {
+        Some((line, column)) => write!(f, ":{line}:{column}"),
+        None => Ok(()),
+    }
+}

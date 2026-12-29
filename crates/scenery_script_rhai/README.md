@@ -48,9 +48,12 @@ is an expression that Rust works out on each frame. Doing something with such
 a value that would freeze it, such as an `if`, is an error naming what to use
 instead.
 
+`run_with_warnings` also lists what works but likely isn't meant, such as
+`.over(..)` on a group of springs, which set their own duration.
+
 To see a script as it is written, pass `run` to `scenery::Window::run_file`
-(feature `hot-reload`), as the `live_script` example does: the window shows
-the scene anew each time the file is saved.
+(feature `hot-reload`): the window shows the scene anew each time the file is
+saved. The `live_script` example does, and prints the warnings.
 
 Whole numbers divide as in Rust: `3 / 2` is 1, and `3 / 2.0` is 1.5.
 Dividing a signal always keeps the fraction.

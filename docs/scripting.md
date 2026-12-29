@@ -246,6 +246,14 @@ adopted later. These keep scripting independent of that:
   script it is an error at the script's line. `scenery_motiongfx` has
   `try_over`, `try_ease` and `try_spring`, which return a `TimingError`; the
   ones authors call panic with its message, so each rule is written once.
+- **Timing that does nothing is a warning.** A group's `.over` and `.ease` are
+  for the changes inside that set none, so on a group of springs they are
+  ignored. `scenery_script` finds these as a script runs and calls
+  `Language::warn`; the language adds the place and keeps one for each, and
+  drops it if the same line was useful in another call (`Language::fine`), as a
+  function may be given springs once and plain changes next. They
+  aren't errors, as the scene is still right and swapping an ease for a spring
+  shouldn't stop a live preview.
 - **A second `.over` replaces the first,** as in Rust, so a script function can
   return an animation with timing its caller changes.
 
@@ -254,7 +262,7 @@ adopted later. These keep scripting independent of that:
 1. Converts values both ways.
 2. Registers the list, with operators where the language allows them.
 3. Calls the language's closures when the API asks.
-4. Reports errors with the script's file, line and column.
+4. Reports errors and warnings with the script's file, line and column.
 
 ### Keeping languages equal
 

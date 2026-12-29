@@ -20,8 +20,17 @@ fn main() -> Result<(), RunFileError> {
     let file = env::args_os()
         .nth(1)
         .map_or_else(|| RADIUS_AREA.into(), PathBuf::from);
-    Window::new("Scenery | Live script", (1280.0, 1000.0))
-        .run_file(file, scenery_script_rhai::run)
+    Window::new("Scenery | Live script", (1280.0, 1000.0)).run_file(
+        file,
+        |file, source| {
+            let (scene, warnings) =
+                scenery_script_rhai::run_with_warnings(file, source)?;
+            for warning in warnings {
+                eprintln!("{warning}");
+            }
+            Ok::<_, scenery_script_rhai::ScriptError>(scene)
+        },
+    )
 }
 
 #[cfg(test)]

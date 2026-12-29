@@ -7,7 +7,9 @@ use scenery_motiongfx::canvas::{CompiledScene, Scene};
 
 use crate::animation::{Animatable, Axis};
 use crate::function::Cx;
-use crate::{Animation, Callback, Error, Function, Object, Value};
+use crate::{
+    Animation, Callback, Error, Function, Object, Value, Warning,
+};
 
 /// What a language does for the API during a call.
 pub trait Language {
@@ -21,6 +23,14 @@ pub trait Language {
         callback: &Callback,
         arguments: Vec<Value>,
     ) -> Result<Value, Error>;
+
+    /// Keep `warning` for the script's author, with the place of the call
+    /// it is about, unless a call from there is [`fine`](Self::fine).
+    fn warn(&self, warning: Warning);
+
+    /// Never give `warning` about this place, as this call from it had a
+    /// use. The same line can run again for something else.
+    fn fine(&self, warning: Warning);
 }
 
 /// One run of a script: its scene, and what it can animate. Shared by the functions

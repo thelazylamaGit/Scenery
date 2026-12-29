@@ -28,6 +28,7 @@ const MAX_PARTS: u32 = 100_000;
 pub struct Animation {
     inner: canvas::Animation,
     kind: Kind,
+    timing: Unset,
     parts: u32,
     depth: u32,
 }
@@ -50,6 +51,76 @@ enum Kind {
     Group,
 }
 
+/// The timing that has yet to be set, for telling an author when setting it
+/// changes nothing.
+#[derive(Clone, Copy)]
+struct Unset {
+    /// What setting it on this animation would change.
+    here: Timing,
+    /// What a group around this animation would still set.
+    around: Timing,
+    /// The part of `around` that setting it here leaves: with `back`, only
+    /// the return's is set.
+    behind: Timing,
+    /// Whether it does more than wait, so that `back` has something to
+    /// return.
+    changes: bool,
+}
+
+/// A duration and an ease: whether there is a use for each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Timing {
+    duration: bool,
+    ease: bool,
+}
+
+impl Timing {
+    const NEITHER: Self = Self {
+        duration: false,
+        ease: false,
+    };
+    const BOTH: Self = Self {
+        duration: true,
+        ease: true,
+    };
+}
+
+impl Unset {
+    /// Of one motion, in front of what `behind` leaves unset.
+    fn motion(behind: Timing) -> Self {
+        Self {
+            here: Timing::BOTH,
+            around: Timing::BOTH,
+            behind,
+            changes: true,
+        }
+    }
+    /// Of a group, which sets what `animations` don't.
+    fn group(animations: &[Animation]) -> Self {
+        // One made from an empty list would use it if there were more.
+        if animations.is_empty() {
+            return Self::motion(Timing::NEITHER);
+        }
+        let any = |unset: fn(Timing) -> bool| {
+            animations
+                .iter()
+                .any(|animation| unset(animation.timing.around))
+        };
+        let inside = Timing {
+            duration: any(|timing| timing.duration),
+            ease: any(|timing| timing.ease),
+        };
+        Self {
+            here: inside,
+            around: inside,
+            behind: Timing::NEITHER,
+            changes: animations
+                .iter()
+                .any(|animation| animation.timing.changes),
+        }
+    }
+}
+
 impl fmt::Debug for Animation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Animation")
@@ -60,9 +131,15 @@ impl fmt::Debug for Animation {
 
 impl Animation {
     fn single(inner: canvas::Animation, kind: Kind) -> Self {
+        let mut timing = Unset::motion(Timing::NEITHER);
+        if let Kind::Wait = kind {
+            timing.around = Timing::NEITHER;
+            timing.changes = false;
+        }
         Self {
             inner,
             kind,
+            timing,
             parts: 1,
             depth: 1,
         }
@@ -79,6 +156,7 @@ impl Animation {
             depth = depth.max(animation.depth + 1);
         }
         within_limits(parts, depth)?;
+        let timing = Unset::group(&animations);
         let animations = animations
             .into_iter()
             .map(|animation| animation.inner)
@@ -86,6 +164,7 @@ impl Animation {
         Ok(Self {
             inner: make(animations),
             kind: Kind::Group,
+            timing,
             parts,
             depth,
         })
@@ -114,22 +193,36 @@ impl Animation {
         })
     }
 
+    /// Whether [`over`](Self::over) would change anything.
+    pub(crate) fn uses_duration(&self) -> bool {
+        self.timing.here.duration
+    }
+    /// Whether [`ease`](Self::ease) would change anything.
+    pub(crate) fn uses_ease(&self) -> bool {
+        self.timing.here.ease
+    }
+
     /// Set how long it takes, replacing an earlier duration.
     pub(crate) fn over(
-        self,
+        mut self,
         duration: Duration,
     ) -> Result<Self, Error> {
+        self.timing.around.duration = self.timing.behind.duration;
         let inner = self.inner.try_over(duration)?;
         Ok(Self { inner, ..self })
     }
     /// Set its curve, replacing an earlier one.
-    pub(crate) fn ease(self, ease: EaseFn) -> Result<Self, Error> {
+    pub(crate) fn ease(
+        mut self,
+        ease: EaseFn,
+    ) -> Result<Self, Error> {
+        self.timing.around.ease = self.timing.behind.ease;
         let inner = self.inner.try_ease(ease)?;
         Ok(Self { inner, ..self })
     }
     /// Let a spring decide its duration and curve.
     pub(crate) fn spring(
-        self,
+        mut self,
         spring: Spring,
     ) -> Result<Self, Error> {
         match self.kind {
@@ -137,6 +230,7 @@ impl Animation {
             Kind::Discrete => return Err(Error::DiscreteSpring),
             Kind::Change | Kind::Wait => {}
         }
+        self.timing.around = self.timing.behind;
         let inner = self.inner.try_spring(spring)?;
         Ok(Self { inner, ..self })
     }
@@ -162,6 +256,11 @@ impl Animation {
             kind: match self.kind {
                 Kind::Group => Kind::Change,
                 other => other,
+            },
+            timing: if self.timing.changes {
+                Unset::motion(self.timing.around)
+            } else {
+                self.timing
             },
             parts,
             depth,

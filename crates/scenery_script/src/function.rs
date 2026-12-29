@@ -9,7 +9,7 @@ use scenery_motiongfx::Spring;
 
 use crate::{
     Animation, Callback, Error, Language, Object, ObjectType, Script,
-    Value,
+    Value, Warning,
 };
 
 /// What a parameter takes, or a function gives.
@@ -293,6 +293,17 @@ impl Function {
 pub(crate) struct Cx<'a> {
     pub(crate) script: &'a Script,
     pub(crate) language: &'a dyn Language,
+}
+
+impl Cx<'_> {
+    /// Warn about this call unless what it did was `used`.
+    pub(crate) fn check(&self, warning: Warning, used: bool) {
+        if used {
+            self.language.fine(warning);
+        } else {
+            self.language.warn(warning);
+        }
+    }
 }
 
 /// A call's arguments, taken in order. Each method checks the next one

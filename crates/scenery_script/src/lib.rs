@@ -11,7 +11,7 @@
 //!
 //! ```
 //! use scenery_script::{
-//!     Callback, Error, Language, Script, Value, function,
+//!     Callback, Error, Language, Script, Value, Warning, function,
 //! };
 //!
 //! /// This test calls functions itself, so it has no closures.
@@ -20,6 +20,10 @@
 //!     fn call(&self, _: &Callback, _: Vec<Value>) -> Result<Value, Error> {
 //!         Ok(Value::Nothing)
 //!     }
+//!     fn warn(&self, warning: Warning) {
+//!         eprintln!("{warning}");
+//!     }
+//!     fn fine(&self, _: Warning) {}
 //! }
 //!
 //! let script = Script::new();
@@ -51,7 +55,9 @@ mod script;
 mod value;
 
 pub use animation::{Animation, Ease, Preset, eases, presets};
-pub use error::{Error, ScriptError, Unrecorded};
+pub use error::{
+    Error, ScriptError, ScriptWarning, Unrecorded, Warning,
+};
 pub use function::{Function, Parameter, Signature, Type};
 pub use functions::{function, functions};
 pub use object::{Object, ObjectProperty, ObjectType};

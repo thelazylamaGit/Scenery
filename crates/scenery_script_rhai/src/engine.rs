@@ -11,7 +11,7 @@ use rhai::{
 };
 use scenery_script::{
     Callback, Error, Function, Language, Script, Unrecorded, Value,
-    eases, function, functions, presets,
+    Warning, eases, function, functions, presets,
 };
 
 use crate::convert::{
@@ -247,6 +247,14 @@ impl Language for Rhai<'_> {
             .map_err(|error| Error::Language(Arc::new(*error)))?;
         // The function that called back refuses what isn't a value.
         Ok(to_value(&result).unwrap_or(Value::Nothing))
+    }
+
+    fn warn(&self, warning: Warning) {
+        self.log.warn(warning, self.context.call_position());
+    }
+
+    fn fine(&self, warning: Warning) {
+        self.log.fine(warning, self.context.call_position());
     }
 }
 

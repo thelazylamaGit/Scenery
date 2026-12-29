@@ -11,7 +11,7 @@ use crate::animation::Axis;
 use crate::function::{Args, Cx, Function, Type};
 use crate::object::{Kind, Property};
 use crate::{
-    Animation, Error, Object, ObjectType, Unrecorded, Value,
+    Animation, Error, Object, ObjectType, Unrecorded, Value, Warning,
 };
 
 const NUMBER: Type = Type::Expr(ExprType::Number);
@@ -596,11 +596,12 @@ fn animation_functions() -> Vec<Function> {
              change inside takes unless it sets its own.",
             &[("animation", Anim), ("duration", Time)],
             Anim,
-            |_, args| {
+            |cx, args| {
                 let animation = args.animation()?;
-                Ok(Value::Animation(
-                    animation.over(args.duration()?)?,
-                ))
+                let used = animation.uses_duration();
+                let animation = animation.over(args.duration()?)?;
+                cx.check(Warning::UnusedDuration, used);
+                Ok(Value::Animation(animation))
             },
         ),
         Function::new(
@@ -608,9 +609,12 @@ fn animation_functions() -> Vec<Function> {
             "Set the curve an animation follows.",
             &[("animation", Anim), ("ease", Type::Ease)],
             Anim,
-            |_, args| {
+            |cx, args| {
                 let animation = args.animation()?;
-                Ok(Value::Animation(animation.ease(args.ease()?)?))
+                let used = animation.uses_ease();
+                let animation = animation.ease(args.ease()?)?;
+                cx.check(Warning::UnusedEase, used);
+                Ok(Value::Animation(animation))
             },
         ),
         Function::new(

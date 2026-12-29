@@ -26,7 +26,7 @@ use std::thread;
 use scenery_motiongfx::canvas::CompiledScene;
 use scenery_script::Script;
 
-pub use scenery_script::ScriptError;
+pub use scenery_script::{ScriptError, ScriptWarning};
 
 use crate::error::{Log, Mistake};
 
@@ -44,6 +44,8 @@ const STACK: usize = 512 * 1024 * 1024;
 /// returns. It can't read files or import other scripts, and one that never
 /// ends is stopped.
 ///
+/// What likely isn't meant is ignored; see [`run_with_warnings`].
+///
 /// # Errors
 ///
 /// The script's first mistake, with its line where it has one.
@@ -51,11 +53,38 @@ pub fn run(
     file: &str,
     source: &str,
 ) -> Result<CompiledScene, ScriptError> {
+    run_with_warnings(file, source).map(|(scene, _)| scene)
+}
+
+/// [`run`] a script, and also say what in it works but likely isn't meant,
+/// for showing to its author.
+///
+/// ```
+/// let source = "let scene = scene();
+/// let dot = scene.add(circle(5));
+/// let grow = dot.radius.to(9).spring(presets::SNAPPY);
+/// scene.compile([all([grow]).over(s(2))]);";
+/// let (_, warnings) =
+///     scenery_script_rhai::run_with_warnings("grow.rhai", source)?;
+/// // A spring sets its own duration.
+/// assert_eq!(warnings[0].position.map(|(line, _)| line), Some(4));
+/// # Ok::<(), scenery_script_rhai::ScriptError>(())
+/// ```
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_with_warnings(
+    file: &str,
+    source: &str,
+) -> Result<(CompiledScene, Vec<ScriptWarning>), ScriptError> {
     let source = source.to_owned();
+    let log = Arc::new(Log::default());
+    let script_log = Arc::clone(&log);
     let result = thread::Builder::new()
         .name("script".into())
         .stack_size(STACK)
-        .spawn(move || evaluate(&source))
+        .spawn(move || evaluate(&source, &script_log))
         .map_err(|error| {
             Mistake::new(format!("the script can't start: {error}"))
         })
@@ -67,14 +96,19 @@ pub fn run(
                 ))
             })
         });
-    result.map_err(|mistake| mistake.in_file(file))
+    match result {
+        Ok(scene) => Ok((scene, log.warnings(file))),
+        Err(mistake) => Err(mistake.in_file(file)),
+    }
 }
 
 /// Everything of Rhai's is dropped before this returns, on its thread.
-fn evaluate(source: &str) -> Result<CompiledScene, Mistake> {
+fn evaluate(
+    source: &str,
+    log: &Arc<Log>,
+) -> Result<CompiledScene, Mistake> {
     let script = Arc::new(Script::new());
-    let log = Arc::new(Log::default());
-    let engine = engine::new(&script, &log);
+    let engine = engine::new(&script, log);
     let ast = engine
         .compile(source)
         .map_err(|error| Mistake::parsing(&error))?;

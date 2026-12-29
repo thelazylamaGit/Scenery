@@ -1,8 +1,11 @@
 //! Rhai's errors, in words for the script's author.
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use rhai::{EvalAltResult, ParseError, Position};
-use scenery_script::{Error, ScriptError, Unrecorded};
+use scenery_script::{
+    Error, ScriptError, ScriptWarning, Unrecorded, Warning,
+};
 
 use crate::convert::{Animated, EXPRESSION};
 
@@ -15,9 +18,15 @@ pub(crate) struct Mistake {
     unrecorded: bool,
 }
 
-/// Mistakes made where Rhai can't return an error, such as `to_string`.
+/// What Rhai has no way to return.
 #[derive(Debug, Default)]
-pub(crate) struct Log(Mutex<Option<Mistake>>);
+pub(crate) struct Log {
+    /// The first mistake made where it can't return an error, such as
+    /// `to_string`.
+    mistake: Mutex<Option<Mistake>>,
+    /// Each place checked, and whether to warn about it.
+    checked: Mutex<BTreeMap<(Position, Warning), bool>>,
+}
 
 impl Log {
     /// Keep the mistake if it is the first.
@@ -26,17 +35,47 @@ impl Log {
         what: Unrecorded,
         position: Position,
     ) {
-        self.0
+        self.mistake
             .lock()
             .expect("no one panics while recording")
             .get_or_insert_with(|| Mistake::from(what).at(position));
     }
     /// The first mistake recorded.
     pub(crate) fn first(&self) -> Option<Mistake> {
-        self.0
+        self.mistake
             .lock()
             .expect("no one panics while recording")
             .clone()
+    }
+
+    /// Keep `warning`, unless this place is fine.
+    pub(crate) fn warn(&self, warning: Warning, position: Position) {
+        self.checked
+            .lock()
+            .expect("no one panics while recording")
+            .entry((position, warning))
+            .or_insert(true);
+    }
+    /// Give no such warning about this place.
+    pub(crate) fn fine(&self, warning: Warning, position: Position) {
+        self.checked
+            .lock()
+            .expect("no one panics while recording")
+            .insert((position, warning), false);
+    }
+    /// The warnings kept, in the script's order.
+    pub(crate) fn warnings(&self, file: &str) -> Vec<ScriptWarning> {
+        self.checked
+            .lock()
+            .expect("no one panics while recording")
+            .iter()
+            .filter(|&(_, &warn)| warn)
+            .map(|(&(position, warning), _)| ScriptWarning {
+                file: file.to_owned(),
+                position: place(position),
+                warning,
+            })
+            .collect()
     }
 }
 
@@ -92,9 +131,7 @@ impl Mistake {
     pub(crate) fn in_file(self, file: &str) -> ScriptError {
         ScriptError {
             file: file.to_owned(),
-            position: self.position.line().map(|line| {
-                (line, self.position.position().unwrap_or(1))
-            }),
+            position: place(self.position),
             message: self.message,
         }
     }
@@ -220,6 +257,12 @@ fn not_found(signature: &str) -> Option<Mistake> {
         }
         mistake
     })
+}
+
+/// The line and column of `position`, if it has them.
+fn place(position: Position) -> Option<(usize, usize)> {
+    let line = position.line()?;
+    Some((line, position.position().unwrap_or(1)))
 }
 
 /// Whether `name` is [`Animated`]'s; some errors have its name in Rust.
