@@ -128,7 +128,7 @@ function needs no change in any language crate. The list is also what
 [definition files for editors](#definitions-for-editors) are made from.
 
 - **`Value`** is what crosses the boundary: nothing, number, bool, text,
-  list, expression, object, animation, duration, ease or callback.
+  list, expression, object, animation, duration, ease, spring or callback.
 - **Every operation has a plain function form**, such as `mul(a, b)` and
   `gt(a, b)`. Operators are a convenience of languages that can overload
   them; JavaScript can't, and Lua turns comparisons into booleans.
@@ -152,6 +152,12 @@ function needs no change in any language crate. The list is also what
 - **Part of a point is `.x` or `.y`,** as `dot.position.y.to(5)`, where Rust
   has `position_y()`. Every point has them to follow; only those of an
   object's property can be animated on their own, not a signal's.
+- **Springs are written as in Rust:** `Spring::timed(ms(500)).bounce(0.4)`,
+  `Spring::physical(170)` or `presets::SNAPPY`. `Function::module` says which
+  module a function is in; its name is still used by no other function. A
+  setting is checked where it is written, not in `compile`. The rest
+  tolerances and `TimedSpring::duration` are left out until a script needs
+  them.
 - **No callback runs per frame.** `map` calls its function once, to record
   it. Running script code on each frame would be slower than an expression,
   and a function that remembers anything would break seeking.
@@ -220,9 +226,9 @@ adopted later. These keep scripting independent of that:
   kinds for timed and untimed ones. Mixed lists need no conversion.
 - **One module makes animations**,
   [animation.rs](../crates/scenery_script/src/animation.rs). Every call to
-  `over`, `ease`, `chain`, `all`, `flow`, `wait` and `compile` goes through
-  it, as `spring` and `back` will, so a change to the Rust API reaches nothing
-  else in `scenery_script`. It also limits how many animations nest or repeat
+  `over`, `ease`, `spring`, `chain`, `all`, `flow`, `wait` and `compile` goes
+  through it, as `back` will, so a change to the Rust API reaches nothing else
+  in `scenery_script`. It also limits how many animations nest or repeat
   inside one another, as a short loop could otherwise use all the memory.
 - **Timing rules return errors.** `wait(s(1)).over(s(2))` panics in Rust; in a
   script it is an error at the script's line. `scenery_motiongfx` has

@@ -8,6 +8,7 @@ use motiongfx::prelude::{EaseFn, ease};
 use scenery_expr::{Expr, Value as Fixed};
 use scenery_motiongfx::canvas::{self, Color, CompiledScene, Point};
 use scenery_motiongfx::expr::ExprValue;
+use scenery_motiongfx::spring::{Spring, presets};
 use scenery_motiongfx::{
     Animate, Signal, all, any, chain, flow, signal, wait,
 };
@@ -26,8 +27,20 @@ const MAX_PARTS: u32 = 100_000;
 #[derive(Clone)]
 pub struct Animation {
     inner: canvas::Animation,
+    kind: Kind,
     parts: u32,
     depth: u32,
+}
+
+/// What an animation is, for telling an author why it can't spring.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// A change that passes through the values between.
+    Change,
+    /// A change all at once, as of a text.
+    Discrete,
+    Wait,
+    Group,
 }
 
 impl fmt::Debug for Animation {
@@ -39,9 +52,10 @@ impl fmt::Debug for Animation {
 }
 
 impl Animation {
-    fn single(inner: canvas::Animation) -> Self {
+    fn single(inner: canvas::Animation, kind: Kind) -> Self {
         Self {
             inner,
+            kind,
             parts: 1,
             depth: 1,
         }
@@ -66,13 +80,14 @@ impl Animation {
             .collect();
         Ok(Self {
             inner: make(animations),
+            kind: Kind::Group,
             parts,
             depth,
         })
     }
 
     pub(crate) fn wait(duration: Duration) -> Self {
-        Self::single(wait(duration))
+        Self::single(wait(duration), Kind::Wait)
     }
     pub(crate) fn chain(
         animations: Vec<Self>,
@@ -105,6 +120,19 @@ impl Animation {
     /// Set its curve, replacing an earlier one.
     pub(crate) fn ease(self, ease: EaseFn) -> Result<Self, Error> {
         let inner = self.inner.try_ease(ease)?;
+        Ok(Self { inner, ..self })
+    }
+    /// Let a spring decide its duration and curve.
+    pub(crate) fn spring(
+        self,
+        spring: Spring,
+    ) -> Result<Self, Error> {
+        match self.kind {
+            Kind::Group => return Err(Error::GroupSpring),
+            Kind::Discrete => return Err(Error::DiscreteSpring),
+            Kind::Change | Kind::Wait => {}
+        }
+        let inner = self.inner.try_spring(spring)?;
         Ok(Self { inner, ..self })
     }
 
@@ -198,7 +226,11 @@ impl Animatable {
 
     /// A change to `target`, or `None` if it is of another type.
     pub(crate) fn to(&self, target: Fixed) -> Option<Animation> {
-        (self.to)(target).map(Animation::single)
+        let kind = match target {
+            Fixed::Bool(_) | Fixed::Text(_) => Kind::Discrete,
+            _ => Kind::Change,
+        };
+        (self.to)(target).map(|inner| Animation::single(inner, kind))
     }
 }
 
@@ -251,7 +283,7 @@ pub fn eases() -> impl Iterator<Item = Ease> {
         };
     }
     let families = families!(
-        sine quad cubic quart quint expo circ back elastic
+        sine quad cubic quart quint expo circ back elastic bounce
     );
     let linear = Ease {
         family: None,
@@ -267,4 +299,30 @@ pub fn eases() -> impl Iterator<Item = Ease> {
             })
         },
     ))
+}
+
+/// A named spring, such as `presets::SNAPPY`.
+#[derive(Clone, Copy, Debug)]
+pub struct Preset {
+    /// Its name.
+    pub name: &'static str,
+    /// How it moves, in a sentence.
+    pub doc: &'static str,
+    /// The spring.
+    pub spring: Spring,
+}
+
+/// Every named spring. Languages offer them under `presets`.
+pub fn presets() -> impl Iterator<Item = Preset> {
+    [
+        ("SMOOTH", "Doesn't overshoot.", presets::SMOOTH),
+        ("SNAPPY", "Overshoots slightly.", presets::SNAPPY),
+        ("BOUNCY", "Overshoots visibly.", presets::BOUNCY),
+    ]
+    .into_iter()
+    .map(|(name, doc, spring)| Preset {
+        name,
+        doc,
+        spring: spring.into(),
+    })
 }

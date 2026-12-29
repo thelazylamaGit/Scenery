@@ -70,6 +70,9 @@ type Duration = ...;
 /// The curve a change follows, as `ease::linear`.
 type Ease = ...;
 
+/// The spring a change follows, as `Spring::timed(ms(500))` or `presets::SNAPPY`.
+type Spring = ...;
+
 /// A function of the script, as `|x| x * 2`.
 type Function = ...;
 
@@ -394,6 +397,12 @@ fn any(animations: [Animation]) -> Animation;
 /// Start animations `interval` apart.
 fn flow(interval: Duration, animations: [Animation]) -> Animation;
 
+/// Move with a spring, which decides how long an animation takes and the curve it follows.
+fn spring(animation: Animation, spring: Spring) -> Animation;
+
+/// Set how much a spring overshoots, from 0 for not at all to 1 for the most. Below 0, down to -1, it settles more slowly.
+fn bounce(spring: Spring, bounce: Number) -> Spring;
+
 /// Add an object or a list of them to the scene, giving back the same, or two numbers or points together.
 fn add(scene: Scene, object: Circle) -> Circle;
 
@@ -505,6 +514,29 @@ module ease {
         const ease_out: Ease;
         const ease_in_out: Ease;
     }
+    module bounce {
+        const ease_in: Ease;
+        const ease_out: Ease;
+        const ease_in_out: Ease;
+    }
+}
+
+/// Ready-made springs.
+module presets {
+    /// Doesn't overshoot.
+    const SMOOTH: Spring;
+    /// Overshoots slightly.
+    const SNAPPY: Spring;
+    /// Overshoots visibly.
+    const BOUNCY: Spring;
+}
+
+/// Springs to move with.
+module Spring {
+    /// A spring that settles in exactly this long. It overshoots a little unless `bounce` is set.
+    fn timed(duration: Duration) -> Spring;
+    /// A spring as fast as its stiffness makes it, such as 158 to swing in half a second. It overshoots a little unless `bounce` is set.
+    fn physical(stiffness: Number) -> Spring;
 }
 
 op +(NumberExpr, NumberExpr) -> NumberExpr;

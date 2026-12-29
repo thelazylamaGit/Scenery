@@ -211,6 +211,43 @@ fn misuse_of_the_api_has_its_place() {
 }
 
 #[test]
+fn a_mistake_in_a_spring_has_its_place() {
+    check(
+        "let a = 1;\nlet spring = Spring::timed(ms(500))\n    .bounce(2);",
+        3,
+        "`bounce` needs a bounce from -1 to 1",
+    );
+    check(
+        "\nlet a = Spring::timed(500);",
+        2,
+        "`duration` of `timed` takes a duration, as s(2) or ms(100), \
+         not a number",
+    );
+    check(
+        "r.to(1).spring(0.5);",
+        1,
+        "`spring` of `spring` takes a spring, as \
+         Spring::timed(ms(500)) or presets::SNAPPY, not a number",
+    );
+    check(
+        "\nlet a = Spring::timed();",
+        2,
+        "`timed` takes 1 argument, but was given 0",
+    );
+    check(
+        "\nlet a = Spring::soft(1);",
+        2,
+        "Function not found: Spring::soft (i64)",
+    );
+    check(
+        "let a = r.to(1);\nall([a]).spring(presets::SNAPPY);",
+        2,
+        "a group can't spring: use spring(..) on each animation \
+         inside it",
+    );
+}
+
+#[test]
 fn misuse_of_a_property_has_its_place() {
     let added = "let dot = scene.add(circle(5));\n";
     for (line, message) in [

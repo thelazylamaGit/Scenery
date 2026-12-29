@@ -1,10 +1,11 @@
 //! `scenery.d.rhai`, which tells editors what scripts can use.
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::{env, fs};
 
 use scenery_expr::Type as Expr;
 use scenery_script::{
-    ObjectType, Signature, Type, eases, function, functions,
+    ObjectType, Signature, Type, eases, function, functions, presets,
 };
 
 /// Set to write the file instead of checking it.
@@ -20,7 +21,7 @@ module static;
 
 /// The types that aren't one type of object, with what each is. A plain name
 /// is a plain value; what follows it says what more it can be.
-const VALUES: [(&str, &str, &str); 24] = [
+const VALUES: [(&str, &str, &str); 25] = [
     ("Number", "int | float", "A number."),
     ("Point", "[Number]", "A point, as `[x, y]`."),
     ("Color", "...", "A colour, as `rgb(225, 50, 56)`."),
@@ -131,6 +132,12 @@ const VALUES: [(&str, &str, &str); 24] = [
         "The curve a change follows, as `ease::linear`.",
     ),
     (
+        "Spring",
+        "...",
+        "The spring a change follows, as `Spring::timed(ms(500))` or \
+         `presets::SNAPPY`.",
+    ),
+    (
         "Function",
         "...",
         "A function of the script, as `|x| x * 2`.",
@@ -226,6 +233,7 @@ fn type_name(value_type: Type) -> String {
         Type::Animations => "[Animation]".into(),
         Type::Duration => "Duration".into(),
         Type::Ease => "Ease".into(),
+        Type::Spring => "Spring".into(),
         Type::Any => "Expr".into(),
         Type::Callback => "Function".into(),
         other => panic!("no name for {other}"),
@@ -298,6 +306,39 @@ fn ease_module() -> String {
     module + "}"
 }
 
+/// The functions in modules, as `Spring::timed`.
+fn function_modules() -> Vec<String> {
+    let mut modules = BTreeMap::<_, String>::new();
+    for function in functions() {
+        let Some(module) = function.module() else {
+            continue;
+        };
+        for signature in function.signatures() {
+            modules.entry(module).or_default().push_str(&format!(
+                "    /// {}\n    {}\n",
+                function.doc(),
+                declaration(function.name(), signature)
+            ));
+        }
+    }
+    modules
+        .into_iter()
+        .map(|(name, inside)| format!("module {name} {{\n{inside}}}"))
+        .collect()
+}
+
+fn presets_module() -> String {
+    let inside: String = presets()
+        .map(|preset| {
+            format!(
+                "    /// {}\n    const {}: Spring;\n",
+                preset.doc, preset.name
+            )
+        })
+        .collect();
+    format!("module presets {{\n{inside}}}")
+}
+
 fn definitions() -> String {
     let mut entries = Vec::new();
     let mut add = |doc: &str, declaration: String| {
@@ -335,6 +376,9 @@ fn definitions() -> String {
         }
     }
     for function in functions() {
+        if function.module().is_some() {
+            continue;
+        }
         let is_operator = OPERATORS
             .iter()
             .any(|(_, name)| *name == function.name());
@@ -352,6 +396,10 @@ fn definitions() -> String {
         add(doc, declaration.into());
     }
     add("The curves an animation can follow.", ease_module());
+    add("Ready-made springs.", presets_module());
+    for module in function_modules() {
+        add("Springs to move with.", module);
+    }
 
     let operators = OPERATORS.iter().flat_map(|(symbol, name)| {
         function(name)

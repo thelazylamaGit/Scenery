@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use motiongfx::prelude::EaseFn;
 use scenery_expr::{Expr, Program, Type, vector};
+use scenery_motiongfx::Spring;
 
 use crate::{Animation, Object};
 
@@ -33,6 +34,8 @@ pub enum Value {
     Duration(Duration),
     /// The curve a change follows.
     Ease(EaseFn),
+    /// The spring a change follows instead of a curve.
+    Spring(Spring),
     /// A function written in the script.
     Callback(Callback),
 }
@@ -99,6 +102,7 @@ impl Value {
             Self::Animation(_) => "an animation",
             Self::Duration(_) => "a duration",
             Self::Ease(_) => "an ease",
+            Self::Spring(_) => "a spring",
             Self::Callback(_) => "a function",
         }
     }

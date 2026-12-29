@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use scenery_expr::{Expr, Type as ExprType, format, lerp, select};
+use scenery_motiongfx::Spring;
 use scenery_motiongfx::canvas::{Color, TextAlign, Tip};
 
 use crate::animation::Axis;
@@ -70,6 +71,7 @@ pub fn functions() -> &'static [Function] {
         functions.extend(object_functions());
         functions.extend(property_functions());
         functions.extend(animation_functions());
+        functions.extend(spring_functions());
         functions.extend(operations());
         functions
     });
@@ -670,6 +672,95 @@ fn animation_functions() -> Vec<Function> {
             },
         ),
     ]
+}
+
+fn spring_functions() -> Vec<Function> {
+    vec![
+        Function::new(
+            "spring",
+            "Move with a spring, which decides how long an animation \
+             takes and the curve it follows.",
+            &[
+                ("animation", Type::Animation),
+                ("spring", Type::Spring),
+            ],
+            Type::Animation,
+            |_, args| {
+                let animation = args.animation()?;
+                Ok(Value::Animation(
+                    animation.spring(args.spring()?)?,
+                ))
+            },
+        ),
+        Function::new(
+            "timed",
+            "A spring that settles in exactly this long. It overshoots \
+             a little unless `bounce` is set.",
+            &[("duration", Type::Duration)],
+            Type::Spring,
+            |_, args| {
+                let spring = Spring::timed(args.duration()?);
+                checked(
+                    args,
+                    spring,
+                    "a time above 0, up to an hour",
+                )
+            },
+        )
+        .within("Spring"),
+        Function::new(
+            "physical",
+            "A spring as fast as its stiffness makes it, such as 158 to \
+             swing in half a second. It overshoots a little unless \
+             `bounce` is set.",
+            &[("stiffness", FIXED_NUMBER)],
+            Type::Spring,
+            |_, args| {
+                let spring = Spring::physical(args.number()?);
+                checked(
+                    args,
+                    spring,
+                    "a stiffness above 0, that settles within an hour",
+                )
+            },
+        )
+        .within("Spring"),
+        Function::new(
+            "bounce",
+            "Set how much a spring overshoots, from 0 for not at all to \
+             1 for the most. Below 0, down to -1, it settles more slowly.",
+            &[("spring", Type::Spring), ("bounce", FIXED_NUMBER)],
+            Type::Spring,
+            |_, args| {
+                let spring = args.spring()?;
+                let bounce = args.number()?;
+                let spring: Spring = match spring {
+                    Spring::Physical(spring) => {
+                        spring.bounce(bounce).into()
+                    }
+                    Spring::Timed(spring) => {
+                        spring.bounce(bounce).into()
+                    }
+                };
+                checked(args, spring, "a bounce from -1 to 1")
+            },
+        ),
+    ]
+}
+
+/// `spring`, or an error saying what the function needs if its settings
+/// can't be used. Checked where they are set, as `compile` would only find
+/// them at the end of the script.
+fn checked(
+    args: &Args<'_>,
+    spring: impl Into<Spring>,
+    needs: &'static str,
+) -> Result<Value, Error> {
+    let spring = spring.into();
+    match spring.prepare() {
+        Ok(_) => Ok(Value::Spring(spring)),
+        Err(_) => args.needs(needs),
+    }
 }
 
 fn seconds(

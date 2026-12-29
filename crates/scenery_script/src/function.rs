@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use motiongfx::prelude::EaseFn;
 use scenery_expr::{Expr, Type as ExprType};
+use scenery_motiongfx::Spring;
 
 use crate::{
     Animation, Callback, Error, Language, Object, ObjectType, Script,
@@ -52,6 +53,8 @@ pub enum Type {
     Duration,
     /// An ease.
     Ease,
+    /// A spring.
+    Spring,
     /// A function written in the script.
     Callback,
 }
@@ -103,6 +106,9 @@ impl fmt::Display for Type {
             Self::Animations => "a list of animations",
             Self::Duration => "a duration, as s(2) or ms(100)",
             Self::Ease => "an ease, as ease::cubic::ease_in_out",
+            Self::Spring => {
+                "a spring, as Spring::timed(ms(500)) or presets::SNAPPY"
+            }
             Self::Callback => "a function",
         })
     }
@@ -163,8 +169,10 @@ impl Signature {
 type Run = fn(&Cx<'_>, &mut Args<'_>) -> Result<Value, Error>;
 
 /// One function of the scripting API, as every language registers it. A
-/// language with methods also offers it as a method of its first argument.
+/// language with methods also offers it as a method of its first argument,
+/// unless it is in a [`module`](Self::module).
 pub struct Function {
+    module: Option<&'static str>,
     name: &'static str,
     doc: &'static str,
     signature: Signature,
@@ -191,12 +199,18 @@ impl Function {
         run: Run,
     ) -> Self {
         Self {
+            module: None,
             name,
             doc,
             signature: Signature::new(parameters, returns),
             uses: Vec::new(),
             run,
         }
+    }
+    /// Put it in a module.
+    pub(crate) fn within(mut self, module: &'static str) -> Self {
+        self.module = Some(module);
+        self
     }
     /// Describe one of several ways to call it.
     pub(crate) fn used_as(
@@ -221,7 +235,12 @@ impl Function {
             function.used_as(parameters.as_ref(), returns)
         })
     }
-    /// The name scripts call it by.
+    /// The module it is in, as `Spring` in `Spring::timed(..)`.
+    #[must_use]
+    pub fn module(&self) -> Option<&'static str> {
+        self.module
+    }
+    /// The name scripts call it by, which no other function has.
     #[must_use]
     pub fn name(&self) -> &'static str {
         self.name
@@ -481,6 +500,13 @@ impl Args<'_> {
     pub(crate) fn ease(&mut self) -> Result<EaseFn, Error> {
         match self.take() {
             Value::Ease(ease) => Ok(ease),
+            other => self.refuse(&other),
+        }
+    }
+
+    pub(crate) fn spring(&mut self) -> Result<Spring, Error> {
+        match self.take() {
+            Value::Spring(spring) => Ok(spring),
             other => self.refuse(&other),
         }
     }

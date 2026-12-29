@@ -152,6 +152,51 @@ fn parts_of_points_animate_and_are_followed() {
     }
 }
 
+/// Each spring is written as in Rust, and moves as it does there.
+#[test]
+fn springs_move_as_in_rust() {
+    use motiongfx::prelude::ms;
+    use scenery_motiongfx::Animate;
+    use scenery_motiongfx::canvas::{Circle, Scene};
+    use scenery_motiongfx::spring::{Spring, presets};
+
+    let springs: [(&str, Spring); 6] = [
+        ("presets::SMOOTH", presets::SMOOTH.into()),
+        ("presets::SNAPPY", presets::SNAPPY.into()),
+        ("presets::BOUNCY.bounce(0.6)", {
+            presets::BOUNCY.bounce(0.6).into()
+        }),
+        ("Spring::timed(ms(500))", Spring::timed(ms(500)).into()),
+        ("Spring::timed(ms(500)).bounce(0.4)", {
+            Spring::timed(ms(500)).bounce(0.4).into()
+        }),
+        ("Spring::physical(170).bounce(-0.5)", {
+            Spring::physical(170.0).bounce(-0.5).into()
+        }),
+    ];
+    for (written, spring) in springs {
+        let source = format!(
+            "let scene = scene(); let dot = scene.add(circle(1));
+             scene.compile([dot.radius.to(3).spring({written})]);"
+        );
+        let found = run("test.rhai", &source)
+            .unwrap_or_else(|error| panic!("{error} in {written}"));
+        let mut scene = Scene::new();
+        let dot = scene.add(Circle::new(1.0));
+        let expected =
+            scene.compile([dot.radius().to(3.0).spring(spring)]);
+        support::assert_same_frames(found, expected);
+    }
+}
+
+#[test]
+fn bounce_is_an_ease() {
+    let source = "let scene = scene(); let r = signal(1);
+        scene.add(circle(r));
+        scene.compile([r.to(2).ease(ease::bounce::ease_out)]);";
+    assert!(run("test.rhai", source).is_ok());
+}
+
 /// Rhai's own limit is lower in debug builds.
 #[test]
 fn long_chains_of_methods_and_sums_run() {

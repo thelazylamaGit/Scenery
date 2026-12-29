@@ -50,7 +50,7 @@ mod object;
 mod script;
 mod value;
 
-pub use animation::{Animation, Ease, eases};
+pub use animation::{Animation, Ease, Preset, eases, presets};
 pub use error::{Error, ScriptError, Unrecorded};
 pub use function::{Function, Parameter, Signature, Type};
 pub use functions::{function, functions};

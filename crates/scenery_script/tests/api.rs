@@ -68,6 +68,11 @@ fn ease() -> Value {
     Value::Ease(cubic.curve)
 }
 
+fn spring(script: &Script) -> Value {
+    let time = call(script, "ms", [n(500)]).expect("a duration");
+    call(script, "timed", [time]).expect("a spring")
+}
+
 /// The example `radius_area`.
 fn radius_area(script: &Script) -> Result<CompiledScene, Error> {
     let call = |name, arguments| call(script, name, arguments);
@@ -160,6 +165,7 @@ fn every_function_checks_its_arguments_as_declared() {
         call(&script, "to", [signal, n(2)]).expect("a change"),
         call(&script, "s", [n(1)]).expect("a duration"),
         ease(),
+        spring(&script),
         Value::Nothing,
     ];
     let accepts = |takes: Type, sample: usize| {
@@ -184,6 +190,7 @@ fn every_function_checks_its_arguments_as_declared() {
             Type::Animations | Type::Callback => false,
             Type::Duration => sample == 7,
             Type::Ease => sample == 8,
+            Type::Spring => sample == 9,
             other => panic!("no sample of {other}"),
         }
     };
@@ -252,7 +259,8 @@ fn is(value: &Value, returns: Type) -> bool {
         (Type::Nothing, Value::Nothing)
         | (Type::Objects, Value::List(_))
         | (Type::Animation, Value::Animation(_))
-        | (Type::Duration, Value::Duration(_)) => true,
+        | (Type::Duration, Value::Duration(_))
+        | (Type::Spring, Value::Spring(_)) => true,
         _ => false,
     }
 }
@@ -324,6 +332,7 @@ fn sample(script: &Script, function: &str, takes: Type) -> Value {
             list([call("to", vec![signal, n(2)])])
         }
         Type::Ease => ease(),
+        Type::Spring => spring(script),
         Type::Callback => {
             let same: Native = |_, value| Ok(value);
             Value::Callback(Callback::new(same))
@@ -699,6 +708,72 @@ fn a_second_duration_replaces_the_first() {
     call("compile", vec![scene, list([change])]);
     let compiled = script.finish().expect("it compiled");
     assert_eq!(compiled.duration().as_secs_f64(), 3.0);
+}
+
+/// The first is a mistake in one setting, the rest in how it is used.
+#[test]
+fn springs_that_cannot_be_used_are_errors() {
+    let script = Script::new();
+    let make = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let to = |from: Value, to| {
+        make("to", vec![make("signal", vec![from]), to])
+    };
+    let spring = spring(&script);
+    let second = make("s", vec![n(1)]);
+    let change = to(n(0), n(1));
+    let refused = |name, arguments| message(&script, name, arguments);
+
+    let bounce = "`bounce` needs a bounce from -1 to 1";
+    for value in [1.5, -1.5] {
+        assert_eq!(
+            refused("bounce", vec![spring.clone(), n(value)]),
+            bounce
+        );
+    }
+    let stiffness = "`physical` needs a stiffness above 0, that \
+                     settles within an hour";
+    for value in [0.0, -1.0, 1e-300, 1e300] {
+        assert_eq!(refused("physical", vec![n(value)]), stiffness);
+    }
+    for seconds in [0, 3601] {
+        let time = make("s", vec![n(seconds)]);
+        assert_eq!(
+            refused("timed", vec![time]),
+            "`timed` needs a time above 0, up to an hour"
+        );
+    }
+
+    let on = |animation| {
+        refused("spring", vec![animation, spring.clone()])
+    };
+    let combined = "a spring sets its own duration and curve, so it \
+                    can't be combined with over(..) or ease(..)";
+    let over = vec![change.clone(), second.clone()];
+    assert_eq!(on(make("over", over)), combined);
+    let springing =
+        make("spring", vec![change.clone(), spring.clone()]);
+    assert_eq!(refused("ease", vec![springing, ease()]), combined);
+    assert_eq!(
+        on(make("all", vec![list([change])])),
+        "a group can't spring: use spring(..) on each animation \
+         inside it"
+    );
+    for discrete in [
+        to(text("a"), text("b")),
+        to(Value::Bool(false), Value::Bool(true)),
+    ] {
+        assert_eq!(
+            on(discrete),
+            "this changes all at once, with nothing between to \
+             spring through: use over(..)"
+        );
+    }
+    assert_eq!(
+        on(make("wait", vec![second])),
+        "a wait has only its own duration, as wait(s(2))"
+    );
 }
 
 #[test]

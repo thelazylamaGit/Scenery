@@ -73,6 +73,10 @@ pub enum Error {
     NotDrawn(&'static str),
     /// Timing the animation doesn't take.
     Timing(TimingError),
+    /// A spring on a group, which only the changes inside can have.
+    GroupSpring,
+    /// A spring on a change that happens all at once.
+    DiscreteSpring,
     /// Animations nested or repeated past what a scene can hold.
     TooManyAnimations,
     /// A calculation too long to work out on every frame.
@@ -215,7 +219,19 @@ impl fmt::Display for Error {
             Self::Timing(TimingError::Untimed) => f.write_str(
                 "a wait has only its own duration, as wait(s(2))",
             ),
+            Self::Timing(TimingError::Spring) => f.write_str(
+                "a spring sets its own duration and curve, so it can't \
+                 be combined with over(..) or ease(..)",
+            ),
             Self::Timing(error) => fmt::Display::fmt(error, f),
+            Self::GroupSpring => f.write_str(
+                "a group can't spring: use spring(..) on each \
+                 animation inside it",
+            ),
+            Self::DiscreteSpring => f.write_str(
+                "this changes all at once, with nothing between to \
+                 spring through: use over(..)",
+            ),
             Self::TooManyAnimations => {
                 f.write_str("too many animations inside one another")
             }

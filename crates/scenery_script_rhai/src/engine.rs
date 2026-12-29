@@ -1,5 +1,6 @@
 //! The Rhai engine scripts run in.
 use std::any::{Any, TypeId};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,7 @@ use rhai::{
 };
 use scenery_script::{
     Callback, Error, Function, Language, Script, Unrecorded, Value,
-    eases, function, functions,
+    eases, function, functions, presets,
 };
 
 use crate::convert::{
@@ -95,6 +96,9 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
         );
     };
     for function in functions() {
+        if function.module().is_some() {
+            continue;
+        }
         let types = vec![any; function.parameters().len()];
         register(function.name(), function, &types);
     }
@@ -118,7 +122,51 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
 
     refuse(&mut engine, log);
     engine.register_static_module("ease", ease_module().into());
+    engine.register_static_module("presets", presets_module().into());
+    for (name, module) in function_modules(script, log) {
+        engine.register_static_module(name, module.into());
+    }
     engine
+}
+
+/// The functions that are in modules, as `Spring::timed`.
+fn function_modules(
+    script: &Arc<Script>,
+    log: &Arc<Log>,
+) -> BTreeMap<&'static str, Module> {
+    let mut modules = BTreeMap::new();
+    for function in functions() {
+        let Some(module) = function.module() else {
+            continue;
+        };
+        // Rhai takes functions of any number of parameters only outside
+        // modules.
+        assert_eq!(
+            function.parameters().len(),
+            1,
+            "`{module}::{}` takes one argument",
+            function.name()
+        );
+        let (script, log) = (Arc::clone(script), Arc::clone(log));
+        modules
+            .entry(module)
+            .or_insert_with(Module::new)
+            .set_native_fn(
+                function.name(),
+                move |context: NativeCallContext<'_>,
+                      mut argument: Dynamic| {
+                    let mut arguments = [&mut argument];
+                    call(
+                        &context,
+                        &script,
+                        &log,
+                        function,
+                        &mut arguments,
+                    )
+                },
+            );
+    }
+    modules
 }
 
 /// Let a `T` have properties, as `dot.radius`: any name after a dot that
@@ -245,7 +293,7 @@ fn refuse(engine: &mut Engine, log: &Arc<Log>) {
 /// `ease::linear`, and `ease::cubic::ease_in_out` and the like.
 fn ease_module() -> Module {
     let mut module = Module::new();
-    let mut families = std::collections::BTreeMap::new();
+    let mut families = BTreeMap::new();
     for ease in eases() {
         let curve = Dynamic::from(Opaque(Value::Ease(ease.curve)));
         match ease.family {
@@ -258,6 +306,16 @@ fn ease_module() -> Module {
     }
     for (family, curves) in families {
         module.set_sub_module(family, curves);
+    }
+    module
+}
+
+/// `presets::SNAPPY` and the like.
+fn presets_module() -> Module {
+    let mut module = Module::new();
+    for preset in presets() {
+        let spring = Opaque(Value::Spring(preset.spring));
+        module.set_var(preset.name, Dynamic::from(spring));
     }
     module
 }

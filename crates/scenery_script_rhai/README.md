@@ -20,6 +20,13 @@ scene.compile([dot.radius.to(200).over(s(2))])
 
 `scene.add` also takes a list: `scene.add([sun, moon])`.
 
+A change can follow a spring instead of a duration and an ease:
+
+```rust
+dot.radius.to(200).spring(presets::SNAPPY)
+dot.radius.to(200).spring(Spring::timed(ms(500)).bounce(0.4))
+```
+
 `run(file, source)` gives a `CompiledScene`, or a `ScriptError` with the
 file, line and column. The script runs once; what is calculated from a signal
 is an expression that Rust works out on each frame. Doing something with such

@@ -185,7 +185,13 @@ impl Mistake {
 fn not_found(signature: &str) -> Option<Mistake> {
     let (name, types) = signature.split_once(" (")?;
     let types = types.trim_end_matches(')');
-    if let Some(function) = scenery_script::function(name) {
+    let (module, base) = match name.rsplit_once("::") {
+        Some((module, base)) => (Some(module), base),
+        None => (None, name),
+    };
+    if let Some(function) = scenery_script::function(base)
+        && function.module() == module
+    {
         // Its parameters take any type, so only the count can be wrong.
         let error = Error::Count {
             function: function.name(),
