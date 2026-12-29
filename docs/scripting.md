@@ -173,11 +173,27 @@ The list says exactly what each function takes and gives:
 made from it, by a test that fails once the file is out of date. Another
 language needs only its own way of writing the same entries.
 
-**Signals and properties are their own types there**, as in Rust: `signal(3)`
-gives a `NumberSignal` and `dot.radius` a `NumberProperty`, and only those have
-`to`. A `Number` is any of them or a plain number, and what a calculation
-gives, so an editor doesn't offer `(dot.radius * 2).to(4)`. Scripts run the
-same either way: `Value` holds every expression alike, and `to` checks.
+**A plain name is a plain value, and what follows it says what more it can
+be**, for a number, point, colour, string or bool:
+
+| Type | What it is | `scenery_script::Type` |
+| --- | --- | --- |
+| `Number` | Just a number: what `signal` starts at and `to` ends at | `Fixed` |
+| `NumberSignal` | What `signal(3)` gives | `Signal` |
+| `NumberProperty` | What `dot.radius` gives | `Property` |
+| `NumberExpr` | Any of them, or a calculation from them, as in Rust | `Expr` |
+
+Only signals and properties have `to`, so an editor doesn't offer
+`(dot.radius * 2).to(4)`. A language with generic types would write
+`Signal<number>`. The names are for editors: at run time `Value` holds every
+expression alike, and each function checks what it is given.
+
+What a calculation gives is listed as a `NumberExpr` even if everything in it
+is plain, so `cos(1).` leaves out `signal`.
+
+**Rhai's file lists operators, not the functions that do the same.** `lt(a, b)`
+runs in Rhai, but an editor underlines it: `a < b` is how it is written. A
+language that can't overload operators would list the functions.
 
 With the file in the folder an editor has open,
 [Rhai's language server](https://github.com/rhaiscript/lsp) underlines unknown

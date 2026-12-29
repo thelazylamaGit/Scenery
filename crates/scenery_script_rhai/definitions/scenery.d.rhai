@@ -4,41 +4,38 @@ module static;
 // `scenery_script`, so don't edit it: change the list, then run
 // `UPDATE_DEFINITIONS=1 cargo test -p scenery_script_rhai --test definitions`.
 
-/// A number, bool, text, point or colour, or a calculation that gives one.
-type Value = Number | Bool | Text | Point | Color;
+/// A number.
+type Number = int | float;
 
-/// A number, or a calculation that gives one.
-type Number = int | float | NumberSignal | NumberProperty;
+/// A point, as `[x, y]`.
+type Point = [Number];
 
-/// `true`, `false` or a comparison.
-type Bool = bool | BoolSignal;
+/// A colour, as `rgb(225, 50, 56)`.
+type Color = ...;
 
-/// A text, or what `fmt` gives.
-type Text = String | TextSignal | TextProperty;
+/// A number, a signal or property that is one, or a calculation from them, as `radius * 2`.
+type NumberExpr = Number | NumberSignal | NumberProperty;
 
-/// A point, as `[x, y]`, or a calculation that gives one.
-type Point = [Number] | PointSignal | PointProperty;
+/// A point, a signal or property that is one, or a calculation from them, as `[radius, 0]`.
+type PointExpr = [NumberExpr] | PointSignal | PointProperty;
 
-/// A colour, as `rgb(225, 50, 56)`, or a calculation that gives one.
-type Color = FixedColor | ColorSignal | ColorProperty;
+/// A colour, a signal or property that is one, or a calculation from them, as `lerp(RED, BLUE, t)`.
+type ColorExpr = Color | ColorSignal | ColorProperty;
 
-/// A number that can't follow a signal or a property.
-type FixedNumber = int | float;
+/// A text, a signal or property that is one, or what `fmt` gives.
+type StringExpr = String | StringSignal | StringProperty;
 
-/// A colour that doesn't follow a signal or a property.
-type FixedColor = ...;
+/// `true` or `false`, a signal that is one, or a comparison, as `radius > 4`.
+type BoolExpr = bool | BoolSignal;
 
-/// A number, or a list of them.
-type Numbers = Number | [Number];
+/// A value of any type, a signal or property, or a calculation from them.
+type Expr = NumberExpr | PointExpr | ColorExpr | StringExpr | BoolExpr;
+
+/// What can be printed: not a signal, a property or a calculation from them, as those change.
+type Printable = Number | bool | String | [?];
 
 /// A number to animate with `to`, as `signal(3)`.
 type NumberSignal = ...;
-
-/// A bool to change with `to`, as `signal(true)`.
-type BoolSignal = ...;
-
-/// A text to change with `to`, as `signal("a")`.
-type TextSignal = ...;
 
 /// A point to animate with `to`, as `signal([0, 50])`.
 type PointSignal = ...;
@@ -46,17 +43,23 @@ type PointSignal = ...;
 /// A colour to animate with `to`, as `signal(RED)`.
 type ColorSignal = ...;
 
+/// A text to change with `to`, as `signal("a")`.
+type StringSignal = ...;
+
+/// A bool to change with `to`, as `signal(true)`.
+type BoolSignal = ...;
+
 /// A number of an object in the scene, to animate with `to`, as `dot.radius`.
 type NumberProperty = ...;
-
-/// A text of an object in the scene, to change with `to`, as `label.content`.
-type TextProperty = ...;
 
 /// A point of an object in the scene, to animate with `to`, as `dot.position`. So can its `x` and `y` be.
 type PointProperty = ...;
 
 /// A colour of an object in the scene, to animate with `to`, as `dot.fill`.
 type ColorProperty = ...;
+
+/// A text of an object in the scene, to change with `to`, as `label.content`.
+type StringProperty = ...;
 
 /// A change, or several, as `radius.to(4)` or `chain([..])`.
 type Animation = ...;
@@ -71,7 +74,7 @@ type Ease = ...;
 type Function = ...;
 
 /// An object to draw: a circle, line or text.
-type Object = Circle | Line | TextObject;
+type Object = Circle | Line | Text;
 
 /// The scene, to add objects to.
 type Scene = ...;
@@ -137,34 +140,34 @@ fn get stroke_color(object: Line) -> ColorProperty;
 fn get stroke_width(object: Line) -> NumberProperty;
 
 /// A text that is drawn.
-type TextObject = ...;
+type Text = ...;
 
 /// What it says. It changes at the end of an animation.
-fn get content(object: TextObject) -> TextProperty;
+fn get content(object: Text) -> StringProperty;
 
 /// The text's size.
-fn get font_size(object: TextObject) -> NumberProperty;
+fn get font_size(object: Text) -> NumberProperty;
 
 /// The text's colour.
-fn get fill(object: TextObject) -> ColorProperty;
+fn get fill(object: Text) -> ColorProperty;
 
 /// Where the object is, with y up.
-fn get position(object: TextObject) -> PointProperty;
+fn get position(object: Text) -> PointProperty;
 
 /// How large the object is; 1 is its own size.
-fn get scale(object: TextObject) -> NumberProperty;
+fn get scale(object: Text) -> NumberProperty;
 
 /// How far the object is turned, in radians counterclockwise.
-fn get rotation(object: TextObject) -> NumberProperty;
+fn get rotation(object: Text) -> NumberProperty;
 
 /// How visible the object is, from 0 to 1.
-fn get opacity(object: TextObject) -> NumberProperty;
+fn get opacity(object: Text) -> NumberProperty;
 
 /// The outline's colour.
-fn get stroke_color(object: TextObject) -> ColorProperty;
+fn get stroke_color(object: Text) -> ColorProperty;
 
 /// The outline's width.
-fn get stroke_width(object: TextObject) -> NumberProperty;
+fn get stroke_width(object: Text) -> NumberProperty;
 
 /// Settings for texts to share.
 type TextStyle = ...;
@@ -176,13 +179,13 @@ type Tip = ...;
 fn get x(point: PointProperty) -> NumberProperty;
 
 /// The x of a point.
-fn get x(point: Point) -> Number;
+fn get x(point: PointExpr) -> NumberExpr;
 
 /// The y of a point.
 fn get y(point: PointProperty) -> NumberProperty;
 
 /// The y of a point.
-fn get y(point: Point) -> Number;
+fn get y(point: PointExpr) -> NumberExpr;
 
 /// The scene to add objects to. A script makes one.
 fn scene() -> Scene;
@@ -203,31 +206,31 @@ fn signal(initial: Point) -> PointSignal;
 fn signal(initial: Color) -> ColorSignal;
 
 /// A value to animate with `to`, starting at `initial`. What is calculated from it follows it.
-fn signal(initial: Text) -> TextSignal;
+fn signal(initial: String) -> StringSignal;
 
 /// A value to animate with `to`, starting at `initial`. What is calculated from it follows it.
-fn signal(initial: Bool) -> BoolSignal;
+fn signal(initial: bool) -> BoolSignal;
 
 /// What `function` makes of `value`. It is called once, with the expression itself.
-fn map(value: Value, function: Function) -> ?;
+fn map(value: Expr, function: Function) -> ?;
 
 /// A circle, centred on its position.
-fn circle(radius: Number) -> Circle;
+fn circle(radius: NumberExpr) -> Circle;
 
 /// A straight line between two points. Give it a stroke.
-fn line(start: Point, end: Point) -> Line;
+fn line(start: PointExpr, end: PointExpr) -> Line;
 
 /// Text, with its top at its position.
-fn text(content: Text) -> TextObject;
+fn text(content: StringExpr) -> Text;
 
 /// Settings for texts to share through `style`.
 fn text_style() -> TextStyle;
 
 /// An arrowhead for a line's end, `size` long, opening at `angle` radians, with corners rounded by `radius`.
-fn rounded_triangle(size: FixedNumber, angle: FixedNumber, radius: FixedNumber) -> Tip;
+fn rounded_triangle(size: Number, angle: Number, radius: Number) -> Tip;
 
 /// A colour from its red, green and blue, each a whole number from 0 to 255.
-fn rgb(red: FixedNumber, green: FixedNumber, blue: FixedNumber) -> Color;
+fn rgb(red: Number, green: Number, blue: Number) -> Color;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
 fn property(of: Circle, name: String) -> ?;
@@ -236,91 +239,91 @@ fn property(of: Circle, name: String) -> ?;
 fn property(of: Line, name: String) -> ?;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: TextObject, name: String) -> ?;
+fn property(of: Text, name: String) -> ?;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
 fn property(of: PointProperty, name: String) -> NumberProperty;
 
 /// The property `name` of an object in the scene, or `x` or `y` of a point. An object's can be animated with `to`, and what is calculated from it follows it.
-fn property(of: Point, name: String) -> Number;
+fn property(of: PointExpr, name: String) -> NumberExpr;
 
 /// Set where the object is, with y up.
-fn position(object: Circle, position: Point) -> Circle;
+fn position(object: Circle, position: PointExpr) -> Circle;
 
 /// Set where the object is, with y up.
-fn position(object: Line, position: Point) -> Line;
+fn position(object: Line, position: PointExpr) -> Line;
 
 /// Set where the object is, with y up.
-fn position(object: TextObject, position: Point) -> TextObject;
+fn position(object: Text, position: PointExpr) -> Text;
 
 /// Set how large the object is; 1 is its own size.
-fn scale(object: Circle, scale: Number) -> Circle;
+fn scale(object: Circle, scale: NumberExpr) -> Circle;
 
 /// Set how large the object is; 1 is its own size.
-fn scale(object: Line, scale: Number) -> Line;
+fn scale(object: Line, scale: NumberExpr) -> Line;
 
 /// Set how large the object is; 1 is its own size.
-fn scale(object: TextObject, scale: Number) -> TextObject;
+fn scale(object: Text, scale: NumberExpr) -> Text;
 
 /// Set how far the object is turned, in radians counterclockwise.
-fn rotation(object: Circle, rotation: Number) -> Circle;
+fn rotation(object: Circle, rotation: NumberExpr) -> Circle;
 
 /// Set how far the object is turned, in radians counterclockwise.
-fn rotation(object: Line, rotation: Number) -> Line;
+fn rotation(object: Line, rotation: NumberExpr) -> Line;
 
 /// Set how far the object is turned, in radians counterclockwise.
-fn rotation(object: TextObject, rotation: Number) -> TextObject;
+fn rotation(object: Text, rotation: NumberExpr) -> Text;
 
 /// Set how visible the object is, from 0 to 1.
-fn opacity(object: Circle, opacity: Number) -> Circle;
+fn opacity(object: Circle, opacity: NumberExpr) -> Circle;
 
 /// Set how visible the object is, from 0 to 1.
-fn opacity(object: Line, opacity: Number) -> Line;
+fn opacity(object: Line, opacity: NumberExpr) -> Line;
 
 /// Set how visible the object is, from 0 to 1.
-fn opacity(object: TextObject, opacity: Number) -> TextObject;
+fn opacity(object: Text, opacity: NumberExpr) -> Text;
 
 /// Set how visible the object is, from 0 to 1.
-fn opacity(object: TextStyle, opacity: Number) -> TextStyle;
+fn opacity(object: TextStyle, opacity: NumberExpr) -> TextStyle;
 
 /// Set the colour inside.
-fn fill(object: Circle, fill: Color) -> Circle;
+fn fill(object: Circle, fill: ColorExpr) -> Circle;
 
 /// Set the colour inside.
-fn fill(object: TextObject, fill: Color) -> TextObject;
+fn fill(object: Text, fill: ColorExpr) -> Text;
 
 /// Set the colour inside.
-fn fill(object: TextStyle, fill: Color) -> TextStyle;
+fn fill(object: TextStyle, fill: ColorExpr) -> TextStyle;
 
 /// Set how much of a line is drawn, from 0 to 1.
-fn reveal(object: Line, reveal: Number) -> Line;
+fn reveal(object: Line, reveal: NumberExpr) -> Line;
 
 /// Set how far before its end a line stops.
-fn end_offset(object: Line, end_offset: Number) -> Line;
+fn end_offset(object: Line, end_offset: NumberExpr) -> Line;
 
 /// Set the text's size.
-fn font_size(object: TextObject, font_size: Number) -> TextObject;
+fn font_size(object: Text, font_size: NumberExpr) -> Text;
 
 /// Set the text's size.
-fn font_size(object: TextStyle, font_size: Number) -> TextStyle;
+fn font_size(object: TextStyle, font_size: NumberExpr) -> TextStyle;
 
 /// Set whether every digit is as wide, so that changing numbers don't shake.
-fn tabular_numbers(object: TextObject, tabular_numbers: Bool) -> TextObject;
+fn tabular_numbers(object: Text, tabular_numbers: BoolExpr) -> Text;
 
 /// Set whether every digit is as wide, so that changing numbers don't shake.
-fn tabular_numbers(object: TextStyle, tabular_numbers: Bool) -> TextStyle;
+fn tabular_numbers(object: TextStyle, tabular_numbers: BoolExpr) -> TextStyle;
 
 /// Set the outline's colour and width.
-fn stroke(object: Circle, color: Color, width: Number) -> Circle;
+fn stroke(object: Circle, color: ColorExpr, width: NumberExpr) -> Circle;
 
 /// Set the outline's colour and width.
-fn stroke(object: Line, color: Color, width: Number) -> Line;
+fn stroke(object: Line, color: ColorExpr, width: NumberExpr) -> Line;
 
 /// Set the outline's colour and width.
-fn stroke(object: TextObject, color: Color, width: Number) -> TextObject;
+fn stroke(object: Text, color: ColorExpr, width: NumberExpr) -> Text;
 
 /// Set the lengths of the dashes and gaps, in turn.
-fn line_dash(object: Line, lengths: [FixedNumber]) -> Line;
+fn line_dash(object: Line, lengths: [Number]) -> Line;
 
 /// Draw a tip at the line's start.
 fn start_tip(object: Line, tip: Tip) -> Line;
@@ -329,19 +332,19 @@ fn start_tip(object: Line, tip: Tip) -> Line;
 fn end_tip(object: Line, tip: Tip) -> Line;
 
 /// Set which side of the text its position is on: "left", "center" or "right".
-fn align(object: TextObject, side: String) -> TextObject;
+fn align(object: Text, side: String) -> Text;
 
 /// Set which side of the text its position is on: "left", "center" or "right".
 fn align(object: TextStyle, side: String) -> TextStyle;
 
 /// Set everything set on a style. What is set later wins.
-fn style(object: TextObject, style: TextStyle) -> TextObject;
+fn style(object: Text, style: TextStyle) -> Text;
 
 /// This many seconds.
-fn s(seconds: FixedNumber) -> Duration;
+fn s(seconds: Number) -> Duration;
 
 /// This many milliseconds.
-fn ms(milliseconds: FixedNumber) -> Duration;
+fn ms(milliseconds: Number) -> Duration;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
 fn to(target: NumberSignal, value: Number) -> Animation;
@@ -353,10 +356,10 @@ fn to(target: PointSignal, value: Point) -> Animation;
 fn to(target: ColorSignal, value: Color) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: TextSignal, value: Text) -> Animation;
+fn to(target: StringSignal, value: String) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: BoolSignal, value: Bool) -> Animation;
+fn to(target: BoolSignal, value: bool) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
 fn to(target: NumberProperty, value: Number) -> Animation;
@@ -368,7 +371,7 @@ fn to(target: PointProperty, value: Point) -> Animation;
 fn to(target: ColorProperty, value: Color) -> Animation;
 
 /// Change a signal, or a property of an object in the scene, to a value over time.
-fn to(target: TextProperty, value: Text) -> Animation;
+fn to(target: StringProperty, value: String) -> Animation;
 
 /// Set how long an animation takes; for a group, how long each change inside takes unless it sets its own.
 fn over(animation: Animation, duration: Duration) -> Animation;
@@ -398,106 +401,49 @@ fn add(scene: Scene, object: Circle) -> Circle;
 fn add(scene: Scene, object: Line) -> Line;
 
 /// Add an object or a list of them to the scene, giving back the same, or two numbers or points together.
-fn add(scene: Scene, object: TextObject) -> TextObject;
+fn add(scene: Scene, object: Text) -> Text;
 
 /// Add an object or a list of them to the scene, giving back the same, or two numbers or points together.
 fn add(scene: Scene, objects: [Object]) -> [Object];
 
-/// Add an object or a list of them to the scene, giving back the same, or two numbers or points together.
-fn add(a: Number, b: Number) -> Number;
-
-/// Add an object or a list of them to the scene, giving back the same, or two numbers or points together.
-fn add(a: Point, b: Point) -> Point;
-
-/// `a - b`.
-fn sub(a: Number, b: Number) -> Number;
-
-/// `a - b`.
-fn sub(a: Point, b: Point) -> Point;
-
-/// `a * b`; a point can be scaled.
-fn mul(a: Number, b: Number) -> Number;
-
-/// `a * b`; a point can be scaled.
-fn mul(a: Point, b: Number) -> Point;
-
-/// `a * b`; a point can be scaled.
-fn mul(a: Number, b: Point) -> Point;
-
-/// `a / b`.
-fn div(a: Number, b: Number) -> Number;
-
-/// `a / b`.
-fn div(a: Point, b: Number) -> Point;
-
-/// `-a`.
-fn neg(a: Number) -> Number;
-
-/// `-a`.
-fn neg(a: Point) -> Point;
-
 /// The sine of an angle in radians.
-fn sin(angle: Number) -> Number;
+fn sin(angle: NumberExpr) -> NumberExpr;
 
 /// The cosine of an angle in radians.
-fn cos(angle: Number) -> Number;
-
-/// Whether `a < b`.
-fn lt(a: Number, b: Number) -> Bool;
-
-/// Whether `a <= b`.
-fn le(a: Number, b: Number) -> Bool;
-
-/// Whether `a > b`.
-fn gt(a: Number, b: Number) -> Bool;
-
-/// Whether `a >= b`.
-fn ge(a: Number, b: Number) -> Bool;
-
-/// Whether two numbers or bools are equal.
-fn eq(a: Number, b: Number) -> Bool;
-
-/// Whether two numbers or bools are equal.
-fn eq(a: Bool, b: Bool) -> Bool;
-
-/// Whether two numbers or bools differ.
-fn ne(a: Number, b: Number) -> Bool;
-
-/// Whether two numbers or bools differ.
-fn ne(a: Bool, b: Bool) -> Bool;
+fn cos(angle: NumberExpr) -> NumberExpr;
 
 /// Whether both are true.
-fn and(a: Bool, b: Bool) -> Bool;
+fn and(a: BoolExpr, b: BoolExpr) -> BoolExpr;
 
 /// Whether either is true.
-fn or(a: Bool, b: Bool) -> Bool;
+fn or(a: BoolExpr, b: BoolExpr) -> BoolExpr;
 
 /// `a` while `condition` is true, otherwise `b`: an `if` that is asked again on every frame.
-fn select(condition: Bool, a: Number, b: Number) -> Number;
+fn select(condition: BoolExpr, a: NumberExpr, b: NumberExpr) -> NumberExpr;
 
 /// `a` while `condition` is true, otherwise `b`: an `if` that is asked again on every frame.
-fn select(condition: Bool, a: Point, b: Point) -> Point;
+fn select(condition: BoolExpr, a: PointExpr, b: PointExpr) -> PointExpr;
 
 /// `a` while `condition` is true, otherwise `b`: an `if` that is asked again on every frame.
-fn select(condition: Bool, a: Color, b: Color) -> Color;
+fn select(condition: BoolExpr, a: ColorExpr, b: ColorExpr) -> ColorExpr;
 
 /// `a` while `condition` is true, otherwise `b`: an `if` that is asked again on every frame.
-fn select(condition: Bool, a: Text, b: Text) -> Text;
+fn select(condition: BoolExpr, a: StringExpr, b: StringExpr) -> StringExpr;
 
 /// `a` while `condition` is true, otherwise `b`: an `if` that is asked again on every frame.
-fn select(condition: Bool, a: Bool, b: Bool) -> Bool;
+fn select(condition: BoolExpr, a: BoolExpr, b: BoolExpr) -> BoolExpr;
 
 /// The number, point or colour `t` of the way from `a` to `b`.
-fn lerp(a: Number, b: Number, t: Number) -> Number;
+fn lerp(a: NumberExpr, b: NumberExpr, t: NumberExpr) -> NumberExpr;
 
 /// The number, point or colour `t` of the way from `a` to `b`.
-fn lerp(a: Point, b: Point, t: Number) -> Point;
+fn lerp(a: PointExpr, b: PointExpr, t: NumberExpr) -> PointExpr;
 
 /// The number, point or colour `t` of the way from `a` to `b`.
-fn lerp(a: Color, b: Color, t: Number) -> Color;
+fn lerp(a: ColorExpr, b: ColorExpr, t: NumberExpr) -> ColorExpr;
 
 /// A text with each number in place of a `{}`, or of a `{:.2}` for two decimals. Several numbers go in a list.
-fn fmt(template: String, numbers: Numbers) -> Text;
+fn fmt(template: String, numbers: NumberExpr | [NumberExpr]) -> StringExpr;
 
 /// Half a turn in radians, 3.14159...
 fn PI() -> float;
@@ -506,10 +452,10 @@ fn PI() -> float;
 fn E() -> float;
 
 /// Print a value to the terminal. One that changes is an error.
-fn print(value: ?) -> ();
+fn print(value: Printable) -> ();
 
 /// Print a value to the terminal as code would write it.
-fn debug(value: ?) -> ();
+fn debug(value: Printable) -> ();
 
 /// The curves an animation can follow.
 module ease {
@@ -561,43 +507,43 @@ module ease {
     }
 }
 
-op +(Number, Number) -> Number;
+op +(NumberExpr, NumberExpr) -> NumberExpr;
 
-op +(Point, Point) -> Point;
+op +(PointExpr, PointExpr) -> PointExpr;
 
-op -(Number, Number) -> Number;
+op -(NumberExpr, NumberExpr) -> NumberExpr;
 
-op -(Point, Point) -> Point;
+op -(PointExpr, PointExpr) -> PointExpr;
 
-op *(Number, Number) -> Number;
+op *(NumberExpr, NumberExpr) -> NumberExpr;
 
-op *(Point, Number) -> Point;
+op *(PointExpr, NumberExpr) -> PointExpr;
 
-op *(Number, Point) -> Point;
+op *(NumberExpr, PointExpr) -> PointExpr;
 
-op /(Number, Number) -> Number;
+op /(NumberExpr, NumberExpr) -> NumberExpr;
 
-op /(Point, Number) -> Point;
+op /(PointExpr, NumberExpr) -> PointExpr;
 
-op -(Number) -> Number;
+op -(NumberExpr) -> NumberExpr;
 
-op -(Point) -> Point;
+op -(PointExpr) -> PointExpr;
 
-op <(Number, Number) -> Bool;
+op <(NumberExpr, NumberExpr) -> BoolExpr;
 
-op <=(Number, Number) -> Bool;
+op <=(NumberExpr, NumberExpr) -> BoolExpr;
 
-op >(Number, Number) -> Bool;
+op >(NumberExpr, NumberExpr) -> BoolExpr;
 
-op >=(Number, Number) -> Bool;
+op >=(NumberExpr, NumberExpr) -> BoolExpr;
 
-op ==(Number, Number) -> Bool;
+op ==(NumberExpr, NumberExpr) -> BoolExpr;
 
-op ==(Bool, Bool) -> Bool;
+op ==(BoolExpr, BoolExpr) -> BoolExpr;
 
-op !=(Number, Number) -> Bool;
+op !=(NumberExpr, NumberExpr) -> BoolExpr;
 
-op !=(Bool, Bool) -> Bool;
+op !=(BoolExpr, BoolExpr) -> BoolExpr;
 
 op -(int) -> int;
 

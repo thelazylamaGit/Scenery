@@ -17,25 +17,23 @@ use crate::{
 pub enum Type {
     /// Nothing; only a result.
     Nothing,
-    /// A fixed number.
-    Number,
+    /// A value of this type that doesn't follow signals.
+    Fixed(ExprType),
     /// A list of fixed numbers.
     Numbers,
-    /// A fixed text.
-    Text,
     /// A value of this type, fixed or following signals.
-    Input(ExprType),
+    Expr(ExprType),
     /// A signal of this type, which `to` can animate. It can be used
-    /// wherever [`Input`](Self::Input) is taken.
+    /// wherever [`Expr`](Self::Expr) is taken.
     Signal(ExprType),
     /// A property of this type of an object in the scene, or a part of one,
     /// which `to` can animate. It can be used wherever
-    /// [`Input`](Self::Input) is taken.
+    /// [`Expr`](Self::Expr) is taken.
     Property(ExprType),
     /// A value of any type an expression can have.
     Any,
     /// A number, or a list of them, fixed or following signals.
-    Inputs,
+    Exprs,
     /// Either side of `add`, which has two uses.
     Addend,
     /// An object, or a value with parts.
@@ -62,26 +60,29 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Nothing => "nothing",
-            Self::Number => "a number",
+            Self::Fixed(ExprType::Number) => "a number",
+            Self::Fixed(ExprType::Bool) => "true or false",
+            Self::Fixed(ExprType::Vector) => "a fixed point",
+            Self::Fixed(ExprType::Color) => "a fixed colour",
+            Self::Fixed(ExprType::Text) => "a text",
             Self::Numbers => "a list of numbers",
-            Self::Text => "a text",
-            Self::Input(ExprType::Number) => {
+            Self::Expr(ExprType::Number) => {
                 "a number or an expression of one"
             }
-            Self::Input(ExprType::Bool) => {
+            Self::Expr(ExprType::Bool) => {
                 "true, false or a comparison"
             }
-            Self::Input(ExprType::Vector) => "a point, as [x, y]",
-            Self::Input(ExprType::Color) => {
+            Self::Expr(ExprType::Vector) => "a point, as [x, y]",
+            Self::Expr(ExprType::Color) => {
                 "a colour, as rgb(225, 50, 56)"
             }
-            Self::Input(ExprType::Text) => "a text or fmt(..)",
+            Self::Expr(ExprType::Text) => "a text or fmt(..)",
             Self::Signal(_) => "a signal",
             Self::Property(_) => {
                 "a property of an object in the scene"
             }
             Self::Any => "a number, bool, text, point or colour",
-            Self::Inputs => "a number or a list of numbers",
+            Self::Exprs => "a number or a list of numbers",
             Self::Addend => {
                 "the scene, an object, a number or a point"
             }
@@ -297,10 +298,7 @@ impl Args<'_> {
             self.function.parameters()[self.next - 1];
         // Say that it must be fixed only where a fixed one would do.
         if let Value::Expr(expr) = value
-            && matches!(
-                takes,
-                Type::Number | Type::Numbers | Type::Text
-            )
+            && matches!(takes, Type::Fixed(_) | Type::Numbers)
             && Value::fixed(expr).is_none()
         {
             return Err(Error::Follows {
@@ -357,13 +355,12 @@ impl Args<'_> {
     }
 
     /// A value of the parameter's own type, as an expression.
-    pub(crate) fn input(&mut self) -> Result<Expr, Error> {
+    pub(crate) fn expr(&mut self) -> Result<Expr, Error> {
         let value = self.take();
         let takes = self.function.parameters()[self.next - 1].takes;
         match value.to_expr() {
             Some(expr)
-                if expr.value_type().map(Type::Input)
-                    == Ok(takes) =>
+                if expr.value_type().map(Type::Expr) == Ok(takes) =>
             {
                 self.finite(expr)
             }
@@ -417,7 +414,7 @@ impl Args<'_> {
     }
 
     /// One number, or a list of them.
-    pub(crate) fn inputs(&mut self) -> Result<Vec<Value>, Error> {
+    pub(crate) fn exprs(&mut self) -> Result<Vec<Value>, Error> {
         let values = match self.take() {
             Value::List(values) => values,
             value => vec![value],

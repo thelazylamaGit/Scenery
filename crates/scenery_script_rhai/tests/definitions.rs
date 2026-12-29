@@ -18,69 +18,58 @@ module static;
 // `UPDATE_DEFINITIONS=1 cargo test -p scenery_script_rhai --test definitions`.
 ";
 
-/// The types that aren't one type of object, with what each is.
-const VALUES: [(&str, &str, &str); 23] = [
+/// The types that aren't one type of object, with what each is. A plain name
+/// is a plain value; what follows it says what more it can be.
+const VALUES: [(&str, &str, &str); 24] = [
+    ("Number", "int | float", "A number."),
+    ("Point", "[Number]", "A point, as `[x, y]`."),
+    ("Color", "...", "A colour, as `rgb(225, 50, 56)`."),
     (
-        "Value",
-        "Number | Bool | Text | Point | Color",
-        "A number, bool, text, point or colour, or a calculation that \
-         gives one.",
+        "NumberExpr",
+        "Number | NumberSignal | NumberProperty",
+        "A number, a signal or property that is one, or a \
+         calculation from them, as `radius * 2`.",
     ),
     (
-        "Number",
-        "int | float | NumberSignal | NumberProperty",
-        "A number, or a calculation that gives one.",
+        "PointExpr",
+        "[NumberExpr] | PointSignal | PointProperty",
+        "A point, a signal or property that is one, or a \
+         calculation from them, as `[radius, 0]`.",
     ),
     (
-        "Bool",
+        "ColorExpr",
+        "Color | ColorSignal | ColorProperty",
+        "A colour, a signal or property that is one, or a \
+         calculation from them, as `lerp(RED, BLUE, t)`.",
+    ),
+    (
+        "StringExpr",
+        "String | StringSignal | StringProperty",
+        "A text, a signal or property that is one, or what `fmt` \
+         gives.",
+    ),
+    (
+        "BoolExpr",
         "bool | BoolSignal",
-        "`true`, `false` or a comparison.",
+        "`true` or `false`, a signal that is one, or a comparison, \
+         as `radius > 4`.",
     ),
     (
-        "Text",
-        "String | TextSignal | TextProperty",
-        "A text, or what `fmt` gives.",
+        "Expr",
+        "NumberExpr | PointExpr | ColorExpr | StringExpr | BoolExpr",
+        "A value of any type, a signal or property, or a \
+         calculation from them.",
     ),
     (
-        "Point",
-        "[Number] | PointSignal | PointProperty",
-        "A point, as `[x, y]`, or a calculation that gives one.",
-    ),
-    (
-        "Color",
-        "FixedColor | ColorSignal | ColorProperty",
-        "A colour, as `rgb(225, 50, 56)`, or a calculation that gives \
-         one.",
-    ),
-    (
-        "FixedNumber",
-        "int | float",
-        "A number that can't follow a signal or a property.",
-    ),
-    (
-        "FixedColor",
-        "...",
-        "A colour that doesn't follow a signal or a property.",
-    ),
-    (
-        "Numbers",
-        "Number | [Number]",
-        "A number, or a list of them.",
+        "Printable",
+        "Number | bool | String | [?]",
+        "What can be printed: not a signal, a property or a \
+         calculation from them, as those change.",
     ),
     (
         "NumberSignal",
         "...",
         "A number to animate with `to`, as `signal(3)`.",
-    ),
-    (
-        "BoolSignal",
-        "...",
-        "A bool to change with `to`, as `signal(true)`.",
-    ),
-    (
-        "TextSignal",
-        "...",
-        "A text to change with `to`, as `signal(\"a\")`.",
     ),
     (
         "PointSignal",
@@ -93,28 +82,38 @@ const VALUES: [(&str, &str, &str); 23] = [
         "A colour to animate with `to`, as `signal(RED)`.",
     ),
     (
-        "NumberProperty",
+        "StringSignal",
         "...",
-        "A number of an object in the scene, to animate with `to`, as \
-         `dot.radius`.",
+        "A text to change with `to`, as `signal(\"a\")`.",
     ),
     (
-        "TextProperty",
+        "BoolSignal",
         "...",
-        "A text of an object in the scene, to change with `to`, as \
-         `label.content`.",
+        "A bool to change with `to`, as `signal(true)`.",
+    ),
+    (
+        "NumberProperty",
+        "...",
+        "A number of an object in the scene, to animate with `to`, \
+         as `dot.radius`.",
     ),
     (
         "PointProperty",
         "...",
-        "A point of an object in the scene, to animate with `to`, as \
-         `dot.position`. So can its `x` and `y` be.",
+        "A point of an object in the scene, to animate with `to`, \
+         as `dot.position`. So can its `x` and `y` be.",
     ),
     (
         "ColorProperty",
         "...",
-        "A colour of an object in the scene, to animate with `to`, as \
-         `dot.fill`.",
+        "A colour of an object in the scene, to animate with `to`, \
+         as `dot.fill`.",
+    ),
+    (
+        "StringProperty",
+        "...",
+        "A text of an object in the scene, to change with `to`, as \
+         `label.content`.",
     ),
     (
         "Animation",
@@ -138,7 +137,7 @@ const VALUES: [(&str, &str, &str); 23] = [
     ),
     (
         "Object",
-        "Circle | Line | TextObject",
+        "Circle | Line | Text",
         "An object to draw: a circle, line or text.",
     ),
 ];
@@ -153,15 +152,16 @@ const RHAI: [(&str, &str); 4] = [
     ),
     (
         "Print a value to the terminal. One that changes is an error.",
-        "fn print(value: ?) -> ();",
+        "fn print(value: Printable) -> ();",
     ),
     (
         "Print a value to the terminal as code would write it.",
-        "fn debug(value: ?) -> ();",
+        "fn debug(value: Printable) -> ();",
     ),
 ];
 
-/// The operators, and the functions that do the same.
+/// The operators, and the functions that do the same. Only the operators are
+/// listed, as `r.lt(4)` would otherwise be suggested beside `r < 4`.
 const OPERATORS: [(&str, &str); 11] = [
     ("+", "add"),
     ("-", "sub"),
@@ -176,8 +176,8 @@ const OPERATORS: [(&str, &str); 11] = [
     ("!=", "ne"),
 ];
 
-/// Rhai's own arithmetic. Without it, `2 * 3` would seem to be a `Number`,
-/// which can follow a signal, and so not to fit `s(2 * 3)`.
+/// Rhai's own arithmetic. Without it, `2 * 3` would seem to be a
+/// `NumberExpr`, and so not to fit `s(2 * 3)`.
 fn arithmetic() -> Vec<String> {
     let mut operators = Vec::new();
     for fixed in ["int", "float"] {
@@ -201,7 +201,7 @@ fn value_name(value_type: Expr) -> &'static str {
     match value_type {
         Expr::Number => "Number",
         Expr::Bool => "Bool",
-        Expr::Text => "Text",
+        Expr::Text => "String",
         Expr::Vector => "Point",
         Expr::Color => "Color",
     }
@@ -210,22 +210,23 @@ fn value_name(value_type: Expr) -> &'static str {
 fn type_name(value_type: Type) -> String {
     match value_type {
         Type::Nothing => "()".into(),
-        Type::Number => "FixedNumber".into(),
-        Type::Numbers => "[FixedNumber]".into(),
-        Type::Text => "String".into(),
-        Type::Input(value) => value_name(value).into(),
+        // Rhai's own name.
+        Type::Fixed(Expr::Bool) => "bool".into(),
+        Type::Fixed(value) => value_name(value).into(),
+        Type::Numbers => "[Number]".into(),
+        Type::Expr(value) => format!("{}Expr", value_name(value)),
         Type::Signal(value) => format!("{}Signal", value_name(value)),
         Type::Property(value) => {
             format!("{}Property", value_name(value))
         }
-        Type::Inputs => "Numbers".into(),
+        Type::Exprs => "NumberExpr | [NumberExpr]".into(),
         Type::Object(object) => object.name().into(),
         Type::Objects => "[Object]".into(),
         Type::Animation => "Animation".into(),
         Type::Animations => "[Animation]".into(),
         Type::Duration => "Duration".into(),
         Type::Ease => "Ease".into(),
-        Type::Any => "Value".into(),
+        Type::Any => "Expr".into(),
         Type::Callback => "Function".into(),
         other => panic!("no name for {other}"),
     }
@@ -253,6 +254,12 @@ fn declaration(name: &str, signature: &Signature) -> String {
         .collect();
     let returns = returned(signature);
     format!("fn {name}({}) -> {returns};", parameters.join(", "))
+}
+
+/// Whether this is `scene.add(object)`, which `+` doesn't do.
+fn adds_to_scene(signature: &Signature) -> bool {
+    signature.parameters()[0].takes()
+        == Type::Object(ObjectType::Scene)
 }
 
 /// What an operator takes and gives.
@@ -317,9 +324,10 @@ fn definitions() -> String {
     for axis in ["x", "y"] {
         // Part of a property can be animated on its own; part of a signal
         // can't.
-        for (point, part) in
-            [("PointProperty", "NumberProperty"), ("Point", "Number")]
-        {
+        for (point, part) in [
+            ("PointProperty", "NumberProperty"),
+            ("PointExpr", "NumberExpr"),
+        ] {
             add(
                 &format!("The {axis} of a point."),
                 format!("fn get {axis}(point: {point}) -> {part};"),
@@ -327,7 +335,13 @@ fn definitions() -> String {
         }
     }
     for function in functions() {
+        let is_operator = OPERATORS
+            .iter()
+            .any(|(_, name)| *name == function.name());
         for signature in function.signatures() {
+            if is_operator && !adds_to_scene(signature) {
+                continue;
+            }
             add(
                 function.doc(),
                 declaration(function.name(), signature),
@@ -344,11 +358,7 @@ fn definitions() -> String {
             .expect("every operator's function is listed")
             .signatures()
             .iter()
-            // `scene + object` isn't how one is added.
-            .filter(|signature| {
-                signature.parameters()[0].takes()
-                    != Type::Object(ObjectType::Scene)
-            })
+            .filter(|signature| !adds_to_scene(signature))
             .map(move |signature| operator(symbol, signature) + "\n")
     });
     entries.extend(operators);

@@ -485,7 +485,7 @@ impl ObjectType {
             Self::Scene => "Scene",
             Self::Circle => "Circle",
             Self::Line => "Line",
-            Self::Text => "TextObject",
+            Self::Text => "Text",
             Self::TextStyle => "TextStyle",
             Self::Tip => "Tip",
         }

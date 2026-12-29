@@ -165,13 +165,17 @@ fn every_function_checks_its_arguments_as_declared() {
     let accepts = |takes: Type, sample: usize| {
         use scenery_expr::Type as Expr;
         match takes {
-            Type::Number | Type::Input(Expr::Number) => sample == 0,
-            Type::Input(Expr::Bool) => sample == 1,
-            Type::Text | Type::Input(Expr::Text) => sample == 2,
-            Type::Numbers | Type::Input(Expr::Vector) => sample == 3,
-            Type::Input(Expr::Color) => sample == 4,
+            Type::Fixed(Expr::Number) | Type::Expr(Expr::Number) => {
+                sample == 0
+            }
+            Type::Expr(Expr::Bool) => sample == 1,
+            Type::Fixed(Expr::Text) | Type::Expr(Expr::Text) => {
+                sample == 2
+            }
+            Type::Numbers | Type::Expr(Expr::Vector) => sample == 3,
+            Type::Expr(Expr::Color) => sample == 4,
             Type::Any => sample <= 4,
-            Type::Inputs => sample == 0 || sample == 3,
+            Type::Exprs => sample == 0 || sample == 3,
             Type::Addend | Type::ObjectOrPoint => sample <= 5,
             Type::OneOf(_) => sample == 5,
             // None takes a circle.
@@ -224,8 +228,11 @@ fn every_function_checks_its_arguments_as_declared() {
 fn is(value: &Value, returns: Type) -> bool {
     use scenery_expr::Type as Expr;
     match (returns, value) {
-        (Type::Input(expected), Value::Expr(expr)) => {
+        (Type::Expr(expected), Value::Expr(expr)) => {
             expr.value_type() == Ok(expected)
+        }
+        (Type::Fixed(expected), Value::Expr(expr)) => {
+            expr.value_type() == Ok(expected) && expr.is_constant()
         }
         (
             Type::Signal(expected) | Type::Property(expected),
@@ -234,10 +241,10 @@ fn is(value: &Value, returns: Type) -> bool {
             expr.value_type() == Ok(expected)
                 && expr.as_input().is_some()
         }
-        (Type::Input(Expr::Number), Value::Number(_))
-        | (Type::Input(Expr::Bool), Value::Bool(_))
-        | (Type::Input(Expr::Text), Value::Text(_))
-        | (Type::Input(Expr::Vector), Value::List(_)) => true,
+        (Type::Expr(Expr::Number), Value::Number(_))
+        | (Type::Expr(Expr::Bool), Value::Bool(_))
+        | (Type::Expr(Expr::Text), Value::Text(_))
+        | (Type::Expr(Expr::Vector), Value::List(_)) => true,
         (Type::Any, value) => !matches!(value, Value::Nothing),
         (Type::Object(expected), Value::Object(object)) => {
             object.object_type() == expected
@@ -258,20 +265,17 @@ fn sample(script: &Script, function: &str, takes: Type) -> Value {
     };
     let circle = || call("circle", vec![n(1)]);
     match takes {
-        Type::Number
-        | Type::Inputs
-        | Type::Any
-        | Type::Input(Expr::Number) => n(1),
-        Type::Input(Expr::Bool) => Value::Bool(true),
-        Type::Input(Expr::Text) => text("a"),
-        Type::Input(Expr::Color) => {
+        Type::Exprs | Type::Any | Type::Expr(Expr::Number) => n(1),
+        Type::Expr(Expr::Bool) => Value::Bool(true),
+        Type::Expr(Expr::Text) => text("a"),
+        Type::Expr(Expr::Color) => {
             call("rgb", vec![n(1), n(2), n(3)])
         }
-        Type::Numbers | Type::Input(Expr::Vector) => {
+        Type::Numbers | Type::Expr(Expr::Vector) => {
             list([n(1), n(2)])
         }
         Type::Signal(value) => {
-            let initial = sample(script, "", Type::Input(value));
+            let initial = sample(script, "", Type::Expr(value));
             call("signal", vec![initial])
         }
         Type::Property(value) => {
@@ -288,11 +292,12 @@ fn sample(script: &Script, function: &str, takes: Type) -> Value {
             call("add", vec![scene, object.clone()]);
             call("property", vec![object, text(name)])
         }
-        Type::Text => text(match function {
+        Type::Fixed(Expr::Text) => text(match function {
             "align" => "left",
             "fmt" => "{}",
             _ => "scale",
         }),
+        Type::Fixed(value) => sample(script, "", Type::Expr(value)),
         Type::Object(ObjectType::Scene) => call("scene", vec![]),
         Type::Object(ObjectType::Circle) => circle(),
         Type::Object(ObjectType::Line) => {
@@ -370,6 +375,40 @@ fn every_signature_can_be_called_and_gives_what_it_says() {
 }
 
 #[test]
+fn what_must_be_fixed_cannot_follow_a_signal() {
+    for function in functions() {
+        for signature in function.signatures() {
+            let parameters = signature.parameters();
+            for (index, parameter) in parameters.iter().enumerate() {
+                let Type::Fixed(value) = parameter.takes() else {
+                    continue;
+                };
+                let script = Script::new();
+                let mut arguments: Vec<Value> = parameters
+                    .iter()
+                    .map(|parameter| {
+                        sample(
+                            &script,
+                            function.name(),
+                            parameter.takes(),
+                        )
+                    })
+                    .collect();
+                arguments[index] =
+                    sample(&script, "", Type::Signal(value));
+                let shown =
+                    format!("{}({arguments:?})", function.name());
+                assert!(
+                    call(&script, function.name(), arguments)
+                        .is_err(),
+                    "{shown}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn every_property_is_of_its_type_and_can_be_animated() {
     for object_type in ObjectType::ALL {
         for property in object_type.properties() {
@@ -389,7 +428,7 @@ fn every_property_is_of_its_type_and_can_be_animated() {
                 is(&value, Type::Property(value_type)),
                 "`{name}`"
             );
-            let target = sample(&script, "", Type::Input(value_type));
+            let target = sample(&script, "", Type::Expr(value_type));
             let change = call(&script, "to", [value, target]);
             assert!(change.is_ok(), "`{name}`: {change:?}");
         }

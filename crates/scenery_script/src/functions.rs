@@ -13,11 +13,13 @@ use crate::{
     Animation, Error, Object, ObjectType, Unrecorded, Value,
 };
 
-const NUMBER: Type = Type::Input(ExprType::Number);
-const POINT: Type = Type::Input(ExprType::Vector);
-const COLOR: Type = Type::Input(ExprType::Color);
-const TEXT: Type = Type::Input(ExprType::Text);
-const BOOL: Type = Type::Input(ExprType::Bool);
+const NUMBER: Type = Type::Expr(ExprType::Number);
+const POINT: Type = Type::Expr(ExprType::Vector);
+const COLOR: Type = Type::Expr(ExprType::Color);
+const TEXT: Type = Type::Expr(ExprType::Text);
+const BOOL: Type = Type::Expr(ExprType::Bool);
+const FIXED_NUMBER: Type = Type::Fixed(ExprType::Number);
+const FIXED_TEXT: Type = Type::Fixed(ExprType::Text);
 
 const SCENE: Type = Type::Object(ObjectType::Scene);
 const TIP: Type = Type::Object(ObjectType::Tip);
@@ -137,7 +139,7 @@ fn scene_functions() -> Vec<Function> {
             },
         )
         .used_with(VALUES, |value| {
-            ([("initial", Type::Input(value))], Type::Signal(value))
+            ([("initial", Type::Fixed(value))], Type::Signal(value))
         }),
         Function::new(
             "map",
@@ -180,7 +182,7 @@ fn fixed(args: &mut Args<'_>) -> Result<scenery_expr::Value, Error> {
 }
 
 fn object_functions() -> Vec<Function> {
-    use Type::{Number, Object};
+    use Type::Object;
     vec![
         Function::new(
             "circle",
@@ -188,7 +190,7 @@ fn object_functions() -> Vec<Function> {
             &[("radius", NUMBER)],
             Object(ObjectType::Circle),
             |_, args| {
-                let radius = args.input()?;
+                let radius = args.expr()?;
                 Ok(new(Kind::Circle { radius }))
             },
         ),
@@ -198,7 +200,7 @@ fn object_functions() -> Vec<Function> {
             &[("start", POINT), ("end", POINT)],
             Object(ObjectType::Line),
             |_, args| {
-                let (start, end) = (args.input()?, args.input()?);
+                let (start, end) = (args.expr()?, args.expr()?);
                 Ok(new(Kind::Line { start, end }))
             },
         ),
@@ -208,7 +210,7 @@ fn object_functions() -> Vec<Function> {
             &[("content", TEXT)],
             Object(ObjectType::Text),
             |_, args| {
-                let content = args.input()?;
+                let content = args.expr()?;
                 Ok(new(Kind::Text { content }))
             },
         ),
@@ -224,9 +226,9 @@ fn object_functions() -> Vec<Function> {
             "An arrowhead for a line's end, `size` long, opening at \
              `angle` radians, with corners rounded by `radius`.",
             &[
-                ("size", Number),
-                ("angle", Number),
-                ("radius", Number),
+                ("size", FIXED_NUMBER),
+                ("angle", FIXED_NUMBER),
+                ("radius", FIXED_NUMBER),
             ],
             TIP,
             |_, args| {
@@ -248,8 +250,12 @@ fn object_functions() -> Vec<Function> {
             "rgb",
             "A colour from its red, green and blue, each a whole number \
              from 0 to 255.",
-            &[("red", Number), ("green", Number), ("blue", Number)],
-            COLOR,
+            &[
+                ("red", FIXED_NUMBER),
+                ("green", FIXED_NUMBER),
+                ("blue", FIXED_NUMBER),
+            ],
+            Type::Fixed(ExprType::Color),
             |_, args| {
                 let mut part = || {
                     let part = args.number()?;
@@ -347,12 +353,12 @@ fn setter(
 }
 
 fn property_functions() -> Vec<Function> {
-    use Type::{Numbers, Text};
-    macro_rules! input {
+    use Type::Numbers;
+    macro_rules! expr {
         ($name:literal, $doc:literal, $on:expr, $takes:expr, $property:ident) => {
             setter($name, $doc, $on, &[($name, $takes)], |_, args| {
                 set(args, |args| {
-                    Ok(Property::$property(args.input()?))
+                    Ok(Property::$property(args.expr()?))
                 })
             })
         };
@@ -363,36 +369,36 @@ fn property_functions() -> Vec<Function> {
             "The property `name` of an object in the scene, or `x` or `y` \
              of a point. An object's can be animated with `to`, and what \
              is calculated from it follows it.",
-            &[("of", Type::ObjectOrPoint), ("name", Text)],
+            &[("of", Type::ObjectOrPoint), ("name", FIXED_TEXT)],
             Type::Any,
             property,
         )
         .used_with(DRAWN.iter().copied().map(Type::Object), |of| {
-            ([("of", of), ("name", Text)], Type::Any)
+            ([("of", of), ("name", FIXED_TEXT)], Type::Any)
         })
         .used_as(
             &[
                 ("of", Type::Property(ExprType::Vector)),
-                ("name", Text),
+                ("name", FIXED_TEXT),
             ],
             Type::Property(ExprType::Number),
         )
-        .used_as(&[("of", POINT), ("name", Text)], NUMBER),
-        input!(
+        .used_as(&[("of", POINT), ("name", FIXED_TEXT)], NUMBER),
+        expr!(
             "position",
             "Set where the object is, with y up.",
             DRAWN,
             POINT,
             Position
         ),
-        input!(
+        expr!(
             "scale",
             "Set how large the object is; 1 is its own size.",
             DRAWN,
             NUMBER,
             Scale
         ),
-        input!(
+        expr!(
             "rotation",
             "Set how far the object is turned, in radians \
              counterclockwise.",
@@ -400,42 +406,42 @@ fn property_functions() -> Vec<Function> {
             NUMBER,
             Rotation
         ),
-        input!(
+        expr!(
             "opacity",
             "Set how visible the object is, from 0 to 1.",
             FADED,
             NUMBER,
             Opacity
         ),
-        input!(
+        expr!(
             "fill",
             "Set the colour inside.",
             FILLED,
             COLOR,
             Fill
         ),
-        input!(
+        expr!(
             "reveal",
             "Set how much of a line is drawn, from 0 to 1.",
             LINE,
             NUMBER,
             Reveal
         ),
-        input!(
+        expr!(
             "end_offset",
             "Set how far before its end a line stops.",
             LINE,
             NUMBER,
             EndOffset
         ),
-        input!(
+        expr!(
             "font_size",
             "Set the text's size.",
             TEXTS,
             NUMBER,
             FontSize
         ),
-        input!(
+        expr!(
             "tabular_numbers",
             "Set whether every digit is as wide, so that changing numbers \
              don't shake.",
@@ -451,7 +457,7 @@ fn property_functions() -> Vec<Function> {
             |_, args| {
                 set(args, |args| {
                     let (color, width) =
-                        (args.input()?, args.input()?);
+                        (args.expr()?, args.expr()?);
                     Ok(Property::Stroke { color, width })
                 })
             },
@@ -504,7 +510,7 @@ fn property_functions() -> Vec<Function> {
             "Set which side of the text its position is on: \"left\", \
              \"center\" or \"right\".",
             TEXTS,
-            &[("side", Text)],
+            &[("side", FIXED_TEXT)],
             |_, args| {
                 set(args, |args| {
                     Ok(Property::Align(match &*args.text()? {
@@ -542,14 +548,14 @@ fn animation_functions() -> Vec<Function> {
         Function::new(
             "s",
             "This many seconds.",
-            &[("seconds", Type::Number)],
+            &[("seconds", FIXED_NUMBER)],
             Time,
             |_, args| seconds(args, 1.0),
         ),
         Function::new(
             "ms",
             "This many milliseconds.",
-            &[("milliseconds", Type::Number)],
+            &[("milliseconds", FIXED_NUMBER)],
             Time,
             |_, args| seconds(args, 1000.0),
         ),
@@ -576,11 +582,11 @@ fn animation_functions() -> Vec<Function> {
         )
         .used_with(VALUES, |value| {
             let target = Type::Signal(value);
-            ([("target", target), ("value", Type::Input(value))], Anim)
+            ([("target", target), ("value", Type::Fixed(value))], Anim)
         })
         .used_with(PROPERTIES, |value| {
             let target = Type::Property(value);
-            ([("target", target), ("value", Type::Input(value))], Anim)
+            ([("target", target), ("value", Type::Fixed(value))], Anim)
         }),
         Function::new(
             "over",
@@ -757,7 +763,7 @@ fn add_objects(
 }
 
 fn operations() -> Vec<Function> {
-    use Type::{Any, Inputs, Text};
+    use Type::{Any, Exprs};
     macro_rules! operation {
         ($name:literal, $doc:literal, [$($operand:ident),+], [$([$($takes:ident),+] => $returns:ident),+ $(,)?], $run:expr) => {
             {
@@ -941,11 +947,11 @@ fn operations() -> Vec<Function> {
             "fmt",
             "A text with each number in place of a `{}`, or of a `{:.2}` \
              for two decimals. Several numbers go in a list.",
-            &[("template", Text), ("numbers", Inputs)],
+            &[("template", FIXED_TEXT), ("numbers", Exprs)],
             TEXT,
             |_, args| {
                 let template = args.text()?;
-                let numbers = args.inputs()?;
+                let numbers = args.exprs()?;
                 calculate(&numbers, |numbers| {
                     format(&template, numbers.iter().cloned())
                 })
