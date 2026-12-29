@@ -114,7 +114,7 @@ Function::new(
     "circle",
     "A circle, centred on its position.",
     &[("radius", NUMBER)],
-    Obj,
+    Object(ObjectType::Circle),
     |_, args| {
         let radius = args.input()?;
         Ok(new(Kind::Circle { radius }))
@@ -124,8 +124,7 @@ Function::new(
 
 A language crate walks the list and registers every entry, so a new
 function needs no change in any language crate. The list is also what
-declaration files for editors (`.d.ts`, `.pyi`, Rhai definitions) are
-generated from later.
+[definition files for editors](#definitions-for-editors) are made from.
 
 - **`Value`** is what crosses the boundary: nothing, number, bool, text,
   list, expression, object, animation, duration, ease or callback.
@@ -140,7 +139,10 @@ generated from later.
   over or index by the result.
 - **Objects stay data until added:** a kind and its properties. Scripts
   need values they can copy, and the same data suits documents later.
-  `scene.add(..)` gives the object in the scene, which can't be set again.
+- **`scene.add` takes an object or a list of them** and gives back the same.
+  An object is the same one before and after, so one named first can be
+  animated once `scene.add([sun, moon])` has run. An added object can't be set
+  again.
 - **Its properties are animated directly,** as `dot.radius.to(5)`: an
   ordinary change of that property, with no signal or binding. Reading one
   also gives an expression, so other objects can follow `dot.radius * 2`. Use
@@ -155,6 +157,28 @@ generated from later.
 - **Misuse returns an error.** Builders that panic with `#[track_caller]`
   are checked before they are called: a script typo can't end the app.
 - **One scene a script**, compiled last.
+
+### Definitions for editors
+
+The list says exactly what each function takes and gives:
+
+- **Each type of object is its own type**, `ObjectType`, with the functions
+  that set it and a table of the properties it has. The same table reads the
+  properties, so an editor can't be told of one that doesn't exist.
+- **A function with several uses lists each**, in `Function::signatures`:
+  `add` gives a number for two numbers, and a circle for a scene and a circle.
+  A test calls every one and checks what it gives.
+
+[scenery.d.rhai](../crates/scenery_script_rhai/definitions/scenery.d.rhai) is
+made from it, by a test that fails once the file is out of date. Another
+language needs only its own way of writing the same entries.
+
+With the file in the folder an editor has open,
+[Rhai's language server](https://github.com/rhaiscript/lsp) underlines unknown
+names, shows a function's docs and signatures, and knows that `circle(100)` is
+a `Circle`. It doesn't yet use that type after a dot: `dot.` doesn't suggest
+what a circle has, and a wrong method or argument is found only by running the
+script. Both need changes to the server, not to the file.
 
 ### Animations and their timing
 
@@ -403,7 +427,7 @@ window then waits for the display's next frame.
 3. The rest of the canvas. Measure how much the field lists in
    [fields.rs](../crates/scenery_motiongfx/src/canvas/fields.rs) can
    generate before writing entries by hand.
-4. Declaration files for editors.
+4. The language server: suggest after a dot only what the value has.
 5. Simulations: `scene.simulate` runs while compiling, so a script's step
    function would cost time on reload and nothing per frame.
 6. `Graph`, its file format and the node editor. Compare

@@ -18,6 +18,8 @@ scene.add(circle(20).position([dot.radius, 0]));
 scene.compile([dot.radius.to(200).over(s(2))])
 ```
 
+`scene.add` also takes a list: `scene.add([sun, moon])`.
+
 `run(file, source)` gives a `CompiledScene`, or a `ScriptError` with the
 file, line and column. The script runs once; what is calculated from a signal
 is an expression that Rust works out on each frame. Doing something with such
@@ -30,6 +32,12 @@ the scene anew each time the file is saved.
 
 Whole numbers divide as in Rust: `3 / 2` is 1, and `3 / 2.0` is 1.5.
 Dividing a signal always keeps the fraction.
+
+`definitions/scenery.d.rhai` tells editors with
+[Rhai's language server](https://github.com/rhaiscript/lsp) what there is to
+use. It is found anywhere in the folder the editor has open. After changing
+the functions, write it again with
+`UPDATE_DEFINITIONS=1 cargo test -p scenery_script_rhai --test definitions`.
 
 `radius_area.rhai` and `orbit.rhai` in `examples/scenery_examples/examples`
 are whole scenes. This is the only crate that knows about Rhai; see
