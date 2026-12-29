@@ -2949,8 +2949,9 @@ behind a Cargo feature, on by default, for builds that never show it. The
 other features stay for what brings in dependencies: the backends, `audio`,
 `a11y` and `capture`.
 
-A `scenery_editor` that saves and loads scenes, with a tree of nodes, an
-inspector and markers, is another application, far off. It is to be built
+A `scenery_editor` is another application, planned in
+[scenery-editor.md](scenery-editor.md) (2026-12-30): scripts beside their
+scene first, and a tree of nodes and an inspector later. It is to be built
 on the player's clock, transport and timeline, so they are not to depend on
 the player's window.
 

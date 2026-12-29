@@ -16,7 +16,8 @@ that JavaScript/TypeScript, Python or Lua can be added as a crate each. The
 expression layer also stands alone, for a node editor and for native Rust.
 
 Not in this plan: browsers and WebAssembly, scene documents, the node
-editor, an in-app text editor, sound, and reloading Rust code.
+editor, sound, and reloading Rust code. An editor for scripts is planned in
+[scenery-editor.md](scenery-editor.md).
 
 ## Crates
 
@@ -336,7 +337,8 @@ and fits. The other limits are for mistakes that grow something first:
 
 ## Live reload
 
-Built in three parts, none of which knows about scripts:
+This is to move from the player to [the editor](scenery-editor.md) once there
+is one. It is built in three parts, none of which knows about scripts:
 
 | Part | Where | Does |
 | --- | --- | --- |

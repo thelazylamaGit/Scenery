@@ -31,9 +31,9 @@ independence test keeps every other crate free of MotionGfx, except for
 
 `scenery_player` is what a movie is viewed in: a distributed single animation
 and the everyday example runs use it, so it stays small in binary size and
-compile time. Its window and controls are `scenery_ui` nodes. A larger editor
-would be an application of its own, built on the player's clock and controls:
-see [the plan](scenery-ui.md#mvp-the-player-at-editor-parity). There was one
+compile time. Its window and controls are `scenery_ui` nodes. An editor for
+scripts is to be an application of its own, sharing the player's clock and
+controls: see [the plan](scenery-editor.md). There was an editor
 until 2026-12-28, `zgui_editor`, on the zgui framework; the player has its
 features now.
 
