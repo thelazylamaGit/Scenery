@@ -65,6 +65,33 @@ fn constants_and_shared_values_have_methods() {
     assert_eq!(scene.duration().as_secs(), 3);
 }
 
+#[test]
+fn properties_animate_and_are_followed_like_signals() {
+    let frames = |lines: &str| {
+        let source = format!(
+            "let scene = scene(); {lines}
+             scene.compile([x.to(3).over(s(1)).ease(ease::linear)]);"
+        );
+        let scene = run("test.rhai", &source)
+            .unwrap_or_else(|error| panic!("{error} in {lines}"));
+        support::frames(scene)
+    };
+    let expected = frames(
+        "let x = signal(1);
+         scene.add(circle(x)); scene.add(circle(x * 2));",
+    );
+    for lines in [
+        "let dot = scene.add(circle(1)); let x = dot.radius;
+         scene.add(circle(x * 2));",
+        "const dot = scene.add(circle(1));
+         scene.add(circle(dot.radius * 2)); let x = dot.radius;",
+        "let dot = scene.add(circle(1)); let get = || dot.radius;
+         scene.add(circle(get.call() * 2)); let x = get.call();",
+    ] {
+        assert_eq!(frames(lines), expected, "{lines}");
+    }
+}
+
 /// Rhai's own limit is lower in debug builds.
 #[test]
 fn long_chains_of_methods_and_sums_run() {

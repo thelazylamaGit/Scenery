@@ -140,6 +140,15 @@ generated from later.
   over or index by the result.
 - **Objects stay data until added:** a kind and its properties. Scripts
   need values they can copy, and the same data suits documents later.
+  `scene.add(..)` gives the object in the scene, which can't be set again.
+- **Its properties are animated directly,** as `dot.radius.to(5)`, with the
+  names Rust gives them. This is an ordinary change of that property, with no
+  signal or binding. Reading one also gives an expression, so other objects
+  can follow `dot.radius * 2`. Use a signal for a value that belongs to no
+  object. `property(dot, "radius")` is the plain function form.
+- **No callback runs per frame.** `map` calls its function once, to record
+  it. Running script code on each frame would be slower than an expression,
+  and a function that remembers anything would break seeking.
 - **Misuse returns an error.** Builders that panic with `#[track_caller]`
   are checked before they are called: a script typo can't end the app.
 - **One scene a script**, compiled last.

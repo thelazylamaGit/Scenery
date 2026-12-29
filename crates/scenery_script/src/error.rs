@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use scenery_expr::ExprError;
 use scenery_motiongfx::{
-    AnimationErrorKind, CompileError, TimingError,
+    AnimationErrorKind, BindingError, CompileError, TimingError,
 };
 
 use crate::Type;
@@ -51,15 +51,24 @@ pub enum Error {
     Expression(ExprError),
     /// A calculation that can't be kept as an expression.
     Unrecorded(Unrecorded),
-    /// `to` on something other than a signal.
-    NotASignal,
+    /// `to` on something other than a signal or a property.
+    NotAnimatable,
     /// A property the object doesn't have.
     Property {
-        /// What it was set on, such as "a circle".
+        /// What it was set on or read from, such as "a circle".
         object: &'static str,
-        /// The property's function.
-        property: &'static str,
+        /// The property's name.
+        property: Arc<str>,
     },
+    /// A property read from an object that isn't in the scene.
+    NotAdded {
+        /// What it was read from, such as "a circle".
+        object: &'static str,
+        /// The property's name.
+        property: Arc<str>,
+    },
+    /// An object in the scene that was set or added again.
+    AlreadyAdded(&'static str),
     /// An object that can't be added to a scene, such as a style.
     NotDrawn(&'static str),
     /// Timing the animation doesn't take.
@@ -179,13 +188,26 @@ impl fmt::Display for Error {
             }
             Self::Expression(error) => fmt::Display::fmt(error, f),
             Self::Unrecorded(error) => fmt::Display::fmt(error, f),
-            Self::NotASignal => f.write_str(
-                "only a signal can be animated; what is calculated from \
-                 it follows by itself",
+            Self::NotAnimatable => f.write_str(
+                "only a signal, or a property of an object in the \
+                 scene, can be animated; what is calculated from one \
+                 follows it by itself",
             ),
             Self::Property { object, property } => {
                 write!(f, "{object} has no `{property}`")
             }
+            Self::NotAdded { object, property } => write!(
+                f,
+                "{object} has properties to animate or follow, such as \
+                 `{property}`, only once it is in the scene: use what \
+                 `scene.add(..)` gives"
+            ),
+            Self::AlreadyAdded(object) => write!(
+                f,
+                "{object} can't be set or added again once it is in \
+                 the scene: set it before `scene.add(..)`, or animate \
+                 a property, as dot.position.to([0, 10])"
+            ),
             Self::NotDrawn(object) => {
                 write!(f, "{object} can't be added to a scene")
             }
@@ -225,6 +247,16 @@ fn compile_error(
     error: &CompileError,
     f: &mut fmt::Formatter<'_>,
 ) -> fmt::Result {
+    if let CompileError::Binding(BindingError::AnimatedDestination(
+        _,
+    )) = error
+    {
+        return f.write_str(
+            "a property that follows a signal or another property is \
+             also animated: animate what it follows, or give it a fixed \
+             value to start from",
+        );
+    }
     let CompileError::Animation(errors) = error else {
         return fmt::Display::fmt(error, f);
     };
@@ -232,8 +264,8 @@ fn compile_error(
         |kind| matches!(kind, &AnimationErrorKind::Overlap { .. });
     if errors.iter().all(|error| overlap(&error.kind)) {
         return f.write_str(
-            "two animations change the same signal at the same time: \
-             run them one after another with chain([..])",
+            "two animations change the same signal or property at the \
+             same time: run them one after another with chain([..])",
         );
     }
     fmt::Display::fmt(error, f)

@@ -187,8 +187,8 @@ fn misuse_of_the_api_has_its_place() {
     check(
         "let a = (r * 2).to(3);",
         1,
-        "only a signal can be animated; what is calculated from it \
-         follows by itself",
+        "only a signal, or a property of an object in the scene, can \
+         be animated; what is calculated from one follows it by itself",
     );
     check(
         "scene.compile([\n    r.to(1),\n    r.to(2).over(1),\n]);",
@@ -205,9 +205,34 @@ fn misuse_of_the_api_has_its_place() {
     check(
         "scene.compile([all([r.to(1), r.to(2)])]);",
         1,
-        "two animations change the same signal at the same time: run \
-         them one after another with chain([..])",
+        "two animations change the same signal or property at the same \
+         time: run them one after another with chain([..])",
     );
+}
+
+#[test]
+fn misuse_of_a_property_has_its_place() {
+    let added = "let dot = scene.add(circle(5));\n";
+    for (line, message) in [
+        ("dot\n.radiuss;", "a circle has no `radiuss`"),
+        (
+            "\ndot.radius = 5;",
+            "a property can't be assigned: set it before \
+             `scene.add(..)`, or animate it, as dot.radius.to(5)",
+        ),
+        (
+            "\ndot.position.x;",
+            "a value that changes while the scene plays has no \
+             properties: for part of a position, use dot.position_x or \
+             dot.position_y",
+        ),
+        (
+            "\nif dot.radius > 3 { }",
+            &Unrecorded::Condition.to_string(),
+        ),
+    ] {
+        check(&format!("{added}{line}"), 3, message);
+    }
 }
 
 #[test]

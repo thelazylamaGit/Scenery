@@ -9,6 +9,15 @@ scene.add(circle(radius).fill(rgb(225, 50, 56)));
 scene.compile([radius.to(200).over(s(2))])
 ```
 
+An object's own properties need no signal, and others can follow them:
+
+```rust
+let scene = scene();
+let dot = scene.add(circle(100));
+scene.add(circle(20).position([dot.radius, 0]));
+scene.compile([dot.radius.to(200).over(s(2))])
+```
+
 `run(file, source)` gives a `CompiledScene`, or a `ScriptError` with the
 file, line and column. The script runs once; what is calculated from a signal
 is an expression that Rust works out on each frame. Doing something with such
@@ -22,6 +31,6 @@ the scene anew each time the file is saved.
 Whole numbers divide as in Rust: `3 / 2` is 1, and `3 / 2.0` is 1.5.
 Dividing a signal always keeps the fraction.
 
-`examples/scenery_examples/examples/radius_area.rhai` is a whole scene. This
-is the only crate that knows about Rhai; see
+`radius_area.rhai` and `orbit.rhai` in `examples/scenery_examples/examples`
+are whole scenes. This is the only crate that knows about Rhai; see
 [the design](../../docs/scripting.md).

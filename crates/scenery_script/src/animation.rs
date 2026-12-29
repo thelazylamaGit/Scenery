@@ -7,8 +7,9 @@ use std::time::Duration;
 use motiongfx::prelude::{EaseFn, ease};
 use scenery_expr::{Expr, Value as Fixed};
 use scenery_motiongfx::canvas::{self, Color, CompiledScene, Point};
+use scenery_motiongfx::expr::ExprValue;
 use scenery_motiongfx::{
-    Animate, Signal, all, chain, flow, signal, wait,
+    Animate, Signal, all, any, chain, flow, signal, wait,
 };
 
 use crate::Error;
@@ -81,6 +82,9 @@ impl Animation {
     pub(crate) fn all(animations: Vec<Self>) -> Result<Self, Error> {
         Self::group(animations, all)
     }
+    pub(crate) fn any(animations: Vec<Self>) -> Result<Self, Error> {
+        Self::group(animations, any)
+    }
     pub(crate) fn flow(
         interval: Duration,
         animations: Vec<Self>,
@@ -114,64 +118,74 @@ impl Animation {
     }
 }
 
-/// A signal of any type a script can animate.
-#[derive(Clone, Debug)]
-pub(crate) enum AnySignal {
-    Number(Signal<f64>),
-    Bool(Signal<bool>),
-    Point(Signal<Point>),
-    Color(Signal<Color>),
-    Text(Signal<Arc<str>>),
+/// What `to` changes: a signal, or a property of an object in the scene.
+#[derive(Clone)]
+pub(crate) struct Animatable(Arc<To>);
+
+type To = dyn Fn(Fixed) -> Option<canvas::Animation> + Send + Sync;
+
+impl fmt::Debug for Animatable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Animatable").finish_non_exhaustive()
+    }
 }
 
-impl AnySignal {
-    /// A signal starting at `initial`. Bools and texts can't blend, so
-    /// theirs change at the end of an animation.
-    pub(crate) fn new(initial: Fixed) -> Self {
-        match initial {
-            Fixed::Number(number) => Self::Number(signal(number)),
-            Fixed::Bool(value) => Self::Bool(Signal::discrete(value)),
-            Fixed::Vector([x, y]) => {
-                Self::Point(signal(Point::new(x, y)))
-            }
-            Fixed::Color(color) => {
-                Self::Color(signal(Color::new(color)))
-            }
-            Fixed::Text(text) => Self::Text(Signal::discrete(text)),
-        }
+impl Animatable {
+    /// Something holding a `T`, which `to` changes to a value.
+    pub(crate) fn new<T: FromFixed>(
+        to: impl Fn(T) -> canvas::Animation + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(move |target| T::from_fixed(target).map(&to)))
     }
 
-    pub(crate) fn expr(&self) -> Expr {
-        match self {
-            Self::Number(signal) => signal.expr(),
-            Self::Bool(signal) => signal.expr(),
-            Self::Point(signal) => signal.expr(),
-            Self::Color(signal) => signal.expr(),
-            Self::Text(signal) => signal.expr(),
+    /// A signal starting at `initial`, also as an expression. Bools and
+    /// texts can't blend, so theirs change at the end of an animation.
+    pub(crate) fn signal(initial: Fixed) -> (Expr, Self) {
+        fn both<T: ExprValue + FromFixed>(
+            signal: Signal<T>,
+        ) -> (Expr, Animatable) {
+            let expr = signal.expr();
+            (expr, Animatable::new(move |value: T| signal.to(value)))
+        }
+        match initial {
+            Fixed::Number(number) => both(signal(number)),
+            Fixed::Bool(value) => both(Signal::discrete(value)),
+            Fixed::Vector([x, y]) => both(signal(Point::new(x, y))),
+            Fixed::Color(color) => both(signal(Color::new(color))),
+            Fixed::Text(text) => both(Signal::discrete(text)),
         }
     }
 
     /// A change to `target`, or `None` if it is of another type.
     pub(crate) fn to(&self, target: Fixed) -> Option<Animation> {
-        Some(Animation::single(match (self, target) {
-            (Self::Number(signal), Fixed::Number(number)) => {
-                signal.to(number)
-            }
-            (Self::Bool(signal), Fixed::Bool(value)) => {
-                signal.to(value)
-            }
-            (Self::Point(signal), Fixed::Vector([x, y])) => {
-                signal.to(Point::new(x, y))
-            }
-            (Self::Color(signal), Fixed::Color(color)) => {
-                signal.to(Color::new(color))
-            }
-            (Self::Text(signal), Fixed::Text(text)) => {
-                signal.to(text)
-            }
-            _ => return None,
-        }))
+        (self.0)(target).map(Animation::single)
     }
+}
+
+/// A type scripts can animate.
+pub(crate) trait FromFixed: Sized + 'static {
+    /// `None` if `value` is of another type.
+    fn from_fixed(value: Fixed) -> Option<Self>;
+}
+
+macro_rules! from_fixed {
+    ($($type:ty: $value:pat => $result:expr;)+) => {$(
+        impl FromFixed for $type {
+            fn from_fixed(value: Fixed) -> Option<Self> {
+                match value {
+                    $value => Some($result),
+                    _ => None,
+                }
+            }
+        }
+    )+};
+}
+from_fixed! {
+    f64: Fixed::Number(number) => number;
+    bool: Fixed::Bool(value) => value;
+    Point: Fixed::Vector([x, y]) => Self::new(x, y);
+    Color: Fixed::Color(color) => Self::new(color);
+    Arc<str>: Fixed::Text(text) => text;
 }
 
 /// A named curve, such as `ease::cubic::ease_in_out`.

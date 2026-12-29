@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 use scenery_expr::{Expr, InputId, Value as Fixed};
 use scenery_motiongfx::canvas::{CompiledScene, Scene};
 
-use crate::animation::AnySignal;
+use crate::animation::Animatable;
 use crate::function::Cx;
 use crate::{Animation, Callback, Error, Function, Object, Value};
 
@@ -23,15 +23,16 @@ pub trait Language {
     ) -> Result<Value, Error>;
 }
 
-/// One run of a script: its signals, and its scene. Shared by the functions
+/// One run of a script: its scene, and what it can animate. Shared by the functions
 /// a language registers.
 #[derive(Debug, Default)]
 pub struct Script(Mutex<State>);
 
 #[derive(Debug, Default)]
 struct State {
-    /// Every signal, by the input it is in expressions.
-    signals: HashMap<InputId, AnySignal>,
+    /// Every signal, and every property the script has read, by the
+    /// input it is in expressions.
+    animatable: HashMap<InputId, Animatable>,
     stage: Stage,
 }
 
@@ -96,7 +97,11 @@ impl Script {
         Ok(())
     }
 
-    pub(crate) fn add(&self, object: Object) -> Result<(), Error> {
+    /// Add `object` to the scene, and give it as it is there.
+    pub(crate) fn add(
+        &self,
+        object: Object,
+    ) -> Result<Object, Error> {
         self.with_scene(|scene| object.add_to(scene))?
     }
 
@@ -128,17 +133,35 @@ impl Script {
     }
 
     pub(crate) fn signal(&self, initial: Fixed) -> Expr {
-        let signal = AnySignal::new(initial);
-        let expr = signal.expr();
+        self.keep(Animatable::signal(initial))
+    }
+
+    /// The property `name` of `object`, which must be in the scene.
+    pub(crate) fn property(
+        &self,
+        object: &Object,
+        name: &str,
+    ) -> Result<Expr, Error> {
+        let property =
+            self.with_scene(|scene| object.property(name, scene))??;
+        Ok(self.keep(property))
+    }
+
+    /// Remember what animates `expr`, for [`Self::animatable`].
+    fn keep(&self, (expr, animatable): (Expr, Animatable)) -> Expr {
         if let Some(input) = expr.as_input() {
-            self.state().signals.insert(input.id(), signal);
+            self.state().animatable.insert(input.id(), animatable);
         }
         expr
     }
 
-    /// The signal `expr` is, if it is one and not a calculation.
-    pub(crate) fn as_signal(&self, expr: &Expr) -> Option<AnySignal> {
+    /// What animates `expr`, if it is a signal or a property and not a
+    /// calculation.
+    pub(crate) fn animatable(
+        &self,
+        expr: &Expr,
+    ) -> Option<Animatable> {
         let id = expr.as_input()?.id();
-        self.state().signals.get(&id).cloned()
+        self.state().animatable.get(&id).cloned()
     }
 }

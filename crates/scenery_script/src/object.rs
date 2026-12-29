@@ -1,13 +1,18 @@
-//! [`Object`]: what to draw, kept as data until it is added to a scene.
+//! [`Object`]: what to draw, kept as data until it is added to a scene,
+//! and a handle to it after.
 use std::fmt;
 use std::mem::discriminant;
 
+use scenery_2d::World as Canvas;
 use scenery_expr::Expr;
 use scenery_motiongfx::canvas::{
-    Circle, Line, Scene, Text, TextAlign, Tip,
+    Circle, Handle, Line, Node2d, Scene, Text, TextAlign, Tip,
 };
+use scenery_motiongfx::expr::ExprValue;
+use scenery_motiongfx::{Animate, Source, World};
 
 use crate::Error;
+use crate::animation::{Animatable, FromFixed};
 
 /// A kind of object and the properties set on it. Copying one is cheap and
 /// makes an independent object, so scripts can reuse and vary them.
@@ -44,18 +49,32 @@ pub(crate) enum Kind {
     },
     TextStyle,
     Tip(Tip),
+    /// An object in the scene, which has no properties of its own here.
+    Added(Added),
+}
+
+/// An object in the scene.
+#[derive(Clone, Copy)]
+pub(crate) enum Added {
+    Circle(Handle<Circle>),
+    Line(Handle<Line>),
+    Text(Handle<Text>),
 }
 
 /// One property, checked when it was set.
 #[derive(Clone, Debug)]
 pub(crate) enum Property {
     Position(Expr),
+    Scale(Expr),
+    Rotation(Expr),
+    Opacity(Expr),
     Fill(Expr),
     Stroke { color: Expr, width: Expr },
     LineDash(Vec<f64>),
     StartTip(Tip),
     EndTip(Tip),
     EndOffset(Expr),
+    Reveal(Expr),
     FontSize(Expr),
     Align(TextAlign),
     TabularNumbers(Expr),
@@ -66,16 +85,32 @@ impl Property {
     fn name(&self) -> &'static str {
         match self {
             Self::Position(_) => "position",
+            Self::Scale(_) => "scale",
+            Self::Rotation(_) => "rotation",
+            Self::Opacity(_) => "opacity",
             Self::Fill(_) => "fill",
             Self::Stroke { .. } => "stroke",
             Self::LineDash(_) => "line_dash",
             Self::StartTip(_) => "start_tip",
             Self::EndTip(_) => "end_tip",
             Self::EndOffset(_) => "end_offset",
+            Self::Reveal(_) => "reveal",
             Self::FontSize(_) => "font_size",
             Self::Align(_) => "align",
             Self::TabularNumbers(_) => "tabular_numbers",
         }
+    }
+
+    /// Whether everything that is drawn has it.
+    fn is_shared(&self) -> bool {
+        matches!(
+            self,
+            Self::Position(_)
+                | Self::Scale(_)
+                | Self::Rotation(_)
+                | Self::Opacity(_)
+                | Self::Stroke { .. }
+        )
     }
 }
 
@@ -83,27 +118,28 @@ impl Kind {
     fn has(&self, property: &Property) -> bool {
         use Property as P;
         match self {
-            Self::Scene | Self::Tip(_) => false,
-            Self::Circle { .. } => matches!(
-                property,
-                P::Position(_) | P::Fill(_) | P::Stroke { .. }
-            ),
-            Self::Line { .. } => matches!(
-                property,
-                P::Position(_)
-                    | P::Stroke { .. }
-                    | P::LineDash(_)
-                    | P::StartTip(_)
-                    | P::EndTip(_)
-                    | P::EndOffset(_)
-            ),
+            Self::Scene | Self::Tip(_) | Self::Added(_) => false,
+            Self::Circle { .. } => {
+                property.is_shared() || matches!(property, P::Fill(_))
+            }
+            Self::Line { .. } => {
+                property.is_shared()
+                    || matches!(
+                        property,
+                        P::LineDash(_)
+                            | P::StartTip(_)
+                            | P::EndTip(_)
+                            | P::EndOffset(_)
+                            | P::Reveal(_)
+                    )
+            }
             Self::Text { .. } => {
-                matches!(property, P::Position(_) | P::Stroke { .. })
-                    || Self::TextStyle.has(property)
+                property.is_shared() || Self::TextStyle.has(property)
             }
             Self::TextStyle => matches!(
                 property,
                 P::Fill(_)
+                    | P::Opacity(_)
                     | P::FontSize(_)
                     | P::Align(_)
                     | P::TabularNumbers(_)
@@ -125,9 +161,15 @@ impl Object {
     pub fn kind(&self) -> &'static str {
         match self.kind {
             Kind::Scene => "a scene",
-            Kind::Circle { .. } => "a circle",
-            Kind::Line { .. } => "a line",
-            Kind::Text { .. } => "a text object",
+            Kind::Circle { .. } | Kind::Added(Added::Circle(_)) => {
+                "a circle"
+            }
+            Kind::Line { .. } | Kind::Added(Added::Line(_)) => {
+                "a line"
+            }
+            Kind::Text { .. } | Kind::Added(Added::Text(_)) => {
+                "a text object"
+            }
             Kind::TextStyle => "a text style",
             Kind::Tip(_) => "a tip",
         }
@@ -150,10 +192,13 @@ impl Object {
         mut self,
         property: Property,
     ) -> Result<Self, Error> {
+        if matches!(self.kind, Kind::Added(_)) {
+            return Err(Error::AlreadyAdded(self.kind()));
+        }
         if !self.kind.has(&property) {
             return Err(Error::Property {
                 object: self.kind(),
-                property: property.name(),
+                property: property.name().into(),
             });
         }
         let which = discriminant(&property);
@@ -172,35 +217,65 @@ impl Object {
         })
     }
 
-    /// Add it to `scene`.
+    /// Its property `name` in `scene`, to follow and to animate.
+    pub(crate) fn property(
+        &self,
+        name: &str,
+        scene: &Scene,
+    ) -> Result<(Expr, Animatable), Error> {
+        let object = self.kind();
+        if let Kind::Added(added) = self.kind {
+            return added.property(name, scene).ok_or_else(|| {
+                let property = name.into();
+                Error::Property { object, property }
+            });
+        }
+        let property = name.into();
+        Err(match self.kind {
+            Kind::Scene | Kind::TextStyle | Kind::Tip(_) => {
+                Error::Property { object, property }
+            }
+            _ => Error::NotAdded { object, property },
+        })
+    }
+
+    /// Add it to `scene`, and give it as it is there.
     pub(crate) fn add_to(
         self,
         scene: &mut Scene,
-    ) -> Result<(), Error> {
+    ) -> Result<Self, Error> {
         use Property as P;
         // `with` let in only properties the kind has, so each last arm
         // is never reached.
         let name = self.kind();
         let properties = self.properties.into_iter();
-        match self.kind {
+        let added = match self.kind {
             Kind::Circle { radius } => {
-                scene.add(properties.fold(
+                Added::Circle(scene.add(properties.fold(
                     Circle::new(radius),
                     |circle, property| match property {
                         P::Position(point) => circle.position(point),
+                        P::Scale(scale) => circle.scale(scale),
+                        P::Rotation(angle) => circle.rotation(angle),
+                        P::Opacity(opacity) => {
+                            circle.opacity(opacity)
+                        }
                         P::Fill(color) => circle.fill(color),
                         P::Stroke { color, width } => {
                             circle.stroke(color, width)
                         }
                         _ => circle,
                     },
-                ));
+                )))
             }
             Kind::Line { start, end } => {
-                scene.add(properties.fold(
+                Added::Line(scene.add(properties.fold(
                     Line::new(start, end),
                     |line, property| match property {
                         P::Position(point) => line.position(point),
+                        P::Scale(scale) => line.scale(scale),
+                        P::Rotation(angle) => line.rotation(angle),
+                        P::Opacity(opacity) => line.opacity(opacity),
                         P::Stroke { color, width } => {
                             line.stroke(color, width)
                         }
@@ -212,15 +287,19 @@ impl Object {
                         P::EndOffset(offset) => {
                             line.end_offset(offset)
                         }
+                        P::Reveal(part) => line.reveal(part),
                         _ => line,
                     },
-                ));
+                )))
             }
             Kind::Text { content } => {
-                scene.add(properties.fold(
+                Added::Text(scene.add(properties.fold(
                     Text::new(content),
                     |text, property| match property {
                         P::Position(point) => text.position(point),
+                        P::Scale(scale) => text.scale(scale),
+                        P::Rotation(angle) => text.rotation(angle),
+                        P::Opacity(opacity) => text.opacity(opacity),
                         P::Fill(color) => text.fill(color),
                         P::Stroke { color, width } => {
                             text.stroke(color, width)
@@ -232,12 +311,80 @@ impl Object {
                         }
                         _ => text,
                     },
-                ));
+                )))
             }
+            Kind::Added(_) => return Err(Error::AlreadyAdded(name)),
             Kind::Scene | Kind::TextStyle | Kind::Tip(_) => {
                 return Err(Error::NotDrawn(name));
             }
-        }
-        Ok(())
+        };
+        Ok(Self::new(Kind::Added(added)))
     }
+}
+
+impl Added {
+    fn property(
+        self,
+        name: &str,
+        scene: &Scene,
+    ) -> Option<(Expr, Animatable)> {
+        match self {
+            Self::Circle(circle) => Some(match name {
+                "radius" => read(circle.radius(), scene),
+                "fill" => read(circle.fill(), scene),
+                "stroke_color" => read(circle.stroke_color(), scene),
+                "stroke_width" => read(circle.stroke_width(), scene),
+                _ => return shared(circle, name, scene),
+            }),
+            Self::Line(line) => Some(match name {
+                "start" => read(line.start(), scene),
+                "end" => read(line.end(), scene),
+                "end_offset" => read(line.end_offset(), scene),
+                "reveal" => read(line.reveal(), scene),
+                "stroke_color" => read(line.stroke_color(), scene),
+                "stroke_width" => read(line.stroke_width(), scene),
+                _ => return shared(line, name, scene),
+            }),
+            Self::Text(text) => Some(match name {
+                "content" => read(text.content(), scene),
+                "font_size" => read(text.font_size(), scene),
+                "fill" => read(text.fill(), scene),
+                "stroke_color" => read(text.stroke_color(), scene),
+                "stroke_width" => read(text.stroke_width(), scene),
+                _ => return shared(text, name, scene),
+            }),
+        }
+    }
+}
+
+/// A property that every object has.
+fn shared<T: Node2d>(
+    object: Handle<T>,
+    name: &str,
+    scene: &Scene,
+) -> Option<(Expr, Animatable)> {
+    Some(match name {
+        "position" => read(object.position(), scene),
+        "position_x" => read(object.position_x(), scene),
+        "position_y" => read(object.position_y(), scene),
+        "scale" => read(object.scale(), scene),
+        "rotation" => read(object.rotation(), scene),
+        "opacity" => read(object.opacity(), scene),
+        _ => return None,
+    })
+}
+
+/// `property` as an expression, and what animates it.
+fn read<T: ExprValue + FromFixed>(
+    property: impl Animate<Canvas, Value = T>
+    + Source<World<Canvas>, Value = T>
+    + Copy
+    + Send
+    + Sync
+    + 'static,
+    scene: &Scene,
+) -> (Expr, Animatable) {
+    let animatable =
+        Animatable::new(move |value: T| property.to(value));
+    (scene.expr(property), animatable)
 }

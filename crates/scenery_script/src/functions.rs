@@ -282,13 +282,50 @@ fn property_functions() -> Vec<Function> {
         };
     }
     vec![
+        Function::new(
+            "property",
+            "The property `name` of an object in the scene, to animate \
+             with `to`. What is calculated from it follows it.",
+            &[("object", Obj), ("name", Text)],
+            Type::Any,
+            |cx, args| {
+                let (object, name) = (args.object()?, args.text()?);
+                let property = cx.script.property(&object, &name)?;
+                Ok(Value::Expr(property))
+            },
+        ),
         input!(
             "position",
             "Set where the object is, with y up.",
             POINT,
             Position
         ),
+        input!(
+            "scale",
+            "Set how large the object is; 1 is its own size.",
+            NUMBER,
+            Scale
+        ),
+        input!(
+            "rotation",
+            "Set how far the object is turned, in radians \
+             counterclockwise.",
+            NUMBER,
+            Rotation
+        ),
+        input!(
+            "opacity",
+            "Set how visible the object is, from 0 to 1.",
+            NUMBER,
+            Opacity
+        ),
         input!("fill", "Set the colour inside.", COLOR, Fill),
+        input!(
+            "reveal",
+            "Set how much of a line is drawn, from 0 to 1.",
+            NUMBER,
+            Reveal
+        ),
         input!(
             "end_offset",
             "Set how far before its end a line stops.",
@@ -420,22 +457,22 @@ fn animation_functions() -> Vec<Function> {
         ),
         Function::new(
             "to",
-            "Change a signal to a value over time.",
-            &[("signal", Any), ("value", Any)],
+            "Change a signal, or a property of an object in the scene, \
+             to a value over time.",
+            &[("target", Any), ("value", Any)],
             Anim,
             |cx, args| {
-                let Value::Expr(signal) = args.any()? else {
-                    return Err(Error::NotASignal);
+                let Value::Expr(expr) = args.any()? else {
+                    return Err(Error::NotAnimatable);
                 };
-                let signal = cx
+                let animatable = cx
                     .script
-                    .as_signal(&signal)
-                    .ok_or(Error::NotASignal)?;
-                match signal.to(fixed(args)?) {
+                    .animatable(&expr)
+                    .ok_or(Error::NotAnimatable)?;
+                match animatable.to(fixed(args)?) {
                     Some(change) => Ok(Value::Animation(change)),
-                    None => {
-                        args.needs("a value of the signal's own type")
-                    }
+                    None => args
+                        .needs("a value of the type that it changes"),
                 }
             },
         ),
@@ -491,6 +528,18 @@ fn animation_functions() -> Vec<Function> {
             Anim,
             |_, args| {
                 Ok(Value::Animation(Animation::all(
+                    args.animations()?,
+                )?))
+            },
+        ),
+        Function::new(
+            "any",
+            "Start animations together. What comes next starts when the \
+             shortest ends, while the others finish.",
+            &[("animations", Animations)],
+            Anim,
+            |_, args| {
+                Ok(Value::Animation(Animation::any(
                     args.animations()?,
                 )?))
             },
@@ -570,8 +619,7 @@ fn add(cx: &Cx<'_>, args: &mut Args<'_>) -> Result<Value, Error> {
         let Value::Object(object) = args.addend()? else {
             return args.needs("an object to add to the scene");
         };
-        cx.script.add(object)?;
-        return Ok(Value::Nothing);
+        return Ok(Value::Object(cx.script.add(object)?));
     }
     let values = [first, args.addend()?];
     if matches!(values[1], Value::Object(_)) {
@@ -604,8 +652,8 @@ fn operations() -> Vec<Function> {
     vec![
         Function::new(
             "add",
-            "Add an object to the scene, or two numbers or points \
-             together.",
+            "Add an object to the scene, giving it back to animate and \
+             follow, or two numbers or points together.",
             &[("a", Type::Addend), ("b", Type::Addend)],
             Any,
             add,

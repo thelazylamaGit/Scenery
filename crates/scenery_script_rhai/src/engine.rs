@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use rhai::module_resolvers::DummyModuleResolver;
 use rhai::{
-    Dynamic, Engine, EvalAltResult, FnPtr, Module, NativeCallContext,
-    OptimizationLevel,
+    Dynamic, Engine, EvalAltResult, FnPtr, ImmutableString, Module,
+    NativeCallContext, OptimizationLevel,
 };
 use scenery_script::{
     Callback, Error, Function, Language, Script, Unrecorded, Value,
@@ -98,9 +98,8 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
         let types = vec![any; function.parameters().len()];
         register(function.name(), function, &types);
     }
-    let operator = |name| {
-        function(name).expect("every operator's function is listed")
-    };
+    let operator =
+        |name| function(name).expect("the function is listed");
     for (symbol, name) in OPERATORS {
         let function = operator(name);
         register(symbol, function, &[animated, any]);
@@ -112,6 +111,25 @@ pub(crate) fn new(script: &Arc<Script>, log: &Arc<Log>) -> Engine {
         let opaque = TypeId::of::<Opaque>();
         register(symbol, operator(name), &[opaque, opaque]);
     }
+
+    // `dot.radius`: any name after a dot that isn't a call.
+    let property = operator("property");
+    let (script, properties) = (Arc::clone(script), Arc::clone(log));
+    engine.register_indexer_get(
+        move |context: NativeCallContext<'_>,
+              object: &mut Opaque,
+              name: ImmutableString| {
+            let mut arguments =
+                [Dynamic::from(object.clone()), name.into()];
+            call(
+                &context,
+                &script,
+                &properties,
+                property,
+                &mut arguments.each_mut(),
+            )
+        },
+    );
 
     refuse(&mut engine, log);
     engine.register_static_module("ease", ease_module().into());

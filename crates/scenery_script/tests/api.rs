@@ -259,6 +259,180 @@ fn map_calls_its_function_once_with_the_expression() {
     );
 }
 
+/// Every property a drawn object has, with a value to animate it to.
+fn properties(
+    script: &Script,
+    kind: &str,
+) -> Vec<(&'static str, Value)> {
+    let red = call(script, "rgb", [n(255), n(0), n(0)]).expect("red");
+    let point = list([n(3), n(4)]);
+    let mut properties = vec![
+        ("position", point.clone()),
+        ("scale", n(0.5)),
+        ("rotation", n(1)),
+        ("opacity", n(0.5)),
+        ("stroke_color", red.clone()),
+        ("stroke_width", n(2)),
+    ];
+    properties.extend(match kind {
+        "circle" => vec![("radius", n(5)), ("fill", red)],
+        "line" => vec![
+            ("start", point),
+            ("end", list([n(9), n(9)])),
+            ("end_offset", n(1)),
+            ("reveal", n(0.5)),
+        ],
+        _ => vec![
+            ("content", text("b")),
+            ("font_size", n(9)),
+            ("fill", red),
+        ],
+    });
+    properties
+}
+
+#[test]
+fn every_property_can_be_animated_and_followed() {
+    let make = |script: &Script, kind: &str| {
+        let arguments = match kind {
+            "circle" => vec![n(1)],
+            "line" => vec![list([n(0), n(0)]), list([n(1), n(1)])],
+            _ => vec![text("a")],
+        };
+        let object = call(script, kind, arguments).expect(kind);
+        let red = call(script, "rgb", [n(1), n(2), n(3)]).expect("a");
+        call(script, "stroke", [object, red, n(1)]).expect("stroke")
+    };
+    for kind in ["circle", "line", "text"] {
+        for (name, target) in properties(&Script::new(), kind) {
+            let script = Script::new();
+            let call = |name, arguments: Vec<Value>| {
+                call(&script, name, arguments).expect(name)
+            };
+            let scene = call("scene", vec![]);
+            let object = make(&script, kind);
+            let object = call("add", vec![scene.clone(), object]);
+            let read =
+                || call("property", vec![object.clone(), text(name)]);
+            // A bigger circle to follow what is a number.
+            if matches!(target, Value::Number(_)) {
+                let radius = call("mul", vec![read(), n(10)]);
+                let circle = call("circle", vec![radius]);
+                call("add", vec![scene.clone(), circle]);
+            }
+            let change = call("to", vec![read(), target]);
+            let second = call("s", vec![n(1)]);
+            let change = call("over", vec![change, second]);
+            call("compile", vec![scene, list([change])]);
+            let compiled = script.finish().expect("it compiled");
+            let frames = support::frames(compiled);
+            assert!(
+                frames.iter().any(|frame| *frame != frames[0]),
+                "`{name}` of a {kind} changes what is drawn"
+            );
+        }
+    }
+}
+
+#[test]
+fn part_of_a_position_can_be_animated() {
+    let script = Script::new();
+    let call = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let scene = call("scene", vec![]);
+    let dot = call("circle", vec![n(1)]);
+    let dot = call("add", vec![scene.clone(), dot]);
+    let second = call("s", vec![n(1)]);
+    let moves = [("position_x", 5), ("position_y", 7)].map(
+        |(name, target)| {
+            let part =
+                call("property", vec![dot.clone(), text(name)]);
+            let change = call("to", vec![part, n(target)]);
+            call("over", vec![change, second.clone()])
+        },
+    );
+    call(
+        "compile",
+        vec![scene, list([call("all", vec![list(moves)])])],
+    );
+    let compiled = script.finish().expect("it compiled");
+    let frames = support::frames(compiled);
+    assert!(frames.iter().any(|frame| *frame != frames[0]));
+}
+
+#[test]
+fn any_lets_what_follows_start_when_the_shortest_ends() {
+    let script = Script::new();
+    let call = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let change = |seconds| {
+        let x = call("signal", vec![n(0)]);
+        let change = call("to", vec![x, n(1)]);
+        call("over", vec![change, call("s", vec![n(seconds)])])
+    };
+    let together = call("any", vec![list([change(1), change(3)])]);
+    let scene = call("scene", vec![]);
+    call("compile", vec![scene, list([together, change(5)])]);
+    let compiled = script.finish().expect("it compiled");
+    assert_eq!(compiled.duration().as_secs_f64(), 6.0);
+}
+
+#[test]
+fn an_object_is_set_before_it_is_added_and_animated_after() {
+    let script = Script::new();
+    let make = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let scene = make("scene", vec![]);
+    let circle = make("circle", vec![n(1)]);
+    let added = make("add", vec![scene.clone(), circle.clone()]);
+    let radius = || text("radius");
+    let cases = [
+        (
+            message(&script, "property", [circle.clone(), radius()]),
+            "a circle has properties to animate or follow, such as \
+             `radius`, only once it is in the scene: use what \
+             `scene.add(..)` gives",
+        ),
+        (
+            message(
+                &script,
+                "property",
+                [added.clone(), text("end")],
+            ),
+            "a circle has no `end`",
+        ),
+        (
+            message(&script, "scale", [added.clone(), n(2)]),
+            "a circle can't be set or added again once it is in the \
+             scene: set it before `scene.add(..)`, or animate a \
+             property, as dot.position.to([0, 10])",
+        ),
+    ];
+    for (found, expected) in cases {
+        assert_eq!(found, expected);
+    }
+    assert!(matches!(
+        call(&script, "add", [scene.clone(), added]),
+        Err(Error::AlreadyAdded("a circle"))
+    ));
+
+    // It follows a signal, so what it follows is animated instead.
+    let x = make("signal", vec![n(1)]);
+    let follower = make("circle", vec![x]);
+    let follower = make("add", vec![scene.clone(), follower]);
+    let follower = make("property", vec![follower, radius()]);
+    let change = make("to", vec![follower, n(2)]);
+    assert_eq!(
+        message(&script, "compile", [scene, list([change])]),
+        "a property that follows a signal or another property is also \
+         animated: animate what it follows, or give it a fixed value to \
+         start from"
+    );
+}
+
 #[test]
 fn a_second_duration_replaces_the_first() {
     let script = Script::new();
@@ -332,12 +506,13 @@ fn misuse_is_an_error_that_says_what_to_do() {
         ),
         (
             message("to", vec![make("neg", vec![x.clone()]), n(1)]),
-            "only a signal can be animated; what is calculated from \
-             it follows by itself",
+            "only a signal, or a property of an object in the scene, \
+             can be animated; what is calculated from one follows it by \
+             itself",
         ),
         (
             message("to", vec![x.clone(), Value::Bool(true)]),
-            "`to` needs a value of the signal's own type",
+            "`to` needs a value of the type that it changes",
         ),
         (
             message("s", vec![n(-1)]),
@@ -372,8 +547,8 @@ fn misuse_is_an_error_that_says_what_to_do() {
                     )]),
                 ],
             ),
-            "two animations change the same signal at the same time: \
-             run them one after another with chain([..])",
+            "two animations change the same signal or property at the \
+             same time: run them one after another with chain([..])",
         ),
         (
             script.finish().expect_err("no scene").to_string(),
