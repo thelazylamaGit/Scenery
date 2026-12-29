@@ -281,7 +281,9 @@ fn compile_error(
     if errors.iter().all(|error| overlap(&error.kind)) {
         return f.write_str(
             "two animations change the same signal or property at the \
-             same time: run them one after another with chain([..])",
+             same time: run them one after another with chain([..]), or \
+             add .interrupt() to the later one to take over from the \
+             earlier one",
         );
     }
     fmt::Display::fmt(error, f)

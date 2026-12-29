@@ -875,7 +875,9 @@ fn misuse_is_an_error_that_says_what_to_do() {
                 ],
             ),
             "two animations change the same signal or property at the \
-             same time: run them one after another with chain([..])",
+             same time: run them one after another with chain([..]), or \
+             add .interrupt() to the later one to take over from the \
+             earlier one",
         ),
         (
             script.finish().expect_err("no scene").to_string(),

@@ -189,6 +189,44 @@ fn springs_move_as_in_rust() {
     }
 }
 
+/// On one change, before or after its timing, and on a group.
+#[test]
+fn an_animation_takes_over_as_in_rust() {
+    use motiongfx::prelude::{ms, s};
+    use scenery_motiongfx::canvas::{Circle, Scene};
+    use scenery_motiongfx::{Animate, all, spring::presets};
+
+    let mut scene = Scene::new();
+    let dot = scene.add(Circle::new(1.0));
+    let expected = support::frames(
+        scene.compile([all([
+            dot.radius().to(9.0).over(s(1)),
+            dot.radius()
+                .to(1.0)
+                .spring(presets::SNAPPY)
+                .delay(ms(200))
+                .interrupt(),
+        ])]),
+    );
+    for back in [
+        "back.spring(presets::SNAPPY).interrupt()",
+        "back.interrupt().spring(presets::SNAPPY)",
+        "all([back.spring(presets::SNAPPY)]).interrupt()",
+    ] {
+        let source = format!(
+            "let scene = scene(); let dot = scene.add(circle(1));
+             let back = dot.radius.to(1);
+             scene.compile([all([
+                 dot.radius.to(9).over(s(1)),
+                 chain([wait(ms(200)), {back}]),
+             ])]);"
+        );
+        let scene = run("test.rhai", &source)
+            .unwrap_or_else(|error| panic!("{error} in {back}"));
+        assert_eq!(support::frames(scene), expected, "{back}");
+    }
+}
+
 #[test]
 fn bounce_is_an_ease() {
     let source = "let scene = scene(); let r = signal(1);

@@ -217,6 +217,17 @@ Where a type isn't known: the parameters of a script's own functions, what a
 loop runs over, what `map` gives, and an item of a list filled with `push`. A
 wrong method or argument isn't underlined; running the script reports it.
 
+Still to fix on that branch:
+
+- **Hovering a method shows nothing where the type before its dot isn't
+  known**, as for `.spring` in `fn hop(dot) { dot.radius.to(3).spring(..) }`.
+  It could show the functions of that name.
+- **Hovering a module's name shows nothing**, as `Spring::` or `ease::`, though
+  the file has a description of each.
+- **`global::` is underlined as unknown**, though it is how a function reads
+  the script's constants: `global::SPRINGS.pop`.
+- **Hovering a map's field shows nothing**, as `pop` in `SPRINGS.pop`.
+
 ### Animations and their timing
 
 Typed animation timing is [parked](animation-typestate.md), and may be
@@ -226,10 +237,11 @@ adopted later. These keep scripting independent of that:
   kinds for timed and untimed ones. Mixed lists need no conversion.
 - **One module makes animations**,
   [animation.rs](../crates/scenery_script/src/animation.rs). Every call to
-  `over`, `ease`, `spring`, `chain`, `all`, `flow`, `wait` and `compile` goes
-  through it, as `back` will, so a change to the Rust API reaches nothing else
-  in `scenery_script`. It also limits how many animations nest or repeat
-  inside one another, as a short loop could otherwise use all the memory.
+  `over`, `ease`, `spring`, `interrupt`, `chain`, `all`, `flow`, `wait` and
+  `compile` goes through it, as `back` will, so a change to the Rust API
+  reaches nothing else in `scenery_script`. It also limits how many animations
+  nest or repeat inside one another, as a short loop could otherwise use all
+  the memory.
 - **Timing rules return errors.** `wait(s(1)).over(s(2))` panics in Rust; in a
   script it is an error at the script's line. `scenery_motiongfx` has
   `try_over`, `try_ease` and `try_spring`, which return a `TimingError`; the
