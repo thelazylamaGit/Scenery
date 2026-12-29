@@ -32,6 +32,13 @@ pub struct Animation {
     depth: u32,
 }
 
+fn within_limits(parts: u32, depth: u32) -> Result<(), Error> {
+    if parts > MAX_PARTS || depth > MAX_DEPTH {
+        return Err(Error::TooManyAnimations);
+    }
+    Ok(())
+}
+
 /// What an animation is, for telling an author why it can't spring.
 #[derive(Clone, Copy)]
 enum Kind {
@@ -71,9 +78,7 @@ impl Animation {
             parts = parts.saturating_add(animation.parts);
             depth = depth.max(animation.depth + 1);
         }
-        if parts > MAX_PARTS || depth > MAX_DEPTH {
-            return Err(Error::TooManyAnimations);
-        }
+        within_limits(parts, depth)?;
         let animations = animations
             .into_iter()
             .map(|animation| animation.inner)
@@ -143,6 +148,31 @@ impl Animation {
             depth: self.depth + 1,
             ..self
         }
+    }
+    /// Return what it changes afterwards. Timing set after this is the
+    /// return's.
+    pub(crate) fn back(self) -> Result<Self, Error> {
+        // Each change inside may need one more to return it.
+        let parts = self.parts.saturating_mul(2);
+        let depth = self.depth + 1;
+        within_limits(parts, depth)?;
+        Ok(Self {
+            inner: self.inner.back(),
+            // A group's return is one motion, so it can spring.
+            kind: match self.kind {
+                Kind::Group => Kind::Change,
+                other => other,
+            },
+            parts,
+            depth,
+        })
+    }
+    /// Start it this much later.
+    pub(crate) fn delay(
+        self,
+        duration: Duration,
+    ) -> Result<Self, Error> {
+        Self::chain(vec![Self::wait(duration), self])
     }
 
     /// Compile `scene` with `animations`, one after another.

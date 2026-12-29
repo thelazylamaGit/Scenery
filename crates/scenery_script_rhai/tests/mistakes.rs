@@ -243,8 +243,8 @@ fn a_mistake_in_a_spring_has_its_place() {
     check(
         "let a = r.to(1);\nall([a]).spring(presets::SNAPPY);",
         2,
-        "a group can't spring: use spring(..) on each animation \
-         inside it",
+        "a group or a delayed animation can't spring: use spring(..) \
+         on each animation before that",
     );
 }
 
@@ -358,6 +358,9 @@ fn endless_scenes_are_stopped() {
     let interrupts =
         "let a = r.to(1); loop { a = chain([a]).interrupt(); }";
     stopped(interrupts, MANY);
+    stopped("let a = r.to(1); loop { a = a.back(); }", MANY);
+    let delays = "let a = r.to(1); loop { a = a.delay(s(1)); }";
+    stopped(delays, MANY);
 }
 
 #[test]

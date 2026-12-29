@@ -757,8 +757,8 @@ fn springs_that_cannot_be_used_are_errors() {
     assert_eq!(refused("ease", vec![springing, ease()]), combined);
     assert_eq!(
         on(make("all", vec![list([change])])),
-        "a group can't spring: use spring(..) on each animation \
-         inside it"
+        "a group or a delayed animation can't spring: use \
+         spring(..) on each animation before that"
     );
     for discrete in [
         to(text("a"), text("b")),
@@ -911,6 +911,27 @@ fn misuse_is_an_error_that_says_what_to_do() {
         call(&script, "add", [text("a"), x]),
         Err(Error::Unrecorded(Unrecorded::Text))
     ));
+}
+
+/// `back` can return a text with other changes, which only compiling finds.
+#[test]
+fn a_text_cannot_spring_back() {
+    let script = Script::new();
+    let make = |name, arguments: Vec<Value>| {
+        call(&script, name, arguments).expect(name)
+    };
+    let scene = make("scene", vec![]);
+    let to = |from: Value, to| {
+        make("to", vec![make("signal", vec![from]), to])
+    };
+    let both = list([to(n(0), n(1)), to(text("a"), text("b"))]);
+    let back = make("back", vec![make("all", vec![both])]);
+    let back = make("spring", vec![back, spring(&script)]);
+    assert_eq!(
+        message(&script, "compile", vec![scene, list([back])]),
+        "this changes all at once, with nothing between to spring \
+         through: use over(..)"
+    );
 }
 
 #[test]

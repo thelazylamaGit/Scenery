@@ -212,6 +212,7 @@ fn an_animation_takes_over_as_in_rust() {
         "back.spring(presets::SNAPPY).interrupt()",
         "back.interrupt().spring(presets::SNAPPY)",
         "all([back.spring(presets::SNAPPY)]).interrupt()",
+        "back.spring(presets::SNAPPY).interrupt().delay(ms(0))",
     ] {
         let source = format!(
             "let scene = scene(); let dot = scene.add(circle(1));
@@ -225,6 +226,45 @@ fn an_animation_takes_over_as_in_rust() {
             .unwrap_or_else(|error| panic!("{error} in {back}"));
         assert_eq!(support::frames(scene), expected, "{back}");
     }
+}
+
+/// Alone, interrupted, and as a group, whose return is one motion.
+#[test]
+fn what_an_animation_changes_goes_back_as_in_rust() {
+    use motiongfx::prelude::ms;
+    use scenery_motiongfx::canvas::{Circle, Scene};
+    use scenery_motiongfx::{Animate, all, spring::presets};
+
+    let mut scene = Scene::new();
+    let dot = scene.add(Circle::new(1.0));
+    let flash = || {
+        dot.radius()
+            .to(9.0)
+            .over(ms(40))
+            .back()
+            .over(ms(300))
+            .interrupt()
+    };
+    let expected = scene.compile([
+        all([flash(), flash().delay(ms(100))]),
+        all([dot.radius().to(5.0), dot.position().to_xy(5.0, 5.0)])
+            .over(ms(200))
+            .back()
+            .spring(presets::SNAPPY),
+    ]);
+    let found = run(
+        "test.rhai",
+        "let scene = scene(); let dot = scene.add(circle(1));
+         let flash = dot.radius.to(9).over(ms(40)).back()
+             .over(ms(300)).interrupt();
+         scene.compile([
+             all([flash, flash.delay(ms(100))]),
+             all([dot.radius.to(5), dot.position.to([5, 5])])
+                 .over(ms(200)).back().spring(presets::SNAPPY),
+         ]);",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    support::assert_same_frames(found, expected);
 }
 
 #[test]

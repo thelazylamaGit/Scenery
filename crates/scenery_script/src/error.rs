@@ -225,8 +225,8 @@ impl fmt::Display for Error {
             ),
             Self::Timing(error) => fmt::Display::fmt(error, f),
             Self::GroupSpring => f.write_str(
-                "a group can't spring: use spring(..) on each \
-                 animation inside it",
+                "a group or a delayed animation can't spring: use \
+                 spring(..) on each animation before that",
             ),
             Self::DiscreteSpring => f.write_str(
                 "this changes all at once, with nothing between to \
@@ -276,6 +276,11 @@ fn compile_error(
     let CompileError::Animation(errors) = error else {
         return fmt::Display::fmt(error, f);
     };
+    let discrete =
+        |kind| matches!(kind, &AnimationErrorKind::DiscreteSpring);
+    if errors.iter().all(|error| discrete(&error.kind)) {
+        return fmt::Display::fmt(&Error::DiscreteSpring, f);
+    }
     let overlap =
         |kind| matches!(kind, &AnimationErrorKind::Overlap { .. });
     if errors.iter().all(|error| overlap(&error.kind)) {

@@ -32,8 +32,14 @@ dot.radius.to(200).spring(Spring::timed(ms(500)).bounce(0.4))
 ```rust
 scene.compile([all([
     dot.radius.to(200).over(s(1)),
-    chain([wait(ms(200)), dot.radius.to(50).interrupt()]),
+    dot.radius.to(50).delay(ms(200)).interrupt(),
 ])])
+```
+
+`.back()` returns what changed to how it was; timing after it is the return's:
+
+```rust
+dot.radius.to(200).over(ms(40)).back().over(ms(300))
 ```
 
 `run(file, source)` gives a `CompiledScene`, or a `ScriptError` with the

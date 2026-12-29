@@ -135,7 +135,8 @@ function needs no change in any language crate. The list is also what
 - **Points are lists**, `[x, y]`, which every language can write.
 - **A function has one meaning by name**, as not every language tells
   functions apart by their arguments. `add` is the exception: `scene.add(..)`
-  and `add(a, b)`.
+  and `add(a, b)`. So `wait(duration)` is only a pause: Rust's
+  `animation.wait(duration)` is written `chain([animation, wait(duration)])`.
 - **Calculating with fixed values gives fixed values**, so a script can loop
   over or index by the result.
 - **Objects stay data until added:** a kind and its properties. Scripts
@@ -237,11 +238,10 @@ adopted later. These keep scripting independent of that:
   kinds for timed and untimed ones. Mixed lists need no conversion.
 - **One module makes animations**,
   [animation.rs](../crates/scenery_script/src/animation.rs). Every call to
-  `over`, `ease`, `spring`, `interrupt`, `chain`, `all`, `flow`, `wait` and
-  `compile` goes through it, as `back` will, so a change to the Rust API
-  reaches nothing else in `scenery_script`. It also limits how many animations
-  nest or repeat inside one another, as a short loop could otherwise use all
-  the memory.
+  `over`, `spring`, `interrupt`, `back`, `chain`, `compile` and the rest goes
+  through it, so a change to the Rust API reaches nothing else in
+  `scenery_script`. It also limits how many animations nest or repeat inside
+  one another, as a short loop could otherwise use all the memory.
 - **Timing rules return errors.** `wait(s(1)).over(s(2))` panics in Rust; in a
   script it is an error at the script's line. `scenery_motiongfx` has
   `try_over`, `try_ease` and `try_spring`, which return a `TimingError`; the

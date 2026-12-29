@@ -625,6 +625,28 @@ fn animation_functions() -> Vec<Function> {
             },
         ),
         Function::new(
+            "back",
+            "After an animation, return all it changes to how it was. \
+             Timing set after this is for the return.",
+            &[("animation", Anim)],
+            Anim,
+            |_, args| {
+                Ok(Value::Animation(args.animation()?.back()?))
+            },
+        ),
+        Function::new(
+            "delay",
+            "Start an animation this much later.",
+            &[("animation", Anim), ("duration", Time)],
+            Anim,
+            |_, args| {
+                let animation = args.animation()?;
+                Ok(Value::Animation(
+                    animation.delay(args.duration()?)?,
+                ))
+            },
+        ),
+        Function::new(
             "wait",
             "A pause.",
             &[("duration", Time)],
