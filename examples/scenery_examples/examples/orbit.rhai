@@ -46,11 +46,14 @@ let moon = scene.add(
         .opacity(0)
 );
 
+const POP = Spring::physical(1000).bounce(0.5);
+
 // Functions build animations from any object.
 fn hop(dot, height) {
-    chain([
-        dot.position.y.to(height).ease(ease::sine::ease_out),
-        dot.position.y.to(0).ease(ease::sine::ease_in),
+    flow(ms(100),[
+        dot.position.y.to(height).spring(global::POP),
+        dot.position.y.to(-height).spring(global::POP).interrupt(),
+        dot.position.y.to(0).spring(global::POP).interrupt(),
     ])
 }
 
@@ -60,11 +63,11 @@ fn ring(i, count, radius) {
     [cos(angle) * radius, sin(angle) * radius]
 }
 
-let appear = dots.map(|dot| dot.scale.to(1).ease(ease::back::ease_out));
-let wave = dots.map(|dot| hop(dot, 90).over(ms(260)));
+let appear = dots.map(|dot| dot.scale.to(1).spring(Spring::physical(500).bounce(0.5)));
+let wave = dots.map(|dot| hop(dot, 90));
 let gather = [];
 for i in 0..COUNT {
-    gather.push(dots[i].position.to(ring(i, COUNT, RING)));
+    gather.push(dots[i].position.to(ring(i, COUNT, RING)).spring(Spring::physical(150).bounce(0.6)));
 }
 let vanish = dots.map(|dot| dot.scale.to(0).over(ms(300)));
 
@@ -73,7 +76,7 @@ scene.compile([
     flow(ms(50), appear),
     flow(ms(60), wave),
     // The sun starts to grow 800 ms in, while the last dots still move.
-    any([flow(ms(40), gather), wait(ms(800))]),
+    any([flow(ms(20), gather), wait(ms(800))]),
     all([
         sun.radius.to(150).over(s(1)).ease(ease::back::ease_out),
         label.opacity.to(1),
