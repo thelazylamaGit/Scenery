@@ -13,7 +13,7 @@ use scenery_motiongfx::canvas::{
     colors::{TRANSPARENT, WHITE},
 };
 use scenery_motiongfx::{
-    Signal, all, chain, computed, flow, marker, signal, wait,
+    Signal, all, chain, flow, marker, signal, wait,
 };
 
 const N_X: usize = 12;
@@ -137,10 +137,6 @@ fn build_animation() -> CompiledScene {
         for column in 1..=N_X {
             let (start, end) = &ranges[curve_id(column, row)];
             let samples = column.max(row) * 80 + 2;
-            // Hide tiny remnants at both ends, matching the original demo.
-            let opacity = computed!((start, end) =>
-                if end - start < 0.01 || 1.0 - start < 0.01 { 0.0 } else { 1.0 }
-            );
             scene.add(
                 Path::new((0..=samples).map(|index| {
                     let angle = index as f64 / samples as f64 * TAU;
@@ -148,8 +144,7 @@ fn build_animation() -> CompiledScene {
                 }))
                 .stroke(curve_color(column), 2.0)
                 .start(start)
-                .end(end)
-                .opacity(opacity),
+                .end(end),
             );
         }
     }
