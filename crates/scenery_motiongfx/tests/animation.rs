@@ -603,7 +603,7 @@ fn reused_events_each_fire_whatever_takes_over() {
     let beep: Animation<Items> = event(Beep(7), ms(30));
     let animation = scene().compile([
         all([
-            x(0).to(1.0).over(ms(200)), // cut at 50 by the change below
+            x(0).to(1.0).over(ms(200)), // taken over at 50 by the change below
             beep.clone(),               // 0
             // This takes over from the running `x` change, never from
             // an event.

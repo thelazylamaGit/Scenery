@@ -645,7 +645,7 @@ mod tests {
                 ]),
             ]),
         ]);
-        // Halfway to the column when cut, then back to the row.
+        // Halfway to the column when taken over, then back to the row.
         assert_eq!(
             drawn_at(&mut compiled, s(1) * 3 / 2, a),
             (-7.5, 7.5)

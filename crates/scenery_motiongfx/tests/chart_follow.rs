@@ -222,7 +222,7 @@ fn fitting_uses_all_series_and_does_not_anticipate_unrevealed_peaks()
 }
 
 #[test]
-fn interruption_captures_the_actual_reveal_and_view() {
+fn taking_over_starts_from_the_actual_reveal_and_view() {
     let mut scene = Scene::new();
     let chart =
         scene.add(LineChart::new(data()).x(x(0.0..25.0)).reveal(0.0));

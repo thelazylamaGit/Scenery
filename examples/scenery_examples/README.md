@@ -330,7 +330,7 @@ cargo run -p scenery_examples --example spring_curves
 Three panels compare physical, visual and timed springs, with settling-time
 readouts, moving balls and synchronized curve markers. Edit/add presets in
 `experiments()` using the normal Spring builders: stiffness, damping, mass,
-duration, bounce and rest tolerances are available as appropriate to each mode.
+duration and bounce are available as appropriate to each mode.
 Balls alternate direction automatically. Each run waits for the longest spring;
 the shared graph time axis automatically expands to show every settling tail.
 Settings smoothly morph between runs; labels show their current main parameters

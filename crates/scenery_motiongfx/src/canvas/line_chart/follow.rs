@@ -71,7 +71,7 @@ impl<'chart, X: PlotScale, Y: PlotScale, M: Model2d>
     /// Traverse from the reveal at this action's start to `x`.
     ///
     /// Increasing and decreasing destinations use the same animation API.
-    /// Apply duration, easing, interruption or a return to the result. This
+    /// Apply duration, easing or a return to the result. This
     /// action owns reveal and view domains; permanent bindings on those
     /// properties are rejected by the normal binding-conflict checks.
     ///
@@ -152,7 +152,7 @@ impl<X: PlotScale> FollowStep<X> {
 
 impl<X: PlotScale, M: Model2d> Step<M> for FollowStep<X> {
     /// A return retraces the follow that would lead from where it ends
-    /// to where it starts. If an interruption left the view elsewhere,
+    /// to where it starts. If what it took over from left the view elsewhere,
     /// the difference fades out as the return begins, so it never jumps.
     fn lower(
         &self,

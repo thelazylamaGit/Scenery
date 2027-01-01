@@ -598,8 +598,8 @@ fn moved_by(canvas: &scenery_2d::World, id: NodeId) -> Vec<NodeId> {
 }
 
 /// Fills each transition's records, in time order: each node's box just
-/// before the transition's start, including shifts still running, so an
-/// interrupting transition starts from where things got to. Transitions
+/// before the transition's start, including shifts still running, so a
+/// transition that takes over starts from where things got to. Transitions
 /// starting together share the samples. One at time zero has no before,
 /// and applies at once.
 fn plan<M: Model2d>(compiled: &mut CompiledScene<M>) {
