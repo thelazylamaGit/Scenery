@@ -281,9 +281,8 @@ Built as planned (`canvas/flip.rs`), with these notes:
   before it (core's rule, which seeking backward relies on), so the jump
   is its own change, as `set` then `to` is anywhere else, and a staggered
   child waits in its hold until its move starts. Both read their records
-  when sampled: core reads a prepared path's ends from the path, a fork
-  change (the fork's `docs/prepared-interp.md`, "Ends read when
-  sampled") offered upstream with prepared paths.
+  when sampled, through a core route (`Act::with_route`), which the fork
+  adds.
 - **Moves head for the live layout.** A move draws its node at
   `lerp(old box, laid-out box now, eased progress)`, so a node waiting for
   its turn stays exactly in its old box (progress 0) whatever layout does,

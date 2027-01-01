@@ -341,4 +341,4 @@ the next settings morph; demonstration balls hold their settled endpoints.
 The preview supports the existing Space/playback/scrubbing controls.
 
 Rest tolerances are normalized fractions, not pixels. See
-[spring semantics and current limits](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/springs.md).
+[the spring settings](../../crates/scenery_motiongfx/src/spring.rs).

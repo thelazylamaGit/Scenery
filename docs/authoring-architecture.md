@@ -69,7 +69,7 @@ culling to bindings. See [measurements](chart-retained-performance.md).
 | [`scenery_ui_winit`](../crates/scenery_ui_winit/README.md) | Opens a winit window on a `scenery_ui` interface: event loop, resize/DPI handling, pacing, cursors, input. |
 | [`motiongfx_scene`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx_scene/README.md) | Serializable scene/timeline documents, named registries and compilation into core actions. Distinct from live `scenery_motiongfx::Scene<M>`; not currently a dependency of native authoring. |
 | [`bevy_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/bevy_motiongfx/README.md) | Separate Bevy integration, a member of the fork's workspace (with `bevy_examples`) but built only when a change touches it. The Vello/Winit authoring path does not require Bevy. |
-| [`velyst_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/velyst_motiongfx/README.md) | Existing Bevy/Velyst/Typst integration, excluded from the fork's workspace pending dependency compatibility. Not yet the text implementation for this Vello host. |
+| [`velyst_motiongfx`](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/velyst_motiongfx/README.md) | Existing Bevy/Velyst/Typst integration, a member of the fork's workspace. Not yet the text implementation for this Vello host. |
 
 The shared-scene/model/renderer separation is implemented. See
 [backend-separation.md](backend-separation.md) for its contracts, validation and
@@ -476,7 +476,7 @@ and thin property/signal `.to(value).spring(settings)` descriptions in authoring
 presets modelled on SwiftUI's. Neither spring change exposes over/ease.
 They settle whatever the distance, and reconstruct from absolute elapsed
 time. The public SpringCurve sampler also drives graphs.
-See [spring contracts](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/springs.md) for exact units, defaults, validation and examples.
+See [spring.rs](../crates/scenery_motiongfx/src/spring.rs) for exact units, defaults, validation and examples.
 Timed mode calibrates frequency to fit conservative rest envelopes within an
 exact requested duration; the existing sampler and timeline need no new mode.
 

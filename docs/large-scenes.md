@@ -5,7 +5,7 @@ an estimate until the phase that measures it.
 
 Updated 2026-12-02 for [scenery-plan.md](scenery-plan.md), which this
 predates. C1 and C2 are unchanged; C2's fixed `.to()` targets have shipped
-(`TimelineBuilder::to`, see [back.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md)). Templates and streams are
+(`TimelineBuilder::to`, see [back.md](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/docs/back.md)). Templates and streams are
 shelved (see their section). Storage-dependent parts move: `Batch`
 storage, `to_each`, `generate` and lifetimes belong to `scenery_2d` and
 its integration rather than `motiongfx_2d`, and wait for its storage
@@ -32,8 +32,8 @@ Keep the authoring vocabulary (`.to`, `.over`, `.ease`,
 
 | Cost | Grows with | Where |
 | --- | --- | --- |
-| Sampling: `queue_actions` checks every sequence of the track each frame | every (object, field) ever animated | [timeline.rs](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/src/timeline.rs) |
-| One heap-allocated closure per action (`Box<dyn Action<T>>`), plus its table entries | every animated change | [action.rs](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/src/action.rs) |
+| Sampling: `queue_actions` checks every sequence of the track each frame | every (object, field) ever animated | [timeline.rs](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/crates/motiongfx/src/timeline.rs) |
+| One heap-allocated closure per action (`Box<dyn Action<T>>`), plus its table entries | every animated change | [action.rs](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/crates/motiongfx/src/action.rs) |
 | Building one `Animation` tree per change | every animated change | authoring |
 | Vello encodes every shape as a path, every frame | shapes drawn | [vello.rs](../crates/scenery_render_vello/src/lib.rs) |
 
@@ -81,7 +81,7 @@ time, and serialisation of all of the above.
 Core is shared with `bevy_motiongfx` and is a candidate for merging
 upstream, so it changes only where the benefit holds for any user of the
 timeline, measured with core's own benchmark
-([benches/action_storage.rs](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/benches/action_storage.rs),
+([benches/action_storage.rs](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/crates/motiongfx/benches/action_storage.rs),
 whose build/bake/scrub phases already separate the costs). Neither change
 removes public API.
 
@@ -383,7 +383,7 @@ Release builds on Windows, pinned to the performance cores with
 Criterion's estimate, divided down to one frame (120 frames per run) or
 one seek (64 per run).
 
-**Core sampling** ([benches/sampling.rs](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/benches/sampling.rs)):
+**Core sampling** ([benches/sampling.rs](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/crates/motiongfx/benches/sampling.rs)):
 `queue_actions` plus `sample_queued_actions`, on 20 s tracks.
 
 | Scene | Sequences | Queued per frame | Per frame (`play`) | Per seek |

@@ -102,7 +102,7 @@ and left out: it needs a public trait for a capacity hint, covers only
 array adds and only the node columns, and the measured workload adds one
 object at a time.
 
-Core's dense sampling (phase 5, fork `ab7cc2d` and `f373803`, [sampling.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/sampling.md))
+Core's dense sampling (phase 5, fork `ab7cc2d` and `f373803`, [sampling.md](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/docs/sampling.md))
 builds each clip's sampler (its segment, curve, lens and subject) as the
 clip bakes, so a sampled write no longer looks anything up. Against the same
 `motiongfx_2d` baseline, 2026-12-05:
@@ -190,9 +190,10 @@ order the track already keeps, with no sorted copy:
 | Sample forward / seek backward | | | ±0.01% |
 
 A scene that binds no animated properties never ran the sort, so it gains
-nothing. The fork's compile also sorts each track's sequences twice. Sorting
+nothing. The fork's compile then also sorted each track's sequences twice. Sorting
 them once looked cheaper, but measured 8.7% to 17.7% slower (fork
-`docs/compile-order.md`), so both sorts stay.
+`5e99dce`, `docs/compile-order.md`), so both sorts stayed until the move to
+upstream's 0.5 core, which has no tracks or sequences.
 
 These results measure authoring foundations on the existing Canvas backend.
 They do not establish the performance of the future Scenery graphics port.

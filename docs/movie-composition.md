@@ -5,7 +5,7 @@ a seekable cut between two independently built scenes in both hosts.
 
 ## Where the boundary goes
 
-Keep MotionGfx unchanged. Its [Sequence](https://github.com/thelazylamaGit/motiongfx/blob/main/crates/motiongfx/src/sequence.rs)
+Keep MotionGfx unchanged. Its [Sequence](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/crates/motiongfx/src/sequence.rs)
 holds action clips for a track. Scenery already lowers the steps of
 [Scene::try_compile](../crates/scenery_motiongfx/src/scene.rs) through
 `ord_chain`. Keep using that path within each shot, including across

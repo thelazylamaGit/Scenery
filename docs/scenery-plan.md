@@ -152,13 +152,13 @@ gather and outside users to serve.
 
 ### `.back()` and `.wait()` (phases 1-2)
 
-Designed in [back.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md): where a property returns to (its settled
+Designed in [back.md](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/docs/back.md): where a property returns to (its settled
 value, also after interrupts), the additive core API (`back`,
 `back_builder`, `TrackFragment::with_back`), how baking resolves it, the
 authoring syntax and the tests.
 
 Fixed targets were later added in their own column, next to closures
-(`TimelineBuilder::to`); see [back.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md) for what shipped and the
+(`TimelineBuilder::to`); see [back.md](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/docs/back.md) for what shipped and the
 measurements. Findings from the first attempt, a `Target` enum per action,
 so they need not be rediscovered:
 
@@ -793,7 +793,7 @@ evaluates.
 
 | # | Status | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- | --- |
-| 1 | Done (`9abe592`) | `.back()` in core: returns resolved while baking ([back.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md)) | `motiongfx` | Core tests in back.md; Bevy crates unchanged and passing; core A/B measured |
+| 1 | Done (`9abe592`) | `.back()` in core: returns resolved while baking ([back.md](https://github.com/thelazylamaGit/motiongfx/blob/5e99dce/docs/back.md)) | `motiongfx` | Core tests in back.md; Bevy crates unchanged and passing; core A/B measured |
 | 2 | Done (`b7d1f2e`) | `.back()` and `.wait()` in authoring | `scenery_motiongfx`, `motiongfx_2d` | Authoring tests in back.md; `interruption.md` updated |
 | 3 | Done (`4808732`) | Sorting flash on `.back()` | example | `glow` and `Bar` removed; sorting bench A/B |
 | 4 | Done (`dead36b`) | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `scenery_motiongfx` | Misuse is a compile error; no behaviour change |
