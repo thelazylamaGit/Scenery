@@ -100,9 +100,9 @@ scenery_motiongfx = { version = "0.1.0", path = "crates/scenery_motiongfx" }
 # MotionGfx, from the fork checkout next to this one
 # (github.com/thelazylamaGit/motiongfx, `fork-next`), which adds ways back,
 # entrances and routes to upstream's core.
-motiongfx = { path = "../voxell/motiongfx-next/crates/motiongfx", default-features = false }
-motiongfx_interp = { path = "../voxell/motiongfx-next/crates/motiongfx_interp" }
-peniko_motiongfx = { path = "../voxell/motiongfx-next/crates/peniko_motiongfx", default-features = false }
+motiongfx = { path = "../voxell/motiongfx/crates/motiongfx", default-features = false }
+motiongfx_interp = { path = "../voxell/motiongfx/crates/motiongfx_interp" }
+peniko_motiongfx = { path = "../voxell/motiongfx/crates/peniko_motiongfx", default-features = false }
 
 # layout
 cephal = { version = "0.2", default-features = false }
