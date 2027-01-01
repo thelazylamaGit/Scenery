@@ -190,16 +190,12 @@ anim.delay(ms(500))     // start this one later
 ### Same property in several places
 
 - **Not overlapping, any order:** valid. Parallel branches naturally add a
-  later-starting clip before an earlier one; core sorts each property's clips
-  at compile (fixed in `7c7e2f4`, previously sampled wrong values).
-- **Overlapping:** core keeps the later-written clip and drops the whole
-  earlier clip. `compile` reports this as `AnimationErrorKind::Overlap` at the
-  dropped change, naming the later one's line (authoring enables core's
-  `diagnostics` feature, which records the drops, and keeps each action's ID
-  with its line while lowering; no measurable setup cost, see
-  Measurements). An animation marked `.interrupt()` takes over instead: the
-  earlier clip is cut where it starts and it starts from the value reached
-  there; see [interruption.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/interruption.md).
+  later-starting clip before an earlier one; core sorts each property's clips.
+- **Overlapping:** whatever starts last takes over from where the property is.
+  Two that start together are a mistake, as nothing would be seen of the
+  earlier-written one. `compile` reports this as `AnimationErrorKind::Overlap`
+  there, naming the later one's line: lowering keeps the line of each run of
+  clips, and core tells which clip takes over from which.
 
 ## 4. Markers
 
@@ -214,14 +210,13 @@ Window::new("Lissajous", CANVAS)
     .run(animation)
 ```
 
-- **Times from core.** `TrackFragment` carries `(CueId, time)` cues that
+- **Times from core.** A `Fragment` carries markers that
   `chain`/`all`/`any`/`flow`/`delay` shift exactly like clips, so marker
-  times cannot drift from clip times. Each marker lowers to a cue; authoring
-  keeps the cue's name and resolves the names after compiling.
+  times cannot drift from clip times.
   `CompiledScene::marker(name) -> Option<Duration>` reads one;
   `CompiledScene::markers()` lists all, sorted by time. Names are
   `Cow<'static, str>` (`MarkerName`, now in authoring), so literal names are
-  not allocated. Events (`event(payload, length)`) use the same cues.
+  not allocated. Events (`event(payload, length)`) lower to core markers too.
   *(implemented)*
 - **Placement:** in `chain`, where the previous step ends; in `all` and `any`, at
   the group start; in `flow`, a marker does not take a slot (it marks where the
@@ -254,13 +249,12 @@ value's own extrapolation, not clamped by the animation system.**
   macro already marks discrete fields, so no extra declaration is needed.
 
 Implementation notes:
-- The spring step uses the property's stored interpolation function, so core's
-  `SpringValue<M>` opt-in bound can relax to plain interpolation.
+- A spring uses the property's stored interpolation function, like a tween.
 - Every interpolation must behave sensibly for progress outside `0..=1`.
   Audit: `Color` (extrapolates; saturated when drawn), `Spring` settings
   (used by `spring_curves`, bounded same-mode interpolation), geometry/size
   types (extrapolate).
-- No initial velocity or interruption support; unchanged from today.
+- A spring that takes over from another animation keeps its speed.
 
 ## 6. Errors
 

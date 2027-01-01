@@ -86,7 +86,6 @@ fn each_rule_is_an_error_or_the_same_panic() {
     refuses!(Spring: change().over(ms(1)), spring / try_spring(spring()));
     refuses!(Spring: change().ease(EASE), spring / try_spring(spring()));
     refuses!(Spring: instant(), spring / try_spring(spring()));
-    refuses!(Spring: change().spring(spring()).interrupt(), over / try_over(ms(1)));
 }
 
 #[test]
@@ -96,9 +95,7 @@ fn what_takes_timing_is_timed() {
             .compile([animation])
             .duration()
     };
-    for animation in
-        [change(), all([change()]), sound(), change().interrupt()]
-    {
+    for animation in [change(), all([change()]), sound()] {
         let timed = animation.try_over(ms(5)).unwrap();
         assert_eq!(duration(timed.clone()), ms(5));
         // A second duration replaces the first.

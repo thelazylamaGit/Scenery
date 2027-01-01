@@ -52,8 +52,8 @@ const POP = Spring::physical(1000).bounce(0.5);
 fn hop(dot, height) {
     flow(ms(100),[
         dot.position.y.to(height).spring(global::POP),
-        dot.position.y.to(-height).spring(global::POP).interrupt(),
-        dot.position.y.to(0).spring(global::POP).interrupt(),
+        dot.position.y.to(-height).spring(global::POP),
+        dot.position.y.to(0).spring(global::POP),
     ])
 }
 

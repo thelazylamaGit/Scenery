@@ -8,7 +8,7 @@ use crate::{
     CompileContext, Property, Step, Timing, World, WorldObject, all,
     chain, lower_fallible_change,
 };
-use motiongfx::prelude::{ThreadSafe, TrackFragment, TrackOrdering};
+use motiongfx::prelude::{Fragment, FragmentOrdering, ThreadSafe};
 use scenery_2d::{
     Text as TextKind,
     math::{Appearance, Equation, Latex, Presentation},
@@ -408,7 +408,7 @@ impl<M: Model2d> Step<M> for Set {
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let source = self.1.clone();
         let property = Property::discrete(
             self.0.id,
@@ -438,7 +438,7 @@ impl<M: Model2d, F: Fn(Controls) -> Animation<M> + ThreadSafe> Step<M>
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let Some(defaults) = timing.edit_defaults(context.defaults)
         else {
             let message = "apply springs to individual equation edit properties";
@@ -448,7 +448,7 @@ impl<M: Model2d, F: Fn(Controls) -> Animation<M> + ThreadSafe> Step<M>
                     std::io::Error::other(message),
                 )),
             });
-            return TrackFragment::new();
+            return Fragment::new();
         };
         // Allocate on lowering, so repeated uses of a cloned animation never
         // share entrance values or carry an old transform into a later edit.
@@ -462,7 +462,7 @@ impl<M: Model2d, F: Fn(Controls) -> Animation<M> + ThreadSafe> Step<M>
                     std::io::Error::other("equation does not exist"),
                 )),
             });
-            return TrackFragment::new();
+            return Fragment::new();
         };
         let index = object.math_edits.len();
         object.math_edits.push(Presentation::default());
@@ -490,6 +490,7 @@ impl<M: Model2d, F: Fn(Controls) -> Animation<M> + ThreadSafe> Step<M>
             },
         );
         let edit = self.1.clone();
+        let mark = context.lines.len();
         let transition = lower_fallible_change(
             context,
             property,
@@ -501,6 +502,8 @@ impl<M: Model2d, F: Fn(Controls) -> Animation<M> + ThreadSafe> Step<M>
             },
             &timing.span(fragment.duration()),
         );
-        [transition, fragment].into_iter().ord_all()
+        context.written_at(mark, &transition, timing.location());
+        // In the order they were lowered in, as their lines are.
+        [fragment, transition].ord_all()
     }
 }

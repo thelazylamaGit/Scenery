@@ -234,15 +234,6 @@ impl Animation {
         let inner = self.inner.try_spring(spring)?;
         Ok(Self { inner, ..self })
     }
-    /// Let it take over from a running animation of the same thing.
-    pub(crate) fn interrupt(self) -> Self {
-        Self {
-            inner: self.inner.interrupt(),
-            // It is wrapped, so it nests as a group does.
-            depth: self.depth + 1,
-            ..self
-        }
-    }
     /// Return what it changes afterwards. Timing set after this is the
     /// return's.
     pub(crate) fn back(self) -> Result<Self, Error> {

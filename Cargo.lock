@@ -2423,11 +2423,7 @@ version = "0.5.0"
 dependencies = [
  "field_path",
  "hashbrown 0.17.1",
- "indexmap",
  "motiongfx_interp",
- "nonempty",
- "tracing",
- "typarena",
 ]
 
 [[package]]
@@ -2528,12 +2524,6 @@ checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
 dependencies = [
  "memchr",
 ]
-
-[[package]]
-name = "nonempty"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9737e026353e5cd0736f98eddae28665118eb6f6600902a7f50db585621fecb6"
 
 [[package]]
 name = "notify"
@@ -4058,7 +4048,6 @@ dependencies = [
  "dpi",
  "hashbrown 0.17.1",
  "kurbo",
- "motiongfx_interp",
  "peniko",
  "png",
  "reactive_graph",
@@ -4423,12 +4412,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
 ]
-
-[[package]]
-name = "sparse_map"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04e14c49a89ad051b56b5d28a99fac4d3e3cce3957d09c8d5a29afeb3d0e45e0"
 
 [[package]]
 name = "spin"
@@ -4944,17 +4927,6 @@ name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
-
-[[package]]
-name = "typarena"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "342613123370309e6e5852d54c0ef20b0edc104b96bd972f9c8d014c85062eda"
-dependencies = [
- "hashbrown 0.16.1",
- "indexmap",
- "sparse_map",
-]
 
 [[package]]
 name = "typenum"

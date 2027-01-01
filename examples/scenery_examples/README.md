@@ -177,15 +177,15 @@ they start (shrinking the main row) and close it when they finish.
 Bar `v` always shows value `v`, so a value also names its bar. Bars are
 anchored at their bottom edge, so a bar's position depends only on its slot.
 A flash is `fill().to(WHITE).back()`: it lights the bar white, then returns
-it to its colour. Slides and flashes are marked `.interrupt()` and
-don't hold up the next step, so a bar lit again mid-fade lights up from
-there and a bar moved again mid-slide turns towards its new place from
+it to its colour. Slides and flashes don't hold up the next step, and
+a new one takes over from the last: a bar lit again mid-fade lights up from
+there, and a bar moved again mid-slide turns towards its new place from
 wherever it is.
 
 Each lit bar also plays a note (`scenery_motiongfx::audio`) whose pitch follows its
 height on a three-octave pentatonic scale, held for `NOTE_TIME`. Steps come
-faster than notes end, so several overlap; each is its own voice. The
-interruption cuts the fade but never the note. The final left-to-right sweep
+faster than notes end, so several overlap; each is its own voice. A
+new flash cuts the fade but never the note. The final left-to-right sweep
 climbs the scale. The notes use a fundsp sine synth. Sound plays while time
 moves forwards and stops on a pause or seek (the examples' `Window::audio()`
 passes the scene's score to the host).

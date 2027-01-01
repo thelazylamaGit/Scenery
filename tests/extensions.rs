@@ -5,7 +5,7 @@ use scenery::authoring::{
 };
 use scenery::motiongfx::{
     path,
-    prelude::{Interpolation, Path as FieldPath, TrackFragment},
+    prelude::{Fragment, Interpolation, Path as FieldPath},
 };
 use scenery::prelude::*;
 
@@ -539,7 +539,7 @@ impl Step<Meter> for Raise {
         &self,
         context: &mut CompileContext<'_, Meter>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<authoring::World<Meter>> {
         let amount = self.0;
         authoring::lower_fallible_change(
             context,
@@ -594,12 +594,12 @@ fn invalid_increment_points_to_the_author() {
 
 #[cfg(feature = "math")]
 #[test]
-fn an_edit_cannot_write_position_and_its_axis_together() {
+fn an_edit_cannot_write_an_axis_under_its_position() {
     let mut scene = Scene::new();
     let eq = scene.add(Math::latex("x"));
     let edit = eq.replace_with("x", "y", |edit| {
         let part = edit.incoming();
-        all([part.shift(1., 2.), part.shift_x(3.), edit.reflow()])
+        all([part.shift_x(3.), part.shift(1., 2.), edit.reflow()])
     });
     let Err(authoring::CompileError::Animation(errors)) =
         scene.try_compile([edit])

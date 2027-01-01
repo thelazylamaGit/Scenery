@@ -145,11 +145,11 @@ pub type TextSelection = scenery_2d::Selection;
 // selection's transform or opacity must leave the underlying paint alone.
 impl<M: Model2d> WorldObject<SelectionId, M> for Color {
     fn get(world: &World<M>, id: SelectionId) -> Option<&Self> {
-        world
-            .model()
-            .canvas()
-            .get(id.text)?
-            .selection_fill(id.index)
+        let text = world.model().canvas().get(id.text)?;
+        if world.is_capturing {
+            return text.selections().get(id.index)?.fill.as_ref();
+        }
+        text.selection_fill(id.index)
     }
 
     #[inline]
@@ -609,21 +609,16 @@ impl<M: Model2d> ResolveTarget<M> for TextSelectionHandle {
         &self,
         context: &mut CompileContext<'_, M>,
     ) -> Result<SelectionId, SelectionTargetError> {
-        context.bake = Some(|scene, registry| {
-            scene.bake_inherited::<SelectionId, Color>(
-                registry,
-                |world, id| {
-                    world.model().canvas()[id.text].selections()
-                        [id.index]
-                        .fill
-                        .is_none()
-                },
-                |world, id| {
+        context.bake = Some(|context| {
+            let selections = &context.cache::<Selections>().0;
+            let ids = selections.values().copied().collect();
+            Box::new(|scene| {
+                scene.bake_inherited::<_, Color>(ids, |world, id| {
                     world.model_mut().canvas_mut()[id.text]
                         .selection_mut(id.index)
                         .fill = None
-                },
-            )
+                })
+            })
         });
         if let Some(&id) =
             context.cache::<Selections>().0.get(&self.query)

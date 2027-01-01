@@ -2,9 +2,9 @@
 //! one radius or four as corner radii, strings as text, arrays as dash
 //! patterns; and from simulations.
 use super::{FontFamily, Point, RoundedRectRadii, Size, Vec2};
+use crate::SubjectId;
 use crate::{Computed, Input, Property, Signal, Simulated, World};
 use motiongfx::prelude::{SubjectSource, ThreadSafe};
-use motiongfx::subject::SubjectId;
 use std::sync::Arc;
 
 impl<M: 'static, T: Clone + PartialEq + ThreadSafe> From<Simulated<T>>

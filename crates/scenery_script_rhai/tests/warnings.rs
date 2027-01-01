@@ -68,7 +68,6 @@ fn timing_that_something_uses_is_not() {
         "r.to(2).delay(s(1)).over(s(2))",
         // The list may be made from data.
         "all([]).over(s(1))",
-        "r.to(2).interrupt().over(s(2))",
         // The return, or the change before it.
         "r.to(2).spring(POP).back().over(s(1))",
         "all([r.to(2).spring(POP).back()]).over(s(1))",

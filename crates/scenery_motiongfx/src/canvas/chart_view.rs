@@ -5,8 +5,9 @@ use crate::animate::sealed::Build;
 use crate::animation::Change;
 use crate::{
     Animation, CompileContext, Property, SignalId, Step, Timing,
+    World,
 };
-use motiongfx::prelude::{Interpolation, ThreadSafe, TrackFragment};
+use motiongfx::prelude::{Fragment, Interpolation, ThreadSafe};
 use scenery_chart::{PriceCeiling, Series, SeriesSampler, ZoomPath};
 use std::sync::{Arc, OnceLock};
 use std::{error::Error, fmt, ops::Range};
@@ -330,7 +331,7 @@ where
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let (curvature, bounds) = (self.curvature, self.bounds);
         self.change.lower_prepared(
             context,
@@ -396,7 +397,7 @@ where
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         self.change.lower_prepared(
             context,
             self.view.xy(),
@@ -904,7 +905,7 @@ where
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let zoom = self.zoom.clone();
         self.fitted_change().lower_prepared(
             context,

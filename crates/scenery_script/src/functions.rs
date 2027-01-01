@@ -618,17 +618,6 @@ fn animation_functions() -> Vec<Function> {
             },
         ),
         Function::new(
-            "interrupt",
-            "Let an animation, or each change in a group, take over from \
-             an earlier one of the same signal or property that is still \
-             running, starting from the value it has reached.",
-            &[("animation", Anim)],
-            Anim,
-            |_, args| {
-                Ok(Value::Animation(args.animation()?.interrupt()))
-            },
-        ),
-        Function::new(
             "back",
             "After an animation, return all it changes to how it was. \
              Timing set after this is for the return.",

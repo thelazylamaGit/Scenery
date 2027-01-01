@@ -15,7 +15,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use kurbo::Vec2;
-use motiongfx::prelude::*;
+use motiongfx::prelude::{
+    Fragment, FragmentOrdering, Interpolation, ThreadSafe, path,
+};
 use scenery_2d::{ChildOrder, Layout, LayoutShift, NodeId};
 
 use super::Model2d;
@@ -43,7 +45,7 @@ where
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let id = self.id;
         let layout = layout_property(id);
         let arrange = context.children.take();
@@ -106,7 +108,7 @@ impl<M: Model2d> Step<M> for Structure {
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         // No returns: `.back()` doesn't undo a change of structure.
         let returns = context.returns.take();
         let fragment = self.lower_parts(context, timing);
@@ -120,7 +122,7 @@ impl Structure {
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let canvas = context.model().canvas();
         match *self {
             Self::Insert {
@@ -140,7 +142,7 @@ impl Structure {
                             NotAChild { container, child },
                         )),
                     });
-                    return TrackFragment::new();
+                    return Fragment::new();
                 }
                 let entering = matches!(self, Self::Insert { .. });
                 // Baking reads the order before the step.
@@ -248,7 +250,7 @@ impl<M: Model2d> Step<M> for Leave {
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let child = self.child;
         let mut parts = vec![lower_change(
             context,
@@ -334,8 +336,8 @@ fn lower_transition<M: Model2d>(
     switch: impl FnOnce(
         &mut CompileContext<'_, M>,
         &Timing,
-    ) -> TrackFragment,
-) -> TrackFragment {
+    ) -> Fragment<World<M>>,
+) -> Fragment<World<M>> {
     // The parts record no returns of their own: replaying the shifts
     // would move the boxes the wrong way. The caller records one return
     // for the whole transition.
@@ -346,15 +348,13 @@ fn lower_transition<M: Model2d>(
     let records: Records =
         nodes.iter().map(|_| OnceLock::new()).collect();
     // Every node first jumps to its old box (a hold), then moves from it
-    // to its laid-out box: two changes, so each path passes through the
-    // value before it, as core expects of a path, and seeking back before
-    // the transition restores it. A node whose move starts later waits in
-    // its old box, whatever layout does meanwhile.
+    // to its laid-out box. A node whose move starts later waits in its old
+    // box, whatever layout does meanwhile.
     let holds = Shifts {
         nodes: nodes.clone(),
         records: records.clone(),
         members: (0..nodes.len()).collect(),
-        mode: Mode::Hold,
+        mode: Mode::Pin,
     }
     .lower(context, &timing.instant());
     let mut at_start: Vec<usize> = (0..nodes.len())
@@ -431,11 +431,10 @@ fn lower_transition<M: Model2d>(
         );
     }
     parts.push([holds, moves.ord_all()].ord_chain());
-    let cue = context.register_event(
+    parts.push(context.register_event(
         Arc::new(TransitionStart { nodes, records }),
         Duration::ZERO,
-    );
-    parts.push(TrackFragment::cue(cue));
+    ));
     if !std::mem::replace(&mut context.cache::<Planned>().0, true) {
         context.plans.push(Box::new(plan::<M>));
         context
@@ -455,9 +454,8 @@ type Records = Arc<[OnceLock<LayoutShift>]>;
 /// changing its shift as `mode` says.
 ///
 /// The boxes are read from the records as they are sampled, since the
-/// records are filled after baking; core reads a prepared path's ends
-/// when sampled too, so a node between its hold and its move shows its
-/// hold.
+/// records are filled after baking; core reads a route's ends when sampled
+/// too, so a node between its hold and its move shows its hold.
 struct Shifts {
     nodes: Arc<[NodeId]>,
     records: Records,
@@ -468,10 +466,9 @@ struct Shifts {
 /// What a [`Shifts`] does to its nodes.
 #[derive(Clone, Copy)]
 enum Mode {
-    /// Jump to their old boxes: instant, at a transition's start.
-    Hold,
-    /// Stay in their old boxes for the change's length, as a removed node
-    /// does until it is deactivated.
+    /// Jump to their old boxes and stay there for the change's length:
+    /// none at a transition's start, and until it is deactivated for a
+    /// removed node.
     Pin,
     /// Move from their old boxes towards their laid-out ones, wherever
     /// layout puts them meanwhile.
@@ -483,7 +480,7 @@ impl<M: Model2d> Step<M> for Shifts {
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         self.members
             .iter()
             .map(|&index| {
@@ -493,7 +490,7 @@ impl<M: Model2d> Step<M> for Shifts {
                     context,
                     shift::Marker::property(self.nodes[index]),
                     |_: &LayoutShift| LayoutShift::NONE,
-                    move |&before: &LayoutShift, _: &LayoutShift| {
+                    move |_: &LayoutShift, _: &LayoutShift| {
                         let records = records.clone();
                         Ok::<_, Infallible>(move |progress: f32| {
                             let Some(&old) = records[index].get()
@@ -501,11 +498,7 @@ impl<M: Model2d> Step<M> for Shifts {
                                 return LayoutShift::NONE;
                             };
                             match mode {
-                                // Before the hold, what it replaces.
-                                Mode::Hold if progress == 0.0 => {
-                                    before
-                                }
-                                Mode::Hold | Mode::Pin => old,
+                                Mode::Pin => old,
                                 Mode::Move if progress == 1.0 => {
                                     LayoutShift::NONE
                                 }
@@ -637,6 +630,10 @@ fn plan<M: Model2d>(compiled: &mut CompiledScene<M>) {
                 // Each record is filled once: a scene compiles once.
                 let _ = record.set(old.held(new.as_ref()));
             }
+        }
+        // The timeline can't tell that the records have changed.
+        for (&node, _) in nodes() {
+            compiled.invalidate_object(node);
         }
     }
 }

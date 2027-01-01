@@ -238,7 +238,7 @@ adopted later. These keep scripting independent of that:
   kinds for timed and untimed ones. Mixed lists need no conversion.
 - **One module makes animations**,
   [animation.rs](../crates/scenery_script/src/animation.rs). Every call to
-  `over`, `spring`, `interrupt`, `back`, `chain`, `compile` and the rest goes
+  `over`, `spring`, `back`, `chain`, `compile` and the rest goes
   through it, so a change to the Rust API reaches nothing else in
   `scenery_script`. It also limits how many animations nest or repeat inside
   one another, as a short loop could otherwise use all the memory.

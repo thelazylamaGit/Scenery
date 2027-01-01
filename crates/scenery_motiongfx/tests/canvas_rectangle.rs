@@ -9,7 +9,7 @@ use scenery_motiongfx::{
 };
 
 #[test]
-fn width_and_height_animate_separately_but_overlap_size() {
+fn width_and_height_animate_separately_but_size_replaces_them() {
     let mut scene = Scene::new();
     scene.defaults(s(1), ease::linear);
     let bar = scene.add(Rectangle::new(10.0, 20.0));
@@ -29,8 +29,8 @@ fn width_and_height_animate_separately_but_overlap_size() {
     let mut scene = Scene::new();
     let bar = scene.add(Rectangle::new(10.0, 20.0));
     let result = scene.try_compile([all([
-        bar.size().to((1.0, 1.0)),
         bar.height().to(5.0),
+        bar.size().to((1.0, 1.0)),
     ])]);
     let Err(CompileError::Animation(errors)) = result else {
         panic!("expected an overlap error");

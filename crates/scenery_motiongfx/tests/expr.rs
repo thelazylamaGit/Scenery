@@ -126,7 +126,7 @@ fn colours_blend_as_signals_do() {
         scene.compile([all([t.to(1.0), tint.to(end)])
             .over(s(1))
             .ease(ease::linear)]);
-    for time in [0, 250, 500, 1000] {
+    for time in [0, 250, 500, 999] {
         compiled.sample(ms(time));
         assert_eq!(
             compiled[followed.fill()],

@@ -39,7 +39,6 @@ hashbrown = { version = "0.17.1", default-features = false, features = [
 ] }
 kurbo = "0.13"
 # Springs in closed form, shared with timelines: an edge springing back.
-motiongfx_interp = { workspace = true }
 peniko = { workspace = true, features = ["std"] }
 # The graph of signals and what reads them; we run what follows ourselves,
 # so without its executor's effects.

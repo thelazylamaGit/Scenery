@@ -357,8 +357,8 @@ families above rather than adding one.
 - **Animating:** `card.style().to(&selected)`, `.set(..)` and `.from(..)`
   expand into an `all` of each set field's own change, so each keeps its
   declared behaviour (`new` fields interpolate, `discrete` ones switch, the
-  layout's fields blend boxes as one layout change). Timing, `.back()` and
-  `.interrupt()` apply as to any group. `card.style()` can't be read or
+  layout's fields blend boxes as one layout change). Timing and
+  `.back()` apply as to any group. `card.style()` can't be read or
   followed whole; its parts can.
 - **A style is a set of values, not class membership.** `.to(&selected)`
   changes only the fields `selected` sets; nothing records which style a
@@ -470,12 +470,12 @@ and simulation determinism are not guaranteed by the type system.
 
 ## Analytical springs
 
-Springs are core actions, with analytical response maths in motiongfx_interp
+Springs are a core motion, with analytical response maths in motiongfx_interp
 and thin property/signal `.to(value).spring(settings)` descriptions in authoring. Physical
 (stiffness) and timed (duration) settings are distinct types sharing a bounce, with
 presets modelled on SwiftUI's. Neither spring change exposes over/ease.
-They start at rest, use finite normalized settling tolerances, and reconstruct
-from absolute elapsed time. The public SpringCurve sampler also drives graphs.
+They settle whatever the distance, and reconstruct from absolute elapsed
+time. The public SpringCurve sampler also drives graphs.
 See [spring contracts](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/springs.md) for exact units, defaults, validation and examples.
 Timed mode calibrates frequency to fit conservative rest envelopes within an
 exact requested duration; the existing sampler and timeline need no new mode.
@@ -487,19 +487,14 @@ infallible exact value, letting non-springable siblings such as colors tween in
 step via `.over(spring.duration())`. Authoring springs any interpolated
 property; only discrete properties are refused, when compiling.
 There is no spring-specific overlap policy.
-Track compilation is unchanged; authoring turns the clips core would drop for
-overlapping a later write into `compile` errors with both lines.
+Authoring turns clips nothing would be seen of, as a later-written one of the
+same property starts together with them, into `compile` errors with both lines.
 Invalid spring settings are reported by Scene::try_compile as
 CompileError::Animation, with the animation's file and line.
 
-Rest delta/speed are normalized (0.001 and 0.01/s), deliberately independent of
-start-to-target distance so existing ordering can schedule before target baking.
-They are not Motion-style absolute pixel/property-unit thresholds. Preparation
-uses a conservative energy bound for physical settlement, and analytical
-tail envelopes for timed calibration. There is no initial velocity,
-live settings change, or interruption support.
-Future takeovers must preserve the earlier clip until takeover and seed the next
-motion from its sampled position/velocity without changing the original time scale.
+When a spring settles doesn't depend on how far it goes, so groups can be
+timed before targets are baked. A spring that takes over from another
+animation keeps its speed.
 The spring_curves example plays the three presets side by side with ordinary
 `.to(...).spring(...)` actions, with a shared time axis, settings and settling
 readouts, and response markers synchronized with the balls.
@@ -598,22 +593,15 @@ instead of introducing a separate scheduler without a demonstrated need.
 Sounds are part of the animation, not a host setting; see
 [audio.md](audio.md). Authoring has one generic leaf,
 `event(payload, length)`, for things that aren't property changes. Markers
-and events both lower to core **cues** (numbered points that core's
-combinators shift exactly like clips), so authoring never recomputes
-offsets. Core has no named markers; authoring maps each cue to its marker
-name or event payload after compiling, and `compiled.events::<E>()` reads
-events by payload type. `scenery_motiongfx::audio` makes the payloads (`note`,
+and events both lower to core **markers**, which core's combinators shift
+exactly like clips, so authoring never recomputes offsets. An event's marker
+has a name only authoring knows, by which it finds the payload after
+compiling, and `compiled.events::<E>()` reads events by payload type. `scenery_motiongfx::audio` makes the payloads (`note`,
 `play`) and collects them with `score(&compiled)`; `scenery_audio` renders
 offline and plays live from the host clock. Sampling ignores events, so seeking and
 visual sampling are unchanged. Sound plays during forward playback only.
 
 ## Future options, not implemented commitments
-
-### Interrupting animations across aliasing paths
-
-`.interrupt()` cuts a running animation of the same property (implemented).
-Cutting only the `x` of a running `position` animation, and springs that keep
-their speed when cut, are designed in [interruption.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/interruption.md).
 
 ### More fine-grained updates and idle rendering
 

@@ -1,8 +1,8 @@
 //! [`ObjectDefinition`]: an object's initial state plus the bindings its
 //! reactive inputs need, shared by model crates' object builders.
+use crate::SubjectId;
 use crate::{Input, Property, Scene, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
-use motiongfx::subject::SubjectId;
 use scenery_2d::{Insert, NodeId};
 use std::sync::Arc;
 

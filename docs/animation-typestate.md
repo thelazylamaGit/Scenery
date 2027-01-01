@@ -30,7 +30,7 @@ parameter. No marker parameters and no `Springable` trait were needed.
 
 - `AnimationGroup`, because the canvas already has a `Group` object.
 - `.back()` gives a `Change` after anything, so a return can always be timed
-  or sprung. `.interrupt()` keeps the type it is called on.
+  or sprung.
 - The rules are one table, `Stage` in `timing.rs`, which returns errors
   instead of panicking; the types are its compile-time view. A script can
   use the table directly.

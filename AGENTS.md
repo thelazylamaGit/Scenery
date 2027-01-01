@@ -26,8 +26,8 @@ example source is the reference for working usage.
   that play a `Movie`. Engine crates depend on no animation library; only
   the crate named for MotionGfx (`scenery_motiongfx`) and the examples use
   MotionGfx. The exception is `motiongfx_interp`, curve and spring maths
-  with no timeline, which `scenery_ui`'s motion uses (`scenery_render`'s
-  independence test checks).
+  with no timeline, whose easings `scenery_ui_style` uses
+  (`scenery_render`'s independence test checks).
 - `scenery_text` owns font shaping/layout; `scenery_chart` chart maths
   (scales, ticks, formats, curves; no scene types); `scenery_2d` the world, objects
   and painter; `scenery_render` the sink, the display list and `Movie`, and

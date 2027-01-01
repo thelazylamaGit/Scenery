@@ -285,10 +285,9 @@ fn compile_error(
         |kind| matches!(kind, &AnimationErrorKind::Overlap { .. });
     if errors.iter().all(|error| overlap(&error.kind)) {
         return f.write_str(
-            "two animations change the same signal or property at the \
+            "two animations of the same signal or property start at the \
              same time: run them one after another with chain([..]), or \
-             add .interrupt() to the later one to take over from the \
-             earlier one",
+             delay one, which then takes over from the other",
         );
     }
     fmt::Display::fmt(error, f)

@@ -82,8 +82,8 @@ the longer. To keep a note from lengthening a step, put it in `any` or
 **Timing modifiers:** `.over(d)` sets an event's length (without it, the
 length given to `event`, which the creating crate chooses: 250 ms for a
 note, the duration for a sample, not the scene's movement default).
-`.ease`/`.spring` panic at the caller's line. `.interrupt()` leaves events
-alone: interruption cuts property clips, and events have no property, so
+`.ease`/`.spring` panic at the caller's line. Nothing takes over from an
+event: animations take over properties, and events have none, so
 **sound events are fire-and-forget**. Inside `any(..)` an event plays its
 whole length even when the group ends sooner.
 
@@ -237,7 +237,7 @@ audio thread.
 `build_animation(&Instrument)`: `main` picks a SoundFont from the first
 argument, otherwise a quiet sine. Each lit bar in a step is
 `all([fade chain, instrument.note(bar_note(value)).over(NOTE_TIME)])`; a
-step groups these with its slides under one `.interrupt()`, and the steps
+step groups these with its slides, and the steps
 run in `flow(STEP_HOLD, ..)`. Pitch follows height on a three-octave
 pentatonic scale from C3, and notes last 80 ms. The final sweep puts the
 note inside the existing `any` so it doesn't slow the sweep.

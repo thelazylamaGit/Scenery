@@ -170,10 +170,7 @@ fn deferred_selection_springs_use_core_sampling() {
     for time in [ms(250), ms(500), ms(0)] {
         compiled.sample(time);
         let opacity = compiled[title].selections()[0].opacity;
-        assert!(
-            (opacity - (1.0 - curve.sample(time).position)).abs()
-                < 1e-6
-        );
+        assert!((opacity - (1.0 - curve.sample(time))).abs() < 1e-6);
     }
 }
 

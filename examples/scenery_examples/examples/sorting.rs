@@ -615,8 +615,7 @@ impl Bars {
                 .to(WHITE)
                 .over(LIGHT_TIME)
                 .back()
-                .over(FADE_TIME)
-                .interrupt(),
+                .over(FADE_TIME),
             self.instrument.note(bar_note(value)).over(NOTE_TIME),
         ])
     }
@@ -628,7 +627,7 @@ impl Bars {
             Main(slot) => self.rows.main_row().base(slot),
             Buffer(slot) => BUFFER_ROW.base(slot),
         };
-        self.bars[value].position().to(base).interrupt()
+        self.bars[value].position().to(base)
     }
 
     /// Moves every bar to its slot and height in the current rows, over
@@ -739,9 +738,9 @@ pub fn build_animation(instrument: &Instrument) -> CompiledScene {
     let mut scene = Scene::new();
     scene.set_background(Color::from_rgb8(12, 15, 23));
     // Every move uses these unless it says otherwise. Ease-out starts at
-    // full speed: an interrupted slide restarts its curve, so with an
-    // ease-in curve a bar that keeps moving would barely move until its
-    // last step, then rush the whole way.
+    // full speed: a slide that takes over from another starts its curve
+    // anew, so with an ease-in curve a bar that keeps moving would barely
+    // move until its last step, then rush the whole way.
     scene.defaults(MOVE_TIME, ease::cubic::ease_out);
 
     let title = scene.add(

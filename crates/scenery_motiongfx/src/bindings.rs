@@ -5,14 +5,14 @@
 //! ([`BindingPlan::prepare`]: missing properties, two bindings writing one
 //! field, bound fields that are also animated, cycles), which turns it into
 //! [`PreparedBindings`], evaluated after each sample in dependency order. Only bindings whose inputs may
-//! have changed run: those reading a sequence the timeline just wrote, the
-//! sample time, or a binding that recalculated. A binding whose inputs are
+//! have changed run: those reading a field that the timeline moves between
+//! this sample and the last, the sample time, or a binding that
+//! recalculated. A binding whose inputs are
 //! unchanged still skips recalculating.
 
-use crate::{Property, source::SourceId};
-use motiongfx::action::{ActionKey, ActionTable, UntypedSubjectId};
+use crate::{Property, SubjectId, source::SourceId};
 use motiongfx::prelude::{SubjectSource, ThreadSafe, Timeline};
-use motiongfx::subject::SubjectId;
+use motiongfx::timeline::PlacedClip;
 use std::any::{Any, TypeId};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -22,6 +22,7 @@ use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 /// A binding problem found when the scene compiles.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,11 +78,6 @@ trait SubjectKey: ThreadSafe {
     fn equals(&self, other: &dyn SubjectKey) -> bool;
     /// Hashes the subject, consistently with [`equals`](Self::equals).
     fn hash_into(&self, state: &mut dyn Hasher);
-    /// The ID its sequences are keyed by, if the timeline animates it.
-    fn untyped(
-        &self,
-        table: &ActionTable,
-    ) -> Option<UntypedSubjectId>;
     fn describe(&self) -> String;
 }
 impl<I: SubjectId> SubjectKey for I {
@@ -93,12 +89,6 @@ impl<I: SubjectId> SubjectKey for I {
     }
     fn hash_into(&self, mut state: &mut dyn Hasher) {
         self.hash(&mut state);
-    }
-    fn untyped(
-        &self,
-        table: &ActionTable,
-    ) -> Option<UntypedSubjectId> {
-        table.get_uid(self).map(UntypedSubjectId::new::<I>)
     }
     fn describe(&self) -> String {
         format!("{self:?}")
@@ -325,11 +315,20 @@ impl PropertyKey {
                 path,
             })
     }
-    fn untyped(
+    /// The clips of `timeline` that move this, or a part of it, by when
+    /// they start.
+    fn clips<W: 'static>(
         &self,
-        table: &ActionTable,
-    ) -> Option<UntypedSubjectId> {
-        self.subject.untyped(table)
+        timeline: &Timeline<W>,
+    ) -> Vec<PlacedClip> {
+        let mut clips =
+            timeline.clips_of(self.subject.as_ref().as_any());
+        clips.retain(|placed| {
+            let field = placed.field;
+            field.source_id() == self.source
+                && paths_overlap(self.path, field.field_path())
+        });
+        clips
     }
     fn describe(&self) -> String {
         format!("{}{}", self.subject.describe(), self.path)
@@ -531,6 +530,71 @@ const SOURCE: Mark = 1;
 /// even if its input is the same, to keep the last word.
 const TARGET: Mark = 2;
 
+/// When an animated property moves.
+struct Moves {
+    /// Where it starts and stops moving, one after the other.
+    edges: Box<[u64]>,
+    /// The nodes to run while it does, and how to mark them.
+    nodes: Box<[(usize, Mark)]>,
+}
+
+/// A span in which a property doesn't move, without its end. Empty while
+/// it does.
+#[derive(Clone, Copy)]
+struct Still {
+    from: u64,
+    until: u64,
+}
+
+impl Still {
+    const NEVER: Self = Self {
+        from: u64::MAX,
+        until: 0,
+    };
+    fn contains(self, now: u64) -> bool {
+        self.from <= now && now < self.until
+    }
+}
+
+impl Moves {
+    fn new(clips: &[PlacedClip], nodes: Vec<(usize, Mark)>) -> Self {
+        let mut edges = Vec::<u64>::with_capacity(clips.len() * 2);
+        for placed in clips {
+            let start = nanos(placed.clip.start);
+            let end = placed.clip.end();
+            let end = placed.taken_over_at.unwrap_or(end);
+            let end = nanos(end).max(start);
+            match edges.last_mut() {
+                Some(last) if start <= *last => {
+                    *last = end.max(*last);
+                }
+                _ => edges.extend([start, end]),
+            }
+        }
+        Self {
+            edges: edges.into_boxed_slice(),
+            nodes: nodes.into_boxed_slice(),
+        }
+    }
+    /// The span around `now` in which it is what it is then.
+    fn still(&self, now: u64) -> Still {
+        let passed = self.edges.partition_point(|&edge| edge <= now);
+        if passed % 2 == 1 {
+            return Still::NEVER;
+        }
+        let edge = |at: usize| self.edges.get(at).copied();
+        Still {
+            from: passed.checked_sub(1).and_then(edge).unwrap_or(0),
+            until: edge(passed).unwrap_or(u64::MAX),
+        }
+    }
+}
+
+/// Centuries away for what doesn't fit.
+fn nanos(time: Duration) -> u64 {
+    u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
+}
+
 /// Sorts `(node, mark)` pairs by node and merges each node's marks.
 fn merge_marks(pairs: &mut Vec<(usize, Mark)>) {
     pairs.sort_unstable_by_key(|&(node, _)| node);
@@ -603,7 +667,7 @@ impl<W> fmt::Debug for BindingPlan<W> {
 }
 
 /// A [`BindingPlan`] checked by [`BindingPlan::prepare`]: its bindings in
-/// evaluation order, with the timeline sequences each one reads. Call
+/// evaluation order, with when the timeline moves what each one reads. Call
 /// [`evaluate`](Self::evaluate) after each sample.
 pub struct PreparedBindings<W> {
     /// Each node's [`Node::evaluate`], by node index.
@@ -613,14 +677,15 @@ pub struct PreparedBindings<W> {
     order: Box<[usize]>,
     /// The nodes that read each node's output, and how to mark them.
     dependents: Box<[Vec<(usize, Mark)>]>,
-    /// The nodes to run when the timeline writes a sequence, and how to
-    /// mark them.
-    watchers: HashMap<ActionKey, Box<[(usize, Mark)]>>,
-    /// Subject types with watched sequences, so sequences of other types
-    /// are skipped without a lookup.
-    watched_types: Box<[TypeId]>,
+    /// The animated properties that nodes read, or write over.
+    watched: Box<[Moves]>,
+    /// For each of those, the span around the last evaluation in which it
+    /// doesn't move. By themselves, as every evaluation goes through them.
+    stills: Box<[Still]>,
     /// The nodes that read the sample time.
     timed: Box<[usize]>,
+    /// The time of the last evaluation.
+    time: u64,
     /// Why each node runs in the current evaluation; 0 if it doesn't.
     dirty: Box<[Mark]>,
     /// The next evaluation runs every node.
@@ -630,7 +695,7 @@ impl<W> fmt::Debug for PreparedBindings<W> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PreparedBindings")
             .field("nodes", &self.evaluators.len())
-            .field("watched", &self.watchers.len())
+            .field("watched", &self.watched.len())
             .field("timed", &self.timed.len())
             .finish_non_exhaustive()
     }
@@ -838,9 +903,9 @@ impl<W: 'static> BindingPlan<W> {
         }
     }
 
-    /// Check every binding against `world` and `timeline`, and work out
-    /// the order to evaluate them in and which timeline sequences each one
-    /// reads.
+    /// Check every binding against `world` and a baked `timeline`, and
+    /// work out the order to evaluate them in and when the timeline moves
+    /// what each one reads.
     ///
     /// # Errors
     ///
@@ -854,39 +919,28 @@ impl<W: 'static> BindingPlan<W> {
         timeline: &Timeline<W>,
     ) -> Result<PreparedBindings<W>, BindingError> {
         let count = self.nodes.len();
-        let table = timeline.action_table();
-        // The animated sequences a property overlaps: its subject's
-        // sequences on fields of its source type, found by binary search
-        // in each track (`Track::subject_sequences`), then filtered by
-        // path. Searching the tracks' own layout needs no sorted copy of
-        // every sequence, which cost more than the searches when only a
-        // few properties are bound.
-        let overlapping = |property: &PropertyKey| {
-            let subject = property.untyped(table);
-            let source = property.source;
-            let path = property.path;
-            timeline
-                .tracks()
-                .iter()
-                .flat_map(move |track| {
-                    subject.into_iter().flat_map(move |subject| {
-                        track.subject_sequences(subject, source)
-                    })
-                })
-                .map(|(key, _)| key)
-                .filter(move |key| {
-                    paths_overlap(path, key.field().field_path())
-                })
-        };
-
         // `predecessors[node]` must run before `node`. A `bind_mut` writes
         // whole objects, so ordering its readers after it is held back
         // until the rest is known; see below.
         let mut predecessors: Vec<Vec<(usize, Mark)>> =
             vec![Vec::new(); count];
         let mut bind_mut_readers = Vec::new();
-        let mut watchers: HashMap<ActionKey, Vec<(usize, Mark)>> =
-            HashMap::new();
+        // The clips that move each property that is read or written over,
+        // and the nodes that do so.
+        let mut watchers = HashMap::<
+            PropertyKey,
+            (Vec<PlacedClip>, Vec<(usize, Mark)>),
+        >::new();
+        let mut watch =
+            |property: &PropertyKey, node: usize, mark: Mark| {
+                let (clips, nodes) =
+                    watchers.entry(property.clone()).or_insert_with(
+                        || (property.clips(timeline), Vec::new()),
+                    );
+                if !clips.is_empty() {
+                    nodes.push((node, mark));
+                }
+            };
         let mut timed = Vec::new();
         let writers = Writers::new(&self.nodes);
         let mut inherited = Vec::new();
@@ -939,10 +993,12 @@ impl<W: 'static> BindingPlan<W> {
                         }
                     }
                 }
-                let mut animated =
-                    overlapping(destination).peekable();
                 match node.kind {
-                    Kind::Bind if animated.peek().is_some() => {
+                    Kind::Bind
+                        if !destination
+                            .clips(timeline)
+                            .is_empty() =>
+                    {
                         return Err(
                             BindingError::AnimatedDestination(
                                 destination.describe(),
@@ -951,12 +1007,7 @@ impl<W: 'static> BindingPlan<W> {
                     }
                     // A `bind_mut` writes again after the timeline does.
                     Kind::BindMut => {
-                        for key in animated {
-                            watchers
-                                .entry(*key)
-                                .or_default()
-                                .push((index, TARGET));
-                        }
+                        watch(destination, index, TARGET);
                     }
                     _ => {}
                 }
@@ -984,12 +1035,7 @@ impl<W: 'static> BindingPlan<W> {
                         predecessors[index].push((*computed, SOURCE));
                     }
                     Dependency::Property(source) => {
-                        for key in overlapping(source) {
-                            watchers
-                                .entry(*key)
-                                .or_default()
-                                .push((index, SOURCE));
-                        }
+                        watch(source, index, SOURCE);
                         for writer in writers.for_object(source) {
                             let other = &self.nodes[writer];
                             if !other
@@ -1074,18 +1120,14 @@ impl<W: 'static> BindingPlan<W> {
         }
 
         timed.dedup();
-        let mut watched_types = Vec::new();
-        let watchers = watchers
-            .into_iter()
-            .map(|(key, mut nodes)| {
+        let watched = watchers
+            .into_values()
+            .filter(|(_, nodes)| !nodes.is_empty())
+            .map(|(clips, mut nodes)| {
                 merge_marks(&mut nodes);
-                let subject = key.subject_id().type_id();
-                if !watched_types.contains(&subject) {
-                    watched_types.push(subject);
-                }
-                (key, nodes.into_boxed_slice())
+                Moves::new(&clips, nodes)
             })
-            .collect();
+            .collect::<Box<[_]>>();
         Ok(PreparedBindings {
             evaluators: self
                 .nodes
@@ -1095,9 +1137,11 @@ impl<W: 'static> BindingPlan<W> {
             values: self.values,
             order: order.into_boxed_slice(),
             dependents: dependents.into_boxed_slice(),
-            watchers,
-            watched_types: watched_types.into_boxed_slice(),
+            stills: vec![Still::NEVER; watched.len()]
+                .into_boxed_slice(),
+            watched,
             timed: timed.into_boxed_slice(),
+            time: 0,
             dirty: vec![0; count].into_boxed_slice(),
             first_evaluation: true,
         })
@@ -1114,8 +1158,8 @@ impl<W> PreparedBindings<W> {
         for &node in self.timed.iter() {
             varying[node] = true;
         }
-        for nodes in self.watchers.values() {
-            for &(node, _) in nodes.iter() {
+        for moves in &self.watched {
+            for &(node, _) in &moves.nodes {
                 varying[node] = true;
             }
         }
@@ -1148,49 +1192,30 @@ impl<W> PreparedBindings<W> {
         source.read(world, &self.values)
     }
 
-    /// Run the bindings whose inputs may have changed: those reading a
-    /// sequence `timeline` just sampled, those reading the sample time if
-    /// `time_changed`, and those reading a binding that recalculated. The
-    /// first call runs every binding. Call after each timeline sample.
-    pub fn evaluate(
-        &mut self,
-        world: &mut W,
-        timeline: &Timeline<W>,
-        time_changed: bool,
-    ) {
+    /// Run the bindings whose inputs may have changed since the last call:
+    /// those reading a field that the timeline moves between then and
+    /// `time`, those reading the sample time, and those reading a binding
+    /// that recalculated. The first call runs every binding. Call after
+    /// each timeline sample, with its time.
+    pub fn evaluate(&mut self, world: &mut W, time: Duration) {
         let reset = self.first_evaluation;
         self.first_evaluation = false;
-        if !reset {
-            // Whichever is smaller: checking each watched sequence, or
-            // each written one. A scene animating thousands of objects
-            // usually watches far fewer sequences than it writes.
-            if self.watchers.len() <= timeline.queued_len() {
-                for (key, nodes) in &self.watchers {
-                    if timeline.is_queued(key) {
-                        for &(node, mark) in nodes.iter() {
-                            self.dirty[node] |= mark;
-                        }
-                    }
+        let now = nanos(time);
+        if reset || now != self.time {
+            self.time = now;
+            for (still, moves) in
+                self.stills.iter_mut().zip(&self.watched)
+            {
+                if still.contains(now) && !reset {
+                    continue;
                 }
-            } else {
-                for key in timeline.queued_keys() {
-                    if !self
-                        .watched_types
-                        .contains(&key.subject_id().type_id())
-                    {
-                        continue;
-                    }
-                    for &(node, mark) in
-                        self.watchers.get(key).into_iter().flatten()
-                    {
-                        self.dirty[node] |= mark;
-                    }
+                *still = moves.still(now);
+                for &(node, mark) in &moves.nodes {
+                    self.dirty[node] |= mark;
                 }
             }
-            if time_changed {
-                for &node in &self.timed {
-                    self.dirty[node] |= SOURCE;
-                }
+            for &node in &self.timed {
+                self.dirty[node] |= SOURCE;
             }
         }
         for &index in self.order.iter() {

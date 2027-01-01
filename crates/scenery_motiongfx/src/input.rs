@@ -1,12 +1,12 @@
 //! [`Input`]: a fixed value or a source, accepted by object builder setters.
 
+use crate::SubjectId;
 use crate::bindings::{BindingDependency, DerivedValues};
 use crate::{
     BindingError, BindingPlan, BindingSource, Property, Source,
 };
 use crate::{Computed, Signal, World};
 use motiongfx::prelude::{SubjectSource, ThreadSafe};
-use motiongfx::subject::SubjectId;
 use std::sync::Arc;
 
 /// A value for an object field: either fixed, or read from a signal,

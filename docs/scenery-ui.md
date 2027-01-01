@@ -107,8 +107,7 @@ objects workload, already has its own world (`scenery_2d`).
 ### Crates and features
 
 `scenery_ui` depends on `scenery_render`, `scenery_text`, cephal, kurbo,
-peniko, AccessKit's vocabulary (`accesskit`) and `motiongfx_interp`
-(easing and springs), and not on winit or any GPU API. Input arrives as `ui-events` types (W3C-modelled pointer
+peniko and AccessKit's vocabulary (`accesskit`), and not on winit or any GPU API. Input arrives as `ui-events` types (W3C-modelled pointer
 and keyboard events, with a winit adapter, `ui-events-winit`, used by
 Masonry), so the player converts winit's events with an existing crate
 and tests drive the UI headlessly.

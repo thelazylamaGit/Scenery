@@ -1,11 +1,11 @@
 //! [`Target`]: a compact [`Property`] for fields known at compile time.
 use crate::Animate;
+use crate::SubjectId;
 use crate::{
     Animation, BindingPlan, BindingSource, Computed, Property,
     Source, World,
 };
 use motiongfx::prelude::*;
-use motiongfx::subject::SubjectId;
 use std::marker::PhantomData;
 
 /// Selects MotionGfx's interpolation marker for an ordinary field of this type.

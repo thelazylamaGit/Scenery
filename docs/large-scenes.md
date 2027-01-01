@@ -16,7 +16,7 @@ instanced renderer is `scenery_render` (plan phase 7), not
 
 ## Goal
 
-Keep the authoring vocabulary (`.to`, `.over`, `.ease`, `.interrupt`,
+Keep the authoring vocabulary (`.to`, `.over`, `.ease`,
 `chain`, `all`, `flow`, `wait`, signals, `computed!`) and make it scale:
 
 - tens or hundreds of thousands of shapes on screen at once;
@@ -190,7 +190,7 @@ limited by build time or memory after both.
 
 ```rust
 let slide = template(|(bar, to): (Instance<Rectangle>, Param<Point>)| {
-    bar.position().to(to).over(MOVE_TIME).interrupt()
+    bar.position().to(to).over(MOVE_TIME)
 });
 slide.call((bars.at(3), point))      // 8–16 B, no allocation
 slide.each(0..n, |i| (bars.at(i), target(i))).stagger(gap)
@@ -582,16 +582,11 @@ fn looks(instrument: &Instrument) -> Looks {
                 .to(to)
                 .over(MOVE_TIME)
                 .ease(ease::cubic::ease_out)
-                .interrupt()
         }),
         // Turn white, then fade back to the bar's own colour. A bar lit
         // again mid-fade lights up from where it is.
-        flash: template(|(bar, color): (Instance<Rectangle>, Param<Color>)| {
-            chain([
-                bar.fill().to(WHITE).over(LIGHT_TIME),
-                bar.fill().to(color).over(FADE_TIME),
-            ])
-            .interrupt()
+        flash: template(|bar: Instance<Rectangle>| {
+            bar.fill().to(WHITE).over(LIGHT_TIME).back().over(FADE_TIME)
         }),
         // At most two notes per 20 ms, so a 100k-bar sort sounds no busier
         // than a 64-bar one.

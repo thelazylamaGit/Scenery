@@ -33,7 +33,7 @@ fn properties_positions_and_signals_use_core_spring_sampling() {
         assert_eq!(compiled.duration(), curve.duration() + s(1));
         for time in [ms(250), curve.duration(), ms(100), ms(0)] {
             compiled.sample(time);
-            let amount = curve.sample(time).position;
+            let amount = curve.sample(time);
             assert!(
                 (compiled[a.radius()] - (2.0 + 10.0 * amount)).abs()
                     < 0.0001
@@ -88,7 +88,7 @@ fn relative_helpers_use_spring_timing_and_preserve_action_start_values()
     assert_eq!(compiled.duration(), curve.duration());
     for time in [ms(0), ms(250), ms(500), ms(100), ms(0)] {
         compiled.sample(time);
-        let amount = curve.sample(time).position;
+        let amount = curve.sample(time);
         assert!(
             compiled[dot.position()].distance(Point::new(
                 20.0 + 100.0 * amount,

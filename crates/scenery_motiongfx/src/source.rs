@@ -1,9 +1,9 @@
 //! Sources: values that bindings and object inputs can read, such as
 //! properties, signals and computed values.
 
+use crate::SubjectId;
 use crate::{BindingPlan, BindingSource, Property};
 use motiongfx::prelude::{SubjectSource, ThreadSafe};
-use motiongfx::subject::SubjectId;
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},

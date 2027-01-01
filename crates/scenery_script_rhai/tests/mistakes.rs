@@ -205,9 +205,9 @@ fn misuse_of_the_api_has_its_place() {
     check(
         "scene.compile([all([r.to(1), r.to(2)])]);",
         1,
-        "two animations change the same signal or property at the same \
-         time: run them one after another with chain([..]), or add \
-         .interrupt() to the later one to take over from the earlier one",
+        "two animations of the same signal or property start at the same \
+         time: run them one after another with chain([..]), or delay one, \
+         which then takes over from the other",
     );
 }
 
@@ -355,9 +355,6 @@ fn endless_scenes_are_stopped() {
     stopped("loop { scene.add(circle(r)); }", LONG);
     stopped("let a = r.to(1); loop { a = chain([a]); }", MANY);
     stopped("let a = r.to(1); loop { a = all([a, a]); }", MANY);
-    let interrupts =
-        "let a = r.to(1); loop { a = chain([a]).interrupt(); }";
-    stopped(interrupts, MANY);
     stopped("let a = r.to(1); loop { a = a.back(); }", MANY);
     let delays = "let a = r.to(1); loop { a = a.delay(s(1)); }";
     stopped(delays, MANY);

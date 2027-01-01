@@ -5,17 +5,20 @@
 //! [`Scene::compile`](crate::Scene::compile) lowers it, so animations can be
 //! built anywhere, returned from functions, stored, cloned and reused.
 //! Lowering walks the tree once, in order, combining fragments with core's
-//! own `chain`/`all`/`any`/`flow`. Markers and events lower to core cues,
+//! own `chain`/`all`/`any`/`flow`. Markers and events lower to core markers,
 //! which those combinators shift like clips. See
 //! `docs/authoring-redesign.md` for the representation and its costs.
 
 use crate::{
     AnimationDefaults, CompileContext, Field, Interp, Property,
-    Spring, SpringError, Target, World, bindings::PropertyKey,
-    spring::SpringCurves,
+    Spring, SpringError, SubjectId, Target, World,
+    bindings::PropertyKey,
 };
-use motiongfx::prelude::*;
-use motiongfx::subject::SubjectId;
+use motiongfx::prelude::{
+    Act, Action, Fragment, FragmentOrdering, InterpFn, Marker,
+    SubjectSource, ThreadSafe, act_from_with, act_with, ease, to,
+};
+use motiongfx::prelude::{EaseFn, Motion as CoreMotion};
 use std::collections::HashSet;
 use std::{
     any::Any,
@@ -36,6 +39,12 @@ pub type MarkerName = Cow<'static, str>;
 /// `M` is the scene's model. [`canvas`](crate::canvas) exports
 /// `Animation` with its 2D model filled in, so 2D code writes plain
 /// `Animation`.
+///
+/// An animation that starts while another moves the same property takes it
+/// over from where it is, at the speed it has: a spring always, a tween if
+/// its ease starts at rest (one that starts moving has its own speed). So
+/// motion can be retriggered or turned around at any time. Two that start
+/// at the same moment are a mistake, which `compile` reports.
 ///
 /// ```
 /// use motiongfx::prelude::{ms, s};
@@ -59,16 +68,12 @@ enum Node<M> {
     /// A payload for another crate (such as a sound) and how long it
     /// lasts on the timeline.
     Event(Arc<dyn Any + Send + Sync>, Duration),
-    /// Every change inside may interrupt a running animation of the same
-    /// property; see [`Animation::interrupt`]. Boxed so the common nodes
-    /// stay small.
-    Interrupt(Box<Animation<M>>),
     /// The animation, then every property it changes returning to its
-    /// settled value with this timing; see [`Animation::back`]. Boxed like
-    /// `Interrupt`.
+    /// settled value with this timing; see [`Animation::back`]. Boxed so
+    /// the common nodes stay small.
     Back(Box<Animation<M>>, Timing),
     /// A group whose changes take this duration and ease unless they set
-    /// their own; see [`Animation::over`]. Boxed like `Interrupt`.
+    /// their own; see [`Animation::over`]. Boxed like `Back`.
     Defaults(Box<Animation<M>>, GroupTiming),
     /// A layout transition whose children's moves `Arrange` combines.
     #[cfg(feature = "layout")]
@@ -119,7 +124,6 @@ impl<M> Clone for Animation<M> {
             Node::Event(payload, length) => {
                 Node::Event(payload.clone(), *length)
             }
-            Node::Interrupt(inner) => Node::Interrupt(inner.clone()),
             Node::Back(inner, timing) => {
                 Node::Back(inner.clone(), timing.clone())
             }
@@ -173,9 +177,6 @@ impl<M> std::fmt::Debug for Animation<M> {
             Node::Event(_, length) => {
                 f.debug_tuple("Event").field(length).finish()
             }
-            Node::Interrupt(inner) => {
-                f.debug_tuple("Interrupt").field(inner).finish()
-            }
             Node::Defaults(inner, _) => {
                 f.debug_tuple("Defaults").field(inner).finish()
             }
@@ -215,6 +216,30 @@ impl Timing {
     /// Where the animation was created, for error messages.
     pub fn location(&self) -> &'static Location<'static> {
         self.location
+    }
+
+    /// The core motion: a spring if set, otherwise the duration and ease,
+    /// falling back to `defaults`.
+    fn motion(
+        &self,
+        defaults: AnimationDefaults,
+    ) -> Result<CoreMotion, SpringError> {
+        Ok(match &self.motion {
+            Motion::Spring(spring) => {
+                CoreMotion::Spring(spring.prepare()?.0)
+            }
+            Motion::Tween { over, ease } => {
+                let duration = over.unwrap_or(defaults.duration);
+                // An instant change has nothing in between to ease, and
+                // gets there even if its ease doesn't end at 1.
+                let ease = if duration.is_zero() {
+                    ease::linear
+                } else {
+                    ease.unwrap_or(defaults.ease)
+                };
+                CoreMotion::Ease { duration, ease }
+            }
+        })
     }
 
     /// Resolve the defaults inherited by the animation inside an edit.
@@ -272,7 +297,7 @@ pub trait Step<M>: Send + Sync + 'static {
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment;
+    ) -> Fragment<World<M>>;
 }
 
 /// How to return one property a [`Animation::back`] covers, recorded by
@@ -284,7 +309,7 @@ pub(crate) struct Return<M> {
 }
 
 /// Lowers a [`Return`] with the `.back()`'s timing.
-type LowerReturn<M> = dyn Fn(&mut CompileContext<'_, M>, &Timing) -> TrackFragment
+type LowerReturn<M> = dyn Fn(&mut CompileContext<'_, M>, &Timing) -> Fragment<World<M>>
     + Send
     + Sync;
 
@@ -378,7 +403,6 @@ impl<M: 'static> Animation<M> {
             Node::Step(_, timing) | Node::Back(_, timing) => {
                 Ok(&mut timing.motion)
             }
-            Node::Interrupt(inner) => inner.motion(),
             #[cfg(feature = "layout")]
             Node::Children(inner, ..) => inner.motion(),
             Node::Event(..) => Err(TimingError::Event),
@@ -404,7 +428,6 @@ impl<M: 'static> Animation<M> {
         }
         match &mut self.0 {
             Node::Defaults(_, timing) => Some(timing),
-            Node::Interrupt(inner) => inner.group_timing(),
             #[cfg(feature = "layout")]
             Node::Children(inner, ..) => inner.group_timing(),
             _ => None,
@@ -531,65 +554,21 @@ impl<M: 'static> Animation<M> {
         chain([wait(duration), self])
     }
 
-    /// Let this animation take over from a running animation of the same
-    /// property instead of overlapping it, which `compile` reports as an
-    /// error. On a group, every change inside may take over. Events have
-    /// no property to take over, so an event is never cut short: it plays
-    /// out even inside an interrupting group.
-    ///
-    /// The running animation is cut where this one starts: up to there it
-    /// follows its own timing, and this one starts from the value it had
-    /// reached. Only an animation that started earlier is cut; two that
-    /// start at the same moment still overlap. The rest of an earlier
-    /// interrupting animation that would start while this one runs (such
-    /// as the fade-out after the fade-in it cut) is dropped, so a repeated
-    /// "fade in, then out" can retrigger mid-fade. An animation of `x` does
-    /// not cut one of the whole `position`; that is still an overlap.
-    ///
-    /// The value carries over at a cut, but not the speed: this animation
-    /// starts its curve from the beginning. For animations that interrupt
-    /// often, use an ease-out curve such as `cubic::ease_out`; an ease-in
-    /// curve starts so slowly that repeatedly interrupted motion stalls.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use motiongfx::prelude::{ms, s};
-    /// use scenery_motiongfx::{Animate, Animation, all, signal};
-    /// let x = signal(0.0);
-    /// // Heads for 100, but turns back towards 0 after 200 ms.
-    /// let turn: Animation<()> = all([
-    ///     x.to(100.0).over(s(1)),
-    ///     x.to(0.0).over(ms(500)).delay(ms(200)).interrupt(),
-    /// ]);
-    /// ```
-    pub fn interrupt(self) -> Self {
-        match self.0 {
-            // Nothing inside to cut with.
-            Node::Wait(_)
-            | Node::Marker(..)
-            | Node::Event(..)
-            | Node::Interrupt(_) => self,
-            node => Self(Node::Interrupt(Box::new(Self(node)))),
-        }
-    }
-
     /// After this animation, return every property it changes to the
     /// value it would have settled at without it, all together. Timing
     /// set after `.back()` (`.over()`, `.ease()`, `.spring()`) applies to
     /// the return; without it the scene defaults apply.
     ///
     /// The settled value is the property's value before this animation,
-    /// so a highlight goes back to how it was. If this animation
-    /// [interrupts](Self::interrupt) an earlier one that also returns,
-    /// it goes back to where that one would have; if it cuts any other
-    /// animation, to where that one was heading. So a flash that
-    /// retriggers mid-way still ends on the original colour.
+    /// so a highlight goes back to how it was. If this animation takes
+    /// over from an earlier one that also returns, it goes back to where
+    /// that one would have; if from any other animation, to where that one
+    /// was heading. So a flash that retriggers mid-way still ends on the
+    /// original colour. A property that something newer has taken over by
+    /// then is left to that.
     ///
     /// Sounds and markers inside aren't returned. On a wait, marker or
-    /// sound, `.back()` changes nothing. `.interrupt()` and `.back()` may
-    /// come in either order; both make the return part of the
-    /// interrupting animation.
+    /// sound, `.back()` changes nothing.
     ///
     /// # Examples
     ///
@@ -603,8 +582,7 @@ impl<M: 'static> Animation<M> {
     ///     .to(1.0)
     ///     .over(ms(40))
     ///     .back()
-    ///     .over(ms(100))
-    ///     .interrupt();
+    ///     .over(ms(100));
     /// ```
     #[track_caller]
     pub fn back(self) -> Self {
@@ -612,11 +590,6 @@ impl<M: 'static> Animation<M> {
             // Nothing inside to return.
             Node::Wait(_) | Node::Marker(..) | Node::Event(..) => {
                 self
-            }
-            // Keep `.interrupt()` outermost, so the return is part of the
-            // interrupting animation.
-            Node::Interrupt(inner) => {
-                Self(Node::Interrupt(Box::new(inner.back())))
             }
             node => Self(Node::Back(
                 Box::new(Self(node)),
@@ -642,9 +615,14 @@ impl<M: 'static> Animation<M> {
     pub(crate) fn lower(
         &self,
         context: &mut CompileContext<'_, M>,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         match &self.0 {
-            Node::Step(step, timing) => step.lower(context, timing),
+            Node::Step(step, timing) => {
+                let mark = context.lines.len();
+                let fragment = step.lower(context, timing);
+                context.written_at(mark, &fragment, timing.location);
+                fragment
+            }
             Node::Group(Order::Flow(interval), children) => {
                 lower_flow(*interval, children, context)
             }
@@ -657,19 +635,18 @@ impl<M: 'static> Animation<M> {
                     _ => fragments.ord_all(),
                 }
             }
-            Node::Wait(duration) => TrackFragment::silent(*duration),
-            Node::Marker(name, location) => context
-                .register_marker(name, location)
-                .map_or_else(TrackFragment::new, TrackFragment::cue),
-            Node::Event(payload, length) => {
-                let id =
-                    context.register_event(payload.clone(), *length);
-                let mut fragment = TrackFragment::silent(*length);
-                fragment.add_cue(id, Duration::ZERO);
-                fragment
+            Node::Wait(duration) => Fragment::silent(*duration),
+            Node::Marker(name, location) => {
+                if context.register_marker(name, location) {
+                    Fragment::marker(name.clone())
+                } else {
+                    Fragment::new()
+                }
             }
-            Node::Interrupt(inner) => {
-                inner.lower(context).interrupting()
+            Node::Event(payload, length) => {
+                let event =
+                    context.register_event(payload.clone(), *length);
+                [event, Fragment::silent(*length)].ord_all()
             }
             Node::Defaults(inner, timing) => {
                 let outer = context.defaults;
@@ -694,10 +671,19 @@ impl<M: 'static> Animation<M> {
                 if let Some(outer) = &mut context.returns {
                     outer.extend(returns.iter().cloned());
                 }
-                let returns = widest_returns(returns)
-                    .map(|back| (back.lower)(context, timing))
-                    .collect::<Vec<_>>();
-                fragment.with_back(returns.ord_all())
+                let back = widest_returns(returns)
+                    .map(|back| {
+                        let mark = context.lines.len();
+                        let back = (back.lower)(context, timing);
+                        context.goes_back_at(
+                            mark,
+                            &back,
+                            timing.location,
+                        );
+                        back
+                    })
+                    .ord_all();
+                fragment.with_way_back(back)
             }
             #[cfg(feature = "layout")]
             Node::Children(inner, arrange, location) => {
@@ -767,7 +753,7 @@ fn lower_flow<M: 'static>(
     interval: Duration,
     children: &[Animation<M>],
     context: &mut CompileContext<'_, M>,
-) -> TrackFragment {
+) -> Fragment<World<M>> {
     let last_slot = children
         .iter()
         .rposition(|child| !matches!(child.0, Node::Marker(..)));
@@ -779,13 +765,11 @@ fn lower_flow<M: 'static>(
         .enumerate()
         .filter_map(|(index, child)| match &child.0 {
             Node::Marker(name, location) => {
-                if let Some(id) =
-                    context.register_marker(name, location)
-                {
+                if context.register_marker(name, location) {
                     let follows =
                         last_slot.is_some_and(|last| index < last);
                     markers.push((
-                        id,
+                        name,
                         follows.then(|| interval * slots),
                     ));
                 }
@@ -797,9 +781,12 @@ fn lower_flow<M: 'static>(
             }
         })
         .ord_flow(interval);
-    for (id, time) in markers {
-        let time = time.unwrap_or(fragment.duration());
-        fragment.add_cue(id, time);
+    for (name, time) in markers {
+        fragment.add_marker(Marker {
+            at: time.unwrap_or(fragment.duration()),
+            name: Some(name.clone().into_owned()),
+            is_stop: false,
+        });
     }
     fragment
 }
@@ -1007,7 +994,7 @@ where
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         match self.source.resolve_property(context) {
             Ok(property) => {
                 self.target.lower(context, property, timing)
@@ -1037,14 +1024,14 @@ where
     T: Clone + ThreadSafe,
     F: Fn(&T) -> T + Clone + ThreadSafe,
 {
-    /// Register this change of `property` with the core builder, timed
-    /// like [`lower_change`].
+    /// Lower this change of `property`, timed like
+    /// [`lower_change`].
     pub(crate) fn lower<M, I, S>(
         &self,
         context: &mut CompileContext<'_, M>,
         property: Property<I, S, T>,
         timing: &Timing,
-    ) -> TrackFragment
+    ) -> Fragment<World<M>>
     where
         M: 'static,
         I: SubjectId,
@@ -1052,11 +1039,12 @@ where
         World<M>: SubjectSource<I, S>,
     {
         match self {
-            Self::To(value) => {
-                lower_to(context, property, timing, |b, id, path| {
-                    b.to_builder(id, path, value.clone())
-                })
-            }
+            Self::To(value) => lower_change(
+                context,
+                property,
+                to(value.clone()),
+                timing,
+            ),
             Self::With(calculate) => lower_change(
                 context,
                 property,
@@ -1064,14 +1052,13 @@ where
                 timing,
             ),
             Self::From(start) => {
-                lower_to(context, property, timing, |b, id, path| {
-                    b.from_builder(id, path, start.clone())
-                })
+                let act = property.enters(start.clone());
+                lower_act(context, property, act, timing)
             }
         }
     }
 
-    /// Register this change of `property` along a path `prepare` works
+    /// Lower this change of `property` along a path `prepare` works
     /// out from its start and end; see [`lower_prepared_change`].
     pub(crate) fn lower_prepared<M, I, S, P, G, E>(
         &self,
@@ -1079,7 +1066,7 @@ where
         property: Property<I, S, T>,
         prepare: P,
         timing: &Timing,
-    ) -> TrackFragment
+    ) -> Fragment<World<M>>
     where
         M: 'static,
         I: SubjectId,
@@ -1090,12 +1077,12 @@ where
         E: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
         match self {
-            Self::To(value) => lower_prepared(
+            Self::To(value) => lower_prepared_change(
                 context,
                 property,
+                to(value.clone()),
                 prepare,
                 timing,
-                |b, id, path| b.to_builder(id, path, value.clone()),
             ),
             Self::With(calculate) => lower_prepared_change(
                 context,
@@ -1104,18 +1091,41 @@ where
                 prepare,
                 timing,
             ),
-            Self::From(start) => lower_prepared(
-                context,
-                property,
-                prepare,
-                timing,
-                |b, id, path| b.from_builder(id, path, start.clone()),
-            ),
+            Self::From(start) => {
+                let prepare = Arc::new(prepare);
+                remember_way_back(context, property, prepare.clone());
+                let act = property.enters(start.clone());
+                lower_along(context, property, act, prepare, timing)
+            }
         }
     }
 }
 
-/// Register one change with the core builder: a spring if set (refused
+impl<I, S, T> Property<I, S, T>
+where
+    I: SubjectId,
+    T: Clone + ThreadSafe,
+{
+    /// The change of this field that `action` makes.
+    fn act<F: Action<T>>(self, action: F) -> Act<I, S, T, F> {
+        let interp = self.interp.function();
+        act_with(self.id, self.path, action, interp)
+    }
+
+    /// The change of this field from `start` to where it is.
+    fn enters(self, start: T) -> Act<I, S, T, NoCalculation<T>> {
+        let interp = self.interp.function();
+        act_from_with(self.id, self.path, start, interp)
+    }
+
+    /// The change that takes this field back: the actions of a way back
+    /// are given the value to go back to.
+    fn goes_back(self) -> Act<I, S, T, NoCalculation<T>> {
+        self.act(T::clone)
+    }
+}
+
+/// Lower one change to a core fragment: a spring if set (refused
 /// on discrete properties), otherwise the change's own duration and ease,
 /// falling back to the scene defaults. Problems are reported with the
 /// change's location.
@@ -1124,7 +1134,7 @@ pub fn lower_change<M, I, S, T>(
     property: Property<I, S, T>,
     target: impl Action<T>,
     timing: &Timing,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
@@ -1132,12 +1142,10 @@ where
     T: Clone + ThreadSafe,
     World<M>: SubjectSource<I, S>,
 {
-    lower_to(context, property, timing, |b, id, path| {
-        b.act_builder(id, path, target)
-    })
+    lower_act(context, property, property.act(target), timing)
 }
 
-/// Register a change whose target preparation can fail during timeline baking.
+/// Lower a change whose target preparation can fail while the timeline bakes.
 ///
 /// Like [`lower_change`], preparation reads the value at the action's start.
 /// Failures become [`AnimationErrorKind::Target`] errors returned by
@@ -1148,7 +1156,7 @@ pub fn lower_fallible_change<M, I, S, T, E>(
     property: Property<I, S, T>,
     prepare: impl Fn(&T) -> Result<T, E> + ThreadSafe,
     timing: &Timing,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
@@ -1172,8 +1180,8 @@ where
     )
 }
 
-/// Register one change along a path worked out from its start and end
-/// when it bakes, timed like [`lower_change`].
+/// Lower one change along a path worked out from its start and end when
+/// it bakes, timed like [`lower_change`].
 ///
 /// Use this when the path depends on both ends and is costly to work out
 /// per sample, such as a zoom's arc. `prepare` runs once per bake, after
@@ -1194,7 +1202,7 @@ pub fn lower_prepared_change<M, I, S, T, P, F, E>(
     target: impl Action<T>,
     prepare: P,
     timing: &Timing,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
@@ -1205,16 +1213,13 @@ where
     F: Fn(f32) -> T + ThreadSafe,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    lower_prepared(
-        context,
-        property,
-        prepare,
-        timing,
-        |b, id, path| b.act_builder(id, path, target),
-    )
+    let prepare = Arc::new(prepare);
+    remember_way_back(context, property, prepare.clone());
+    let act = property.act(target);
+    lower_along(context, property, act, prepare, timing)
 }
 
-/// Register a change like [`lower_prepared_change`], whose return for
+/// Lower a change like [`lower_prepared_change`], whose return for
 /// [`Animation::back`] follows `back`'s path instead of `prepare`'s:
 /// `back` is called with the return's start (where the change left the
 /// property) and end (its settled value).
@@ -1240,7 +1245,7 @@ pub fn lower_prepared_change_with_return<
     prepare: P,
     back: R,
     timing: &Timing,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
@@ -1254,14 +1259,9 @@ where
     G: Fn(f32) -> T + ThreadSafe,
     D: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    lower_prepared_returning(
-        context,
-        property,
-        Arc::new(prepare),
-        Arc::new(back),
-        timing,
-        |b, id, path| b.act_builder(id, path, target),
-    )
+    remember_way_back(context, property, Arc::new(back));
+    let act = property.act(target);
+    lower_along(context, property, act, Arc::new(prepare), timing)
 }
 
 #[derive(Clone, Default)]
@@ -1298,29 +1298,25 @@ impl BakingErrors {
     }
 }
 
-/// Register the change `build` makes for `property`, like
-/// [`lower_action`], and record a return to its settled value for a
-/// [`Animation::back`] around it.
-fn lower_to<M, I, S, T, B>(
+/// Lower `act`, a change of `property`, timed like [`lower_change`], and
+/// record a return to its settled value for a [`Animation::back`] around
+/// it.
+fn lower_act<M, I, S, T, F>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
+    act: Act<I, S, T, F>,
     timing: &Timing,
-    build: B,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
     S: Clone + ThreadSafe,
     T: Clone + ThreadSafe,
+    F: Action<T>,
     World<M>: SubjectSource<I, S>,
-    B: for<'b, 'w> FnOnce(
-        &'b mut TimelineBuilder<'w, World<M>>,
-        I,
-        Path<S, T>,
-    ) -> ActionBuilder<'b, T>,
 {
     remember_return(context, property, lower_return);
-    lower_action(context, property, timing, build)
+    lower_timed(context, property, act, timing)
 }
 
 /// Record `lower` as how to return `property`, if a [`Animation::back`]
@@ -1339,7 +1335,7 @@ pub(crate) fn remember_return<M, I, S, T, L>(
             &mut CompileContext<'_, M>,
             Property<I, S, T>,
             &Timing,
-        ) -> TrackFragment
+        ) -> Fragment<World<M>>
         + ThreadSafe,
 {
     if let Some(returns) = &mut context.returns {
@@ -1358,7 +1354,7 @@ pub(crate) fn lower_return<M, I, S, T>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
     timing: &Timing,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
@@ -1366,30 +1362,23 @@ where
     T: Clone + ThreadSafe,
     World<M>: SubjectSource<I, S>,
 {
-    lower_action(context, property, timing, |b, id, path| {
-        b.back_builder(id, path)
-    })
+    lower_timed(context, property, property.goes_back(), timing)
 }
 
-/// Register the action `build` makes for `property` with the core
-/// builder, timed like [`lower_change`].
-fn lower_action<M, I, S, T, B>(
+/// Lower `act` as it is, timed like [`lower_change`].
+fn lower_timed<M, I, S, T, F>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
+    act: Act<I, S, T, F>,
     timing: &Timing,
-    build: B,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
     S: Clone + ThreadSafe,
     T: Clone + ThreadSafe,
+    F: Action<T>,
     World<M>: SubjectSource<I, S>,
-    B: for<'b, 'w> FnOnce(
-        &'b mut TimelineBuilder<'w, World<M>>,
-        I,
-        Path<S, T>,
-    ) -> ActionBuilder<'b, T>,
 {
     if let Motion::Spring(_) = timing.motion
         && let Interp::Discrete = property.interp
@@ -1400,119 +1389,70 @@ where
             AnimationErrorKind::DiscreteSpring,
         );
     }
-    let interp = property.interp.function();
-    lower_interpolated(context, property, timing, |b, id, path| {
-        build(b, id, path).with_interp(interp)
-    })
+    match timing.motion(context.defaults) {
+        Ok(motion) => act.with_motion(motion),
+        Err(error) => {
+            report(context, timing, AnimationErrorKind::Spring(error))
+        }
+    }
 }
 
-/// Register the change `build` makes for `property` along a path
-/// `prepare` works out from its start and end, like [`lower_along`], and
-/// record a return along the same kind of path for a [`Animation::back`]
-/// around it.
-fn lower_prepared<M, I, S, T, B, P, F, E>(
-    context: &mut CompileContext<'_, M>,
-    property: Property<I, S, T>,
-    prepare: P,
-    timing: &Timing,
-    build: B,
-) -> TrackFragment
-where
-    M: 'static,
-    I: SubjectId,
-    S: Clone + ThreadSafe,
-    T: Clone + ThreadSafe,
-    World<M>: SubjectSource<I, S>,
-    B: for<'b, 'w> FnOnce(
-        &'b mut TimelineBuilder<'w, World<M>>,
-        I,
-        Path<S, T>,
-    ) -> ActionBuilder<'b, T>,
-    P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
-    F: Fn(f32) -> T + ThreadSafe,
-    E: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
-    let prepare = Arc::new(prepare);
-    lower_prepared_returning(
-        context,
-        property,
-        prepare.clone(),
-        prepare,
-        timing,
-        build,
-    )
-}
-
-/// Register the change `build` makes for `property` along `prepare`'s
-/// path, recording a return along `back`'s.
-fn lower_prepared_returning<M, I, S, T, B, P, F, E, R, G, D>(
+/// Record a return of `property` along a path `prepare` works out from
+/// its ends, like [`lower_along`].
+fn remember_way_back<M, I, S, T, P, F, E>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
     prepare: Arc<P>,
-    back: Arc<R>,
-    timing: &Timing,
-    build: B,
-) -> TrackFragment
-where
+) where
     M: 'static,
     I: SubjectId,
     S: Clone + ThreadSafe,
     T: Clone + ThreadSafe,
     World<M>: SubjectSource<I, S>,
-    B: for<'b, 'w> FnOnce(
-        &'b mut TimelineBuilder<'w, World<M>>,
-        I,
-        Path<S, T>,
-    ) -> ActionBuilder<'b, T>,
     P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
     F: Fn(f32) -> T + ThreadSafe,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
-    R: Fn(&T, &T) -> Result<G, D> + ThreadSafe,
-    G: Fn(f32) -> T + ThreadSafe,
-    D: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     remember_return(
         context,
         property,
         move |context, property, timing| {
-            lower_along(
-                context,
-                property,
-                back.clone(),
-                timing,
-                |b, id, path| b.back_builder(id, path),
-            )
+            let act = property.goes_back();
+            let prepare = prepare.clone();
+            lower_along(context, property, act, prepare, timing)
         },
     );
-    lower_along(context, property, prepare, timing, build)
 }
 
-/// Register the action `build` makes for `property` along a path
-/// `prepare` works out from its start and end, timed like
-/// [`lower_change`]. A failure is reported with the change's location,
-/// and the action falls back to the property's own interpolation.
-fn lower_along<M, I, S, T, B, P, F, E>(
+/// Lower `act`, a change of `property`, along a path `prepare` works out
+/// from its start and end, timed like [`lower_change`]. A failure is
+/// reported with the change's location, and the change falls back to the
+/// property's own interpolation.
+fn lower_along<M, I, S, T, A, P, F, E>(
     context: &mut CompileContext<'_, M>,
     property: Property<I, S, T>,
+    act: Act<I, S, T, A>,
     prepare: Arc<P>,
     timing: &Timing,
-    build: B,
-) -> TrackFragment
+) -> Fragment<World<M>>
 where
     M: 'static,
     I: SubjectId,
     S: Clone + ThreadSafe,
     T: Clone + ThreadSafe,
+    A: Action<T>,
     World<M>: SubjectSource<I, S>,
-    B: for<'b, 'w> FnOnce(
-        &'b mut TimelineBuilder<'w, World<M>>,
-        I,
-        Path<S, T>,
-    ) -> ActionBuilder<'b, T>,
     P: Fn(&T, &T) -> Result<F, E> + ThreadSafe,
     F: Fn(f32) -> T + ThreadSafe,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    let motion = match timing.motion(context.defaults) {
+        Ok(motion) => motion,
+        Err(error) => {
+            let kind = AnimationErrorKind::Spring(error);
+            return report(context, timing, kind);
+        }
+    };
     let errors = context.cache::<BakingErrors>().clone();
     let location = timing.location;
     let interp = property.interp.function();
@@ -1530,9 +1470,7 @@ where
         };
         move |progress: f32| path.at(progress)
     };
-    lower_interpolated(context, property, timing, |b, id, path| {
-        build(b, id, path).with_prepared_interp(prepare)
-    })
+    act.with_route(prepare).with_motion(motion)
 }
 
 /// A prepared path, or the property's interpolation if preparing failed.
@@ -1556,92 +1494,17 @@ impl<F: Fn(f32) -> T, T> PreparedPath<F, T> {
     }
 }
 
-/// Register the interpolated action `build` makes for `property` with
-/// the core builder, timed like [`lower_change`].
-fn lower_interpolated<M, I, S, T, B>(
-    context: &mut CompileContext<'_, M>,
-    property: Property<I, S, T>,
-    timing: &Timing,
-    build: B,
-) -> TrackFragment
-where
-    M: 'static,
-    I: SubjectId,
-    S: Clone + ThreadSafe,
-    T: Clone + ThreadSafe,
-    World<M>: SubjectSource<I, S>,
-    B: for<'b, 'w> FnOnce(
-        &'b mut TimelineBuilder<'w, World<M>>,
-        I,
-        Path<S, T>,
-    ) -> InterpActionBuilder<'b, T>,
-{
-    let defaults = context.defaults;
-    let action =
-        build(&mut context.builder, property.id, property.path);
-    let played = play(action, timing, defaults, &mut context.springs);
-    finish(context, timing, played)
-}
-
-/// Play `action` with `timing`: a spring if set, its curve shared through
-/// `springs`, otherwise its duration and ease, falling back to `defaults`.
-fn play<T: 'static>(
-    action: InterpActionBuilder<'_, T>,
-    timing: &Timing,
-    defaults: AnimationDefaults,
-    springs: &mut SpringCurves,
-) -> Result<(ActionId, TrackFragment), SpringError> {
-    let id = action.id();
-    let fragment = match &timing.motion {
-        Motion::Spring(spring) => {
-            action.play_spring(springs.prepare(**spring)?)
-        }
-        Motion::Tween { over, ease } => {
-            let duration = over.unwrap_or(defaults.duration);
-            // An instant change has no in-between to ease. Storing none
-            // saves its entry, and a sample at that exact time reaches the
-            // value even under an ease that doesn't end at 1.
-            if duration.is_zero() {
-                action.play(duration)
-            } else {
-                action
-                    .with_ease(ease.unwrap_or(defaults.ease))
-                    .play(duration)
-            }
-        }
-    };
-    Ok((id, fragment))
-}
-
-/// The fragment of a played change, recording where it was written so
-/// `compile` can point an overlap at that line; or its spring error.
-fn finish<M: 'static>(
-    context: &mut CompileContext<'_, M>,
-    timing: &Timing,
-    played: Result<(ActionId, TrackFragment), SpringError>,
-) -> TrackFragment {
-    match played {
-        Ok((id, fragment)) => {
-            context.actions.push((id, timing.location));
-            fragment
-        }
-        Err(error) => {
-            report(context, timing, AnimationErrorKind::Spring(error))
-        }
-    }
-}
-
 /// Record a problem with one change; it adds no time to the timeline.
 fn report<M: 'static>(
     context: &mut CompileContext<'_, M>,
     timing: &Timing,
     kind: AnimationErrorKind,
-) -> TrackFragment {
+) -> Fragment<World<M>> {
     context.report(AnimationError {
         location: timing.location,
         kind,
     });
-    TrackFragment::silent(Duration::ZERO)
+    Fragment::new()
 }
 
 /// A problem found while compiling animations, with the source location
@@ -1673,9 +1536,10 @@ pub enum AnimationErrorKind {
         /// Where the name was first used.
         first: &'static Location<'static>,
     },
-    /// This change overlaps a later-written change (at `later`) on the
-    /// same or an overlapping property, such as `position` and
-    /// `position_x`. The later one would replace this one entirely.
+    /// This change starts at the same moment as a later-written one (at
+    /// `later`) that changes the same property, or one it is a part of,
+    /// such as `position` for `position_x`. Nothing would be seen of this
+    /// one.
     Overlap {
         /// The property this change animates.
         field: &'static str,
@@ -1702,7 +1566,7 @@ impl std::fmt::Display for AnimationError {
             ),
             AnimationErrorKind::Overlap { field, later } => write!(
                 f,
-                "this animation of `{field}` overlaps a later one at {later}, which would replace it; run them one after another with chain([..]), animate different properties, or add .interrupt() to the later one if it should take over from where this one is (it must start later)"
+                "this animation of `{field}` starts together with a later one at {later}, which replaces it; run them one after another with chain([..]), animate different properties, or delay the later one if it should take over from where this one is"
             ),
         }
     }

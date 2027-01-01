@@ -313,8 +313,8 @@ impl<T: Node2d> Handle<T> {
     /// from where it was to its new place with the change's timing
     /// (FLIP), resizing as it goes. Direction, wrapping and alignment,
     /// which can't blend, animate this way. A transition that starts
-    /// while another is moving the same boxes needs `.interrupt()`, and
-    /// starts from where they got to. One at the scene's start applies at
+    /// while another is moving the same boxes takes them over from where
+    /// they got to. One at the scene's start applies at
     /// once, with nothing before it to move from. `.back()` returns with
     /// a transition back, and [`.children(..)`](Animation::children)
     /// staggers the children's moves.
@@ -630,7 +630,7 @@ mod tests {
     }
 
     #[test]
-    fn an_interrupting_transition_starts_from_the_box_reached() {
+    fn a_later_transition_starts_from_the_box_reached() {
         let (scene, group, [a, _]) = row_of_two();
         let row = Layout::new().flex_row().gap(10.0);
         let column = Layout::new().flex_col().gap(10.0);
@@ -641,12 +641,7 @@ mod tests {
                 group.layout().to(column).over(s(1)).ease(linear),
                 chain([
                     wait(s(1) / 2),
-                    group
-                        .layout()
-                        .to(row)
-                        .over(s(1))
-                        .ease(linear)
-                        .interrupt(),
+                    group.layout().to(row).over(s(1)).ease(linear),
                 ]),
             ]),
         ]);
@@ -942,17 +937,14 @@ mod tests {
             wait(s(1)),
             all([
                 group.layout().to(column).over(s(1)),
-                chain([
-                    wait(s(1) / 2),
-                    group.layout().to(row).over(s(1)),
-                ]),
+                group.layout().to(row).over(s(1)),
             ]),
         ]) else {
             panic!("the transitions overlap");
         };
         let message = error.to_string();
         assert_eq!(
-            message.matches("overlaps").count(),
+            message.matches("starts together").count(),
             1,
             "{message}"
         );

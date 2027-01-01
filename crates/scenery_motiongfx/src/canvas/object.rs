@@ -4,9 +4,9 @@ use super::{
     Handle, Model2d, Node2d, NodeId, Point, Transform,
     font::check_fonts,
 };
+use crate::SubjectId;
 use crate::{Input, ObjectDefinition, Property, Scene, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
-use motiongfx::subject::SubjectId;
 use scenery_2d::Insert;
 
 /// An object description being built, such as

@@ -382,9 +382,6 @@ fn over(animation: Animation, duration: Duration) -> Animation;
 /// Set the curve an animation follows.
 fn ease(animation: Animation, ease: Ease) -> Animation;
 
-/// Let an animation, or each change in a group, take over from an earlier one of the same signal or property that is still running, starting from the value it has reached.
-fn interrupt(animation: Animation) -> Animation;
-
 /// After an animation, return all it changes to how it was. Timing set after this is for the return.
 fn back(animation: Animation) -> Animation;
 

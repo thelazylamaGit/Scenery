@@ -15,7 +15,6 @@ pub mod audio;
 pub mod canvas;
 
 use motiongfx::prelude::*;
-use motiongfx::subject::SubjectId;
 use std::time::Duration;
 
 mod animate;
@@ -65,13 +64,16 @@ pub use signals::{
     Signal, SignalId, SignalValues, SignalWorld, signal,
 };
 pub use source::{Computed, Source, computed};
-pub use spring::{
-    Spring, SpringCurve, SpringError, SpringSample, SpringValue,
-};
+pub use spring::{Spring, SpringCurve, SpringError};
 pub use target::{
     Behaviour, BindTarget, Continuous, DefaultInterpolation,
     DeferredTarget, Discrete, Field, ResolveTarget, Target,
 };
+
+/// What names an object in a [`World`]: a small copyable value, such as an
+/// index. Every type that can be one is.
+pub trait SubjectId: motiongfx::subject::SubjectId + Copy {}
+impl<I: motiongfx::subject::SubjectId + Copy> SubjectId for I {}
 
 /// Duration and ease for changes that don't set their own; see
 /// [`Scene::defaults`].

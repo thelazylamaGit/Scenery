@@ -3,7 +3,7 @@
 /// The identity used by getters declared with [`properties!`](crate::properties).
 pub trait PropertyHandle {
     /// The identifier used to look up the stored object.
-    type Id: motiongfx::subject::SubjectId;
+    type Id: crate::SubjectId;
     /// Return this object's identifier.
     fn property_id(&self) -> Self::Id;
 }

@@ -243,37 +243,26 @@ fn instant_changes_skip_the_ease_and_restore_on_backward_seeks() {
 }
 
 #[test]
-fn an_interrupting_change_takes_over_from_where_the_running_one_is() {
+fn a_later_change_takes_over_from_where_the_running_one_is() {
     // x heads 0 -> 10 over [0, 400]; at 100 (2.5) it turns back to 0
     // over [100, 300]. Defaults are linear.
-    let turn_back = x(0).to(0.0).over(ms(200)).delay(ms(100));
-    for animation in [
-        all([
-            x(0).to(10.0).over(ms(400)),
-            turn_back.clone().interrupt(),
-        ]),
-        // Marking the whole group marks the change inside it.
-        all([x(0).to(10.0).over(ms(400)), turn_back]).interrupt(),
-    ] {
-        let mut animation = scene().compile([animation]);
-        assert_eq!(animation.duration(), ms(400));
-        close(item(&mut animation, 50, 0).x, 1.25);
-        close(item(&mut animation, 200, 0).x, 1.25);
-        close(item(&mut animation, 350, 0).x, 0.0);
-        close(item(&mut animation, 50, 0).x, 1.25);
-    }
+    let mut animation = scene().compile([all([
+        x(0).to(10.0).over(ms(400)),
+        x(0).to(0.0).over(ms(200)).delay(ms(100)),
+    ])]);
+    assert_eq!(animation.duration(), ms(400));
+    close(item(&mut animation, 50, 0).x, 1.25);
+    close(item(&mut animation, 200, 0).x, 1.25);
+    close(item(&mut animation, 350, 0).x, 0.0);
+    close(item(&mut animation, 50, 0).x, 1.25);
 }
 
 #[test]
 fn a_retriggered_pulse_takes_over_mid_fade() {
-    // Each pulse rises to 10 over 100 ms, then falls to 0. The second
-    // starts at 50 (x = 5), cutting the first's rise and replacing its
-    // fall, which would start while the second rises.
-    let pulse = |at| {
-        chain([x(0).to(10.0), x(0).to(0.0)])
-            .delay(ms(at))
-            .interrupt()
-    };
+    // Each pulse rises to 10 over 100 ms, then goes back. The second
+    // starts at 50 (x = 5), cutting the first's rise; the first's return
+    // leaves x to it, and its own is to 0, not to 5.
+    let pulse = |at| x(0).to(10.0).back().delay(ms(at));
     let mut animation = scene().compile([all([pulse(0), pulse(50)])]);
     close(item(&mut animation, 100, 0).x, 7.5);
     close(item(&mut animation, 150, 0).x, 10.0);
@@ -286,27 +275,6 @@ fn a_retriggered_pulse_takes_over_mid_fade() {
         scene().compile([all([pulse(0), pulse(100)])]);
     close(item(&mut animation, 150, 0).x, 10.0);
     close(item(&mut animation, 250, 0).x, 5.0);
-}
-
-#[test]
-fn interrupting_changes_starting_together_still_overlap() {
-    let result = scene().try_compile([all([
-        x(0).to(10.0),
-        x(0).to(20.0).interrupt(),
-    ])]);
-    let Err(CompileError::Animation(errors)) = result else {
-        panic!("expected an overlap error");
-    };
-    assert!(
-        matches!(
-            errors[..],
-            [AnimationError {
-                kind: AnimationErrorKind::Overlap { .. },
-                ..
-            }]
-        ),
-        "{errors:?}"
-    );
 }
 
 #[test]
@@ -398,13 +366,6 @@ fn group_ease_is_the_default_for_the_changes_inside() {
     .ease(step)]);
     close(item(&mut animation, 50, 0).x, 0.0);
     close(item(&mut animation, 50, 1).x, 5.0);
-}
-
-#[test]
-fn group_timing_reaches_through_interrupt() {
-    let animation = scene()
-        .compile([all([x(0).to(10.0)]).interrupt().over(ms(400))]);
-    assert_eq!(animation.duration(), ms(400));
 }
 
 #[test]
@@ -557,6 +518,7 @@ fn overlapping_changes_to_one_property_report_both_lines() {
         // Touching end to start is not an overlap.
         x(1).to(1.0),
         x(1).to(2.0),
+        // One that starts later takes over.
         flow(ms(50), [x(2).to(1.0), x(2).to(2.0)]),
     ]);
     let Err(CompileError::Animation(errors)) = result else {
@@ -575,10 +537,12 @@ fn overlapping_changes_to_one_property_report_both_lines() {
         })
         .collect();
     found.sort();
-    // The all([..]) on line +2, and the flow on line +6.
-    assert_eq!(found, [(2, 2), (6, 6)]);
+    // The all([..]) on line +2.
+    assert_eq!(found, [(2, 2)]);
     assert!(
-        errors[0].to_string().contains("overlaps a later one at")
+        errors[0]
+            .to_string()
+            .contains("together with a later one at")
     );
 }
 
@@ -635,16 +599,15 @@ fn events_take_their_length_and_start_where_they_are_placed() {
 }
 
 #[test]
-fn reused_and_interrupting_events_each_fire() {
+fn reused_events_each_fire_whatever_takes_over() {
     let beep: Animation<Items> = event(Beep(7), ms(30));
     let animation = scene().compile([
         all([
             x(0).to(1.0).over(ms(200)), // cut at 50 by the change below
             beep.clone(),               // 0
-            // Interruption cuts the running `x` change, never an event.
-            all([x(0).to(0.0), beep.clone()])
-                .delay(ms(50))
-                .interrupt(), // 50
+            // This takes over from the running `x` change, never from
+            // an event.
+            all([x(0).to(0.0), beep.clone()]).delay(ms(50)), // 50
         ]),
         beep, // after the group's 200 ms
     ]);
@@ -748,29 +711,6 @@ fn a_back_inside_another_returns_before_the_outer_one() {
 }
 
 #[test]
-fn interrupt_works_before_or_after_back() {
-    // A second flash retriggers halfway through the first's change
-    // (x = 5), heads for 10 again, then returns to 0, not to 5.
-    let flash = |interrupt_first: bool| {
-        let change = x(0).to(10.0);
-        if interrupt_first {
-            change.interrupt().back()
-        } else {
-            change.back().interrupt()
-        }
-    };
-    for interrupt_first in [true, false] {
-        check_x(
-            all([
-                flash(interrupt_first),
-                flash(interrupt_first).delay(ms(50)),
-            ]),
-            &[(150, 10.0), (250, 0.0), (75, 6.25)],
-        );
-    }
-}
-
-#[test]
 fn back_on_a_wait_or_marker_changes_nothing() {
     check_x(
         chain([wait(ms(100)).back(), x(0).to(10.0)]),
@@ -855,7 +795,7 @@ impl scenery_motiongfx::Step<Items> for Grow {
         &self,
         context: &mut scenery_motiongfx::CompileContext<'_, Items>,
         timing: &scenery_motiongfx::Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<Items>> {
         let to = self.to;
         scenery_motiongfx::lower_prepared_change(
             context,

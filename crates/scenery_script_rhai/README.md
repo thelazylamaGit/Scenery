@@ -27,12 +27,12 @@ dot.radius.to(200).spring(presets::SNAPPY)
 dot.radius.to(200).spring(Spring::timed(ms(500)).bounce(0.4))
 ```
 
-`.interrupt()` lets a change take over from one that is still running:
+A change takes over from one that is still running, from where that is:
 
 ```rust
 scene.compile([all([
     dot.radius.to(200).over(s(1)),
-    dot.radius.to(50).delay(ms(200)).interrupt(),
+    dot.radius.to(50).delay(ms(200)),
 ])])
 ```
 

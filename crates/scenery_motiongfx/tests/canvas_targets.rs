@@ -102,10 +102,10 @@ fn built_in_targets_store_only_object_ids() {
     );
 }
 
-/// A clip's four radii and each corner share storage; a clip's rectangle
+/// A clip's four radii include each corner; a clip's rectangle
 /// and the mask's don't, though both are a group's `rect`.
 #[test]
-fn a_clips_radii_overlap_their_corners_but_not_other_storage() {
+fn a_clips_radii_replace_their_corners_but_not_other_storage() {
     use scenery_motiongfx::canvas::{
         Group, Mask, Rect, RoundedRectRadii,
     };
@@ -121,8 +121,8 @@ fn a_clips_radii_overlap_their_corners_but_not_other_storage() {
             group.clip_top_right_radius().to(2.0),
         ]),
         all([
-            group.clip_radius().to(RoundedRectRadii::from(3.0)),
             group.clip_bottom_left_radius().to(4.0),
+            group.clip_radius().to(RoundedRectRadii::from(3.0)),
         ]),
     ]);
     let Err(CompileError::Animation(errors)) = result else {
@@ -183,17 +183,27 @@ fn compact_fields_remain_sources_and_general_property_targets() {
     }
 }
 
-/// A whole point and one of its axes write the same field, so animating
-/// both at once is an overlap; separate axes are not.
+/// Of a whole point and one of its axes that start together, the later one
+/// wins: an axis takes its part, and the point would leave nothing of an
+/// axis, which is a mistake.
 #[test]
-fn position_and_its_axis_overlap_but_separate_axes_do_not() {
+fn an_axis_takes_its_part_of_a_position_that_would_replace_it() {
+    let mut scene = Scene::new();
+    let dot = scene.add(Circle::new(2.0));
+    let mut compiled = scene.compile([all([
+        dot.position().to_xy(1.0, 1.0),
+        dot.position_x().to(3.0),
+    ])]);
+    compiled.sample(compiled.duration());
+    assert_eq!(compiled[dot.position()], (3.0, 1.0).into());
+
     let mut scene = Scene::new();
     let dot = scene.add(Circle::new(2.0));
     let result = scene.try_compile([
         all([dot.position_x().to(10.0), dot.position_y().to(5.0)]),
         all([
-            dot.position().to_xy(1.0, 1.0),
             dot.position_x().to(3.0),
+            dot.position().to_xy(1.0, 1.0),
         ]),
     ]);
     let Err(CompileError::Animation(errors)) = result else {

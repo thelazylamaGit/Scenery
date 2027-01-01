@@ -233,8 +233,7 @@ fn interruption_captures_the_actual_reveal_and_view() {
             .to(0.0)
             .over(ms(500))
             .ease(ease::linear)
-            .delay(ms(500))
-            .interrupt(),
+            .delay(ms(500)),
     ])]);
     for (time, cursor, domain) in [
         (500, 50.0, 25.0..50.0),

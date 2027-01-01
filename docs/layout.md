@@ -238,15 +238,15 @@ start values one field at a time, and a box depends on every sibling's
 inputs at that moment. So each shift change follows a path prepared when
 it bakes (`lower_prepared_change`), reading the old box from a record
 that the plan below fills. Springs, easing,
-`flow`, `.interrupt()` and the step's cue come from core as they are.
+`flow`, taking over and the step's marker come from core as they are.
 The record is shared and read lock-free (one `OnceLock` per transition).
 
 **A plan after baking**, like `plan_source`'s, in time order of the
-transitions' cues. For each start time `t`:
+transitions' markers. For each start time `t`:
 
 1. Sample at just before `t`, then `update`: each node's drawn box
    (place plus shift) before the change, including any shift still
-   running from an earlier transition. That is the interruption rule:
+   running from an earlier transition. That is the rule for taking over:
    start from the box reached.
 2. Fill each record with the node's old box. (A node that wasn't laid out
    before takes its size from a sample at `t`.)
@@ -272,8 +272,8 @@ Built as planned (`canvas/flip.rs`), with these notes:
   A node that becomes a container only through an earlier transition
   isn't searched; widen this when an example needs it.
 - **Two transitions in one layout that overlap in time** move the same
-  nodes, so the later needs `.interrupt()`, even when it targets another
-  container. Without it, compiling reports one overlap of `layout` per
+  nodes, so the later takes over, even when it targets another container.
+  If they start together, compiling reports one overlap of `layout` per
   pair (whole-value fields are named for overlap errors, and identical
   reports merged).
 - **Each node's change is two:** a zero-length hold that jumps it to its
@@ -513,7 +513,7 @@ Scenery does the same while compiling, so playback does no extra layout:
 - **On the timeline** the structural change is a discrete field applied at
   the step's start (core replays these on seeks, as with `set_active`),
   and each blend is an ordinary field tweened to 1. Timing, springs,
-  `.interrupt()`, `.back()` and `flow` come from core unchanged.
+  taking over, `.back()` and `flow` come from core unchanged.
 
 Shapes are redrawn at their blended size rather than
 scaled like a snapshot, so neither Flip's `nested` option nor Framer's
@@ -619,7 +619,7 @@ change part of it.
 ### Timing
 
 Layout steps are ordinary steps: `.over()`, `.ease()`, `.spring()`,
-`.delay()`, `.interrupt()` and `.back()` exist and apply directly;
+`.delay()` and `.back()` exist and apply directly;
 `scene.defaults` is only the fallback.
 
 What can be timed separately, following the web libraries:
@@ -690,14 +690,10 @@ mid-flight records the current box, and `Flip.from` kills earlier flips
 of the same targets; View Transitions instead skip the running
 transition to its end. Scenery follows Framer and Flip: compiling knows
 the visual box at the cut (where the running blend draws it), so the
-new transition starts from there, and `.interrupt()` cuts the old
-blend's tween, which is core's existing rule (start from the value reached).
-Interrupts cost nothing extra at runtime. Two overlapping transitions on
-one container without `.interrupt()` are a compile error, as for any
-property. Core carries the value across a cut but
-not the speed; Framer carries velocity for springs. Springs that keep their
-speed when cut are designed for core in the fork's
-[interruption.md](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/interruption.md).
+new transition starts from there and takes over from the old blend's
+tween, which is core's rule (start from the value reached). Taking over
+costs nothing extra at runtime. Two transitions on one container that start
+together are a compile error, as for any property.
 
 ## Open questions
 

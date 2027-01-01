@@ -8,10 +8,6 @@
 
 use std::time::Duration;
 
-use motiongfx_interp::spring::{
-    MovingSpring, PhysicalSpring, Spring,
-};
-
 use super::Ui;
 #[cfg(feature = "devtools")]
 use super::inspect::Motion;
@@ -37,17 +33,12 @@ const STOPPED: f64 = 1.0;
 /// a stretch of `x` let go at `v` is `(x + THROWN·v·t)·e^(−BACK_RATE·t)`.
 const BACK_RATE: f64 = 12.5;
 
-/// The spring that does so, without a bounce: its stiffness is the
-/// rate squared.
-const RUBBER: PhysicalSpring =
-    Spring::physical(BACK_RATE * BACK_RATE).bounce(0.0);
-
 /// How much of the speed an edge is let go or met at carries it on
 /// past, as it springs back: AppKit's. 3,000 pixels a second from the
 /// end goes about 27 past.
 const THROWN: f64 = 0.31;
 
-/// Within this many logical pixels of where it springs to, and slower
+/// Within this many logical pixels of its end, and slower
 /// than [`STILL`], an edge is back: under what the device grid shows.
 const BACK: f64 = 0.25;
 
@@ -142,9 +133,55 @@ pub(super) enum Segment {
         /// Whether, meeting an end, it throws the edge on past it.
         thrown: bool,
     },
-    /// Springing to rest on `target`, as an edge pulled or thrown past
-    /// its end does to zero, as AppKit's rubber band.
-    Spring { target: f64, spring: MovingSpring },
+    /// An edge springing back to its end over `seconds`, from `stretch`
+    /// past it, carried on by `push` a second: AppKit's rubber band.
+    Spring {
+        stretch: f64,
+        push: f64,
+        seconds: f64,
+    },
+}
+
+/// How far an edge let go `stretch` past its end is after `time` seconds,
+/// carried on by `push` a second, and its speed.
+fn rubber_band(stretch: f64, push: f64, time: f64) -> (f64, f64) {
+    let left = (-BACK_RATE * time).exp();
+    let offset = (stretch + push * time) * left;
+    (offset, push * left - BACK_RATE * offset)
+}
+
+/// How long it takes to be [`BACK`] and [`STILL`]; `None` if it is at the
+/// start, or for what isn't finite.
+fn time_to_rest(stretch: f64, push: f64) -> Option<f64> {
+    /// Nothing anyone pulls takes this long, in seconds.
+    const LONGEST: f64 = 3600.0;
+    // This only ever falls, so it stays within its limit.
+    let moves = |time: f64| {
+        let (offset, speed) = rubber_band(stretch, push, time);
+        offset.hypot(speed / BACK_RATE) > BACK.min(STILL / BACK_RATE)
+    };
+    if !moves(0.0) {
+        return None;
+    }
+    let mut before = 0.0;
+    let mut after = 1.0 / BACK_RATE;
+    while moves(after) {
+        before = after;
+        after *= 2.0;
+        if after > LONGEST {
+            return None;
+        }
+    }
+    // Closer than a nanosecond.
+    while after - before > 1e-9 {
+        let middle = f64::midpoint(before, after);
+        if moves(middle) {
+            before = middle;
+        } else {
+            after = middle;
+        }
+    }
+    Some(after)
 }
 
 impl Segment {
@@ -217,15 +254,12 @@ impl Segment {
     /// the content on past it, inward.
     pub(super) fn let_go(stretch: f64, speed: f64) -> Option<Self> {
         let out = if stretch * speed < 0.0 { 0.0 } else { speed };
-        let speed = THROWN * out - BACK_RATE * stretch;
-        let curve = RUBBER.prepare().ok()?;
-        let spring = curve
-            .moving(stretch, speed, BACK, STILL)
-            .ok()
-            .filter(|spring| !spring.duration().is_zero())?;
+        let push = THROWN * out;
+        let seconds = time_to_rest(stretch, push)?;
         Some(Self::Spring {
-            target: 0.0,
-            spring,
+            stretch,
+            push,
+            seconds,
         })
     }
 
@@ -292,10 +326,11 @@ impl Segment {
                 let left = (-rate * time).exp();
                 (from + speed * (1.0 - left) / rate, speed * left)
             }
-            Self::Spring { target, spring } => {
-                let time = Duration::from_secs_f64(time.max(0.0));
-                let state = spring.sample(time);
-                (target + state.offset, state.velocity)
+            Self::Spring { seconds, .. } if time >= seconds => {
+                (0.0, 0.0)
+            }
+            Self::Spring { stretch, push, .. } => {
+                rubber_band(stretch, push, time.max(0.0))
             }
             Self::Glide { from, to, seconds } => {
                 let left = 1.0 - (time / seconds).clamp(0.0, 1.0);
@@ -313,10 +348,8 @@ impl Segment {
         match self {
             Self::Tween { delay, seconds, .. } => delay + seconds,
             Self::Glide { seconds, .. }
-            | Self::Decay { seconds, .. } => seconds,
-            Self::Spring { spring, .. } => {
-                spring.duration().as_secs_f64()
-            }
+            | Self::Decay { seconds, .. }
+            | Self::Spring { seconds, .. } => seconds,
         }
     }
 
@@ -324,9 +357,10 @@ impl Segment {
     pub(super) fn end(self) -> f64 {
         match self {
             Self::Tween { .. } => 1.0,
-            Self::Glide { to: end, .. }
-            | Self::Decay { end, .. }
-            | Self::Spring { target: end, .. } => end,
+            Self::Glide { to: end, .. } | Self::Decay { end, .. } => {
+                end
+            }
+            Self::Spring { .. } => 0.0,
         }
     }
 }

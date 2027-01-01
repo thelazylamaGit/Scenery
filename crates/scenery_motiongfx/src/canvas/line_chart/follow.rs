@@ -4,10 +4,10 @@ use crate::canvas::chart_view::{
     ChartView, ChartViewHandle, Domains,
 };
 use crate::{
-    Animation, CompileContext, Step, Timing,
+    Animation, CompileContext, Step, Timing, World,
     lower_prepared_change_with_return,
 };
-use motiongfx::prelude::TrackFragment;
+use motiongfx::prelude::Fragment;
 use scenery_chart::PrefixMaximum;
 use std::{fmt, ops::Range, sync::Arc};
 
@@ -158,7 +158,7 @@ impl<X: PlotScale, M: Model2d> Step<M> for FollowStep<X> {
         &self,
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
-    ) -> TrackFragment {
+    ) -> Fragment<World<M>> {
         let (step, path, back) =
             (self.clone(), self.clone(), self.clone());
         lower_prepared_change_with_return(

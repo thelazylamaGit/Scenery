@@ -1,7 +1,7 @@
 //! Headless conversion regressions kept outside the animation description.
 use super::headless::fingerprint;
 use super::*;
-use motiongfx::prelude::{TrackFragment, TrackOrdering};
+use motiongfx::prelude::{Fragment, FragmentOrdering};
 use scenery_motiongfx::canvas::{Painter, Size};
 use scenery_render::DisplayList;
 
@@ -11,13 +11,12 @@ fn original_timing() -> (Duration, Duration) {
     let grid = (0..(N_X + 2).max(N_Y + 2))
         .map(|index| {
             let column = (index < N_X + 2)
-                .then(|| TrackFragment::silent(cs(60)));
+                .then(|| Fragment::<()>::silent(cs(60)));
             let row = (index < N_Y + 2)
-                .then(|| TrackFragment::silent(cs(60)));
+                .then(|| Fragment::<()>::silent(cs(60)));
             column.into_iter().chain(row).ord_flow(ms(25))
         })
         .ord_flow(cs(5))
-        .compile()
         .duration();
     let curves = (2..=N_X + N_Y)
         .map(|diagonal| {
@@ -26,8 +25,8 @@ fn original_timing() -> (Duration, Duration) {
                     let row = diagonal.checked_sub(column)?;
                     (1..=N_Y).contains(&row).then(|| {
                         [
-                            TrackFragment::silent(DRAW_DUR),
-                            TrackFragment::silent(DRAW_DUR),
+                            Fragment::<()>::silent(DRAW_DUR),
+                            Fragment::<()>::silent(DRAW_DUR),
                         ]
                         .ord_flow(DRAW_DUR + HOLD_DUR)
                     })
@@ -35,7 +34,6 @@ fn original_timing() -> (Duration, Duration) {
                 .ord_all()
         })
         .ord_flow(STAGGER)
-        .compile()
         .duration();
     (grid, grid + curves)
 }

@@ -139,7 +139,7 @@ not yet drawn. A differing initial y domain blends into that fit over the
 traversal. It fits linear observations; decorative spline overshoot may need
 additional headroom.
 Follow writes the ordinary reveal and whole-view properties through two
-timeline actions, supports `.interrupt()` and `.back()`, and leaves subsequent
+timeline actions, supports `.back()`, and leaves subsequent
 domain/zoom actions in control. Permanent bindings on those properties remain
 competing writers. There is no group-clock change or per-observation clip list.
 
@@ -269,7 +269,7 @@ to `compile` runs in order, like `chain`.
   such as a sound from `scenery_motiongfx::audio`. It lasts `length` (or `.over(..)`),
   so the next step in a `chain` starts after it. `compiled.events::<E>()`
   lists every event whose payload is an `E`, with its start time and
-  length. Sampling ignores events, and `.interrupt()` never cuts one.
+  length. Sampling ignores events, and nothing takes over from one.
 
 `.over(duration)` and `.ease(function)` time one change. Without them, the
 scene defaults apply: one second and the normalized sigmoid `smooth` easing,
@@ -280,10 +280,10 @@ a group inside can set its own. Waits and markers have no timing, so timing
 them, or springing a group, panics at the caller's line. An event takes
 `.over(..)` as its length but panics on `.ease(..)` and `.spring(..)`.
 
-Markers and events both lower to core *cues*: numbered points that core's
+Markers and events both lower to core markers, which core's
 `chain`/`all`/`any`/`flow` shift exactly like clips, so their times cannot
-drift from the changes around them. Authoring keeps what each cue stands
-for (a marker name or an event payload) and resolves them after compiling.
+drift from the changes around them. Authoring keeps the payload of each event
+and resolves them after compiling.
 
 `Animation` is marked `must_use`: building one without passing it to
 `compile` or a group does nothing. Its `Debug` output shows the tree and the
@@ -392,8 +392,8 @@ shared default implementations through this hook. It consumes and returns the
 root directly, without cloning, boxing or a temporary replacement.
 
 `scene.try_compile(animations)` runs preparation hooks, lowers the animations
-into the core registry and timeline, validates the binding plan, bakes
-relative targets, and samples time zero. `compile` is the panicking
+into a core timeline, bakes relative targets, validates the binding plan,
+and samples time zero. `compile` is the panicking
 convenience: animation mistakes are bugs in the source, so by default it
 panics with every problem found, each with its file and line. Use
 `try_compile` to handle them instead (tests, tools). `CompiledScene<M>::sample(time)`
@@ -429,50 +429,56 @@ file and line of the animation and a `kind`:
 - `Target(..)`: a target that could not be resolved, such as a missing text
   selection (downcast it to inspect the concrete error);
 - `DuplicateMarker`: a marker name used twice, with both locations;
-- `Overlap`: two changes to the same property (or a point and one of its
-  axes) running at the same time. Core would keep only the later-written
-  one, so this is reported at the earlier one with the later one's line.
+- `Overlap`: two changes to the same property that start at the same time.
+  Only the later-written one would ever be seen, so this is reported at the
+  earlier one with the later one's line. A point and one of its axes may
+  start together if the axis is written later: it then takes its part.
   Run them one after another with `chain`, animate different properties, or
-  mark the later one `.interrupt()` to let it take over (below).
+  delay one, which then takes over from the other (below).
 
 Both enums are `#[non_exhaustive]`, so matches need a `_` arm.
 
-## Interrupting
+## Taking over
 
-`.interrupt()` lets an animation take over from a running animation of the
-same property instead of overlapping it. The running one is cut where the new
-one starts: up to there it follows its own timing, and the new one starts
-from the value it had reached. On a group, every change inside may take over.
+An animation takes over from one of the same property that is still running:
+up to there that one follows its own timing, and the new one starts from the
+value it had reached.
 
 ```rust,ignore
 // Heads for 100 but turns back towards 0 after 200 ms.
 all([
     x.to(100.0).over(s(1)),
-    x.to(0.0).over(ms(500)).delay(ms(200)).interrupt(),
+    x.to(0.0).over(ms(500)).delay(ms(200)),
 ])
 ```
 
-Only an animation that started earlier is cut; two starting together still
-overlap. Animations of a point and one of its axes still overlap for now.
-Cutting doesn't change group timing. A cut hands over the value but not the
-speed, so give animations that interrupt often an ease-out curve
-(`cubic::ease_out`): with an ease-in curve they stall until the last one. See [interruption](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/interruption.md).
+Whatever starts last has the property: an animation that starts later takes
+over, also from one that was written after it. So a change out and back that
+can be triggered again while it runs is best written with `.back()`, whose
+return leaves the property to anything newer; the second half of a
+`chain([x.to(1.0), x.to(0.0)])` takes over from a retrigger. Of a running
+animation of a point, one of an axis takes only that axis. Group timing stays
+as it is.
+
+A spring takes over at the speed the property has, and so does a tween whose
+ease starts at rest, such as `smooth`. One whose ease starts moving
+(`linear`, an ease-out) goes at its own speed from there.
 
 ## Returning with `.back()`
 
 ```rust,ignore
 // Flash white over 40 ms, fade back over 100 ms; a retrigger takes over.
-fill.to(WHITE).over(ms(40)).back().over(ms(100)).interrupt()
+fill.to(WHITE).over(ms(40)).back().over(ms(100))
 ```
 
 A property returns to the value it would have settled at without the
-animation: its value before it, or, if the animation interrupted an earlier
+animation: its value before it, or, if the animation took over from an earlier
 one that also returns, where that one would have returned to (so a flash lit
-again mid-fade still ends on the original colour); if it cut any other
-animation, where that one was heading. Sounds and markers aren't returned.
-`.interrupt()` and `.back()` work in either order. Core provides the same
-with `TimelineBuilder::back` and `TrackFragment::with_back`. See
-[back](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/back.md).
+again mid-fade still ends on the original colour); if from any other
+animation, where that one was heading. The return leaves a property alone that
+something newer has taken over by then. Sounds and markers aren't returned.
+Core provides the same with `Fragment::with_back` and
+`Fragment::with_way_back`.
 
 ## Spring changes
 
@@ -485,8 +491,8 @@ properties cannot spring; `compile` reports that.
 
 A spring is set by its speed and its bounce (0 for no overshoot, up to 1).
 `Spring::physical(stiffness)` takes its speed from a stiffness and ends when it
-settles; `Spring::timed(duration)` settles in exactly that time. Both accept
-optional normalized rest tolerances. `spring::presets` holds `SMOOTH`, `SNAPPY`
+settles; `Spring::timed(duration)` settles in exactly that time.
+`spring::presets` holds `SMOOTH`, `SNAPPY`
 and `BOUNCY`, modelled on SwiftUI's springs:
 
 ```rust,ignore
@@ -507,10 +513,8 @@ flow(ms(300), [
 ```
 
 Overshoot is the interpolation's own extrapolation: colour channels briefly
-leave 0–1 and rendering saturates them. A spring overlapping a later change
-to the same property is an `Overlap` error like any other, unless the later
-one is marked `.interrupt()`, which cuts the spring and starts from its
-position (not its speed). Settings are fixed per action. See [spring usage and limitations](https://github.com/thelazylamaGit/motiongfx/blob/main/docs/springs.md).
+leave 0–1 and rendering saturates them. A spring that takes over from another
+animation keeps its speed. Settings are fixed per action.
 
 ## Native derived relationships and validation
 
@@ -523,16 +527,17 @@ Input/output types are checked by Rust; input values implement `PartialEq`
 so unchanged inputs skip calculation and writes. Sources and cached outputs
 are cloned by value; choose cheap/shared types for large data.
 
-`prepare(world, timeline)` checks the plan once and returns the
+`prepare(world, timeline)` checks the plan once, against a baked timeline, and returns the
 `PreparedBindings<W>` that evaluate it, so evaluating an unchecked plan is a
 compile error. It rejects missing properties, foreign derived handles,
 duplicate/overlapping binding writers, timeline actions on bound destinations,
-and cyclic dependencies. Validation uses compiled action metadata. Whole fields overlap their nested axes; sibling
+and cyclic dependencies. Whole fields overlap their nested axes; sibling
 axes are independent. Bound properties can feed other bindings, even when
 consumers were registered before producers.
 
-Call `PreparedBindings::evaluate(world, timeline, time_changed)` after each
-sample. A fixed dependency order is reused; there is no per-frame graph sorting. Shared derived outputs reuse their storage
+Call `PreparedBindings::evaluate(world, time)` after each sample. What a
+binding reads is looked at only while the timeline moves it, which is worked
+out once from the timeline's clips. A fixed dependency order is reused; there is no per-frame graph sorting. Shared derived outputs reuse their storage
 after initialization. Native closures still have execution/dispatch costs, and
 input reads, comparisons and destination writes are additional work. Evaluation
 does not use elapsed frame time; deterministic functions reconstruct their

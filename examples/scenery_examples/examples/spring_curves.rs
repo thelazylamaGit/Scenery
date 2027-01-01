@@ -85,10 +85,8 @@ fn preset_row(
         // The response from rest (0) to the target (1).
         scene.add((
             axes.grid().stroke(GRID, 1.0),
-            axes.plot(|t| {
-                curve.sample(Duration::from_secs_f64(t)).position
-            })
-            .stroke(color, 2.5),
+            axes.plot(|t| curve.sample(Duration::from_secs_f64(t)))
+                .stroke(color, 2.5),
         ));
         let marker = scene.add(Circle::new(4.0).fill(WHITE));
 

@@ -6,15 +6,16 @@ use crate::simulation::{
 };
 use crate::{
     BindingError, BindingPlan, PreparedBindings, Property, SignalId,
-    SignalValues, SignalWorld, Source,
+    SignalValues, SignalWorld, Source, SubjectId,
 };
-use motiongfx::action::ActionId;
-use motiongfx::prelude::*;
-use motiongfx::subject::SubjectId;
-use motiongfx::track::CueId;
+use motiongfx::prelude::{
+    ClipId, EaseFn, Fragment, FragmentOrdering, Playhead,
+    SubjectSource, ThreadSafe, Timeline,
+};
 use scenery_2d::{Insert, NodeId, scenery_text::fonts::NoFontsError};
 use std::{
     any::{Any, TypeId},
+    panic::Location,
     sync::Arc,
     time::Duration,
 };
@@ -76,6 +77,10 @@ pub struct World<M> {
     pub(crate) signals: SignalValues,
     pub(crate) simulations: SimulationStates,
     time: Duration,
+    /// The timeline is copying what the fields are before anything moves
+    /// them. One that inherits its value has none to copy yet; see
+    /// `CompiledScene::bake_inherited`.
+    pub(crate) is_capturing: bool,
 }
 impl<M: std::fmt::Debug> std::fmt::Debug for World<M> {
     fn fmt(
@@ -157,30 +162,25 @@ impl<M, T: ThreadSafe> WorldObject<SignalId, M> for T {
 /// timeline with [`lower_change`](crate::lower_change).
 pub struct CompileContext<'a, M> {
     world: &'a mut World<M>,
-    pub(crate) builder: TimelineBuilder<'a, World<M>>,
     pub(crate) defaults: crate::AnimationDefaults,
     errors: Vec<crate::AnimationError>,
-    /// Each core action with the line that created it, for overlap errors.
-    pub(crate) actions:
-        Vec<(ActionId, &'static std::panic::Location<'static>)>,
+    /// Where the clips lowered so far were written, in their order.
+    pub(crate) lines: Vec<Line>,
     /// Marker names seen so far, with where each was first used.
     markers: std::collections::HashMap<
         crate::MarkerName,
-        &'static std::panic::Location<'static>,
+        &'static Location<'static>,
     >,
-    /// What each core cue stands for, indexed by its `CueId`.
-    cued: Vec<Cued>,
+    /// The payload and length of each event, by [`event_name`].
+    events: Vec<(Arc<dyn Any + Send + Sync>, Duration)>,
     caches: std::collections::HashMap<TypeId, Box<dyn std::any::Any>>,
-    /// Spring curves prepared so far, shared by actions with the same
-    /// settings.
-    pub(crate) springs: crate::spring::SpringCurves,
     /// The returns recorded for the [`Animation::back`](crate::Animation::back)
     /// being lowered, or `None` outside one.
     pub(crate) returns: Option<Vec<crate::animation::Return<M>>>,
     /// Passes over the baked scene that steps need, run after the
     /// scene's own plans.
     pub(crate) plans: Vec<Plan<M>>,
-    /// Optional baking order for properties that inherit their first value.
+    /// Set if properties may inherit their first value.
     pub(crate) bake: Option<Bake<M>>,
     /// Names for fields that are a whole value (an empty field path),
     /// by the value's type, for overlap errors.
@@ -233,13 +233,13 @@ impl<M> CompileContext<'_, M> {
     pub fn report(&mut self, error: crate::AnimationError) {
         self.errors.push(error);
     }
-    /// Claim a marker name and a cue for it. Returns `None` (and reports
-    /// the duplicate) if the name was already used.
+    /// Claim a marker name. Returns whether it was free; if not, reports
+    /// the duplicate.
     pub(crate) fn register_marker(
         &mut self,
         name: &crate::MarkerName,
-        location: &'static std::panic::Location<'static>,
-    ) -> Option<CueId> {
+        location: &'static Location<'static>,
+    ) -> bool {
         if let Some(&first) = self.markers.get(name) {
             self.report(crate::AnimationError {
                 location,
@@ -248,32 +248,73 @@ impl<M> CompileContext<'_, M> {
                     first,
                 },
             });
-            return None;
+            return false;
         }
         self.markers.insert(name.clone(), location);
-        Some(self.cue(Cued::Marker(name.clone())))
+        true
     }
-    /// A cue for an event. Every use gets its own, so an animation reused
-    /// in several places fires its events once per place.
+    /// The moment of an event. Every use gets its own, so an animation
+    /// reused in several places fires its events once per place.
     pub(crate) fn register_event(
         &mut self,
         payload: Arc<dyn Any + Send + Sync>,
         length: Duration,
-    ) -> CueId {
-        self.cue(Cued::Event(payload, length))
+    ) -> Fragment<World<M>> {
+        let name = event_name(self.events.len());
+        self.events.push((payload, length));
+        Fragment::marker(name)
     }
-    fn cue(&mut self, cued: Cued) -> CueId {
-        let id = u32::try_from(self.cued.len())
-            .expect("fewer than 2^32 markers and events");
-        self.cued.push(cued);
-        CueId(id)
+
+    /// Note that the clips of `fragment`, lowered since there were `mark`
+    /// lines, were written at `location`, unless what lowered them has
+    /// noted where each was.
+    pub(crate) fn written_at(
+        &mut self,
+        mark: usize,
+        fragment: &Fragment<World<M>>,
+        location: &'static Location<'static>,
+    ) {
+        let clips = fragment.clips().len();
+        let noted = self.lines[mark..].iter().map(|line| line.clips);
+        if noted.sum::<usize>() != clips {
+            self.lines.truncate(mark);
+            self.lines.push(Line {
+                location,
+                clips,
+                goes_back: false,
+            });
+        }
+    }
+
+    /// The same for the clips of a way back.
+    pub(crate) fn goes_back_at(
+        &mut self,
+        mark: usize,
+        fragment: &Fragment<World<M>>,
+        location: &'static Location<'static>,
+    ) {
+        self.lines.truncate(mark);
+        self.lines.push(Line {
+            location,
+            clips: fragment.clips().len(),
+            goes_back: true,
+        });
     }
 }
 
-/// What a core cue stands for.
-enum Cued {
-    Marker(crate::MarkerName),
-    Event(Arc<dyn Any + Send + Sync>, Duration),
+/// Where some clips that follow each other were written.
+pub(crate) struct Line {
+    location: &'static Location<'static>,
+    clips: usize,
+    /// Whether they are part of a way back, which gives way to anything
+    /// newer.
+    goes_back: bool,
+}
+
+/// The name of the core marker at the start of the event `index`, which no
+/// marker of a scene has.
+fn event_name(index: usize) -> String {
+    format!("\0{index}")
 }
 
 /// One event of a compiled scene; see [`CompiledScene::events`].
@@ -305,35 +346,36 @@ impl<E> Copy for Event<'_, E> {}
 /// Every marker with its time, sorted by time.
 type Markers = Box<[(crate::MarkerName, Duration)]>;
 
-/// Split the compiled track's cues into markers and events, both sorted
-/// by time (the track sorts its cues).
-fn resolve_cues(
-    cues: &[(CueId, Duration)],
-    mut cued: Vec<Cued>,
+/// Split the timeline's markers into the scene's markers and events, both
+/// sorted by time (the timeline sorts its markers).
+fn resolve_markers(
+    markers: &[motiongfx::prelude::Marker],
+    payloads: &[(Arc<dyn Any + Send + Sync>, Duration)],
 ) -> (Markers, Box<[TimedEvent]>) {
-    let mut markers = Vec::new();
-    let mut events = Vec::new();
-    for &(CueId(id), start) in cues {
-        // Each cue is used once, so its entry can be moved out.
-        let entry = std::mem::replace(
-            &mut cued[id as usize],
-            Cued::Marker(crate::MarkerName::Borrowed("")),
-        );
-        match entry {
-            Cued::Marker(name) => markers.push((name, start)),
-            Cued::Event(payload, length) => events.push(TimedEvent {
-                start,
-                length,
-                payload,
+    let mut events = Vec::with_capacity(payloads.len());
+    let mut named = Vec::new();
+    for marker in markers {
+        let Some(name) = &marker.name else { continue };
+        let event = name.strip_prefix('\0').and_then(|index| {
+            payloads.get(index.parse::<usize>().ok()?)
+        });
+        match event {
+            Some((payload, length)) => events.push(TimedEvent {
+                start: marker.at,
+                length: *length,
+                payload: payload.clone(),
             }),
+            None => named.push((name.clone().into(), marker.at)),
         }
     }
-    (markers.into_boxed_slice(), events.into_boxed_slice())
+    (named.into_boxed_slice(), events.into_boxed_slice())
 }
-type Bake<M> =
-    fn(&mut CompiledScene<M>, &Registry) -> Option<FinishBake<M>>;
-type FinishBake<M> =
-    Box<dyn FnOnce(&mut CompiledScene<M>, &Registry)>;
+/// Makes a [`FinishBake`] from what a context has gathered.
+type Bake<M> = fn(&mut CompileContext<'_, M>) -> FinishBake<M>;
+/// Works out first values that depend on other animated properties, once
+/// the rest of the scene is baked and its simulations have run.
+pub(crate) type FinishBake<M> =
+    Box<dyn FnOnce(&mut CompiledScene<M>)>;
 type Prepare<M> = Box<dyn FnOnce(&mut Scene<M>) + Send + Sync>;
 pub(crate) type Plan<M> =
     Box<dyn FnOnce(&mut CompiledScene<M>) + Send + Sync>;
@@ -407,6 +449,7 @@ impl<M: 'static> Scene<M> {
                 signals: SignalValues::default(),
                 simulations: SimulationStates::default(),
                 time: Duration::ZERO,
+                is_capturing: false,
             },
             bindings: BindingPlan::default(),
             registration_error: None,
@@ -798,17 +841,14 @@ impl<M: 'static> Scene<M> {
         if let Some(error) = self.registration_error {
             return Err(CompileError::Binding(*error));
         }
-        let mut registry = Registry::new();
         let mut context = CompileContext {
             world: &mut self.world,
-            builder: registry.create_builder(),
             defaults: self.defaults,
             errors: Vec::new(),
-            actions: Vec::new(),
+            lines: Vec::new(),
             markers: Default::default(),
-            cued: Vec::new(),
+            events: Vec::new(),
             caches: Default::default(),
-            springs: Default::default(),
             returns: None,
             plans: Vec::new(),
             bake: None,
@@ -821,6 +861,7 @@ impl<M: 'static> Scene<M> {
             .into_iter()
             .map(|step| step.lower(&mut context))
             .ord_chain();
+        let finish_bake = context.bake.map(|bake| bake(&mut context));
         let bake_errors = context
             .caches
             .remove(&TypeId::of::<crate::animation::BakingErrors>())
@@ -830,38 +871,41 @@ impl<M: 'static> Scene<M> {
                     .expect("compilation cache key matches its type")
             });
         let CompileContext {
-            builder,
             mut errors,
-            actions,
-            cued,
-            bake,
+            lines,
+            events,
             plans,
             whole_fields,
             ..
         } = context;
-        let track = fragment.compile();
-        errors.extend(overlaps(&track, &actions, &whole_fields));
+        let mut timeline = Timeline::new();
+        let clips = timeline.insert(Duration::ZERO, fragment);
+        errors.extend(overlaps(
+            &timeline,
+            &clips,
+            &lines,
+            &whole_fields,
+        ));
         if !errors.is_empty() {
             return Err(CompileError::Animation(errors));
         }
-        let (markers, events) = resolve_cues(track.cues(), cued);
-        let timeline = builder.compile(track);
+        let (markers, events) =
+            resolve_markers(timeline.markers(), &events);
+        self.world.is_capturing = true;
+        timeline.capture(&self.world);
+        self.world.is_capturing = false;
+        timeline.bake();
         let bindings =
             self.bindings.prepare(&self.world, &timeline)?;
         let mut animation = CompiledScene {
             world: self.world,
             timeline,
+            playhead: Playhead::new(),
             bindings,
+            unset: None,
+            is_stale: true,
             markers,
             events,
-        };
-        let finish_bake = if let Some(bake) = bake {
-            bake(&mut animation, &registry)
-        } else {
-            animation
-                .timeline
-                .bake_actions(&registry, &animation.world);
-            None
         };
         if let Some(bake_errors) = &bake_errors {
             bake_errors.check()?;
@@ -869,7 +913,7 @@ impl<M: 'static> Scene<M> {
         animation
             .run_simulations(self.simulations, self.simulation_rate);
         if let Some(finish) = finish_bake {
-            finish(&mut animation, &registry);
+            finish(&mut animation);
             if let Some(bake_errors) = &bake_errors {
                 bake_errors.check()?;
             }
@@ -878,7 +922,7 @@ impl<M: 'static> Scene<M> {
             for plan in self.planning.into_iter().chain(plans) {
                 plan(&mut animation);
             }
-            animation.bindings.invalidate();
+            animation.invalidate();
         }
         if let Some(check) = self.check {
             check(&mut animation.world.model)?;
@@ -895,26 +939,40 @@ impl<M> std::fmt::Debug for Scene<M> {
         f.debug_struct("Scene").finish_non_exhaustive()
     }
 }
-/// Core keeps only the later-written of two overlapping changes to
-/// aliasing fields. Report each dropped change at its own line, naming the
-/// change that would replace it; changes written at the same two lines to
-/// the same field (one per object a call animates) are reported once.
-fn overlaps(
-    track: &Track,
-    actions: &[(ActionId, &'static std::panic::Location<'static>)],
+/// Of two changes of one field that start together, only the later-written
+/// one is ever seen. Report each other one at its own line, naming the
+/// change that replaces it; changes written at the same two lines to the
+/// same field (one per object a call animates) are reported once.
+fn overlaps<M: 'static>(
+    timeline: &Timeline<World<M>>,
+    ids: &[ClipId],
+    lines: &[Line],
     whole_fields: &[(TypeId, &'static str)],
 ) -> Vec<crate::AnimationError> {
-    let conflicts = track.conflicts();
-    if conflicts.is_empty() {
-        return Vec::new();
-    }
-    let lines: std::collections::HashMap<_, _> =
-        actions.iter().copied().collect();
+    // Ids count up in the order the clips were lowered in.
+    let line = |id: ClipId| {
+        let mut index = ids.binary_search(&id).ok()?;
+        lines.iter().find(|line| {
+            let is_in = index < line.clips;
+            index = index.saturating_sub(line.clips);
+            is_in
+        })
+    };
     let mut seen = std::collections::HashSet::new();
-    conflicts
-        .iter()
-        .filter_map(|conflict| {
-            let field = conflict.dropped_field;
+    let clips = timeline.clips().into_iter();
+    clips
+        .filter(|placed| {
+            placed.taken_over_at == Some(placed.clip.start)
+        })
+        .filter_map(|placed| {
+            let replaced = line(placed.id)?;
+            let later = line(placed.taken_over_by?)?;
+            if replaced.goes_back || later.goes_back {
+                return None;
+            }
+            let (location, later) =
+                (replaced.location, later.location);
+            let field = placed.field;
             let name = match field.field_path() {
                 "" => whole_fields
                     .iter()
@@ -922,8 +980,6 @@ fn overlaps(
                     .map_or("", |(_, name)| name),
                 path => path,
             };
-            let location = lines[&conflict.dropped];
-            let later = lines[&conflict.winner];
             seen.insert((location, later, name)).then_some(
                 crate::AnimationError {
                     location,
@@ -941,11 +997,21 @@ fn overlaps(
 pub struct CompiledScene<M> {
     world: World<M>,
     timeline: Timeline<World<M>>,
+    playhead: Playhead,
     bindings: PreparedBindings<World<M>>,
+    /// Clears fields that inherit until their first animation starts.
+    unset: Option<Unset<M>>,
+    /// The next sample writes every field anew.
+    is_stale: bool,
     markers: Markers,
     /// Sorted by start time.
     events: Box<[TimedEvent]>,
 }
+/// Called after the timeline has written a sample, with the time of the one
+/// before (if what that left is still there) and its own.
+type Unset<M> = Box<
+    dyn Fn(&mut World<M>, Option<Duration>, Duration) + Send + Sync,
+>;
 impl<M: 'static> std::fmt::Debug for CompiledScene<M> {
     fn fmt(
         &self,
@@ -1038,71 +1104,87 @@ impl<M: 'static> CompiledScene<M> {
     pub(crate) fn model_mut(&mut self) -> &mut M {
         self.world.model_mut()
     }
-    // Only a sequence whose initial value depends on another animated
-    // property needs to wait. Sample once per distinct activation time.
-    pub(crate) fn bake_inherited<I: SubjectId, S: 'static>(
+    /// Write and calculate everything anew in the next sample, as what the
+    /// last one left is out of date.
+    pub(crate) fn invalidate(&mut self) {
+        self.playhead.forget_world();
+        self.bindings.invalidate();
+        self.is_stale = true;
+    }
+
+    /// Write the fields of one object anew in the next sample.
+    #[cfg(feature = "layout")]
+    pub(crate) fn invalidate_object<I: SubjectId>(&mut self, id: I) {
+        self.playhead.forget_subject(&self.timeline, &id);
+    }
+
+    /// Work out what the objects `ids` start their first animation from,
+    /// where that is a value they inherit: the one they have by then, with
+    /// everything else playing. Until then they go on inheriting, for
+    /// which `unset` takes their own value away again.
+    pub(crate) fn bake_inherited<I, S>(
         &mut self,
-        registry: &Registry,
-        inherits: fn(&World<M>, I) -> bool,
-        restore: fn(&mut World<M>, I),
-    ) -> Option<FinishBake<M>> {
-        let track = &self.timeline.tracks()[0];
+        ids: Vec<I>,
+        unset: fn(&mut World<M>, I),
+    ) where
+        I: SubjectId,
+        S: Clone + PartialEq + ThreadSafe,
+        World<M>: SubjectSource<I, S>,
+    {
         let mut pending = Vec::new();
-        for (sequence, (key, span)) in
-            track.sequences_spans().iter().enumerate()
-        {
-            if key.field().source_id() != TypeId::of::<S>()
-                || key.subject_id().type_id() != TypeId::of::<I>()
-            {
-                continue;
-            }
-            let Some(&id) = self
-                .timeline
-                .action_table()
-                .get_id::<I>(&key.subject_id().uid())
-            else {
-                continue;
-            };
-            if let Some(first) = track.clips(*span).first()
-                && inherits(&self.world, id)
-            {
-                pending.push((first.start, sequence, id, *key));
+        for id in ids {
+            let clips = self.timeline.clips_of(&id);
+            let first = clips.iter().find(|placed| {
+                placed.field.source_id() == TypeId::of::<S>()
+            });
+            let Some(first) = first else { continue };
+            let start = first.clip.start;
+            // The others had a value of their own to start from.
+            let known: Option<S> =
+                self.timeline.source_at(&id, Duration::ZERO);
+            if known.is_none() {
+                pending.push((start, id));
             }
         }
         if pending.is_empty() {
-            self.timeline.bake_actions(registry, &self.world);
-            return None;
+            return;
         }
-        let skipped: std::collections::HashSet<_> =
-            pending.iter().map(|p| p.3).collect();
-        self.timeline.bake_actions_where(
-            registry,
-            &self.world,
-            |key| !skipped.contains(key),
-        );
-        pending.sort_unstable_by_key(|p| p.0);
-        // Simulation-driven inputs need their histories before the first
-        // inherited colour is sampled.
-        Some(Box::new(move |scene, registry| {
-            for group in pending.chunk_by(|a, b| a.0 == b.0) {
-                scene.sample(group[0].0);
-                for &(_, sequence, id, _) in group {
-                    scene.timeline.bake_sequence(
-                        registry,
-                        &scene.world,
-                        0,
-                        sequence,
-                        move |world| restore(world, id),
-                    );
+        pending.sort_by_key(|&(start, _)| start);
+        let mut waiting = Vec::with_capacity(pending.len());
+        for group in pending.chunk_by(|a, b| a.0 == b.0) {
+            self.sample(group[0].0);
+            for &(start, id) in group {
+                let Some(first) = self.world.get_source(id) else {
+                    continue;
+                };
+                let first = first.clone();
+                self.timeline.set_baseline(&id, first.clone());
+                // One that enters has its first value from the start.
+                let before =
+                    self.timeline.source_at(&id, Duration::ZERO);
+                if before == Some(first) {
+                    waiting.push((start, id));
                 }
             }
-            scene.bindings.invalidate();
-        }))
+            self.invalidate();
+        }
+        self.unset = Some(Box::new(move |world, last, now| {
+            // Those before have started; of the others, only those that
+            // had by the last sample can have a value.
+            let first =
+                waiting.partition_point(|&(start, _)| start <= now);
+            for &(start, id) in &waiting[first..] {
+                if last.is_some_and(|last| last < start) {
+                    break;
+                }
+                unset(world, id);
+            }
+        }));
     }
 
     /// How long the animation runs.
     pub fn duration(&self) -> Duration {
-        self.timeline.tracks()[0].duration()
+        self.timeline.duration()
     }
     /// The time of the marker called `name`, if the animation has one.
     pub fn marker(&self, name: &str) -> Option<Duration> {
@@ -1188,16 +1270,17 @@ impl<M: 'static> CompiledScene<M> {
     /// Show the scene at `time` (clamped to the duration): apply the
     /// animations, then the bindings whose inputs may have changed.
     pub fn sample(&mut self, time: Duration) {
-        let previous = self.world.time;
-        self.timeline.set_target_time(time);
-        self.world.time = self.timeline.target_time();
-        self.timeline.queue_actions();
-        self.timeline.sample_queued_actions(&mut self.world);
-        let time_changed = self.world.time != previous;
-        self.bindings.evaluate(
-            &mut self.world,
-            &self.timeline,
-            time_changed,
-        );
+        let time = time.min(self.duration());
+        let last = (!self.is_stale).then_some(self.world.time);
+        self.is_stale = false;
+        self.world.time = time;
+        // Everything is captured since it compiled.
+        self.timeline.bake();
+        self.timeline
+            .sample(self.playhead.seek(time), &mut self.world);
+        if let Some(unset) = &self.unset {
+            unset(&mut self.world, last, time);
+        }
+        self.bindings.evaluate(&mut self.world, time);
     }
 }
