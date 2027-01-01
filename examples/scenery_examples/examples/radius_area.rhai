@@ -15,27 +15,26 @@ scene.add(circle(radius * SCALE).fill(RED));
 
 let tip = rounded_triangle(24, PI() / 3, 2);
 scene.add(
+    [
     line([0, 0], [radius * SCALE, 0])
         .line_dash([20, 20])
         .start_tip(tip)
         .end_tip(tip)
         .end_offset(8)
-        .stroke(INK, 8)
-);
+        .stroke(INK, 8),
 
-// Labels are top-anchored with a 20px inset. Negative y moves downward.
-scene.add(
     text(fmt("r = {:.2}", radius))
         .style(label)
         .position([radius * SCALE / 2, -20])
-        .fill(INK)
-);
-scene.add(
+        .fill(INK),
+
     text(fmt("A = {:.2}", area))
         .style(label)
         .position([0, -radius * SCALE - 20])
         .fill(RED)
+    ]
 );
+
 
 // Motion Canvas's default signal tween easing is cubic in/out.
 scene.defaults(s(2), ease::cubic::ease_in_out);
