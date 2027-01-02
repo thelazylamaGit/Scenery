@@ -46,11 +46,11 @@ let moon = scene.add(
         .opacity(0)
 );
 
-const POP = Spring::response(ms(199)).bounce(0.5);
+const POP = Spring::response(ms(400)).bounce(0.5);
 
 // Functions build animations from any object.
 fn hop(dot, height) {
-    flow(ms(100),[
+    flow(ms(200),[
         dot.position.y.to(height).spring(global::POP),
         dot.position.y.to(-height).spring(global::POP),
         dot.position.y.to(0).spring(global::POP),
