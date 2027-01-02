@@ -134,6 +134,11 @@ symphonia = { version = "0.6.1", features = ["mp3"] }
 cpal = "0.18.2"
 rtrb = "0.4.1"
 
+# winit 0.30.13 with the fix for dragging between monitors of different
+# scale on Windows 11, until 0.31 is out (docs/platform-issues.md, 2).
+[patch.crates-io]
+winit = { path = "../winit" }
+
 [workspace.lints.rust]
 missing_debug_implementations = "warn"
 

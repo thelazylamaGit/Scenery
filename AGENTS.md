@@ -95,7 +95,10 @@ changes.
 ## Forks
 
 MotionGfx, MathRax and softbuffer are path dependencies on the sibling
-checkouts, so changes to them build here without pushing.
+checkouts, so changes to them build here without pushing. winit is patched
+to its checkout under `[patch.crates-io]`, so that `accesskit_winit` and
+`ui-events-winit` use it too; a project that depends on Scenery needs the
+same patch in its own `Cargo.toml`.
 
 ## Verification
 

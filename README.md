@@ -160,7 +160,10 @@ Scenery uses local forks of [MathRax](https://github.com/thelazylamaGit/mathrax)
 for equation layout and source mapping,
 [MotionGfx](https://github.com/thelazylamaGit/motiongfx) for animation and
 [softbuffer](https://github.com/thelazylamaGit/softbuffer) for showing frames
-drawn on the CPU. Cargo expects the following directory structure.
+drawn on the CPU. It also patches [winit](https://github.com/rust-windowing/winit)
+0.30.13 with one fix from 0.31
+([#4341](https://github.com/rust-windowing/winit/pull/4341)); a project that
+depends on Scenery needs the same `[patch.crates-io]` entry. Cargo expects the following directory structure.
 
 ```text
 Rust/
@@ -168,6 +171,7 @@ Rust/
   mathrax/           thelazylamaGit/mathrax, branch main
   softbuffer/        thelazylamaGit/softbuffer, branch iosurface-fixes
   voxell/motiongfx/  thelazylamaGit/motiongfx, branch main
+  winit/             winit v0.30.13 with #4341, branch dpi-drag-0.30
 ```
 
 For distribution builds, replace `--release` with `--profile dist` to enable

@@ -13,7 +13,7 @@ By priority, highest first:
 | # | Issue | Platforms | Plan |
 |---|---|---|---|
 | 1 | [CPU backend: content jumps while dragging the left edge](#1-cpu-backend-content-jumps-while-dragging-the-left-edge) | Windows | Fix ourselves, after a real-drag test |
-| 2 | [Flicker when dragged between monitors of different scale](#2-flicker-when-dragged-between-monitors-of-different-scale) | Windows | Waiting for winit 0.31 |
+| 2 | [Flicker when dragged between monitors of different scale](#2-flicker-when-dragged-between-monitors-of-different-scale) | Windows | Patched in our winit 0.30.13 until 0.31; to be confirmed by a real drag |
 | 3 | [Vulkan: black bars while resizing](#3-vulkan-black-bars-while-resizing) | Windows (Vulkan) | Patch wgpu-hal 30 now, or wait for Vello on wgpu 31 |
 | 4 | [vello_cpu writes RGBA, the window wants BGRA](#4-vello_cpu-writes-rgba-the-window-wants-bgra) | All (CPU backend) | Pixel format option submitted to Vello |
 | 5 | [Shaders compiled at every launch](#5-shaders-compiled-at-every-launch) | DX12 most, Metal | Precompile at build time; later |
@@ -23,7 +23,7 @@ By effort, smallest first:
 
 | Issue | Size | Why |
 |---|---|---|
-| 2 winit | A ready upstream diff | winit PR #4694 applies to 0.30.13 as it is |
+| 2 winit | Done | winit #4341, moved back to 0.30.13 |
 | 3 Vulkan bars | ~50 lines in a wgpu-hal fork | One struct chained into swapchain creation, with a fallback |
 | 1 CPU left edge | ~100–200 lines, Windows only, plus a test | A window subclass handling two messages, and drawing in step with the resize |
 | 4 BGRA | ~100–300 lines upstream, with tests | A format option on vello_cpu's final pack step; most of the work is review |
@@ -113,16 +113,20 @@ Windows suggests, and the two fight (winit #4041, #4600).
 
 **Fixes.**
 
-- **Patch now:** winit PR #4694 (not merged) uses the suggested rectangle
-  while dragging. It applies to 0.30.13 as it is. We'd keep a winit fork
-  next to the other forks and point Scenery at it with `[patch.crates-io]`.
+- **Patch now:** winit #4341, which 0.31 has, uses the suggested rectangle
+  on Windows 11 and keeps the old workaround for Windows 10. PR #4694 (not
+  merged) does so for 0.30.13 only while dragging, so a window moved with
+  Win+Shift+Arrow is still left across both monitors.
 - **Wait:** fixed in winit 0.31's betas (#4341). 0.31 was at beta.5 on
   2026-12-08 with 25 issues still open on its milestone. `ui-events-winit`
   0.3 and `accesskit_winit` 0.34 support only winit 0.30, so moving to 0.31
   waits on them too.
 
-Decided (2026-12-22): wait, and move to 0.31 once it and those two crates
-are out.
+Decided (2027-01-02, in place of waiting): patch. The winit checkout next to
+this one has #4341 on top of 0.30.13 (branch `dpi-drag-0.30`), and takes
+`dpi` from crates.io so that only one copy of it is built. Move to 0.31 once
+it and those two crates are out, and drop the patch then. Not yet tried by
+dragging a real window between monitors.
 
 ## 3. Vulkan: black bars while resizing
 
