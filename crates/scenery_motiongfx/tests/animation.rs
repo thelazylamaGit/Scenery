@@ -281,7 +281,7 @@ fn a_retriggered_pulse_takes_over_mid_fade() {
 fn signals_register_when_compiled_and_can_spring() {
     let progress = signal(0.0_f64);
     let label = Signal::discrete(String::new());
-    let spring: Spring = Spring::timed(ms(500)).bounce(0.6).into();
+    let spring = Spring::timed(ms(500)).bounce(0.6);
     let mut animation = scene().compile([
         label.set("go".to_string()),
         progress.to(1.0).spring(spring),
@@ -304,7 +304,7 @@ fn every_problem_is_reported_with_its_location() {
     let line = line!();
     let result = scene().try_compile([
         caption().to("b".to_string()).spring(presets::SNAPPY),
-        x(0).to(1.0).spring(Spring::physical(-1.0)),
+        x(0).to(1.0).spring(Spring::response(ms(0))),
     ]);
     let Err(CompileError::Animation(errors)) = result else {
         panic!("expected animation errors");
@@ -378,7 +378,7 @@ fn timing_on_a_wait_panics_where_it_is_written() {
 #[should_panic(expected = "a spring sets its own timing")]
 fn tween_timing_after_a_spring_panics() {
     let _: Animation<Items> =
-        x(0).to(1.0).spring(Spring::physical(170.0)).over(ms(1));
+        x(0).to(1.0).spring(Spring::response(ms(480))).over(ms(1));
 }
 
 #[test]
@@ -387,14 +387,14 @@ fn a_spring_after_tween_timing_panics() {
     let _: Animation<Items> = x(0)
         .to(1.0)
         .ease(ease::linear)
-        .spring(Spring::physical(170.0));
+        .spring(Spring::response(ms(480)));
 }
 
 #[test]
 #[should_panic(expected = "a spring sets its own timing")]
 fn a_spring_after_an_instant_set_panics() {
     let _: Animation<Items> =
-        x(0).set(1.0).spring(Spring::physical(170.0));
+        x(0).set(1.0).spring(Spring::response(ms(480)));
 }
 
 #[test]
@@ -402,7 +402,7 @@ fn a_spring_after_an_instant_set_panics() {
 fn compile_panics_with_the_location() {
     scene().compile([caption()
         .to("b".to_string())
-        .spring(Spring::physical(170.0))]);
+        .spring(Spring::response(ms(480)))]);
 }
 
 /// Every animation stores only what its case needs; this catches a

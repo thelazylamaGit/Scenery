@@ -490,19 +490,21 @@ Scene defaults are simply replaced by the spring's timing. Discrete
 properties cannot spring; `compile` reports that.
 
 A spring is set by its speed and its bounce (0 for no overshoot, up to 1).
-`Spring::physical(stiffness)` takes its speed from a stiffness and ends when it
-settles; `Spring::timed(duration)` settles in exactly that time.
+`Spring::response(time)` sets its pace, as the time one swing would take if
+nothing slowed it down, and ends when it settles; `Spring::timed(duration)`
+settles in exactly that time.
 `spring::presets` holds `SMOOTH`, `SNAPPY`
 and `BOUNCY`, modelled on SwiftUI's springs:
 
 ```rust,ignore
 ball.position_x().to(200.0).spring(presets::SNAPPY)
+ball.position_x().to(200.0).spring(Spring::response(ms(350)).bounce(0.3))
 ball.position_x().to(200.0).spring(Spring::timed(ms(500)).bounce(0.4))
 ```
 
 Springs reserve their full settling duration (exactly the requested time for
-timed mode). `TimedSpring::duration()` returns that time infallibly, so sibling
-tweens can match it:
+a timed one). `Spring::duration()` returns that time, so sibling tweens can
+match it:
 
 ```rust,ignore
 let spring = Spring::timed(ms(650)).bounce(0.65);

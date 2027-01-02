@@ -161,17 +161,17 @@ fn springs_move_as_in_rust() {
     use scenery_motiongfx::spring::{Spring, presets};
 
     let springs: [(&str, Spring); 6] = [
-        ("presets::SMOOTH", presets::SMOOTH.into()),
-        ("presets::SNAPPY", presets::SNAPPY.into()),
+        ("presets::SMOOTH", presets::SMOOTH),
+        ("presets::SNAPPY", presets::SNAPPY),
         ("presets::BOUNCY.bounce(0.6)", {
-            presets::BOUNCY.bounce(0.6).into()
+            presets::BOUNCY.bounce(0.6)
         }),
-        ("Spring::timed(ms(500))", Spring::timed(ms(500)).into()),
+        ("Spring::timed(ms(500))", Spring::timed(ms(500))),
         ("Spring::timed(ms(500)).bounce(0.4)", {
-            Spring::timed(ms(500)).bounce(0.4).into()
+            Spring::timed(ms(500)).bounce(0.4)
         }),
-        ("Spring::physical(170).bounce(-0.5)", {
-            Spring::physical(170.0).bounce(-0.5).into()
+        ("Spring::response(ms(480)).bounce(-0.5)", {
+            Spring::response(ms(480)).bounce(-0.5)
         }),
     ];
     for (written, spring) in springs {

@@ -471,9 +471,11 @@ and simulation determinism are not guaranteed by the type system.
 ## Analytical springs
 
 Springs are a core motion, with analytical response maths in motiongfx_interp
-and thin property/signal `.to(value).spring(settings)` descriptions in authoring. Physical
-(stiffness) and timed (duration) settings are distinct types sharing a bounce, with
-presets modelled on SwiftUI's. Neither spring change exposes over/ease.
+and thin property/signal `.to(value).spring(settings)` descriptions in authoring. One
+`Spring` type sets a pace (`response`) or an exact settling time (`timed`), and a
+bounce, with presets modelled on SwiftUI's. It keeps what was asked for until it
+is prepared, as the pace that settles in time depends on the bounce.
+Neither spring change exposes over/ease.
 They settle whatever the distance, and reconstruct from absolute elapsed
 time. The public SpringCurve sampler also drives graphs.
 See [spring.rs](../crates/scenery_motiongfx/src/spring.rs) for exact units, defaults, validation and examples.
@@ -481,9 +483,8 @@ Timed mode calibrates frequency to fit conservative rest envelopes within an
 exact requested duration; the existing sampler and timeline need no new mode.
 
 Springs reserve their full settling duration (the exact requested time for timed
-mode) using existing track ordering. `prepare()?.duration()` gives that reserved time
-(fallible, since it prepares the curve); `TimedSpring::duration()` is the
-infallible exact value, letting non-springable siblings such as colors tween in
+mode) using existing track ordering. `Spring::duration()` gives that reserved time,
+letting non-springable siblings such as colors tween in
 step via `.over(spring.duration())`. Authoring springs any interpolated
 property; only discrete properties are refused, when compiling.
 There is no spring-specific overlap policy.

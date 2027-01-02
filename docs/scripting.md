@@ -154,10 +154,10 @@ function needs no change in any language crate. The list is also what
   has `position_y()`. Every point has them to follow; only those of an
   object's property can be animated on their own, not a signal's.
 - **Springs are written as in Rust:** `Spring::timed(ms(500)).bounce(0.4)`,
-  `Spring::physical(170)` or `presets::SNAPPY`. `Function::module` says which
+  `Spring::response(ms(350))` or `presets::SNAPPY`. `Function::module` says which
   module a function is in; its name is still used by no other function. A
   setting is checked where it is written, not in `compile`. The rest
-  tolerances and `TimedSpring::duration` are left out until a script needs
+  tolerances and `Spring::duration` are left out until a script needs
   them.
 - **No callback runs per frame.** `map` calls its function once, to record
   it. Running script code on each frame would be slower than an expression,

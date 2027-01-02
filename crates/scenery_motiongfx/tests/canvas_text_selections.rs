@@ -158,7 +158,7 @@ fn invalid_used_queries_return_helpful_preparation_errors() {
 #[test]
 fn deferred_selection_springs_use_core_sampling() {
     use scenery_motiongfx::Spring;
-    let settings: Spring = Spring::timed(ms(500)).bounce(0.3).into();
+    let settings = Spring::timed(ms(500)).bounce(0.3);
     let curve = settings.prepare().unwrap();
     let mut scene = Scene::new();
     let title = scene.add(Text::new("hello"));

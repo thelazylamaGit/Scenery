@@ -46,7 +46,7 @@ let moon = scene.add(
         .opacity(0)
 );
 
-const POP = Spring::physical(1000).bounce(0.5);
+const POP = Spring::response(ms(199)).bounce(0.5);
 
 // Functions build animations from any object.
 fn hop(dot, height) {
@@ -63,11 +63,11 @@ fn ring(i, count, radius) {
     [cos(angle) * radius, sin(angle) * radius]
 }
 
-let appear = dots.map(|dot| dot.scale.to(1).spring(Spring::physical(500).bounce(0.5)));
+let appear = dots.map(|dot| dot.scale.to(1).spring(Spring::response(ms(281)).bounce(0.5)));
 let wave = dots.map(|dot| hop(dot, 90));
 let gather = [];
 for i in 0..COUNT {
-    gather.push(dots[i].position.to(ring(i, COUNT, RING)).spring(Spring::physical(150).bounce(0.6)));
+    gather.push(dots[i].position.to(ring(i, COUNT, RING)).spring(Spring::response(ms(513)).bounce(0.6)));
 }
 let vanish = dots.map(|dot| dot.scale.to(0).over(ms(300)));
 

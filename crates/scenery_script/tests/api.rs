@@ -734,10 +734,13 @@ fn springs_that_cannot_be_used_are_errors() {
             bounce
         );
     }
-    let stiffness = "`physical` needs a stiffness above 0, that \
-                     settles within an hour";
-    for value in [0.0, -1.0, 1e-300, 1e300] {
-        assert_eq!(refused("physical", vec![n(value)]), stiffness);
+    for seconds in [0, 3601] {
+        let time = make("s", vec![n(seconds)]);
+        assert_eq!(
+            refused("response", vec![time]),
+            "`response` needs a time from 1 ms, that settles within \
+             an hour"
+        );
     }
     for seconds in [0, 3601] {
         let time = make("s", vec![n(seconds)]);

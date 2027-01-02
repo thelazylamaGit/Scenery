@@ -541,8 +541,8 @@ module presets {
 module Spring {
     /// A spring that settles in exactly this long. It overshoots a little unless `bounce` is set.
     fn timed(duration: Duration) -> Spring;
-    /// A spring as fast as its stiffness makes it, such as 158 to swing in half a second. It overshoots a little unless `bounce` is set.
-    fn physical(stiffness: Number) -> Spring;
+    /// A spring as quick as this, the time one swing would take if nothing slowed it down. It takes longer to settle. It overshoots a little unless `bounce` is set.
+    fn response(response: Duration) -> Spring;
 }
 
 op +(NumberExpr, NumberExpr) -> NumberExpr;

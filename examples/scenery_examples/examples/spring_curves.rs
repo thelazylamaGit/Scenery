@@ -19,21 +19,9 @@ const GRID: Color = Color::from_rgb8(48, 53, 67);
 
 fn presets() -> [(&'static str, Spring, Color); 3] {
     [
-        (
-            "SMOOTH",
-            presets::SMOOTH.into(),
-            Color::from_rgb8(90, 205, 235),
-        ),
-        (
-            "SNAPPY",
-            presets::SNAPPY.into(),
-            Color::from_rgb8(255, 190, 110),
-        ),
-        (
-            "BOUNCY",
-            presets::BOUNCY.into(),
-            Color::from_rgb8(193, 156, 255),
-        ),
+        ("SMOOTH", presets::SMOOTH, Color::from_rgb8(90, 205, 235)),
+        ("SNAPPY", presets::SNAPPY, Color::from_rgb8(255, 190, 110)),
+        ("BOUNCY", presets::BOUNCY, Color::from_rgb8(193, 156, 255)),
     ]
 }
 
@@ -45,7 +33,7 @@ fn curve(spring: Spring) -> SpringCurve {
 /// also the graphs' time axis.
 fn run_duration() -> Duration {
     presets()
-        .map(|(_, spring, _)| curve(spring).duration())
+        .map(|(_, spring, _)| spring.duration())
         .into_iter()
         .max()
         .expect("three presets")

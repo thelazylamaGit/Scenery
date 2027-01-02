@@ -449,9 +449,5 @@ pub fn presets() -> impl Iterator<Item = Preset> {
         ("BOUNCY", "Overshoots visibly.", presets::BOUNCY),
     ]
     .into_iter()
-    .map(|(name, doc, spring)| Preset {
-        name,
-        doc,
-        spring: spring.into(),
-    })
+    .map(|(name, doc, spring)| Preset { name, doc, spring })
 }

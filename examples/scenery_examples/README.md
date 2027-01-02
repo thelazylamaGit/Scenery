@@ -327,17 +327,11 @@ for custom Vello drawing. See [architecture](../../docs/authoring-architecture.m
 cargo run -p scenery_examples --example spring_curves
 ```
 
-Three panels compare physical, visual and timed springs, with settling-time
-readouts, moving balls and synchronized curve markers. Edit/add presets in
-`experiments()` using the normal Spring builders: stiffness, damping, mass,
-duration and bounce are available as appropriate to each mode.
-Balls alternate direction automatically. Each run waits for the longest spring;
-the shared graph time axis automatically expands to show every settling tail.
-Settings smoothly morph between runs; labels show their current main parameters
-and settling duration. The shared time axis changes continuously during a morph.
-Active spring coefficients stay fixed during each ball run.
-After each run, curve markers rewind smoothly along the current curves before
-the next settings morph; demonstration balls hold their settled endpoints.
+Three panels compare the presets, with their settings and settling times,
+moving balls and markers that trace the curves in step with them. Edit or add
+springs in `presets()`, with `Spring::response` or `Spring::timed` and
+`.bounce`. Each run waits for the longest spring, which also sets the graphs'
+time axis.
 The preview supports the existing Space/playback/scrubbing controls.
 
 Rest tolerances are normalized fractions, not pixels. See

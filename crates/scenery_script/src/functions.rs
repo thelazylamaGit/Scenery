@@ -735,18 +735,18 @@ fn spring_functions() -> Vec<Function> {
         )
         .within("Spring"),
         Function::new(
-            "physical",
-            "A spring as fast as its stiffness makes it, such as 158 to \
-             swing in half a second. It overshoots a little unless \
-             `bounce` is set.",
-            &[("stiffness", FIXED_NUMBER)],
+            "response",
+            "A spring as quick as this, the time one swing would take if \
+             nothing slowed it down. It takes longer to settle. It \
+             overshoots a little unless `bounce` is set.",
+            &[("response", Type::Duration)],
             Type::Spring,
             |_, args| {
-                let spring = Spring::physical(args.number()?);
+                let spring = Spring::response(args.duration()?);
                 checked(
                     args,
                     spring,
-                    "a stiffness above 0, that settles within an hour",
+                    "a time from 1 ms, that settles within an hour",
                 )
             },
         )
@@ -760,14 +760,7 @@ fn spring_functions() -> Vec<Function> {
             |_, args| {
                 let spring = args.spring()?;
                 let bounce = args.number()?;
-                let spring: Spring = match spring {
-                    Spring::Physical(spring) => {
-                        spring.bounce(bounce).into()
-                    }
-                    Spring::Timed(spring) => {
-                        spring.bounce(bounce).into()
-                    }
-                };
+                let spring = spring.bounce(bounce);
                 checked(args, spring, "a bounce from -1 to 1")
             },
         ),
@@ -779,10 +772,9 @@ fn spring_functions() -> Vec<Function> {
 /// them at the end of the script.
 fn checked(
     args: &Args<'_>,
-    spring: impl Into<Spring>,
+    spring: Spring,
     needs: &'static str,
 ) -> Result<Value, Error> {
-    let spring = spring.into();
     match spring.prepare() {
         Ok(_) => Ok(Value::Spring(spring)),
         Err(_) => args.needs(needs),

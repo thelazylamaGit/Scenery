@@ -29,7 +29,7 @@ fn assert_panics(
 const EASE: EaseFn = ease::linear;
 
 fn spring() -> Spring {
-    Spring::physical(170.0).into()
+    Spring::response(ms(480))
 }
 
 fn change() -> Animation<()> {

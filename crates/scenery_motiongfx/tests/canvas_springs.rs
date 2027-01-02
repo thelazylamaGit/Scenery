@@ -11,10 +11,8 @@ use scenery_motiongfx::{
 
 #[test]
 fn properties_positions_and_signals_use_core_spring_sampling() {
-    let cases: [Spring; 2] = [
-        presets::BOUNCY.into(),
-        Spring::timed(ms(500)).bounce(0.5).into(),
-    ];
+    let cases: [Spring; 2] =
+        [presets::BOUNCY, Spring::timed(ms(500)).bounce(0.5)];
     for settings in cases {
         let curve = settings.prepare().unwrap();
         let root = signal(2.0);
@@ -54,7 +52,7 @@ fn checked_preparation_reports_invalid_spring_options() {
         scene.try_compile([dot
             .position_x()
             .to(100.0)
-            .spring(Spring::physical(-1.0))])
+            .spring(Spring::response(ms(0)))])
     else {
         panic!("invalid spring settings must be reported");
     };
@@ -71,7 +69,7 @@ fn checked_preparation_reports_invalid_spring_options() {
 #[test]
 fn relative_helpers_use_spring_timing_and_preserve_action_start_values()
  {
-    let settings: Spring = Spring::timed(ms(500)).bounce(0.4).into();
+    let settings = Spring::timed(ms(500)).bounce(0.4);
     let curve = settings.prepare().unwrap();
     let mut scene = Scene::new();
     let dot = scene.add(
@@ -132,8 +130,8 @@ fn handle_helpers_report_the_callers_location() {
     let text = scene.add(Text::new("a"));
     let line = line!();
     let result = scene.try_compile([
-        text.content().to("b").spring(Spring::physical(170.0)),
-        text.shift(1.0, 0.0).spring(Spring::physical(-1.0)),
+        text.content().to("b").spring(Spring::response(ms(480))),
+        text.shift(1.0, 0.0).spring(Spring::response(ms(0))),
     ]);
     let Err(CompileError::Animation(errors)) = result else {
         panic!("expected animation errors");
@@ -163,5 +161,5 @@ fn springing_an_instant_change_panics() {
     let mut scene = Scene::new();
     let text = scene.add(Text::new("a"));
     let _: Animation =
-        text.set_content("b").spring(Spring::physical(170.0));
+        text.set_content("b").spring(Spring::response(ms(480)));
 }

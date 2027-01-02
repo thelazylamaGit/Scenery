@@ -369,8 +369,8 @@ fn a_sprung_follow_settles_without_overshooting_its_data() {
             .y(from_zero())
             .reveal(0.0),
     );
-    let spring: scenery_motiongfx::Spring =
-        scenery_motiongfx::Spring::timed(ms(800)).bounce(0.5).into();
+    let spring =
+        scenery_motiongfx::Spring::timed(ms(800)).bounce(0.5);
     let mut compiled = scene.compile([chart
         .follow()
         .fit_y()

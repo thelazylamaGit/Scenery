@@ -520,7 +520,7 @@ impl<M: 'static> Animation<M> {
     /// At the caller's line, on a group, wait, marker or event, or after
     /// `.over()`, `.ease()` or `.set(..)`.
     #[track_caller]
-    pub fn spring(self, spring: impl Into<Spring>) -> Self {
+    pub fn spring(self, spring: Spring) -> Self {
         match self.try_spring(spring) {
             Ok(animation) => animation,
             Err(error) => panic!("{error}"),
@@ -535,7 +535,7 @@ impl<M: 'static> Animation<M> {
     /// Where `spring` panics.
     pub fn try_spring(
         mut self,
-        spring: impl Into<Spring>,
+        spring: Spring,
     ) -> Result<Self, TimingError> {
         let motion = self.motion()?;
         if let Motion::Tween { over: Some(_), .. }
@@ -543,7 +543,7 @@ impl<M: 'static> Animation<M> {
         {
             return Err(TimingError::Spring);
         }
-        *motion = Motion::Spring(Box::new(spring.into()));
+        *motion = Motion::Spring(Box::new(spring));
         Ok(self)
     }
 
